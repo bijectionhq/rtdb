@@ -230,7 +230,7 @@ impl SearchAccelerator {
         }
         work.plain_events += examined;
         for segment in request.snapshot.iter_segments(&definition.table) {
-            let (_, covered) = self.runtime.open_live_pages(request.database, segment, column, definition.analyzer, request.cancellation)?;
+            let (_, covered) = self.runtime.open_live_pages(Some(request.storage), request.database, segment, column, definition.analyzer, request.cancellation)?;
             if !self.runtime.can_scan_live_gap(segment, column, covered)? { return Ok(None); }
         }
         results.extend(self.live_candidates(request, column, query)?);
@@ -431,7 +431,7 @@ impl RankSource<VerifiedRankRow> for PartitionRankSource<'_> {
         if self.gap_queued { seed.push(RankWork::new(RankKey::unknown(), Task::Gap)); }
         for (index, segment) in self.segments.iter().enumerate() {
             let (pages, covered) = self.search.runtime.open_live_pages(
-                self.request.database, segment, &self.column, self.definition.analyzer, self.request.cancellation,
+                Some(self.request.storage), self.request.database, segment, &self.column, self.definition.analyzer, self.request.cancellation,
             )?;
             for page in pages {
                 if let Some(bound) = page.bound(&self.matching, self.ranking.scorer().query(), self.order == TreeRankOrder::Integer) {

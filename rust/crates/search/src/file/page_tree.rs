@@ -9,12 +9,10 @@ use arrow_array::{Array, ArrayRef, BinaryArray, RecordBatch, StructArray, UInt8A
 use arrow_buffer::Buffer;
 use arrow_ipc::{MetadataVersion, reader::FileDecoder};
 use async_lock::OnceCell;
-use parking_lot::Mutex;
 use futures::{StreamExt, TryStreamExt};
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::cache::{BufferPool, Cached, DecodedPageKey};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
-use rtdb_value::error::AnomalyKind;
 
 use super::{corrupt, fault, layout::{AuthenticatedPage, PageRef, RootSpan, Table, Writer, schema, table}};
 
@@ -253,79 +251,36 @@ pub(super) fn read_root(root: &RecordBatch) -> Result<BTreeMap<u8, DirectoryRef>
     Ok(directories)
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct CacheKey { pool: usize, object: ObjectKey, page: PageRef }
+const SEARCH_PAGE_RESIDENCY_KIND: u16 = 21;
 
-struct Entry { touched: u64, bytes: usize, fill: Arc<OnceCell<RecordBatch>>, _pool: Weak<BufferPool> }
-
-#[derive(Default)]
-struct CacheState { entries: BTreeMap<CacheKey, Entry>, bytes: usize, clock: u64 }
-
-pub(crate) struct PageCache { limit: usize, state: Mutex<CacheState> }
-
-impl PageCache {
-    pub fn new(limit: usize) -> Self { Self { limit, state: Mutex::new(CacheState::default()) } }
-
-    fn reserve(&self, memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryReservation>> {
-        loop {
-            let error = match memory.reserve(bytes) {
-                Ok(charge) => return Ok(charge),
-                Err(error) if error.is(AnomalyKind::ResourceExhausted) && bytes <= memory.limit_bytes() => error,
-                Err(error) => return Err(error),
-            };
-            let mut state = self.state.lock();
-            let Some(key) = state.entries.iter().filter(|(_, entry)| entry.fill.is_initialized())
-                .min_by_key(|(_, entry)| entry.touched).map(|(key, _)| CacheKey {
-                    pool: key.pool, object: key.object.clone(), page: key.page,
-                }) else { return Err(error); };
-            state.bytes -= state.entries.remove(&key).expect("cache entry held under its lock").bytes;
-        }
-    }
-
-    pub fn invalidate(&self, storage: &Arc<BufferPool>, object: &ObjectKey) {
-        let mut state = self.state.lock();
-        state.entries.retain(|key, _| key.pool != Arc::as_ptr(storage) as usize || &key.object != object);
-        state.bytes = state.entries.values().map(|entry| entry.bytes).sum();
-    }
-
-    fn entry(&self, pool: &Arc<BufferPool>, object: &ObjectKey, page: PageRef, bytes: usize) -> Arc<OnceCell<RecordBatch>> {
-        let key = CacheKey { pool: Arc::as_ptr(pool) as usize, object: object.clone(), page };
-        let mut state = self.state.lock();
-        state.clock += 1;
-        let touched = state.clock;
-        if let Some(entry) = state.entries.get_mut(&key) {
-            entry.touched = touched;
-            return Arc::clone(&entry.fill);
-        }
-        let fill = Arc::new(OnceCell::new());
-        if bytes > self.limit { return fill; }
-        while state.bytes > self.limit - bytes {
-            let Some(key) = state.entries.iter()
-                .filter(|(_, entry)| entry.fill.is_initialized() || Arc::strong_count(&entry.fill) == 1)
-                .min_by_key(|(_, entry)| entry.touched).map(|(key, _)| CacheKey {
-                    pool: key.pool, object: key.object.clone(), page: key.page,
-                }) else { return fill; };
-            state.bytes -= state.entries.remove(&key).expect("key is held under the cache lock").bytes;
-        }
-        state.bytes += bytes;
-        state.entries.insert(key, Entry { touched, bytes, fill: Arc::clone(&fill), _pool: Arc::downgrade(pool) });
-        fill
-    }
+struct ResidentSearchPage {
+    batch: RecordBatch,
+    _charge: Option<Arc<MemoryReservation>>,
 }
+
+impl Cached for ResidentSearchPage {}
 
 pub(super) struct PageOwner {
     storage: Weak<BufferPool>,
     object: ObjectKey,
-    cache: Arc<PageCache>,
 }
 
 impl PageOwner {
-    pub fn new(storage: &Arc<BufferPool>, object: ObjectKey, cache: Arc<PageCache>) -> Self {
-        Self { storage: Arc::downgrade(storage), object, cache }
+    pub fn new(storage: &Arc<BufferPool>, object: ObjectKey) -> Self {
+        Self { storage: Arc::downgrade(storage), object }
     }
 
     fn storage(&self) -> Result<Arc<BufferPool>> {
         self.storage.upgrade().ok_or_else(|| rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.search/storage-released", "Search storage has been released"))
+    }
+
+    fn page_key(&self, page: PageRef) -> DecodedPageKey {
+        DecodedPageKey {
+            kind: SEARCH_PAGE_RESIDENCY_KIND,
+            object: self.object.clone(),
+            offset: page.offset,
+            length: page.metadata.saturating_add(page.body),
+        }
     }
 }
 
@@ -350,7 +305,7 @@ impl TreeReader {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
-    /// The root page, read whole and kept by the tree that opens it rather than by the page cache.
+    /// The root page, read whole and kept by the tree that opens it rather than by residency.
     pub async fn root(&self, root: RootSpan) -> Result<RecordBatch> {
         let range = root.range()?;
         if range.end > self.length { return Err(corrupt("Search root points outside its object")); }
@@ -362,14 +317,11 @@ impl TreeReader {
                 Buffer::from(bytes::Bytes::from_owner(owner.storage()?.get_scan_range(&owner.object, range).await?))
             }
         };
-        self.decode(root.admit(bytes)?, None, false)
+        self.decode(root.admit(bytes)?, false)
     }
 
-    fn decode(&self, page: AuthenticatedPage, cache: Option<&PageCache>, detach: bool) -> Result<RecordBatch> {
-        page.decode_admitted(&self.decoder, |bytes| match cache {
-            Some(cache) => cache.reserve(&self.memory, bytes),
-            None => self.memory.reserve(bytes),
-        }, detach)
+    fn decode(&self, page: AuthenticatedPage, detach: bool) -> Result<RecordBatch> {
+        page.decode_admitted(&self.decoder, |bytes| self.memory.reserve(bytes), detach)
     }
 
     pub async fn page(&self, page: PageRef, kind: PageKind) -> Result<RecordBatch> {
@@ -381,26 +333,38 @@ impl TreeReader {
                 let start = usize::try_from(range.start).map_err(fault)?;
                 let input = || page.authenticate(bytes.slice_with_length(start, len));
                 if let Some(owner) = owner {
-                    let fill = owner.cache.entry(&owner.storage()?, &owner.object, page, len);
-                    if let Some(batch) = fill.get() { observe_hit(); return Ok(batch.clone()); }
-                    Ok(fill.get_or_try_init(|| async {
-                        self.decode(input()?, Some(&owner.cache), len <= owner.cache.limit)
-                    }).await?.clone())
+                    let storage = owner.storage()?;
+                    let key = owner.page_key(page);
+                    if let Some(hit) = storage.page::<ResidentSearchPage>(&key) {
+                        observe_hit();
+                        return Ok(hit.batch.clone());
+                    }
+                    let loaded = storage.get_or_load_page::<ResidentSearchPage, _, _, _>(key, || async {
+                        let charge = storage.admit(len);
+                        let batch = self.decode(input()?, charge.is_some())?;
+                        Ok(Arc::new(ResidentSearchPage { batch, _charge: charge }))
+                    }).await?;
+                    Ok(loaded.batch.clone())
                 } else {
-                    self.decode(input()?, None, false)
+                    self.decode(input()?, false)
                 }
             }
             PageSource::Remote(owner) => {
                 let storage = owner.storage()?;
-                let fill = owner.cache.entry(&storage, &owner.object, page, len);
-                if let Some(batch) = fill.get() { observe_hit(); return Ok(batch.clone()); }
-                let batch = fill.get_or_try_init(|| async {
+                let key = owner.page_key(page);
+                if let Some(hit) = storage.page::<ResidentSearchPage>(&key) {
+                    observe_hit();
+                    return Ok(hit.batch.clone());
+                }
+                let loaded = storage.get_or_load_page::<ResidentSearchPage, _, _, _>(key, || async {
                     observe_request(kind, range.end - range.start);
                     let lease = storage.get_scan_range(&owner.object, range).await?;
                     let page = page.authenticate(Buffer::from(bytes::Bytes::from_owner(lease)))?;
-                    self.decode(page, Some(&owner.cache), false)
+                    let batch = self.decode(page, false)?;
+                    let charge = storage.admit(len);
+                    Ok(Arc::new(ResidentSearchPage { batch, _charge: charge }))
                 }).await?;
-                Ok(batch.clone())
+                Ok(loaded.batch.clone())
             }
         }
     }
@@ -412,7 +376,7 @@ impl TreeReader {
             return Ok(result);
         };
         let storage = owner.storage()?;
-        let (object, cache) = (&owner.object, &owner.cache);
+        let object = &owner.object;
         let gap = if self.packed { storage.scan_merge_gap() } else { 64 * 1024 };
         let max_range = if self.packed { (storage.scan_byte_limit() as u64 / 16).clamp(64 * 1024, 4 * 1024 * 1024) } else { 1024 * 1024 };
         let mut result = BTreeMap::new();
@@ -420,17 +384,20 @@ impl TreeReader {
         for reference in references {
             let range = reference.range()?;
             if range.end > self.length { return Err(corrupt("Search directory points outside its object")); }
-            let len = usize::try_from(range.end - range.start).map_err(fault)?;
-            let fill = cache.entry(&storage, object, reference, len);
-            if let Some(batch) = fill.get() { observe_hit(); result.insert(reference, batch.clone()); }
-            else { needed.insert(reference, (range, fill)); }
+            let key = owner.page_key(reference);
+            if let Some(hit) = storage.page::<ResidentSearchPage>(&key) {
+                observe_hit();
+                result.insert(reference, hit.batch.clone());
+            } else {
+                needed.insert(reference, (range, key));
+            }
         }
         let bytes = needed.values().map(|(range, _)| range.end - range.start).sum::<u64>();
         let whole = !needed.is_empty() && bytes >= self.length - self.length / 4
             && (!self.packed || self.length <= storage.scan_byte_limit() as u64 / 4);
         let mut groups: Vec<(std::ops::Range<u64>, Vec<_>)> = Vec::new();
-        for (reference, (range, fill)) in needed {
-            let entry = (reference, range.clone(), fill);
+        for (reference, (range, key)) in needed {
+            let entry = (reference, range.clone(), key);
             if let Some((previous, pages)) = groups.last_mut()
                 && (whole || range.start.saturating_sub(previous.end) <= gap && range.end - previous.start <= max_range) {
                 previous.end = previous.end.max(range.end);
@@ -442,23 +409,24 @@ impl TreeReader {
         let fetched = futures::stream::iter(groups).map(|(group, pages)| async move {
             let shared = OnceCell::<Buffer>::new();
             let mut result = Vec::with_capacity(pages.len());
-            for (reference, range, fill) in pages {
-                let batch = fill.get_or_try_init(|| async {
-                    let bytes = shared.get_or_try_init(|| async {
-                        observe_request(kind, group.end - group.start);
-                        let lease = if whole { storage.get(object).await? }
-                            else { storage.get_scan_range(object, group.clone()).await? };
-                        Ok::<_, rtdb_value::error::Anomaly>(Buffer::from(bytes::Bytes::from_owner(lease)))
-                    }).await?;
-                    let start = usize::try_from(range.start - group.start).map_err(fault)?;
-                    let length = usize::try_from(range.end - range.start).map_err(fault)?;
-                    if start.checked_add(length).is_none_or(|end| end > bytes.len()) {
-                        return Err(corrupt("Search planned range exceeds its returned bytes"));
-                    }
-                    let input = reference.authenticate(bytes.slice_with_length(start, length))?;
-                    self.decode(input, Some(cache), length <= cache.limit && length != bytes.len())
+            for (reference, range, key) in pages {
+                let bytes = shared.get_or_try_init(|| async {
+                    observe_request(kind, group.end - group.start);
+                    let lease = if whole { storage.get(object).await? }
+                        else { storage.get_scan_range(object, group.clone()).await? };
+                    Ok::<_, rtdb_value::error::Anomaly>(Buffer::from(bytes::Bytes::from_owner(lease)))
                 }).await?;
-                result.push((reference, batch.clone()));
+                let start = usize::try_from(range.start - group.start).map_err(fault)?;
+                let length = usize::try_from(range.end - range.start).map_err(fault)?;
+                if start.checked_add(length).is_none_or(|end| end > bytes.len()) {
+                    return Err(corrupt("Search planned range exceeds its returned bytes"));
+                }
+                let input = reference.authenticate(bytes.slice_with_length(start, length))?;
+                let charge = storage.admit(length);
+                let detach = charge.is_some() && length != bytes.len();
+                let batch = self.decode(input, detach)?;
+                let _ = storage.insert_page(&key, Arc::new(ResidentSearchPage { batch: batch.clone(), _charge: charge }));
+                result.push((reference, batch));
             }
             Ok::<_, rtdb_value::error::Anomaly>(result)
         }).buffer_unordered(8).try_collect::<Vec<_>>().await?;
@@ -633,7 +601,7 @@ mod tests {
         let store = Arc::new(MemoryStore::default());
         store.put(&object, bytes.into()).await?;
         let pool = Arc::new(BufferPool::new(store, limit, rtdb_testkit::monotonic()));
-        let source = PageSource::Remote(PageOwner::new(&pool, object, Arc::new(PageCache::new(0))));
+        let source = PageSource::Remote(PageOwner::new(&pool, object));
         let reader = TreeReader::new(source, length, TREE_FORMAT_VERSION, MemoryBudget::new(1 << 20));
 
         let batch = reader.page(root, PageKind::Directory).await?;

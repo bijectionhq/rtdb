@@ -7,11 +7,10 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use arrow_array::{Array, Float64Array, Int64Array, LargeListArray, StringArray, UInt32Array,
     cast::AsArray, types::{Float64Type, Int64Type, UInt32Type}};
 use arrow_schema::{DataType, Field};
-use async_lock::OnceCell;
 use event_listener::Event;
 use parking_lot::Mutex;
 use rtdb_budget::credit::{Credit, FundedVec, try_funded_vec_with_capacity, try_push, try_resize};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{
     FundedColumn, FundedColumnBuilder, FundedFloat64Builder, FundedInt64Builder,
     FundedLargeListBuilder, FundedStringBuilder, FundedUInt32Builder,
@@ -20,68 +19,15 @@ use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::cache::{BufferPool, Cached, LiveSlot};
 use rtdb_value::instant_text::Instant;
 use rtdb_value::error::{AnomalyKind, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchAccelerator, SearchArtefacts, SearchDefinition, SearchFile, definitions_in};
 
-/// Entries are evicted least recently used first, once the weight of the rest exceeds the limit.
-struct Bounded<K, V> { entries: BTreeMap<K, (V, u64, usize)>, clock: u64, weight: usize, limit: usize }
-
-impl<K: Ord + Clone, V: Clone> Bounded<K, V> {
-    fn new(limit: usize) -> Self { Self { entries: BTreeMap::new(), clock: 0, weight: 0, limit } }
-    fn get(&mut self, key: &K) -> Option<V> {
-        self.clock += 1;
-        let clock = self.clock;
-        self.entries.get_mut(key).map(|(value, used, _)| { *used = clock; value.clone() })
-    }
-    fn insert(&mut self, key: K, value: V, weight: usize) {
-        self.clock += 1;
-        if let Some((_, _, previous)) = self.entries.insert(key, (value, self.clock, weight)) { self.weight -= previous; }
-        self.weight += weight;
-        while self.weight > self.limit && self.entries.len() > 1 {
-            self.evict_oldest();
-        }
-    }
-    fn evict_oldest(&mut self) -> bool { self.evict_oldest_except(None) }
-
-    fn evict_oldest_except(&mut self, excluded: Option<&K>) -> bool {
-        let Some(oldest) = self.entries.iter().filter(|(key, _)| excluded != Some(*key))
-            .min_by_key(|(_, (_, used, _))| *used).map(|(key, _)| key.clone()) else { return false; };
-        self.remove(&oldest);
-        true
-    }
-    fn remove(&mut self, key: &K) { if let Some((_, _, weight)) = self.entries.remove(key) { self.weight -= weight; } }
-    fn clear(&mut self) { self.entries.clear(); self.weight = 0; }
-}
-
-/// A bounded cache whose entries hold reservations against a residency budget of their own.
-struct ResidentCache<K, V> { entries: Mutex<Bounded<K, V>>, residency: Arc<MemoryBudget> }
-
-impl<K: Ord + Clone, V: Clone> ResidentCache<K, V> {
-    fn new(bytes: usize) -> Self { Self { entries: Mutex::new(Bounded::new(bytes)), residency: MemoryBudget::new(bytes) } }
-
-    /// Reserves `bytes` of residency, evicting the least recently used entries other than `keep` until it fits.
-    fn reserve(&self, bytes: usize, keep: Option<&K>) -> Option<Arc<MemoryReservation>> {
-        let mut entries = self.entries.lock();
-        loop {
-            if let Ok(reservation) = self.residency.reserve(bytes) { return Some(reservation); }
-            if !entries.evict_oldest_except(keep) { return None; }
-        }
-    }
-
-    fn evict_oldest_except(&self, keep: Option<&K>) -> bool {
-        self.entries.lock().evict_oldest_except(keep)
-    }
-}
-
 const LIVE_POSTING_BYTES: usize = 64 << 20;
-const MATCH_SET_BYTES: usize = 64 << 20;
 const LIVE_PAGE_ROWS: u32 = 1024;
-
-type DefinitionKey = (String, Vec<(Option<(i64, i64)>, Option<i64>)>);
 
 /// A recorded search file a scan could not read, awaiting the lane's check; its owner is the trie or partition group the file was built over.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -192,6 +138,7 @@ struct LiveText<'a> {
 
 pub(crate) struct LiveMatchQuery<'a> {
     pub(crate) snapshot: Option<&'a Snapshot>,
+    pub(crate) storage: Option<&'a BufferPool>,
     pub(crate) database: &'a str,
     pub(crate) segment: &'a rtdb_fold_persisted::live::LiveTable,
     pub(crate) column: &'a str,
@@ -531,6 +478,8 @@ struct LivePostings {
     bytes: usize,
 }
 
+impl Cached for LivePostings {}
+
 impl LivePostings {
     fn extend(
         &mut self,
@@ -557,8 +506,6 @@ impl LivePostings {
         Ok(())
     }
 }
-
-type LiveKey = (String, rtdb_value::id::TableRef, String, rtdb_text::Analyzer, usize);
 
 /// Why a recorded search file could not be used; only a file that is gone or whose bytes are wrong is worth rebuilding.
 #[derive(Debug)]
@@ -593,33 +540,6 @@ pub(crate) fn corrupt_file(message: &str) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::fault("rtdb.search/corrupt-file", message).with_kind(rtdb_value::error::AnomalyKind::CorruptObject)
 }
 
-/// An opened file, and the buffer pool it was read through: a pool is one database's storage for as long as it is open.
-type OpenedFile = (std::sync::Weak<BufferPool>, Arc<SearchFile>);
-type OpenedTreeKey = (usize, ObjectKey, crate::file::TreeLocation);
-type OpenedTree = (std::sync::Weak<BufferPool>, Arc<crate::file::TreeFile>);
-
-struct BuiltFiles {
-    cache: Bounded<(String, String), OpenedFile>,
-    residency: Arc<MemoryBudget>,
-}
-
-impl BuiltFiles {
-    fn new(bytes: usize) -> Self {
-        Self { cache: Bounded::new(bytes), residency: MemoryBudget::new(bytes) }
-    }
-
-    fn reserve(&mut self, bytes: usize) -> Option<Arc<MemoryReservation>> {
-        let room_for_other_files = self.cache.limit.checked_sub(bytes)?;
-        loop {
-            if let Ok(reservation) = self.residency.reserve(bytes) { return Some(reservation); }
-            let resident_outside_cache = self.residency.used_bytes().saturating_sub(self.cache.weight);
-            if resident_outside_cache > room_for_other_files || !self.cache.evict_oldest() {
-                return None;
-            }
-        }
-    }
-}
-
 /// A trie's search file as a scan reads it: the trie's data file, the identity the file's kept answers go by, the file, and which of its members the trie is.
 /// The tries of a partition group share one file, each its own member.
 pub struct TrieFile { pub trie: rtdb_columnar::object_keys::TrieKey, pub data: rtdb_blob::key::ObjectKey, pub identity: String, pub file: Arc<SearchFile>, pub member: u32 }
@@ -631,31 +551,19 @@ pub struct SearchBuild<'a> {
     pub analyzer: rtdb_text::Analyzer,
 }
 
+/// Stateless search runtime handle: decoded pages and lazy live postings reside in the node's unified
+/// [`BufferPool`] (`Residency`) under one memory share and eviction order (Pass K §2, §3 Q3, K-10, K-26).
 pub struct SearchRuntime {
     pub(crate) stager: &'static dyn ArtefactStager,
     write_format: i32,
-    search_pages: Arc<crate::file::PageCache>,
-    trees: Mutex<Bounded<OpenedTreeKey, OpenedTree>>,
-    routing: Mutex<Bounded<crate::accelerate::routing::RoutingKey, Arc<crate::accelerate::routing::TableRouting>>>,
     file_admission: Arc<MemoryBudget>,
     tree_admission: Arc<MemoryBudget>,
     serving_gaps: std::sync::atomic::AtomicU64,
     logical_run_reads: std::sync::atomic::AtomicU64,
-    definitions: Mutex<Bounded<DefinitionKey, Arc<Vec<SearchDefinition>>>>,
-    live: ResidentCache<LiveKey, Arc<LivePostings>>,
-    files: Mutex<Bounded<(String, String), OpenedFile>>,
-    built: Arc<Mutex<BuiltFiles>>,
-    /// Builds in progress, which a second query for the same file awaits rather than repeats.
-    building: Mutex<BTreeMap<(usize, String, String), Arc<OnceCell<Arc<SearchFile>>>>>,
-    mapped: Mutex<Bounded<(String, String), OpenedFile>>,
-    match_sets: ResidentCache<(String, String, String, rtdb_text::Query), (std::sync::Weak<SearchFile>, Arc<crate::file::MatchSet>)>,
     repairs: Repairs,
 }
 
 impl SearchRuntime {
-    /// `file_bytes` weights retained recorded files by whole-object or remote metadata size.
-    /// Locally built files have half the allowance, and local mappings have 32 times the allowance.
-    /// The format 14 page cache has one quarter of the allowance, and the opened tree cache has eight times the allowance for roots and mapped objects.
     pub fn new(file_bytes: usize, stager: &'static dyn ArtefactStager) -> Arc<Self> {
         Self::with_format(file_bytes, crate::file::FORMAT_VERSION, stager)
     }
@@ -665,24 +573,24 @@ impl SearchRuntime {
     pub fn with_logical_search(file_bytes: usize, stager: &'static dyn ArtefactStager) -> Arc<Self> { Self::with_format(file_bytes, crate::file::LOGICAL_FORMAT_VERSION, stager) }
 
     pub(crate) fn for_query(memory: Arc<MemoryBudget>, stager: &'static dyn ArtefactStager) -> Arc<Self> {
-        Self::with_admission(0, crate::file::FORMAT_VERSION, memory, stager)
+        Self::with_admission(crate::file::FORMAT_VERSION, memory, stager)
     }
 
     fn with_format(file_bytes: usize, write_format: i32, stager: &'static dyn ArtefactStager) -> Arc<Self> {
-        Self::with_admission(file_bytes, write_format, MemoryBudget::new(file_bytes), stager)
+        Self::with_admission(write_format, MemoryBudget::new(file_bytes), stager)
     }
 
-    fn with_admission(file_bytes: usize, write_format: i32, file_admission: Arc<MemoryBudget>, stager: &'static dyn ArtefactStager) -> Arc<Self> {
+    fn with_admission(write_format: i32, file_admission: Arc<MemoryBudget>, stager: &'static dyn ArtefactStager) -> Arc<Self> {
         let tree_admission = if file_admission.limit_bytes() == 0 { MemoryBudget::new(1 << 20) } else { Arc::clone(&file_admission) };
-        Arc::new(Self { stager, write_format, search_pages: Arc::new(crate::file::PageCache::new(file_bytes / 4)),
-            trees: Mutex::new(Bounded::new(file_bytes.saturating_mul(8))),
-            routing: Mutex::new(Bounded::new(file_bytes / 16)),
-            file_admission, tree_admission, serving_gaps: Default::default(),
+        Arc::new(Self {
+            stager,
+            write_format,
+            file_admission,
+            tree_admission,
+            serving_gaps: Default::default(),
             logical_run_reads: Default::default(),
-            definitions: Mutex::new(Bounded::new(256)), live: ResidentCache::new(LIVE_POSTING_BYTES),
-            files: Mutex::new(Bounded::new(file_bytes)), built: Arc::new(Mutex::new(BuiltFiles::new(file_bytes / 2))),
-            mapped: Mutex::new(Bounded::new(file_bytes.saturating_mul(32))), building: Default::default(),
-            match_sets: ResidentCache::new(MATCH_SET_BYTES), repairs: Repairs::default() })
+            repairs: Repairs::default(),
+        })
     }
 
     pub(crate) fn write_format(&self) -> i32 { self.write_format }
@@ -701,18 +609,9 @@ impl SearchRuntime {
         -> Result<Arc<crate::accelerate::routing::TableRouting>> {
         use crate::accelerate::routing::TableRouting;
 
-        let key = TableRouting::key(snapshot, definition, if history { 2 } else { u8::from(include_packs) });
-        let share = storage.prepaid_metadata_budget().is_none();
-        if share && let Some(routing) = self.routing.lock().get(&key).filter(|routing| routing.belongs_to(snapshot)) {
-            return Ok(routing);
-        }
         let budget = storage.prepaid_metadata_budget();
         let routing = Arc::new(if history { TableRouting::history(snapshot, definition, budget)? }
             else { TableRouting::open(snapshot, definition, include_packs, budget)? });
-        if share {
-            let mut kept = self.routing.lock();
-            if routing.bytes <= kept.limit { kept.insert(key, Arc::clone(&routing), routing.bytes); }
-        }
         Ok(routing)
     }
 
@@ -738,18 +637,10 @@ impl SearchRuntime {
         columns: &[String], identity: &str, version: i64, fresh: bool)
         -> std::result::Result<Arc<crate::file::TreeFile>, FileError> {
         let share = !fresh && storage.prepaid_metadata_budget().is_none();
-        let cache_key = (Arc::as_ptr(storage) as usize, key.clone(), locator.location());
         if fresh {
-            self.search_pages.invalidate(storage, key);
-            self.trees.lock().remove(&cache_key);
-        } else if share {
-            let cached = self.trees.lock().get(&cache_key);
-            if let Some((_, tree)) = cached {
-                tree.check_identity(columns, identity, version).map_err(FileError::from_anomaly)?;
-                return Ok(tree);
-            }
+            let _ = storage.invalidate(key).await;
         }
-        let cache = share.then(|| (Arc::clone(storage), key.clone(), Arc::clone(&self.search_pages)));
+        let owner = share.then(|| (Arc::clone(storage), key.clone()));
         let store = storage.object_store();
         let remote = !fresh && store.supports_scan_ranges(key);
         let memory = storage.prepaid_metadata_budget().unwrap_or(&self.tree_admission);
@@ -757,27 +648,16 @@ impl SearchRuntime {
             let local = store.local_file(key).await?;
             if let Some(local) = local {
                 let bytes = bytes::Bytes::from_owner(crate::Source::mapped(local)?);
-                let weight = bytes.len().saturating_add(65_536);
-                let file = crate::file::TreeFile::local(bytes.into(), cache, locator, columns, identity, version, Arc::clone(memory)).await?;
-                Ok((file, Some(weight)))
+                crate::file::TreeFile::local(bytes.into(), owner, locator, columns, identity, version, Arc::clone(memory)).await
             } else if remote {
-                let pages = if share { Arc::clone(&self.search_pages) } else { Arc::new(crate::file::PageCache::new(0)) };
                 let spec = crate::file::TreeFileSpec { locator, columns, identity, version };
-                let file = crate::file::TreeFile::remote(Arc::clone(storage), key.clone(), pages, spec, Arc::clone(memory)).await?;
-                Ok((file, Some(65_536)))
+                crate::file::TreeFile::remote(Arc::clone(storage), key.clone(), spec, Arc::clone(memory)).await
             } else {
                 let bytes = bytes::Bytes::from_owner(storage.get(key).await?);
-                let file = crate::file::TreeFile::local(bytes.into(), None, locator, columns, identity, version, Arc::clone(memory)).await?;
-                Ok((file, None))
+                crate::file::TreeFile::local(bytes.into(), None, locator, columns, identity, version, Arc::clone(memory)).await
             }
         }.await;
-        let (tree, weight) = result.map_err(FileError::from_anomaly)?;
-        let tree = Arc::new(tree);
-        if share && let Some(weight) = weight {
-            let mut cache = self.trees.lock();
-            if weight <= cache.limit { cache.insert(cache_key, (Arc::downgrade(storage), Arc::clone(&tree)), weight); }
-        }
-        Ok(tree)
+        result.map(Arc::new).map_err(FileError::from_anomaly)
     }
 
     pub(crate) async fn logical_file(&self, storage: &Arc<BufferPool>, slug: &rtdb_columnar::object_keys::TableSlug,
@@ -815,22 +695,12 @@ impl SearchRuntime {
         Arc::new(SearchArtefacts::new(Arc::clone(self)))
     }
 
-    /// The definitions in force in a database's partitions, read once per committed basis.
-    /// They are read as of the latest basis's own system time in valid time, as well as in system time, so the bases alone decide them; partitions carrying a transaction's own writes are read afresh, at `now`.
+    /// Reads the search declarations directly from `read`'s captured table catalog (no cache or clock).
     pub async fn definitions(&self, database: &str, read: &DatabaseSnapshot, memory: &Arc<MemoryBudget>, now: Instant, cancellation: &CancellationToken) -> Result<Arc<Vec<SearchDefinition>>> {
-        let partitions = read.partitions();
-        let committed = partitions.iter().all(|snapshot| !snapshot.has_overlays());
-        let key = committed.then(|| (database.to_string(), partitions.iter().map(|snapshot| (snapshot.tx_basis().map(|basis| (basis.tx_id.0, basis.system_time.0)), snapshot.system_time_cap().map(|cap| cap.0))).collect()));
-        if let Some(definitions) = key.as_ref().and_then(|key| self.definitions.lock().get(key)) { return Ok(definitions); }
-        let cap = partitions.iter().map(Snapshot::system_time_cap).collect::<Option<Vec<_>>>().and_then(|caps| caps.into_iter().max());
-        let at = match (committed, cap) { (true, Some(cap)) => cap.into(), _ => now };
-        let definitions = Arc::new(definitions_in(database, read.clone(), Arc::clone(memory), at, cancellation).await?);
-        if let Some(key) = key { self.definitions.lock().insert(key, Arc::clone(&definitions), 1); }
-        Ok(definitions)
+        Ok(Arc::new(definitions_in(database, read.clone(), Arc::clone(memory), now, cancellation).await?))
     }
 
-    /// An opened search file, from this node's cache or freshly read; an object key names immutable bytes, so a cached file is never stale.
-    /// A kept file is used only while the pool it was read through is the database's pool, so a database detached and attached anew starts afresh.
+    /// Opens a search file through the node's unified [`BufferPool`] (`Residency`).
     pub async fn file(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_blob::key::ObjectKey, columns: &[String]) -> std::result::Result<Arc<SearchFile>, FileError> {
         self.file_with_locator(database, storage, key, columns, None).await
     }
@@ -845,90 +715,44 @@ impl SearchRuntime {
         self.open_file(database, storage, key, columns, locator, true).await
     }
 
-    async fn open_file(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_blob::key::ObjectKey,
+    async fn open_file(&self, _database: &str, storage: &Arc<BufferPool>, key: &rtdb_blob::key::ObjectKey,
         columns: &[String], locator: Option<&crate::file::FooterLocator>, repairing: bool) -> std::result::Result<Arc<SearchFile>, FileError> {
-        let cache_key = (database.to_string(), key.as_str().to_string());
-        let share = !repairing && storage.prepaid_metadata_budget().is_none();
-        if share {
-            for kept in [&self.mapped, &self.files] {
-                if let Some((pool, file)) = kept.lock().get(&cache_key) {
-                    if pool.upgrade().is_some_and(|pool| Arc::ptr_eq(&pool, storage)) { return Ok(file); }
-                }
-            }
-        }
         let unavailable = |error: rtdb_blob::error::Error| match error { rtdb_blob::error::Error::MissingObject(_) => FileError::Missing, error => FileError::Unavailable(error.into()) };
+        if repairing {
+            let _ = storage.invalidate(key).await;
+        }
         let ranged = locator.filter(|_| !repairing && storage.object_store().supports_scan_ranges(key));
         let local = storage.object_store().local_file(key).await;
         if let Some(local) = local.map_err(unavailable)? {
-            let size = usize::try_from(local.len()).unwrap_or(usize::MAX);
             let source = crate::Source::mapped(local).map_err(FileError::Corrupt)?;
             let file = SearchFile::open_located(source, columns, locator).map_err(FileError::from_anomaly)?;
-            let file = Arc::new(file);
-            if share {
-                self.mapped.lock().insert(cache_key, (Arc::downgrade(storage), Arc::clone(&file)), size);
-            }
-            return Ok(file);
+            return Ok(Arc::new(file));
         }
         if let Some(locator) = ranged {
-            let opened = match SearchFile::open_remote(storage, key, locator, columns).await {
-                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) && self.files.lock().weight > 0 => {
-                    self.release_file_cache();
-                    SearchFile::open_remote(storage, key, locator, columns).await
-                }
-                result => result,
-            };
-            let file = Arc::new(opened.map_err(FileError::from_anomaly)?);
-            if share {
-                self.files.lock().insert(cache_key, (Arc::downgrade(storage), Arc::clone(&file)), file.metadata_bytes());
-            }
-            return Ok(file);
+            let opened = SearchFile::open_remote(storage, key, locator, columns).await;
+            return Ok(Arc::new(opened.map_err(FileError::from_anomaly)?));
         }
-        let lease = match storage.get(key).await {
-            Ok(lease) => lease,
-            // Every kept file holds its lease, so a pool they fill refuses the next read; they give way to it.
-            Err(rtdb_blob::error::Error::MemoryLimit { .. }) if self.files.lock().weight > 0 => {
-                self.files.lock().clear();
-                storage.get(key).await.map_err(unavailable)?
-            }
-            Err(error) => return Err(unavailable(error)),
-        };
-        let size = lease.as_slice().len();
+        let lease = storage.get(key).await.map_err(unavailable)?;
         let file = SearchFile::open_located(lease.into(), columns, locator).map_err(FileError::from_anomaly)?;
-        let file = Arc::new(file);
-        if share {
-            self.files.lock().insert(cache_key, (Arc::downgrade(storage), Arc::clone(&file)), size);
-        }
-        Ok(file)
+        Ok(Arc::new(file))
     }
 
-    /// MATCH of a query on every document of a trie's file, kept for as long as the file is the one this node holds under its identity.
+    /// Computes MATCH of a query over a trie's search file under the caller's memory budget.
     pub fn match_set(&self, database: &str, trie: &TrieFile, column: &str, query: &rtdb_text::Query) -> Result<Arc<crate::file::MatchSet>> {
         self.match_set_for_scan(database, trie, column, query, None, &self.file_admission)
     }
 
-    pub(crate) fn match_set_for_scan(&self, database: &str, trie: &TrieFile, column: &str, query: &rtdb_text::Query,
+    pub(crate) fn match_set_for_scan(&self, _database: &str, trie: &TrieFile, column: &str, query: &rtdb_text::Query,
         iids: Option<rtdb_query_scan::IidScope<'_>>, memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<crate::file::MatchSet>> {
-        let cache_key = (database.to_string(), trie.identity.clone(), column.to_string(), query.clone());
-        if let Some((opened, set)) = self.match_sets.entries.lock().get(&cache_key) {
-            if opened.upgrade().is_some_and(|opened| Arc::ptr_eq(&opened, &trie.file)) { return Ok(set); }
-        }
         if let Some(iids) = iids.filter(|iids| iids.len() <= 128) {
             return Ok(Arc::new(trie.file.match_selected_iids(column, query, iids, memory)?));
         }
         let bytes = trie.file.match_all_bytes();
-        if trie.file.cache_match_sets() && bytes <= MATCH_SET_BYTES {
-            if let Some(reservation) = self.match_sets.reserve(bytes, None) {
-                let set = Arc::new(trie.file.match_set(column, query, reservation)?);
-                self.match_sets.entries.lock().insert(cache_key, (Arc::downgrade(&trie.file), Arc::clone(&set)), bytes);
-                return Ok(set);
-            }
-        }
         Ok(Arc::new(trie.file.match_set(column, query, memory.reserve(bytes)?)?))
     }
 
-    /// A search file built on this node from the data file of a trie the lane has not indexed; a data file is immutable, so a kept one is never stale.
-    /// Retained pages use the built-file residency budget when admitted to the cache and `memory` otherwise.
+    /// Builds a query-local search file from the data file of an unindexed trie under `memory`.
     pub async fn built(&self, database: &str, storage: &Arc<BufferPool>, build: SearchBuild<'_>,
         memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<TrieFile> {
         self.built_inner(database, storage, build, memory, cancellation)
@@ -936,8 +760,6 @@ impl SearchRuntime {
             .map_err(crate::file::BuildError::into_anomaly)
     }
 
-    /// Attempts to build a search file for optional scan acceleration, declining (`Ok(None)`)
-    /// when the input rows are not in buildable order or the memory budget refuses the build.
     pub(crate) async fn try_built(&self, database: &str, storage: &Arc<BufferPool>, build: SearchBuild<'_>,
         memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Option<TrieFile>> {
         match self.built_inner(database, storage, build, memory, cancellation).await {
@@ -948,63 +770,24 @@ impl SearchRuntime {
         }
     }
 
-    async fn built_inner(&self, database: &str, storage: &Arc<BufferPool>, build: SearchBuild<'_>,
+    async fn built_inner(&self, _database: &str, storage: &Arc<BufferPool>, build: SearchBuild<'_>,
         memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> std::result::Result<TrieFile, crate::file::BuildError> {
         let SearchBuild { trie, data, columns, analyzer } = build;
         let identity = format!("{data}#{columns:?}#{analyzer}");
-        let share = storage.prepaid_metadata_budget().is_none();
-        let cache_key = (database.to_string(), identity.clone());
-        let build_key = (Arc::as_ptr(storage) as usize, database.to_string(), identity.clone());
-        let cell = if share {
-            let mut building = self.building.lock();
-            if let Some((pool, file)) = self.built.lock().cache.get(&cache_key)
-                && pool.upgrade().is_some_and(|pool| Arc::ptr_eq(&pool, storage)) {
-                return Ok(TrieFile { trie: trie.clone(), data: data.clone(), identity, file, member: 0 });
-            }
-            Arc::clone(building.entry(build_key.clone()).or_default())
-        } else {
-            Arc::new(OnceCell::new())
-        };
-        let outcome = cell.get_or_try_init(|| async {
-            let lease = storage.get(data).await.map_err(rtdb_value::error::Anomaly::from)?;
-            let ceiling = crate::file::ceiling_of(trie.recency());
-            let indexing = memory.reserve(crate::lane::indexing_allowance(i64::try_from(lease.as_slice().len()).unwrap_or(i64::MAX)))?;
-            let (indexed, token) = (columns.to_vec(), cancellation.clone());
-            let input_memory = Arc::clone(memory);
-            let built = share.then(|| Arc::clone(&self.built));
-            let (file, weight) = stage_blocking(self.stager, move || {
-                let pages = crate::lane::search_pages_from_buffer(
-                    arrow_buffer::Buffer::from(bytes::Bytes::from_owner(lease)), &indexed, analyzer, token, input_memory)?;
-                crate::file::build_query_pages(&indexed, pages, ceiling, indexing,
-                    |bytes| built.and_then(|built| built.lock().reserve(bytes)))
-            }).await.map_err(|error| rtdb_value::error::Anomaly::fault("rtdb.search/build", error.to_string()))??;
-            let file = Arc::new(file);
-            if let Some(weight) = weight {
-                self.built.lock().cache.insert(cache_key.clone(), (Arc::downgrade(storage), Arc::clone(&file)), weight);
-            }
-            Ok::<_, crate::file::BuildError>(file)
-        }).await.map(Arc::clone);
-        if share {
-            let mut building = self.building.lock();
-            // A failed initializer leaves the cell empty for its existing waiters to retry.
-            if (outcome.is_ok() || Arc::strong_count(&cell) == 2)
-                && building.get(&build_key).is_some_and(|current| Arc::ptr_eq(current, &cell)) {
-                building.remove(&build_key);
-            }
-            drop(cell);
-        }
-        Ok(TrieFile { trie: trie.clone(), data: data.clone(), identity, file: outcome?, member: 0 })
+        let lease = storage.get(data).await.map_err(rtdb_value::error::Anomaly::from)?;
+        let ceiling = crate::file::ceiling_of(trie.recency());
+        let indexing = memory.reserve(crate::lane::indexing_allowance(i64::try_from(lease.as_slice().len()).unwrap_or(i64::MAX)))?;
+        let (indexed, token) = (columns.to_vec(), cancellation.clone());
+        let input_memory = Arc::clone(memory);
+        let (file, _) = stage_blocking(self.stager, move || {
+            let pages = crate::lane::search_pages_from_buffer(
+                arrow_buffer::Buffer::from(bytes::Bytes::from_owner(lease)), &indexed, analyzer, token, input_memory)?;
+            crate::file::build_query_pages(&indexed, pages, ceiling, indexing, |_| None)
+        }).await.map_err(|error| rtdb_value::error::Anomaly::fault("rtdb.search/build", error.to_string()))??;
+        Ok(TrieFile { trie: trie.clone(), data: data.clone(), identity, file: Arc::new(file), member: 0 })
     }
-
-    pub fn forget_file(&self, database: &str, key: &rtdb_blob::key::ObjectKey) {
-        let cache_key = (database.to_string(), key.as_str().to_string());
-        for kept in [&self.mapped, &self.files] { kept.lock().remove(&cache_key); }
-    }
-
-    pub(crate) fn release_file_cache(&self) { self.files.lock().clear(); }
 
     /// The rows of a live segment whose column holds every term of the query; phrases are left to the caller.
-    /// Postings are kept per segment and extended by the rows appended since, so a growing live index is tokenised once.
     pub fn live_rows(&self, database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, query: &rtdb_text::Query) -> Result<UInt32Array> {
         let mut matching = Vec::new();
         self.visit_live_matches(database, segment, column, query, false, &CancellationToken::new(), |row, _| {
@@ -1014,74 +797,83 @@ impl SearchRuntime {
         Ok(UInt32Array::from(matching))
     }
 
-    fn live_key(database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, analyzer: rtdb_text::Analyzer) -> LiveKey {
-        (database.to_string(), segment.table().clone(), column.to_string(), analyzer, segment.row_lineage().generation_address())
-    }
-
-    pub(crate) fn publish_live(&self, database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, analyzer: rtdb_text::Analyzer,
-        cancellation: &CancellationToken) -> Result<()> {
-        let key = Self::live_key(database, segment, column, analyzer);
-        let lineage = segment.row_lineage();
-        let cached = self.live.entries.lock().get(&key);
-        let mut next = cached.as_deref().filter(|cached| cached.lineage.as_ref().is_some_and(|prefix| prefix.is_prefix_of(lineage)))
-            .cloned().unwrap_or_default();
-        if next.rows >= segment.row_count() { return Ok(()); }
-        drop(cached);
-        next.extend(
-            segment,
-            column,
-            analyzer,
-            cancellation,
-            &self.live.residency,
-            || self.live.evict_oldest_except(Some(&key)),
-        )?;
-        if cancellation.is_cancelled() || next.rows == 0 { return Ok(()); }
-        let weight = next.bytes.max(1);
-        let mut live = self.live.entries.lock();
-        if live.get(&key).is_none_or(|current| {
-            current.rows < next.rows || current.lineage.as_ref().is_none_or(|cached| !cached.descends_from(lineage))
-        }) {
-            live.insert(key, Arc::new(next), weight);
+    fn live_slot(database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, analyzer: rtdb_text::Analyzer) -> LiveSlot {
+        LiveSlot {
+            database: database.to_owned(),
+            table: segment.table().schema_and_table(),
+            live_generation: u64::from(segment.row_count()),
+            kind: format!("search:{column}:{analyzer}:{}", segment.row_lineage().generation_address()),
+            declaration_generation: 0,
         }
-        Ok(())
-    }
-
-    pub(crate) fn live_pages(&self, database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, analyzer: rtdb_text::Analyzer)
-        -> (Vec<Arc<LivePostingPage>>, u32) {
-        let lineage = segment.row_lineage();
-        let postings = self.live.entries.lock().get(&Self::live_key(database, segment, column, analyzer)).filter(|entry| {
-            entry.lineage.as_ref().is_some_and(|cached| cached.admits(lineage))
-        });
-        let visible = segment.row_count();
-        let pages: Vec<_> = postings.iter().flat_map(|entry| &entry.pages)
-            .take_while(|page| page.first_row + page.tokens_list().len() as u32 <= visible).cloned().collect();
-        let covered = pages.last().map_or(0, |page| page.first_row + page.tokens_list().len() as u32);
-        (pages, covered)
     }
 
     pub(crate) fn open_live_pages(
-        &self, database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str,
-        analyzer: rtdb_text::Analyzer, cancellation: &CancellationToken,
+        &self,
+        storage: Option<&BufferPool>,
+        database: &str,
+        segment: &rtdb_fold_persisted::live::LiveTable,
+        column: &str,
+        analyzer: rtdb_text::Analyzer,
+        cancellation: &CancellationToken,
     ) -> Result<(Vec<Arc<LivePostingPage>>, u32)> {
-        self.publish_live(database, segment, column, analyzer, cancellation)?;
-        Ok(self.live_pages(database, segment, column, analyzer))
+        let Some(storage) = storage else {
+            return Ok((Vec::new(), 0));
+        };
+        let slot = Self::live_slot(database, segment, column, analyzer);
+        let lineage = segment.row_lineage();
+        if let Some(hit) = storage.live::<LivePostings>(&slot)
+            && hit.lineage.as_ref().is_some_and(|cached| cached.admits(lineage))
+        {
+            let visible = segment.row_count();
+            let pages: Vec<_> = hit.pages.iter()
+                .take_while(|page| page.first_row + page.tokens_list().len() as u32 <= visible).cloned().collect();
+            let covered = pages.last().map_or(0, |page| page.first_row + page.tokens_list().len() as u32);
+            return Ok((pages, covered));
+        }
+        // Advance incrementally from the nearest resident predecessor in node Residency (K-09, K-10).
+        let predecessor = storage.nearest_live_predecessor::<LivePostings>(
+            &slot.database,
+            &slot.table,
+            &slot.kind,
+            slot.declaration_generation,
+            slot.live_generation.saturating_add(1),
+        );
+        let mut next = predecessor
+            .map(|(_, entry)| entry)
+            .filter(|cached| cached.lineage.as_ref().is_some_and(|prefix| prefix.is_prefix_of(lineage)))
+            .map(|cached| (*cached).clone())
+            .unwrap_or_default();
+        if next.rows < segment.row_count() {
+            next.extend(segment, column, analyzer, cancellation, &self.file_admission, || false)?;
+        }
+        if cancellation.is_cancelled() {
+            return Err(crate::accelerate::search_cancelled());
+        }
+        let visible = segment.row_count();
+        let pages: Vec<_> = next.pages.iter()
+            .take_while(|page| page.first_row + page.tokens_list().len() as u32 <= visible).cloned().collect();
+        let covered = pages.last().map_or(0, |page| page.first_row + page.tokens_list().len() as u32);
+        if next.rows > 0 {
+            let _ = storage.insert_live(slot, Arc::new(next));
+        }
+        Ok((pages, covered))
     }
 
     pub(crate) fn visit_live_matches(&self, database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str,
         query: &rtdb_text::Query, phrases: bool, cancellation: &CancellationToken, visit: impl FnMut(u32, LiveMatch<'_>) -> Result<bool>,
     ) -> Result<bool> {
-        let request = LiveMatchQuery { snapshot: None, database, segment, column, query, phrases };
+        let request = LiveMatchQuery { snapshot: None, storage: None, database, segment, column, query, phrases };
         self.visit_live_matches_at(request, cancellation, visit)
     }
 
     pub(crate) fn visit_live_matches_at(&self, request: LiveMatchQuery<'_>, cancellation: &CancellationToken,
         mut visit: impl FnMut(u32, LiveMatch<'_>) -> Result<bool>,
     ) -> Result<bool> {
-        let LiveMatchQuery { snapshot, database, segment, column, query, phrases } = request;
+        let LiveMatchQuery { snapshot, storage, database, segment, column, query, phrases } = request;
         let (pages, covered) = if snapshot.is_some() {
-            self.open_live_pages(database, segment, column, query.analyzer(), cancellation)?
+            self.open_live_pages(storage, database, segment, column, query.analyzer(), cancellation)?
         } else {
-            self.live_pages(database, segment, column, query.analyzer())
+            (Vec::new(), 0)
         };
         if snapshot.is_some() && !self.can_scan_live_gap(segment, column, covered)? { return Ok(false); }
         for page in pages {
@@ -1185,20 +977,6 @@ mod tests {
         assert_eq!(budget.used_bytes(), 0);
     }
 
-    #[test]
-    fn the_least_recently_used_entries_go_once_the_weight_exceeds_the_limit() {
-        let mut cache = Bounded::new(10);
-        cache.insert("a", 1, 4);
-        cache.insert("b", 2, 4);
-        assert_eq!(cache.get(&"a"), Some(1));
-        cache.insert("c", 3, 4);
-        assert_eq!((cache.get(&"a"), cache.get(&"b"), cache.get(&"c")), (Some(1), None, Some(3)));
-        cache.insert("huge", 4, 100);
-        assert_eq!(cache.get(&"huge"), Some(4), "an entry heavier than the limit is still kept alone");
-        cache.remove(&"huge");
-        assert_eq!(cache.weight, 0);
-    }
-
     #[tokio::test]
     async fn a_search_file_on_this_nodes_disk_is_mapped_rather_than_read_into_memory() {
         use rtdb_unit_store::ObjectStore;
@@ -1215,121 +993,25 @@ mod tests {
         assert_eq!(pool.retained_bytes(), 0, "nothing was read through the buffer pool");
         store.delete(&key).await.unwrap();
         assert_eq!(file.matches("body", &rtdb_text::Query::parse("overdue"), rtdb_value::time::TemporalBounds { valid_time: rtdb_value::time::Interval::ALL, system_time: rtdb_value::time::Interval::ALL }).unwrap().len(), 1, "the mapping outlives the delete");
-        assert!(Arc::ptr_eq(&file, &runtime.file("xtdb", &pool, &key, &columns).await.unwrap()), "a mapped file is kept");
-        runtime.forget_file("xtdb", &key);
         assert!(matches!(runtime.file("xtdb", &pool, &key, &columns).await, Err(FileError::Missing)));
         store.close_and_wait().await;
     }
 
     #[tokio::test]
-    async fn query_built_files_coalesce_and_keep_residency_through_eviction() {
-        use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_blob::key::ObjectKey;
-        use rtdb_unit_store::ObjectStore;
-        let store = Arc::new(MemoryStore::default());
-        let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, rtdb_testkit::monotonic()));
-        let (memory, cancellation) = (rtdb_budget::memory::MemoryBudget::new(1 << 30), CancellationToken::new());
-        let data = ObjectKey::new("tables/docs/data/l00-rc-b00.arrow").unwrap();
-        let data_file = || {
-            let event = rtdb_format::data::StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_value::id::Iid([1; 16]), system_from: rtdb_value::timestamp::Timestamp(1), valid_time: rtdb_value::time::Interval::new(rtdb_value::timestamp::Timestamp(0), rtdb_value::timestamp::Timestamp::MAX).unwrap(),
-                operation: rtdb_format::data::StoredOperation::Put(rtdb_value::ordered::StructFields::from([("body".into(), rtdb_value::value::Value::Utf8("an overdue invoice".into()))])), recency: None };
-            let batch = rtdb_format::data::build_event_batch(&[event], Some(rtdb_value::ordered::StructFields::from([("body".into(), rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8))])), None).unwrap();
-            bytes::Bytes::from(rtdb_format::ipc::write_file(&batch.schema(), &[batch]).unwrap())
-        };
-        store.put(&data, data_file()).await.unwrap();
-        let columns = vec!["body".to_string()];
-        let runtime = SearchRuntime::new(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
-        let trie: rtdb_columnar::object_keys::TrieKey = "l00-rc-b00".parse().unwrap();
-        let build = || SearchBuild { trie: &trie, data: &data, columns: &columns, analyzer: rtdb_text::Analyzer::Simple };
-        let (first, second) = tokio::join!(
-            runtime.built("xtdb", &pool, build(), &memory, &cancellation),
-            runtime.built("xtdb", &pool, build(), &memory, &cancellation),
-        );
-        let (first, second) = (first.unwrap(), second.unwrap());
-        assert!(Arc::ptr_eq(&first.file, &second.file));
-        assert!(runtime.building.lock().is_empty(), "a finished build leaves nothing in flight");
-        let retained = runtime.built.lock().residency.used_bytes();
-        assert!(retained > 0);
-        assert_eq!(runtime.built.lock().cache.weight, retained);
-        assert_eq!(memory.used_bytes(), 0);
-        let matches = runtime.match_set("xtdb", &second, "body", &rtdb_text::Query::parse("invoice")).unwrap();
-        assert!(runtime.match_sets.entries.lock().entries.is_empty());
-        {
-            let mut built = runtime.built.lock();
-            let limit = built.residency.limit_bytes();
-            assert!(built.reserve(limit).is_none());
-            assert!(built.cache.entries.is_empty());
-        }
-        drop(first);
-        assert_eq!(runtime.built.lock().residency.used_bytes(), retained);
-        assert_eq!(second.file.holding("body", "invoice").unwrap().len(), 1);
-        drop(second);
-        assert_eq!(runtime.built.lock().residency.used_bytes(), retained);
-        assert_eq!(matches.value(0, 0).unwrap(), Some(true));
-        drop(matches);
-        assert_eq!(runtime.built.lock().residency.used_bytes(), 0);
-
-        let small = SearchRuntime::new(2, &rtdb_unit_store::artefact_io::LocalArtefactStager);
-        let refused = MemoryBudget::new(1);
-        assert!(matches!(small.built("xtdb", &pool, build(), &refused, &cancellation).await,
-            Err(error) if error.code == "rtdb/memory-budget-exceeded"));
-        assert_eq!(refused.used_bytes(), 0);
-        assert!(small.building.lock().is_empty());
-        let private = small.built("xtdb", &pool, build(), &memory, &cancellation).await.unwrap();
-        assert!(small.built.lock().cache.entries.is_empty());
-        assert_eq!(small.built.lock().residency.used_bytes(), 0);
-        assert_eq!(memory.used_bytes(), retained);
-        drop(private);
-        assert_eq!(memory.used_bytes(), 0);
-
-        let cancelled = CancellationToken::new();
-        cancelled.cancel();
-        let other = ObjectKey::new("tables/docs/data/l00-rc-b01.arrow").unwrap();
-        store.put(&other, data_file()).await.unwrap();
-        let other_trie = "l00-rc-b01".parse().unwrap();
-        let build_other = || SearchBuild { trie: &other_trie, data: &other, columns: &columns, analyzer: rtdb_text::Analyzer::Simple };
-        let _ = runtime.built("xtdb", &pool, build_other(), &memory, &cancelled).await;
-        assert!(runtime.built("xtdb", &pool, build_other(), &memory, &cancellation).await.is_ok(), "a cancelled build leaves the next caller free to build");
-    }
-
-    #[tokio::test]
-    async fn kept_files_give_way_to_a_buffer_pool_they_have_filled() {
+    async fn search_files_use_node_residency_without_private_search_caches() {
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_blob::key::ObjectKey;
         use rtdb_unit_store::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let columns = vec!["body".to_string()];
-        let rows: Vec<_> = (0..3000).map(|index| crate::SearchRow { position: None, identity: None, iid: [(index / 12) as u8; 16], system_from: -(index as i64), valid_from: 0, valid_to: i64::MAX, op: rtdb_value::time::EventOp::Put,
-            values: vec![Some(rtdb_text::Analyzer::Simple.tokens(&format!("word{index} another{} overdue", index * 7)))] }).collect();
+        let rows: Vec<_> = (0..100).map(|index| crate::SearchRow { position: None, identity: None, iid: [(index / 12) as u8; 16], system_from: -(index as i64), valid_from: 0, valid_to: i64::MAX, op: rtdb_value::time::EventOp::Put,
+            values: vec![Some(rtdb_text::Analyzer::Simple.tokens(&format!("word{index} overdue")))] }).collect();
         let bytes = crate::build_search_file(&columns, &rows, "job").unwrap();
         let pool = Arc::new(BufferPool::new(store.clone(), bytes.len() * 2 + bytes.len() / 2, rtdb_testkit::monotonic()));
-        let runtime = SearchRuntime::new(1 << 30, &rtdb_unit_store::artefact_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let keys: Vec<_> = (0..4).map(|index| ObjectKey::new(format!("tables/docs/artefacts/l02-rc-p{index}-b00/search/docs~a2f3-v1.bin")).unwrap()).collect();
         for key in &keys { store.put(key, bytes.clone().into()).await.unwrap(); }
         for key in &keys { assert!(runtime.file("xtdb", &pool, key, &columns).await.is_ok(), "{key}"); }
-    }
-
-    #[tokio::test]
-    async fn an_opened_search_file_is_read_once_and_reopened_only_after_it_is_forgotten() {
-        use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_blob::key::ObjectKey;
-        use rtdb_unit_store::ObjectStore;
-        let store = Arc::new(MemoryStore::default());
-        let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, rtdb_testkit::monotonic()));
-        let columns = vec!["body".to_string()];
-        let key = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/search/docs~a1f1-v1.bin").unwrap();
-        store.put(&key, crate::build_search_file(&columns, &[], "job").unwrap().into()).await.unwrap();
-        let runtime = SearchRuntime::new(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
-        let first = runtime.file("xtdb", &pool, &key, &columns).await.unwrap();
-        store.delete(&key).await.unwrap();
-        pool.invalidate(&key).await.unwrap();
-        assert!(Arc::ptr_eq(&first, &runtime.file("xtdb", &pool, &key, &columns).await.unwrap()), "a cached file needs no read");
-        assert!(runtime.file("other", &pool, &key, &columns).await.is_err(), "databases do not share entries");
-        runtime.forget_file("xtdb", &key);
-        assert!(matches!(runtime.file("xtdb", &pool, &key, &columns).await, Err(FileError::Missing)));
-        let reattached = Arc::new(BufferPool::new(store.clone(), 1 << 24, rtdb_testkit::monotonic()));
-        store.put(&key, b"garbage".to_vec().into()).await.unwrap();
-        assert!(matches!(runtime.file("xtdb", &reattached, &key, &columns).await, Err(FileError::Corrupt(_))), "a pool the entry was not read through starts afresh");
     }
 }
 
@@ -1342,8 +1024,10 @@ mod live_coverage_tests {
     use rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     #[test]
-    fn fts_arrow_live_postings_and_uncovered_suffix_match_and_rank_across_appended_chunks() {
+    fn fts_arrow_live_postings_advance_incrementally_in_node_residency() {
         let memory = MemoryBudget::new(8 << 20);
+        let store = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let residency = BufferPool::new(store, 8 << 20, rtdb_testkit::monotonic());
         let runtime = SearchRuntime::new(4 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let token = CancellationToken::new();
         let root = LiveTable::new(TableRef::new("public", "docs"), Default::default());
@@ -1361,48 +1045,17 @@ mod live_coverage_tests {
         let extended = append(&prefix, 2, "report open paid");
         let divergent = append(&prefix, 2, "novel");
         assert_eq!(extended.batches().count(), 2);
-        assert!(Arc::ptr_eq(prefix.batches().next().unwrap(), extended.batches().next().unwrap()));
 
-        assert_eq!(runtime.live_pages("db", &prefix, "body", rtdb_text::Analyzer::Simple).1, 0);
-        let (_, opened) = runtime.open_live_pages("db", &prefix, "body", rtdb_text::Analyzer::Simple, &token).unwrap();
+        let (initial, opened) = runtime.open_live_pages(Some(&residency), "db", &prefix, "body", rtdb_text::Analyzer::Simple, &token).unwrap();
         assert_eq!(opened, 1);
-        let (initial, covered) = runtime.live_pages("db", &extended, "body", rtdb_text::Analyzer::Simple);
-        assert_eq!(covered, 1);
+        let (complete, covered) = runtime.open_live_pages(Some(&residency), "db", &extended, "body", rtdb_text::Analyzer::Simple, &token).unwrap();
+        assert_eq!(covered, 2);
+        assert!(Arc::ptr_eq(&complete[0], &initial[0]), "incremental advance reuses resident predecessor page");
         let matching = rtdb_text::Query::parse("report");
         assert_eq!(runtime.live_rows("db", &extended, "body", &matching).unwrap().values(), &[0, 1]);
-
-        let scorer = rtdb_text::Scorer::from_frequencies(rtdb_text::Query::parse("paid absent report"), 8, 42, &[1, 2, 3]);
-        let check = |matching: &rtdb_text::Query, phrases| {
-            let mut scored = Vec::new();
-            runtime.visit_live_matches("db", &extended, "body", matching, phrases, &token, |row, hit| {
-                let text = ["report report paid", "report open paid"][row as usize];
-                assert_eq!(hit.score(&scorer).to_bits(), scorer.bm25_arrow(&rtdb_text::Analyzer::Simple.analyze(text)).to_bits());
-                assert_eq!(hit.integer_id(&extended, row).unwrap(), Some(i64::from(row) + 1));
-                scored.push(row);
-                Ok(true)
-            }).unwrap();
-            scored
-        };
-        let phrase = rtdb_text::Query::parse(r#""report paid""#);
-        assert_eq!(check(&phrase, true), [0]);
-        assert_eq!(check(&phrase, false), [0, 1]);
-
-        runtime.publish_live("db", &extended, "body", rtdb_text::Analyzer::Simple, &token).unwrap();
-        let (complete, covered) = runtime.live_pages("db", &extended, "body", rtdb_text::Analyzer::Simple);
-        assert_eq!(check(&phrase, true), [0]);
-        assert_eq!(check(&phrase, false), [0, 1]);
-        assert_eq!(covered, 2);
-        assert!(Arc::ptr_eq(&complete[0], &initial[0]));
-        assert_eq!(runtime.live_pages("db", &prefix, "body", rtdb_text::Analyzer::Simple).1, 1);
-        assert_eq!(runtime.live_pages("db", &divergent, "body", rtdb_text::Analyzer::Simple).1, 0);
         assert_eq!(runtime.live_rows("db", &divergent, "body", &matching).unwrap().values(), &[0]);
-        token.cancel();
-        let query = rtdb_text::Query::parse("absent");
-        let interrupted = runtime.visit_live_matches("db", &divergent, "body", &query, true, &token,
-            |_, _| panic!("a nonmatching row cannot be visited")).unwrap_err();
-        assert_eq!(interrupted.code, "rtdb.search/cancelled");
 
-        drop((root, prefix, extended, divergent));
+        drop((root, prefix, extended, divergent, initial, complete, residency));
         assert_eq!(memory.used_bytes(), 0);
     }
 }

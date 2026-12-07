@@ -14,7 +14,7 @@ use crate::rank_windows::{document_range, window_of};
 use crate::term_directory::TermSummaries;
 
 use super::{LOGICAL_FORMAT_VERSION, PACKED_FORMAT_VERSION, TREE_FORMAT_VERSION, TextRevision, artefact_digest, corrupt, fault, layout::{PageRef, RootSpan, Table, Writer, item_of, list, table},
-    page_tree::{self, Child, DecodedChild, DirectoryRef, PageCache, PageKind, PageOwner, PageSource, TreeReader, inline_routes, read_inline_routes, read_root, root_table, write_directory}, paged::PostingPlan, rank_tree};
+    page_tree::{self, Child, DecodedChild, DirectoryRef, PageKind, PageOwner, PageSource, TreeReader, inline_routes, read_inline_routes, read_root, root_table, write_directory}, paged::PostingPlan, rank_tree};
 
 #[cfg(test)]
 use super::layout::FooterLocator;
@@ -409,16 +409,16 @@ pub(crate) struct LogicalDocument {
 }
 
 impl TreeFile {
-    pub async fn remote(storage: Arc<BufferPool>, object: ObjectKey, cache: Arc<PageCache>, spec: super::TreeFileSpec<'_>,
+    pub async fn remote(storage: Arc<BufferPool>, object: ObjectKey, spec: super::TreeFileSpec<'_>,
         memory: Arc<MemoryBudget>) -> Result<Self> {
         let super::TreeFileSpec { locator, columns, identity, version } = spec;
-        Self::open(PageSource::Remote(PageOwner::new(&storage, object, cache)), locator, Some(columns), identity, version, memory).await
+        Self::open(PageSource::Remote(PageOwner::new(&storage, object)), locator, Some(columns), identity, version, memory).await
     }
 
-    pub async fn local(bytes: Buffer, cache: Option<(Arc<BufferPool>, ObjectKey, Arc<PageCache>)>, locator: &TreeLocator,
+    pub async fn local(bytes: Buffer, owner: Option<(Arc<BufferPool>, ObjectKey)>, locator: &TreeLocator,
         columns: &[String], identity: &str, version: i64, memory: Arc<MemoryBudget>) -> Result<Self> {
         if bytes.len() as u64 != locator.length { return Err(corrupt("Search root size disagrees with the object")); }
-        let owner = cache.map(|(storage, object, cache)| PageOwner::new(&storage, object, cache));
+        let owner = owner.map(|(storage, object)| PageOwner::new(&storage, object));
         Self::open(PageSource::Local { bytes, owner }, locator, Some(columns), identity, version, memory).await
     }
 
@@ -1000,7 +1000,7 @@ mod tests {
         bytes[lower.range()?.start as usize] ^= 1;
         let length = bytes.len();
         let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), length, rtdb_testkit::monotonic()));
-        let owner = PageOwner::new(&pool, ObjectKey::new("search/corrupt-term-directory")?, Arc::new(PageCache::new(length)));
+        let owner = PageOwner::new(&pool, ObjectKey::new("search/corrupt-term-directory")?);
         let source = PageSource::Local { bytes: Buffer::from_vec(bytes), owner: Some(owner) };
         let reader = TreeReader::new(source, length as u64, TREE_FORMAT_VERSION, MemoryBudget::new(1 << 20));
         reader.page(root, PageKind::Directory).await?;

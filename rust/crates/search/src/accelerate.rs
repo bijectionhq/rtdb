@@ -556,7 +556,7 @@ impl SearchAccelerator {
         let mut candidates = BTreeSet::new();
         for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
             let matching = crate::runtime::LiveMatchQuery {
-                snapshot: Some(request.snapshot), database: request.database, segment, column, query, phrases: true,
+                snapshot: Some(request.snapshot), storage: Some(request.storage), database: request.database, segment, column, query, phrases: true,
             };
             let complete = self.runtime.visit_live_matches_at(matching, request.cancellation, |row, _| {
                 let header = segment.header(row)?;
@@ -809,7 +809,7 @@ impl SearchAccelerator {
         };
         for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
             let live = crate::runtime::LiveMatchQuery {
-                snapshot: Some(request.snapshot), database: request.database, segment, column, query: matching, phrases: true,
+                snapshot: Some(request.snapshot), storage: Some(request.storage), database: request.database, segment, column, query: matching, phrases: true,
             };
             let complete = self.runtime.visit_live_matches_at(live, request.cancellation, |row, matched| {
                 if request.cancellation.is_cancelled() { return Err(search_cancelled()); }
@@ -845,7 +845,6 @@ impl SearchAccelerator {
                 let pending = match next {
                     Err((index, error)) => match classify_ranked_file_error(error) {
                         RankedFileAction::ReleaseCacheAndDecline => {
-                            self.runtime.release_file_cache();
                             work.decline = Some("ranked-file");
                             return Ok(None);
                         }
