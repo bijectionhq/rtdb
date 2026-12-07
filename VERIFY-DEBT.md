@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(fold-persisted,writer): materialize filtered fork births at depth zero` (fork-disposal). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted a_fork_at_a_cut_below_its_root_takes_definitions_and_custody_as_of_the_cut_and_caps_what_it_inherits` and `cargo test --locked -p rtdb-writer a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges`.
+
 - `refactor(edge,pgwire,multi): remove pgwire front decoding and serve pgwire in-process from Front` (nx-wire). Built: no. From `rust/`, run `cargo test --locked -p rtdb-edge`, `cargo test --locked -p rtdb-pgwire server::tests`, and `cargo check --locked -p rtdb-host --features hosted --all-targets`.
 - `fix(reclaim,erasure): release a disposed leaf's birth reference in two phases` (fork-disposal). Built: no. From `rust/`, run `cargo test --locked -p rtdb-reclaim collection::tests`, `cargo test --locked -p rtdb-erasure certified_leaf_birth_release_withholds_until_disposal_is_certified_and_leaf_is_clear`, and `cargo test --locked -p rtdb-writer a_disposed_parents_birth_record_stays_while_its_fork_child_lives_and_goes_after_the_child the_family_lineage_secret_is_destroyed_with_its_last_member_and_never_created_again a_childs_disposal_does_not_wait_on_its_parents_owed_destroy_and_the_founders_last_disposal_does a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it a_grandchild_keeps_its_disposed_ancestors_keyrings_while_its_root_reaches_their_files`. Proof follow-up recorded in `PROOF-TASKS.md` (`RTDB.Erase.ReverseBirth`).
 

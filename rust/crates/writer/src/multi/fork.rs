@@ -143,6 +143,7 @@ impl Forks<'_> {
             owner: child, digest: root.digest, position: cut.basis.position(), time: cut.system_time,
             filter_digest, sealed_filter, parent_root: parent_root.root,
         });
+        fork.depth = 0;
         if let Some(parent) = fork.checkpoint_image(&origin.parent)? {
             self.database.options.domain_storage.parent_roots().remember_object(origin.parent.db.clone(), &parent);
         }

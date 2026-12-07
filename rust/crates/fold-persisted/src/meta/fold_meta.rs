@@ -780,10 +780,11 @@ impl FoldMeta {
         self
     }
 
-    /// This fold once no file a cap at or below `at` names remains: each such cap is dropped.
+    /// This fold once no file a cap at or below `at` names remains: each such cap is dropped and, once no cap remains
+    /// and the birth edge lies at or below `at`, the fork depth resets to zero.
     pub fn materialized_through(&self, at: u64) -> Self {
         let mut next = self.clone();
-        next.lineage.clear_caps(at);
+        next.lineage.materialize(at);
         next
     }
 

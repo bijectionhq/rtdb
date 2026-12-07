@@ -306,7 +306,11 @@ mod tests {
         assert_eq!(child.lineage().inherited_cap(Version(4)), None, "a file the child admits is its own");
         assert_eq!(child.lineage().ancestors(), [rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 3 }]);
         assert_eq!(child.retention().history_window(), parent.retention().history_window());
-        assert_eq!(child.materialized_through(3).lineage().fork_caps(), []);
+        let materialized = child.materialized_through(3);
+        assert_eq!(materialized.lineage().fork_caps(), []);
+        assert_eq!(materialized.lineage().fork_depth(), 0, "materializing through the birth edge resets fork depth to zero");
+        assert_eq!(materialized.lineage().edge(), None);
+        assert_eq!(materialized.lineage().birth_edge(), Some(lineage(3)));
         Ok(())
     }
 

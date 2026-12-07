@@ -377,6 +377,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     assert_eq!(fork.catalog_owner(), CHILD);
+    assert_eq!(fork.depth, 0);
     assert_eq!(birth.depth().unwrap(), 0);
     let parent_files = table_files(&parked.head().catalog, &bytes_table()).await;
     assert!(!parent_files.is_empty());
