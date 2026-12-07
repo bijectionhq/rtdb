@@ -10,9 +10,10 @@ use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
 use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
 
 use super::{Membership, PoolSnapshot};
-use crate::{peer::{Transport, read_frame, write_frame}, rank::Candidate};
+use crate::{peer::Transport, peer_protocol::{read_frame, write_frame}, rank::Candidate};
 
 pub(crate) const ALPN: &[u8] = b"rtdb-membership/1";
+const GOSSIP_PROTOCOL_ID: &str = "rtdb.peer.gossip.v1";
 const EXCHANGE_WITHIN: Duration = Duration::from_secs(2);
 const MAXIMUM_SNAPSHOT_BYTES: usize = 128 << 20;
 
@@ -75,8 +76,8 @@ impl MembershipClient {
         {
             return Err(unavailable("Peer certificate does not match the advertised pool member"));
         }
-        write_frame(&mut stream, &current.map(|view| Version::from(&view.version))).await?;
-        match read_frame(&mut stream).await? {
+        write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &current.map(|view| Version::from(&view.version))).await?;
+        match read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await? {
             MembershipReply::Unchanged if current.is_some_and(|view| view.refresh_by > wall.now().as_millis().max(0)) => Ok(None),
             MembershipReply::Changed { version, bytes } if (bytes as usize) <= MAXIMUM_SNAPSHOT_BYTES => {
                 let tag = Tag::provider(version.entity_tag, version.generation)
@@ -98,16 +99,16 @@ impl MembershipClient {
 
 pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut stream: impl Transport, wall: &dyn WallClock) {
     let _ = tokio::time::timeout(EXCHANGE_WITHIN, async {
-        let known: Option<Version> = read_frame(&mut stream).await?;
+        let known: Option<Version> = read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await?;
         let Some(view) = membership.pool(pool).filter(|view| view.refresh_by > wall.now().as_millis().max(0)) else {
-            return write_frame(&mut stream, &MembershipReply::Unavailable).await;
+            return write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unavailable).await;
         };
         let version = Version::from(&view.version);
         if known.as_ref() == Some(&version) {
-            return write_frame(&mut stream, &MembershipReply::Unchanged).await;
+            return write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unchanged).await;
         }
         let bytes = snapshot_size(view.encoded.len())?;
-        write_frame(&mut stream, &MembershipReply::Changed { version, bytes }).await?;
+        write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Changed { version, bytes }).await?;
         stream.write_all(&view.encoded).await.map_err(unavailable)?;
         stream.flush().await.map_err(unavailable)
     }).await;

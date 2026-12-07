@@ -20,7 +20,7 @@ use rtdb_effects::WallClock;
 use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::rustls::{pki_types::ServerName, server::Acceptor};
 use tokio_rustls::{LazyConfigAcceptor, TlsConnector};
@@ -32,8 +32,8 @@ use tokio_util::task::TaskTracker;
 pub trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Transport for T {}
 
-/// The largest request or answer frame. Spliced bytes are not framed.
-const MAXIMUM_FRAME_BYTES: usize = 64 << 10;
+/// Protocol identifier carried on cell peer frames (`peer_protocol`).
+const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";
 /// How long a peer may take to send its request after the TLS handshake.
 const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.
@@ -168,19 +168,11 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
 }
 
 pub async fn write_frame<T: Serialize>(stream: &mut (impl AsyncWrite + Unpin), value: &T) -> Result<()> {
-    let body = serde_json::to_vec(value).map_err(|error| Anomaly::fault("rtdb.multi/peer-encode", error.to_string()))?;
-    if body.len() > MAXIMUM_FRAME_BYTES { return Err(Anomaly::fault("rtdb.multi/peer-frame", "A peer frame is too large")); }
-    stream.write_all(&(body.len() as u32).to_be_bytes()).await.map_err(io)?;
-    stream.write_all(&body).await.map_err(io)?;
-    stream.flush().await.map_err(io)
+    crate::peer_protocol::write_frame(stream, CELL_PEER_PROTOCOL, value).await
 }
 
 pub async fn read_frame<T: for<'de> Deserialize<'de>>(stream: &mut (impl AsyncRead + Unpin)) -> Result<T> {
-    let length = stream.read_u32().await.map_err(io)? as usize;
-    if length > MAXIMUM_FRAME_BYTES { return Err(Anomaly::incorrect("rtdb.multi/peer-frame", "A peer frame is too large")); }
-    let mut body = vec![0; length];
-    stream.read_exact(&mut body).await.map_err(io)?;
-    serde_json::from_slice(&body).map_err(|error| Anomaly::incorrect("rtdb.multi/peer-decode", error.to_string()))
+    crate::peer_protocol::read_frame(stream, CELL_PEER_PROTOCOL).await
 }
 
 /// Dials peers with this process's certificate.
@@ -216,6 +208,21 @@ impl Dialer {
             if peer.scope.cell != self.identity.scope().cell { return Err(unauthenticated()); }
             Ok((stream, peer))
         }).await.map_err(|_| unreachable(addr))?
+    }
+
+    /// Sends one typed per-protocol request over the shared framed channel (`peer_protocol`).
+    pub async fn request_protocol<P: crate::peer_protocol::PeerProtocol>(
+        &self, addr: &str, request: &P::Request,
+    ) -> Result<(P::Answer, PeerStream, Certified)> {
+        let (mut stream, peer) = self.dial(addr).await?;
+        crate::peer_protocol::write_frame(&mut stream, P::PROTOCOL_ID, request).await?;
+        let answer = tokio::time::timeout(
+            REQUEST_WITHIN.max(self.timeout),
+            crate::peer_protocol::read_frame::<P::Answer>(&mut stream, P::PROTOCOL_ID),
+        )
+        .await
+        .map_err(|_| unreachable(addr))??;
+        Ok((answer, stream, peer))
     }
 
     /// Sends one request and reads its answer.
@@ -474,5 +481,17 @@ mod tests {
         assert!(advertised(bound, Some("0.0.0.0")).is_err());
         assert_eq!(advertised(bound, Some("keeper.cell.internal")).unwrap(), "keeper.cell.internal:5432");
         assert_eq!(advertised(bound, Some("fd00::7")).unwrap(), "[fd00::7]:5432");
+    }
+
+    #[tokio::test]
+    async fn peer_frames_share_protocol_tagged_framing_and_reject_mismatched_protocols() {
+        let (mut tx, mut rx) = tokio::io::duplex(4096);
+        write_frame(&mut tx, &Request::Drain).await.unwrap();
+        let decoded: Request = read_frame(&mut rx).await.unwrap();
+        assert_eq!(decoded, Request::Drain);
+
+        crate::peer_protocol::write_frame(&mut tx, crate::peer_protocol::PlacementProtocol::PROTOCOL_ID, &Request::Drain).await.unwrap();
+        let err = read_frame::<Request>(&mut rx).await.unwrap_err();
+        assert_eq!(err.code, "rtdb.peer/protocol-mismatch");
     }
 }

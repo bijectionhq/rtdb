@@ -611,9 +611,6 @@
    "rtdb.multi/park-unchecked",
    "rtdb.multi/parked-seal",
    "rtdb.multi/peer-cache",
-   "rtdb.multi/peer-decode",
-   "rtdb.multi/peer-encode",
-   "rtdb.multi/peer-frame",
    "rtdb.multi/peer-identity",
    "rtdb.multi/peer-scope",
    "rtdb.multi/planned-ended",
@@ -5708,6 +5705,14 @@
     "key.prefix retry/"
    ],
    "reason": "Pass C: move grant-roots/ and retry/ onto ControlFamily::{GrantRoots,LifecycleRetry}"
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/peer-decode",
+    "error.code rtdb.multi/peer-encode",
+    "error.code rtdb.multi/peer-frame"
+   ],
+   "reason": "Pass C I05-54: unify peer framing onto peer_protocol (rtdb.peer/{codec,frame-size,malformed-frame})"
   }
  ]
 }
