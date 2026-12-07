@@ -586,7 +586,15 @@ impl Harness {
             let unit = Unit::Span(span);
             let mine = shard.view.spans().iter().filter(|(held, _)| overlaps(Unit::Span(*held), unit)).all(|(_, held_by)| held_by.shard == shard.id);
             shard.view.assign(span, owner);
-            if owner.shard == shard.id && !mine { shard.pending.push((unit, version)); }
+            if owner.shard == shard.id && !mine {
+                if self.config.bugs.adopt_early {
+                    // The defect takes the unit over the moment it learns of the move, from whatever the log holds.
+                    let history = laws::serial(&self.log, Some(version)).unwrap_or_default();
+                    shard.state.adopt(&history, |place| unit.holds(place));
+                } else {
+                    shard.pending.push((unit, version));
+                }
+            }
         }
         shard.seen = shard.seen.max(seen);
     }
@@ -856,18 +864,49 @@ impl Harness {
         }
     }
 
-    /// §9 split: home hands the upper part of one of `shard`'s spans to `to` with a `Place` at its next version.
+    /// §9 split: home hands the upper part of one of `shard`'s spans to `to` with a `Place` at its next version. A span
+    /// holding places the workload writes is cut at one of them, so the part handed over holds live rows: a cut at a
+    /// random prefix almost never moves one of a few hot places, and a handover of no row tests nothing.
     fn split(&mut self, shard: u32, to: u32, cut: u32) {
         let shards = self.config.shards;
         if shards < 2 || !self.home.alive { return; }
-        let from = ShardId(shard % shards);
+        // A shard whose batch is on its way to home gives first: a handover racing frames in flight is the one the
+        // completeness wait (L-Serial) exists for, and a split drawn at a random step almost never meets one.
+        let racing: Vec<ShardId> = self.messages.iter().filter_map(|message| match message {
+            Message::Frames { shard, epoch, .. } if self.processes[shard.0 as usize].epoch == *epoch => Some(*shard),
+            _ => None,
+        }).collect();
+        let from = if racing.is_empty() { ShardId(shard % shards) } else { racing[shard as usize % racing.len()] };
         let mut to = ShardId(to % shards);
         if to == from { to = ShardId((to.0 + 1) % shards); }
-        let Some(&(span, _)) = self.home.placement.spans().iter().find(|(_, owner)| owner.shard == from) else { return };
-        let top = span.end.map_or(u64::from(u32::MAX) + 1, u64::from);
-        let width = top - u64::from(span.start);
-        if width < 2 { return; }
-        let at = span.start + 1 + (u64::from(cut) % (width - 1)) as u32;
+        let prefixes = |txns: &mut dyn Iterator<Item = &Txn>| -> Vec<u32> {
+            txns.filter_map(|txn| match txn.anchor {
+                rtdb_value::id::Place::At(prefix) => Some(u32::from_be_bytes(prefix)),
+                rtdb_value::id::Place::Home => None,
+            }).collect()
+        };
+        // The places the giver is writing now come first: a handover racing a batch in flight is the one the
+        // completeness wait (L-Serial) exists for.
+        let giver = &self.processes[from.0 as usize];
+        let in_flight = prefixes(&mut giver.inflight.iter().flat_map(|inflight| &inflight.txns));
+        let written = prefixes(&mut self.workload.iter());
+        let owned: Vec<Span> = self.home.placement.spans().iter().filter(|(_, owner)| owner.shard == from).map(|(span, _)| *span).collect();
+        let live = [in_flight, written].into_iter().find_map(|places| owned.iter().find_map(|span| {
+            let mut inside: Vec<u32> = places.iter().copied().filter(|&at| at > span.start && span.contains(at)).collect();
+            inside.sort_unstable();
+            inside.dedup();
+            (!inside.is_empty()).then(|| (*span, inside[cut as usize % inside.len()]))
+        }));
+        let (span, at) = match live {
+            Some(live) => live,
+            None => {
+                let Some(&span) = owned.first() else { return };
+                let top = span.end.map_or(u64::from(u32::MAX) + 1, u64::from);
+                let width = top - u64::from(span.start);
+                if width < 2 { return; }
+                (span, span.start + 1 + (u64::from(cut) % (width - 1)) as u32)
+            }
+        };
         let Some((_, high)) = span.split(at) else { return };
         let Some(epoch) = self.home.placement.epoch(to) else { return };
         let version = self.append_control(Body::Place { spans: vec![high], owner: Owner { shard: to, epoch } });
@@ -938,7 +977,8 @@ impl Harness {
             if paused.is_empty() { 0 } else { 6 },
             if shards > 1 && self.kills < MAX_KILLS { faults.kill } else { 0 },
             if self.failovers < MAX_FAILOVERS { faults.home_failover } else { 0 },
-            if shards > 1 && self.splits < self.config.splits { 2 } else { 0 },
+            // A split is likelier while a batch is on its way to home, the race a handover must wait out (L-Serial).
+            if shards > 1 && self.splits < self.config.splits { if frames > 0 { 12 } else { 2 } } else { 0 },
         ];
         let pick = self.rng.weighted(&weights).unwrap_or(3);
         let draw = self.rng.next_u64() as u32;
