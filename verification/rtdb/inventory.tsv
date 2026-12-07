@@ -272,6 +272,7 @@ rust/crates/tenure/src/activation_rules.rs	activation	verus	retire	r-w6-tenure	R
 rust/crates/tenure/src/policy_rules.rs	takeover_policy	verus	retire	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	retired
 rust/crates/tenure/src/session_rules.rs	writer_session	verus	retire	r-w6-tenure	RTDB.Writer.Session	design	retired
 rust/crates/tx/src/adapter/bounded_add.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve bounded add (ff4048cdaf)	design	active
+rust/crates/tx/src/adapter/judge_step.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
 rust/crates/tx/src/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
 rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	area direct_archive_plan deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
@@ -1174,6 +1175,12 @@ verification/verus/acceptance_stage/laws.rs	-	verus	keep	r-w2-replication	accept
 verification/verus/acceptance_stage/laws.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
 verification/verus/acceptance_stage/proof.rs	-	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
 verification/verus/acceptance_stage/proof.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
+verification/verus/adapter_submit_judge/area.json	-	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
+verification/verus/adapter_submit_judge/area.json	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
+verification/verus/adapter_submit_judge/laws.rs	-	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
+verification/verus/adapter_submit_judge/laws.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
+verification/verus/adapter_submit_judge/proof.rs	-	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
+verification/verus/adapter_submit_judge/proof.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
 verification/verus/apply_before_observe/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
 verification/verus/apply_before_observe/area.json	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
 verification/verus/apply_before_observe/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
