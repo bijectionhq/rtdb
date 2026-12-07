@@ -2330,3 +2330,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(ci): remove JVM CI workflows and .circleci/` (hx-exit, Pass O item 10, Pass H §6). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh`.
 - Per commit: `refactor(expr,fold-core,session): add SessionEnv, StatementEnv, StatementInstant, ImmutableExpr and drop query_clock explicit (X1f')` (gx-effects). Built: no. From `rust/`, run `cargo test --locked -p rtdb-expr env`, `cargo test --locked -p rtdb-fold-core`, and `cargo test --locked -p rtdb-session`.
 - Per commit: `tidy(value): centralize the writer epoch coordinate` (bx-history). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log an_entry_carries_its_writer_epoch_ahead_of_the_record` and `cargo check --locked --workspace --all-targets` in the final pass.
+
+- Per commit: `refactor(budget): add Credit, BudgetAlloc, and FundedArena and back AllocationScope with Credit` (gx-budget, Pass G item 7). Built: no. From `rust/`, run `cargo test --locked -p rtdb-budget`.

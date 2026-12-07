@@ -7,6 +7,7 @@ license = "MPL-2.0 AND LicenseRef-FSL-1.1-Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+allocator-api2.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 sha2.workspace = true

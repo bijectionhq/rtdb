@@ -113,6 +113,10 @@ impl MemoryBudget {
         Arc::new(MemoryReservation { budget: Arc::clone(self), bytes, backing: Box::default() })
     }
 
+    pub(crate) fn empty_reservation(self: &Arc<Self>) -> MemoryReservation {
+        MemoryReservation { budget: Arc::clone(self), bytes: 0, backing: Box::default() }
+    }
+
     /// Admits new storage that also depends on already funded allocations.
     pub fn reserve_with_backing(self: &Arc<Self>, bytes: usize,
         backing: impl ExactSizeIterator<Item = Arc<MemoryReservation>>,
