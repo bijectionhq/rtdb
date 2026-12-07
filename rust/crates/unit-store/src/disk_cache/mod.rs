@@ -549,11 +549,11 @@ impl DiskCache {
             if !fetch.is_empty() {
                 let result = if known_length {
                     let cache = Arc::clone(self);
-                    let provider = Arc::clone(remote);
+                    let provider = remote.clone();
                     let provider_key = remote_key.clone();
                     let version = version.cloned();
                     IoRegion::run_async_admitted(admission.clone(), async move {
-                        let bytes = cache.fetch_claimed(provider.as_ref(), &provider_key, size, ranged, &fetch,
+                        let bytes = cache.fetch_claimed(&provider, &provider_key, size, ranged, &fetch,
                             version.as_ref(), &mut claims).await?;
                         Ok((fetch, claims, bytes))
                     }).await

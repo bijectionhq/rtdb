@@ -38,6 +38,6 @@ impl TryFrom<WireForkFilter> for ForkFilter {
             start: range.start,
             end: range.end,
         }).collect();
-        Self::new(ranges).map_err(|error| crate::log_record::invalid(error.message))
+        Self::new(ranges).map_err(|error| crate::log_record::invalid(error.message.unwrap_or_default()))
     }
 }

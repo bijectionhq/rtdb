@@ -296,7 +296,7 @@ fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids) -> Result<bool> {
 /// A projection of the scan's columns other than the MATCHes it evaluates for its own predicates, so that nothing above sees more fields than before the rewrite.
 fn without_matches(scan: Arc<Relation>) -> Result<Arc<Relation>> {
     let RelationNode::Scan(inner) = scan.node() else { return Ok(scan) };
-    let kept = inner.columns.iter().filter(|field| !inner.matches.iter().any(|evaluated| evaluated.id == field.id))
+    let kept = inner.columns.iter().filter(|field| !inner.access.matches().iter().any(|evaluated| evaluated.id == field.id))
         .map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
     Ok(Arc::new(scan.project(kept)?))
 }

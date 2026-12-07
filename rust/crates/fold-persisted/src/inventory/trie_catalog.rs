@@ -597,7 +597,7 @@ impl TrieCatalog {
 
     pub fn with_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, as_of: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        let expiring_metadata = rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table);
+        let expiring_metadata = rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(&table);
         let state = next.table_or_default(table);
         let mut directories = Vec::new();
         for mut trie in tries {

@@ -109,7 +109,7 @@ mod tests {
     fn live_clock_is_observed_when_each_formatter_is_constructed() {
         struct Clock(std::sync::atomic::AtomicI64);
         impl DateClock for Clock { fn now_millis(&self) -> i64 { self.0.load(std::sync::atomic::Ordering::SeqCst) } }
-        let midnight = |year|crate::CivilDate::from_ymd(year,6,18).unwrap().epoch_day() * 86_400_000;
+        let midnight = |year|rtdb_value::calendar::CivilDate::from_ymd(year,6,18).unwrap().epoch_day() * 86_400_000;
         let clock = Arc::new(Clock(std::sync::atomic::AtomicI64::new(midnight(2020))));
         let mut input = input();input.timezone = "UTC".into();
         let environment = DateEnvironment::build(input,&MemoryBudget::new(256 << 20),DateClocks::Live(clock.clone())).unwrap();

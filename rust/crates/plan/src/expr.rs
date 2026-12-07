@@ -110,7 +110,7 @@ impl Expr {
             Self::Column { data_type, .. } | Self::Parameter { data_type, .. }
             | Self::Correlated { data_type, .. }
             | Self::Field { data_type, .. } => data_type.clone(),
-            Self::Subscript { expr, index, .. } => B::Nth.signature(&[expr.data_type(), index.data_type()]).unwrap_or(LogicalType::Nothing),
+            Self::Subscript { expr, index, .. } => crate::BuiltinFunction::Nth.signature(&[expr.data_type(), index.data_type()]).unwrap_or(LogicalType::Nothing),
             Self::Cast { expr, target } => target.result_type(&expr.data_type()),
             Self::Call { return_type, .. } | Self::RegexReplace { return_type,.. } => return_type.clone(),
             Self::Unary { op: U::IsNull | U::IsNotNull | U::IsTrue | U::IsFalse | U::IsUnknown, .. } => LogicalType::Scalar(ScalarType::Bool),
@@ -118,7 +118,7 @@ impl Expr {
                 let ty = expr.data_type();
                 if is_null_only(&ty) { LogicalType::Null } else { boolean_type(ty.nullable()) }
             }
-            Self::Unary { op: U::BitNot, expr } => crate::bitwise::signature("bit_not", &[expr.data_type()]).unwrap().unwrap_or(LogicalType::Nothing),
+            Self::Unary { op: U::BitNot, expr } => crate::BuiltinFunction::BitNot.signature(&[expr.data_type()]).unwrap_or(LogicalType::Nothing),
             Self::Unary { expr, .. } => expr.data_type(),
             Self::Binary { op: B::IsDistinctFrom | B::IsNotDistinctFrom, left, right } => {
                 let mut nullable = false;
@@ -141,7 +141,7 @@ impl Expr {
             }
             Self::Binary { op: B::And | B::Or, left, right } => boolean_type(left.data_type().nullable() || right.data_type().nullable()),
             Self::In { expr, values, .. } => boolean_type(values.iter().any(|value| equality_nullable(&expr.data_type(), &value.data_type()))),
-            Self::Like { expr, pattern, case_insensitive,.. } => (if *case_insensitive { B::Ilike } else { B::Like }).signature(&[expr.data_type(),pattern.data_type()]).unwrap_or(LogicalType::Nothing),
+            Self::Like { expr, pattern, case_insensitive,.. } => (if *case_insensitive { crate::BuiltinFunction::Ilike } else { crate::BuiltinFunction::Like }).signature(&[expr.data_type(),pattern.data_type()]).unwrap_or(LogicalType::Nothing),
             Self::Binary { op: B::Concat, left, right } => {
                 let mut results = Vec::new();
                 for left in left.data_type().legs() {

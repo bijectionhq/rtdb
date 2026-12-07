@@ -1,3 +1,4 @@
+use rtdb_budget::kernel::DatabaseId as HistoryDatabaseId;
 use std::collections::{BTreeMap, BTreeSet};
 use rtdb_value::id::{Iid, TableRef};
 use super::{PublicationDecision, classify_publication};

@@ -277,7 +277,7 @@ impl TenantAccess {
 }
 
 #[cfg(test)]
-mod tests {
+mod tenant_access_tests {
     use super::*;
 
     #[test]

@@ -39,7 +39,7 @@ mod ready;
 #[allow(unexpected_cfgs)]
 mod select;
 pub mod temporal;
-mod writer_fence;
+pub mod writer_fence;
 
 pub use cursor::{Cursor, Decision, decide};
 pub use history::{Delivery, Folded, Kind, Machine, StepError, Stepped, kind, step};

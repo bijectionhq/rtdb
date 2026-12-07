@@ -321,8 +321,8 @@ fn round_with_literals(_: B, arguments: &[Expr], types: &[L], result: L) -> Resu
     if is_null_only(&result) { return Ok(result); }
     let source = &types[0];
     let constant_scale_input = source.legs().iter().find_map(|leg| match leg {
-        L::Scalar(ScalarType::Decimal { .. }) => Some("DECIMAL"),
-        L::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => Some("INTEGER"),
+        L::Scalar(S::Decimal { .. }) => Some("DECIMAL"),
+        L::Scalar(S::I8 | S::I16 | S::I32 | S::I64) => Some("INTEGER"),
         _ => None,
     });
     let scale = if let (Some(input), [_, scale]) = (constant_scale_input, arguments) {

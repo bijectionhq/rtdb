@@ -27,7 +27,7 @@ pub use template::{DEFAULT_TEMPLATE_URI, JsonTemplate};
 
 /// RTDB targets that stand for one of upstream's main loggers: the target prefix, then the upstream logger name.
 /// Each target keeps its own `xtdb.<crate>.<module>` name too, and the more specific configured level of the two applies.
-pub const UPSTREAM_ALIASES: [(&str, &str); 23] = [
+pub const UPSTREAM_ALIASES: [(&str, &str); 24] = [
     ("rtdb_tx", "xtdb.indexer"),
     ("rtdb_fold_core", "xtdb.indexer"),
     ("rtdb_fold_persisted", "xtdb.indexer"),

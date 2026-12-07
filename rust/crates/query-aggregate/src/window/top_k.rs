@@ -151,8 +151,8 @@ fn replayable(mut input: &PhysicalNode) -> bool {
                 if expressions.iter().all(|expression| matches!(expression.expr, Expr::Column { .. })) => input = &input.children()[0],
             PhysicalOperator::Scan {
                 scan,
-                source, access,
-            } => return source.is_stored() && access.is_plain() && scan.predicates.is_empty()
+                source, ..
+            } => return source.is_stored() && scan.access.is_plain() && scan.predicates.is_empty()
                 && scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions())
                     .all(|expr| matches!(expr, Expr::Literal(_))),
             PhysicalOperator::Values { rows } => return literal_rows(rows.iter().flatten()),

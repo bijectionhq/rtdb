@@ -30,6 +30,7 @@ pub async fn open(bucket: &str, prefix: &str) -> Result<Arc<dyn ObjectStore>> {
     Ok(Arc::new(RemoteStore::new_registers(client.clone(), client, prefix.to_owned(), delete)))
 }
 
+#[derive(Debug)]
 struct RegisterConnector;
 
 impl HttpConnector for RegisterConnector {

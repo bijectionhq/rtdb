@@ -1,3 +1,4 @@
+use rtdb_budget::kernel::DatabaseId as HistoryDatabaseId;
 use std::collections::BTreeSet;
 use super::{inherited_bound, should_withhold};
 use super::state::{Erase, ErasureState, Scope, key_name};

@@ -391,7 +391,7 @@ pub fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: 
         Function::Terms => Arc::new(terms.finish()),
         Function::Fingerprint => Arc::new(binary.finish()),
     };
-    Ok(Some((output_column(name, array)?, retained)))
+    Ok(Some((output_column(name.spelling(), array)?, retained)))
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ use crate::temporal_functions::TemporalFunction;
 use crate::{EvalContext, cast, compare_in_timezone};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 use rtdb_plan::{BuiltinFunction, FunctionId};
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 fn text(value: &Value) -> Result<&str> { match value { Value::Utf8(text) => Ok(text), _ => Err(inapplicable("text", &[value])) } }

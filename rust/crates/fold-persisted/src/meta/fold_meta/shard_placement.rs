@@ -258,7 +258,7 @@ pub fn lease_effect(through_version: u64, through_micros: i64) -> super::FoldMet
 /// Removes `[start, end)` from `ranges`, keeping the parts of each overlapped range outside it.
 fn carve(ranges: &mut BTreeMap<u32, (u64, u32)>, start: u32, end: u64) {
     let overlapped: Vec<(u32, u64, u32)> = ranges.range(..)
-        .filter(|(&first, &(last, _))| u64::from(first) < end && u64::from(start) < last)
+        .filter(|&(&first, &(last, _))| u64::from(first) < end && u64::from(start) < last)
         .map(|(&first, &(last, shard))| (first, last, shard))
         .collect();
     for (first, last, shard) in overlapped {

@@ -9,8 +9,8 @@ fn raw(pattern: &[u16]) -> Pattern {
 
 fn translation(pattern: JavaText<'_>) -> Translation {
     let allocation = None;
-    let source = PatternInput::new(pattern, &allocation).unwrap();
-    Translator { source: &source, position: 0, flags: Flags::default(), scopes: Vec::new(), output: String::new(), names: Vec::new(), literals: Vec::new(), supplementary: source.points.iter().copied().any(supplementary), predicate_bmp: true, syntax_prefix_verified: true, syntax: None }.translate(&allocation).unwrap()
+    let source = PatternInput::new(pattern, allocation).unwrap();
+    Translator { source: &source, position: 0, flags: Flags::default(), scopes: Vec::new(), output: String::new(), names: Vec::new(), literals: Vec::new(), supplementary: source.points.iter().copied().any(supplementary), predicate_bmp: true, syntax_prefix_verified: true, syntax: None }.translate(allocation).unwrap()
 }
 
 #[test]

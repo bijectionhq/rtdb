@@ -2,7 +2,7 @@ use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_store::writer::
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::writer_fence;
+use rtdb_fold_core::writer_fence;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct StoreWriterState {

@@ -863,7 +863,7 @@ fn decoded_equal<'a>(probe: impl ExactSizeIterator<Item = Option<DirectKey<'a>>>
     for (left, right) in probe.zip(stored) {
         let left = left?;
         if matches!(left, DirectKey::Scalar(ScalarKey::Uri(_)) | DirectKey::ScalarList(_) | DirectKey::FloatList(_)) { return None; }
-        if left.equal(right.key(), true)? != Some(true) { return Some(false); }
+        if left.equal(right.key(), NullEquality::Equal)? != Some(true) { return Some(false); }
     }
     Some(true)
 }

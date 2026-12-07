@@ -5151,7 +5151,9 @@ dependencies = [
  "rtdb-budget",
  "rtdb-testkit",
  "rtdb-value",
+ "serde",
  "sha2 0.11.1",
+ "uuid",
 ]
 
 [[package]]
@@ -5785,6 +5787,7 @@ dependencies = [
  "rtdb-testkit",
  "rtdb-value",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tokio",
  "uuid",
@@ -6592,6 +6595,7 @@ dependencies = [
  "rtdb-value",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror",
  "tokio",
  "uuid",

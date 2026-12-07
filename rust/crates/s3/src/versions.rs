@@ -383,7 +383,7 @@ impl VersionedInventory {
                 VersionedRetirementHead::Tombstone(prior) if prior == token => (),
                 VersionedRetirementHead::Live(observed) if observed == tag => {
                     let reply = owner.client.put_object().bucket(&owner.namespace.bucket).key(&path)
-                        .if_match(tag).metadata(token.simple().to_string())
+                        .if_match(tag).metadata(S3_RETIREMENT_ATTRIBUTE, token.simple().to_string())
                         .metadata(RETIRED_VERSION_ATTRIBUTE, &version)
                         .body(ByteStream::from(Bytes::new()))
                         .set_request_payer(owner.request_payer.clone()).send().await;
@@ -887,7 +887,7 @@ fn unavailable(message: impl Into<String>) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectRead;
+    use rtdb_store::{ObjectRead, ObjectStore as _};
     use std::collections::BTreeMap;
 
     use aws_sdk_s3::primitives::ByteStream;

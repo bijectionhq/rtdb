@@ -396,7 +396,7 @@ fn reserved_terminal_root() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObservedRead;
+    use rtdb_store::{ObjectStore as _, ObservedRead};
     use super::*;
 
     #[test]

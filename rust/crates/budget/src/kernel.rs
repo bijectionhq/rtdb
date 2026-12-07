@@ -132,7 +132,7 @@ pub trait RetirementGrant {
 pub struct LineageId(pub [u8; 16]);
 
 /// What a unit is sealed under: object `object` of the publication keyring `keyring` in the fork family `lineage`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct UnitSeal {
     pub lineage: LineageId,
     pub keyring: [u8; 16],
