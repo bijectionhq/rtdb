@@ -13,7 +13,7 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55")]
     kind: Option<Kind>,
 }
 
@@ -29,8 +29,6 @@ enum Kind {
     Settle(TimedDecision),
     #[prost(message, tag = "8")]
     Refuse(TimedDecision),
-    #[prost(message, tag = "14")]
-    Commissioned(Commissioned),
     #[prost(message, tag = "15")]
     StorePurgeFloor(StorePurgeFloor),
     #[prost(message, tag = "16")]
@@ -415,9 +413,6 @@ struct Created {
 }
 
 #[derive(Message)]
-struct Commissioned {}
-
-#[derive(Message)]
 struct Tx {
     #[prost(bytes, tag = "1")]
     payload: Vec<u8>,
@@ -491,7 +486,6 @@ impl TryFrom<&super::Record> for Record {
             }),
             Settle { tx } => Kind::Settle(TimedDecision { tx_lsn: tx.0 }),
             Refuse { tx } => Kind::Refuse(TimedDecision { tx_lsn: tx.0 }),
-            Commissioned => Kind::Commissioned(self::Commissioned {}),
             Created { database, history, writer_epoch } => {
                 if database.is_nil() || history.is_nil() || *writer_epoch == 0 {
                     return Err(invalid("A created birth record names a nonzero database, history and writer epoch"));
@@ -614,7 +608,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::Refuse(decision) => Self::Refuse {
                     tx: Version(decision.tx_lsn),
                 },
-                Kind::Commissioned(_) => Self::Commissioned,
                 Kind::Created(created) => {
                     let database = uuid(&created.database)?;
                     let history = uuid(&created.history)?;

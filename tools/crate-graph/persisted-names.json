@@ -1,5 +1,5 @@
 {
- "format_version": 238,
+ "format_version": 239,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1529,7 +1529,6 @@
    "HistoryPin#5=uint64,optional",
    "HistoryPinReleased#1=string",
    "HistoryWindow#1=uint64",
-   "Kind#14=message",
    "Kind#15=message",
    "Kind#16=message",
    "Kind#1=message",
@@ -1623,7 +1622,6 @@
    "PreparedResult#4=bool",
    "Punctured#1=bytes=\"vec\"",
    "Punctured#2=uint64",
-   "Record#14=oneof=\"Kind\"",
    "Record#15=oneof=\"Kind\"",
    "Record#16=oneof=\"Kind\"",
    "Record#1=oneof=\"Kind\"",

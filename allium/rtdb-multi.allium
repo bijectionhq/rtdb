@@ -1166,11 +1166,11 @@ contract HostedMulti {
         -- The restore hold retains the root and its exact base while that checkpoint is retained.
         -- For a staged prepared root, custody verifies the signed checkpoint containing the hold, the restore manifest and the exact pre-verified provider versions.
         -- An installer retry can recover prepared custody as soon as the restore commits, using the signed destination log, the saved staging order, and the exact destination versions and key custody.
-        -- The unpublished destination has one commissioning record followed by one restore record and its hold.
+        -- The unpublished destination has one signed genesis followed by one restore record and its hold.
         -- Preparation and installer retry use the candidate's quorum seal.
         -- An installer seal authorizes one restore for the exact recovery operation and no application writes.
         -- The replacement verifies the commissioned restore against a signed destination cut, closes and drains staging uploads, and confirms the same destination log cut.
-        -- The cold successor can use the certified restore at position 2 while the log still retains its commissioning record.
+        -- The cold successor can use the certified restore at position 2 while the log still retains its signed genesis.
         -- Normal serving maintenance advances the retained floor once a root covers it.
         -- The installed custody receipt binds the prepared prefix version and its certified suffix, and publication requires both versions held.
         -- The destination uses those versions to prove any position at or below the published cut after the source log is retired.

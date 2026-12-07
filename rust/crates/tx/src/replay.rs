@@ -1318,9 +1318,6 @@ impl Committed {
             Record::CensusRegister { .. } => {
                 if !self.rooted(frame_version) { self.install_edited_census(frame_version)?; }
             }
-            Record::Commissioned => {
-                return Err(invalid("The log holds a record of a retired writer protocol"));
-            }
             Record::Created { database, history, writer_epoch } => {
                 if (!self.rooted(frame_version) && self.root.is_some())
                     || frame_version != Version(1)
@@ -1596,10 +1593,10 @@ mod format_floor_tests {
     fn an_unrooted_log_whose_first_write_precedes_any_format_floor_is_refused_below_the_floor() {
         let floor = Record::FormatFloor { version: rtdb_format::FORMAT_VERSION.into() };
         let write = Record::FlushCut { through_tx: Version(2), seal: [0; rtdb_format::log_record::BATCH_SEAL_BYTES] };
-        assert_eq!(require_floor_before_writes([&Record::Commissioned, &write]).unwrap_err().code,
+        assert_eq!(require_floor_before_writes([&Record::Beacon, &write]).unwrap_err().code,
             rtdb_format::FORMAT_BELOW_FLOOR);
-        require_floor_before_writes([&Record::Commissioned, &floor, &write]).unwrap();
-        require_floor_before_writes([&Record::Commissioned]).unwrap();
+        require_floor_before_writes([&Record::Beacon, &floor, &write]).unwrap();
+        require_floor_before_writes([&Record::Beacon]).unwrap();
     }
 }
 

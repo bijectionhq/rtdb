@@ -206,7 +206,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
         // A restore hides every version above its time from the cuts it reaches back over.
         Record::Restored { .. } => true,
-        Record::Commissioned | Record::Created { .. } | Record::Beacon => false,
+        Record::Created { .. } | Record::Beacon => false,
         // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
         // the log, and hides none of them.
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
@@ -313,7 +313,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         Record::HistoryWindow { .. } | Record::Restored { .. } => true,
         Record::CensusRegister { .. } => true,
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
-        | Record::Settle { .. } | Record::Refuse { .. } | Record::Commissioned | Record::Created { .. } | Record::StorePurgeFloor { .. }
+        | Record::Settle { .. } | Record::Refuse { .. } | Record::Created { .. } | Record::StorePurgeFloor { .. }
         | Record::StorePurgeReclaim { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
         | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }

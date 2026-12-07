@@ -80,8 +80,6 @@ pub enum Record {
     Refuse {
         tx: Version,
     },
-    /// Establishes the activation scope of a fresh immutable application history.
-    Commissioned,
     /// Store versions are transaction versions in `since`'s database id (engine audit A13).
     StorePurgeFloor {
         since: Basis,
@@ -229,10 +227,6 @@ impl Record {
         crate::derived_publication(table_oid, base, derivations).map(Self::Publish)
     }
 
-    pub fn permits_fresh_restore(&self) -> bool {
-        matches!(self, Self::Commissioned)
-    }
-
     /// Where the record's state lives once a database has more than one stream, derived from its kind alone: a
     /// keyed row or a definition every shard reads is global, and everything else belongs to its stream (SHARD-v1 §7).
     pub fn scope(&self) -> RecordScope {
@@ -245,7 +239,7 @@ impl Record {
             // Retention (object pins, history pins, the window), the lineage, the format floor, restores, the erase
             // ledger and masking are database-wide.
             Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }
-            | Self::HistoryWindow { .. } | Self::CensusRegister { .. } | Self::Commissioned | Self::Created { .. } | Self::Fork { .. } | Self::ForkReleased { .. }
+            | Self::HistoryWindow { .. } | Self::CensusRegister { .. } | Self::Created { .. } | Self::Fork { .. } | Self::ForkReleased { .. }
             | Self::Forked { .. } | Self::ForkMaterialized { .. } | Self::Restored { .. } | Self::FormatFloor { .. }
             | Self::EraseRecorded { .. } | Self::Punctured { .. } | Self::LineageMask { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),
