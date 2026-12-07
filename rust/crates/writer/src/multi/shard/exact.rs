@@ -108,7 +108,10 @@ pub async fn fold_exact(
     // for every lifetime (rustc's higher-ranked auto-trait check), which a spawned shard writer needs.
     let globals: Vec<&GlobalRecord> = globals.iter().filter(|global| global.version <= v).collect();
     let mut globals = globals.into_iter().peekable();
-    let frames: Vec<&CommittedFrame> = frames.iter().filter(|frame| folds_at(frame) <= v).collect();
+    // A share whose `Apply` landed above the head is already in it where its slot is not above the head: a participant
+    // takes no version above an open slot until the slot ends (SHARD-v1 §13 A2), so it folded the share at the slot.
+    let folded = Version(state.cut().basis.position());
+    let frames: Vec<&CommittedFrame> = frames.iter().filter(|frame| folds_at(frame) <= v && folds_at(frame) > folded).collect();
     // A cross-shard share folds at its slot's version (SHARD-v1 §6), however late its `Apply` landed.
     for frame in frames {
         while let Some(global) = globals.next_if(|global| global.version < frame.version) {
