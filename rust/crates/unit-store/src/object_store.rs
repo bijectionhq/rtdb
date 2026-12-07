@@ -251,13 +251,13 @@ impl ObjectStore for ForkStagedObjectStore {
 /// instead of reading a task-local (Pass G §3.2, §6).
 pub struct ForkStagedObjectStore {
     inner: Arc<dyn ObjectStore>,
-    staging: rtdb_store::directory::registers::fork_staging::WritingForkStaging,
+    staging: rtdb_store::fork_upload::staging::WritingForkStaging,
 }
 
 impl ForkStagedObjectStore {
     pub fn new(
         inner: Arc<dyn ObjectStore>,
-        staging: rtdb_store::directory::registers::fork_staging::WritingForkStaging,
+        staging: rtdb_store::fork_upload::staging::WritingForkStaging,
     ) -> Arc<dyn ObjectStore> {
         Arc::new(Self { inner, staging })
     }

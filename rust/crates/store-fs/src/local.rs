@@ -16,8 +16,7 @@ use crate::durability::{AppleSync, sync_parents, sync_publication_parents};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_store::{
     ObjectRead, Condition, PutOutcome, Tag, StoredObject, UploadStaging, read_expecting, wrong_size,
-    directory::registers::fork_staging::WritingForkStaging,
-    fork_upload::{ForkUpload, UploadFence, UploadOutcome},
+    fork_upload::{ForkUpload, UploadFence, UploadOutcome, staging::WritingForkStaging},
 };
 use rtdb_store::ObjectStore as _;
 use rtdb_effects::{Monotonic, Tick};
@@ -1229,7 +1228,7 @@ mod provider_lanes {
 
     #[tokio::test]
     async fn explicit_fork_staging_gates_local_byte_and_file_uploads() {
-        use rtdb_store::{register::{Db, RegisterStore}, directory::registers::fork_staging::ForkStaging};
+        use rtdb_store::{register::{Db, RegisterStore}, fork_upload::staging::ForkStaging};
 
         let directory = tempfile::tempdir().unwrap();
         let store = LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap();

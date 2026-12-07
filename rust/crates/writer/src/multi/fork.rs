@@ -93,7 +93,7 @@ impl Forks<'_> {
     /// Writes a fork's selected rows and catalog before its birth root can point at them.
     pub async fn filtered_birth(
         &mut self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut,
-        staging: Option<&rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+        staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
         use rtdb_fold_persisted::catalog::CatalogEvent;
@@ -164,7 +164,7 @@ impl Forks<'_> {
 
     pub async fn shared_birth(
         &mut self, child: Uuid, origin: &ForkOrigin, window: Duration,
-        staging: Option<&rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+        staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
         use rtdb_value::coord::Cut as Basis;

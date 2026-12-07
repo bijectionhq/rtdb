@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/store/src/directory/registers/fork_staging.rs"
+        "rust/crates/store/src/fork_upload/staging.rs"
       ],
       "require": {
         "a staging sweep can only remove the version that it observed settled": "if\\s+observed\\.value\\.has_writers\\(\\)\\s*\\{\\s*return\\s+Err\\(staging_pending\\(\\)\\);\\s*\\}\\s*if\\s+!self\\.store\\.delete_tagged\\(&self\\.key\\(attempt\\),\\s*&observed\\.tag\\)\\.await\\?",

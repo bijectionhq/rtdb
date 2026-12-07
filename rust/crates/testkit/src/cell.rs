@@ -385,7 +385,7 @@ impl ForkWriter for FakeWriter {
     /// The parent writes throughout: a flush cuts the root the child inherits.
     fn fork_root(
         &self, child: Db, _from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
-        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+        staging: Option<rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let set = *self.window.lock();
@@ -724,9 +724,9 @@ impl ParkedStorage for FakeStorage {
 }
 
 impl ForkStorage for FakeStorage {
-    fn staging(&self, child: Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging> {
+    fn staging(&self, child: Db) -> Result<rtdb_store::fork_upload::staging::ForkStaging> {
         let registers = rtdb_store::register::RegisterStore::new(self.objects.clone());
-        rtdb_store::directory::registers::fork_staging::ForkStaging::new(&registers, "fixture", child)
+        rtdb_store::fork_upload::staging::ForkStaging::new(&registers, "fixture", child)
     }
 
     fn drain_staging(&self, child: Db, attempt: uuid::Uuid) -> Fut<'_, ()> {
@@ -736,7 +736,7 @@ impl ForkStorage for FakeStorage {
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
     fn cold_fork_root(
         &self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
-        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+        staging: Option<rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);

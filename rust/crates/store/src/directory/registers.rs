@@ -1,4 +1,4 @@
-//! Terminal and fork-staging register records, over the generic [`RegisterStore`].
+//! Terminal register records, over the generic [`RegisterStore`].
 
 use std::sync::Arc;
 
@@ -9,7 +9,6 @@ use crate::register::{RegisterStore, Tagged, decode_envelope, encode_envelope};
 use crate::{Condition, PutOutcome, Tag};
 
 
-pub mod fork_staging;
 pub mod terminal;
 
 /// The format every record this module writes carries (L8).

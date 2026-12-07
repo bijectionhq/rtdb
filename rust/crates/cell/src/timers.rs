@@ -132,7 +132,7 @@ pub trait Requests: Send + Sync {
     /// `fork_edge`: close the edge `parent → child` and release the hold it took.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
     fn collect_fork_staging(&self, _child: Db, _attempt: Uuid) -> Fut<'_, ()> {
-        Box::pin(async { Err(rtdb_store::directory::registers::fork_staging::staging_pending()) })
+        Box::pin(async { Err(rtdb_store::fork_upload::staging::staging_pending()) })
     }
     /// Whether storage has tombstoned `db` (`DisposalStorage::disposed`).
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
@@ -363,7 +363,7 @@ impl DueTimers {
             DueKind::ForkStaging => {
                 let attempt = self.registers.timers().marker_name(marker).await?
                     .and_then(|name| Uuid::parse_str(&name).ok())
-                    .ok_or_else(rtdb_store::directory::registers::fork_staging::staging_pending)?;
+                    .ok_or_else(rtdb_store::fork_upload::staging::staging_pending)?;
                 self.requests.collect_fork_staging(subject()?, attempt).await?;
             }
             DueKind::Dispose => {

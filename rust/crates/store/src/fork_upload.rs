@@ -1,4 +1,7 @@
-//! Physical writes belonging to a reserved fork staging attempt.
+//! Physical writes belonging to a reserved fork staging attempt, and the staging custody that
+//! admits them (pass L's `ForkStaging` handle).
+
+pub mod staging;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

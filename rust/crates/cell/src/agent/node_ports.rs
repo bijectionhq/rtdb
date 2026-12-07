@@ -70,7 +70,7 @@ fn selection_cut(parent: Db, selection: &ForkSelection) -> rtdb_value::coord::Ti
 async fn publish_fork_birth(
     storage: &rtdb_writer::DomainStorage, parent: Db, child: Db, cold: ColdImage,
     selection: Option<ForkSelection>,
-    staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+    staging: Option<rtdb_store::fork_upload::staging::WritingForkStaging>,
 ) -> Result<ForkPoint> {
     let buffers = storage.buffers();
     let objects = match staging {
@@ -181,7 +181,7 @@ impl ParkedStorage for NodeStorage {
 }
 
 impl ForkStorage for NodeStorage {
-    fn staging(&self, child: Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging> {
+    fn staging(&self, child: Db) -> Result<rtdb_store::fork_upload::staging::ForkStaging> {
         self.databases.storage().fork_staging(child)
     }
 
@@ -194,7 +194,7 @@ impl ForkStorage for NodeStorage {
 
     fn cold_fork_root(
         &self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
-        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+        staging: Option<rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
@@ -480,7 +480,7 @@ impl ParkWriter for NodeWriter {
 impl ForkWriter for NodeWriter {
     fn fork_root(
         &self, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
-        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+        staging: Option<rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let filter = selection.as_ref().map(|selection| (selection.filter.clone(), selection_cut(Db(self.db_id.uuid()), selection)));

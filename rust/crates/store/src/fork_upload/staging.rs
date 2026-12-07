@@ -3,12 +3,29 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{ObjectStore, PutOutcome, Tag, fork_upload::{ForkUpload, UploadFence}, register::{Db, Millis, RegisterStore, Tagged}};
+use crate::{Condition, ObjectStore, PutOutcome, Tag, fork_upload::{ForkUpload, UploadFence}, register::{Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use super::{cas_at, component, read_at};
-
 const FORMAT: u32 = 2;
+
+async fn read_at(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<ForkStagingPhase>>> {
+    match store.get_tagged(key).await? {
+        None => Ok(None),
+        Some((bytes, tag)) => Ok(Some(Tagged { value: decode_envelope(format, &bytes)?, tag })),
+    }
+}
+
+async fn cas_at(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &ForkStagingPhase, format: u32) -> Result<PutOutcome> {
+    let expect = observed.map_or(Condition::Absent, |tag| Condition::Matches(tag.clone()));
+    store.put_if(key, encode_envelope(format, value)?, expect).await
+}
+
+fn component(what: &str, value: &str) -> Result<()> {
+    if value.contains('/') {
+        return Err(Anomaly::incorrect("rtdb.directory/key", format!("A {what} cannot contain '/'")));
+    }
+    check_component(value)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ForkStagingPhase {
@@ -211,7 +228,7 @@ impl ForkStaging {
             let page = self.store.list(&self.prefix, after.as_deref(), 128).await?;
             if page.is_empty() { return Ok(false); }
             for key in &page {
-                if read_at::<ForkStagingPhase>(&self.store, key, FORMAT).await?.is_some_and(|row| row.value.has_writers()) {
+                if read_at(&self.store, key, FORMAT).await?.is_some_and(|row| row.value.has_writers()) {
                     return Ok(true);
                 }
             }
@@ -236,14 +253,18 @@ pub fn staging_pending() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::tests::{db, registers};
-    use rtdb_blob::{key::ObjectKey};
-use crate::{fork_upload::UploadFence};
+    use std::sync::Arc;
+    use rtdb_blob::key::ObjectKey;
+    use crate::memory::MemoryStore;
+
+    fn registers() -> RegisterStore { RegisterStore::new(Arc::new(MemoryStore::default())) }
+
+    fn db(n: u128) -> Db { Db(Uuid::from_u128(n)) }
 
     #[tokio::test]
     async fn a_collector_that_wins_before_admission_prevents_writes() {
         let registers = registers();
-        let staging = ForkStaging::new(registers.objects(), "domain", db(1)).unwrap();
+        let staging = ForkStaging::new(&registers, "domain", db(1)).unwrap();
         let attempt = Uuid::from_u128(2);
         let prepared = staging.prepare(attempt, 50).await.unwrap();
         let observed = staging.observe(attempt).await.unwrap().unwrap();
@@ -255,7 +276,7 @@ use crate::{fork_upload::UploadFence};
     #[tokio::test]
     async fn expiry_fences_new_uploads_and_keeps_unresolved_uploads() {
         let registers = registers();
-        let staging = ForkStaging::new(registers.objects(), "domain", db(1)).unwrap();
+        let staging = ForkStaging::new(&registers, "domain", db(1)).unwrap();
         let attempt = Uuid::from_u128(2);
         let prepared = staging.prepare(attempt, 50).await.unwrap();
         let writer = staging.start(prepared).await.unwrap();
@@ -277,7 +298,7 @@ use crate::{fork_upload::UploadFence};
     #[tokio::test]
     async fn azure_cannot_arm_its_final_block_list_after_the_deadline_closes_admission() {
         let registers = registers();
-        let staging = ForkStaging::new(registers.objects(), "domain", db(1)).unwrap();
+        let staging = ForkStaging::new(&registers, "domain", db(1)).unwrap();
         let attempt = Uuid::from_u128(2);
         let writer = staging.start(staging.prepare(attempt, 50).await.unwrap()).await.unwrap();
         let id = Uuid::from_u128(3);

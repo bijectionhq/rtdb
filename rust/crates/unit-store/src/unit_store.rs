@@ -26,7 +26,7 @@ use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, Plaintext
 use crate::{keyrings::ObjectErasure, keyrings::PublicationKeys, keyrings::UnitKeyrings, unit, unit::FIXED_BYTES, unit::UnitHeader};
 use rtdb_store::{
     ExpectedObject, ObjectRead, Condition, StoredObject, UploadStaging, digest_mismatch, sha256,
-    directory::registers::fork_staging::WritingForkStaging,
+    fork_upload::staging::WritingForkStaging,
 };
 use rtdb_blob::{ReadContext, ReadContextSource, error::Error, key::ObjectKey, error::Result};
 use crate::unit_name::{KeyFamily, UnitName};

@@ -235,7 +235,7 @@ pub trait ForkWriter: Send + Sync {
     /// checkpoint. The child is born keeping `window` resolved over the parent's.
     fn fork_root(
         &self, child: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
-        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+        staging: Option<rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Fut<'_, ForkPoint>;
 }
 
@@ -356,7 +356,7 @@ pub trait ParkedStorage: Send + Sync {
 }
 
 pub trait ForkStorage: Send + Sync {
-    fn staging(&self, child: Db) -> rtdb_value::error::Result<rtdb_store::directory::registers::fork_staging::ForkStaging>;
+    fn staging(&self, child: Db) -> rtdb_value::error::Result<rtdb_store::fork_upload::staging::ForkStaging>;
 
     fn drain_staging(&self, child: Db, attempt: uuid::Uuid) -> Fut<'_, ()>;
 
@@ -366,7 +366,7 @@ pub trait ForkStorage: Send + Sync {
     /// born keeping `window` resolved over the parent's.
     fn cold_fork_root(
         &self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
-        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+        staging: Option<rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Fut<'_, ForkPoint>;
 
     fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>>;

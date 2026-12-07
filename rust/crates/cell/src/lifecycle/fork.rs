@@ -24,7 +24,7 @@ impl CellLifecycle {
 
     async fn fork_root(
         &self, parent_db: Db, db: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
-        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+        staging: Option<rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Result<ForkPoint> {
         let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
         writer.forks.fork_root(db, from, window, selection, staging).await
