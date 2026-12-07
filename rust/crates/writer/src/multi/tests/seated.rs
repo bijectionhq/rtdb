@@ -41,6 +41,25 @@ async fn read_kept_cut(cell: &Cell, at: Lsn) -> rtdb_value::error::Result<Option
     crate::read_kept_cut(units.as_ref(), "test", DATABASE, at).await
 }
 
+/// Asserts that `archived` and `earlier` seal the same batch in the same segment: both verify under the segment's
+/// genesis, share their span, chain digests and plaintext root, and `archived` carries a commit watermark at least as
+/// high as `earlier` (re-signing a batch end updates `commit` and its signature).
+fn assert_same_batch_seal(
+    archived: &rtdb_log::writer_seal::WriterSeal,
+    earlier: &rtdb_log::writer_seal::WriterSeal,
+) {
+    assert_eq!(archived.genesis, earlier.genesis);
+    let archived_seal = archived.seal.expect("archived batch seal");
+    let earlier_seal = earlier.seal.expect("earlier batch seal");
+    assert!(archived_seal.verifies_batch(&archived.genesis.header()));
+    assert!(earlier_seal.verifies_batch(&earlier.genesis.header()));
+    assert_eq!(
+        (archived_seal.last, archived_seal.previous_last, archived_seal.previous, archived_seal.chain, archived_seal.plain_root),
+        (earlier_seal.last, earlier_seal.previous_last, earlier_seal.previous, earlier_seal.chain, earlier_seal.plain_root),
+    );
+    assert!(archived_seal.commit >= earlier_seal.commit);
+}
+
 /// One memory log world: its registers, segments and keepers, and the hooks a test reaches them through.
 #[derive(Clone)]
 struct Mem(Arc<std::sync::Mutex<MemoryLogWorld>>);
@@ -739,7 +758,7 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
 
 #[tokio::test]
 async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor_or_on_disposal() {
-    use rtdb_unit_store::{crypt::lineage, disposal::DisposalTombstone, seal_archive::Archive};
+    use rtdb_unit_store::{crypt::lineage, seal_archive::Archive};
     use rtdb_log::restorable_floor::RestorableFloor;
 
     let cell = Cell::new();
@@ -789,8 +808,13 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     assert!(archive.cut(later).await.unwrap().is_some());
 
     lineage::record_child(store, CHILD, Uuid::from_u128(71), lineage::Birth::Fork { at: later, as_of: None }).await.unwrap();
-    DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
-    reclaim.collect_disposed(CHILD).await.unwrap();
+    let current = child.head().await.unwrap();
+    let end = Next::End(logkeeper_contract::Ending::Terminal { expected_end: Lsn(later), memo: bytes::Bytes::new() });
+    let ended = child.heads.seal(&child.db, current.version, end).await.unwrap().into_head();
+    let ended = rtdb_store::directory::log_ended::LogEnded::checked(
+        CHILD, rtdb_store::directory::log_ended::EndWitness::Drop(&ended.value),
+    ).unwrap();
+    rtdb_erasure::Collector::over(cell.passes.storage()).dispose(ended).await.unwrap();
     assert!(archive.cut(later).await.unwrap().is_none());
 }
 
@@ -821,7 +845,8 @@ async fn a_created_database_seals_and_archives_its_singleton_birth_with_history_
     let (frame, witness) = archive.birth().await.unwrap().expect("archived created birth");
     let archived = SealedBirth { witness, frame };
     archived.verify().unwrap();
-    assert_eq!(archived, birth);
+    assert_eq!(archived.frame, birth.frame);
+    assert_same_batch_seal(&archived.witness, &birth.witness);
 }
 
 #[tokio::test]
