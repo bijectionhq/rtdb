@@ -2029,7 +2029,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass A: prove `adapter_submit_judge` in Verus (`rtdb_tx::adapter::SubmitJudge`)
 
-- status: todo
+- status: blocked: source (pure judge_step.rs / retired_basis extraction routed)
 - files: `rust/crates/tx/src/adapter/judge.rs`, `rust/crates/tx/src/adapter/mod.rs`, `rust/crates/tx/src/adapter/window.rs`, `verification/verus/adapter_submit_judge/` (new)
 - obligation: Replace the retired Store judge areas (`store_append_judge`, `store_append_application`, `retained_store_watch`, `replayed_store_row`, `hosted_store_read_clock`, `hosted_transaction_evidence`, deleted in `f8392ecb2a`, `cfe4648e61`, and `3006f24173`) with a Verus proof over the passive `SubmitJudge` covering: witnessed-clock time assignment via `rtdb_tx::time::assign`; `within: Option<HistoryWindow>` refusal (`Outside(Early | Late)`) before guard evaluation with no alternative selection; `Guard::{Unchanged, Absent}` evaluation against one predecessor and retired-evidence refusal when `Unchanged.since` is below the retention floor; and one receipt rule (`Applied | Refused(kind)`) under `(principal, retry_key)`.
 - maps-to: Pass A `RECONCILED.md` §5, §7 (`I13-54`), §8 (P); `dev/architecture/transaction.md`.
@@ -2062,7 +2062,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P1 — `spec-lean` elaborator pin and single `proof/` Lake package
 
-- status: todo
+- status: blocked: tooling (spec-lean / Verus-to-Lean bridge not vendored; pass P owner to name source and revision)
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 items 1–4, §2, §3.2, §4, X11) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md` (SHARD-v1 stands; item 12).
 - format: Lean models under `RTDB.<Subsystem>` (`Spec` generated from `spec/<subsystem>.allium`, hand-written `Laws` and guard-ablated negative-control theorems), Verus on product functions, no TLA+.
 - files: `proof/lakefile.lean` (new), `proof/lake-manifest.json` (new), `proof/lean-toolchain` (new), `proof/RTDB/<Subsystem>/Laws.lean` (new, one per `spec/<subsystem>.allium`), `proof/RTDB/System.lean` (new); merges surviving Lean proofs from `verification/rtdb/RTDB/**`, `verification/lean/*.lean`, `verification/multi/lean/*.lean`, and `verification/ordered-index/*.lean`; migrates differential fixtures `verification/rtdb/RTDB/Repr/fixtures/{catalog,merge-key,merge-stream,temporal}.tsv`.
@@ -2083,7 +2083,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P2 — `RTDB.Read` snapshot model and Pass I `RTDB.Query` reference semantics (X2 / X2' / X2'(b') / X2'(d'))
 
-- status: todo
+- status: blocked: tooling (spec-lean / Verus-to-Lean bridge not vendored; pass P owner to name source and revision)
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§2, §3.1, §8 I & J, X2', X2'(b'), X2'(d')) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/I-query-language-definition/RECONCILED.md`.
 - format: Lean models under `RTDB.Read` and `RTDB.Query` (hand-written `RTDB.Query` with no Allium source; `RTDB.Read.Laws` instantiates generated `RTDB.Read.Spec.Model`), Verus contracts on `rtdb-lang`/`rtdb-eval`/`rtdb-plan` kernels, no TLA+.
 - files: `proof/RTDB/Read/Snapshot.lean` (new), `proof/RTDB/Read/Laws.lean` (new), `proof/RTDB/Query/Eval.lean` (new), `proof/RTDB/Query/Laws.lean` (new), `proof/RTDB/System/ReferenceAnswer.lean` (new).
@@ -2102,7 +2102,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P3 — `RTDB.Env` premises and `proof/providers/` Logkeeper package (X11)
 
-- status: todo
+- status: blocked: tooling (spec-lean / Verus-to-Lean bridge not vendored; pass P owner to name source and revision)
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 item 7, §2, §3.4, §4, X11).
 - format: `RTDB.Env` generated from `spec/rtdb.allium` inside `proof/`; separate `proof/providers/` Lake package discharging provider contracts; no axioms, no TLA+.
 - files: `proof/RTDB/Env.lean` (generated from `spec/rtdb.allium`), `proof/providers/lakefile.lean` (new), `proof/providers/lake-manifest.json` (new), `proof/providers/RTDB/Providers/Logkeeper.lean` (new); retires `verification/rtdb/RTDB/Log/Logkeeper*.lean`, `verification/rtdb/RTDB/System/Multi/Logkeeper.lean`, `verification/rtdb/RTDB/System/Scope.lean`, and `require logkeeper` from the core package.
@@ -2117,7 +2117,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P4 — In-place Verus contracts on product functions and external Verus-to-Lean bridge
 
-- status: todo
+- status: blocked: tooling (spec-lean / Verus-to-Lean bridge not vendored; pass P owner to name source and revision)
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 item 5, §2, §3.3, §4, X3, X4').
 - format: Verus contracts inline (`#[cfg_attr(verus_keep_ghost, verus_spec(...))]`) on compiled product functions with ghost-only laws modules inside the owning product crates, translated by the external pinned Verus-to-Lean bridge keyed by Rust path; no `#[path]` mounts, no `area.json`, no TLA+/SMT.
 - files: product crates owning each pure decision kernel (specifically `rust/crates/format`, `rust/crates/fold-core`, `rust/crates/reclaim`, `rust/crates/tx`, `rust/crates/writer`, `rust/crates/query-operators`, `rust/crates/value`, `rust/crates/search`, `rust/crates/ordered-index`, `rust/crates/vector`, `rust/crates/spatial`, `rust/crates/cell`, `rust/crates/lang`), `proof/lakefile.lean` (bridge output import); retires `verification/verus/*/proof.rs`, `verification/verus/*/area.json`, `rust/crates/resolve/src/resolver/resolution_candidate.rs`, `rust/crates/fold-core/src/{ack,cover,kafka,ready,select}.rs` test-only models, and remaining `verification/rtdb/link/areas/erase_kernel/fixtures.tsv`.
@@ -2137,7 +2137,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P5 — `rtdb-model` executable, `abs` trace refinement, and `proof-status` query
 
-- status: todo
+- status: blocked: tooling (spec-lean / Verus-to-Lean bridge not vendored; pass P owner to name source and revision)
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 items 3 & 6, §2, §3.2, §3.3, §4, X2', X11).
 - format: Lean `lean_exe` targets in `proof/` (`rtdb-model` and `proof-status`) and hand-written `abs` in `RTDB.<Subsystem>.Refines` (or `.Trace`); no `SpecEvent` generated into Rust, no TLA+.
 - files: `proof/RTDB/Model/Main.lean` (new `rtdb-model` `lean_exe`), `proof/RTDB/Status/Main.lean` (new `proof-status` `lean_exe`), `proof/RTDB/<Subsystem>/Refines.lean` (hand-written `abs` over bridge-translated port observation types); retires `rtdb-tracecheck`, `rtdb-oracle`, `verification/rtdb/oracle/`, `verification/rtdb/RTDB/Recovery/TraceLegacy.lean`, and `verification/rtdb/recovery_fixtures/`.
