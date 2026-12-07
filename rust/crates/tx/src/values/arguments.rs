@@ -8,7 +8,10 @@ use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}};
 
 use crate::source::canonical;
 use super::{ArgumentChunk, SourceArgumentLayout, SqlArguments, overflow, plain_scalar_field};
-use rtdb_columnar::documents::{compatible_document_metadata, normalized_document_array, normalized_field};
+use rtdb_columnar::documents::{
+    canonical_float_field, compatible_document_metadata, compatible_float_cell, copy_float_cells, float_field,
+    normalized_document_array, normalized_field, unambiguous_field, unambiguous_union,
+};
 
 impl SqlArguments {
     pub(crate) fn source_columnar_batch(&self, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
@@ -102,7 +105,7 @@ fn argument_vector(chunk: &ArgumentChunk, position: usize, target: &Field, ty: &
                 && has_valid_union_nulls(field, array.as_ref())
                 && (0..array.len()).all(|row| compatible_float_cell(ArrowCell { field, array: array.as_ref(), row }, Some(source))) {
                 let cells = (0..array.len()).map(|row| Some(ArrowCell { field, array: array.as_ref(), row }));
-                let output = crate::source::copy_float_cells(target, cells, memory)?;
+                let output = copy_float_cells(target, cells, memory)?;
                 return Ok((output.0, Some(output.1)));
             }
             let (output, scratch) = copy_evaluated_cells(ty, batch.num_rows(), memory,
@@ -144,65 +147,6 @@ fn aligned_argument(array: &ArrayRef, source: &Field, target: &Field, memory: &A
     Ok((field.data_type() == target.data_type()).then_some((converted, Some(scratch))))
 }
 
-pub fn canonical_float_field(field: &Field) -> bool {
-    float_field(field) && unambiguous_field(field)
-}
-
-pub(crate) fn float_field(field: &Field) -> bool {
-    field.metadata().is_empty() && match field.data_type() {
-        DataType::List(element) | DataType::FixedSizeList(element, _) => float_field(element),
-        DataType::Union(fields, UnionMode::Dense) => fields.iter().all(|(_, field)| float_field(field)),
-        DataType::Float32 | DataType::Float64 => true,
-        DataType::Null => field.is_nullable(),
-        _ => false,
-    }
-}
-
-fn unambiguous_field(field: &Field) -> bool {
-    match field.data_type() {
-        DataType::Union(fields, UnionMode::Dense) =>
-            unambiguous_union(field, fields) && fields.iter().all(|(_, child)| unambiguous_field(child)),
-        DataType::List(child) | DataType::FixedSizeList(child, _) | DataType::Map(child, _)
-        | DataType::RunEndEncoded(_, child) => unambiguous_field(child),
-        DataType::Struct(fields) => fields.iter().all(|child| unambiguous_field(child)),
-        _ => true,
-    }
-}
-
-pub fn compatible_float_cell(cell: ArrowCell<'_>, declared: Option<&LogicalType>) -> bool {
-    fn compatible(cell: ArrowCell<'_>, logical: &LogicalType) -> Option<()> {
-        let ArrowCell { field, array, row } = cell;
-        if let DataType::Union(fields, UnionMode::Dense) = field.data_type() {
-            let union = array.as_union();
-            let tag = union.type_id(row);
-            let (_, child) = fields.iter().find(|(id, _)| *id == tag)?;
-            let physical = rtdb_columnar::from_field(child).ok()?;
-            let named = match logical {
-                LogicalType::Union(legs) => legs.iter().find(|leg| rtdb_columnar::leg_name(leg).is_ok_and(|name| name == *child.name())),
-                _ => None,
-            };
-            let logical = named.unwrap_or(&physical);
-            if *logical != physical && logical.clone().maybe() != physical { return None; }
-            return compatible(ArrowCell { field: child, array: union.child(tag).as_ref(), row: union.value_offset(row) }, logical);
-        }
-        let physical = rtdb_columnar::from_field(field).ok()?;
-        if *logical != physical && logical.clone().maybe() != physical { return None; }
-        if array.is_null(row) { return Some(()); }
-        let logical = match logical { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
-        if let LogicalType::List { element, .. } = logical {
-            let (field, array, range) = cell.sequence_range()?;
-            for row in range { compatible(ArrowCell { field, array, row }, element)?; }
-        }
-        Some(())
-    }
-
-    if !float_field(cell.field) { return false; }
-    if declared.is_none() && unambiguous_field(cell.field) { return true; }
-    let Ok(physical) = rtdb_columnar::from_field(cell.field) else { return false; };
-    if declared.is_none_or(|declared| *declared == physical) && unambiguous_field(cell.field) { return true; }
-    compatible(cell, declared.unwrap_or(&physical)).is_some()
-}
-
 fn canonical_argument_field(field: &Field) -> bool {
     if !compatible_document_metadata(field) { return false; }
     match field.data_type() {
@@ -213,15 +157,6 @@ fn canonical_argument_field(field: &Field) -> bool {
         | DataType::Time32(_) | DataType::Time64(_) | DataType::Timestamp(..) | DataType::Duration(_) => true,
         _ => plain_scalar_field(field),
     }
-}
-
-fn unambiguous_union(field: &Field, children: &arrow_schema::UnionFields) -> bool {
-    let Ok(logical) = rtdb_columnar::from_field(field) else { return false; };
-    let LogicalType::Union(legs) = logical else { return true; };
-    children.iter().all(|(_, child)| {
-        let named = legs.iter().find(|leg| rtdb_columnar::leg_name(leg).is_ok_and(|name| name == *child.name()));
-        named.is_none_or(|ty| rtdb_columnar::from_field(child).is_ok_and(|actual| actual == *ty || actual == ty.clone().maybe()))
-    })
 }
 
 fn validate_argument_uris(field: &Field, array: &dyn Array) -> Result<()> {

@@ -11,7 +11,7 @@ use rtdb_format::transaction_result::RetainedBytes;
 use crate::transaction_api::submission::SubmitOptions;
 use rtdb_budget::allocation::allocation_overflow as overflow;
 use rtdb_columnar::{ArrowCell, ColumnReader, OwnedBatch, from_field};
-use rtdb_columnar::documents::{compatible_document_field, normalized_document_array, normalized_field};
+use rtdb_columnar::documents::{compatible_document_field, compatible_float_cell, normalized_document_array, normalized_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::{ListKind, LogicalType}, timestamp::Timestamp, value::Value};
 
@@ -462,7 +462,7 @@ impl ArrowDocuments {
             let bound = lease.bytes().checked_add(cell.field.name().len()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
             lease.grow_to(bound)?;
             Ok(Some(if let Some((field, array, range)) = physical.sequence_range()
-                && physical.float_list_span().is_some() && arguments::compatible_float_cell(cell, None) {
+                && physical.float_list_span().is_some() && compatible_float_cell(cell, None) {
                 if depth == rtdb_value::transit_value::MAX_DEPTH && !range.is_empty() { return Ok(None); }
                 *found_float = true;
                 let bytes = range.len().checked_mul(std::mem::size_of::<T>()).and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(overflow)?;
@@ -496,7 +496,7 @@ impl ArrowDocuments {
             } else if cell.field.data_type() == &DataType::Null {
                 if !cell.field.is_nullable() && !allow_bottom { return Ok(None); }
                 T::Null
-            } else if cell.array.is_null(cell.row) || physical.is_null()? && arguments::compatible_float_cell(cell, None) {
+            } else if cell.array.is_null(cell.row) || physical.is_null()? && compatible_float_cell(cell, None) {
                 T::Null
             } else {
                 if !matches!(physical.logical_type()?, LogicalType::Scalar(_)) { return Ok(None); }

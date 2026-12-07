@@ -19,7 +19,7 @@ use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, TxOp}
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::source::{DocumentCell, Operation, SourceTransaction, owned_projected_documents};
 use rtdb_tx::values::{BoundArgumentRow, canonical_argument_column, plain_scalar_field};
-use rtdb_tx::values::arguments::{canonical_float_field, compatible_float_cell};
+use rtdb_columnar::documents::{canonical_float_field, compatible_float_cell};
 
 #[cfg(test)]
 #[test]

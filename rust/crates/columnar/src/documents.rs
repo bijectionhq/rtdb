@@ -10,7 +10,10 @@ use rtdb_value::error::Result;
 
 use crate::{arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, retain_array, to_field};
 
+mod floats;
 mod union;
+
+pub use floats::{canonical_float_field, compatible_float_cell, copy_float_cells, float_field, unambiguous_field, unambiguous_union};
 
 pub fn compatible_document_field(field: &arrow_schema::Field, normalize: bool) -> bool {
         compatible_document_metadata(field) && match field.data_type() {

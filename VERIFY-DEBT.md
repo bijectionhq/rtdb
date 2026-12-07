@@ -2413,3 +2413,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `test(writer): open sealed restore frame and compare re-signed exact seal in parked-restore test` (eg-s8/writer-fails2). Built: no. From `rust/`, run `RUST_MIN_STACK=16777216 cargo test --locked -p rtdb-writer --lib seated::a_parked_restore_writes_and_archives_the_first_batch_of_its_successor`.
 
 - Per commit: `fix(keys): bind token sealing to a namespaced purpose` (mx-trust, M §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-keys --lib tokens::tests` and `cargo test --locked -p rtdb-unit-store --lib page_tokens_resume_until_their_sealed_expiry`.
+
+- Per commit: `refactor(columnar): own the canonical float document layout` (ex-writer, E §3.6). Built: no. From `rust/`, run `cargo test --locked -p rtdb-columnar --lib document_float_copy_preserves_values_bits_and_missing_cells` and `cargo test --locked -p rtdb-tx --lib receipt_float_columns_encode_the_same_ipc_as_the_row_writer` in the final pass.
