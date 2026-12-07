@@ -62,7 +62,7 @@ impl BufferAllocator for FundedIpcAllocator {
         }
         if len == 0 {
             init(&mut [])?;
-            return Ok(MutableBuffer::new(0).into_buffer());
+            return Ok(Buffer::from(MutableBuffer::new(0)));
         }
         let block_size = std::mem::size_of::<AlignedBlock64>();
         let block_count = len.div_ceil(block_size);
@@ -116,7 +116,7 @@ pub fn copy_into_funded_ipc_body(
     custody: Option<Arc<dyn FundedCustody>>,
 ) -> Result<(Buffer, Option<Arc<FundedAllocation>>)> {
     if bytes.is_empty() {
-        return Ok((MutableBuffer::new(0).into_buffer(), None));
+        return Ok((Buffer::from(MutableBuffer::new(0)), None));
     }
     let block_size = std::mem::size_of::<AlignedBlock64>();
     let block_count = bytes.len().div_ceil(block_size);

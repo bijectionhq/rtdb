@@ -245,3 +245,30 @@ fn funded_primitive_builder_supports_non_default_data_types_and_64bit_run_ends()
     drop(run_col);
     assert_eq!(budget.used_bytes(), 0);
 }
+
+#[test]
+fn empty_funded_buffers_and_ipc_body_freeze_with_zero_retained_bytes() {
+    let budget = MemoryBudget::new(1 << 20);
+    let credit = Credit::with_chunk(&budget, 0);
+
+    let empty_vec: rtdb_budget::credit::FundedVec<i64> =
+        rtdb_budget::credit::FundedVec::new_in(credit.allocator());
+    let (buf, owner) = FundedAllocation::from_vec(empty_vec);
+    assert!(buf.is_empty());
+    assert!(owner.is_none());
+
+    let empty_blocks: rtdb_budget::credit::FundedVec<rtdb_columnar::AlignedBlock64> =
+        rtdb_budget::credit::FundedVec::new_in(credit.allocator());
+    let (buf, owner) = FundedAllocation::from_aligned_blocks(empty_blocks, 0, None);
+    assert!(buf.is_empty());
+    assert!(owner.is_none());
+
+    let empty_bools = FundedBooleanBuilder::new(&credit).finish().unwrap();
+    assert!(empty_bools.is_empty());
+    assert_eq!(empty_bools.retained_bytes(), 0);
+
+    let (ipc_buf, ipc_owner) = rtdb_columnar::ipc::copy_into_funded_ipc_body(&[], &budget, None).unwrap();
+    assert!(ipc_buf.is_empty());
+    assert!(ipc_owner.is_none());
+    assert_eq!(budget.used_bytes(), 0);
+}

@@ -244,7 +244,7 @@ impl RecordBatchDecoder<'_> {
                         let offsets: ScalarBuffer<i32> = if offsets.as_ptr().align_offset(std::mem::align_of::<i32>()) == 0 {
                             offsets.into()
                         } else if offsets.is_empty() {
-                            MutableBuffer::new(0).into_buffer().into()
+                            Buffer::from(MutableBuffer::new(0)).into()
                         } else if let Some(allocator) = self.buffer_allocator.as_deref_mut() {
                             let slice = offsets.as_slice();
                             allocator
@@ -332,7 +332,7 @@ impl RecordBatchDecoder<'_> {
             };
             if let Some(alignment) = needs_align {
                 if buffer.is_empty() {
-                    aligned.push(MutableBuffer::new(0).into_buffer());
+                    aligned.push(Buffer::from(MutableBuffer::new(0)));
                 } else {
                     let slice = buffer.as_slice();
                     let copy = allocator.allocate_aligned(slice.len(), alignment, &mut |dst| {

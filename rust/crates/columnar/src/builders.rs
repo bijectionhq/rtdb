@@ -217,7 +217,7 @@ impl FundedBitmapBuilder {
     pub fn finish_boolean_buffer(self) -> (BooleanBuffer, Option<Arc<FundedAllocation>>) {
         if self.len == 0 {
             drop(self.bytes);
-            return (BooleanBuffer::new(MutableBuffer::new(0).into_buffer(), 0, 0), None);
+            return (BooleanBuffer::new(Buffer::from(MutableBuffer::new(0)), 0, 0), None);
         }
         let (buffer, owner) = FundedAllocation::from_vec(self.bytes);
         (BooleanBuffer::new(buffer, 0, self.len), owner)

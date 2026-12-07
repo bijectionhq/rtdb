@@ -88,7 +88,7 @@ impl FundedAllocation {
         let charged_bytes = vec.capacity().saturating_mul(elem_size);
         if byte_len == 0 || charged_bytes == 0 {
             drop(vec);
-            return (MutableBuffer::new(0).into_buffer(), None);
+            return (Buffer::from(MutableBuffer::new(0)), None);
         }
         let ptr = NonNull::new(vec.as_ptr() as *mut u8)
             .expect("non-empty funded vector has non-null allocation pointer");
@@ -120,7 +120,7 @@ impl FundedAllocation {
         );
         if byte_len == 0 || capacity_bytes == 0 {
             drop(blocks);
-            return (MutableBuffer::new(0).into_buffer(), None);
+            return (Buffer::from(MutableBuffer::new(0)), None);
         }
         let ptr = NonNull::new(blocks.as_ptr() as *mut u8)
             .expect("non-empty aligned block vector has non-null allocation pointer");
@@ -207,7 +207,7 @@ impl FundedAllocation {
         custody: Arc<dyn FundedCustody>,
     ) -> (Buffer, Option<Arc<Self>>) {
         if len == 0 {
-            return (MutableBuffer::new(0).into_buffer(), None);
+            return (Buffer::from(MutableBuffer::new(0)), None);
         }
         let charged_bytes = reservation.bytes();
         let owner = Arc::new(Self {
