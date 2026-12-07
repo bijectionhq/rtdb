@@ -1419,7 +1419,6 @@
    "cursor.time_to_first_page_ms",
    "cursor.time_to_first_pull_ms",
    "cursor.total_time_ms",
-   "msg.type",
    "node.tx.await",
    "node.tx.execute",
    "node.tx.submit",
@@ -1466,10 +1465,7 @@
    "xtdb.gc.block_files.delete.timer",
    "xtdb.gc.offloaded_payloads.delete.timer",
    "xtdb.gc.table_block_files.delete.timer",
-   "xtdb.gc.tries.delete.timer",
-   "xtdb.replica.block.buffer.timer",
-   "xtdb.replica.block.buffered.records",
-   "xtdb.replica.process.timer"
+   "xtdb.gc.tries.delete.timer"
   ],
   "prost.tag": [
    "Adopted#1=uint64",

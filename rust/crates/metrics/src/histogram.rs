@@ -169,28 +169,6 @@ impl Timer {
     }
 }
 
-pub struct CommitLag { count: i64, total: f64, percentiles: Percentiles<1345, -20>, maximum: Maximum, step: crate::step::Pair<f64> }
-pub struct SummarySnapshot { pub count: i64, pub total: f64, pub maximum: f64, pub percentiles: [f64; 3] }
-impl CommitLag {
-    pub const RETAINED_BYTES: usize = std::mem::size_of::<Self>() + Percentiles::<1345, -20>::BIN_BYTES;
-
-    pub fn new(now_ms: i64) -> Self { Self { count: 0, total: 0.0, percentiles: Percentiles::new(now_ms), maximum: Maximum::new(now_ms), step: crate::step::Pair::new(now_ms) } }
-    pub fn record(&mut self, seconds: f64, now_ms: i64) {
-        if !(seconds >= 0.0) { return; }
-        self.percentiles.record(seconds, now_ms);
-        self.count = self.count.wrapping_add(1); self.total += seconds;
-        self.step.add(seconds);
-        self.maximum.record(seconds.to_bits() as i64, now_ms);
-    }
-    pub fn snapshot(&mut self, now_ms: i64) -> SummarySnapshot {
-        SummarySnapshot { count: self.count, total: self.total, maximum: f64::from_bits(self.maximum.snapshot(now_ms) as u64), percentiles: self.percentiles.snapshot(now_ms, [50.0, 95.0, 99.0]) }
-    }
-    pub fn roll_step(&mut self, now_ms: i64, closing: bool) { self.step.poll(now_ms, closing); }
-    pub fn step_snapshot(&mut self, now_ms: i64) -> SummarySnapshot {
-        let mut result = self.snapshot(now_ms); let (count, total) = self.step.value(now_ms); result.count = count; result.total = total; result
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,16 +240,5 @@ mod tests {
         timer.record(Duration::from_nanos(i64::MAX as u64), 0);
         timer.record(Duration::from_nanos(1), 0);
         assert_eq!(timer.snapshot(0).total, i64::MIN as f64);
-    }
-    #[test]
-    fn commit_lag_summary_counts_every_observation_and_rejects_negative_lag() {
-        let mut summary = CommitLag::new(0);
-        for value in [0.0, 0.5, 1.0, 2.0, -1.0] { summary.record(value, 0); }
-        let snapshot = summary.snapshot(0);
-        assert_eq!(snapshot.count, 4); assert_eq!(snapshot.total, 3.5); assert_eq!(snapshot.maximum, 2.0);
-        assert_eq!(snapshot.percentiles, [0.5, 2.09375, 2.09375]);
-        let expired = summary.snapshot(180_000);
-        assert_eq!(expired.percentiles, [0.0; 3]); assert_eq!(expired.maximum, 0.0);
-        assert_eq!(expired.count, 4); assert_eq!(expired.total, 3.5);
     }
 }
