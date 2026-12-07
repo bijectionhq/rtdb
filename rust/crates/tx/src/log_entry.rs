@@ -398,7 +398,8 @@ mod tests {
             digest: [0; 32],
         };
         assert_eq!(decode_body(&[], &header).unwrap(), Record::Beacon);
-        assert_eq!(decode_body(&Record::Beacon.encode().unwrap(), &header).unwrap_err().code, "rtdb.log/plain-commitment");
+        let extra = Record::HistoryWindow { micros: 1 }.encode().unwrap();
+        assert_eq!(decode_body(&extra, &header).unwrap_err().code, "rtdb.log/plain-commitment");
         assert!(created_header_matches(database, Lsn(1), epoch, &header).unwrap());
         assert!(!created_header_matches(database, Lsn(1), WriterEpoch(3), &header).unwrap());
         assert!(!created_header_matches(database, Lsn(2), epoch, &header).unwrap());
@@ -416,6 +417,7 @@ mod tests {
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
         let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };
         assert_eq!(decoded.system_time(), None);
+        assert_eq!(beacon.encode().unwrap(), HistoryEntry::default().encode().unwrap());
         let (digest, time) = frame_evidence(&frame).unwrap();
         assert_eq!(digest, [3; 32]);
         assert!(matches!(time, FrameTime::Control));

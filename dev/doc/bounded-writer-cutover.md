@@ -719,6 +719,7 @@ The register of formats:
 | 247 | `Anomaly` carries closed hierarchical `typed_kind: Kind` and typed `diagnostics: Diagnostics { retry_after, limit, effect }` in its binary encoding, deleting `AnomalyKind::from_wire_code` and `retry_after_micros` free-context keys. Readers refuse format 246. |
 | 248 | Byte-storage `ObjectKey` and `Error` unify in `rtdb-blob`, deleting `rtdb-store::{error, key}` and the ten retired local-log error variants (`rtdb.storage/corrupt-log`, `rtdb.storage/deposed`, etc.). Readers refuse format 247 stores. |
 | 249 | Erase-job progress moves out of `erase-ledger/` into its own sealed `KeyFamily::EraseProgress` (`data/<domain>/erase-progress/<issuer>/<position:016x>/<sha256-digest>`) with closed CBOR `EraseProgress` values verified against their key digest, and `erase_ledger::unlogged_punctures` opens every base and asking-database sibling through a strict typed key codec. Readers refuse format 248 stores. |
+| 250 | Beacons encode an empty history entry and advance the version and witnessed lower bound. Readers refuse format 249 and the retired beacon body tag 36. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

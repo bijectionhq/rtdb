@@ -67,7 +67,7 @@ fn seeded_checkpoint_envelopes() {
         for record in [publish, root_publish, removed] {
             let encoded = record.encode().unwrap();
             assert_eq!(Record::decode(&encoded).unwrap(), record, "seed {seed}");
-            for end in 0..RECORD_HEADER.len() {
+            for end in 1..RECORD_HEADER.len() {
                 assert!(
                     Record::decode(&encoded[..end]).is_err(),
                     "seed {seed} accepted a truncated record header"

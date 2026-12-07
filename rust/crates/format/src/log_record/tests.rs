@@ -310,7 +310,7 @@ fn a_flush_cut_carrying_a_format_88_seal_is_refused() {
 #[test]
 fn malformed_record_envelopes_are_refused() {
     let mut bytes = Record::Settle { tx: rtdb_value::coord::Version(10) }.encode().unwrap();
-    for end in 0..bytes.len() {
+    for end in 1..bytes.len() {
         assert!(Record::decode(&bytes[..end]).is_err());
     }
     bytes[RECORD_HEADER.len() - 1] += 1;
@@ -335,8 +335,14 @@ fn malformed_record_envelopes_are_refused() {
 }
 
 #[test]
+fn a_beacon_has_no_body() {
+    assert!(Record::Beacon.encode().unwrap().is_empty());
+    assert_eq!(Record::decode(&[]).unwrap(), Record::Beacon);
+}
+
+#[test]
 fn a_record_of_a_retired_tag_is_refused_without_a_kind() {
-    for field in [2u32, 3, 6, 9, 10, 11, 12, 13, 14, 20, 27, 30, 52] {
+    for field in [2u32, 3, 6, 9, 10, 11, 12, 13, 14, 20, 27, 30, 36, 52] {
         let mut retired = RECORD_HEADER.to_vec();
         prost::encoding::encode_key(field, prost::encoding::WireType::LengthDelimited, &mut retired);
         retired.push(0);

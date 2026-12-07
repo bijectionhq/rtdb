@@ -13,7 +13,7 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 37, 38, 39, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
     kind: Option<Kind>,
 }
 
@@ -55,8 +55,6 @@ enum Kind {
     Restored(Restored),
     #[prost(message, tag = "42")]
     Forked(Forked),
-    #[prost(message, tag = "36")]
-    Beacon(Beacon),
     #[prost(message, tag = "37")]
     EraseRecorded(EraseRecorded),
     #[prost(message, tag = "38")]
@@ -343,9 +341,6 @@ struct ForkMaterialized {
 }
 
 #[derive(Message)]
-struct Beacon {}
-
-#[derive(Message)]
 struct FlushCut {
     #[prost(uint64, tag = "1")]
     tx_lsn: u64,
@@ -426,10 +421,8 @@ struct TimedDecision {
     tx_lsn: u64,
 }
 
-impl TryFrom<&super::Record> for Record {
-    type Error = Anomaly;
-
-    fn try_from(record: &super::Record) -> Result<Self> {
+impl Record {
+    pub(super) fn from_log(record: &super::Record) -> Result<Option<Self>> {
         use super::Record::*;
         let kind = match record {
             Tx { payload, objects } => Kind::Tx(self::Tx {
@@ -490,7 +483,7 @@ impl TryFrom<&super::Record> for Record {
                 }).collect(),
             }),
             FlushCut { through_tx, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: through_tx.0, seal: seal.to_vec() }),
-            Beacon => Kind::Beacon(self::Beacon {}),
+            Beacon => return Ok(None),
             EraseRecorded { at, ledger_at, masked_through } => Kind::EraseRecorded(self::EraseRecorded {
                 at: at.0, ledger_at: Some(*ledger_at), masked_through: Some(*masked_through),
             }),
@@ -509,7 +502,7 @@ impl TryFrom<&super::Record> for Record {
             }),
             Shard(record) => shard::encode(record),
         };
-        Ok(Self { kind: Some(kind) })
+        Ok(Some(Self { kind: Some(kind) }))
     }
 }
 
@@ -602,7 +595,6 @@ impl TryFrom<Record> for super::Record {
                     through_tx: Version(cut.tx_lsn),
                     seal: cut.seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?,
                 },
-                Kind::Beacon(_) => Self::Beacon,
                 Kind::EraseRecorded(recorded) => Self::EraseRecorded {
                     at: Version(recorded.at),
                     ledger_at: recorded.ledger_at.ok_or_else(|| invalid("An erase acknowledgement names its ledger entry"))?,

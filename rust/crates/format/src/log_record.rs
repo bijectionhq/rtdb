@@ -219,11 +219,14 @@ impl Record {
 
 impl Record {
     pub fn encode(&self) -> Result<Vec<u8>> {
-        let wire = wire::Record::try_from(self)?;
-        Ok(encode(RECORD_HEADER, wire))
+        Ok(wire::Record::from_log(self)?.map_or_else(Vec::new, |wire| encode(RECORD_HEADER, wire)))
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
+        // The empty entry advances only the recorded version and the witnessed bounds.
+        if bytes.is_empty() {
+            return Ok(Self::Beacon);
+        }
         decode::<wire::Record>(RECORD_HEADER, bytes)?.try_into()
     }
 }

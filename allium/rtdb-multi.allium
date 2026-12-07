@@ -169,7 +169,7 @@ contract DomainCollection {
         -- A continuing header carries entry system time only for a timed entry.
         -- The signed frame coordinates determine its version from its log position.
         -- For a single aligned stream the home coordinates have ordinal zero and a nonnegative offset that fits the frame header.
-        -- A beacon advances the version and the witnessed lower bound while leaving the folded system time at its previous value.
+        -- A beacon carries an empty entry and advances the version and the witnessed lower bound while leaving the folded system time at its previous value.
         -- Restore commitments belong to continuing headers and the signed birth belongs to the genesis header.
         -- Every created or forked database archives its original singleton birth batch with its segment evidence before dropping that segment.
         -- The database's scoped head retains the verified birth opening and Exact seal independently of segment pack collection and restorable floor advances.
