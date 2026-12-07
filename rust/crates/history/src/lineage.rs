@@ -1,7 +1,9 @@
 mod fork_filter;
 pub mod fork_pins;
+pub mod restore;
 
 pub use fork_filter::{ForkFilter, ForkKeyRange};
+pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
 use prost::Message;
 use serde::{Deserialize, Serialize};

@@ -18,3 +18,45 @@ message ForkReleased {
 message ForkMaterialized {
   optional uint64 at = 1;
 }
+
+message KeptFork {
+  optional bytes child = 1;
+  optional string name = 2;
+}
+
+message RestoredCutSeal {
+  optional bytes frame_digest = 1;
+  optional bytes sealed = 2;
+}
+
+message RestoreGenesis {}
+
+message RestoreLoss {}
+
+message RestoreScopeChange {
+  optional bytes database = 1;
+  optional bytes retry_digest = 2;
+  optional uint64 predecessor_epoch = 3;
+  optional uint64 successor_epoch = 4;
+  optional string pool = 5;
+  optional string cell = 6;
+  optional sint64 cut_time_micros = 7;
+  oneof proof {
+    RestoreGenesis genesis = 8;
+    RestoredCutSeal exact = 9;
+    bytes fork_birth = 10;
+    RestoreLoss declared_loss = 11;
+  }
+  optional bytes kept_database = 12;
+}
+
+// Restores a database in place to `position` at system time `cap`.
+message Restored {
+  optional sint64 cap = 1;
+  optional uint64 position = 2;
+  optional uint64 at = 3;
+  optional bytes root = 4;
+  optional KeptFork kept = 5;
+  optional RestoreScopeChange scope_change = 6;
+  optional uint64 previous_marker = 7;
+}

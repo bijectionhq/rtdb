@@ -32,7 +32,7 @@ use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
 use rtdb_fold_persisted::meta::Restore;
-use rtdb_format::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
+use rtdb_history::lineage::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
@@ -834,11 +834,19 @@ impl RestoreStorage for FakeStorage {
                 .filter(|((stored, _), _)| *stored == db)
                 .map(|(_, recorded)| recorded.restore.at)
                 .max();
-            let bytes = rtdb_format::log_record::Record::Restored {
+            let restored_section = rtdb_history::lineage::Restored {
                 position: rtdb_value::coord::Version(to.position), cap: cap.0, at: rtdb_value::coord::Lsn(through.0), root, kept: None, scope_change: Some(scope_change.clone()),
                 previous_marker: previous_marker.map(rtdb_value::coord::Version),
-                census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [0; 32] }],
-            }.encode()?;
+            };
+            let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
+                entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
+                    shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [0; 32],
+                }],
+            };
+            let bytes = rtdb_history::Entry::new(vec![
+                rtdb_format::schema::Framed::encode(&restored_section)?.into_untyped(),
+                rtdb_format::schema::Framed::encode(&census_section)?.into_untyped(),
+            ])?.encode()?;
             let cap_time_micros = (to.position > 0).then_some(scope_change.cut_time_micros).flatten();
             let record_salt = [0x99; 32];
             let restore_opening = rtdb_log::frame_header::RestoredRecordOpening {

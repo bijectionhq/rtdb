@@ -1752,7 +1752,7 @@ impl Writes<'_> {
         }
         let through = Lsn(cut.through);
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
-        let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.record, &write.entry.sections));
+        let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.sections));
         let writer_history_floor = writes.iter().filter_map(|write| match &write.entry.record {
             Record::RootPublish(root) => Some(root.writer_history_floor),
             _ => None,
@@ -1926,9 +1926,9 @@ impl Writes<'_> {
             return Err(no_writer());
         }
         let stream = state.stream;
-        let reload = state.records.iter().enumerate().any(|(offset, record)| {
+        let reload = state.entry_sections.iter().enumerate().any(|(offset, sections)| {
             state.floor.0 + offset as u64 > acknowledged.0
-                && reload_writer_fold(record, &state.entry_sections[offset])
+                && reload_writer_fold(sections)
         });
         if reload {
             let pipeline = self.database.write_view().new_pipeline()?;
@@ -2223,10 +2223,11 @@ impl Writes<'_> {
     }
 
     pub(super) async fn append_restore(
-        &mut self, writer_epoch: AppendAuthority, record: Record,
+        &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
     ) -> Result<Option<rtdb_log::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
-            let write = self.reserve_control(writer_epoch, record)?;
+            let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+            write.entry.sections = sections;
             self.database.write_view().require_append_admitted(&write.entry)?;
             let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
             let Appended { accepted, frame_digests, restore_opening, .. } = match authority.append(vec![write], 0).await {
@@ -2378,8 +2379,8 @@ fn places_version(stream: FrameCoordinates, write: &Append) -> bool {
     stream.version(write.at).is_ok_and(|version| version == write.version)
 }
 
-fn reload_writer_fold(record: &Record, sections: &rtdb_history::Entry) -> bool {
-    matches!(record, Record::Restored { .. })
+fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
+    sections.section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_history::admission::SchemaAdmitted as rtdb_format::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_format::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()

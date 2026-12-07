@@ -1,4 +1,4 @@
-use rtdb_format::log_record::restore::RestoreCutProof;
+use rtdb_history::lineage::restore::RestoreCutProof;
 use rtdb_log::{sealed_frame::SealedBirth, writer_seal::WriterSeal};
 
 pub fn authenticates_restore(proof: &RestoreCutProof, database: [u8; 16], position: u64, time_micros: Option<i64>) -> bool {
@@ -11,7 +11,7 @@ pub fn authenticates_restore(proof: &RestoreCutProof, database: [u8; 16], positi
 }
 
 #[cfg(test)]
-use rtdb_format::log_record::restore::RestoredCutSeal;
+use rtdb_history::lineage::restore::RestoredCutSeal;
 
 #[cfg(test)]
 #[test]

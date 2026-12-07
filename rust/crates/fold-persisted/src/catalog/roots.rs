@@ -121,6 +121,7 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<rtdb_history::lineage::ForkPinned>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::ForkReleased>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::ForkMaterialized>().expect("unique schema family");
+    inventory.add::<rtdb_history::lineage::Restored>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryPin>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryPinReleased>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryWindow>().expect("unique schema family");

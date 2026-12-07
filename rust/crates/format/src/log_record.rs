@@ -6,28 +6,12 @@ use crate::catalog::entry::DroppedSketches;
 use rtdb_columnar::object_keys::ObjectId;
 
 use prost::Message;
-use crate::log_record::restore::RestoreScopeChange;
 use crate::log_record::shard::{RecordScope, ShardRecord};
-use {rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, coord::Cut as Basis}, rtdb_budget::kernel};
-use uuid::Uuid;
+use {rtdb_value::{error::{Anomaly, Result}, coord::Version}, rtdb_budget::kernel};
 
 use crate::PublishRecord;
 
 const RECORD_HEADER: &[u8] = b"RTDBR\x02";
-
-/// The fork a `Restored` record keeps the undone head in, and the name the control plane binds it to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeptFork {
-    pub child: Uuid,
-    pub name: String,
-}
-
-/// The persisted census snapshot digest for one shard, written before appending the record that installs it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PersistedCensus {
-    pub shard: crate::log_record::shard::ShardId,
-    pub digest: [u8; 32],
-}
 
 /// All fields measured in log positions are unsigned LSN values.
 /// All wall-clock fields are UTC microseconds.
@@ -45,22 +29,6 @@ pub enum Record {
     /// Files garbage collection deleted.
     Removed {
         names: Vec<kernel::ObjectName>,
-    },
-    /// Restores this database in place, at its head at position `at` whose root's top-page digest is `root`, to its
-    /// batch at `position` at system time `cap`, in microseconds: every batch in `(position, at)` is undone and
-    /// refuses `Undone`, and the log goes on. `kept` is the fork the record pins that root for, to keep the undone head
-    /// under a name. `position` is the version of the batch restored to; `at` is the log position the head's root
-    /// covers (engine audit A9). `previous_marker` names the immediately preceding `Restored` record's marker version,
-    /// or `None` for the first restore after birth, so the restore chain walks back to `HeadEvidence.birth`.
-    Restored {
-        cap: i64,
-        position: Version,
-        at: Lsn,
-        root: [u8; 32],
-        kept: Option<KeptFork>,
-        scope_change: Option<RestoreScopeChange>,
-        previous_marker: Option<Version>,
-        census: Vec<PersistedCensus>,
     },
     /// A flush cut froze the live rows through the transaction at version `through_tx` and the fold at the record before this one,
     /// the committed tip `T` the cut's root covers: later rows go to a new live segment, and the cut's `Publish` records
@@ -108,8 +76,6 @@ impl Record {
             // stream that owns the rows.
             Self::Tx { .. } | Self::Publish(_) | Self::RootPublish(_) | Self::Removed { .. } | Self::FlushCut { .. }
             | Self::SketchesDropped { .. } | Self::Beacon => RecordScope::Stream,
-            // Restores are database-wide.
-            Self::Restored { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),
         }
     }
@@ -156,7 +122,5 @@ mod tests;
 
 #[cfg(test)]
 mod fuzz;
-
-pub mod restore;
 
 pub mod shard;

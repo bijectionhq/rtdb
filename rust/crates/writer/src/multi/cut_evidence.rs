@@ -295,7 +295,7 @@ impl WriteView<'_> {
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, coverage: &logkeeper_contract::Checkpoint,
     ) -> Result<()> {
         use rtdb_fold_persisted::placed_roots::{ColdRoot, object_at};
-        use rtdb_format::log_record::Record;
+        use rtdb_format::schema::Schema;
         use rtdb_tx::log_entry::RecordLog;
 
         if segment.genesis.base > through { return Ok(()); }
@@ -321,7 +321,8 @@ impl WriteView<'_> {
                 }
                 let current_batch = batch.as_ref().expect("batch holding the record was read");
                 let is_restore = match self.database.db_log.open_frame(at, &record, segment, current_batch).await {
-                    Ok(Some(opened)) => matches!(self.database.db_log.decode(at, &opened)?.record, Record::Restored { .. }),
+                    Ok(Some(opened)) => self.database.db_log.decode(at, &opened)?.sections
+                        .section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some(),
                     Ok(None) => {
                         next = rtdb_log::segment_log::next(at)?;
                         continue;

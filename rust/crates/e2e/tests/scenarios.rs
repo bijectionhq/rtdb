@@ -299,7 +299,7 @@ async fn a_moved_fork_child_rewinds_to_its_reported_inherited_floor() {
 async fn rewind_fork_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
     use rtdb_store::directory::registers::terminal::TerminalCut;
-    use rtdb_format::log_record::restore::RestoreCutProof;
+    use rtdb_history::lineage::restore::RestoreCutProof;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -453,7 +453,7 @@ async fn a_moved_loss_successor_rewinds_to_its_reported_inherited_floor() {
 async fn rewind_loss_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
     use rtdb_store::directory::registers::terminal::TerminalCut;
-    use rtdb_format::log_record::restore::RestoreCutProof;
+    use rtdb_history::lineage::restore::RestoreCutProof;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2041,7 +2041,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
     use rtdb_store::directory::registers::{terminal::TerminalCut};
-    use {rtdb_format::log_record::restore::RestoreCutProof, rtdb_history::lineage::ForkFilter, rtdb_log::sealed_frame::SealedBirth};
+    use {rtdb_history::lineage::restore::RestoreCutProof, rtdb_history::lineage::ForkFilter, rtdb_log::sealed_frame::SealedBirth};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();

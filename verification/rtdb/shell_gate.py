@@ -2022,11 +2022,12 @@ class ShellTests(unittest.TestCase):
     def test_terminal_restore_marker_agrees_with_heads(self):
         for law, original, replacement in (
             ("a restore marker resolves its cap before the batch predecessor",
-             "return Ok(rtdb_format::log_record::restore::restore_cap_time_micros(restore.cap.0, restore.scope_change.as_ref()).map(Timestamp));", ""),
+             "return Ok(rtdb_history::lineage::restore::restore_cap_time_micros(restore.cap.0, restore.scope_change.as_ref()).map(Timestamp));", ""),
             ("the shared restore cap function resolves scoped cut time before awake cap",
              "(cap_micros != i64::MIN).then_some(cap_micros)", "None"),
             ("the shared restore cap function resolves scoped cut time before awake cap",
-             "scope.cut_time_micros", "None"),
+             "if let Some(scope) = scope_change {\n        scope.cut_time_micros\n    }",
+             "if let Some(scope) = scope_change {\n        None\n    }"),
             ("parking resolves and installs the time at the parked root cut",
              "let time = self.database.fork_history().restore_cap_time(through.0).await?;",
              "let time = Some(root.root_publish.t_through);"),
@@ -2242,7 +2243,8 @@ class ShellTests(unittest.TestCase):
             "            let commit = opening.commitment()?;\n"
             "            match self.open_payload(at, opening, &commit, sealed).await {\n"
             "                Ok(None) => return Ok(()),\n"
-            "                Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),\n"
+            "                Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
+            "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),\n"
             "                Ok(Some(_)) => {}\n"
             "                Err(error) if error.category == AnomalyCategory::Unavailable => return Err(error),\n"
             "                Err(_) => {}\n"
@@ -2255,7 +2257,8 @@ class ShellTests(unittest.TestCase):
             (
                 "if opening.header.restore_digest().is_some() {\n            return Ok(());\n        }",
                 decoded_check.replace(
-                    "Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),",
+                    "Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
+                    "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),",
                     "Ok(Some(_)) => return Ok(()),",
                 ),
             ),
@@ -2362,11 +2365,12 @@ class ShellTests(unittest.TestCase):
             ("segment puncture takes each original record with its batch",
              "if !is_restore {", "if true {"),
             ("segment puncture takes each original record with its batch",
-             "matches!(self.database.db_log.decode(at, &opened)?.record, Record::Restored { .. })", "false"),
-            ("puncture names the unit at the frame's address", "Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),", ""),
+             "self.database.db_log.decode(at, &opened)?.sections\n                        .section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some()", "false"),
+            ("puncture names the unit at the frame's address",
+             "Ok(Some((_, OpenedBody::Sections(sections), _)))\n                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),", ""),
             ("puncture names the unit at the frame's address", "Ok(Some(_)) => {}", "Ok(Some(_)) => return Ok(()),"),
             ("restored control fields bind the shared restore cap time",
-             "rtdb_format::log_record::restore::restore_cap_time_micros(*cap, scope_change.as_ref())", "Some(*cap)"),
+             "rtdb_history::lineage::restore::restore_cap_time_micros(restored.cap, restored.scope_change.as_ref())", "Some(restored.cap)"),
             ("one restore cap time function", "(cap_micros != i64::MIN).then_some(cap_micros)", "Some(cap_micros)"),
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))

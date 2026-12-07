@@ -1173,7 +1173,7 @@ async fn keep_undone_forks_the_head_before_the_restore() {
     let kept = restored.kept.clone().expect("keep_undone names the fork that keeps the undone head");
     assert_eq!(kept.name, "before-restore", "the kept fork comes with the name it is bound to");
     assert_eq!(writer.fork_history().last_restored(), Some(restored.clone()), "the record carries the kept fork and its name");
-    let kept = kept.child;
+    let kept = Uuid::from_bytes(kept.child.0);
     let pin = writer.head().meta.fork_pin(kept.as_bytes()).expect("the restore record pins the undone head for the kept fork");
     assert_eq!((pin.at, pin.root), (restored.at, restored.root));
     cell.child_for(kept, DATABASE, pin.at, pin.root).await;

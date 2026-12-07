@@ -522,8 +522,8 @@ fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_source_state::Curs
     Ok(Cursor::new(upstream, lanes))
 }
 
-fn restore_cut_proof(proof: &rtdb_format::log_record::restore::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {
-    use {rtdb_format::log_record::restore::RestoreCutProof, rtdb_log::sealed_frame::SealedBirth};
+fn restore_cut_proof(proof: &rtdb_history::lineage::restore::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {
+    use {rtdb_history::lineage::restore::RestoreCutProof, rtdb_log::sealed_frame::SealedBirth};
     use proto::restore_cut_evidence::Proof;
     Ok(match proof {
         RestoreCutProof::Genesis => Proof::Exact(proto::ReadCutEvidence {
@@ -535,7 +535,7 @@ fn restore_cut_proof(proof: &rtdb_format::log_record::restore::RestoreCutProof) 
     })
 }
 
-fn restore_cut_anchor(exact: &rtdb_format::log_record::restore::RestoredCutSeal) -> Result<proto::ReadCutEvidence> {
+fn restore_cut_anchor(exact: &rtdb_history::lineage::restore::RestoredCutSeal) -> Result<proto::ReadCutEvidence> {
     use proto::read_cut_evidence::{Anchor, Record};
     Ok(proto::ReadCutEvidence {
         anchor: Some(Anchor::Record(Record { frame_digest: Bytes::copy_from_slice(&exact.frame_digest) })),

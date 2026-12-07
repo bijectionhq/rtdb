@@ -74,14 +74,15 @@ impl RecordLog for SegmentLog {
             if !matches!(entry.record, Record::Beacon) {
                 return Err(Anomaly::incorrect("rtdb.log/mixed-entry", "An entry cannot carry both sections and a legacy record"));
             }
-            (entry.sections.encode()?, true, sections_masking(&entry.sections), HeaderInput::Continuing(ContinuingTime::Untimed))
+            let header = match restored_control_fields(lsn.0, &entry.sections)? {
+                Some(restore) => HeaderInput::Restored(restore),
+                None => HeaderInput::Continuing(ContinuingTime::Untimed),
+            };
+            (entry.sections.encode()?, true, sections_masking(&entry.sections), header)
         } else {
             let masks = masking(&entry.record)?;
             let folds_witness = !matches!(entry.record, Record::RootPublish(_));
-            let header = match restored_control_fields(lsn.0, &entry.record) {
-                Some(restore) => HeaderInput::Restored(restore),
-                None => HeaderInput::Continuing(frame_time(&entry.record)?),
-            };
+            let header = HeaderInput::Continuing(frame_time(&entry.record)?);
             (entry.record.encode()?, folds_witness, masks, header)
         };
         let frame = self.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
@@ -190,23 +191,24 @@ fn invalid_genesis() -> Anomaly {
 }
 
 pub fn restored_control_fields(
-    marker_position: u64, record: &Record,
-) -> Option<rtdb_log::frame_header::RestoredControlFields> {
-    let Record::Restored { cap, position, scope_change, previous_marker, .. } = record else {
-        return None;
+    marker_position: u64, sections: &HistoryEntry,
+) -> Result<Option<rtdb_log::frame_header::RestoredControlFields>> {
+    let Some(section) = sections.section(<rtdb_history::lineage::Restored as Schema>::NAME) else {
+        return Ok(None);
     };
-    let restore_time_micros = if position.0 == 0 {
+    let restored: rtdb_history::lineage::Restored = section.decode()?;
+    let restore_time_micros = if restored.position.0 == 0 {
         None
     } else {
-        rtdb_format::log_record::restore::restore_cap_time_micros(*cap, scope_change.as_ref())
+        rtdb_history::lineage::restore::restore_cap_time_micros(restored.cap, restored.scope_change.as_ref())
     };
-    Some(rtdb_log::frame_header::RestoredControlFields {
+    Ok(Some(rtdb_log::frame_header::RestoredControlFields {
         marker_position,
-        cap_position: position.0,
+        cap_position: restored.position.0,
         cap_time_micros: restore_time_micros,
-        previous_marker: previous_marker.map(|marker| marker.0),
+        previous_marker: restored.previous_marker.map(|marker| marker.0),
         restore_time_micros,
-    })
+    }))
 }
 
 pub fn agrees_with_header(
@@ -228,16 +230,16 @@ pub fn agrees_with_header(
             *birth == genesis.origin() && birth.child().0 == database.into_bytes()
                 && opening.as_ref().is_none_or(|opening| opening.salt == fork_salt()),
         ),
-        (OpenedBody::Sections(_), FrameHeader::Continuing(next)) => Ok(
-            next.time == ContinuingTime::Untimed && next.restore_digest.is_none(),
-        ),
-        (OpenedBody::Continuing(record), FrameHeader::Continuing(next)) => {
-            if next.time != frame_time(record)? { return Ok(false); }
-            if let Some(fields) = restored_control_fields(at, record) {
+        (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) => {
+            if next.time != ContinuingTime::Untimed { return Ok(false); }
+            if let Some(fields) = restored_control_fields(at, sections)? {
                 return Ok(next.restore_digest == Some(restore_digest(&fields)?));
             }
             Ok(next.restore_digest.is_none())
         }
+        (OpenedBody::Continuing(record), FrameHeader::Continuing(next)) => Ok(
+            next.time == frame_time(record)? && next.restore_digest.is_none(),
+        ),
         _ => Ok(false),
     }
 }
@@ -271,6 +273,7 @@ pub(crate) fn sections_masking(sections: &HistoryEntry) -> bool {
             section.family(),
             <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
                 | <rtdb_fold_persisted::sections::LineageMask as Schema>::NAME
+                | <rtdb_history::lineage::Restored as Schema>::NAME
         )
     })
 }
@@ -287,8 +290,6 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
-        // A restore hides every version above its time from the cuts it reaches back over.
-        Record::Restored { .. } => true,
         Record::Beacon => false,
         // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
         // the log, and hides none of them.
@@ -372,6 +373,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     if entry.sections.sections().iter().any(|section| {
         section.family() == <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
             || section.family() == <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
+            || section.family() == <rtdb_history::lineage::Restored as Schema>::NAME
     }) {
         return Ok(true);
     }
@@ -380,7 +382,6 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
             let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
             tx.writes_beyond_erasure()
         }
-        Record::Restored { .. } => true,
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. }
         | Record::FlushCut { .. } | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
@@ -414,7 +415,6 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
         }
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
         Record::Shard(_) => false,
-        Record::Restored { .. } => true,
         record => masking(record)?,
     })
 }
@@ -610,10 +610,9 @@ mod tests {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         let place = entry_of(Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0 }));
         assert!(gates_shard_grants(&place).unwrap());
-        assert!(gates_shard_grants(&entry_of(Record::Restored {
+        assert!(gates_shard_grants(&section_entry(&rtdb_history::lineage::Restored {
             cap: 4, position: Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
             previous_marker: None,
-            census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         })).unwrap());
         assert!(gates_shard_grants(&section_entry(&rtdb_fold_persisted::sections::Punctured {
             issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
@@ -680,10 +679,9 @@ mod tests {
 
         let tail = [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
-            entry_of(Record::Restored {
+            section_entry(&rtdb_history::lineage::Restored {
                 cap: 4, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
                 previous_marker: None,
-                census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
             }),
         ];
         let head = QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };

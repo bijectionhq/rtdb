@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("FORK_PINNED", "lineage.proto", "ForkPinned"),
         ("FORK_RELEASED", "lineage.proto", "ForkReleased"),
         ("FORK_MATERIALIZED", "lineage.proto", "ForkMaterialized"),
+        ("RESTORED", "lineage.proto", "Restored"),
     ];
     let paths = ["entry.proto", "admission.proto", "birth.proto", "fork_entry.proto", "lineage.proto"]
         .map(|file| PathBuf::from("proto").join(file));

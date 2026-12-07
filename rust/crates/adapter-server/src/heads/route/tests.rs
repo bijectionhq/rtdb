@@ -714,7 +714,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
     use rtdb_store::directory::registers::terminal::TerminalCut;
     use rtdb_testkit::placed::TestCell;
-    use rtdb_format::log_record::restore::RestoreScopeChange;
+    use rtdb_history::lineage::restore::RestoreScopeChange;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     #[derive(Default)]

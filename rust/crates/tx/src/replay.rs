@@ -814,6 +814,17 @@ impl Committed {
                     let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
                     self.install_masked_census(version, &erases)?;
                 }
+                <rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME => {
+                    let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
+                    let restore = Restore {
+                        position: position.0, cap: Timestamp(cap), at: version.0, through: at.0, root,
+                        kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
+                        scope_change,
+                        previous_marker: previous_marker.map(|marker| marker.0),
+                    };
+                    let restored = self.transactions.head().restored_shard(restore)?;
+                    self.install_restore_census(version, restored)?;
+                }
                 _ => {}
             }
         }
@@ -828,16 +839,6 @@ impl Committed {
             Record::Tx { payload, .. } => {
                 let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
                 self.fold_global_effects(version, &tx)?;
-            }
-            Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, .. } => {
-                let restore = Restore {
-                    position: position.0, cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
-                    kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
-                    scope_change: scope_change.clone(),
-                    previous_marker: previous_marker.map(|marker| marker.0),
-                };
-                let restored = self.transactions.head().restored_shard(restore)?;
-                self.install_restore_census(version, restored)?;
             }
             _ => {}
         }
@@ -972,15 +973,20 @@ impl Committed {
         if !self.multiplexed && self.scope == FoldScope::Home && multiplexes(entry) {
             self.begin_multiplexed(lsn)?;
         }
-        if let Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, census } = &entry.record
+        if let Some(section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME)
             && self.folds(entry.coordinates.stream) != Folds::Nothing
         {
             let version = self.version_of(lsn, entry)?;
             if !self.rooted(version) {
+                let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
+                let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
+                    .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME)
+                    .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The restore entry carries no persisted census snapshot"))?
+                    .decode()?;
                 let restore = Restore {
-                    position: position.0, cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
-                    kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
-                    scope_change: scope_change.clone(),
+                    position: position.0, cap: Timestamp(cap), at: version.0, through: at.0, root,
+                    kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
+                    scope_change,
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let head = self.transactions.head();
@@ -992,7 +998,7 @@ impl Committed {
                     FoldScope::Home => self.multiplexed.then_some(ShardId::HOME),
                     FoldScope::Shard(shard) => Some(shard),
                 };
-                let census = restored.load_restore_census(&restore, census, shard).await?;
+                let census = restored.load_restore_census(&restore, &snapshot.entries, shard).await?;
                 self.prepared_census = Some((version, census));
             }
         }
@@ -1296,6 +1302,43 @@ impl Committed {
                         self.install_edited_census(frame_version)?;
                     }
                 }
+                <rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME => {
+                    let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
+                    if !self.rooted(frame_version) {
+                        if let Some(scope) = &scope_change {
+                            use rtdb_history::lineage::restore::RestoreCutProof;
+
+                            let marker = frame_version.0;
+                            let proof = scope.proof.as_ref().ok_or_else(|| invalid("A restore frame has no receipt for its surviving cut"))?;
+                            let meta = &self.transactions.head().meta;
+                            let matches_basis = match proof {
+                                RestoreCutProof::ForkBirth(_) => meta.succeeds_loss().is_none()
+                                    && meta.birth_edge().is_some_and(|edge| position.0 <= edge.predecessor.through.0),
+                                RestoreCutProof::DeclaredLoss => meta.succeeds_loss().is_some()
+                                    && position.0 == meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0),
+                                _ => true,
+                            };
+                            if scope.database != self.transactions.head().cut().basis.database_id()
+                                || scope.successor_epoch != entry.epoch.0 || at.0.checked_add(1) != Some(marker)
+                                || scope.cut_time_micros.map_or(
+                                    cap != i64::MIN && !matches!(proof, RestoreCutProof::ForkBirth(_)),
+                                    |time| time != cap,
+                                )
+                                || !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, position.0, scope.cut_time_micros)
+                            {
+                                return Err(invalid("A restore frame disagrees with its scope or cut"));
+                            }
+                        }
+                        let restore = Restore {
+                            position: position.0, cap: Timestamp(cap), at: frame_version.0, through: at.0, root,
+                            kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
+                            scope_change,
+                            previous_marker: previous_marker.map(|marker| marker.0),
+                        };
+                        let restored = self.transactions.head().restored(restore)?;
+                        self.install_restore_census(frame_version, restored)?;
+                    }
+                }
                 <rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME => {
                     let _: rtdb_fold_persisted::sections::CensusSnapshot = section.decode()?;
                 }
@@ -1304,42 +1347,6 @@ impl Committed {
         }
         let mut receipt = None;
         match &entry.record {
-            Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, .. } => {
-                if !self.rooted(frame_version) {
-                    if let Some(scope) = scope_change {
-                        use rtdb_format::log_record::restore::RestoreCutProof;
-
-                        let marker = frame_version.0;
-                        let proof = scope.proof.as_ref().ok_or_else(|| invalid("A restore frame has no receipt for its surviving cut"))?;
-                        let meta = &self.transactions.head().meta;
-                        let matches_basis = match proof {
-                            RestoreCutProof::ForkBirth(_) => meta.succeeds_loss().is_none()
-                                && meta.birth_edge().is_some_and(|edge| position.0 <= edge.predecessor.through.0),
-                            RestoreCutProof::DeclaredLoss => meta.succeeds_loss().is_some()
-                                && position.0 == meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0),
-                            _ => true,
-                        };
-                        if scope.database != self.transactions.head().cut().basis.database_id()
-                            || scope.successor_epoch != entry.epoch.0 || at.0.checked_add(1) != Some(marker)
-                            || scope.cut_time_micros.map_or(
-                                *cap != i64::MIN && !matches!(proof, RestoreCutProof::ForkBirth(_)),
-                                |time| time != *cap,
-                            )
-                            || !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, position.0, scope.cut_time_micros)
-                        {
-                            return Err(invalid("A restore frame disagrees with its scope or cut"));
-                        }
-                    }
-                    let restore = Restore {
-                        position: position.0, cap: Timestamp(*cap), at: frame_version.0, through: at.0, root: *root,
-                        kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
-                        scope_change: scope_change.clone(),
-                        previous_marker: previous_marker.map(|marker| marker.0),
-                    };
-                    let restored = self.transactions.head().restored(restore)?;
-                    self.install_restore_census(frame_version, restored)?;
-                }
-            }
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
                 if !self.rooted(frame_version) {
                     let own = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };

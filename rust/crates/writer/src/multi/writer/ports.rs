@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{
     placed_roots::{ColdImage, recovery::{Withdrawn, Won}},
     catalog::Decision,
 };
-use rtdb_format::log_record::restore::RestoreScopeChange;
+use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_store::directory::{

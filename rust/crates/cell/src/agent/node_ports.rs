@@ -11,7 +11,7 @@ use crate::records::{SurvivingCut, WriterAdmission};
 use rtdb_tx::ingest::SourceRuntime;
 use {
     rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
-    rtdb_format::log_record::restore::RestoreScopeChange,
+    rtdb_history::lineage::restore::RestoreScopeChange,
     rtdb_source_state::Cursor,
 };
 use rtdb_writer::{DomainStorage, RecordedRestore, Roll};

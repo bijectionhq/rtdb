@@ -1,7 +1,5 @@
 use prost::{Message, Oneof};
-use crate::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
-use rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, coord::Cut as Basis};
-use uuid::Uuid;
+use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use super::invalid;
 use crate::log::proto;
@@ -12,8 +10,8 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    // Tags 4, 5, 7, 8, 24, 26, 28, 29, 32, 33, 34, 36, 37, 39, 42, 53, 54 retired into owner sections or removed.
-    #[prost(oneof = "Kind", tags = "1, 21, 22, 23, 31, 38, 43, 44, 45, 46, 47, 48, 49, 50, 51, 55")]
+    // Tags 4, 5, 7, 8, 24, 26, 28, 29, 32, 33, 34, 36, 37, 39, 42, 53, 54, 55 retired into owner sections or removed.
+    #[prost(oneof = "Kind", tags = "1, 21, 22, 23, 31, 38, 43, 44, 45, 46, 47, 48, 49, 50, 51")]
     kind: Option<Kind>,
 }
 
@@ -29,8 +27,6 @@ enum Kind {
     Removed(proto::Removed),
     #[prost(message, tag = "31")]
     FlushCut(FlushCut),
-    #[prost(message, tag = "55")]
-    Restored(Restored),
     #[prost(message, tag = "38")]
     SketchesDropped(SketchesDropped),
     // The record kinds SHARD-v1 reserves for a database of more than one stream.
@@ -55,14 +51,6 @@ enum Kind {
 }
 
 #[derive(Message)]
-struct PersistedCensus {
-    #[prost(uint32, tag = "1")]
-    shard: u32,
-    #[prost(bytes = "vec", tag = "2")]
-    digest: Vec<u8>,
-}
-
-#[derive(Message)]
 struct SketchesDropped {
     #[prost(message, repeated, tag = "1")]
     tables: Vec<DroppedSketches>,
@@ -74,131 +62,6 @@ struct DroppedSketches {
     oid: u32,
     #[prost(int64, tag = "2")]
     through: i64,
-}
-
-#[derive(Message)]
-struct Restored {
-    #[prost(int64, tag = "1")]
-    cap: i64,
-    #[prost(uint64, tag = "2")]
-    position: u64,
-    #[prost(uint64, tag = "3")]
-    at: u64,
-    #[prost(bytes, tag = "4")]
-    root: Vec<u8>,
-    #[prost(bytes, tag = "5")]
-    kept: Vec<u8>,
-    #[prost(string, tag = "6")]
-    kept_name: String,
-    #[prost(message, optional, tag = "7")]
-    scope_change: Option<RestoreScope>,
-    #[prost(message, repeated, tag = "8")]
-    census: Vec<PersistedCensus>,
-    #[prost(uint64, optional, tag = "9")]
-    previous_marker: Option<u64>,
-}
-
-#[derive(Message)]
-struct RestoreScope {
-    #[prost(bytes, tag = "1")]
-    database: Vec<u8>,
-    #[prost(bytes, tag = "2")]
-    retry_digest: Vec<u8>,
-    #[prost(uint64, tag = "3")]
-    predecessor_epoch: u64,
-    #[prost(uint64, tag = "4")]
-    successor_epoch: u64,
-    #[prost(string, tag = "5")]
-    pool: String,
-    #[prost(string, tag = "6")]
-    cell: String,
-    #[prost(int64, optional, tag = "7")]
-    cut_time_micros: Option<i64>,
-    #[prost(bytes, optional, tag = "9")]
-    kept_database: Option<Vec<u8>>,
-    #[prost(oneof = "RestoreProof", tags = "8, 10, 11, 12")]
-    proof: Option<RestoreProof>,
-}
-
-#[derive(Oneof)]
-enum RestoreProof {
-    #[prost(message, tag = "8")]
-    Exact(RestoreSeal),
-    #[prost(bytes, tag = "10")]
-    ForkBirth(Vec<u8>),
-    #[prost(message, tag = "11")]
-    DeclaredLoss(RestoreLoss),
-    #[prost(message, tag = "12")]
-    Genesis(RestoreGenesis),
-}
-
-#[derive(Message)]
-struct RestoreGenesis {}
-
-#[derive(Message)]
-struct RestoreLoss {}
-
-#[derive(Message)]
-struct RestoreSeal {
-    #[prost(bytes, tag = "1")]
-    frame_digest: Vec<u8>,
-    #[prost(bytes, tag = "2")]
-    sealed: Vec<u8>,
-}
-
-impl From<&RestoreScopeChange> for RestoreScope {
-    fn from(scope: &RestoreScopeChange) -> Self {
-        Self {
-            database: scope.database.to_vec(),
-            retry_digest: scope.retry_digest.to_vec(),
-            predecessor_epoch: scope.predecessor_epoch,
-            successor_epoch: scope.successor_epoch,
-            pool: scope.pool.clone(),
-            cell: scope.cell.clone(),
-            cut_time_micros: scope.cut_time_micros,
-            proof: scope.proof.as_ref().map(|proof| match proof {
-                RestoreCutProof::Genesis => RestoreProof::Genesis(RestoreGenesis {}),
-                RestoreCutProof::Exact(seal) => RestoreProof::Exact(RestoreSeal {
-                    frame_digest: seal.frame_digest.to_vec(), sealed: seal.sealed.clone(),
-                }),
-                RestoreCutProof::ForkBirth(birth) => RestoreProof::ForkBirth(birth.clone()),
-                RestoreCutProof::DeclaredLoss => RestoreProof::DeclaredLoss(RestoreLoss {}),
-            }),
-            kept_database: scope.kept_database.map(|database| database.to_vec()),
-        }
-    }
-}
-
-impl TryFrom<RestoreScope> for RestoreScopeChange {
-    type Error = Anomaly;
-
-    fn try_from(scope: RestoreScope) -> Result<Self> {
-        let malformed = || invalid("A restore has an invalid scope or receipt");
-        if scope.predecessor_epoch == 0 || scope.successor_epoch <= scope.predecessor_epoch
-            || scope.pool.is_empty() || scope.cell.is_empty()
-        {
-            return Err(malformed());
-        }
-        let proof = match scope.proof.ok_or_else(malformed)? {
-            RestoreProof::Genesis(_) => RestoreCutProof::Genesis,
-            RestoreProof::Exact(seal) => RestoreCutProof::Exact(RestoredCutSeal {
-                frame_digest: seal.frame_digest.try_into().map_err(|_| malformed())?, sealed: seal.sealed,
-            }),
-            RestoreProof::ForkBirth(birth) => RestoreCutProof::ForkBirth(birth),
-            RestoreProof::DeclaredLoss(_) => RestoreCutProof::DeclaredLoss,
-        };
-        Ok(Self {
-            database: scope.database.try_into().map_err(|_| malformed())?,
-            retry_digest: scope.retry_digest.try_into().map_err(|_| malformed())?,
-            predecessor_epoch: scope.predecessor_epoch,
-            successor_epoch: scope.successor_epoch,
-            pool: scope.pool,
-            cell: scope.cell,
-            cut_time_micros: scope.cut_time_micros,
-            proof: Some(proof),
-            kept_database: scope.kept_database.map(|database| database.try_into().map_err(|_| malformed())).transpose()?,
-        })
-    }
 }
 
 #[derive(Message)]
@@ -233,19 +96,6 @@ impl Record {
             Removed { names } => Kind::Removed(proto::Removed {
                 names: names.iter().copied().map(Into::into).collect(),
             }),
-            Restored { cap, position, at, root, kept, scope_change, previous_marker, census } => {
-                if previous_marker.is_some_and(|marker| marker.0 == 0) {
-                    return Err(invalid("A restore predecessor marker must be nonzero"));
-                }
-                Kind::Restored(self::Restored {
-                    cap: *cap, position: position.0, at: at.0, root: root.to_vec(),
-                    kept: kept.as_ref().map_or_else(Vec::new, |kept| kept.child.as_bytes().to_vec()),
-                    kept_name: kept.as_ref().map_or_else(String::new, |kept| kept.name.clone()),
-                    scope_change: scope_change.as_ref().map(RestoreScope::from),
-                    census: encode_census(census)?,
-                    previous_marker: previous_marker.map(|marker| marker.0),
-                })
-            }
             FlushCut { through_tx, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: through_tx.0, seal: seal.to_vec() }),
             Beacon => return Ok(None),
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
@@ -283,23 +133,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::Removed(removed) => Self::Removed {
                     names: rtdb_budget::kernel::Removed::try_from(removed)?.names,
                 },
-                Kind::Restored(restored) => {
-                    if restored.previous_marker == Some(0) {
-                        return Err(invalid("A restore predecessor marker must be nonzero"));
-                    }
-                    Self::Restored {
-                        cap: restored.cap, position: Version(restored.position), at: Lsn(restored.at),
-                        scope_change: restored.scope_change.map(RestoreScopeChange::try_from).transpose()?,
-                        root: restored.root.try_into().map_err(|_| invalid("A restored root digest has 32 bytes"))?,
-                        kept: match (restored.kept.is_empty(), restored.kept_name.is_empty()) {
-                            (true, true) => None,
-                            (false, false) => Some(super::KeptFork { child: uuid(&restored.kept)?, name: restored.kept_name }),
-                            _ => return Err(invalid("A kept fork has both a child and a name")),
-                        },
-                        previous_marker: restored.previous_marker.map(Version),
-                        census: decode_census(restored.census)?,
-                    }
-                }
                 Kind::FlushCut(cut) => Self::FlushCut {
                     through_tx: Version(cut.tx_lsn),
                     seal: cut.seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?,
@@ -324,42 +157,6 @@ impl TryFrom<Record> for super::Record {
             },
         )
     }
-}
-
-fn uuid(bytes: &[u8]) -> Result<Uuid> {
-    Uuid::from_slice(bytes).map_err(|err| invalid(err.to_string()))
-}
-
-fn encode_census(census: &[super::PersistedCensus]) -> Result<Vec<PersistedCensus>> {
-    if census.is_empty() {
-        return Err(invalid("A census-changing record carries its persisted census snapshots"));
-    }
-    let mut seen = std::collections::BTreeSet::new();
-    let mut encoded = Vec::with_capacity(census.len());
-    for entry in census {
-        if !seen.insert(entry.shard) {
-            return Err(invalid("A record names a shard's persisted census more than once"));
-        }
-        encoded.push(PersistedCensus { shard: entry.shard.0, digest: entry.digest.to_vec() });
-    }
-    Ok(encoded)
-}
-
-fn decode_census(census: Vec<PersistedCensus>) -> Result<Vec<super::PersistedCensus>> {
-    if census.is_empty() {
-        return Err(invalid("A census-changing record carries its persisted census snapshots"));
-    }
-    let mut seen = std::collections::BTreeSet::new();
-    let mut decoded = Vec::with_capacity(census.len());
-    for entry in census {
-        let shard = crate::log_record::shard::ShardId(entry.shard);
-        if !seen.insert(shard) {
-            return Err(invalid("A record names a shard's persisted census more than once"));
-        }
-        let digest = entry.digest.try_into().map_err(|_| invalid("A persisted census digest has 32 bytes"))?;
-        decoded.push(super::PersistedCensus { shard, digest });
-    }
-    Ok(decoded)
 }
 
 #[cfg(test)]

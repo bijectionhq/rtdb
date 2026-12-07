@@ -10,7 +10,7 @@ use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
 use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_format::census::CensusRegister;
 use rtdb_history::lineage::ForkFilter;
-use rtdb_format::log_record::restore::RestoreScopeChange;
+use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
 use rtdb_store::directory::{Db, Millis};
 use crate::registers::due::DueKind;

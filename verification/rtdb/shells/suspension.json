@@ -117,7 +117,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the scan classifies resolved writes history windows and restores": "section\\.family\\(\\)\\s+==\\s+<rtdb_fold_persisted::sections::HistoryWindow\\s+as\\s+Schema>::NAME[\\s\\S]*?return\\s+Ok\\(true\\);[\\s\\S]*?let\\s+TransactionRecord::Tx\\(tx\\)\\s+=\\s+TransactionRecord::decode\\(payload\\)\\?;\\s+tx\\.writes_beyond_erasure\\(\\)[\\s\\S]*?Record::Restored\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+true,"
+        "the scan classifies resolved writes history windows and restores": "section\\.family\\(\\)\\s+==\\s+<rtdb_fold_persisted::sections::HistoryWindow\\s+as\\s+Schema>::NAME[\\s\\S]*?section\\.family\\(\\)\\s+==\\s+<rtdb_history::lineage::Restored\\s+as\\s+Schema>::NAME[\\s\\S]*?return\\s+Ok\\(true\\);[\\s\\S]*?let\\s+TransactionRecord::Tx\\(tx\\)\\s+=\\s+TransactionRecord::decode\\(payload\\)\\?;\\s+tx\\.writes_beyond_erasure\\(\\)"
       }
     },
     {

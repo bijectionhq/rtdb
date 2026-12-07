@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
-use rtdb_format::log_record::Record;
+use rtdb_format::schema::Schema;
 use rtdb_tx::log_entry::OpenedBody;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::RecordProtection;
@@ -25,7 +25,7 @@ impl LogRecordProtection {
             return Err(Anomaly::fault("rtdb.log/plain-commitment", "The recorded metadata disagrees with the decrypted frame"));
         }
         let restored_opening = match &body {
-            OpenedBody::Continuing(record) => rtdb_tx::log_entry::restored_control_fields(at.0, record)
+            OpenedBody::Sections(sections) => rtdb_tx::log_entry::restored_control_fields(at.0, sections)?
                 .map(|fields| payload.restored_opening(fields)).transpose()?,
             _ => None,
         };
@@ -91,7 +91,8 @@ impl RecordProtection for LogRecordProtection {
             let commit = opening.commitment()?;
             match self.open_payload(at, opening, &commit, sealed).await {
                 Ok(None) => return Ok(()),
-                Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),
+                Ok(Some((_, OpenedBody::Sections(sections), _)))
+                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),
                 Ok(Some(_)) => {}
                 Err(error) if error.category == AnomalyCategory::Unavailable => return Err(error),
                 Err(_) => {}
@@ -131,22 +132,23 @@ mod tests {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             incidents: Arc::default(),
         };
-        let record = Record::Restored {
-            cap: 200,
-            position: Version(2),
-            at: PosLsn(4),
-            root: [7; 32],
-            kept: None,
-            scope_change: None,
-            previous_marker: None,
-            census: Vec::new(),
-        };
-        let encoded_record = record.encode().unwrap();
+        let sections = rtdb_history::Entry::new(vec![
+            rtdb_format::schema::Framed::encode(&rtdb_history::lineage::Restored {
+                cap: 200,
+                position: Version(2),
+                at: PosLsn(4),
+                root: [7; 32],
+                kept: None,
+                scope_change: None,
+                previous_marker: None,
+            }).unwrap().into_untyped(),
+        ]).unwrap();
+        let encoded_record = sections.encode().unwrap();
         let mut plain = Vec::with_capacity(9 + encoded_record.len());
         plain.extend_from_slice(&1_u64.to_be_bytes());
         plain.push(0);
         plain.extend_from_slice(&encoded_record);
-        let fields = rtdb_tx::log_entry::restored_control_fields(5, &record).unwrap();
+        let fields = rtdb_tx::log_entry::restored_control_fields(5, &sections).unwrap().unwrap();
         let (opening, sealed, restored_opening) = protection.seal(
             Lsn(5), FrameCoordinates::default(), HeaderInput::Restored(fields), None, &plain,
         ).await.unwrap();

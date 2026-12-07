@@ -6,7 +6,7 @@ use rtdb_format::schema::Schema;
 use rtdb_history::{
     Entry, Register, RegisterSet, Section,
     admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
-    lineage::{ForkMaterialized, ForkPinned, ForkReleased, fork_pins::{ForkPins, PinnedRoot}},
+    lineage::{ForkMaterialized, ForkPinned, ForkReleased, Restored, fork_pins::{ForkPins, PinnedRoot}},
 };
 use crate::sections::{HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask, Punctured};
 use rtdb_value::{
@@ -27,6 +27,7 @@ pub struct IndexHead {
     history_pins: imbl::OrdMap<String, crate::meta::HeldPin>,
     punctured: Vec<Punctured>,
     applied_lineage_erases: imbl::OrdMap<[u8; 16], u64>,
+    last_restore_marker: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -40,6 +41,7 @@ enum IndexFamily {
     ForkPinned(ForkPinned),
     ForkReleased(ForkReleased),
     ForkMaterialized(ForkMaterialized),
+    Restored(Restored),
     HistoryPin(HistoryPin),
     HistoryPinReleased(HistoryPinReleased),
     HistoryWindow(HistoryWindow),
@@ -54,6 +56,7 @@ impl IndexFamily {
             ForkPinned::NAME => Ok(Some(Self::ForkPinned(section.decode()?))),
             ForkReleased::NAME => Ok(Some(Self::ForkReleased(section.decode()?))),
             ForkMaterialized::NAME => Ok(Some(Self::ForkMaterialized(section.decode()?))),
+            Restored::NAME => Ok(Some(Self::Restored(section.decode()?))),
             HistoryPin::NAME => Ok(Some(Self::HistoryPin(section.decode()?))),
             HistoryPinReleased::NAME => Ok(Some(Self::HistoryPinReleased(section.decode()?))),
             HistoryWindow::NAME => Ok(Some(Self::HistoryWindow(section.decode()?))),
@@ -70,6 +73,7 @@ impl IndexHead {
         ForkPinned::NAME,
         ForkReleased::NAME,
         ForkMaterialized::NAME,
+        Restored::NAME,
         HistoryPin::NAME,
         HistoryPinReleased::NAME,
         HistoryWindow::NAME,
@@ -85,6 +89,8 @@ impl IndexHead {
     pub fn fork_pins(&self) -> &ForkPins { &self.fork_pins }
 
     pub fn materialized_through(&self) -> Option<rtdb_value::coord::Version> { self.materialized_through }
+
+    pub fn last_restore_marker(&self) -> Option<u64> { self.last_restore_marker }
 
     pub fn history_window(&self) -> std::time::Duration { std::time::Duration::from_micros(self.history_window_micros) }
 
@@ -107,6 +113,15 @@ impl IndexHead {
             }
             IndexFamily::ForkMaterialized(record) => {
                 self.materialized_through = Some(self.materialized_through.map_or(record.at, |prev| prev.max(record.at)));
+            }
+            IndexFamily::Restored(record) => {
+                if record.previous_marker.map(|m| m.0) != self.last_restore_marker {
+                    return Err(invalid("The restore section's predecessor marker disagrees with the head"));
+                }
+                if let Some(kept) = record.kept {
+                    self.fork_pins.pin_fork(kept.child.0, PinnedRoot { at: record.at.0, root: record.root })?;
+                }
+                self.last_restore_marker = Some(self.cut.basis.position());
             }
             IndexFamily::HistoryPin(record) => {
                 let most = i64::try_from(crate::meta::MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
@@ -175,6 +190,7 @@ impl IndexHead {
             history_pins: imbl::OrdMap::new(),
             punctured: Vec::new(),
             applied_lineage_erases: imbl::OrdMap::new(),
+            last_restore_marker: None,
         })
     }
 }
@@ -191,6 +207,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
             history_pins: imbl::OrdMap::new(),
             punctured: Vec::new(),
             applied_lineage_erases: imbl::OrdMap::new(),
+            last_restore_marker: None,
         });
         Ok(Self { index, rest })
     }

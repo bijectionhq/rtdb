@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use crate::read::FeedBound;
 use rtdb_history::lineage::RestoreMark;
-use rtdb_format::log_record::restore::RestoreScopeChange;
+use rtdb_history::lineage::restore::RestoreScopeChange;
 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};

@@ -298,7 +298,7 @@ impl HeadState {
     }
 
     pub async fn load_restore_census(
-        &self, restore: &RestoreRecord, persisted: &[rtdb_format::log_record::PersistedCensus],
+        &self, restore: &RestoreRecord, persisted: &[crate::sections::PersistedCensus],
         shard: Option<rtdb_format::log_record::shard::ShardId>,
     ) -> Result<crate::census::CensusFold> {
         let own = shard.unwrap_or(rtdb_format::log_record::shard::ShardId::HOME);
