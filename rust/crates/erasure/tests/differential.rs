@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use rtdb_unit_store::crypt::StorageDomain;
-use rtdb_testkit::local_key_service::LocalKeyService;
+use rtdb_keys::memory::LocalKeyService;
 use rtdb_testkit::log_cell::LogCell;
 use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 use rtdb_erasure::ByReachability;
@@ -28,7 +28,7 @@ const AFTER_CUT: &[Write] = &[Write::Put(2, "two again"), Write::Delete(3), Writ
 type Documents = BTreeMap<Iid, StructFields<Value>>;
 
 /// The IID the writer and reader derive under the test lineage secret.
-fn iid(id: i64) -> Iid { rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(id)) }
+fn iid(id: i64) -> Iid { rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(id)) }
 
 /// Each live entity's text by `_id` at the end of each cut.
 const EXPECTED: [&[(i64, &str)]; 2] = [&[(1, "one"), (2, "two"), (3, "three")], &[(1, "one"), (2, "two again"), (4, "four")]];
@@ -77,7 +77,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         derived_kinds: Default::default(),
         read_cache: None,
         plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
-        lineage_secrets: Arc::new(rtdb_testkit::keys::TestLineageSecret),
+        lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
         erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
         erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
@@ -86,7 +86,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     };
     let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_erasure::CondemnedSeries>();
     let storage = DomainStorage::new(
-        StorageDomain::new("test").unwrap(), store.clone(), keys, rtdb_testkit::keyrings::boot_clock_keyrings(), options,
+        StorageDomain::new("test").unwrap(), store.clone(), keys, rtdb_keys::memory::boot_clock_keyrings(), options,
         Arc::new(rtdb_testkit::DomainCollection(ByReachability::new(retirement))),
     ).unwrap();
     let buffers = storage.buffers();

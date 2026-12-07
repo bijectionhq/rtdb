@@ -10,14 +10,14 @@ use crate::snapshot::Snapshot;
 use rtdb_format::trie::TrieConfig;
 use rtdb_value::{id::{EntityId, Iid, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval}, logical::LogicalType, error::Result, ordered::StructFields, timestamp::Timestamp, position::TransactionKey, value::Value};
 
-fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(table).of(id) }
+fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
 
 #[test]
 fn staged_mixed_row_and_arrow_writes_keep_vector_layout_and_command_order() {
     use rtdb_value::logical::ScalarType;
 
     let memory = MemoryBudget::new(16 << 20);
-    let base = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let base = crate::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(base.value().snapshot(), key, Arc::clone(&memory)).unwrap();
     let table = TableRef::new("public", "vectors");
@@ -50,7 +50,7 @@ fn staged_mixed_row_and_arrow_writes_keep_vector_layout_and_command_order() {
 
 #[test]
 fn a_transaction_contains_the_tables_its_snapshot_contains() {
-    let state = crate::PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let state = crate::PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let (base, pending, absent) = (TableRef::new("public", "base"), TableRef::new("public", "pending"), TableRef::new("public", "absent"));
     let put = |transaction: &mut TransactionBuffer<Snapshot>, table: &TableRef| {
         let document = StructFields::from([("_id".into(), Value::I64(1))]);
@@ -72,7 +72,7 @@ fn a_transaction_contains_the_tables_its_snapshot_contains() {
 
 #[test]
 fn locating_some_iids_of_a_leaf_keeps_exactly_their_rows_in_leaf_order() {
-    let state = crate::PartitionState::empty(TrieConfig::new(4, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let state = crate::PartitionState::empty(TrieConfig::new(4, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let table = TableRef::new("public", "docs");
     for round in 0..4i64 {
         let key = TransactionKey { tx_id: rtdb_value::position::TxId(round), system_time: Timestamp(10 + round) };
@@ -126,7 +126,7 @@ fn locating_some_iids_of_a_leaf_keeps_exactly_their_rows_in_leaf_order() {
 #[test]
 fn a_transaction_segment_holds_the_tables_writes_so_far_and_is_the_one_the_snapshot_reads() {
     let memory = MemoryBudget::new(32 << 20);
-    let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let state = crate::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let table = TableRef::new("public", "docs");
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(1) };
     let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
@@ -152,7 +152,7 @@ fn a_transaction_segment_holds_the_tables_writes_so_far_and_is_the_one_the_snaps
 #[test]
 fn an_incremental_snapshot_appends_the_runs_written_since_its_last_read_as_one_chunk() {
     let memory = MemoryBudget::new(32 << 20);
-    let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let state = crate::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let table = TableRef::new("public", "docs");
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(1) };
     let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
@@ -259,7 +259,7 @@ fn batches_staged_with_their_written_headers_match_a_fresh_decode_and_the_batch_
 
     let table = TableRef::new("public", "docs");
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: system_from };
-    let partition = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let partition = crate::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let documents = |ids: std::ops::Range<i64>| -> arrow_array::ArrayRef {
         let ids = arrow_array::Int64Array::from_iter_values(ids);
         Arc::new(StructArray::try_new(vec![Field::new("_id", DataType::Int64, false)].into(), vec![Arc::new(ids) as ArrayRef], None).unwrap())

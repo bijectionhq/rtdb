@@ -15,9 +15,9 @@ fn byte_cells_entered_in_bulk_set_the_bits_each_cell_sets_alone() {
         let field = Field::new("v", array.data_type().clone(), true);
         let rows = (0..array.len()).filter(|row| *row != 2).collect::<Vec<_>>();
         let mut single = BloomFilter::default();
-        for &row in &rows { single.insert_cell(&field, array.as_ref(), row, rtdb_testkit::keys::stats_seed()).unwrap(); }
+        for &row in &rows { single.insert_cell(&field, array.as_ref(), row, rtdb_value::id::StatsSeed::from_subkey([0x5a; 32])).unwrap(); }
         let mut bulk = BloomFilter::default();
-        assert!(bulk.insert_byte_cells(array.as_ref(), rows.iter().copied(), rtdb_testkit::keys::stats_seed()));
+        assert!(bulk.insert_byte_cells(array.as_ref(), rows.iter().copied(), rtdb_value::id::StatsSeed::from_subkey([0x5a; 32])));
         assert_eq!(bulk.to_bytes().unwrap(), single.to_bytes().unwrap(), "{:?}", array.data_type());
     }
 }

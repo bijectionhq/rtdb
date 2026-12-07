@@ -9,7 +9,7 @@ macro_rules! writer_cell_fixture {
         use rtdb_unit_store::crypt::StorageDomain;
         use rtdb_fold_persisted::catalog::Limits;
         use rtdb_unit_store::keyrings::UnitKeyrings;
-        use $crate::{keyrings::ManualClock, local_key_service::LocalKeyService, memory_store::MemoryStore};
+        use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock}; use $crate::memory_store::MemoryStore;
         use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
         use uuid::Uuid;
 
@@ -68,12 +68,12 @@ macro_rules! writer_cell_fixture {
             pub marks: Arc<Marks>,
             $(pub $passes: $crate::WriterCollectionStorage,)?
             /// The clock the cell's keyrings and masking marks are leased on.
-            lease: Arc<ManualClock>,
+            lease: Arc<ManualLeaseClock>,
         }
 
         /// Keyrings in memory, leased on `clock`.
-        fn leased_keyrings(clock: &Arc<ManualClock>) -> Arc<UnitKeyrings> {
-            futures::executor::block_on($crate::keyrings::memory_keyrings(clock.clone())).expect("a key home in memory opens")
+        fn leased_keyrings(clock: &Arc<ManualLeaseClock>) -> Arc<UnitKeyrings> {
+            futures::executor::block_on(rtdb_keys::memory::memory_keyrings(clock.clone())).expect("a key home in memory opens")
         }
 
         impl Cell {
@@ -114,13 +114,13 @@ macro_rules! writer_cell_fixture {
             }
 
             pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits) -> Self {
-                let lease = Arc::new(ManualClock::default());
-                Self::with_secrets(limits, fold_meta_limits, Arc::new($crate::keys::TestLineageSecret), leased_keyrings(&lease), lease)
+                let lease = Arc::new(ManualLeaseClock::default());
+                Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease)
             }
 
             /// A cell whose databases read their lineage secrets from `secrets`.
             pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>) -> Self {
-                let lease = Arc::new(ManualClock::default());
+                let lease = Arc::new(ManualLeaseClock::default());
                 Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
                     rtdb_fold_persisted::meta::FoldMetaLimits::default(), secrets, leased_keyrings(&lease), lease)
             }
@@ -129,7 +129,7 @@ macro_rules! writer_cell_fixture {
             /// move.
             pub fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
                 Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-                    rtdb_fold_persisted::meta::FoldMetaLimits::default(), Arc::new($crate::keys::TestLineageSecret), keyrings, Arc::default())
+                    rtdb_fold_persisted::meta::FoldMetaLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default())
             }
 
             /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
@@ -139,7 +139,7 @@ macro_rules! writer_cell_fixture {
 
             fn with_secrets(
                 limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
-                lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualClock>,
+                lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>,
             ) -> Self {
                 let store = Arc::new(MemoryStore::default());
                 let time = Arc::new(AtomicI64::new(10));

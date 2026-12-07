@@ -192,7 +192,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let head = HeadState::empty(legacy_database_id(uuid::Uuid::from_bytes([7; 16])), FoldMeta::new([7; 16]), &store,
-            PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_testkit::keys::lineage_keys());
+            PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
         let reads = Reads::Sql { database: "xtdb".into(), sql: "SELECT * FROM missing".into() };
         let cut = head.cut();
         assert!(read(&head.into(), cut, &reads, &memory).await.is_err());

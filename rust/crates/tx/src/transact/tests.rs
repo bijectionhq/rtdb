@@ -158,7 +158,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let mut head = HeadState::empty(
         rtdb_budget::kernel::DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_testkit::keys::lineage_keys(),
+        rtdb_keys::memory::lineage_keys(),
     );
     let database_id = head.cut().basis.database_id();
     let basis = |position| Basis::new(database_id, position);

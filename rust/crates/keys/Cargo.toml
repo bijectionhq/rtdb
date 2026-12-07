@@ -28,6 +28,7 @@ uuid.workspace = true
 zeroize = "1"
 
 [dev-dependencies]
+rtdb-columnar.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 tokio = { workspace = true, features = ["test-util"] }
 

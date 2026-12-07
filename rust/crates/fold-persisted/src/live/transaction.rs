@@ -536,7 +536,7 @@ struct TestBase {
 #[cfg(test)]
 impl TestBase {
     fn empty() -> Self {
-        Self { lineage: rtdb_testkit::keys::lineage_keys(), basis: None, segments: BTreeMap::new() }
+        Self { lineage: rtdb_keys::memory::lineage_keys(), basis: None, segments: BTreeMap::new() }
     }
 }
 
@@ -578,7 +578,7 @@ pub fn row_iid(
 }
 
 #[cfg(test)]
-fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(table).of(id) }
+fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-live-index", message.to_string()) }
 
@@ -714,7 +714,7 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
 fn a_placed_table_keys_its_rows_at_the_place_of_their_locality_value() {
     let memory = MemoryBudget::new(1 << 20);
     let orders = TableRef::new("public", "orders");
-    let keys = rtdb_testkit::keys::lineage_keys();
+    let keys = rtdb_keys::memory::lineage_keys();
     let class = PlacementClass::PlaceBy { column: "customer".into() };
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
@@ -747,7 +747,7 @@ fn a_placed_table_keys_its_rows_at_the_place_of_their_locality_value() {
 fn a_table_placed_by_id_keys_deletes_by_id_and_a_home_table_keeps_its_iids() {
     let memory = MemoryBudget::new(1 << 20);
     let (docs, people) = (TableRef::new("public", "docs"), TableRef::new("public", "people"));
-    let keys = rtdb_testkit::keys::lineage_keys();
+    let keys = rtdb_keys::memory::lineage_keys();
     let class = PlacementClass::PlaceBy { column: "_id".into() };
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
@@ -769,7 +769,7 @@ fn a_table_placed_by_id_keys_deletes_by_id_and_a_home_table_keeps_its_iids() {
 fn a_denied_iid_verification_proves_nothing_and_is_not_kept() {
     let memory = MemoryBudget::new(1 << 20);
     let table = TableRef::new("public", "docs");
-    let iids = rtdb_testkit::keys::lineage_keys().table(&table);
+    let iids = rtdb_keys::memory::lineage_keys().table(&table);
     let write = |id, system_from| {
         let event = StoredEvent { position: None,
             origin: None,
@@ -808,7 +808,7 @@ fn a_denied_iid_verification_proves_nothing_and_is_not_kept() {
 fn iids_are_canonical_only_under_the_lineage_and_table_they_were_derived_in() {
     let memory = MemoryBudget::new(1 << 20);
     let docs = TableRef::new("public", "docs");
-    let iids = rtdb_testkit::keys::lineage_keys().table(&docs);
+    let iids = rtdb_keys::memory::lineage_keys().table(&docs);
     let event = StoredEvent {
         position: None, origin: None, commit_position: 0, entity_key: None, iid: iids.of(&EntityId::Integer(7)),
         system_from: Timestamp(1), valid_time: Interval::ALL,
@@ -820,7 +820,7 @@ fn iids_are_canonical_only_under_the_lineage_and_table_they_were_derived_in() {
     assert!(live.has_canonical_entity_iids(&iids));
     let other_lineage = rtdb_keys::lineage::LineageKeys::derive(&[1; 32]).unwrap().table(&docs);
     assert!(!live.has_canonical_entity_iids(&other_lineage));
-    let other_table = rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "other"));
+    let other_table = rtdb_keys::memory::lineage_keys().table(&TableRef::new("public", "other"));
     assert!(!live.has_canonical_entity_iids(&other_table));
 }
 
@@ -833,7 +833,7 @@ fn canonical_iid_verification_reads_unsigned_execution_bits_and_active_legs() {
         (EntityId::Integer(-1), Value::U16(u16::MAX)),
         (EntityId::String("second".into()), Value::Utf8("second".into())),
     ];
-    let iids = rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "docs"));
+    let iids = rtdb_keys::memory::lineage_keys().table(&TableRef::new("public", "docs"));
     let events = documents.iter().map(|(id, value)| StoredEvent {
         position: None,
         origin: None, commit_position: 0, entity_key: None, iid: iids.of(id), system_from, valid_time: Interval::ALL,
@@ -863,7 +863,7 @@ fn foreign_id_aliases_cannot_attest_canonical_iids() {
     ).unwrap();
     let fields = vec![Field::new("_id", ids.data_type().clone(), false)].into();
     let docs = Arc::new(StructArray::try_new(fields, vec![Arc::new(ids)], None).unwrap());
-    let iids = rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "docs"));
+    let iids = rtdb_keys::memory::lineage_keys().table(&TableRef::new("public", "docs"));
     let headers = [EntityId::String("id".into()), EntityId::Integer(1)].map(|id| EventHeader {
         position: None,
         commit_position: 0, iid: iids.of(&id), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put,

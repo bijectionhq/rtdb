@@ -515,10 +515,10 @@ mod tests {
     use rtdb_columnar::gather::{GatherCustody, gather_rows};
     use {rtdb_value::{id::EntityId, ordered::StructFields}, rtdb_keys::lineage::TableIids};
 
-    fn seed() -> StatsSeed { rtdb_testkit::keys::stats_seed() }
+    fn seed() -> StatsSeed { rtdb_keys::memory::stats_seed() }
     fn seeded() -> SeededBloom { SeededBloom { seed: seed(), filter: BloomFilter::default() } }
 
-    fn probe_iids() -> TableIids { rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")) }
+    fn probe_iids() -> TableIids { rtdb_keys::memory::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")) }
     use std::sync::Arc;
 
     #[test]

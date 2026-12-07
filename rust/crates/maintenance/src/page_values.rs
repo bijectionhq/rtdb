@@ -217,7 +217,7 @@ mod tests {
         let batch = page("secret");
         let budget = MemoryBudget::new(0);
         let error = redact_event_page(
-            &batch, |iid, _, _| iid == ERASED, false, rtdb_testkit::keys::stats_seed(), &budget,
+            &batch, |iid, _, _| iid == ERASED, false, rtdb_keys::memory::stats_seed(), &budget,
         ).unwrap_err();
         assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
         assert_eq!(budget.used_bytes(), 0);
@@ -251,7 +251,7 @@ mod tests {
     }
 
     fn redact(batch: &RecordBatch) -> PageRedaction {
-        redact_event_page(batch, |iid, at, _| iid == ERASED && at <= Timestamp(25), true, rtdb_testkit::keys::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap()
+        redact_event_page(batch, |iid, at, _| iid == ERASED && at <= Timestamp(25), true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap()
             .expect("the page holds an erased version")
     }
 
@@ -273,9 +273,9 @@ mod tests {
 
     #[test]
     fn a_page_the_erase_does_not_reach_is_left_unpatched() {
-        let hides_none = redact_event_page(&page("secret"), |iid, _, _| iid == Iid([3; 16]), true, rtdb_testkit::keys::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap();
+        let hides_none = redact_event_page(&page("secret"), |iid, _, _| iid == Iid([3; 16]), true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap();
         assert!(hides_none.is_none());
-        let after = redact_event_page(&page("secret"), |iid, at, _| iid == ERASED && at <= Timestamp(15), true, rtdb_testkit::keys::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap();
+        let after = redact_event_page(&page("secret"), |iid, at, _| iid == ERASED && at <= Timestamp(15), true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap();
         assert!(after.is_none(), "a version written after t_e is new data");
     }
 
@@ -292,7 +292,7 @@ mod tests {
 
     #[test]
     fn a_patched_pages_bloom_and_bounds_are_rebuilt_from_the_surviving_rows() {
-        let seed = rtdb_testkit::keys::stats_seed();
+        let seed = rtdb_keys::memory::stats_seed();
         let original = rtdb_format::columns_for_event_page(&page("zzz-erased-maximum"), true, seed).unwrap();
         let rebuilt = redact(&page("zzz-erased-maximum")).leaf;
         assert_eq!(rebuilt, rtdb_format::columns_for_event_page(&slotted_page(), true, seed).unwrap(),
@@ -328,7 +328,7 @@ mod tests {
     fn a_patched_block_keeps_its_lengths_and_every_other_byte_of_the_file() {
         let (_, file) = three_blocks();
         let decoder = decoder_of(&file);
-        let seed = rtdb_testkit::keys::stats_seed();
+        let seed = rtdb_keys::memory::stats_seed();
         assert!(patch_block(&decoder, 0, block(&decoder, &file, 0), hides, true, seed, &MemoryBudget::new(1 << 20)).unwrap().is_none());
         assert!(patch_block(&decoder, 2, block(&decoder, &file, 2), hides, true, seed, &MemoryBudget::new(1 << 20)).unwrap().is_none());
         let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, seed, &MemoryBudget::new(1 << 20)).unwrap().expect("block 1 holds the erased version");
@@ -352,7 +352,7 @@ mod tests {
     }
 
     fn metadata_of(pages: &[RecordBatch]) -> MetadataFile {
-        let mut builder = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed()).sketching();
+        let mut builder = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_keys::memory::stats_seed()).sketching();
         let leaves: Vec<usize> = pages.iter().map(|page| builder.write_leaf(page).unwrap()).collect();
         builder.write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), None]).unwrap();
         builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap().0
@@ -366,7 +366,7 @@ mod tests {
         let original = metadata_of(&pages).with_page_directory(&directory).unwrap();
         assert!(original.column_sketches().unwrap().is_some());
         let decoder = decoder_of(&file);
-        let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, rtdb_testkit::keys::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap().unwrap();
+        let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap().unwrap();
         let blocks = BTreeMap::from([(1, (patched.leaf.clone(), patched.digest))]);
 
         let rebuilt = patch_metadata(Arc::from(original.write().unwrap()), None, &blocks, &memory).unwrap();

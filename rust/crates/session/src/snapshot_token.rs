@@ -233,7 +233,7 @@ mod tests {
             &store,
             PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
             Default::default(),
-            rtdb_testkit::keys::lineage_keys(),
+            rtdb_keys::memory::lineage_keys(),
         );
         let cut = head.cut();
         let read = rtdb_fold_persisted::read::read(&head, None, cut).unwrap();

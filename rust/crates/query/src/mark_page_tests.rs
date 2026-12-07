@@ -723,7 +723,7 @@ mod facts_tests {
         let value = Value::List(rtdb_value::list_value::ListValue::from_f32(values));
 
         assert_eq!(membership_hash(&batch, 0, 0, context.as_ref()).unwrap(), hash_values([&value]).unwrap());
-        let seed = rtdb_testkit::keys::stats_seed();
+        let seed = rtdb_keys::memory::stats_seed();
         let rtdb_query_operators::keys::BloomKey { hashes: actual, scalar, .. } = rtdb_query_operators::keys::direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap();
         assert_eq!(actual, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
         assert!(scalar.is_none());

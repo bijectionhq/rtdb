@@ -228,7 +228,7 @@ mod tests {
     use rtdb_value::position::{TransactionKey, TxId};
 
     fn buffer(system_time: Timestamp) -> TransactionBuffer<Snapshot> {
-        let partition = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let partition = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         TransactionBuffer::new(partition.snapshot(), TransactionKey { tx_id: TxId(0), system_time }, memory).unwrap()
     }
@@ -244,7 +244,7 @@ mod tests {
         buffer.delete(docs(), &EntityId::Integer(2), Interval::new(Timestamp(10), Timestamp::MAX).unwrap()).unwrap();
         let staged = buffer.stage().unwrap();
         let unnamed = unnamed_entities(&staged).unwrap();
-        let two = rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(2));
+        let two = rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(2));
         assert_eq!(unnamed, BTreeMap::from([(docs(), BTreeSet::from([two]))]), "the deleted entity is named by iid alone");
         let ids = BTreeMap::from([(docs(), BTreeMap::from([(two, EntityId::Integer(2))]))]);
         let ops = session_ops(&staged, &ids, &BTreeMap::new(), |_| None).unwrap();
@@ -297,7 +297,7 @@ mod tests {
     fn an_erase_of_a_placed_row_names_its_locality_value_and_a_home_erase_its_id() {
         let now = Timestamp(1_000);
         let orders = TableRef::new("public", "orders");
-        let keys = rtdb_testkit::keys::lineage_keys();
+        let keys = rtdb_keys::memory::lineage_keys();
         let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
         let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
         let mut buffer = buffer(now);
@@ -321,7 +321,7 @@ mod tests {
     fn a_delete_of_a_placed_row_names_its_locality_value_and_a_home_delete_its_id() {
         let now = Timestamp(1_000);
         let orders = TableRef::new("public", "orders");
-        let keys = rtdb_testkit::keys::lineage_keys();
+        let keys = rtdb_keys::memory::lineage_keys();
         let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
         let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
         let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
@@ -362,7 +362,7 @@ mod tests {
         dropping.delete(catalog.clone(), &EntityId::String("body_text".into()), Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
         let dropping = dropping.stage().unwrap();
         let unnamed = unnamed_entities(&dropping).unwrap();
-        let iid = rtdb_testkit::keys::lineage_keys().table(&catalog).of(&EntityId::String("body_text".into()));
+        let iid = rtdb_keys::memory::lineage_keys().table(&catalog).of(&EntityId::String("body_text".into()));
         assert_eq!(unnamed, BTreeMap::from([(catalog.clone(), BTreeSet::from([iid]))]));
         let ids = BTreeMap::from([(catalog, BTreeMap::from([(iid, EntityId::String("body_text".into()))]))]);
         let ops = session_ops(&dropping, &ids, &BTreeMap::new(), |name| (name == "body_text").then(docs)).unwrap();

@@ -152,3 +152,70 @@ pub fn boot_clock_keyrings() -> Arc<UnitKeyrings> {
     futures::executor::block_on(memory_keyrings(Arc::new(BootClock)))
         .expect("a key home in memory opens")
 }
+
+/// The one lineage secret memory media key every lineage by: memory media hold no key home to derive it from.
+/// `rtdb-deploy` never builds memory media, so no deployed lineage is keyed by it.
+const MEMORY_LINEAGE_SECRET: [u8; 32] = [0x5a; 32];
+
+/// The lineage keys of [`MEMORY_LINEAGE_SECRET`].
+pub fn lineage_keys() -> crate::lineage::LineageKeys {
+    crate::lineage::LineageKeys::derive(&MEMORY_LINEAGE_SECRET).expect("the memory lineage secret derives a key")
+}
+
+/// The object-name key of [`MEMORY_LINEAGE_SECRET`].
+pub fn object_name_key() -> crate::lineage::ObjectNameKey {
+    crate::lineage::ObjectNameKey::derive(&MEMORY_LINEAGE_SECRET).expect("the memory lineage secret derives a key")
+}
+
+/// The statistics seed of [`MEMORY_LINEAGE_SECRET`].
+pub fn stats_seed() -> rtdb_value::id::StatsSeed {
+    crate::lineage::derive_stats_seed(&MEMORY_LINEAGE_SECRET).expect("the memory lineage secret derives a seed")
+}
+
+/// The lineage secret source of memory media: every database's lineage secret is [`MEMORY_LINEAGE_SECRET`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FixedLineageSecret;
+
+impl crate::lineage::LineageSecret for FixedLineageSecret {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>> {
+        Box::pin(async { Ok(MEMORY_LINEAGE_SECRET) })
+    }
+}
+
+impl crate::lineage::LineageSecrets for FixedLineageSecret {
+    fn of(&self, _database: [u8; 16]) -> Arc<dyn crate::lineage::LineageSecret> { Arc::new(Self) }
+}
+
+/// The lease clock of memory keyrings, moved by hand: memory media have no boot clock to read.
+#[derive(Default)]
+pub struct ManualLeaseClock(Mutex<std::time::Duration>);
+
+impl ManualLeaseClock {
+    pub fn advance(&self, by: std::time::Duration) {
+        *self.0.lock() += by;
+    }
+}
+
+impl LeaseClock for ManualLeaseClock {
+    fn now(&self) -> std::time::Duration {
+        *self.0.lock()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_manual_lease_clock_moves_only_when_advanced() {
+        let clock = ManualLeaseClock::default();
+        assert_eq!(LeaseClock::now(&clock), std::time::Duration::ZERO);
+        clock.advance(std::time::Duration::from_secs(3));
+        assert_eq!(LeaseClock::now(&clock), std::time::Duration::from_secs(3));
+    }
+
+    #[test]
+    fn memory_lineage_keys_are_one_fixed_derivation() {
+        assert!(stats_seed() == stats_seed(), "every call derives the same seed from the one memory secret");
+    }
+}

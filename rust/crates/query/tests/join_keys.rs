@@ -676,7 +676,7 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
     use rtdb_format::trie::TrieConfig;
     use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef, position::{TransactionKey, TxId}};
 
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 26);
     let table = TableRef::new("public", "accounts");
     for (version, rows) in [

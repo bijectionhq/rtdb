@@ -32,7 +32,7 @@ fn buffered_argument_put_derives_iids_in_page_order_and_releases_input_pages() -
         FundedBatch::admit_raw(RecordBatch::try_from_iter(columns).unwrap(), &input)
     };
     let table = TableRef::new("public", "items");
-    let iids = rtdb_testkit::keys::lineage_keys().table(&table);
+    let iids = rtdb_keys::memory::lineage_keys().table(&table);
     let rows = RowIids::new(iids.clone(), rtdb_value::id::PlacementClass::Home);
     let put = encode_argument_put(page(2, 20)?, vec![page(1, 30)?], &rows, Timestamp(10), &output)?
         .expect("scalar argument pages can be buffered");
@@ -346,7 +346,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
         let page = FundedBatch::admit_raw(page.clone(), &memory)?;
@@ -398,7 +398,7 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     let header = |row| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
         system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put });
     let base = Snapshot::new(Arc::new(rtdb_fold_persisted::catalog::TrieCatalog::default()), Arc::new(rtdb_fold_persisted::catalog::TableCatalog::default()),
-        Arc::new(rtdb_fold_persisted::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
+        Arc::new(rtdb_fold_persisted::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())), rtdb_keys::memory::lineage_keys());
     let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
     for row in 0..input.len() {
         let (document, offset) = mutation_document(&input, row).unwrap();
@@ -477,7 +477,7 @@ fn nested_dml_payloads_use_arrow_with_distinct_per_row_valid_times() {
     ]))).collect::<Vec<_>>();
     let doc_type = docs[0].logical_type();
     let doc_field = rtdb_columnar::to_field("doc", &doc_type).unwrap();
-    let iids = (1i64..=2).map(|id| rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "docs")).of(&rtdb_value::id::EntityId::Integer(id)).0).collect::<Vec<_>>();
+    let iids = (1i64..=2).map(|id| rtdb_keys::memory::lineage_keys().table(&TableRef::new("public", "docs")).of(&rtdb_value::id::EntityId::Integer(id)).0).collect::<Vec<_>>();
     let columns: Vec<ArrayRef> = vec![
         Arc::new(FixedSizeBinaryArray::try_from_iter(iids.iter()).unwrap()),
         Arc::new(TimestampMicrosecondArray::from(vec![12, 50]).with_timezone("UTC")),
@@ -524,7 +524,7 @@ fn tombstone_pages_keep_ordinals_and_replica_bytes_across_mixed_writes() -> Resu
     let other = TableRef::new("public", "other");
     let memory = MemoryBudget::new(1 << 24);
     let input_memory = MemoryBudget::new(1 << 24);
-    let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
     let stage = |typed| {
         let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
         let page = FundedBatch::admit_raw(tombstone_selection(
@@ -576,7 +576,7 @@ fn tombstone_pages_keep_ordinals_and_replica_bytes_across_mixed_writes() -> Resu
 fn tombstone_page_fallback_keeps_row_errors_and_empty_schema_validation() -> Result<()> {
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
     let table = TableRef::new("public", "items");
-    let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
     let page = tombstone_selection(vec![Some([1; 16]), Some([2; 16]), None],
         vec![None, Some(20), None], vec![None, Some(20), None]);
     for (budget, error) in [(1, "rtdb/memory-budget-exceeded"), (1 << 20, "xtdb.indexer/invalid-valid-times")] {
@@ -612,7 +612,7 @@ fn tombstone_page_fallback_keeps_row_errors_and_empty_schema_validation() -> Res
 fn a_tombstone_page_does_not_retain_a_reservation_per_row() -> Result<()> {
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
     let table = TableRef::new("public", "items");
-    let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
     let memory = MemoryBudget::new(128 << 10);
     let page = tombstone_selection(vec![Some([1; 16]); 64], vec![None; 64], vec![None; 64]);
     let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
@@ -631,7 +631,7 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
         execution_observer: None, tracer: None,
     };
-    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let options = SubmitOptions::default();
     let system_time = Timestamp(1_000_000);
     let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), TransactionKey { tx_id: TxId(0), system_time }, &options, &resolve).unwrap();
@@ -700,7 +700,7 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
         execution_observer: None, tracer: None,
     };
-    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
     let options = SubmitOptions::default();
     let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(1_000_000) };
     let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), key, &options, &resolve)?;
@@ -712,7 +712,7 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
     let refused = tx.sql().execute_sql("INSERT INTO orders (_id, total) VALUES (2, 5)", None).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::id::PLACEMENT_LOCALITY, "a placed put names its locality value");
 
-    let keys = rtdb_testkit::keys::lineage_keys();
+    let keys = rtdb_keys::memory::lineage_keys();
     let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
     let staged = tx.writes.buffer.stage()?;
     assert_eq!(staged.tables()[&orders].batch().unwrap().header(0)?.iid, placed);
@@ -736,7 +736,7 @@ async fn an_update_moving_a_placed_row_deletes_it_at_its_old_place() -> Result<(
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
         execution_observer: None, tracer: None,
     };
-    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
     let options = SubmitOptions::default();
     let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(1_000_000) };
     let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), key, &options, &resolve)?;
@@ -747,7 +747,7 @@ async fn an_update_moving_a_placed_row_deletes_it_at_its_old_place() -> Result<(
     tx.sql().execute_sql("UPDATE orders SET customer = 'zeta' WHERE _id = 1", None).await?;
     tx.sql().execute_sql("UPDATE orders SET note = 'c' WHERE _id = 2", None).await?;
 
-    let keys = rtdb_testkit::keys::lineage_keys();
+    let keys = rtdb_keys::memory::lineage_keys();
     let at = |id: i64, customer: &str| keys.table(&orders).at(keys.place_of(&class, &EntityId::String(customer.into())), &EntityId::Integer(id));
     let staged = tx.writes.buffer.stage()?;
     let batch = staged.tables()[&orders].batch().unwrap();

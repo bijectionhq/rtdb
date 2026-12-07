@@ -169,7 +169,7 @@ mod tests {
     fn context() -> Arc<QueryContext> {
         let memory = MemoryBudget::new(1 << 27);
         let index_memory = MemoryBudget::new(1 << 27);
-        let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
         for (id, at, value) in [(0, 100, "old"), (1, 200, "new")] {
             let mut tx = TransactionBuffer::new(
                 state.value().snapshot(),

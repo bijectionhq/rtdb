@@ -3,8 +3,9 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_unit_store::crypt::StorageDomain;
-use crate::local_key_service::LocalKeyService;
-use crate::{keyrings::ManualClock, log_cell::LogCell};
+use rtdb_keys::memory::LocalKeyService;
+use rtdb_keys::memory::ManualLeaseClock;
+use crate::log_cell::LogCell;
 use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 use rtdb_erasure::{ByReachability, Collector};
 
@@ -29,7 +30,7 @@ pub struct TestCell {
     pub buffers: Arc<BufferPool>,
     logs: LogCell,
     /// The clock the cell's keyrings and masking marks are leased on.
-    lease: Arc<ManualClock>,
+    lease: Arc<ManualLeaseClock>,
 }
 
 impl TestCell {
@@ -68,15 +69,15 @@ impl TestCell {
             derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(artefact_kinds).unwrap(),
             read_cache: None,
             plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
-            lineage_secrets: Arc::new(crate::keys::TestLineageSecret),
+            lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
             erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
-        let lease = Arc::new(ManualClock::default());
-        let keyrings = futures::executor::block_on(crate::keyrings::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        let lease = Arc::new(ManualLeaseClock::default());
+        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
         let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_erasure::CondemnedSeries>();
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, options,

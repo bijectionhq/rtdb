@@ -290,7 +290,7 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
     use rtdb_value::{id::{EntityId, Iid, TableRef}, position::TxId, time::EventPosition};
 
     let table = TableRef::new("public", "docs");
-    let keys = rtdb_testkit::keys::lineage_keys();
+    let keys = rtdb_keys::memory::lineage_keys();
     let table_id = table_id(&keys, &table);
     let subject = keys.table(&table).of(&EntityId::Binary(b"d/x".to_vec()));
     let other = keys.table(&table).of(&EntityId::Binary(b"d/y".to_vec()));
@@ -337,7 +337,7 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
     use rtdb_value::{id::{EntityId, TableRef}, position::TxId, time::EventPosition};
 
     let table = TableRef::new("public", "docs");
-    let keys = rtdb_testkit::keys::lineage_keys();
+    let keys = rtdb_keys::memory::lineage_keys();
     let table_id = table_id(&keys, &table);
     let iid = keys.table(&table).of(&EntityId::Binary(b"d/1".to_vec()));
     let cells = StructFields::from([

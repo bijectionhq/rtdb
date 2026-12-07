@@ -15,7 +15,7 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{ObjectRead, StoredObject, ExpectedObject, sha256};
 use rtdb_blob::error::Error;
 use rtdb_read_tiers::peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers};
-use rtdb_testkit::keyrings::ManualClock;
+use rtdb_keys::memory::ManualLeaseClock;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore, read_tiers_for};
 use rtdb_unit_store::{keyrings::UnitKeyrings, unit::UnitHeader};
 
@@ -109,12 +109,12 @@ impl PeerTransport for Corrupting {
 /// One node or worker of the zone: its disk cache, and the domain's units read through it.
 struct Node { _directory: tempfile::TempDir, cache: Arc<DiskCache>, tiers: Arc<ReadTiers>, units: UnitStore }
 
-struct Domain { provider: Arc<Provider>, keys: Arc<UnitKeyrings>, clock: Arc<ManualClock>, memory: Arc<MemoryBudget> }
+struct Domain { provider: Arc<Provider>, keys: Arc<UnitKeyrings>, clock: Arc<ManualLeaseClock>, memory: Arc<MemoryBudget> }
 
 impl Domain {
     async fn new() -> Self {
-        let clock = Arc::new(ManualClock::default());
-        let keys = rtdb_testkit::keyrings::memory_keyrings(clock.clone()).await.unwrap();
+        let clock = Arc::new(ManualLeaseClock::default());
+        let keys = rtdb_keys::memory::memory_keyrings(clock.clone()).await.unwrap();
         Self { provider: Arc::new(Provider::default()), keys, clock, memory: MemoryBudget::new(1 << 30) }
     }
 

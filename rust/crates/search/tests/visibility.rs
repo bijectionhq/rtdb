@@ -22,7 +22,7 @@ fn docs() -> TableRef {
 }
 
 fn history(include_hidden: bool) -> Result<Snapshot> {
-    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
     let mut rows = vec![(1, 1, "audit report", 1)];
     if include_hidden {
         rows.push((2, 2, "report report report", 0));
@@ -101,7 +101,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
     let system = Timestamp(2);
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
     let table = TableRef::new("public", "docs");
-    let erased_iid = rtdb_testkit::keys::lineage_keys().table(&table).of(&EntityId::Integer(1));
+    let erased_iid = rtdb_keys::memory::lineage_keys().table(&table).of(&EntityId::Integer(1));
     let context = |observed: bool| -> Result<_> {
         let snap = if observed {
             let mut masks = LineageErasures::clone(snapshot.lineage_erasures());
@@ -162,7 +162,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
 
     let snapshot = history(false)?;
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
-    let erased_iid = rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(1));
+    let erased_iid = rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(1));
     let sql = "SELECT _id FROM docs WHERE MATCH(body, 'report')";
     let run = |erase: bool| {
         let snapshot = snapshot.clone();

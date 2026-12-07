@@ -21,7 +21,7 @@ fn prefixes(start: u8, end: u8) -> PlaceRange {
 /// before it adopts.
 fn parts_on(database: &Database, shard: ShardId, epoch: u64, port: Arc<dyn ShardPort>) -> ShardWriterParts {
     let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
-        rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     ShardWriterParts {
         shard, epoch, home_epoch: HOME_EPOCH,
         durable: TransactState::new(head, MemoryBudget::new(1 << 24)),

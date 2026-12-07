@@ -1648,7 +1648,7 @@ mod tests {
 
     use super::*;
     use crate::memory_store::MemoryStore;
-    rtdb_testkit::keyring_fixtures!(crate::keyrings);
+    use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 
     const LINEAGE: LineageId = LineageId([6; 16]);
 
@@ -1667,9 +1667,9 @@ mod tests {
 
     fn name(key: &ObjectKey) -> UnitName { UnitName::new(key.clone()).unwrap() }
 
-    async fn store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualClock>) {
+    async fn store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualLeaseClock>) {
         let raw = Arc::new(MemoryStore::default());
-        let clock = Arc::new(ManualClock::default());
+        let clock = Arc::new(ManualLeaseClock::default());
         let keys = memory_keyrings(clock.clone()).await.unwrap();
         (raw.clone(), UnitStore::open(raw, keys, PlaintextTier::Off).unwrap(), clock)
     }
@@ -1681,7 +1681,7 @@ mod tests {
     }
 
     /// Punctures every page of `unit`'s object from another node, whose keyrings share this one's key home and clock.
-    async fn puncture_elsewhere(store: &UnitStore, raw: &MemoryStore, unit: &ObjectKey, clock: &Arc<ManualClock>) {
+    async fn puncture_elsewhere(store: &UnitStore, raw: &MemoryStore, unit: &ObjectKey, clock: &Arc<ManualLeaseClock>) {
         let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
         let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone());
         elsewhere.puncture_object(unit, seal).await.unwrap();
@@ -1884,7 +1884,7 @@ mod tests {
     }
 
     /// A store whose keyrings lease on a clock the test moves, keeping plaintext in a cache.
-    async fn cached_store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualClock>) {
+    async fn cached_store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualLeaseClock>) {
         use crate::plaintext_cache::{PageLock, PlaintextCacheConfig};
         struct Granted;
         impl PageLock for Granted {
@@ -1892,7 +1892,7 @@ mod tests {
             fn unlock(&self, _: &[u8]) {}
         }
         let raw = Arc::new(MemoryStore::default());
-        let clock = Arc::new(ManualClock::default());
+        let clock = Arc::new(ManualLeaseClock::default());
         let keys = memory_keyrings(clock.clone()).await.unwrap();
         let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
         let tier = PlaintextTier::On { config, budget: MemoryBudget::new(1 << 20), page_lock: Arc::new(Granted) };
@@ -1983,7 +1983,7 @@ mod tests {
 
         let raw = MemoryBlobStore::new("ns-provider-confined");
         let (opened, _retirement) = raw.open_with_retirement(&StorageRoot::parse("data/test").unwrap()).unwrap();
-        let clock = Arc::new(ManualClock::default());
+        let clock = Arc::new(ManualLeaseClock::default());
         let keys = memory_keyrings(clock).await.unwrap();
         let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
 

@@ -252,7 +252,7 @@ mod tests {
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) }, &options, &resolve).unwrap();
         let baseline = memory.used_bytes();
@@ -354,7 +354,7 @@ mod tests {
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
@@ -389,7 +389,7 @@ mod tests {
         };
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let table = TableRef::new("public", "items");
-        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
         tx.writes.append_arrow_deletes(&table, (0u8..64).map(|id| Ok(EntityIdRef::Uuid([id; 16]))))?;
@@ -423,7 +423,7 @@ mod tests {
         for id in 0..66u8 {
             let event = events.header(usize::from(id))?;
             assert_eq!(event.position.unwrap().ordinal, u64::from(id));
-            assert_eq!(event.iid, EntityIdRef::Uuid([id; 16]).iid_in(&rtdb_testkit::keys::lineage_keys().table(&table)));
+            assert_eq!(event.iid, EntityIdRef::Uuid([id; 16]).iid_in(&rtdb_keys::memory::lineage_keys().table(&table)));
             assert_eq!(event.op, EventOp::Delete);
             assert_eq!(event.valid_time, Interval::new(key.system_time, Timestamp::MAX)?);
         }

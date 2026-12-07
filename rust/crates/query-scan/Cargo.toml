@@ -31,8 +31,8 @@ rtdb-fold-persisted.workspace = true
 rtdb-text.workspace = true
 
 [dev-dependencies]
+rtdb-keys.workspace = true
 tokio.workspace = true
-rtdb-testkit.workspace = true
 
 [lints]
 workspace = true

@@ -158,7 +158,7 @@ mod tests {
     async fn records_transaction_matches_live_batch_times_and_respects_cap() {
         let memory = MemoryBudget::new(1 << 20);
         let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
-        let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = crate::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let tx0 = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
         let mut buf = crate::live::TransactionBuffer::new(state.value().snapshot(), tx0, Arc::clone(&memory)).unwrap();
         buf.put(TableRef::new("public", "docs"), StructFields::from([("_id".into(), Value::I64(1))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();

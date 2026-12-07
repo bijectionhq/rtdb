@@ -274,7 +274,7 @@ mod tests {
             &store,
             PageCache::new(Arc::clone(&memory)),
             rtdb_format::trie::TrieConfig::default(),
-            rtdb_testkit::keys::lineage_keys(),
+            rtdb_keys::memory::lineage_keys(),
         );
         let state = TransactState::new(head, Arc::clone(&memory));
         (store, buffers, memory, state)

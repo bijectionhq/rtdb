@@ -1063,6 +1063,6 @@ impl Runtime {
 fn empty_head(store: &Arc<dyn ObjectStore>) -> HeadState {
     HeadState::empty(
         DatabaseId([3; 32]), FoldMeta::new(META), store, PageCache::new(MemoryBudget::new(1 << 20)),
-        rtdb_format::trie::TrieConfig::default(), crate::keys::lineage_keys(),
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
     )
 }

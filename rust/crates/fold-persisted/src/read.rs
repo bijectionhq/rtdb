@@ -241,7 +241,7 @@ mod tests {
     fn head() -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         HeadState::empty(DatabaseId([7; 32]), FoldMeta::new([7; 16]), &store,
-            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
+            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_keys::memory::lineage_keys())
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
@@ -278,7 +278,7 @@ mod tests {
             .apply(FoldMetaEffect::Define { table: docs(), definition: altered.clone() })?;
         let empty = head();
         let live = LiveIndex::new(Some(TransactionKey { tx_id: TxId(2), system_time: Timestamp(300) }), Default::default());
-        let snapshot = Snapshot::new(Arc::default(), Arc::clone(empty.catalog.table_catalog()), Arc::new(live), rtdb_testkit::keys::lineage_keys());
+        let snapshot = Snapshot::new(Arc::default(), Arc::clone(empty.catalog.table_catalog()), Arc::new(live), rtdb_keys::memory::lineage_keys());
         let root = HeadState { snapshot, catalog: empty.catalog, meta: Arc::new(meta) };
         assert_eq!(read(&root, None, timed(1, 100))?.definition(&docs()), Some(&old));
         assert_eq!(read(&root, None, root.cut())?.definition(&docs()), Some(&altered));

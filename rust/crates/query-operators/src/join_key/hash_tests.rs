@@ -56,7 +56,7 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
     assert!(key.cached(3).is_none());
     assert_eq!(key.equal_at(&key, 0, NullEquality::Unknown, context, None).unwrap(), Some(true));
     assert_eq!(key.equal_at(&key, 3, NullEquality::Unknown, context, None).unwrap(), None);
-    let seed = rtdb_testkit::keys::stats_seed();
+    let seed = rtdb_keys::memory::stats_seed();
     let bloom = crate::keys::direct_bloom_hashes(&batch.columns[2], 0, seed).unwrap();
     assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&timestamp, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&timestamp, seed.bloom.1).unwrap()));
     drop(key);

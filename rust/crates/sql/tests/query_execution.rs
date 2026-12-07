@@ -138,7 +138,7 @@ async fn scan_resolves_each_database_at_its_captured_cut() -> Result<()> {
     let memory = MemoryBudget::new(1 << 24);
     let mut databases = BTreeMap::new();
     for (name, cap) in [("xtdb", Timestamp(100)), ("archive", Timestamp(200))] {
-        let state = PartitionState::empty(TrieConfig::new(1, 1)?, rtdb_testkit::keys::lineage_keys())?;
+        let state = PartitionState::empty(TrieConfig::new(1, 1)?, rtdb_keys::memory::lineage_keys())?;
         let table = TableRef::new("public", "docs");
         let first = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
         let mut write = TransactionBuffer::new(state.value().snapshot(), first, Arc::clone(&memory))?;

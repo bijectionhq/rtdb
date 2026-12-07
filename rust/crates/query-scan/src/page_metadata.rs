@@ -218,12 +218,12 @@ mod tests {
             let field = rtdb_columnar::to_field("payload", &ty).unwrap();
             let array = rtdb_columnar::build_array(&ty, std::slice::from_ref(&value)).unwrap();
             let mut columns = Vec::new();
-            rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, true, rtdb_testkit::keys::stats_seed(), &mut columns).unwrap();
+            rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, true, rtdb_keys::memory::stats_seed(), &mut columns).unwrap();
             let page = LeafColumns::new(columns);
             let stats = page.statistics().unwrap();
             assert!(stats.root_column("payload").unwrap().bloom().is_some(), "{value:?}");
             for column_first in [false, true] {
-                let test = PageTest::comparison(BinaryOp::Eq, "payload".into(), value.clone(), column_first, false, rtdb_testkit::keys::stats_seed()).unwrap();
+                let test = PageTest::comparison(BinaryOp::Eq, "payload".into(), value.clone(), column_first, false, rtdb_keys::memory::stats_seed()).unwrap();
                 assert!(test.matches(&stats).unwrap(), "{value:?}");
                 assert!(!test.matches(&miss.statistics().unwrap()).unwrap(), "{value:?}");
             }
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn byte_equality_validates_blooms_only_when_reached() {
         let equality = |column: &str| PageTest::comparison(
-            BinaryOp::Eq, column.into(), Value::Utf8("needle".into()), true, false, rtdb_testkit::keys::stats_seed(),
+            BinaryOp::Eq, column.into(), Value::Utf8("needle".into()), true, false, rtdb_keys::memory::stats_seed(),
         ).unwrap();
         let mut trailing = BloomFilter::default().to_bytes().unwrap();
         trailing.push(0);
@@ -270,7 +270,7 @@ mod tests {
         ]))]);
         let stats = page.statistics().unwrap();
         let matches = |date, compatibility| {
-            PageTest::comparison(BinaryOp::Eq, "d".into(), date, true, compatibility, rtdb_testkit::keys::stats_seed())
+            PageTest::comparison(BinaryOp::Eq, "d".into(), date, true, compatibility, rtdb_keys::memory::stats_seed())
                 .unwrap().matches(&stats).unwrap()
         };
         assert!(matches(Value::DateDay(-1), true));

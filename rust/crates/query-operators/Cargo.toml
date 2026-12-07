@@ -29,7 +29,6 @@ stacker.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-rtdb-testkit.workspace = true
 tokio.workspace = true
 
 [lints]

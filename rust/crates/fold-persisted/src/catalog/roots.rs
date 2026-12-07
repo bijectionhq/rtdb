@@ -363,7 +363,7 @@ mod tests {
             batch_times: Arc::new(BatchTimes),
             monotonic: rtdb_testkit::monotonic(),
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
-            fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_testkit::keys::lineage_keys(),
+            fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_keys::memory::lineage_keys(),
             successors: Arc::new(NoneFollowed),
         }
     }

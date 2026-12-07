@@ -39,7 +39,6 @@ prost-types.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
-rtdb-testkit.workspace = true
 rtdb-format.workspace = true
 tokio.workspace = true
 tempfile.workspace = true

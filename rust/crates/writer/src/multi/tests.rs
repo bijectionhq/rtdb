@@ -3425,7 +3425,7 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
     node_a.forks().retained_root(None).await.unwrap();
 
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
-    let clock = Arc::new(rtdb_testkit::keyrings::ManualClock::default());
+    let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
     let keyrings = Arc::new(UnitKeyrings::with_clock(Arc::clone(cell.keyrings.lineages()), clock.clone()));
     let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
     let tier = PlaintextTier::On { config, budget: rtdb_budget::memory::MemoryBudget::new(1 << 20), page_lock: Arc::new(Granted) };

@@ -677,7 +677,7 @@ mod tests {
     /// A plaintext source that moves the lease clock past `L_KEY` once `lapse_after` of its bytes have been read.
     struct LapsingSource<'a> {
         body: &'a [u8],
-        clock: std::sync::Arc<crate::test_keyrings::ManualClock>,
+        clock: std::sync::Arc<rtdb_keys::memory::ManualLeaseClock>,
         lapse_after: usize,
         read: usize,
     }
@@ -699,9 +699,9 @@ mod tests {
     async fn a_lease_that_lapses_during_the_plaintext_reads_stops_the_seal_before_the_next_encryption() {
         use std::sync::Arc;
         use crate::keyrings::PublicationKeys;
-        use crate::test_keyrings::{ManualClock, memory_keyrings};
+        use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 
-        let clock = Arc::new(ManualClock::default());
+        let clock = Arc::new(ManualLeaseClock::default());
         let keyrings = memory_keyrings(clock.clone()).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         publication.assign(&ObjectKey::new("~objects/f/0").unwrap()).await.unwrap();

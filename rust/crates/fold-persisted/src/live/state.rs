@@ -1137,7 +1137,7 @@ mod tests {
     use super::*;
     use arrow_array::RecordBatch;
 
-    fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(table).of(id) }
+    fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
 
     #[test]
     fn block_pages_preserve_order_and_layout_across_live_batches() {

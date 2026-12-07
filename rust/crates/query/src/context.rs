@@ -1398,7 +1398,7 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
     let base = Snapshot::new(
         Arc::new(TrieCatalog::default()),
         Arc::new(TableCatalog::default()),
-        Arc::new(LiveIndex::new(None, Default::default())), rtdb_testkit::keys::lineage_keys(),
+        Arc::new(LiveIndex::new(None, Default::default())), rtdb_keys::memory::lineage_keys(),
     );
     let mut buffer = TransactionBuffer::new(
         base,
@@ -1421,7 +1421,7 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
         let time = Arc::clone(&time);
         Arc::new(move || time.load(std::sync::atomic::Ordering::Relaxed))
     }));
-    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live, rtdb_testkit::keys::lineage_keys())
+    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live, rtdb_keys::memory::lineage_keys())
         .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>)
         .with_certified_read(Arc::clone(&certified));
     assert!(memory.used_bytes() > 0);
@@ -1487,7 +1487,7 @@ mod accelerator_tests {
 
     #[test]
     fn a_partitions_indexes_return_once_its_capped_files_are_gone_while_another_partition_is_still_capped() {
-        let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap().value().snapshot();
+        let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap().value().snapshot();
         let (first, second) = (empty.clone().with_trie_catalog(view(&[true, false])), empty.with_trie_catalog(view(&[true, true])));
         let before = context(vec![first.clone(), second.clone()]);
         assert_eq!(before.indexes_for("xtdb", &first).unwrap().indexes.len(), 0, "a capped partition reads without its indexes");
@@ -1504,7 +1504,7 @@ mod accelerator_tests {
     /// Home's state read as two shares beside shard 1's (SHARD-v1 §4): a listing reads each shard's state once.
     #[test]
     fn a_read_across_shards_lists_each_shard_s_state_once_and_one_shard_lists_every_partition() {
-        let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap().value().snapshot();
+        let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap().value().snapshot();
         let (home, shard) = (empty.clone().with_trie_catalog(view(&[false])), empty.with_trie_catalog(view(&[false, false])));
         let read = |snapshot: &Snapshot| rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone());
         let share = |placed: bool, home: bool| PartitionShare::Shard { placed: placed.then(|| (Iid([0; 16]), Iid([0xff; 16]))), home };

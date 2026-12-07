@@ -213,7 +213,7 @@ mod tests {
 
     async fn sealed_store() -> (Arc<rtdb_testkit::memory_store::MemoryStore>, Arc<UnitStore>) {
         let raw = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
-        let keyrings = rtdb_testkit::keyrings::memory_keyrings(Arc::new(rtdb_testkit::keyrings::ManualClock::default())).await.unwrap();
+        let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).await.unwrap();
         let units = Arc::new(UnitStore::open(Arc::clone(&raw) as Arc<dyn ObjectStore>, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap());
         (raw, units)
     }

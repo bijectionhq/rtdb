@@ -482,7 +482,7 @@ mod tests {
     use rtdb_unit_store::ReservedReads;
     use std::ops::Range;
 
-    fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(table).of(id) }
+    fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
     use rtdb_eval::parameters::BoundParameters;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_query_operators::expression_execution::OuterRows;
@@ -708,7 +708,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     }
 
     fn live_table_with_values(values: impl IntoIterator<Item = Value>) -> (PartitionState, TableRef, Vec<StoredEvent>) {
-        let state = PartitionState::empty(TrieConfig::new(1, 1).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = PartitionState::empty(TrieConfig::new(1, 1).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
         let memory = MemoryBudget::new(1 << 20);
@@ -793,7 +793,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[tokio::test]
     async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
         let memory = MemoryBudget::new(1 << 27);
         let first = Iid([0; 16]);
@@ -1303,7 +1303,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let table_entry = captured.table_catalog().entry(&table).unwrap();
         let trie = fixture_l0(captured.live());
         let put_fields = captured.live().tables()[&table].column_types().clone();
-        let mut builder = MetadataBuilder::new(false, false, rtdb_testkit::keys::stats_seed());
+        let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         let mut children = [None; 4];
         let mut pages = Vec::new();
         for (slot, event) in children.iter_mut().zip(&events) {
@@ -1356,7 +1356,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let mut put_fields = captured.live().tables()[&table].column_types().clone();
         put_fields.insert("unselected".into(), LogicalType::Scalar(ScalarType::Utf8));
         let page = build_event_batch(&events, Some(put_fields), None).unwrap();
-        let mut metadata = MetadataBuilder::new(false, false, rtdb_testkit::keys::stats_seed());
+        let mut metadata = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         metadata.write_leaf(&page).unwrap();
         let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let data = write_file(page.schema().as_ref(), &[page]).unwrap();
@@ -1716,7 +1716,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             build_event_batch_with_recency(&first, Some(put_fields.clone()), None, true).unwrap(),
             build_event_batch_with_recency(&[second], Some(put_fields), None, true).unwrap(),
         ];
-        let mut metadata = MetadataBuilder::new(true, false, rtdb_testkit::keys::stats_seed());
+        let mut metadata = MetadataBuilder::new(true, false, rtdb_keys::memory::stats_seed());
         let first_leaf = metadata.write_leaf(&pages[0]).unwrap();
         let second_leaf = metadata.write_leaf(&pages[1]).unwrap();
         metadata.write_recency_branch(vec![(Timestamp(100), first_leaf), (Timestamp::MAX, second_leaf)]).unwrap();
@@ -1813,7 +1813,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let puts = value.live().tables()[&table].column_types().clone();
         let page = build_event_batch(&[first, second, other], Some(puts), None).unwrap();
         let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page)).unwrap();
-        let mut builder = MetadataBuilder::new(false, false, rtdb_testkit::keys::stats_seed());
+        let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         builder.write_leaf(&page).unwrap();
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary)).unwrap();
@@ -1873,7 +1873,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let puts = value.live().tables()[&table].column_types().clone();
         let page = build_event_batch(&[erase, newer, older], Some(puts), None).unwrap();
         let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page)).unwrap();
-        let mut builder = MetadataBuilder::new(false, false, rtdb_testkit::keys::stats_seed());
+        let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         builder.write_leaf(&page).unwrap();
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary)).unwrap();
@@ -2030,7 +2030,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         ]));
         let rows: Vec<_> = (0..33).rev().map(|row| StoredEvent { system_from: Timestamp(100 + row), ..event.clone() }).collect();
         let page = build_event_batch(&rows, Some(put_fields), None).unwrap();
-        let mut metadata = MetadataBuilder::new(false, false, rtdb_testkit::keys::stats_seed());
+        let mut metadata = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         metadata.write_leaf(&page).unwrap();
         let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let bytes = write_file(page.schema().as_ref(), &[page]).unwrap();
@@ -3260,7 +3260,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[tokio::test]
     async fn table_binding_exposes_no_archive_position_columns() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let table = TableRef::new("public", "archive_fixture");
         let memory = MemoryBudget::new(1 << 20);
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
@@ -3280,7 +3280,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[tokio::test]
     async fn live_scan_admits_resolved_history_before_projecting_fragments() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
         let write_memory = MemoryBudget::new(1 << 20);
         let put = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };

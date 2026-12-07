@@ -681,7 +681,7 @@ mod tests {
             .with_index_declaration(declaration).unwrap();
         let catalog = TrieCatalog::new(100).unwrap()
             .with_tries(docs(), [live_trie("l01-rc-b00"), live_trie("l01-rc-b01")], Timestamp(10)).unwrap();
-        let value = PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
+        let value = PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys());
         let mut builders: BTreeMap<KindId, Arc<dyn DerivedBuilder>> = BTreeMap::new();
         builders.insert(ENTITY_HISTORY_DESCRIPTOR.id, Arc::new(EntityHistoryBuilder));
         builders.insert(search_kind.clone(), Arc::new(DummyBuilder(KindDescriptor {
@@ -732,7 +732,7 @@ mod tests {
         let catalog = TrieCatalog::new(100).unwrap()
             .with_tries(docs(), [live_trie("l01-rc-b00")], Timestamp(10)).unwrap()
             .with_artefacts(&docs(), [(key.clone(), stale_view), (key, dropped_search)]);
-        let value = PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
+        let value = PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys());
         let mut builders: BTreeMap<KindId, Arc<dyn DerivedBuilder>> = BTreeMap::new();
         builders.insert(ENTITY_HISTORY_DESCRIPTOR.id, Arc::new(EntityHistoryBuilder));
         builders.insert(search_kind.clone(), Arc::new(DummyBuilder(KindDescriptor {

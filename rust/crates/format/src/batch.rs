@@ -1704,7 +1704,7 @@ mod tests {
         let documents = StructArray::try_new(vec![Field::new("v", DataType::Utf8, false)].into(), vec![strings], None).unwrap();
         let selected = Arc::new(documents.slice(0, 1));
         let memory = MemoryBudget::new(1 << 17);
-        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
+        let header = EventHeader { position: None, commit_position: 0, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
         assert!(selected.get_array_memory_size() > memory.limit_bytes());
 
         let batch = owned_put_batch(selected, &[header], None, &memory).unwrap();
@@ -1727,7 +1727,7 @@ mod tests {
         let source_memory = MemoryBudget::new(1 << 22);
         let source = FundedBatch::admit_raw(source, &source_memory).unwrap();
         let memory = MemoryBudget::new(1 << 17);
-        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
+        let header = EventHeader { position: None, commit_position: 0, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
 
         let batch = owned_put_batch(Arc::clone(source.as_record_batch().column(0)), &[header], Some(source.retained_bytes()), &memory).unwrap();
         drop(source);
@@ -1745,7 +1745,7 @@ mod tests {
         let strings = Arc::new(StringArray::from(vec!["selected", other.as_str()]));
         let documents = StructArray::try_new(vec![Field::new("v", DataType::Utf8, false)].into(), vec![strings], None).unwrap();
         let memory = MemoryBudget::new(16 << 10);
-        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
+        let header = EventHeader { position: None, commit_position: 0, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
 
         let error = funded_put_batch(Arc::new(documents.slice(0, 1)), &[header], &memory).unwrap_err();
         assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
@@ -1754,7 +1754,7 @@ mod tests {
 
     fn page(value: Value) -> Vec<PageEvent> {
         let document = StructFields::from([("v".into(), value.clone())]);
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, operation: StoredOperation::Put(document), recency: None };
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL, operation: StoredOperation::Put(document), recency: None };
         let types = StructFields::from([("v".into(), value.logical_type())]);
         EventBatch::new(build_event_batch(&[event], Some(types), None).unwrap()).unwrap().page_events().unwrap()
     }
@@ -1782,4 +1782,11 @@ mod tests {
         assert_eq!(rtdb_columnar::read_value(&field, selected.as_ref(), 0).unwrap(), Value::I64(1));
         assert_eq!(rtdb_columnar::read_value(&field, selected.as_ref(), 1).unwrap(), Value::Utf8("a".into()));
     }
+}
+
+/// A test row's iid: a fixed digest of its integer id, spread as keyed iids are.
+#[cfg(test)]
+fn doc_iid(id: i64) -> rtdb_value::id::Iid {
+    use sha2::Digest;
+    rtdb_value::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
 }

@@ -39,9 +39,9 @@ fn masked_snapshot(
 
 #[tokio::test]
 async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() -> Result<()> {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?;
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys())?;
     let table = TableRef::new("public", "docs");
-    let iids = rtdb_testkit::keys::lineage_keys().table(&table);
+    let iids = rtdb_keys::memory::lineage_keys().table(&table);
     let keys = [iids.of(&EntityId::Integer(1)), iids.of(&EntityId::Integer(2))];
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let key = TransactionKey {
@@ -174,9 +174,9 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
 
 #[tokio::test]
 async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keeps_one_ordered_after() -> Result<()> {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?;
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys())?;
     let table = TableRef::new("public", "docs");
-    let iids = rtdb_testkit::keys::lineage_keys().table(&table);
+    let iids = rtdb_keys::memory::lineage_keys().table(&table);
     let keys = [iids.of(&EntityId::Integer(1)), iids.of(&EntityId::Integer(2))];
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };

@@ -23,7 +23,7 @@ impl TransactionAuthorization for Authorization {
 async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
     let memory = MemoryBudget::new(1 << 28);
     {
-        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let context = ResolveContext {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),

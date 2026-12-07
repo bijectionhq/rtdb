@@ -217,7 +217,7 @@ fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(index as i64)),
+            iid: doc_iid(index as i64),
             system_from: Timestamp(100),
             valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
@@ -618,4 +618,10 @@ fn spatial_arrow_iid_projection_skips_an_unselected_dictionary() {
     assert!(decoder.decode_page(0, bytes.clone()).is_err());
     let projected = decoder.decode_iid_page(0, bytes).unwrap();
     assert_eq!(projected.column(0), batch.column(0));
+}
+
+/// A test row's iid: a fixed digest of its integer id, spread as keyed iids are.
+fn doc_iid(id: i64) -> rtdb_value::id::Iid {
+    use sha2::Digest;
+    rtdb_value::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
 }

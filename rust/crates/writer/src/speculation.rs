@@ -443,7 +443,7 @@ mod tests {
             store,
             PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_format::trie::TrieConfig::default(),
-            rtdb_testkit::keys::lineage_keys(),
+            rtdb_keys::memory::lineage_keys(),
         );
         SpeculativeHead::new(TransactState::new(head, MemoryBudget::new(1 << 24)), 8).unwrap()
     }

@@ -5,14 +5,15 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_unit_store::{unit_name::UnitName, keyrings::PublicationKeys};
 use rtdb_unit_store::{ObjectStore as _, collection::{Claimant, CollectionRecords, WriterUploadTag}, receipt_seals, unit_store::UnitStore};
 use rtdb_store::{ObjectRead, ObjectStore as _};
-use rtdb_testkit::{keyrings::{ManualClock, memory_keyrings}, memory_store::MemoryStore};
+use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
+use rtdb_testkit::memory_store::MemoryStore;
 use {rtdb_budget::kernel::LineageId, rtdb_blob::{error::Error, key::ObjectKey}};
 use uuid::Uuid;
 
 #[tokio::test]
 async fn adapter_evidence_is_sealed_by_its_publication() {
     let raw = Arc::new(MemoryStore::default());
-    let keys = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
+    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
     let store = UnitStore::open(raw.clone(), keys.clone(), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
     let database = Uuid::from_u128(1);
     let retry = [7; 32];

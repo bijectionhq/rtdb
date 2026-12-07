@@ -105,6 +105,8 @@ fn invalid_payload() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
     use rtdb_log::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameOpening};
     use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth};
     use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp};
@@ -134,7 +136,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_keys_return_only_plaintext_and_punctured_ciphertext_stops_opening() {
-        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
         let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
         let position = FrameAddress { stream: 0, version: rtdb_value::coord::Version(1), ordinal: 0 };
         let plain = b"record".as_slice();
@@ -187,7 +189,7 @@ mod tests {
     #[tokio::test]
     async fn puncturing_a_frame_by_its_address_spares_another_frame_at_the_same_version() {
         use rtdb_value::coord::Version;
-        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
         let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
         let first = FrameAddress { stream: 0, version: Version(5), ordinal: 0 };
         let second = FrameAddress { ordinal: 1, ..first };
@@ -209,7 +211,7 @@ mod tests {
 
     #[tokio::test]
     async fn puncturing_the_birth_record_also_erases_the_staged_filter() {
-        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
+        let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
         let database = uuid::Uuid::from_u128(2);
         let keys = RecordKeys::new(keyrings, LineageId([2; 16]), database);
         let filter = ForkFilter::prefix(b"private account");

@@ -178,7 +178,7 @@ fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
         key: vec![1; 16], require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![],
         ops: vec![], otherwise: vec![], anchor,
     };
-    let keys = rtdb_testkit::keys::lineage_keys();
+    let keys = rtdb_keys::memory::lineage_keys();
     let anchor = wire::Anchor { group: String::new(), locality: EntityId::String("acme".into()) };
     let anchored = OrderedTransaction::from_native(request(Some(anchor.clone())), memory.reserve(64).unwrap()).unwrap();
     assert_eq!(anchored.anchor(), Some(&anchor));

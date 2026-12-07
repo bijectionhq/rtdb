@@ -227,7 +227,7 @@ mod tests {
     }
 
     fn orders(class: rtdb_value::id::PlacementClass) -> RowIids {
-        RowIids::new(rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "orders")), class)
+        RowIids::new(rtdb_keys::memory::lineage_keys().table(&TableRef::new("public", "orders")), class)
     }
 
     fn by_customer() -> RowIids { orders(rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }) }

@@ -548,7 +548,7 @@ fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     struct Memo;
     let transaction = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
     let live = LiveIndex::new(Some(transaction), rtdb_format::trie::TrieConfig::default());
-    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live), rtdb_testkit::keys::lineage_keys());
+    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live), rtdb_keys::memory::lineage_keys());
     let memo = snapshot.memo(Memo::default);
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().memo(Memo::default)));
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_catalog_publication(None).memo(Memo::default)));

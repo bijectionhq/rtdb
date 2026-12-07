@@ -651,7 +651,7 @@ mod tests {
     }
 
     fn event(table: &TableRef, id: i64) -> StoredEvent {
-        StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_testkit::keys::lineage_keys().table(table).of(&EntityId::Integer(id)),
+        StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_keys::memory::lineage_keys().table(table).of(&EntityId::Integer(id)),
             system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None }
     }
@@ -685,7 +685,7 @@ mod tests {
     fn empty(store: &Arc<dyn ObjectStore>) -> HeadState { empty_with(store, PageCache::new(MemoryBudget::new(1 << 20))) }
 
     fn empty_with(store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> HeadState {
-        HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), store, cache, TrieConfig::default(), rtdb_testkit::keys::lineage_keys())
+        HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), store, cache, TrieConfig::default(), rtdb_keys::memory::lineage_keys())
     }
 
     fn flushed_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
@@ -693,7 +693,7 @@ mod tests {
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
         let empty = empty(store);
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
-        let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_testkit::keys::lineage_keys()).unwrap();
+        let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
         let first = head.step(Version(3), &flush(docs(), 2, 10)).unwrap();
         (first.clone(), first.step(Version(4), &flush(other(), 2, 11)).unwrap())
     }
@@ -774,11 +774,11 @@ mod tests {
         let live = put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory).seal();
         let empty = empty(&store);
         let catalog = empty.catalog.with_allocations_of(&registry()).unwrap().with_successors(Arc::new(Followed));
-        let head = HeadState::from_parts(catalog, Arc::clone(&empty.meta), live, rtdb_testkit::keys::lineage_keys()).unwrap();
+        let head = HeadState::from_parts(catalog, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
         let stepped = head.step(Version(3), &flush(docs(), 1, 10)).unwrap();
         assert!(!reads_unfollowed(&stepped), "the step does not put the unfollowed file in the view");
         let restored = HeadState::from_parts((*stepped.catalog).clone(), Arc::clone(&stepped.meta), LiveIndex::new(None, TrieConfig::default()),
-            rtdb_testkit::keys::lineage_keys()).unwrap();
+            rtdb_keys::memory::lineage_keys()).unwrap();
         assert!(!reads_unfollowed(&restored), "nor does a head rebuilt from the stepped catalog");
         let resident = stepped.make_resident(&[docs()]).await.unwrap();
         assert_eq!(resident.snapshot.trie_entries(&docs()).len(), 1, "a resident head reads the file");
@@ -806,13 +806,13 @@ mod tests {
         let (_, both) = flushed_head(&store);
         let bare = both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, rtdb_value::coord::Lsn(4)).unwrap();
         for (key, bytes) in bare.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
-        assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), rtdb_testkit::keys::lineage_keys()).await.is_err(),
+        assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys()).await.is_err(),
             "an image without fold metadata cannot be resumed");
         let delta = both.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, rtdb_value::coord::Lsn(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
 
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let install = || HeadState::install(delta.root().unwrap(), &store, Arc::clone(&cache), LiveIndex::new(None, TrieConfig::default()), rtdb_testkit::keys::lineage_keys());
+        let install = || HeadState::install(delta.root().unwrap(), &store, Arc::clone(&cache), LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys());
         let head = install().await.unwrap();
         assert_eq!(head.cut(), both.cut(), "the fold metadata is restored from the root");
         let limits = FoldMetaLimits { tables: 3, ..FoldMetaLimits::default() };
@@ -848,7 +848,7 @@ mod tests {
         let live = [1, 2, 3].iter().fold(LiveIndex::new(None, TrieConfig::default()), |live, id| put(&live, &docs(), *id, &memory)).seal();
         let empty = empty_with(store, cache);
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
-        let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_testkit::keys::lineage_keys()).unwrap();
+        let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
         let flushed = head.step(Version(4), &flush(docs(), 3, 10)).unwrap();
         let (taints, _notice) = crate::catalog::Taint::erased(Version(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
         let erased = flushed.step(Version(5), &taints[0]).unwrap();
@@ -863,7 +863,7 @@ mod tests {
         let events: Vec<_> = ids.iter().map(|id| event(&docs(), *id)).collect();
         let put = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
         let page = rtdb_format::batch::copy_event_batch_with_recency(&events, Some(put), None, false).unwrap();
-        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::lineage_keys().stats_seed()).sketching();
+        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_keys::memory::lineage_keys().stats_seed()).sketching();
         metadata.write_leaf(&page).unwrap();
         let bytes = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap().0.write().unwrap();
         let (data, meta) = (allocated(20), allocated(21));

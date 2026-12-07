@@ -754,7 +754,7 @@ fn fts_arrow_projection_keeps_event_headers_and_only_selected_put_fields() {
     use rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let event = |id, operation| StoredEvent {
-        position: None, origin: None, entity_key: None, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(id)),
+        position: None, origin: None, entity_key: None, iid: doc_iid(id),
         system_from: Timestamp(id), commit_position: 0, valid_time: Interval::ALL, operation, recency: None,
     };
     let events = [
@@ -950,4 +950,11 @@ mod tests {
             }
         }
     }
+}
+
+/// A test row's iid: a fixed digest of its integer id, spread as keyed iids are.
+#[cfg(test)]
+fn doc_iid(id: i64) -> rtdb_value::id::Iid {
+    use sha2::Digest;
+    rtdb_value::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
 }

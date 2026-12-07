@@ -19,7 +19,3 @@ pub use rtdb_keys::{
     wrap_with_key, wrapped_data_key_size,
 };
 
-#[cfg(test)]
-mod local_key_service {
-    rtdb_testkit::local_key_service_fixture!();
-}

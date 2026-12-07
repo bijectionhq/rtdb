@@ -1140,7 +1140,7 @@ mod tests {
     }
 
     fn define_at(meta: &FoldMeta, table: &TableRef, position: u64, definition: BranchTable, floor: Timestamp) -> Result<FoldMeta> {
-        let (catalog, key) = (crate::catalog::TableCatalog::default(), rtdb_testkit::keys::lineage_keys());
+        let (catalog, key) = (crate::catalog::TableCatalog::default(), rtdb_keys::memory::lineage_keys());
         meta.advance(timed(position, position as i64 * 10))?
             .apply_above(FoldMetaEffect::Define { table: table.clone(), definition }, floor, &Addresses::new(&catalog, &key))
     }

@@ -1308,7 +1308,7 @@ mod metadata_wave_tests {
             }).collect();
             crate::batch::build_event_batch(&events, None, None).unwrap()
         };
-        let mut builder = MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed());
+        let mut builder = MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]));
         assert_eq!(builder.iid_prefixes(), None);
         builder.write_leaf(&page(&[[5; 16], [7; 16]])).unwrap();
         builder.write_leaf(&page(&[[1; 16], [3; 16]])).unwrap();
@@ -1332,7 +1332,7 @@ mod metadata_wave_tests {
             recency: None,
         };
         let memory = MemoryBudget::new(1 << 20);
-        let mut builder = MetadataBuilder::new(false, false, rtdb_testkit::keys::stats_seed());
+        let mut builder = MetadataBuilder::new(false, false, rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]));
         let positioned = crate::batch::build_event_batch(&[
             event(1, Some(4), StoredOperation::Delete),
             event(2, Some(7), StoredOperation::Erase),
@@ -1397,7 +1397,7 @@ mod metadata_wave_tests {
     fn metadata_typed_legs_match_the_legacy_ipc_bytes() {
         for recency in [false, true] {
             for blooms in [false, true] {
-                let mut file = MetadataBuilder::new(recency, blooms, rtdb_testkit::keys::stats_seed());
+                let mut file = MetadataBuilder::new(recency, blooms, rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]));
                 file.write_nil().unwrap();
                 let values = [
                     Value::F64(-0.0),

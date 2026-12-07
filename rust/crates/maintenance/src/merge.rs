@@ -884,7 +884,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
-            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
+            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
         )?;
@@ -938,7 +938,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
-            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
+            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
         )?;
@@ -979,7 +979,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
-            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
+            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
         )?;
@@ -1016,7 +1016,7 @@ mod tests {
         let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
         let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
-        let normalized = current.normalize(&MergeConfig::default(), &memory, rtdb_testkit::keys::stats_seed(), &CancellationToken::new())?;
+        let normalized = current.normalize(&MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
         let metadata = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?;
         let leaves: Vec<_> = metadata.nodes().iter()
             .filter_map(|node| match node { MetadataNode::Leaf { columns, .. } => Some(columns), _ => None }).collect();
@@ -1027,9 +1027,9 @@ mod tests {
             "the bounds the erased rows set are recomputed from the rows that remain");
         let name = statistics.root_column("name").and_then(|column| column.bloom()).expect("the page records a bloom of its names");
         let bloom = BloomFilter::from_bytes(name)?;
-        assert!(bloom.contains_value(&Value::Utf8("kept".into()), rtdb_testkit::keys::stats_seed())?);
+        assert!(bloom.contains_value(&Value::Utf8("kept".into()), rtdb_keys::memory::stats_seed())?);
         for erased in ["lowest", "highest"] {
-            assert!(!bloom.contains_value(&Value::Utf8(erased.into()), rtdb_testkit::keys::stats_seed())?, "the bloom no longer holds {erased}");
+            assert!(!bloom.contains_value(&Value::Utf8(erased.into()), rtdb_keys::memory::stats_seed())?, "the bloom no longer holds {erased}");
         }
         Ok(())
     }
@@ -1657,7 +1657,7 @@ mod tests {
 
             let normalize = |output: MergeOutput| {
                 let output = output.finish(&memory, &cancellation).unwrap();
-                normalized_contents(output.normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).unwrap())
+                normalized_contents(output.normalize(&config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
             };
             let (retained_data, retained_meta) = normalize(retained);
             let (spilled_data, spilled_meta) = normalize(spilled);
@@ -1713,7 +1713,7 @@ mod tests {
             }
             let normalize = |output: MergeOutput| {
                 let output = output.finish(&memory, &cancellation).unwrap();
-                normalized_contents(output.normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).unwrap())
+                normalized_contents(output.normalize(&config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
             };
             let (data, meta) = normalize(retained);
             let (spilled_data, spilled_meta) = normalize(spilled);
@@ -1808,9 +1808,9 @@ mod tests {
 
         let cancelled = CancellationToken::new();
         cancelled.cancel();
-        let error = staged().normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &cancelled).err().unwrap();
+        let error = staged().normalize(&config, &memory, rtdb_keys::memory::stats_seed(), &cancelled).err().unwrap();
         assert_eq!(error.code, crate::closed().code);
-        let error = staged().normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).err().unwrap();
+        let error = staged().normalize(&config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).err().unwrap();
         assert!(error.message.unwrap().contains("Spill byte limit exceeded"));
         assert!(spill.check_capacity(1).is_ok());
         assert_eq!(memory.used_bytes(), 0);
@@ -1836,7 +1836,7 @@ mod tests {
             output.write(&page(&events), vec![], &config, &memory, &cancellation).unwrap();
             output.finish(&memory, &cancellation).unwrap()
         };
-        let normalize = |output: MergeOutput| output.normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation);
+        let normalize = |output: MergeOutput| output.normalize(&config, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
 
         let output = staged(spill_region(u64::MAX));
         let merge_bytes = std::fs::metadata(spilled_pages(&output).path()).unwrap().len();
@@ -1902,11 +1902,11 @@ mod tests {
         let mut writer = ArrowFileWriter::new(create_file(&reference).unwrap(), expected.schema_ref()).unwrap();
         writer.write_event_page(&expected, &memory).unwrap();
         writer.finish().unwrap();
-        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed()).sketching();
+        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_keys::memory::stats_seed()).sketching();
         metadata.write_leaf(&expected).unwrap();
         let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
 
-        let output = layout::normalize(&spill, &config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).unwrap();
+        let output = layout::normalize(&spill, &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
         assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
             decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
         let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
@@ -1966,7 +1966,7 @@ mod tests {
 
             let reference = directory.join("rebuilt.arrow");
             let mut writer = ArrowFileWriter::new(create_file(&reference).unwrap(), &schema).unwrap();
-            let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed()).sketching();
+            let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_keys::memory::stats_seed()).sketching();
             let mut leaves = Vec::new();
             for events in events.chunks(page_size) {
                 let batch = rtdb_format::batch::copy_event_batch_with_recency(events, fields.clone(), None, false).unwrap();
@@ -1977,7 +1977,7 @@ mod tests {
             let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
             writer.finish().unwrap();
 
-            let output = layout::normalize(&spill, &config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).unwrap();
+            let output = layout::normalize(&spill, &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
             assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
                 decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
             let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
@@ -2114,7 +2114,7 @@ mod tests {
                 ("v".into(), Value::I64(value)),
             ])
         };
-        let state = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let budget = MemoryBudget::new(1 << 24);
         let key = TransactionKey {
             tx_id: TxId(0),

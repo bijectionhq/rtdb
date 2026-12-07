@@ -40,7 +40,7 @@ pub struct Key {
 impl Key {
     /// The row `id` of `table` whose locality value is `locality`, as the lineage keys place and key it.
     pub fn of(table: &Table, locality: i64, id: i64) -> Self {
-        let keys = crate::keys::lineage_keys();
+        let keys = rtdb_keys::memory::lineage_keys();
         let place = keys.place_of(&table.class, &EntityId::Integer(locality));
         let iid = keys.table(&table.table).at(place, &EntityId::Integer(id));
         Self { place, iid }

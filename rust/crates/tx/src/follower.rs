@@ -189,7 +189,7 @@ mod tests {
             cache: PageCache::new(memory.scope_with_limit(1 << 20)),
             memory,
             fold_meta_limits: FoldMetaLimits::default(),
-            lineage_keys: rtdb_testkit::keys::lineage_keys(),
+            lineage_keys: rtdb_keys::memory::lineage_keys(),
             successors: Arc::new(NoneFollowed),
         }
     }

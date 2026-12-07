@@ -62,7 +62,7 @@ fn settled_live_tries_lacking_an_artefact_become_jobs_current_side_and_higher_le
 
 fn headed(value: PartitionValue) -> Arc<PartitionState> {
     let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
-    let catalog = BoundedCatalog::empty(DatabaseId([0; 32]), value.table_catalog().as_ref().clone(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
+    let catalog = BoundedCatalog::empty(DatabaseId([0; 32]), value.table_catalog().as_ref().clone(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
     let trie_catalog = Arc::clone(value.trie_catalog());
     let state = Arc::new(PartitionState::new(value));
     state.install_head(Arc::new(catalog), Arc::new(FoldMeta::new([0; 16])), trie_catalog);
@@ -113,7 +113,7 @@ async fn derived_lane_retires_uncovered_records_when_idle_and_accepts_repair_req
         .with_tries(table(), [trie("l02-rc-p0-b00", 100)], Timestamp(100)).unwrap()
         .with_artefacts(&table(), [(live.clone(), stale)]);
     let tables = TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap();
-    let state = headed(PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
+    let state = headed(PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys()));
     let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     let publisher = Arc::new(RecordingPublisher::default());
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
