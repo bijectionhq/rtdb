@@ -16,8 +16,63 @@ def State.view (state : State) : TableCat :=
   { live := state.live, life := state.life, flushed := state.flushed,
     floor := state.floor, retired := state.retired }
 
+/-- Every argument is a version: the catalog folds each event at its record's version under the stream map. -/
 def acceptsErasePosition (catalog applying erase : Pos) : Prop :=
   catalog ≤ applying ∧ erase = applying
+
+/-- The split-stream form (engine audit A40), for a catalog that folds at log positions: `eraseLsn` is the erase's
+record, `stream.lsn(erase)`. -/
+def acceptsErasePositionSplit (catalogFolded applying eraseLsn : Pos) : Prop :=
+  catalogFolded ≤ applying ∧ eraseLsn = applying
+
+/-- The aligned stream map's record of a version: `stream.lsn(v) = v - d`, and none below the offset. -/
+def alignedLsn (offset version : Pos) : Option Pos :=
+  if offset ≤ version then some (version - offset) else none
+
+/-- The split-stream form as A40 states it, with the erase given as a version. -/
+def acceptsErasePositionAt (offset catalogFolded applying erase : Pos) : Prop :=
+  ∃ eraseLsn, alignedLsn offset erase = some eraseLsn ∧ acceptsErasePositionSplit catalogFolded applying eraseLsn
+
+/-- With an aligned map (`version = lsn + d`) the version form at the mapped versions is the split-stream form. -/
+theorem the_split_form_agrees_on_an_aligned_map (offset catalogFolded applying eraseLsn : Pos) :
+    acceptsErasePosition (catalogFolded + offset) (applying + offset) (eraseLsn + offset) ↔
+      acceptsErasePositionSplit catalogFolded applying eraseLsn := by
+  unfold acceptsErasePosition acceptsErasePositionSplit
+  constructor
+  · intro ⟨before, same⟩
+    exact ⟨by omega, by omega⟩
+  · intro ⟨before, same⟩
+    exact ⟨by omega, by omega⟩
+
+/-- The A40 form with the erase as a version agrees with the version form on every mapped coordinate. -/
+theorem the_split_stream_form_reads_the_erase_record (offset catalogFolded applying erase : Pos) :
+    acceptsErasePositionAt offset catalogFolded applying (erase + offset) ↔
+      acceptsErasePosition (catalogFolded + offset) (applying + offset) (erase + offset) := by
+  rw [the_split_form_agrees_on_an_aligned_map]
+  unfold acceptsErasePositionAt alignedLsn
+  constructor
+  · intro ⟨eraseLsn, found, accepted⟩
+    rw [if_pos (Nat.le_add_left offset erase)] at found
+    have same : erase = eraseLsn := by
+      have := Option.some.inj found
+      omega
+    subst same
+    exact accepted
+  · intro accepted
+    exact ⟨erase, by rw [if_pos (Nat.le_add_left offset erase), Nat.add_sub_cancel], accepted⟩
+
+/-- With `d = 0` the two forms are one, so the existing version theorem is the instance. -/
+theorem the_forms_coincide_at_offset_zero (catalog applying erase : Pos) :
+    acceptsErasePosition catalog applying erase ↔ acceptsErasePositionSplit catalog applying erase :=
+  the_split_form_agrees_on_an_aligned_map 0 catalog applying erase
+
+/-- Under `d = 3`: the erase's own record folds the event and is accepted; one record later is refused; and the
+mutant comparing the applying log position with the erase's version refuses the erase's own record. -/
+theorem an_erase_folds_only_at_its_own_record_under_an_offset :
+    acceptsErasePosition (2 + 3) (5 + 3) (5 + 3) ∧ ¬ acceptsErasePosition (2 + 3) (6 + 3) (5 + 3) ∧
+      acceptsErasePositionAt 3 2 5 (5 + 3) ∧ ¬ acceptsErasePositionSplit 2 5 (5 + 3) := by
+  unfold acceptsErasePosition acceptsErasePositionAt acceptsErasePositionSplit alignedLsn
+  refine ⟨⟨by omega, rfl⟩, fun ⟨_, same⟩ => by omega, ⟨5, by decide, by omega, rfl⟩, fun ⟨_, same⟩ => by omega⟩
 
 def retry (state : State) (pub : Publication) : Bool :=
   !pub.outputs.isEmpty && pub.outputs.all (fun file => state.view.bornNames.contains file.name) &&
@@ -238,5 +293,9 @@ theorem catalog_size_bound (state : State)
 #print axioms publish_refusal_frame
 #print axioms latest_notice_masks_iff
 #print axioms catalog_size_bound
+#print axioms the_split_form_agrees_on_an_aligned_map
+#print axioms the_split_stream_form_reads_the_erase_record
+#print axioms the_forms_coincide_at_offset_zero
+#print axioms an_erase_folds_only_at_its_own_record_under_an_offset
 
 end RTDB.Repr.Catalog.Bounded

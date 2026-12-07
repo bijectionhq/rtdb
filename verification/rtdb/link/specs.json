@@ -164,6 +164,7 @@
       "erase_covers_input": "RTDB.Repr.Catalog.eraseCoversInput",
       "erase_is_between": "RTDB.Repr.Catalog.eraseBetween",
       "erase_position_matches": "RTDB.Repr.Catalog.Bounded.acceptsErasePosition",
+      "erase_position_matches_split": "RTDB.Repr.Catalog.Bounded.acceptsErasePositionSplit",
       "held_input": "RTDB.Repr.Catalog.heldInput",
       "life_contains": "RTDB.Reclaim.Life.contains",
       "lower_set_can_close": "RTDB.Repr.Catalog.canCloseBelow",

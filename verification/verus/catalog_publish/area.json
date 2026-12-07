@@ -24,9 +24,26 @@
     "proof::laws::an_output_listing_the_group_cannot_clear_the_taint": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::an_unlisted_output_that_may_hold_the_group_cannot_clear_taint": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::an_unbacked_exclusion_is_neither_accepted_nor_a_witness": "verification/verus/catalog_publish/laws.rs",
-    "proof::laws::a_carried_output_that_may_hold_the_group_remains_tainted": "verification/verus/catalog_publish/laws.rs"
+    "proof::laws::a_carried_output_that_may_hold_the_group_remains_tainted": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::the_split_form_agrees_with_the_version_form_on_an_aligned_map": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::the_forms_coincide_at_offset_zero": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::an_erase_folds_only_at_its_own_record": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::mixing_a_log_position_with_a_version_refuses_the_own_record": "verification/verus/catalog_publish/laws.rs"
   },
   "controls": {
+    "split_form_accepts_an_earlier_erase_record": {
+      "defect": "The split-stream form accepts an erase whose record precedes the applying record.",
+      "mutate": [{
+        "file": "rust/crates/fold-core/src/publish_step.rs",
+        "find": "        catalog_folded <= applying && applying == erase_lsn\n",
+        "replace": "        catalog_folded <= applying && applying >= erase_lsn\n"
+      }],
+      "expect": [{
+        "file": "verification/verus/catalog_publish/laws.rs",
+        "function": "the_split_form_agrees_with_the_version_form_on_an_aligned_map",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "rewinds_the_catalog_on_erase": {
       "defect": "An erase can be folded before the current catalog position.",
       "mutate": [{

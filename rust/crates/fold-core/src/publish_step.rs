@@ -17,8 +17,16 @@ verus! {
         erase <= admitted || witness == Some(erase)
     }
 
+    /// Every argument is a version: the catalog folds each event at its record's version under the stream map, so
+    /// `applying == erase` holds exactly when the erase's catalog event folds at its own transaction record.
     pub open spec fn erase_position_matches(catalog: nat, applying: nat, erase: nat) -> bool {
         catalog <= applying && applying == erase
+    }
+
+    /// The split-stream form (engine audit A40), for a catalog folding at log positions: the catalog's folded
+    /// position and the applying record are log positions, and `erase_lsn` is the erase's record, `stream.lsn(erase)`.
+    pub open spec fn erase_position_matches_split(catalog_folded: nat, applying: nat, erase_lsn: nat) -> bool {
+        catalog_folded <= applying && applying == erase_lsn
     }
 
     pub open spec fn lower_set_can_close(bound: nat, floor: nat, flushed: nat) -> bool {

@@ -7,6 +7,13 @@
     "theorem": "link_erase_position_matches"
   },
   {
+    "name": "split_form_accepts_an_earlier_erase_record",
+    "file": "rust/crates/fold-core/src/publish_step.rs",
+    "find": "        catalog_folded <= applying && applying == erase_lsn",
+    "replace": "        catalog_folded <= applying && applying >= erase_lsn",
+    "theorem": "link_erase_position_matches_split"
+  },
+  {
     "name": "accepts_an_earlier_erase_mask",
     "file": "rust/crates/fold-core/src/publish_step.rs",
     "find": "        erase <= admitted || witness == Some(erase)",

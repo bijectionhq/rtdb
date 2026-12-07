@@ -12,6 +12,11 @@ theorem link_erase_position_matches (catalog applying erase : Nat) :
     erase_position_matches catalog applying erase ↔ RTDB.Repr.Catalog.Bounded.acceptsErasePosition catalog applying erase := by
   simp [erase_position_matches, RTDB.Repr.Catalog.Bounded.acceptsErasePosition, eq_comm (a := applying)]
 
+theorem link_erase_position_matches_split (catalogFolded applying eraseLsn : Nat) :
+    erase_position_matches_split catalogFolded applying eraseLsn ↔
+      RTDB.Repr.Catalog.Bounded.acceptsErasePositionSplit catalogFolded applying eraseLsn := by
+  simp [erase_position_matches_split, RTDB.Repr.Catalog.Bounded.acceptsErasePositionSplit, eq_comm (a := applying)]
+
 theorem link_erase_is_between (base erase atCut : Nat) :
     erase_is_between base erase atCut ↔ RTDB.Repr.Catalog.eraseBetween base erase atCut := by
   rfl
@@ -34,6 +39,7 @@ theorem link_tail_is_adjacent (flushed lower upper atCut : Nat) :
 
 #print axioms link_erase_covers_input
 #print axioms link_erase_position_matches
+#print axioms link_erase_position_matches_split
 #print axioms link_erase_is_between
 #print axioms link_held_input
 #print axioms link_life_contains
