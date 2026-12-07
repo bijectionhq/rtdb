@@ -2,7 +2,7 @@
 
 pub mod decision_clock;
 pub mod scheduled_operation;
-pub mod session_write;
+pub mod resolution;
 pub mod transact;
 pub mod log_entry;
 pub mod replay;

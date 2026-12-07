@@ -15,7 +15,7 @@ use rtdb_tx::source::Operation;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use rtdb_tx::{TxOp, transact::{Op, session_ops, unnamed_entities}};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::session_write::{ShardBase, WriteBatch, WriteResolver};
+use rtdb_tx::resolution::{ShardBase, ResolutionBatch, Resolver};
 
 /// A session transaction's operations resolved, in order, against one read of a database its writer then decides.
 /// Each operation reads the read with the writes of the operations before it, as [`Self::read`] does.
@@ -69,16 +69,16 @@ fn peers<'r>(shards: Option<&'r ShardBase>, table: &TableRef) -> Vec<&'r HeadSta
         .filter(|(shard, part)| *shard != ShardId::HOME && part.contains_table(table)).map(|(_, part)| part.head()).collect())
 }
 
-impl WriteResolver for SqlResolve {
+impl Resolver for SqlResolve {
     fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]> {
         crate::submission_fingerprint(operations, options, &self.context.database, &self.context.memory)
     }
 
-    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn WriteBatch>> {
+    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
         Ok(Box::new(WriterBatch::open(base, None, now, options, self)?))
     }
 
-    fn open_across(self: Arc<Self>, shards: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn WriteBatch>> {
+    fn open_across(self: Arc<Self>, shards: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
         let home = shards.home().ok_or_else(|| Anomaly::fault("rtdb.shard/no-part",
             "A write's read across shards holds no part of home's, whose definitions key its rows"))?;
         let base = part_at(home, shards.cut)?;
@@ -87,7 +87,7 @@ impl WriteResolver for SqlResolve {
 }
 
 #[async_trait::async_trait]
-impl WriteBatch for WriterBatch {
+impl ResolutionBatch for WriterBatch {
     /// The read the batch resolves against.
     fn base(&self) -> &Read { &self.base }
 

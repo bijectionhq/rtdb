@@ -4,7 +4,7 @@ use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_budget::memory::MemoryBudget;
 use crate::connection::placed_receipts::AwaitAuthority;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_tx::{decision_clock::DecisionObserver, scheduled_operation::{ScheduledOperation, ScheduledWrite}, session_write::{WriteBatch, WriteResolver}, values::TxOp};
+use rtdb_tx::{decision_clock::DecisionObserver, scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolution::{ResolutionBatch, Resolver}, values::TxOp};
 use rtdb_tx::transaction_api::{FootprintGrantOptions, submission::SubmitOptions};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -31,7 +31,7 @@ pub struct Database {
     pub(crate) protected_equality_epoch: uuid::Uuid,
     name: String,
     pub(crate) storage: DatabaseFiles,
-    resolve: Arc<dyn WriteResolver>,
+    resolve: Arc<dyn Resolver>,
     pub(crate) memory: Arc<MemoryBudget>,
     serving: Arc<Attachment>,
     placement_token: Arc<PlacementToken>,
@@ -125,7 +125,7 @@ impl crate::AdapterLifecycleAttachment for Database {
 
 #[async_trait::async_trait]
 impl crate::connection::PlacedWriteHost for Database {
-    type Batch = Box<dyn WriteBatch>;
+    type Batch = Box<dyn ResolutionBatch>;
 
     fn require_writable(&self) -> Result<()> { Database::require_writable(self) }
 
@@ -142,7 +142,7 @@ impl crate::connection::PlacedWriteHost for Database {
     }
 
     /// The batch reads every part of `shards` as one read (SHARD-v1 §4, §6.2).
-    fn open_across(&self, shards: rtdb_tx::session_write::ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch> {
+    fn open_across(&self, shards: rtdb_tx::resolution::ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch> {
         Arc::clone(&self.resolve).open_across(shards, now, options)
     }
 
@@ -185,7 +185,7 @@ pub struct WriteResolverContext {
 }
 
 pub(crate) struct DatabaseFactory {
-    pub write_resolver: fn(WriteResolverContext) -> Arc<dyn WriteResolver>,
+    pub write_resolver: fn(WriteResolverContext) -> Arc<dyn Resolver>,
     pub options: NodeOptions,
     pub memory: Arc<MemoryBudget>,
     /// The execution budget's child that every query on this node reserves from.

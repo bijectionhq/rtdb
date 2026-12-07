@@ -52,7 +52,7 @@ pub struct NodeServices {
 
 /// Process-supplied initialization and ordered index capabilities for this runtime.
 pub struct RuntimeAssembly {
-    pub write_resolver: fn(WriteResolverContext) -> Arc<dyn rtdb_tx::session_write::WriteResolver>,
+    pub write_resolver: fn(WriteResolverContext) -> Arc<dyn rtdb_tx::resolution::Resolver>,
     pub initialize: fn(&'static dyn rtdb_budget::runtime::HostClock),
     pub ordered_index: fn() -> Arc<dyn rtdb_query::IndexAccess>,
     pub ordered_inventory: fn() -> Arc<dyn rtdb_query::OrderedIndexInventory>,

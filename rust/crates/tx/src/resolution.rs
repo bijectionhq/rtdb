@@ -30,16 +30,16 @@ impl ShardBase {
     }
 }
 
-pub trait WriteResolver: Send + Sync {
+pub trait Resolver: Send + Sync {
     fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]>;
-    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn WriteBatch>>;
+    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>>;
     /// [`Self::open`] against a read across shards, which the batch reads as one: each operation reads every part with
     /// the writes of the operations before it.
-    fn open_across(self: Arc<Self>, base: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn WriteBatch>>;
+    fn open_across(self: Arc<Self>, base: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>>;
 }
 
 #[async_trait::async_trait]
-pub trait WriteBatch: Send + Sync {
+pub trait ResolutionBatch: Send + Sync {
     async fn apply(&mut self, operation: TxOp) -> Result<()>;
     /// The read the batch resolves against: across shards, home's part.
     fn base(&self) -> &Read;

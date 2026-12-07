@@ -17,7 +17,7 @@ use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_sql::PreparedDml;
-use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, session_write::ShardBase, values::TxOp};
+use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolution::ShardBase, values::TxOp};
 use rtdb_value::id::Place;
 use rtdb_cell::database_handle::transaction::ResolvedEffects;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
