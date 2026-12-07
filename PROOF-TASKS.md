@@ -1756,7 +1756,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C1 — `Standing::step`
 
-- status: claimed RT-B 2026-12-07T13:00
+- status: written f0ea10658f (Lean laws, ablation controls and `shells/standing.json`; RTDBTakeover not retired, see question)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/cell/src/lifecycle/acts.rs` (`suspend`, `resume`) (lane cx-control).
 - obligation: `Standing::step` totality over `Live`, total refusal on `Ended`, quarantine blocking terminal seals, and Amendment 8 suspension invariants (no idle seat while `Suspended`, floor raises and pool moves preserving `SuspensionId`, `expected_head` CAS returning `(current_head, current_version, suspension_identity)` on mismatch).
@@ -1764,6 +1764,9 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - mutation-controls: allow an event after `Standing::Ended`.
 - retire: Retire `RTDBTakeover` (and its composition into `RTDB.tla`) and `RTDBTakeoverReceipts` in the commit that lands these laws, unless another C item replaces them.
 
+- question: (RT-B 2026-12-07) retirement. `RTDBTakeover` (writer takeover: append guards, stamps, follower catch-up, lease renewal, Kafka progress, hidden commits; composed into `RTDB.tla` as `Takeover` and referenced by `cases/tla-*.json`, `inventory.tsv`, `OWNERS.tsv` and the W6/W9 evidence) and `RTDBTakeoverReceipts` (receipt slots across a takeover) state writer-side properties that `Standing::step` does not carry, so these laws do not replace them, and no other C item does. Deleting them here would drop that coverage and rewrite the `RTDB.tla` composition, which cannot be checked without TLC. Needed: a ruling naming which laws replace them (or that their properties are retired with the code), then a separate retirement commit.
+- question: (RT-B 2026-12-07, source finding) `LifecycleActs::resume` passes the head version as `retire_through` and `version + 1` as `successor_epoch`, so writer epochs and head versions are mixed. `BeginResume` sets `retired_through = max(retired, version, identity.writer_epoch)`, and `CompleteResume { successor_epoch: version + 1 }` is refused `EpochRetired` whenever the suspension's `writer_epoch ≥ version + 1`; the unit test passes only because its `writer_epoch` (4) equals the head version (4). It also completes the resume in the same act, before any successor writer is seated (the module doc says it completes "once a successor epoch seats above `retired_through`"). The model states `step` as written and does not depend on these values.
+- question: (RT-B 2026-12-07, source finding, minor) `LifecycleActs::suspend` releases the tenancy only after `execute_seal_plan` returns `Ok`; if the park seal lands and the exact report or hygiene then fails, `?` returns before `swap_state(TenancyState::Released)`, leaving the tenancy held on a `Suspended` database until something else prunes it. The parked (Cold) head carries no seat, so this is local bookkeeping, but "no idle seat while Suspended" then rests on the head alone.
 ## Pass C2 — `SealPlan`, `ReportPosition` and the due set
 
 - status: todo
