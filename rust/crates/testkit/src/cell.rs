@@ -235,7 +235,7 @@ async fn born_child(
     }).transpose()?;
     let root = rtdb_fold_persisted::placed_roots::ColdRoot::Fork(rtdb_fold_persisted::placed_roots::ForkRoot {
         parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_fold_persisted::placed_roots::ForkCut::Head, depth: 1, window: resolved,
-        filtered, shared: None,
+        birth_time: rtdb_value::timestamp::Timestamp(0), filtered, shared: None,
     });
     let cold = rtdb_fold_persisted::placed_roots::ColdImage::of(&root, basis.clone())?;
     rtdb_fold_persisted::placed_roots::put_birth_root(objects, child.0, &cold).await?;
@@ -876,7 +876,9 @@ impl LossStorage for FakeStorage {
                 let cap = durable.through;
                 return Ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")), basis: RootBasis::Fork { parent: durable, cap } });
             }
-            let (cold, basis) = rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(self.objects.as_ref(), lost.0, successor.0).await?;
+            let (cold, basis) = rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(
+                self.objects.as_ref(), lost.0, successor.0, rtdb_value::timestamp::Timestamp(0),
+            ).await?;
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }

@@ -4182,7 +4182,7 @@ async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
     let fork = ForkRoot {
         parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1,
         window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
-        filtered: None, shared: None,
+        birth_time: Timestamp(0), filtered: None, shared: None,
     };
     let ordinary = ColdRoot::Fork(fork.clone());
     let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: fork.parent }, ..fork });

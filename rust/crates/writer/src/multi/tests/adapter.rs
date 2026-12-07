@@ -344,7 +344,8 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(cold_head.meta.fork_depth(), 0);
     assert_eq!(cold_head.meta.fork_edge(), None);
     let census = cold_head.meta.filtered_birth_census().unwrap();
-    let time = census.time.0 as u128;
+    assert_eq!(cold_head.meta.census_fold().moment_time(), origin.birth_time);
+    let time = origin.birth_time.0 as u128;
     for (_, group) in census.aggregate.group_moments().chain(std::iter::once(("", census.aggregate.ungrouped_moments()))) {
         for (value, moment) in group.totals.values().into_iter().zip(group.moments) {
             assert_eq!(moment.value(), u128::from(value).wrapping_mul(time));
@@ -1103,4 +1104,147 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
         else { panic!("expected an open head"); };
     assert!(index.slots(roots, &row).await.unwrap().is_empty());
     assert_eq!(roots.fired, None);
+}
+
+#[tokio::test]
+async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_resets_to_zero() {
+    use rtdb_fold_persisted::{
+        census::Aggregate,
+        meta::DEFAULT_HISTORY_WINDOW,
+        persisted::history::ForkFrom,
+        placed_roots::{ColdImage, put_birth_root},
+    };
+    use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusGroup, CensusRegister};
+    use rtdb_log::applied_cut::Cut;
+    use rtdb_value::lineage::ForkFilter;
+
+    fn assert_zero_integral(aggregate: &Aggregate, at: Timestamp) {
+        let t = at.0 as u128;
+        for (_, group) in aggregate.group_moments().chain(std::iter::once(("", aggregate.ungrouped_moments()))) {
+            for (value, moment) in group.totals.values().into_iter().zip(group.moments) {
+                assert_eq!(u128::from(value).wrapping_mul(t).wrapping_sub(moment.value()), 0);
+            }
+        }
+        for (_, counter) in aggregate.counters() {
+            assert_eq!((counter.value as u128).wrapping_mul(t).wrapping_sub(counter.moment.value()), 0);
+        }
+    }
+
+    let cell = Cell::new();
+    let register = CensusRegister::with_counters(
+        1,
+        vec![CensusGroup { name: "left".into(), prefix: b"left/".to_vec() }],
+        vec![CensusCounter {
+            name: "balance".into(), table: bytes_table(), key: b"left/acct".to_vec(), field: COUNTER_FIELD.into(),
+        }],
+    ).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register).unwrap();
+    cell.logs.bear(DATABASE, &birth).await.unwrap();
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+
+    let first = submission(&cell, &parent, 1, vec![], vec![
+        put_value(b"left/a", b"at cut"),
+        put_value(b"other", b"ungrouped"),
+        adapter::Op::Add(adapter::BoundedAdd { key: key(b"left/acct"), delta: 5, min: -10, max: 100 }),
+    ]);
+    cell.logs.log().lock().unwrap().set_time(10_000);
+    let r1 = submit(&mut parent, epoch, first).await;
+    let cut1 = Cut { basis: r1.basis, system_time: r1.system_time };
+
+    let second = submission(&cell, &parent, 2, vec![], vec![
+        put_value(b"left/b", b"later"),
+        adapter::Op::Add(adapter::BoundedAdd { key: key(b"left/acct"), delta: 3, min: -10, max: 100 }),
+    ]);
+    cell.logs.log().lock().unwrap().set_time(20_000);
+    submit(&mut parent, epoch, second).await;
+
+    // (1) Unfiltered head fork of an awake parent takes the keeper-witnessed birth time independent of the cut.
+    let head_child = Uuid::from_u128(0x5001);
+    cell.logs.log().lock().unwrap().set_time(500_000);
+    let head_origin = parent.forks().fork_root(head_child, ForkFrom::Head).await.unwrap();
+    assert_eq!(head_origin.birth_time, Timestamp(500_000));
+    let head_birth = parent.forks().shared_birth(head_child, &head_origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
+    put_birth_root(cell.store.as_ref(), head_child, &head_birth).await.unwrap();
+    cell.logs.observer(head_child).adopt_fork(head_birth.root, head_birth.basis).await.unwrap();
+    let head_reader = cell.reader(head_child).await;
+    assert_eq!(head_reader.head().meta.census_fold().moment_time(), Timestamp(500_000));
+    assert_ne!(head_reader.head().meta.census_fold().time(), Timestamp(500_000));
+    assert_zero_integral(head_reader.head().meta.census_aggregate(), Timestamp(500_000));
+
+    parent.flush_writer().park().await.unwrap();
+    let mut parked = cell.storage.reader_database(DATABASE).await.unwrap();
+
+    // (2) Capped shared fork of a parked parent starts moments at its independent birth time while keeping cut1's data time.
+    let shared_child = Uuid::from_u128(0x5002);
+    let shared_origin = parked.forks().cold_fork_point(shared_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
+        .with_birth_time(Timestamp(600_000));
+    let shared_birth = parked.forks().shared_birth(shared_child, &shared_origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
+    put_birth_root(cell.store.as_ref(), shared_child, &shared_birth).await.unwrap();
+    cell.logs.observer(shared_child).adopt_fork(shared_birth.root, shared_birth.basis).await.unwrap();
+    let shared_reader = cell.reader(shared_child).await;
+    assert_eq!(shared_reader.head().meta.census_fold().time(), cut1.system_time);
+    assert_eq!(shared_reader.head().meta.census_fold().moment_time(), Timestamp(600_000));
+    assert_zero_integral(shared_reader.head().meta.census_aggregate(), Timestamp(600_000));
+
+    // (3) Filtered fork starts moments at its independent birth time and integrates subsequent child writes from it.
+    let filtered_child = Uuid::from_u128(0x5003);
+    let filtered_origin = parked.forks().cold_fork_point(filtered_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
+        .with_birth_time(Timestamp(700_000));
+    let filter = ForkFilter::range(b"left/".to_vec(), Some(b"right/".to_vec())).unwrap();
+    let filtered_birth = parked.forks().filtered_birth(filtered_child, &filtered_origin, DEFAULT_HISTORY_WINDOW, &filter, cut1).await.unwrap();
+    put_birth_root(cell.store.as_ref(), filtered_child, &filtered_birth).await.unwrap();
+    cell.logs.observer(filtered_child).adopt_fork(filtered_birth.root, filtered_birth.basis).await.unwrap();
+    let filtered_reader = cell.reader(filtered_child).await;
+    let birth_agg = filtered_reader.head().meta.census_aggregate().clone();
+    assert_eq!(filtered_reader.head().meta.filtered_birth_census().unwrap().time, cut1.system_time);
+    assert_eq!(filtered_reader.head().meta.census_fold().moment_time(), Timestamp(700_000));
+    assert_zero_integral(&birth_agg, Timestamp(700_000));
+
+    let mut child_writer = cell.writer(filtered_child, 1).await;
+    let child_epoch = child_writer.writes().adapter_writer().await.unwrap().epoch;
+    let child_write = submission(&cell, &child_writer, 10, vec![], vec![
+        put_value(b"left/c", b"after birth"),
+        adapter::Op::Add(adapter::BoundedAdd { key: key(b"left/acct"), delta: 4, min: -10, max: 100 }),
+    ]);
+    cell.logs.log().lock().unwrap().set_time(850_000);
+    submit(&mut child_writer, child_epoch, child_write).await;
+    let after_write = child_writer.head().meta.census_aggregate().clone();
+    assert_eq!(child_writer.head().meta.census_fold().moment_time(), Timestamp(850_000));
+    let dt_birth = 850_000_u128 - 700_000_u128;
+    let birth_left = birth_agg.group_moments().next().unwrap().1.totals;
+    let after_left = after_write.group_moments().next().unwrap().1;
+    for ((before, after), moment) in birth_left.values().into_iter().zip(after_left.totals.values()).zip(after_left.moments) {
+        assert_eq!(u128::from(after).wrapping_mul(850_000).wrapping_sub(moment.value()), u128::from(before) * dt_birth);
+    }
+    let birth_counter = birth_agg.counters().next().unwrap().1.value;
+    let after_counter = after_write.counters().next().unwrap().1;
+    assert_eq!((after_counter.value as u128).wrapping_mul(850_000).wrapping_sub(after_counter.moment.value()), (birth_counter as u128) * dt_birth);
+
+    // (4) Register edit starts moments fresh at its keeper commit time (S * t_edit - M = 0) and integrates forward from t_edit.
+    let edited = CensusRegister::with_counters(
+        2,
+        vec![CensusGroup { name: "left".into(), prefix: b"left/".to_vec() }],
+        vec![CensusCounter {
+            name: "balance".into(), table: bytes_table(), key: b"left/acct".to_vec(), field: COUNTER_FIELD.into(),
+        }],
+    ).unwrap();
+    cell.logs.log().lock().unwrap().set_time(950_000);
+    child_writer.edit_census_register(edited).await.unwrap();
+    let at_edit = child_writer.head().meta.census_aggregate().clone();
+    assert_eq!(child_writer.head().meta.census_fold().moment_time(), Timestamp(950_000));
+    assert_zero_integral(&at_edit, Timestamp(950_000));
+
+    let post_edit = submission(&cell, &child_writer, 11, vec![], vec![
+        adapter::Op::Add(adapter::BoundedAdd { key: key(b"left/acct"), delta: -2, min: -10, max: 100 }),
+    ]);
+    cell.logs.log().lock().unwrap().set_time(1_100_000);
+    submit(&mut child_writer, child_epoch, post_edit).await;
+    let after_post = child_writer.head().meta.census_aggregate().clone();
+    let edit_counter = at_edit.counters().next().unwrap().1.value;
+    let post_counter = after_post.counters().next().unwrap().1;
+    assert_eq!(
+        (post_counter.value as u128).wrapping_mul(1_100_000).wrapping_sub(post_counter.moment.value()),
+        (edit_counter as u128) * (1_100_000 - 950_000),
+    );
 }

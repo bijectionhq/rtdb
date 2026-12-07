@@ -41,8 +41,8 @@ use uuid::Uuid;
 /// with neither the parent root's digest nor the last masking position at the cut; format 6 a fork root whose log
 /// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
 /// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots, and format 9 omitted the
-/// selection from filtered fork roots.
-const FORMAT: u8 = 17;
+/// selection from filtered fork roots; format 17 omitted the independent fork birth timestamp.
+const FORMAT: u8 = 18;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -86,6 +86,7 @@ pub struct ForkRoot {
     pub cut: ForkCut,
     pub depth: u32,
     pub window: Duration,
+    pub birth_time: Timestamp,
     pub filtered: Option<FilteredFork>,
     pub shared: Option<CappedFork>,
 }
@@ -419,6 +420,7 @@ impl ColdRoot {
                 bytes.put_slice(&fork.root);
                 bytes.put_u32(fork.depth);
                 bytes.put_u64(window_micros(fork.window)?);
+                bytes.put_i64(fork.birth_time.0);
                 match fork.cut {
                     ForkCut::Head => bytes.put_u8(0),
                     ForkCut::AsOf(cap) => {
@@ -494,7 +496,7 @@ impl ColdRoot {
             }
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             FORK => {
-                if bytes.remaining() < 16 + 8 + 32 + 4 + 8 + 1 {
+                if bytes.remaining() < 16 + 8 + 32 + 4 + 8 + 8 + 1 {
                     return Err(malformed("a fork root is truncated"));
                 }
                 let mut parent = [0; 16];
@@ -504,6 +506,7 @@ impl ColdRoot {
                 bytes.copy_to_slice(&mut root);
                 let depth = bytes.get_u32();
                 let window = decoded_window(bytes.get_u64())?;
+                let birth_time = Timestamp(bytes.get_i64());
                 let cut = match take_u8(&mut bytes)? {
                     0 => ForkCut::Head,
                     1 if bytes.remaining() >= 9 => ForkCut::AsOf(Timestamp(bytes.get_i64())),
@@ -552,7 +555,7 @@ impl ColdRoot {
                     }
                     _ => return Err(malformed("a fork root's catalog image is malformed")),
                 };
-                let fork = ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window, filtered, shared };
+                let fork = ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window, birth_time, filtered, shared };
                 fork.check_catalog()?;
                 Ok(Self::Fork(fork))
             }
@@ -862,16 +865,19 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
 /// `Fork { parent, cap }`, with the fork edge in that parent's manifest; one created empty is created empty again,
 /// naming `lost` too.
 /// Either is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
-pub async fn put_unflushed_loss_successor(store: &dyn ObjectStore, lost: Uuid, successor: Uuid) -> Result<(ColdImage, RootBasis)> {
+pub async fn put_unflushed_loss_successor(
+    store: &dyn ObjectStore, lost: Uuid, successor: Uuid, birth_time: Timestamp,
+) -> Result<(ColdImage, RootBasis)> {
     let birth = object_at(store, lost, Lsn(0)).await?;
     let cold = match (birth.decode()?, &birth.basis) {
         (ColdRoot::Empty { window, census, .. }, RootBasis::Empty) =>
             ColdImage::of(&ColdRoot::Empty { window, history: None, lost: Some(lost), census }, RootBasis::Empty)?,
-        (ColdRoot::Fork(fork), RootBasis::Fork { .. }) => {
+        (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
             if fork.filtered.is_none() {
                 rtdb_unit_store::crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
                 rtdb_unit_store::crypt::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
             }
+            fork.birth_time = birth_time;
             ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, ..fork }), birth.basis.clone())?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
@@ -918,7 +924,7 @@ mod tests {
         let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
-            depth: 4, window: DAY, filtered: None, shared: None,
+            depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None,
         };
         let as_of = ColdRoot::Fork(ForkRoot {
             cut: ForkCut::AsOf(Timestamp(5)),
@@ -946,6 +952,11 @@ mod tests {
         for format in [8, 9, 10, 12, 13] {
             assert_eq!(ColdRoot::decode(&[format, FORK]).unwrap_err().code, "rtdb/root-format");
         }
+    }
+
+    #[test]
+    fn cold_root_refuses_the_format_without_a_fork_birth_time() {
+        assert_eq!(ColdRoot::decode(&[17, FORK]).unwrap_err().code, "rtdb/root-format");
     }
 
     #[test]
@@ -1045,7 +1056,7 @@ mod tests {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
             parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::Head,
-            depth: 1, window: DAY, filtered: None, shared: None,
+            depth: 1, window: DAY, birth_time: Timestamp(99), filtered: None, shared: None,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));
@@ -1059,7 +1070,7 @@ mod tests {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
             parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(1) },
-            depth: 1, window: DAY, filtered: None, shared: None,
+            depth: 1, window: DAY, birth_time: Timestamp(99), filtered: None, shared: None,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));

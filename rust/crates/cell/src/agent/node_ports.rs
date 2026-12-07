@@ -203,7 +203,8 @@ impl ForkStorage for NodeStorage {
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.databases.reader_database(LineageDbId(parent.0)).await?;
-            let origin = database.forks().cold_fork_point(child.0, fork_from(at)).await?;
+            let birth_time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(&self.log.database(parent.0))).await?.upper;
+            let origin = database.forks().cold_fork_point(child.0, fork_from(at)).await?.with_birth_time(birth_time);
             let window = window.of(origin.point.window);
             let cold = match &selection {
                 Some(selection) => database.forks().filtered_birth(child.0, &origin, window, &selection.filter, selection_cut(parent, selection)).await?,
@@ -294,14 +295,15 @@ impl LossStorage for NodeStorage {
 
     fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
+            let birth_time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(&self.log.database(lost.0))).await?.upper;
             let (cold, basis) = match &durable {
                 DurablePoint::Checkpoint(checkpoint) => {
-                    self.databases.reader_database(LineageDbId(lost.0)).await?.forks().fork_lost(checkpoint, successor.0).await?
+                    self.databases.reader_database(LineageDbId(lost.0)).await?.forks().fork_lost(checkpoint, successor.0, birth_time).await?
                 }
                 DurablePoint::Fork { .. } | DurablePoint::Empty => {
                     let buffers = self.databases.storage().buffers();
                     let store = buffers.object_store();
-                    rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(store.as_ref(), lost.0, successor.0).await?
+                    rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(store.as_ref(), lost.0, successor.0, birth_time).await?
                 }
             };
             if let logkeeper_contract::RootBasis::Fork { parent, .. } = &basis

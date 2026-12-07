@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::protected_row::written_basis;
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_log::applied_cut::Cut;
-use rtdb_value::{error::Result, time::EventOp};
+use rtdb_value::{error::Result, time::EventOp, timestamp::Timestamp};
 
 pub(super) struct MaterializedCensus {
     cut: Cut,
@@ -46,9 +46,9 @@ impl MaterializedCensus {
         Ok(())
     }
 
-    pub(super) fn finish(mut self) -> Result<(CensusFold, FilteredBirthCensus)> {
+    pub(super) fn finish(mut self, birth_time: Timestamp) -> Result<(CensusFold, FilteredBirthCensus)> {
         self.fold.advance(self.cut.system_time)?;
-        self.fold.start_moments(self.cut.system_time);
+        self.fold.start_moments(birth_time);
         let birth = FilteredBirthCensus {
             position: self.cut.basis.position(), time: self.cut.system_time, aggregate: self.fold.aggregate().clone(),
         };

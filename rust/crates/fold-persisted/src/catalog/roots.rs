@@ -167,7 +167,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 /// at or before `pin.cap` when the fork is capped, with the parent cut as its lineage.
 /// A cap below the root's history floor is refused `basis-retired`: the root's files no longer hold every version there.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
-pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
+pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
     let name = root_name(database_id(parent), rtdb_value::position::Lsn(pin.at));
     let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
@@ -197,7 +197,6 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Ca
     let mut meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
-    let birth_time = meta.census_fold().time();
     meta.census_fold_mut().start_moments(birth_time);
     let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
         catalogs.lineage_keys.clone())?;
@@ -206,7 +205,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Ca
 
 pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
     if fork.filtered.is_none() && fork.shared.is_none() {
-        return open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: None, exact: None }, catalogs).await;
+        return open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: None, exact: None }, fork.birth_time, catalogs).await;
     }
     let refused = |detail: &str| InstallRefusal::Refused.anomaly(detail);
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
@@ -240,7 +239,14 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
             return Err(refused("the catalog belongs to another database"));
         }
         meta = meta.rebase_fork_birth(*database.as_bytes());
+        meta.census_fold_mut().start_moments(fork.birth_time);
+        if let Some(mut birth) = meta.filtered_birth_census().cloned() {
+            birth.aggregate = meta.census_fold().aggregate().clone();
+            meta = meta.with_filtered_birth_census(birth);
+        }
         catalog = catalog.reincarnate(database_id(database), Pos(fork.at));
+    } else if meta.census_fold().moment_time() != fork.birth_time {
+        return Err(refused("the fork root's census moment time does not match its birth time"));
     }
     let live = LiveIndex::new(Some(TransactionKey { tx_id, system_time: meta.head().system_time }), TrieConfig::default());
     let head = HeadState::from_parts(catalog, Arc::new(meta.with_limits(catalogs.fold_meta_limits)), live, catalogs.lineage_keys.clone())?;
@@ -379,7 +385,7 @@ mod tests {
         let catalogs = catalogs();
         let parent = parent_meta();
         let pin = pinned(&catalogs, &parent).await;
-        let head = open_fork(CHILD, PARENT, pin, &catalogs).await.unwrap();
+        let head = open_fork(CHILD, PARENT, pin, Timestamp(900), &catalogs).await.unwrap();
         let meta = &head.meta;
         assert_eq!(meta.head().basis, Basis::new(*CHILD.as_bytes(), pin.at));
         assert_eq!(meta.definitions().definition_at(&table(), Timestamp(150)).map(|definition| definition.generation), Some(1),
@@ -394,11 +400,11 @@ mod tests {
     async fn a_fork_child_keeps_its_parents_format_floor_and_refuses_one_above_this_build() {
         let catalogs = catalogs();
         let at_build = parent_meta().raise_format_floor(rtdb_format::FORMAT_VERSION);
-        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &at_build).await, &catalogs).await.unwrap();
+        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &at_build).await, Timestamp(900), &catalogs).await.unwrap();
         assert_eq!(head.meta.format_floor(), rtdb_format::FORMAT_VERSION);
 
         let above = parent_meta().raise_format_floor(rtdb_format::FORMAT_VERSION + 1);
-        let refusal = open_fork(CHILD, PARENT, pinned(&catalogs, &above).await, &catalogs).await.unwrap_err();
+        let refusal = open_fork(CHILD, PARENT, pinned(&catalogs, &above).await, Timestamp(900), &catalogs).await.unwrap_err();
         assert_eq!(InstallRefusal::of(&refusal).map(InstallRefusal::code), Some(InstallRefusal::FORMAT_UNSUPPORTED));
     }
 
@@ -409,9 +415,10 @@ mod tests {
         let catalogs = catalogs();
         let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), prefix: vec![1] }]).unwrap();
         let parent = parent_meta().with_census_register(register.clone());
-        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &parent).await, &catalogs).await.unwrap();
+        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &parent).await, Timestamp(900), &catalogs).await.unwrap();
         assert_eq!(head.meta.census_register(), &register);
         assert_eq!(head.meta.census_register().digest(), register.digest());
+        assert_eq!(head.meta.census_fold().moment_time(), Timestamp(900));
     }
 
     #[test]

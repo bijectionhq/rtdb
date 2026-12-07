@@ -242,7 +242,7 @@ macro_rules! writer_cell_fixture {
                 let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
                 let depth = inherited.depth().unwrap() + 1;
                 let RootBasis::Checkpoint(checkpoint) = inherited.basis else { panic!("expected a fork checkpoint"); };
-                let origin = ForkOrigin { point: ForkPoint { at, root, cap: Some(cap), window, depth }, parent: *checkpoint, exact: None };
+                let origin = ForkOrigin { point: ForkPoint { at, root, cap: Some(cap), window, depth }, parent: *checkpoint, exact: None, birth_time: Timestamp(self.time.load(Ordering::SeqCst)) };
                 let mut database = self.storage.reader_database(parent).await.unwrap();
                 let cold = database.forks().shared_birth(child, &origin, window).await.unwrap();
                 put_birth_root(self.store.as_ref(), child, &cold).await.unwrap();

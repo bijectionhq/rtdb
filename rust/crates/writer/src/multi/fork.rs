@@ -36,9 +36,15 @@ pub struct ForkOrigin {
     pub point: ForkPoint,
     pub parent: Checkpoint,
     pub exact: Option<(u64, Timestamp)>,
+    pub birth_time: Timestamp,
 }
 
 impl ForkOrigin {
+    pub fn with_birth_time(mut self, birth_time: Timestamp) -> Self {
+        self.birth_time = birth_time;
+        self
+    }
+
     /// The basis the child's head is adopted on.
     pub fn basis(&self) -> RootBasis {
         RootBasis::Fork { parent: Box::new(self.parent.clone()), cap: self.parent.through }
@@ -58,7 +64,7 @@ impl ForkOrigin {
     fn fork(&self, cut: ForkCut, window: Duration) -> ForkRoot {
         let parent = Uuid::from_u128(self.parent.db.db.0);
         let point = &self.point;
-        ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, filtered: None, shared: None }
+        ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, filtered: None, shared: None }
     }
 }
 
@@ -99,7 +105,7 @@ impl Forks<'_> {
         let parent_root = rtdb_fold_persisted::placed_roots::object_at(store.as_ref(), fork.parent, origin.parent.through).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of(), exact: origin.exact };
-        let head = open_fork(child, fork.parent, pin, &self.database.catalogs).await?;
+        let head = open_fork(child, fork.parent, pin, fork.birth_time, &self.database.catalogs).await?;
         let head = self.database.erasure().masked(&head);
         let through = Pos(fork.at);
         let empty = head.catalog.empty_fork_image();
@@ -124,7 +130,7 @@ impl Forks<'_> {
             keys.publish().await?;
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
         }
-        let (census, birth_census) = birth_census.finish()?;
+        let (census, birth_census) = birth_census.finish(fork.birth_time)?;
         let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
         let catalog = catalog.with_fold_meta(&meta)?;
         let (keys, output) = self.database.options.units.publication(tag);
@@ -154,7 +160,7 @@ impl Forks<'_> {
         }
         self.database.erasure_work().refresh_ledgers_now().await?;
         let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of(), exact: origin.exact };
-        let head = open_fork(child, fork.parent, pin, &self.database.catalogs).await?;
+        let head = open_fork(child, fork.parent, pin, fork.birth_time, &self.database.catalogs).await?;
         let head = self.database.erasure().masked(&head);
         let stage_cut = origin.exact.or_else(|| head.meta.fork_caps().iter().find(|cap| cap.at == fork.at)
             .map(|cap| (cap.position, cap.system_time)));
@@ -165,7 +171,7 @@ impl Forks<'_> {
         let mut census = rtdb_fold_persisted::persisted::rebuild_census(
             &head, &self.database.buffers, &self.database.options.memory, cut, head.meta.census_register().clone(),
         ).await?;
-        census.start_moments(time);
+        census.start_moments(fork.birth_time);
         let head = head.with_census(census);
         let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), child, Some(0));
         let (keys, output) = self.database.options.units.publication(tag);
@@ -399,8 +405,9 @@ impl Forks<'_> {
             let t_through = root_publish.t_through;
             rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
             let parent = self.root_checkpoint(Lsn(at)).await?;
+            let birth_time = self.database.keeper_time().await?.upper;
             let window = self.database.state().transactions.head().meta.readable_window();
-            Ok(ForkOrigin { point: ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent, exact: exact_fork_cut(from) })
+            Ok(ForkOrigin { point: ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent, exact: exact_fork_cut(from), birth_time })
         }).await
     }
 
@@ -431,7 +438,7 @@ impl Forks<'_> {
     /// Writes the declared-loss successor's fork root before the cell adopts its head: it inherits, whole, the lost
     /// database's root object that `durable`, the lost database's newest checkpoint, names, and its basis is
     /// `Fork { durable, cap: durable.through }`.
-    pub async fn fork_lost(&mut self, durable: &Checkpoint, child: Uuid) -> Result<(ColdImage, RootBasis)> {
+    pub async fn fork_lost(&mut self, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis)> {
         Box::pin(async move {
             if Uuid::from_u128(durable.db.db.0) != self.database.options.database {
                 return Err(Anomaly::fault("rtdb/fork-parent", "A loss successor inherits another database's root"));
@@ -442,7 +449,7 @@ impl Forks<'_> {
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let point = self.fork_over(root, child, ForkFrom::Head).await?;
-            let basis = ForkOrigin { point, parent: durable.clone(), exact: None };
+            let basis = ForkOrigin { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?;
             rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
@@ -460,7 +467,8 @@ impl Forks<'_> {
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let parent = self.root_checkpoint(root.through).await?;
             let point = self.fork_over(root, child, from).await?;
-            Ok(ForkOrigin { point, parent, exact: exact_fork_cut(from) })
+            let birth_time = (self.database.clock)();
+            Ok(ForkOrigin { point, parent, exact: exact_fork_cut(from), birth_time })
         }).await
     }
 
