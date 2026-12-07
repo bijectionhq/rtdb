@@ -44,7 +44,7 @@ def check_file(crate_name, rel_path, source_file):
     if is_test_region(source_file.region, source_file.features):
         return []
 
-    rel = rel_path.replace(os.sep, '/')
+    rel = rel_path.replace(os.sep, '/').removeprefix('rust/')
     code = source_file.code
     violations = []
 

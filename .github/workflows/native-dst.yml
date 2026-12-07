@@ -42,7 +42,7 @@ jobs:
             echo 'available=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          pin=$(sed -nE 's@^source = "git\+https://github\.com/bijectionhq/bijection\?rev=([a-f0-9]{40})#[a-f0-9]{40}"$@\1@p' rust/Cargo.lock | sort -u)
+          pin=$(sed -nE 's@^source = "git\+https://github\.com/bijectionhq/bijection\?rev=([a-f0-9]{40})#[a-f0-9]{40}"$@\1@p' Cargo.lock | sort -u)
           [[ "$pin" =~ ^[a-f0-9]{40}$ ]]
           printf 'available=true\npin=%s\n' "$pin" >> "$GITHUB_OUTPUT"
       - name: Fetch the pinned provider
@@ -76,7 +76,7 @@ jobs:
           fi
           printf 'suite=%s first=%s envelope_cases=%s\n' "$SUITE" "$first" "$envelopes"
           cargo_test() {
-            if ! cargo +1.94.1 test --manifest-path rust/Cargo.toml --locked "$@" 2>"$RUNNER_TEMP/native-dst-cargo.log"; then
+            if ! cargo +1.94.1 test --locked "$@" 2>"$RUNNER_TEMP/native-dst-cargo.log"; then
               echo '::error::The native command failed. Replay the recorded suite and seed with access to the pinned provider.'
               return 1
             fi

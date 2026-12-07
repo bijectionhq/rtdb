@@ -641,7 +641,7 @@ Median commit latencies were 0.111, 1.056, and 4.187 ms, and p99 latencies were 
 
 ```sh
 RTDB_LOG_BENCH_STREAMS=64 RTDB_LOG_BENCH_APPENDS=1000 \
-  cargo test --manifest-path rust/Cargo.toml -p rtdb-logkeeper --release \
+  cargo test -p rtdb-logkeeper --release \
   --test throughput -- --ignored --nocapture
 ```
 
@@ -828,7 +828,7 @@ The benchmark then woke 32 deployments through the node agent under fresh epochs
 The cell tests separately verify that an acknowledged write survives suspension, detachment, reactivation and movement.
 
 ```sh
-cargo test --manifest-path rust/Cargo.toml -p rtdb-multi --test footprint \
+cargo test -p rtdb-multi --test footprint \
   a_node_can_retain_one_hundred_thousand_idle_placements -- --ignored --nocapture
 ```
 
@@ -1170,13 +1170,13 @@ Five 48-move trials with continuous writes matched all 366–414 acknowledged up
 Their p95 inter-commit gaps were 19.4–30.0 ms and their p99 gaps were 30.9–60.9 ms.
 
 ```sh
-cargo test --manifest-path rust/Cargo.toml -p rtdb-multi --release --test load \
+cargo test -p rtdb-multi --release --test load \
   writes_keep_progress_during_repeated_handoffs -- --ignored --nocapture
 ```
 
 ```sh
 RTDB_CELL_HANDOFF_DEPLOYMENTS=1000 \
-  cargo test --manifest-path rust/Cargo.toml -p rtdb-multi --release --test load \
+  cargo test -p rtdb-multi --release --test load \
   a_thousand_deployments_keep_their_history_through_handoff_and_failover -- --ignored --nocapture
 ```
 
@@ -1447,7 +1447,7 @@ It used a single in-memory directory with no concurrent SQL workload.
 
 ```sh
 RTDB_PARKED_BENCH_DEPLOYMENTS=1000000 \
-  cargo test --manifest-path rust/Cargo.toml -p rtdb-multi --test footprint \
+  cargo test -p rtdb-multi --test footprint \
   parked_directory_density_with_an_active_watch -- --ignored --exact --nocapture
 ```
 
@@ -1465,7 +1465,7 @@ The provider staging run still needs equivalent evidence from the production dir
 ```sh
 RTDB_CELL_BENCH_PARKED=10000000 RTDB_CELL_BENCH_COLD=1 RTDB_CELL_BENCH_SCALE=1 \
 RTDB_CELL_BENCH_CONNECTIONS=4 RTDB_CELL_BENCH_TIMEOUT_SECONDS=240 RTDB_TEST_PGWIRE_CONNECTIONS=256 \
-  cargo test --manifest-path rust/Cargo.toml -p rtdb-multi --release --test load \
+  cargo test -p rtdb-multi --release --test load \
   durable_pgwire_updates_under_zipf_activity -- --ignored --exact --nocapture
 ```
 
@@ -1544,7 +1544,7 @@ After each run the benchmark read every counter and matched its value to the num
 
 ```sh
 RTDB_CELL_BENCH_DEPLOYMENTS=32 RTDB_CELL_BENCH_WORKERS=16 RTDB_CELL_BENCH_COMMANDS=256 \
-  cargo test --manifest-path rust/Cargo.toml -p rtdb-multi --release --test load \
+  cargo test -p rtdb-multi --release --test load \
   durable_pgwire_updates_under_zipf_activity -- --ignored --nocapture
 ```
 
@@ -1564,7 +1564,7 @@ The continuous workload still has inconsistent tail latency.
 The workload reports latency separately for commands overlapping each transition and for commands outside both transitions.
 
 ```sh
-RTDB_CELL_BENCH_SCALE=1 cargo test --manifest-path rust/Cargo.toml -p rtdb-multi --release --test load \
+RTDB_CELL_BENCH_SCALE=1 cargo test -p rtdb-multi --release --test load \
   durable_pgwire_updates_under_zipf_activity -- --ignored --nocapture
 ```
 
@@ -1602,7 +1602,7 @@ The third scale-in measured 36.4 ms p99, and every counter still matched.
 
 ```sh
 RTDB_TEST_PGWIRE_CONNECTIONS=256 RTDB_CELL_BENCH_CONNECTIONS=4 RTDB_CELL_BENCH_SCALE=1 RTDB_CELL_BENCH_SCALE_P99_LIMIT_MS=30 \
-  cargo test --manifest-path rust/Cargo.toml -p rtdb-multi --release --test load \
+  cargo test -p rtdb-multi --release --test load \
   durable_pgwire_updates_under_zipf_activity -- --ignored --nocapture
 ```
 

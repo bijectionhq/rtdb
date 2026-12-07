@@ -324,7 +324,7 @@ def report(out):
 if __name__ == '__main__':
     if sys.argv[1:] == ['--check']:
         meta = subprocess.check_output(['cargo', 'metadata', '--no-deps', '--offline', '--format-version', '1'],
-                                       cwd=REPO / 'rust', text=True)
+                                       cwd=REPO, text=True)
         sys.exit(check_main(json.loads(meta)))
     if sys.argv[1:] == ['--self-test']:
         sys.exit(subprocess.call([sys.executable, '-I', '-B', str(HERE / 'tools/test_ideal.py')]))

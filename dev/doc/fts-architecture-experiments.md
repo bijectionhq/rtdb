@@ -225,9 +225,9 @@ The second runs checkpoint capture and replay under temporal churn.
 The third compares the native SQL path and direct ranking at three file counts, with warm and reader-cold measurements.
 
 ```sh
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node --example fts_architecture_bench -- 100000 24 0
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node --example fts_architecture_bench -- checkpoint 100000
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node --example fts_architecture_bench -- generations 100000 16
+cargo run --locked --release -p rtdb-node --example fts_architecture_bench -- 100000 24 0
+cargo run --locked --release -p rtdb-node --example fts_architecture_bench -- checkpoint 100000
+cargo run --locked --release -p rtdb-node --example fts_architecture_bench -- generations 100000 16
 ```
 
 ## Architecture decision
@@ -274,7 +274,7 @@ The prototype covers a single MATCH and integer ID ordering at a valid-time and 
 Ambiguous visibility, live changes, incomplete index coverage, and uncovered IDs use the native SQL path.
 
 ```sh
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- same-files 90000 12
+cargo run --locked --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- same-files 90000 12
 ```
 
 ### Follow-up results
@@ -368,8 +368,8 @@ The fallback alternatives retain the same corpus registration, MATCH semantics, 
 One query has rare high-scoring winners behind a broad MATCH to test where a posting-count heuristic mispredicts.
 
 ```sh
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- workload 80000 20
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- workload 120000 20
+cargo run --locked --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- workload 80000 20
+cargo run --locked --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- workload 120000 20
 ```
 
 ### Workload results
@@ -479,8 +479,8 @@ The rare-winner controls kept the same scoring work at both sizes.
 These measurements describe warmed synthetic point-in-time queries on local storage.
 
 ```sh
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- ranked-filter 80000 12
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- ranked-filter 120000 12
+cargo run --locked --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- ranked-filter 80000 12
+cargo run --locked --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- ranked-filter 120000 12
 ```
 
 The focused release run passed 61 Rust tests, including the SQL regression for both optimizations at a reduced candidate cap.

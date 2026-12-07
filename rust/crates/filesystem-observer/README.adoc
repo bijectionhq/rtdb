@@ -60,11 +60,11 @@ These commands have not been executed during Phase 1.
 
 [source,shell]
 ----
-cargo build --manifest-path rust/Cargo.toml --release -p rtdb-filesystem-observer
-rust/target/release/rtdb-filesystem-observer identity
-rust/target/release/rtdb-filesystem-observer validate-config validation.json
-rust/target/release/rtdb-filesystem-observer validate-workload workload.json
-rust/target/release/rtdb-filesystem-observer run observer.json
+cargo build --release -p rtdb-filesystem-observer
+target/release/rtdb-filesystem-observer identity
+target/release/rtdb-filesystem-observer validate-config validation.json
+target/release/rtdb-filesystem-observer validate-workload workload.json
+target/release/rtdb-filesystem-observer run observer.json
 ----
 
 `validate-config` accepts `configuration` (YAML path), `environment` (the explicit container string map), and `database` (the configured primary database name).

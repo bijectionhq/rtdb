@@ -1559,7 +1559,7 @@ Replay and ledger installation precede writes and writer acknowledgements.
 The checker applies admitted mutations to an independent ordered map and compares receipts, versioned paginated reads, and log retention against the expected cuts.
 The adjacent oracle test mutates each of those observations and checks the first invariant that fails.
 
-Run `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db multi::tests::dst::seeded_takeover_and_trim -- --exact --nocapture`.
+Run `cargo test --locked -p rtdb-db multi::tests::dst::seeded_takeover_and_trim -- --exact --nocapture`.
 Set `RTDB_DST_SEED` to replay a seed, `RTDB_DST_SEEDS` to run a range starting at that seed, or `RTDB_DST_SCHEDULE` to replay a saved version 2 schedule.
 Set `RTDB_DST_ARTIFACTS` to a directory to save each JSON schedule and its JSON Lines observations.
 Set `RTDB_DST_EXPECT_TRACE` for a single-seed or single-schedule replay to fail at the first event that differs from saved observations.
@@ -1586,7 +1586,7 @@ It reconstructs that cut from a survivor's verified archive and retained bytes a
 An ordinary successor then makes a new append with the former writer isolated, preserves the held floor and trims to the exact selected cut after release.
 The default 16-seed corpus requires each tail disposition to reach its expected result with all keepers running and with one keeper still stopped.
 The refusal corpus changes one retained premise at a time, including positional gaps, duplicates, reordering, a foreign signed stream, an early end, an omitted receipt-only record and a changed checkpoint payload.
-Run the test with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db multi::tests::dst::snapshot_tail::seeded_snapshot_tail -- --exact --nocapture`.
+Run the test with `cargo test --locked -p rtdb-db multi::tests::dst::snapshot_tail::seeded_snapshot_tail -- --exact --nocapture`.
 Use the same `RTDB_DST_*` replay controls as the takeover test, with a schedule produced by the snapshot-tail suite.
 Seed zero also exports the signed archive, its anchor and a digest inventory for the exact retained cut when `RTDB_DST_ARTIFACTS` is set.
 
@@ -1597,7 +1597,7 @@ The ordered-map oracle checks independent point and paginated reads, empty range
 The corpus exercises normal prepared replay, typed refusal of a foreign certified stream or conflicting root, and full replay after a changed floor or unsupported Store-hold records.
 Separate cases verify attachment relocation with the source file absent and typed refusal when the certified checkpoint requires an absent or substituted object.
 The default 16 seeds require every disposition with all keepers and with a selected keeper still stopped.
-Run the test with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db multi::tests::dst::prepared_history::seeded_prepared_history -- --exact --nocapture`.
+Run the test with `cargo test --locked -p rtdb-db multi::tests::dst::prepared_history::seeded_prepared_history -- --exact --nocapture`.
 The `RTDB_DST_*` controls accept explicit prepared-history schedules and compare canonical traces at the first differing event.
 Each supported recovery outcome writes `rtdb-prepared-history-<seed>.recovery.json` with the common signed cut, independently verified surviving keeper IDs, exact artifact requirements, and measured object work.
 The `work` counters record replayable logical reads and requests, and `observed_object_bytes` records the physical bytes of that run's ciphertext and certificates.
@@ -1618,7 +1618,7 @@ The overtrim control sends a real extra trim to the disposable signed quorum and
 The feedback-guided checkpoint campaign mutates schedules retained for new actor and event transitions, excluding seed values, timestamps and object IDs from the coverage decision.
 Set `RTDB_DST_EXPLORE_CASES` to bound the number of trials and `RTDB_DST_CORPUS` to resume from an archived `rtdb-checkpoint-corpus.json`.
 Every retained entry contains its replayable schedule and the observed transition edges.
-Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db --lib multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact`.
+Run it with `cargo test --locked -p rtdb-db --lib multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact`.
 
 `signed_cell_crash_replay_is_stable` runs the hosted cell with two native node processes, independent activation, a TCP directory, a shared object directory, and application Logkeeper over loopback TLS.
 It publishes a checkpoint, writes beyond its cut, stops a seeded keeper and kills the writer.
@@ -1627,7 +1627,7 @@ The test advances that clock to the source lease expiry and waits for the surviv
 A cold successor must return both rows and their exact original Flight receipts while the keeper is still down.
 After the keeper restarts, the cell must accept and replay a new write, which is also read through Pgwire.
 Two fresh test processes compare the same seed's ordered observations, including the recovered rows.
-Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --test cell signed_cell_crash_replay_is_stable -- --exact`.
+Run it with `cargo test --locked -p rtdb-multi --test cell signed_cell_crash_replay_is_stable -- --exact`.
 Use `RTDB_DST_SEED` to choose a keeper slot and `RTDB_DST_ARTIFACTS` to save the resulting observation file.
 Set `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
 
@@ -1645,21 +1645,21 @@ It wakes the surviving member's normal renewal loop after advancing placement ti
 It releases the old replies in the saved schedule's order after the successor seals and waits for each provider to acknowledge its decision.
 If a provider disconnects while waiting, the scheduler abandons its pending decision without recording delivery.
 The test verifies that the old checkpoint leaves the floor and bookmark unchanged, the exact chosen Store write can be retried, and a new durable write is visible through Pgwire after healing.
-Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --features dst --test cell dst::scheduled_hosted_handoff_replays_across_processes -- --exact`.
+Run it with `cargo test --locked -p rtdb-multi --features dst --test cell dst::scheduled_hosted_handoff_replays_across_processes -- --exact`.
 Set `RTDB_DST_SCHEDULE` to replay its saved schedule and `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
 Set `RTDB_DST_ARTIFACTS` to retain the schedule and trace, including completed observations when a child fails.
 
 The hosted checkpoint oracle observes the successor's exact captured cut, then holds the manifest reply while Store and SQL writes commit beyond it.
 It requires the retained floor to stop immediately after the captured cut and verifies the Store write's signed inclusion proof, both original receipts and the Pgwire row.
 The negative control seals a fresh writer in the disposable signed quorum, trims one record too far and requires the same named failure after removing all three earlier reply losses and normalizing the keeper slot.
-Run the control with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --features dst --test cell dst::checkpoint_oracle::hosted_checkpoint_oracle_detects_and_reduces_committed_overtrim -- --exact`.
+Run the control with `cargo test --locked -p rtdb-multi --features dst --test cell dst::checkpoint_oracle::hosted_checkpoint_oracle_detects_and_reduces_committed_overtrim -- --exact`.
 The saved `rtdb-hosted-overtrim.reduced.schedule.json` replays the deliberate failure with the ordinary hosted schedule runner.
 Set `RTDB_DST_REDUCE=1` and `RTDB_DST_ARTIFACTS` to try removing reply losses, optional checkpoint verification, optional minority outage, non-default reply order and non-zero keeper slots from a named hosted failure and save the reduced replay when it preserves the same invariant violation.
 
 The hosted coverage campaign prioritizes mutations of schedules that exposed a new transition between observed protocol events.
 It varies whether the successor checkpoint oracle and minority-quorum outage run, the keeper taken down, the manifest and log reply order, and which of the directory, manifest and log replies are lost.
 Each new transition must replay with byte-identical observations in a fresh test process before its schedule enters the corpus.
-Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --features dst --test cell dst::hosted_corpus::hosted_corpus_replays_every_retained_protocol_edge -- --exact --nocapture`.
+Run it with `cargo test --locked -p rtdb-multi --features dst --test cell dst::hosted_corpus::hosted_corpus_replays_every_retained_protocol_edge -- --exact --nocapture`.
 Set `RTDB_DST_HOSTED_CASES` to bound the number of schedules tried, up to 168, and `RTDB_DST_ARTIFACTS` to save the corpus, retained schedules and traces.
 Set `RTDB_DST_HOSTED_CORPUS` to a saved `rtdb-hosted-corpus.json` to continue exploring untried schedules from its coverage.
 Run `dst::minority_outage_replays_across_processes` to verify that a 1-of-3 keeper minority withholds Store commits and that restoring a 2-of-3 quorum commits the retried write and replays identically across processes.

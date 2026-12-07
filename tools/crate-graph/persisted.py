@@ -267,7 +267,7 @@ def proto_names(path, add):
 def proto_files(root):
     out = []
     for d, subdirs, files in os.walk(root):
-        subdirs[:] = sorted(s for s in subdirs if s not in ('target', 'vendor', 'node_modules', '.git'))
+        subdirs[:] = sorted(s for s in subdirs if s not in ('target', 'vendor', 'node_modules', '.git', 'tools', 'verification'))
         if f'{os.sep}google' in d[len(root):]: continue
         out += [os.path.join(d, x) for x in sorted(files) if x.endswith('.proto')]
     return out

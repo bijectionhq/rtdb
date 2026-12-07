@@ -1354,7 +1354,7 @@ def main():
         "rust/crates/flight-sql/src/service.rs",
         "core/src/main/proto/xtdb/log/proto/log.proto",
         "core/src/main/proto/xtdb/log/proto/replica-log.proto",
-        "rust/Cargo.lock",
+        "Cargo.lock",
         "verification/verus/foreign_contracts/prost.md",
         "rust/crates/unit-store/src/object_store.rs",
         "rust/crates/store/src/io.rs",

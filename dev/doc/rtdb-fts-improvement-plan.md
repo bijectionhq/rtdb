@@ -198,7 +198,7 @@ Read the highest supported recorded generation for the surface in use and preser
    The native benchmark command below writes both formats against the same trie set and alternates the two readers against the same expected rows.
 
    ```sh
-   cargo run --manifest-path rust/Cargo.toml --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- ranked-sql 1000000 200
+   cargo run --release -p rtdb-node --features fts-experiments --example fts_architecture_bench -- ranked-sql 1000000 200
    ```
 
    Use `fts-experiments,azure` and supply `RTDB_FTS_AZURE_EMULATOR`, `RTDB_FTS_AZURE_ACCOUNT` and `RTDB_FTS_AZURE_KEY` to repeat against an Azure Blob emulator.

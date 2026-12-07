@@ -1,0 +1,167 @@
+[workspace]
+resolver = "2"
+members = ["rust/crates/*"]
+exclude = ["rust/vendor/apache-avro", "rust/vendor/arrow-data", "rust/vendor/arrow-ipc", "rust/vendor/validation-json", "rust/vendor/validation-referencing", "rust/vendor/validation-jsonschema", "rust/vendor/rdkafka", "rust/vendor/rdkafka-sys", "rust/vendor/rustls", "rust/vendor/openssl-src"]
+
+[patch.crates-io]
+arrow-data = { path = "rust/vendor/arrow-data" }
+arrow-ipc = { path = "rust/vendor/arrow-ipc" }
+rustls = { path = "rust/vendor/rustls" }
+openssl-src = { path = "rust/vendor/openssl-src" }
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MPL-2.0"
+publish = false
+repository = "https://github.com/bijectionhq/rtdb"
+
+[workspace.dependencies]
+rtdb-reclaim = { path = "rust/crates/reclaim" }
+rtdb-budget = { path = "rust/crates/budget" }
+rtdb-crypto = { path = "rust/crates/crypto" }
+rtdb-effects = { path = "rust/crates/effects" }
+allocator-api2 = "=0.2.21"
+stacker = "0.1.25"
+rtdb-adapter-api = { path = "rust/crates/adapter-api" }
+rtdb-adapter-server = { path = "rust/crates/adapter-server" }
+rtdb-cell-api = { path = "rust/crates/cell-api" }
+rtdb-data-api = { path = "rust/crates/data-api" }
+rtdb-auth = { path = "rust/crates/auth" }
+rtdb-fold-core = { path = "rust/crates/fold-core" }
+rtdb-fold-persisted = { path = "rust/crates/fold-persisted" }
+rtdb-value = { path = "rust/crates/value" }
+rtdb-wire = { path = "rust/crates/wire" }
+rtdb-columnar = { path = "rust/crates/columnar" }
+rtdb-format = { path = "rust/crates/format" }
+rtdb-geometry = { path = "rust/crates/geometry" }
+rtdb-history = { path = "rust/crates/history" }
+rtdb-seal = { path = "rust/crates/seal" }
+rtdb-source = { path = "rust/crates/source" }
+rtdb-source-import = { path = "rust/crates/source-import" }
+rtdb-source-kafka = { path = "rust/crates/source-kafka" }
+rtdb-source-postgres = { path = "rust/crates/source-postgres" }
+rtdb-source-state = { path = "rust/crates/source-state" }
+rtdb-blob = { path = "rust/crates/blob" }
+rtdb-read-tiers = { path = "rust/crates/read-tiers" }
+rtdb-store = { path = "rust/crates/store" }
+rtdb-store-fs = { path = "rust/crates/store-fs" }
+rtdb-scratch = { path = "rust/crates/scratch" }
+rtdb-keys = { path = "rust/crates/keys" }
+rtdb-unit-store = { path = "rust/crates/unit-store" }
+rtdb-identity = { path = "rust/crates/identity" }
+rtdb-identity-aws = { path = "rust/crates/identity-aws" }
+rtdb-testkit = { path = "rust/crates/testkit" }
+rtdb-simulation = { path = "rust/crates/simulation" }
+rtdb-ordered-index = { path = "rust/crates/ordered-index" }
+rtdb-observe = { path = "rust/crates/observe" }
+rtdb-outbound = { path = "rust/crates/outbound" }
+rtdb-lang = { path = "rust/crates/lang" }
+rtdb-eval = { path = "rust/crates/eval" }
+rtdb-plan = { path = "rust/crates/plan" }
+rtdb-query = { path = "rust/crates/query" }
+rtdb-query-operators = { path = "rust/crates/query-operators" }
+rtdb-query-scan = { path = "rust/crates/query-scan" }
+rtdb-xtql = { path = "rust/crates/xtql" }
+rtdb-sql = { path = "rust/crates/sql" }
+rtdb-sql-syntax = { path = "rust/crates/sql-syntax" }
+rtdb-tx = { path = "rust/crates/tx" }
+rtdb-resolve = { path = "rust/crates/resolve" }
+rtdb-maintenance = { path = "rust/crates/maintenance" }
+rtdb-writer = { path = "rust/crates/writer" }
+rtdb-erasure = { path = "rust/crates/erasure" }
+rtdb-log = { path = "rust/crates/log" }
+rtdb-session = { path = "rust/crates/session" }
+rtdb-s3 = { path = "rust/crates/s3" }
+rtdb-azure = { path = "rust/crates/azure" }
+rtdb-gcs = { path = "rust/crates/gcs" }
+rtdb-pg-codec = { path = "rust/crates/pg-codec" }
+rtdb-record-decode = { path = "rust/crates/record-decode" }
+rtdb-pgwire = { path = "rust/crates/pgwire" }
+rtdb-xtdb-wire = { path = "rust/crates/xtdb-wire" }
+rtdb-xtdb-import = { path = "rust/crates/xtdb-import" }
+rtdb-acceptance = { path = "rust/crates/acceptance" }
+rtdb-host = { path = "rust/crates/multi" }
+rtdb-cloud-identity = { path = "rust/crates/cloud-identity" }
+rtdb-metrics = { path = "rust/crates/metrics" }
+rtdb-native-api = { path = "rust/crates/native-api" }
+rtdb-flight-sql = { path = "rust/crates/flight-sql" }
+rtdb-ffi = { path = "rust/crates/ffi" }
+rtdb-tls = { path = "rust/crates/tls" }
+rtdb-trust = { path = "rust/crates/trust" }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
+logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
+logkeeper-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
+logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
+logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
+logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
+keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
+rtdb-cell = { path = "rust/crates/cell" }
+rtdb-edge = { path = "rust/crates/edge" }
+rtdb-text = { path = "rust/crates/text" }
+rtdb-search = { path = "rust/crates/search" }
+rtdb-spatial = { path = "rust/crates/spatial" }
+rtdb-vector = { path = "rust/crates/vector" }
+arrow-array = { version = "=58.4.1", features = ["ffi"] }
+arrow-buffer = "=58.4.1"
+arrow-data = { version = "=58.4.1", features = ["ffi"] }
+arrow-schema = { version = "=58.4.1", features = ["ffi", "serde"] }
+arrow-select = "=58.4.1"
+arrow-ipc = { version = "=58.4.1", features = ["lz4", "zstd"] }
+async-trait = "0.1"
+memmap2 = "=0.9.12"
+async-stream = "=0.3.6"
+http = "1"
+base64 = "0.22"
+bincode = "1.3.3"
+bytes = { version = "1", features = ["serde"] }
+crc32fast = "1.5"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10.4"
+tracing = "=0.1.44"
+bigdecimal = "0.4.10"
+num-bigint = "0.4.8"
+num-rational = "0.4.2"
+num-traits = "0.2.19"
+regex = "1"
+regex-syntax = "=0.8.11"
+unicode-normalization = { version = "=0.1.26", default-features = false }
+unicode-segmentation = "=1.12.0"
+rust-stemmers = "=1.2.0"
+futures = "0.3"
+fs2 = "0.4"
+half = "2"
+lz4_flex = { version = "=0.13.1", default-features = false, features = ["std", "frame"] }
+zstd = "0.13"
+parking_lot = "0.12"
+prost = "0.14.3"
+prost-types = "0.14.3"
+prost-build = "0.14.3"
+protoc-bin-vendored = "3"
+roaring = "0.11.5"
+serde = { version = "1", features = ["derive", "rc"] }
+imbl = { version = "=7.0.2", features = ["serde"] }
+indexmap = { version = "2.14", features = ["serde"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
+ciborium = "0.2.2"
+serde_yaml = "=0.9.34"
+sha2 = "0.10"
+subtle = "2.6.1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "signal"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+aws-types = "=1.7.0"
+aws-sdk-dynamodb = "=1.132.0"
+aws-sdk-s3 = { version = "=1.155.0", default-features = false, features = ["default-https-client", "http-1x", "rt-tokio", "rustls"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+url = "2"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -72,10 +72,10 @@ for rows in 100000 1000000; do
     build/vector-search/glove-100-angular.hdf5 "build/vector-search/glove-$rows" --rows "$rows"
 done
 
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node \
+cargo run --locked --release -p rtdb-node \
   --example fts_architecture_bench -- vectors build/vector-search/glove-100000 12 \
   > build/vector-search/result-100000.json
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node \
+cargo run --locked --release -p rtdb-node \
   --example fts_architecture_bench -- vectors-full build/vector-search/glove-1000000 12 \
   > build/vector-search/result-1000000.json
 ```
@@ -185,7 +185,7 @@ The 99,573-row scope exceeded the ordered candidate cap of 16,384 and fell back 
 ## Churn and snapshot coverage
 
 ```sh
-cargo run --manifest-path rust/Cargo.toml --locked --release -p rtdb-node \
+cargo run --locked --release -p rtdb-node \
   --example fts_architecture_bench -- vectors-churn build/vector-search/glove-100000 4 \
   > build/vector-search/churn-100000.json
 ```

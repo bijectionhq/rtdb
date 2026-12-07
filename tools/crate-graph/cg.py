@@ -248,13 +248,13 @@ def load(meta_path):
 
 
 def workspace_meta(repo):
-    """Path of a fresh `cargo metadata --no-deps --offline` for the workspace under repo/rust."""
+    """Path of a fresh `cargo metadata --no-deps --offline` for the workspace at repo root."""
     import subprocess
-    path = os.path.join(repo, 'rust', 'target', 'crate-graph', 'workspace-meta.json')
+    path = os.path.join(repo, 'target', 'crate-graph', 'workspace-meta.json')
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w') as out:
         subprocess.run(['cargo', 'metadata', '--no-deps', '--offline', '--format-version', '1'],
-                       cwd=os.path.join(repo, 'rust'), stdout=out, check=True)
+                       cwd=repo, stdout=out, check=True)
     return path
 
 

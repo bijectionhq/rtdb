@@ -95,7 +95,7 @@ search:
 Use `ranked-pack` to compare format 14 and format 15 over identical primary bytes, with the same SQL oracle and interleaved queries.
 
 ```sh
-cargo run --locked --release --manifest-path rust/Cargo.toml -p rtdb-node \
+cargo run --locked --release -p rtdb-node \
   --features fts-experiments --example fts_architecture_bench -- ranked-pack 120000 20
 ```
 

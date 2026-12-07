@@ -40,9 +40,9 @@ dev/tla/RTDBRecoveryLostQuorum.cfg	r-w9-retire-docs
 dev/tla/RTDBRecoveryPartialSync.cfg	r-w9-retire-docs
 dev/tla/RTDBRecoveryRepeatedRestart.cfg	r-w9-retire-docs
 dev/tla/RTDBRecoveryWitness.cfg	r-w9-retire-docs
-rust/.cargo/config.toml	r-w0-infra
-rust/Cargo.lock	r-w0-infra
-rust/Cargo.toml	r-w0-infra
+.cargo/config.toml	r-w0-infra
+Cargo.lock	r-w0-infra
+Cargo.toml	r-w0-infra
 rust/crates/access/**	eg-w8-access
 rust/crates/adapter-server/**	r-w11-adapter
 rust/crates/adapter-api/**	r-w11-adapter
