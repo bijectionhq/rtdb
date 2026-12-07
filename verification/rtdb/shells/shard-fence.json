@@ -16,7 +16,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/shard_placement.rs"
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
         "a Place below the shard's current epoch is refused and any other sets it": "if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.epochs\\.get\\(\\&shard\\.0\\)\\.is_some_and\\(\\|current\\|\\s*epoch\\s*<\\s*\\*current\\)\\s*\\{\\s*return\\s+Err\\(invalid\\(\"A\\s+Place\\s+names\\s+an\\s+epoch\\s+below\\s+the\\s+shard's\\s+current\\s+one\"\\)\\);\\s*\\}[\\s\\S]*?if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*self\\.epochs\\.insert\\(shard\\.0,\\s*epoch\\);\\s*\\}"

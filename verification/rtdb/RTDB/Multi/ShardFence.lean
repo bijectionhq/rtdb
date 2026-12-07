@@ -23,7 +23,7 @@ Production correspondence (`shells/shard-fence.json`):
 - `rust/crates/writer/src/multi/shard/home.rs`: `Home::current` (`current`), `Home::admit_batch` (`admits`,
   `admitBatch`), `Home::append_group` (`offer`, `group_meta` as `Group.placement`), `Home::grant_for`'s and
   `Home::grant_slot_for`'s epoch check, `Home::fence` (`fence`, `holesAfterFence`).
-- `rust/crates/fold-persisted/src/meta/fold_meta/shard_placement.rs`: `ShardPlacement::place`'s epoch rule
+- `rust/crates/fold-persisted/src/history/shard_placement.rs`: `ShardPlacement::place`'s epoch rule
   (`Placement.place`), `ShardPlacement::epoch`.
 - `rust/crates/writer/src/multi/shard/writer.rs`: `ShardWriter::transact_batch`'s re-admission (`readmits`),
   `ShardWriter::fenced` (`writerFenced`).
