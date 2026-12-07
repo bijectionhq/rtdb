@@ -534,7 +534,7 @@ impl SegmentLog {
     /// `masking` is the writer's classification of the record (CONTRACT §5a), which the log marks on the entry.
     pub async fn frame(
         &self, lsn: Lsn, coordinates: crate::frame_header::FrameCoordinates, epoch: Epoch, record: &[u8], fold_witness: bool,
-        masking: bool, time: i64, kind: crate::frame_header::FrameKind, birth: Option<crate::frame_header::ForkBirthRecord<'_>>,
+        masking: bool, time: i64, kind: crate::frame_header::FrameKind, birth: Option<crate::frame_header::BirthRecord<'_>>,
     ) -> Result<PreparedFrame> {
         let record = pack_record(record)?;
         let witnessed = match &self.seat {
@@ -543,9 +543,9 @@ impl SegmentLog {
         };
         let plain = encode_entry(epoch.0, &witnessed, &record);
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
-        let staged = birth.as_ref().and(self.fork_birth.as_ref()).and_then(|(_, staged)| staged.as_deref());
+        let staged = birth.as_ref().filter(|birth| birth.filter().is_some()).and(self.fork_birth.as_ref()).and_then(|(_, staged)| staged.as_deref());
         let (opening, ciphertext) = protection.seal(lsn, coordinates, time, kind, birth, staged, &plain).await?;
-        let fork_filter_digest = opening.header.birth.as_ref().and_then(|birth| birth.filter_digest);
+        let fork_filter_digest = opening.header.birth.as_ref().and_then(|birth| birth.filter_digest());
         let commit = opening.commitment()?;
         let digest = opening.header.digest;
         let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;

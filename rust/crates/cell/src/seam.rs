@@ -308,7 +308,7 @@ pub struct LifecycleStorage {
 pub trait BirthStorage: Send + Sync {
     /// The root of a new, empty database `db`, keeping `window` from its first cut, written as its root object before
     /// its head is created. Refuses `rtdb.multi/history-window` for a zero window or one past 35 days.
-    fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes>;
+    fn empty_root(&self, db: Db, window: Duration, history: Option<uuid::Uuid>) -> Fut<'_, Bytes>;
 
     /// Whether `db` has a birth root or any root in the domain's store, read fresh: whether anything was ever born
     /// under it.

@@ -612,11 +612,14 @@ async fn restore_end(log: &DatabaseLog, head: &Head) -> Result<u64> {
 }
 
 impl BirthStorage for FakeStorage {
-    fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes> {
+    fn empty_root(&self, db: Db, window: Duration, history: Option<uuid::Uuid>) -> Fut<'_, Bytes> {
         let window = birth_window(window);
         if let Ok(window) = window { self.born.lock().insert(db, window); }
         Box::pin(async move {
-            let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty(window?)?;
+            let cold = match history {
+                Some(history) => rtdb_fold_persisted::placed_roots::ColdImage::empty_with_history(window?, history)?,
+                None => rtdb_fold_persisted::placed_roots::ColdImage::empty(window?)?,
+            };
             rtdb_fold_persisted::placed_roots::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
             Ok(cold.root)
         })
@@ -639,25 +642,42 @@ impl SeatStorage for FakeStorage {
         self.admissions.lock().insert(db, admission);
         Box::pin(async move {
             let tail = held_tail(&log, &won.value).await;
-            if let Some(cold) = rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&previous)
-                && let rtdb_fold_persisted::placed_roots::ColdRoot::Fork(root) = cold.decode()?
-            {
-                use rtdb_log::frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening};
-                let selected = root.filtered_child(root.parent, db.0);
-                let position = selected.map_or(root.at, |image| image.position);
-                let birth = ForkBirth {
-                    cut: ForkBirthCut {
-                        child: db.0, parent: root.parent, position,
-                        time_micros: selected.map(|image| image.time.0).or_else(|| cut_time_at(position)),
-                    },
-                    filter_digest: selected.map(|image| image.filter_digest),
+            if let Some(cold) = rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&previous) {
+                use rtdb_fold_persisted::placed_roots::ColdRoot;
+                use rtdb_log::frame_header::{CreatedBirth, ForkBirth, ForkBirthCut, FrameBirth, FrameHeader, FrameKind, FrameOpening};
+                let birth = match cold.decode()? {
+                    ColdRoot::Fork(root) => {
+                        let selected = root.filtered_child(root.parent, db.0);
+                        let position = selected.map_or(root.at, |image| image.position);
+                        Some(FrameBirth::Forked(ForkBirth {
+                            cut: ForkBirthCut {
+                                child: db.0, parent: root.parent, position,
+                                time_micros: selected.map(|image| image.time.0).or_else(|| cut_time_at(position)),
+                            },
+                            filter_digest: selected.map(|image| image.filter_digest),
+                        }))
+                    }
+                    ColdRoot::Empty { history: Some(history), lost: None, .. } => {
+                        Some(FrameBirth::Created(CreatedBirth {
+                            database: db.0, history, writer_epoch: won.version.0,
+                        }))
+                    }
+                    _ => None,
                 };
-                let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, coordinates: Default::default(),
-                    digest: [3; 32], birth: Some(birth) }, record_leaf: [7; 32] };
-                let commit = opening.commitment()?;
-                let bytes = rtdb_log::segment_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode()?;
-                let at = writer.segment().genesis.base;
-                writer.append(at, vec![Record::plain(bytes, commit)]).await.map_err(write_error)?;
+                if let Some(birth) = birth {
+                    let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, coordinates: Default::default(),
+                        digest: [3; 32], birth: Some(birth) }, record_leaf: [7; 32] };
+                    let commit = opening.commitment()?;
+                    let bytes = rtdb_log::segment_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode()?;
+                    let at = writer.segment().genesis.base;
+                    writer.append(at, vec![Record::plain(bytes, commit)]).await.map_err(write_error)?;
+                    if let Some(registers) = &log.scoped_heads
+                        && registers.birth(&log.db).await.map_err(log_error)?.is_none()
+                    {
+                        let sealed = rtdb_log::sealed_frame::SealedBirth::from_batch(log.frame_batch(writer.segment(), at).await?)?;
+                        registers.publish_birth(&sealed).await.map_err(log_error)?;
+                    }
+                }
             }
             Ok(self.writer(db, log, &won, writer, tail))
         })

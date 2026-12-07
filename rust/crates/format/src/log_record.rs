@@ -96,6 +96,13 @@ pub enum Record {
     ForkReleased {
         child: Uuid,
     },
+    /// A created database's first record: binds its immutable database id, history id and birth writer epoch
+    /// in its singleton birth batch's signed frame header.
+    Created {
+        database: Uuid,
+        history: Uuid,
+        writer_epoch: u64,
+    },
     /// A fork child's first record: its basis is `parent`'s catalog root published at `at`, pinned by its digest `root`,
     /// read as of the parent's system time `cap`, in microseconds, when the fork is at a cut below the root.
     /// `at` is the log position the parent root covers; the child's own log starts right after it (engine audit A10).
@@ -216,7 +223,7 @@ impl Record {
             // Retention (object pins, history pins, the window), the lineage, the format floor, restores, the erase
             // ledger and masking are database-wide.
             Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }
-            | Self::HistoryWindow { .. } | Self::Commissioned | Self::Fork { .. } | Self::ForkReleased { .. }
+            | Self::HistoryWindow { .. } | Self::Commissioned | Self::Created { .. } | Self::Fork { .. } | Self::ForkReleased { .. }
             | Self::Forked { .. } | Self::ForkMaterialized { .. } | Self::Restored { .. } | Self::FormatFloor { .. }
             | Self::EraseRecorded { .. } | Self::Punctured { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),

@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{Lsn, PlainBatch, PlainCommitmentPath};
 
-use {rtdb_value::error::Result, crate::{frame_header::FrameOpening, seal_pack::malformed, writer_seal::WriterSeal}};
+use {rtdb_value::error::Result, crate::{frame_header::{CreatedBirth, ForkBirth, FrameBirth, FrameOpening}, seal_pack::malformed, writer_seal::WriterSeal}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameProof {
@@ -60,12 +60,42 @@ impl SealedBirth {
         Ok(birth)
     }
 
+    pub fn birth(&self) -> Option<&FrameBirth> {
+        self.frame.opening.header.birth.as_ref()
+    }
+
+    pub fn created(&self) -> Option<CreatedBirth> {
+        self.birth().and_then(FrameBirth::created)
+    }
+
+    pub fn forked(&self) -> Option<&ForkBirth> {
+        self.birth().and_then(FrameBirth::forked)
+    }
+
+    pub fn is_created(&self) -> bool {
+        self.created().is_some()
+    }
+
+    pub fn is_forked(&self) -> bool {
+        self.forked().is_some()
+    }
+
     pub fn verify(&self) -> Result<()> {
         let genesis = &self.witness.genesis;
         let seal = self.witness.seal.as_ref().ok_or_else(malformed)?;
         let birth = self.frame.opening.header.birth.as_ref().ok_or_else(malformed)?;
+        let valid_birth = match birth {
+            FrameBirth::Created(created) => {
+                matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+                    && created.database == crate::log_address::database(&genesis.db)
+                    && !created.database.is_nil()
+                    && !created.history.is_nil()
+                    && created.writer_epoch > 0
+            }
+            FrameBirth::Forked(fork) => fork.cut.child == crate::log_address::database(&genesis.db),
+        };
         if seal.last != genesis.base || seal.previous_last != genesis.predecessor_end()
-            || birth.cut.child != crate::log_address::database(&genesis.db)
+            || !valid_birth
             || !genesis.well_formed()
         {
             return Err(malformed());

@@ -774,6 +774,35 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
 }
 
 #[tokio::test]
+async fn a_created_database_seals_and_archives_its_singleton_birth_with_history_and_scope() {
+    use rtdb_log::{frame_header::CreatedBirth, sealed_frame::SealedBirth};
+    use rtdb_unit_store::seal_archive::Archive;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let history = Uuid::from_u128(0x9999);
+    let empty = ColdImage::empty_with_history(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history).unwrap();
+    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty).await.unwrap();
+    let handle = log.handle(DATABASE);
+    let head = handle.heads.birth(&handle.db, logkeeper_contract::Birth::empty(handle.db.db, empty.root)).await.unwrap();
+    let mut writer = wake(&cell, &handle, head).await;
+    let segment = writer.db_log.seat().unwrap().segment();
+    let batch = handle.frame_batch(&segment, Lsn(1)).await.unwrap();
+    let birth = SealedBirth::from_batch(batch).unwrap();
+    assert_eq!(birth.created(), Some(CreatedBirth { database: DATABASE, history, writer_epoch: 2 }));
+    assert_eq!(birth.witness.genesis.predecessor, logkeeper_contract::Predecessor::Empty);
+
+    writer.apply_transaction(&put(1, 1, "after birth")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let archive = Archive::new(cell.store.as_ref(), "test", DATABASE);
+    let (frame, witness) = archive.birth().await.unwrap().expect("archived created birth");
+    let archived = SealedBirth { witness, frame };
+    archived.verify().unwrap();
+    assert_eq!(archived, birth);
+}
+
+#[tokio::test]
 async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_is_refused_at_adoption() {
     let cell = Cell::new();
     let log = Mem::new();
@@ -854,7 +883,7 @@ async fn a_failover_finds_its_tail_by_walking_genesis_predecessors_down_to_the_n
     let one = segment(&handle).await;
 
     let (mut second, won) = fail_over(&cell, &log, [2; 32]).await;
-    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, lost: None }, vec![one]),
+    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history: None, lost: None }, vec![one]),
         "with no root of its own cut, the walk reaches the birth root the first wake wrote");
     assert_eq!(super::visible_docs(&second).await, 1);
     second.apply_transaction(&put(2, 2, "flushed")).await.unwrap();
@@ -1654,12 +1683,12 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
 
     let (point, root) = rtdb_fold_persisted::placed_roots::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
     assert_eq!(point, logkeeper_contract::DurablePoint::Empty);
-    assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, lost: None });
+    assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history: None, lost: None });
 
     let successor = Uuid::from_u128(0x3003);
     let (cold, basis) = rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor).await.unwrap();
     assert_eq!(basis, RootBasis::Empty);
-    assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, lost: Some(DATABASE) },
+    assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history: None, lost: Some(DATABASE) },
         "the successor's root names the loss it succeeds, so it serves only once the lost End names it");
     let successor_log = handle.sibling(successor);
     successor_log.heads.birth(&successor_log.db, logkeeper_contract::Birth::empty(successor_log.db.db, cold.root.clone())).await.unwrap();

@@ -44,6 +44,7 @@ pub enum Act {
     CreateReserved {
         name: String,
         db: Db,
+        history: Db,
         tier: Tier,
         window_secs: Option<u64>,
         source: Option<SourceDeclaration>,
@@ -385,12 +386,24 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
                 (None, true) => return Err(Anomaly::incorrect("rtdb.multi/create-claim", "A create claims only an id it names")),
             };
             let window = super::decide::create_window(tier, window_secs.map(Duration::from_secs))?;
-            plain(lifecycle.create_routed_as(&name, window, planned, source, Some(tier)).await?)
+            let outcome = lifecycle.create_routed_as(&name, window, planned, source, Some(tier), super::lifecycle::create::CreateHistory::SelfId).await?;
+            let sealed = if let Outcome::Created { db } = outcome {
+                Some(lifecycle.confirm_birth(db).await?.ok_or_else(|| Anomaly::new(
+                    rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/create-birth-pending", "The created database has not sealed its birth",
+                ))?)
+            } else { None };
+            Acted { sealed, ..plain(outcome) }
         }
-        Act::CreateReserved { name, db, tier, window_secs, source, claimed } => {
+        Act::CreateReserved { name, db, history, tier, window_secs, source, claimed } => {
             let window = super::decide::create_window(tier, window_secs.map(Duration::from_secs))?;
             let planned = if claimed { Planned::Claimed(db) } else { Planned::Recorded(db) };
-            plain(lifecycle.create_routed_as(&name, window, Some(planned), source, Some(tier)).await?)
+            let outcome = lifecycle.create_routed_as(&name, window, Some(planned), source, Some(tier), super::lifecycle::create::CreateHistory::Explicit(history)).await?;
+            let sealed = if matches!(outcome, Outcome::Created { db: created } if created == db) {
+                Some(lifecycle.confirm_birth(db).await?.ok_or_else(|| Anomaly::new(
+                    rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/create-birth-pending", "The created database has not sealed its birth",
+                ))?)
+            } else { None };
+            Acted { sealed, ..plain(outcome) }
         }
         Act::CheckUnclaimed { name, db } => {
             lifecycle.check_unclaimed(&name, db).await?;
@@ -416,7 +429,15 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             } else { None };
             Acted { sealed, ..plain(outcome) }
         }
-        Act::AttachFork { name, db, tier } => plain(lifecycle.attach_fork(&name, db, tier).await?),
+        Act::AttachFork { name, db, tier } => {
+            let outcome = lifecycle.attach_fork(&name, db, tier).await?;
+            let sealed = if matches!(outcome, Outcome::Created { db: attached } if attached == db) {
+                Some(lifecycle.read_fork_birth(db).await?.ok_or_else(|| Anomaly::new(
+                    rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
+                ))?)
+            } else { None };
+            Acted { sealed, ..plain(outcome) }
+        }
         Act::ReadForkBirth { child } => match lifecycle.read_fork_birth(child).await? {
             Some(sealed) => Acted { sealed: Some(sealed), ..plain(Outcome::Created { db: child }) },
             None => plain(Outcome::Done),

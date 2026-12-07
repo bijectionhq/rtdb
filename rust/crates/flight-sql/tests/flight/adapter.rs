@@ -589,6 +589,42 @@ fn created_scope() -> proto::ServingScope {
     proto::ServingScope::placed(proto::ScopeRef { database_id: TENANT.to_wire(), writer_epoch: 1 }, "p", "c")
 }
 
+fn created_birth() -> proto::BirthEvidence {
+    use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
+    use rtdb_log::{frame_header::{CreatedBirth, FrameBirth, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    let signer = Signer::from_seed(&[7; 32]);
+    let db = DbId(u128::from_be_bytes(TENANT.0));
+    let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() }).collect();
+    let genesis = SegmentGenesis {
+        format: LOG_FORMAT,
+        db: DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db },
+        feed_key: FeedKey::for_database(db),
+        writer: [1; 32],
+        writer_node: NodeId(1),
+        segment_key: signer.public_key(),
+        base: Lsn(1),
+        predecessor: Predecessor::Empty,
+        members,
+        masking_base: Lsn(0),
+        nonce: 1,
+    };
+    let id = uuid::Uuid::from_bytes(TENANT.0);
+    let opening = FrameOpening {
+        header: FrameHeader {
+            recorded_micros: 42,
+            kind: FrameKind::Control,
+            coordinates: Default::default(),
+            digest: [3; 32],
+            birth: Some(FrameBirth::Created(CreatedBirth { database: id, history: id, writer_epoch: 1 })),
+        },
+        record_leaf: [5; 32],
+    };
+    let root = plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
+    let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
+    let birth = SealedBirth::from_batch(SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap()).unwrap();
+    rtdb_adapter_server::protocol::seal_evidence::birth_evidence(&birth).unwrap()
+}
+
 fn admin_scope() -> admin::ServingScope {
     admin::ServingScope {
         r#ref: Some(admin::ScopeRef { database_id: TENANT.to_wire().to_vec(), writer_epoch: 1 }),
@@ -663,7 +699,7 @@ async fn a_deployment_create_without_a_lifecycle_route_is_unsupported() {
 impl rtdb_adapter_server::protocol::LifecycleBackend for BoundLifecycle {
     async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> {
         self.creates.lock().unwrap().push((self.principal.clone(), request.name));
-        Ok(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), history_id: TENANT.to_wire() })
+        Ok(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), history_id: TENANT.to_wire(), birth: Some(created_birth()) })
     }
     async fn drop_database(&self, _: proto::DropRequest) -> Outcome<proto::Dropped> { unreachable!() }
     async fn fork(&self, _: proto::ForkRequest) -> Outcome<proto::Forked> { unreachable!() }
@@ -702,7 +738,7 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
     let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
     let [_, reply] = response.as_slice() else { panic!("expected the schema and one Create reply") };
     let outcome = proto::CreateReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap();
-    assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), history_id: TENANT.to_wire() }));
+    assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), history_id: TENANT.to_wire(), birth: Some(created_birth()) }));
     assert_eq!(*route.creates.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned())]);
     running.stop().await;
 }

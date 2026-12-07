@@ -164,8 +164,9 @@ contract DomainCollection {
         -- Fork adoption and the first wake match the immutable parent root to the root named by the child's `RootBasis::Fork`.
 
     @invariant ForkBirthEvidenceOutlivesHistory
-        -- The child archives its original singleton birth batch with its segment evidence before dropping that segment.
-        -- The child's scoped head retains the verified birth opening and Exact seal independently of segment pack collection.
+        -- Every created or forked database archives its original singleton birth batch with its segment evidence before dropping that segment.
+        -- The database's scoped head retains the verified birth opening and Exact seal independently of segment pack collection and restorable floor advances.
+        -- A created database's first writer appends `Created` at position 1 with `database_id`, `history_id` and its birth `writer_epoch` in the signed frame header; `Created` and `Attach` replies carry `BirthEvidence` (`created` or `forked`).
 
     @invariant FilteredForkInheritsItsSelection
         -- A filtered fork prepares a child-owned catalog with the history of the byte keys in the requested prefix or half-open interval through its exact parent cut.
@@ -1566,7 +1567,7 @@ rule HeadsReadNeverWakes {
     -- Each authorized database in a batched heads read gets its serving scope, recorded cut, cut time and frame digest from one version of its head register.
     -- The cut time at a Restored marker is the restore cap, absent when the restore has no cap time.
     -- At other positions the cut time is the newest batch time through the cut, if any.
-    -- Every awake or parked Heads answer carries its inclusive restorable cut from the same head observation.
+    -- Every awake or parked Heads answer carries its inclusive restorable cut and its retained `BirthEvidence` (once sealed) from the same head observation.
     -- A floor committed by an annex raise carries its Exact batch seal with inline genesis from the keeper or the retained segment pack.
     -- A database created empty starts at GenesisStart, with an empty segment id and chain until the first genesis exists.
     -- A fork child starts at the parent cut authenticated by its birth frame under the child's Exact seal.

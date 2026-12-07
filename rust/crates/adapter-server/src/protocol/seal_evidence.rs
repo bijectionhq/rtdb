@@ -153,11 +153,29 @@ pub fn frame_evidence(frame: &rtdb_log::sealed_frame::FrameProof) -> rtdb_value:
     })
 }
 
+pub fn created_birth(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::CreatedBirthEvidence> {
+    if !birth.is_created() { return Err(rtdb_log::seal_pack::malformed()); }
+    Ok(proto::CreatedBirthEvidence {
+        sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
+        frame: Some(frame_evidence(&birth.frame)?),
+    })
+}
+
 pub fn fork_birth(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::ForkBirthEvidence> {
+    if !birth.is_forked() { return Err(rtdb_log::seal_pack::malformed()); }
     Ok(proto::ForkBirthEvidence {
         sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
         frame: Some(frame_evidence(&birth.frame)?),
     })
+}
+
+pub fn birth_evidence(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::BirthEvidence> {
+    use proto::birth_evidence::Birth;
+    let birth = match birth.birth().ok_or_else(rtdb_log::seal_pack::malformed)? {
+        rtdb_log::frame_header::FrameBirth::Created(_) => Birth::Created(created_birth(birth)?),
+        rtdb_log::frame_header::FrameBirth::Forked(_) => Birth::Forked(fork_birth(birth)?),
+    };
+    Ok(proto::BirthEvidence { birth: Some(birth) })
 }
 
 pub fn verify_frame(
@@ -180,9 +198,42 @@ pub fn verify_frame(
 }
 
 
+pub fn verify_created_birth(
+    evidence: &proto::CreatedBirthEvidence,
+) -> Result<(rtdb_log::frame_header::CreatedBirth, SegmentGenesis), SealRefused> {
+    let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
+    let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
+    let (genesis, batch) = decode(sealed, None)?;
+    let batch = batch.ok_or(SealRefused::Malformed)?;
+    if !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+        || !genesis.well_formed()
+        || batch.last != genesis.base
+        || batch.previous_last != genesis.predecessor_end()
+    {
+        return Err(SealRefused::Discontinuous);
+    }
+    let header = verify_frame(frame, sealed, genesis.base)?;
+    let birth = header.birth.and_then(|birth| birth.created()).ok_or(SealRefused::Malformed)?;
+    if birth.database != rtdb_log::log_address::database(&genesis.db)
+        || birth.database.is_nil()
+        || birth.history.is_nil()
+        || birth.writer_epoch == 0
+    {
+        return Err(SealRefused::Discontinuous);
+    }
+    Ok((birth, genesis))
+}
+
 pub fn verify_fork_birth(
     evidence: &proto::ForkBirthEvidence,
 ) -> Result<rtdb_log::frame_header::ForkBirth, SealRefused> {
+    let (birth, _) = verify_fork_birth_with_genesis(evidence)?;
+    Ok(birth)
+}
+
+pub fn verify_fork_birth_with_genesis(
+    evidence: &proto::ForkBirthEvidence,
+) -> Result<(rtdb_log::frame_header::ForkBirth, SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
     let (genesis, batch) = decode(sealed, None)?;
@@ -191,9 +242,24 @@ pub fn verify_fork_birth(
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
-    let birth = header.birth.ok_or(SealRefused::Malformed)?;
+    let birth = header.birth.and_then(|birth| match birth {
+        rtdb_log::frame_header::FrameBirth::Forked(fork) => Some(fork),
+        rtdb_log::frame_header::FrameBirth::Created(_) => None,
+    }).ok_or(SealRefused::Malformed)?;
     if birth.cut.child != rtdb_log::log_address::database(&genesis.db) { return Err(SealRefused::Discontinuous); }
-    Ok(birth)
+    Ok((birth, genesis))
+}
+
+pub fn verify_birth(
+    evidence: &proto::BirthEvidence,
+) -> Result<(rtdb_log::frame_header::FrameBirth, SegmentGenesis), SealRefused> {
+    use proto::birth_evidence::Birth;
+    match evidence.birth.as_ref().ok_or(SealRefused::Malformed)? {
+        Birth::Created(created) => verify_created_birth(created)
+            .map(|(birth, genesis)| (rtdb_log::frame_header::FrameBirth::Created(birth), genesis)),
+        Birth::Forked(forked) => verify_fork_birth_with_genesis(forked)
+            .map(|(birth, genesis)| (rtdb_log::frame_header::FrameBirth::Forked(birth), genesis)),
+    }
 }
 
 pub fn verify_fork_filter_opening(

@@ -122,8 +122,12 @@ impl WriteView<'_> {
     }
 
     fn birth_segment(&self, segment: &SegmentRef) -> bool {
-        self.database.state().transactions.head().meta.birth_edge()
-            .is_some_and(|edge| edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0))
+        let meta = &self.database.state().transactions.head().meta;
+        if let Some(edge) = meta.birth_edge() {
+            edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0)
+        } else {
+            meta.succeeds_loss().is_none() && matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+        }
     }
 
     pub(super) async fn keep_rolled_evidence(&self, epoch: super::WriterEpoch) -> Result<()> {

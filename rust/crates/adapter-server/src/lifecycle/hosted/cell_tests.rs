@@ -262,6 +262,14 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
         &rtdb_testkit::TestHostClock);
     assert_eq!(created.database_id, request.database_id);
     assert_eq!(created.history_id, request.history_id);
+    let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(birth)) }) = &created.birth else {
+        panic!("create must return signed CreatedBirthEvidence");
+    };
+    let (verified, genesis) = crate::protocol::seal_evidence::verify_created_birth(birth).unwrap();
+    assert_eq!(verified.database.as_bytes(), request.database_id.as_ref());
+    assert_eq!(verified.history.as_bytes(), request.history_id.as_ref());
+    assert_eq!(verified.writer_epoch, created.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch);
+    assert_eq!((genesis.db.pool.as_str(), genesis.db.cell.as_str()), ("p", "c"));
     let resolved = edge.resolve(&request.name).await.unwrap();
     assert_eq!(resolved.db, db_of(&created.database_id));
     let record = registers.shared().named_records().named(&cell, resolved.db).await.unwrap().unwrap().value.provisioned.unwrap();
@@ -419,7 +427,8 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     let child = db_of(&forked.database_id);
     assert_scope(&forked.scope, child, head(&local.node.log, child).await.version.0);
     assert_eq!(forked.at, fork.parent_cut);
-    backend.attach(attach(&fork, "orders-copy")).await.expect("attach");
+    let attached = backend.attach(attach(&fork, "orders-copy")).await.expect("attach");
+    assert_eq!(attached.birth, Some(proto::BirthEvidence { birth: forked.birth.clone().map(proto::birth_evidence::Birth::Forked) }));
     assert_eq!(registers.names().name(&pool("p"), "orders-copy").await.unwrap().unwrap().value.serving(), Some(child));
 
     let before = head(&local.node.log, orders).await;
@@ -460,7 +469,8 @@ async fn a_restore_recovered_after_a_lost_reply_keeps_both_scopes() {
     local.node.lifecycle.wake(db, false).await.unwrap();
     let before = head(&local.node.log, db).await;
     let segment = before.value.segment().unwrap();
-    local.node.writer_of(db).append(segment.genesis.base, vec![logkeeper_contract::Record::plain(Bytes::from_static(b"undone"), [0; 32])]).await.unwrap();
+    let next = logkeeper_contract::Lsn(local.node.db(db).segments.query(&segment).await.unwrap().commit.0 + 1);
+    local.node.writer_of(db).append(next, vec![logkeeper_contract::Record::plain(Bytes::from_static(b"undone"), [0; 32])]).await.unwrap();
     let rewind = scoped_restore(db, before.version.0, 0, 2);
     local.fail_after_acting.store(1, Ordering::SeqCst);
     assert_eq!(backend.restore(rewind.clone()).await, Err(Reason::Unavailable(Empty {})));
@@ -1895,14 +1905,20 @@ async fn an_admin_create_then_delete_round_trips_the_deployment_under_its_reques
     let registers = registers();
     let (api, _) = local(&registers);
     let db = db_of(&LEDGER);
-    let created = api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await;
-    assert_eq!(created, Ok(Done::Created(proto::Created {
-        database_id: Bytes::copy_from_slice(&LEDGER),
-        history_id: Bytes::copy_from_slice(&LEDGER),
-        scope: Some(proto::ServingScope::placed(
-            proto::ScopeRef { database_id: Bytes::copy_from_slice(&LEDGER), writer_epoch: 1 }, "p", "c",
-        )),
-    })));
+    let Ok(Done::Created(created)) = api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await else {
+        panic!("expected the deployment created");
+    };
+    assert_eq!(created.database_id, Bytes::copy_from_slice(&LEDGER));
+    assert_eq!(created.history_id, Bytes::copy_from_slice(&LEDGER));
+    assert_eq!(created.scope, Some(proto::ServingScope::placed(
+        proto::ScopeRef { database_id: Bytes::copy_from_slice(&LEDGER), writer_epoch: 2 }, "p", "c",
+    )));
+    let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(birth)) }) = &created.birth else {
+        panic!("expected created birth evidence");
+    };
+    let (verified, genesis) = crate::protocol::seal_evidence::verify_created_birth(birth).unwrap();
+    assert_eq!((*verified.database.as_bytes(), *verified.history.as_bytes(), verified.writer_epoch), (LEDGER, LEDGER, 2));
+    assert_eq!((genesis.db.pool.as_str(), genesis.db.cell.as_str()), ("p", "c"));
     assert_eq!(registers.names().name(&pool("p"), "ledger").await.unwrap().unwrap().value.serving(), Some(db));
     assert_eq!(registers.shared().named_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "ledger");
 

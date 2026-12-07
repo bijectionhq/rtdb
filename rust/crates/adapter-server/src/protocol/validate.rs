@@ -992,7 +992,7 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
         if evidence.database_id != query.database_id { return Err(invalid()); }
         if let Some(Head::Refusal(refused)) = &evidence.head {
             if evidence.version != 0 || evidence.scope.is_some() || evidence.cut.is_some() || evidence.frame_digest.is_some()
-                || evidence.restorable_floor.is_some()
+                || evidence.restorable_floor.is_some() || evidence.birth.is_some()
                 || refused.reason.is_none()
             { return Err(invalid()); }
             continue;
@@ -1000,9 +1000,13 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
         let cut = evidence.cut.as_ref().filter(|cut| cut.database_id == query.database_id).ok_or_else(invalid)?;
         let floor = evidence.restorable_floor.as_ref().ok_or_else(invalid)?;
         let scope = serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;
+        let placed = evidence.scope.as_ref().expect("validated scope");
         if scope.writer_epoch == 0 || scope.writer_epoch > evidence.version
             || evidence.frame_digest.as_ref().is_some_and(|digest| digest.len() != 32 || cut.position == 0)
         { return Err(invalid()); }
+        if let Some(birth) = &evidence.birth {
+            head_birth(&query.database_id, placed, evidence.version, floor, birth)?;
+        }
         match &evidence.head {
             Some(Head::Awake(awake)) => {
                 let (genesis, seal) = awake.sealed.as_ref().and_then(|sealed| decode(sealed, None).ok()).ok_or_else(invalid)?;
@@ -1023,6 +1027,42 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
                 }
             }
             _ => return Err(invalid()),
+        }
+    }
+    Ok(())
+}
+
+fn head_birth(
+    database_id: &[u8], scope: &proto::ServingScope, version: u64, floor: &proto::RestorableFloor, birth: &proto::BirthEvidence,
+) -> Result<(), Status> {
+    use proto::restorable_floor::Evidence;
+    let invalid = || Status::internal("invalid adapter head birth evidence");
+    let (header, genesis) = seal_evidence::verify_birth(birth).map_err(|_| invalid())?;
+    if header.database().as_bytes().as_slice() != database_id || genesis.db.cell.as_str() != scope.cell.as_str() {
+        return Err(invalid());
+    }
+    match header {
+        rtdb_log::frame_header::FrameBirth::Created(created) => {
+            if created.writer_epoch > version || matches!(floor.evidence, Some(Evidence::ForkBirth(_))) {
+                return Err(invalid());
+            }
+            if let Some(Evidence::Genesis(start)) = &floor.evidence
+                && !start.segment_id.is_empty()
+                && start.segment_id.as_ref() != genesis.id().0.to_be_bytes().as_slice()
+            {
+                return Err(invalid());
+            }
+        }
+        rtdb_log::frame_header::FrameBirth::Forked(fork) => {
+            if matches!(floor.evidence, Some(Evidence::Genesis(_))) {
+                return Err(invalid());
+            }
+            if let Some(Evidence::ForkBirth(floor_fork)) = &floor.evidence {
+                let floor_birth = seal_evidence::verify_fork_birth(floor_fork).map_err(|_| invalid())?;
+                if floor_birth != fork {
+                    return Err(invalid());
+                }
+            }
         }
     }
     Ok(())
@@ -1094,6 +1134,31 @@ pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
         "adapter create's source names a kind and its credential",
     )?;
     retry_key(&request.retry_key)
+}
+
+pub(super) fn created(created: &proto::Created, request: &proto::CreateRequest) -> Result<(), Status> {
+    if created.database_id != request.database_id || created.history_id != request.history_id {
+        return Err(Status::internal("adapter create answered another database or history"));
+    }
+    let scope_ref = serving_scope_reply(created.scope.as_ref(), &request.database_id)?;
+    let scope = created.scope.as_ref().expect("validated scope");
+    let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(evidence)) }) = &created.birth else {
+        return Err(Status::internal("adapter create omitted the sealed birth evidence"));
+    };
+    let (birth, genesis) = seal_evidence::verify_created_birth(evidence)
+        .map_err(|_| Status::internal("adapter create has invalid birth evidence"))?;
+    let expected_feed_key = rtdb_log::feed_key::at_birth(&request.feed_key, birth.database);
+    if birth.database.as_bytes().as_slice() != request.database_id.as_ref()
+        || birth.history.as_bytes().as_slice() != request.history_id.as_ref()
+        || birth.writer_epoch == 0
+        || birth.writer_epoch > scope_ref.writer_epoch
+        || genesis.db.cell.as_str() != scope.cell.as_str()
+        || genesis.db.pool.as_str() != scope.pool.as_str()
+        || genesis.feed_key.as_bytes() != expected_feed_key.as_slice()
+    {
+        return Err(Status::internal("adapter create birth evidence names another decision"));
+    }
+    Ok(())
 }
 
 pub(super) fn drop_database(request: &proto::DropRequest) -> Result<(), Status> {
@@ -1232,6 +1297,25 @@ pub(super) fn attach(request: &proto::AttachRequest) -> Result<(), Status> {
     reserved_uuid(&request.child_database_id)?;
     retry_key(&request.fork_retry_key)?;
     require(!request.name.is_empty(), "adapter attach requires a route name")
+}
+
+pub(super) fn attached(attached: &proto::Created, request: &proto::AttachRequest) -> Result<(), Status> {
+    if attached.database_id != request.child_database_id {
+        return Err(Status::internal("adapter attach answered another child"));
+    }
+    serving_scope_reply(attached.scope.as_ref(), &request.child_database_id)?;
+    let scope = attached.scope.as_ref().expect("validated scope");
+    let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(evidence)) }) = &attached.birth else {
+        return Err(Status::internal("adapter attach omitted the sealed child birth"));
+    };
+    let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(evidence)
+        .map_err(|_| Status::internal("adapter attach has invalid birth evidence"))?;
+    if birth.cut.child.as_bytes().as_slice() != request.child_database_id.as_ref()
+        || genesis.db.cell.as_str() != scope.cell.as_str()
+    {
+        return Err(Status::internal("adapter attach birth evidence names another decision"));
+    }
+    Ok(())
 }
 
 pub(super) fn serving_scope_request(request: &proto::ServingScopeRequest) -> Result<(), Status> {

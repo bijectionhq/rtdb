@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-use rtdb_log::frame_header::{ForkBirth, ForkBirthRecord, ForkFilterOpening, FrameAddress, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, fork_filter_digest, hiding_digest, record_leaf};
+use rtdb_log::frame_header::{BirthRecord, ForkBirth, ForkFilterOpening, FrameAddress, FrameBirth, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, fork_filter_digest, hiding_digest, record_leaf};
 use rtdb_budget::kernel::UnitSeal;
 use rtdb_value::lineage::ForkFilter;
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
@@ -35,12 +35,13 @@ impl RecordPayload {
     }
 
     pub fn opening(
-        &self, recorded_micros: i64, kind: FrameKind, coordinates: FrameCoordinates, birth: Option<ForkBirthRecord<'_>>,
+        &self, recorded_micros: i64, kind: FrameKind, coordinates: FrameCoordinates, birth: Option<BirthRecord<'_>>,
     ) -> Result<FrameOpening> {
-        let birth = birth.map(|birth| {
-            Ok::<_, Anomaly>(ForkBirth {
+        let birth = birth.map(|birth| match birth {
+            BirthRecord::Created(created) => Ok::<_, Anomaly>(FrameBirth::Created(created)),
+            BirthRecord::Forked(birth) => Ok(FrameBirth::Forked(ForkBirth {
                 cut: birth.cut, filter_digest: birth.filter.map(|filter| self.fork_filter_digest(filter)).transpose()?,
-            })
+            })),
         }).transpose()?;
         let header = FrameHeader { recorded_micros, kind, coordinates, digest: self.digest(), birth };
         Ok(FrameOpening { header, record_leaf: self.leaf() })
@@ -198,14 +199,14 @@ mod tests {
         let filter = ForkFilter::Prefix(b"private account".to_vec());
         let (digest, staged) = keys.stage_fork_filter(FrameAddress::birth(Lsn(3)), &filter).await.unwrap();
         let (payload, ciphertext) = keys.seal_fork_birth(FrameAddress::birth(Lsn(3)), &filter, &staged, b"birth").await.unwrap();
-        let birth = ForkBirthRecord {
+        let birth = BirthRecord::Forked(rtdb_log::frame_header::ForkBirthRecord {
             cut: rtdb_log::frame_header::ForkBirthCut {
                 child: database, parent: uuid::Uuid::from_u128(1), position: 2, time_micros: Some(40),
             },
             filter: Some(&filter),
-        };
+        });
         let frame = payload.opening(50, FrameKind::Control, FrameCoordinates::default(), Some(birth)).unwrap();
-        let birth = frame.header.birth.as_ref().unwrap();
+        let birth = frame.header.birth.as_ref().and_then(FrameBirth::forked).unwrap();
         assert_eq!(birth.filter_digest, Some(digest));
         assert!(keys.open_staged_fork_filter(FrameAddress::birth(Lsn(3)), &staged).await.unwrap().unwrap().verifies(birth).unwrap());
         keys.puncture(FrameAddress::birth(Lsn(3)), &ciphertext).await.unwrap();

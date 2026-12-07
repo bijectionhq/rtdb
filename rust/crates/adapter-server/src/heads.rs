@@ -2,7 +2,7 @@ use bytes::Bytes;
 use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, FloorEvidence, NameGone, ParkedEvidence};
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Reason, Rescope}}};
-use crate::protocol::seal_evidence::{fence_backed, fork_birth, seal_evidence};
+use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, seal_evidence};
 
 pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead) -> Outcome<proto::HeadEvidence> {
     let cut = proto::Cut { database_id: database_id.clone(), position: head.position, time_micros: head.time_micros };
@@ -26,10 +26,12 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
         proto::ScopeRef { database_id: database_id.clone(), writer_epoch: head.writer_epoch }, pool, cell,
     );
     let floor = floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+    let birth = head.birth.as_ref().map(birth_evidence).transpose().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     Ok(proto::HeadEvidence {
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
         restorable_floor: Some(floor),
+        birth,
     })
 }
 
@@ -48,7 +50,7 @@ fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_value::erro
             (0, None, Evidence::Genesis(genesis))
         }
         FloorEvidence::Fork(birth) => {
-            let cut = birth.frame.opening.header.birth.as_ref().ok_or_else(rtdb_log::seal_pack::malformed)?.cut;
+            let cut = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?.cut;
             (cut.position, cut.time_micros, Evidence::ForkBirth(fork_birth(&birth)?))
         }
         FloorEvidence::DeclaredLoss { floor, proof } => {

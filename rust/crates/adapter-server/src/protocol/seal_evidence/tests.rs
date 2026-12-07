@@ -166,26 +166,69 @@ fn the_genesis_before_feed_keys_is_refused() {
 }
 
 
+pub(crate) fn created_birth_evidence(
+    database: [u8; 16], history: [u8; 16], writer_epoch: u64, pool: &str, cell: &str,
+) -> proto::CreatedBirthEvidence {
+    use rtdb_log::{frame_header::{CreatedBirth, FrameBirth, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    let signer = Signer::generate();
+    let mut genesis = genesis(&signer, 1, Predecessor::Empty);
+    genesis.db = DbRef {
+        cell: CellId::new(cell).unwrap(),
+        pool: PoolId::new(pool).unwrap(),
+        db: DbId(u128::from_be_bytes(database)),
+    };
+    genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
+    let opening = FrameOpening {
+        header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, coordinates: Default::default(), digest: [3; 32],
+            birth: Some(FrameBirth::Created(CreatedBirth {
+                database: uuid::Uuid::from_bytes(database),
+                history: uuid::Uuid::from_bytes(history),
+                writer_epoch,
+            })) },
+        record_leaf: [5; 32],
+    };
+    let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
+    let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
+    let witness = WriterSeal { genesis, seal: Some(seal) };
+    created_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
+}
+
 pub(crate) fn birth_evidence(
     child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_value::lineage::ForkFilter>,
 ) -> proto::ForkBirthEvidence {
-    use rtdb_log::{frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening, fork_filter_digest}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_log::{frame_header::{ForkBirth, ForkBirthCut, FrameBirth, FrameHeader, FrameKind, FrameOpening, fork_filter_digest}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
         header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, coordinates: Default::default(), digest: [3; 32],
-            birth: Some(ForkBirth {
+            birth: Some(FrameBirth::Forked(ForkBirth {
                 cut: ForkBirthCut { child: uuid::Uuid::from_bytes(child), parent: uuid::Uuid::from_bytes(parent), position, time_micros },
                 filter_digest: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap()),
-            }) },
+            })) },
         record_leaf: [5; 32],
     };
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
     fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
+}
+
+#[test]
+fn a_created_birth_evidence_binds_database_history_and_scope() {
+    let created = created_birth_evidence([6; 16], [9; 16], 2, "p", "c");
+    let wrapped = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created.clone())) };
+    let (birth, genesis) = verify_birth(&wrapped).unwrap();
+    let opened = birth.created().unwrap();
+    assert_eq!((*opened.database.as_bytes(), *opened.history.as_bytes(), opened.writer_epoch), ([6; 16], [9; 16], 2));
+    assert_eq!((genesis.db.pool.as_str(), genesis.db.cell.as_str()), ("p", "c"));
+    let mut edited = created;
+    let frame = edited.frame.as_mut().unwrap();
+    let mut header = rtdb_log::frame_header::FrameHeader::decode(&frame.header).unwrap();
+    header.recorded_micros += 1;
+    frame.header = header.encode().unwrap().into();
+    assert!(matches!(verify_created_birth(&edited), Err(SealRefused::BadSignature)));
 }
 
 #[test]

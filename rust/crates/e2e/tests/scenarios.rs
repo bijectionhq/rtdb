@@ -328,7 +328,7 @@ async fn rewind_fork_floor(move_pools: bool) {
     };
     birth.verify().unwrap();
     assert_eq!(birth.witness.genesis.db.pool.as_str(), POOL);
-    let inherited = birth.frame.opening.header.birth.as_ref().unwrap().cut;
+    let inherited = birth.forked().unwrap().cut;
     let to = TerminalCut { position: inherited.position, time_micros: inherited.time_micros };
     assert_eq!(to, TerminalCut { position, time_micros: Some(time) });
     let below = TerminalCut { position: position - 1, time_micros: None };
@@ -2089,7 +2089,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
 
     let opening = node.storage().open_fork_filter(&log).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
-    assert!(opening.verifies(header.birth.as_ref().unwrap()).unwrap());
+    assert!(opening.verifies(header.birth.as_ref().and_then(rtdb_log::frame_header::FrameBirth::forked).unwrap()).unwrap());
     assert!(!bytes.windows(opening.salt.len()).any(|part| part == opening.salt.as_slice()));
 
     node.park(child).await.unwrap();
@@ -2109,7 +2109,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     ).await.unwrap();
     drop(session);
     let scope = node.lifecycle().serving_scope(child).await.unwrap().r#ref;
-    let cut = header.birth.as_ref().unwrap().cut;
+    let cut = header.birth.as_ref().and_then(rtdb_log::frame_header::FrameBirth::forked).unwrap().cut;
     let to = TerminalCut { position: cut.position, time_micros: cut.time_micros };
     let (outcome, _, receipt) = node.lifecycle().restore("child", scope, to, None, None, None).await.unwrap();
     assert_eq!(outcome, Outcome::Done);
@@ -2297,7 +2297,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let acted = prepare(child, cut, evidence.clone()).await.unwrap();
     assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Created { db: child });
     let birth = SealedBirth::decode(&acted.sealed.unwrap()).unwrap();
-    let header = birth.frame.opening.header.birth.unwrap();
+    let header = birth.forked().unwrap().clone();
     assert_eq!((header.cut.parent, header.cut.child, header.cut.position, header.cut.time_micros), (parent.0, child.0, position, Some(time)));
     let opening = node.storage().open_fork_filter(&lifecycle.log().database(child.0)).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
@@ -2312,7 +2312,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap();
     assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Created { db: end_child });
-    let end_birth = SealedBirth::decode(&acted.sealed.unwrap()).unwrap().frame.opening.header.birth.unwrap();
+    let end_birth = SealedBirth::decode(&acted.sealed.unwrap()).unwrap().forked().unwrap().clone();
     assert_eq!((end_birth.cut.position, end_birth.cut.time_micros), (end, expected.time_micros));
     assert_eq!(log.head().await.unwrap(), sealed);
 

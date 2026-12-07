@@ -1013,11 +1013,28 @@ message SealedFrames {
   repeated FrameEvidence frames = 2;
 }
 
+message CreatedBirthEvidence {
+  // The database's singleton birth batch at position 1 with genesis inline
+  // (Predecessor::Empty, base 1, binding database_id, cell, pool and feed_key).
+  SealEvidence sealed = 1;
+  // The birth header carries database_id, history_id and birth writer_epoch.
+  FrameEvidence frame = 2;
+}
+
 message ForkBirthEvidence {
   // The child's singleton birth batch with genesis inline.
   SealEvidence sealed = 1;
   // The birth header carries the child, parent cut and optional hiding filter digest.
   FrameEvidence frame = 2;
+}
+
+// Every database has exactly one immutable signed singleton birth: either
+// created empty or forked from a parent cut.
+message BirthEvidence {
+  oneof birth {
+    CreatedBirthEvidence created = 1;
+    ForkBirthEvidence forked = 2;
+  }
 }
 
 // rtdb.adapter.v1.fork_filter_opening. Unary, with no rows. Send to a node serving the child's pool.
@@ -1509,6 +1526,11 @@ message HeadEvidence {
   // A fork or declared-loss successor starts at its inherited cut.
   // The first completed raise replaces that cut with a retained cut of its own.
   RestorableFloor restorable_floor = 10;
+  // The database's immutable signed singleton birth (created or forked),
+  // read from this same register observation and retained after restorable_floor
+  // advances past birth. Absent on a refusal or before the first writer seals
+  // the birth batch.
+  BirthEvidence birth = 11;
 }
 
 message RestorableFloor {
@@ -1567,7 +1589,8 @@ message ParkedHead {
 // idempotent under a 16- to 64-byte retry key scoped to the authenticated principal.
 // An identical retry returns the original outcome until the key expires.
 
-// rtdb.adapter.v1.create. The database is born parked under name.
+// rtdb.adapter.v1.create. Seals the database's singleton birth batch under name
+// and returns its immutable signed birth evidence alongside its serving scope.
 message CreateRequest {
   string name = 1;
   bytes retry_key = 2;
@@ -1631,6 +1654,9 @@ message Created {
   bytes database_id = 1;
   ServingScope scope = 2;
   bytes history_id = 3;
+  // The database's immutable signed singleton birth: created for Create,
+  // forked for Attach.
+  BirthEvidence birth = 4;
 }
 
 message CreateReply {

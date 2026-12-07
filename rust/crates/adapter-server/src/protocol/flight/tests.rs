@@ -2022,6 +2022,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
             cut: Some(proto::Cut { database_id, position: 0, time_micros: None }),
             evidence: Some(proto::restorable_floor::Evidence::Genesis(proto::GenesisStart::default())),
         }),
+        birth: None,
     }
 }
 
@@ -2067,6 +2068,33 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
     evidence.restorable_floor = None;
     let legacy = proto::HeadEvidence::decode(evidence.encode_to_vec().as_slice()).unwrap();
     assert!(validate::head_evidence(&request, &[legacy]).is_err());
+}
+
+#[test]
+fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
+    let request = proto::HeadsRequest { databases: vec![head_query(1)] };
+    let mut evidence = parked(1);
+    evidence.version = 2;
+    evidence.scope.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch = 2;
+    let created = crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], [9; 16], 2, "p", "c");
+    evidence.birth = Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created)) });
+    assert!(validate::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
+
+    let mut wrong_db = evidence.clone();
+    wrong_db.birth = Some(proto::BirthEvidence {
+        birth: Some(proto::birth_evidence::Birth::Created(
+            crate::protocol::seal_evidence::tests::created_birth_evidence([2; 16], [9; 16], 2, "p", "c"),
+        )),
+    });
+    assert!(validate::head_evidence(&request, &[wrong_db]).is_err());
+
+    let mut wrong_cell = evidence.clone();
+    wrong_cell.birth = Some(proto::BirthEvidence {
+        birth: Some(proto::birth_evidence::Birth::Created(
+            crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], [9; 16], 2, "p", "other"),
+        )),
+    });
+    assert!(validate::head_evidence(&request, &[wrong_cell]).is_err());
 }
 
 #[test]

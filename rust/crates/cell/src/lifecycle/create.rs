@@ -29,6 +29,13 @@ impl Planned {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CreateHistory {
+    Unrecorded,
+    SelfId,
+    Explicit(Db),
+}
+
 impl CellLifecycle {
     /// Create (born `Cold{empty}` keeping `window` from its first cut): `unbound` timer, then the head, then the name,
     /// then a re-read of the head. Storage refuses a window of zero or past 35 days before the head; the tier's cap is
@@ -49,11 +56,11 @@ impl CellLifecycle {
     /// it, a head, a birth root or a tombstone of it refuses, and so does a head another claim creates first, so of two
     /// claims of one id exactly one is born.
     pub async fn create_as(&self, name: &str, window: Duration, planned: Option<Planned>, source: Option<SourceDeclaration>) -> Result<Outcome> {
-        self.create_routed_as(name, window, planned, source, None).await
+        self.create_routed_as(name, window, planned, source, None, CreateHistory::Unrecorded).await
     }
 
     pub(crate) async fn create_routed_as(&self, name: &str, window: Duration, planned: Option<Planned>, source: Option<SourceDeclaration>,
-        tier: Option<crate::registers::route::Tier>,
+        tier: Option<crate::registers::route::Tier>, history: CreateHistory,
     ) -> Result<Outcome> {
         if source.is_some() && planned.is_none() {
             return Err(Anomaly::incorrect("rtdb.multi/create-source", "A create that binds a source plans its database's id"));
@@ -76,7 +83,12 @@ impl CellLifecycle {
             Some(existing) if claimed => return Err(claim_refused(name, db, &existing.value)),
             Some(existing) => unended(name, existing)?,
             None => {
-                let root = self.storage.birth.empty_root(db, window).await?;
+                let history = match history {
+                    CreateHistory::Unrecorded => None,
+                    CreateHistory::SelfId => Some(db.0),
+                    CreateHistory::Explicit(history) => Some(history.0),
+                };
+                let root = self.storage.birth.empty_root(db, window, history).await?;
                 let log = self.db_log(db);
                 match log.create(root).await {
                     Ok(created) => created,
@@ -109,6 +121,20 @@ impl CellLifecycle {
         }
         self.clear(&timer).await;
         Ok(Outcome::Created { db })
+    }
+
+    pub(crate) async fn read_birth(&self, db: Db) -> Result<Option<Vec<u8>>> {
+        let log = self.db_log(db);
+        let Some(head) = self.head(db).await? else { return Ok(None); };
+        log.birth_evidence(&head.value).await?.map(|birth| birth.encode()).transpose()
+    }
+
+    pub(crate) async fn confirm_birth(&self, db: Db) -> Result<Option<Vec<u8>>> {
+        if let Some(birth) = self.read_birth(db).await? {
+            return Ok(Some(birth));
+        }
+        self.wake(db, false).await?;
+        self.read_birth(db).await
     }
 
     /// Refuses a claimed `db` that anything ever used, read fresh: a head (an ended one is [`decide::PLANNED_ENDED`]), a

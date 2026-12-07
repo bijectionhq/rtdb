@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
-use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::{ForkBirthRecord, FrameCoordinates, FrameKind, FrameOpening}, sealed_frame::FrameProof}};
+use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::{BirthRecord, FrameCoordinates, FrameKind, FrameOpening}, sealed_frame::FrameProof}};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x01";
@@ -11,7 +11,7 @@ const OPENED: &[u8] = b"RTDB-OPENED\x01";
 #[async_trait::async_trait]
 pub trait RecordProtection: Send + Sync {
     async fn seal(
-        &self, at: Lsn, coordinates: FrameCoordinates, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>,
+        &self, at: Lsn, coordinates: FrameCoordinates, recorded_micros: i64, kind: FrameKind, birth: Option<BirthRecord<'_>>,
         staged_filter: Option<&[u8]>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes)>;
 
@@ -87,7 +87,7 @@ pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &Pl
     if commit != record.plain_commit
         || !batch.seal.verifies_plain_commitment(&segment.genesis.header(), at, &commit, &path)
         || opening.header.birth.as_ref().is_some_and(|birth| {
-            birth.cut.child != Uuid::from_u128(segment.genesis.db.db.0) || path.index != 0
+            birth.database() != Uuid::from_u128(segment.genesis.db.db.0) || path.index != 0
                 || batch.seal.last != at || segment.genesis.base != at
         })
     {
@@ -101,6 +101,40 @@ fn invalid() -> Anomaly {
 }
 
 impl crate::DatabaseLog {
+    pub async fn birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
+        use logkeeper_contract::{Predecessor, Refusal, RootBasis};
+        use crate::sealed_frame::SealedBirth;
+
+        if let Some(registers) = &self.scoped_heads {
+            return registers.birth(&self.db).await.map_err(crate::log_anomaly);
+        }
+        let mut segment = head.segment();
+        while let Some(current) = segment {
+            match &current.genesis.predecessor {
+                Predecessor::Root { basis: RootBasis::Fork { .. }, .. } => {
+                    return SealedBirth::from_batch(self.frame_batch(&current, current.genesis.base).await?).map(Some);
+                }
+                Predecessor::Empty => {
+                    return match self.segments.plain_batch(&current, current.genesis.base).await {
+                        Ok(_) => match self.frame_batch(&current, current.genesis.base).await {
+                            Ok(batch) => Ok(SealedBirth::from_batch(batch).ok()),
+                            Err(_) => Ok(None),
+                        },
+                        Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => Ok(None),
+                        Err(error) => Err(crate::log_anomaly(error)),
+                    };
+                }
+                _ => {}
+            }
+            segment = match self.segments.predecessor(&current).await {
+                Ok(older) => older,
+                Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => None,
+                Err(error) => return Err(crate::log_anomaly(error)),
+            };
+        }
+        Ok(None)
+    }
+
     pub async fn fork_birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
         use logkeeper_contract::{Predecessor, Refusal, RootBasis};
         use crate::sealed_frame::SealedBirth;
@@ -125,7 +159,7 @@ impl crate::DatabaseLog {
     pub async fn fork_birth_ciphertext(&self) -> Result<Option<(crate::sealed_frame::SealedBirth, Bytes)>> {
         let Some(registers) = &self.scoped_heads else { return Ok(None); };
         let Some(birth) = registers.fork_birth(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None); };
-        if !birth.frame.opening.header.birth.as_ref().is_some_and(|birth| birth.filter_digest.is_some()) {
+        if !birth.frame.opening.header.birth.as_ref().is_some_and(|birth| birth.filter_digest().is_some()) {
             return Ok(None);
         }
         let segment = SegmentRef::new(birth.witness.genesis.clone());

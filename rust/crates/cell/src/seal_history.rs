@@ -38,8 +38,12 @@ impl SealHistory {
     }
 
     pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
+        Ok(self.kept_any_birth(log).await?.filter(SealedBirth::is_forked))
+    }
+
+    pub(crate) async fn kept_any_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
-        archive.birth().await?.filter(|(_, witness)| witness.genesis.db == log.db).map(|(frame, witness)| {
+        archive.birth().await?.filter(|(_, witness)| witness.genesis.db.same_database(&log.db)).map(|(frame, witness)| {
             let birth = SealedBirth { witness, frame };
             birth.verify()?;
             Ok(birth)

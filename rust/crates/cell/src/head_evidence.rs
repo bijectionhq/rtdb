@@ -75,6 +75,9 @@ async fn restorable_floor(
     if matches!(value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(0), .. }, basis: RootBasis::Empty, .. })) {
         return Ok(FloorEvidence::Genesis(None));
     }
+    if let Some(birth) = head.birth(&log.db).map_err(log_error)?.filter(SealedBirth::is_created) {
+        return Ok(FloorEvidence::Genesis(Some(birth.witness.genesis.id())));
+    }
     if let Head::Hot { genesis, .. } = value {
         let mut segment = Some(logkeeper_contract::SegmentRef::new(genesis.clone()));
         while let Some(current) = segment {
@@ -246,7 +249,25 @@ pub struct ConfirmedHead {
     pub position: u64,
     pub time_micros: Option<i64>,
     pub frame_digest: Option<[u8; 32]>,
+    pub birth: Option<SealedBirth>,
     pub kind: ConfirmedKind,
+}
+
+async fn birth_evidence(
+    log: &DatabaseLog, observed: &HeadObservation, history: Option<&SealHistory>,
+) -> Result<Option<SealedBirth>> {
+    if let Some(birth) = observed.birth(&log.db).map_err(log_error)? {
+        return Ok(Some(birth));
+    }
+    if log.scoped_heads.is_some() {
+        return Ok(None);
+    }
+    if let Some(history) = history
+        && let Some(birth) = history.kept_any_birth(log).await?
+    {
+        return Ok(Some(birth));
+    }
+    log.birth_evidence(&observed.head.value).await
 }
 
 pub async fn read(
@@ -261,6 +282,11 @@ pub async fn read(
     let position = observed.head.value.recorded().0;
     let database_log = log.database(db.0);
     let floor = || restorable_floor(&database_log, &observed, history, registers);
+    let birth = if matches!(observed.head.value, Head::End { .. }) {
+        None
+    } else {
+        birth_evidence(&database_log, &observed, history).await?
+    };
     let kind = match &observed.head.value {
         Head::Hot { genesis, .. } => ConfirmedKind::Awake {
             genesis: genesis.clone(),
@@ -275,7 +301,7 @@ pub async fn read(
     };
     Ok(ConfirmedHead {
         version: observed.head.version.0, writer_epoch: observed.writer_epoch, position,
-        time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, kind,
+        time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, birth, kind,
     })
 }
 

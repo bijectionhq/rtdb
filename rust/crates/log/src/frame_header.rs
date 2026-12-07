@@ -7,6 +7,13 @@ use logkeeper_contract::Lsn;
 use rtdb_value::{error::{Anomaly, Result}, lineage::ForkFilter, position::Version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CreatedBirth {
+    pub database: Uuid,
+    pub history: Uuid,
+    pub writer_epoch: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForkBirthCut {
     pub child: Uuid,
     pub parent: Uuid,
@@ -20,9 +27,56 @@ pub struct ForkBirth {
     pub filter_digest: Option<[u8; 32]>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FrameBirth {
+    Created(CreatedBirth),
+    Forked(ForkBirth),
+}
+
+impl FrameBirth {
+    pub fn database(&self) -> Uuid {
+        match self {
+            Self::Created(created) => created.database,
+            Self::Forked(fork) => fork.cut.child,
+        }
+    }
+
+    pub fn created(&self) -> Option<CreatedBirth> {
+        match self {
+            Self::Created(created) => Some(*created),
+            Self::Forked(_) => None,
+        }
+    }
+
+    pub fn forked(&self) -> Option<&ForkBirth> {
+        match self {
+            Self::Created(_) => None,
+            Self::Forked(fork) => Some(fork),
+        }
+    }
+
+    pub fn filter_digest(&self) -> Option<[u8; 32]> {
+        self.forked().and_then(|fork| fork.filter_digest)
+    }
+}
+
 pub struct ForkBirthRecord<'a> {
     pub cut: ForkBirthCut,
     pub filter: Option<&'a ForkFilter>,
+}
+
+pub enum BirthRecord<'a> {
+    Created(CreatedBirth),
+    Forked(ForkBirthRecord<'a>),
+}
+
+impl<'a> BirthRecord<'a> {
+    pub fn filter(&self) -> Option<&'a ForkFilter> {
+        match self {
+            Self::Created(_) => None,
+            Self::Forked(fork) => fork.filter,
+        }
+    }
 }
 
 pub struct ForkFilterOpening {
@@ -115,7 +169,9 @@ impl FrameAddress {
     }
 }
 
-const HEADER_VERSION: u8 = 3;
+const HEADER_VERSION: u8 = 4;
+const BIRTH_CREATED: u8 = 0;
+const BIRTH_FORKED: u8 = 1;
 const KIND: u8 = 0x0f;
 const OFFSET: u8 = 0x10;
 const SHARD: u8 = 0x20;
@@ -131,7 +187,7 @@ pub struct FrameHeader {
     pub kind: FrameKind,
     pub coordinates: FrameCoordinates,
     pub digest: [u8; 32],
-    pub birth: Option<ForkBirth>,
+    pub birth: Option<FrameBirth>,
 }
 
 impl FrameHeader {
@@ -164,17 +220,31 @@ impl FrameHeader {
         }
         if ordinal != 0 { bytes.extend(ordinal.to_be_bytes()); }
         let Some(birth) = &self.birth else { return Ok(bytes); };
-        bytes.extend(birth.cut.child.as_bytes());
-        bytes.extend(birth.cut.parent.as_bytes());
-        bytes.extend(birth.cut.position.to_be_bytes());
-        match birth.cut.time_micros {
-            None => bytes.push(0),
-            Some(time) => {
-                bytes.push(1);
-                bytes.extend(time.to_be_bytes());
+        match birth {
+            FrameBirth::Created(created) => {
+                if created.database.is_nil() || created.history.is_nil() || created.writer_epoch == 0 {
+                    return Err(malformed());
+                }
+                bytes.push(BIRTH_CREATED);
+                bytes.extend(created.database.as_bytes());
+                bytes.extend(created.history.as_bytes());
+                bytes.extend(created.writer_epoch.to_be_bytes());
+            }
+            FrameBirth::Forked(birth) => {
+                bytes.push(BIRTH_FORKED);
+                bytes.extend(birth.cut.child.as_bytes());
+                bytes.extend(birth.cut.parent.as_bytes());
+                bytes.extend(birth.cut.position.to_be_bytes());
+                match birth.cut.time_micros {
+                    None => bytes.push(0),
+                    Some(time) => {
+                        bytes.push(1);
+                        bytes.extend(time.to_be_bytes());
+                    }
+                }
+                if let Some(digest) = birth.filter_digest { bytes.extend(digest); }
             }
         }
-        if let Some(digest) = birth.filter_digest { bytes.extend(digest); }
         Ok(bytes)
     }
 
@@ -213,24 +283,42 @@ impl FrameHeader {
         let birth = if bytes.is_empty() {
             None
         } else {
-            let (child, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
-            let (parent, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
-            let (position, bytes) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
-            let (time_micros, digest) = match bytes.split_first() {
-                Some((0, digest)) => (None, digest),
-                Some((1, bytes)) => {
-                    let (time, digest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
-                    (Some(i64::from_be_bytes(*time)), digest)
+            let (&kind, bytes) = bytes.split_first().ok_or_else(malformed)?;
+            match kind {
+                BIRTH_CREATED => {
+                    let (database, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
+                    let (history, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
+                    let (writer_epoch, rest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
+                    let database = Uuid::from_bytes(*database);
+                    let history = Uuid::from_bytes(*history);
+                    let writer_epoch = u64::from_be_bytes(*writer_epoch);
+                    if !rest.is_empty() || database.is_nil() || history.is_nil() || writer_epoch == 0 {
+                        return Err(malformed());
+                    }
+                    Some(FrameBirth::Created(CreatedBirth { database, history, writer_epoch }))
+                }
+                BIRTH_FORKED => {
+                    let (child, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
+                    let (parent, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
+                    let (position, bytes) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
+                    let (time_micros, digest) = match bytes.split_first() {
+                        Some((0, digest)) => (None, digest),
+                        Some((1, bytes)) => {
+                            let (time, digest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
+                            (Some(i64::from_be_bytes(*time)), digest)
+                        }
+                        _ => return Err(malformed()),
+                    };
+                    Some(FrameBirth::Forked(ForkBirth {
+                        cut: ForkBirthCut {
+                            child: Uuid::from_bytes(*child), parent: Uuid::from_bytes(*parent),
+                            position: u64::from_be_bytes(*position), time_micros,
+                        },
+                        filter_digest: if digest.is_empty() { None } else { Some(digest.try_into().map_err(|_| malformed())?) },
+                    }))
                 }
                 _ => return Err(malformed()),
-            };
-            Some(ForkBirth {
-                cut: ForkBirthCut {
-                    child: Uuid::from_bytes(*child), parent: Uuid::from_bytes(*parent),
-                    position: u64::from_be_bytes(*position), time_micros,
-                },
-                filter_digest: if digest.is_empty() { None } else { Some(digest.try_into().map_err(|_| malformed())?) },
-            })
+            }
         };
         Ok(Self { recorded_micros: i64::from_be_bytes(*time), kind, coordinates, digest: *digest, birth })
     }
@@ -330,18 +418,54 @@ mod tests {
 
     #[test]
     fn fork_header_binds_child_filter_digest_and_parent_cut() {
-        let birth = ForkBirth {
+        let birth = FrameBirth::Forked(ForkBirth {
             cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 19, time_micros: Some(-7) },
             filter_digest: Some([5; 32]),
-        };
+        });
         let header = FrameHeader { recorded_micros: 21, kind: FrameKind::Control, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: Some(birth) };
         let leaf = [4; 32];
         let commit = header.commitment(&leaf).unwrap();
         let bytes = header.encode().unwrap();
         assert_eq!(FrameHeader::decode(&bytes).unwrap().commitment(&leaf).unwrap(), commit);
         let mut edited = header.clone();
-        edited.birth.as_mut().unwrap().cut.position += 1;
+        let Some(FrameBirth::Forked(fork)) = edited.birth.as_mut() else { panic!("fork birth") };
+        fork.cut.position += 1;
         assert_ne!(edited.commitment(&leaf).unwrap(), commit);
+    }
+
+    #[test]
+    fn created_header_binds_database_history_and_writer_epoch() {
+        let birth = FrameBirth::Created(CreatedBirth {
+            database: Uuid::from_u128(2), history: Uuid::from_u128(3), writer_epoch: 2,
+        });
+        let header = FrameHeader { recorded_micros: 21, kind: FrameKind::Control, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: Some(birth) };
+        let leaf = [4; 32];
+        let commit = header.commitment(&leaf).unwrap();
+        let bytes = header.encode().unwrap();
+        assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
+        assert_eq!(FrameHeader::decode(&bytes).unwrap().commitment(&leaf).unwrap(), commit);
+        let mut edited = header.clone();
+        let Some(FrameBirth::Created(created)) = edited.birth.as_mut() else { panic!("created birth") };
+        created.history = Uuid::from_u128(9);
+        assert_ne!(edited.commitment(&leaf).unwrap(), commit);
+        for invalid in [
+            CreatedBirth { database: Uuid::nil(), history: Uuid::from_u128(3), writer_epoch: 2 },
+            CreatedBirth { database: Uuid::from_u128(2), history: Uuid::nil(), writer_epoch: 2 },
+            CreatedBirth { database: Uuid::from_u128(2), history: Uuid::from_u128(3), writer_epoch: 0 },
+        ] {
+            let bad = FrameHeader { birth: Some(FrameBirth::Created(invalid)), ..header.clone() };
+            assert_eq!(bad.encode().unwrap_err().code, "rtdb.adapter/frame-header");
+        }
+    }
+
+    #[test]
+    fn a_version_three_header_is_refused() {
+        let header = FrameHeader {
+            recorded_micros: 21, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: None,
+        };
+        let mut v3 = header.encode().unwrap();
+        v3[0] = 3;
+        assert_eq!(FrameHeader::decode(&v3).unwrap_err().code, "rtdb.adapter/frame-header");
     }
 
     #[test]
@@ -377,14 +501,22 @@ mod tests {
 
     #[test]
     fn a_frame_round_trips_with_each_coordinate_present_or_elided() {
-        let birth = ForkBirth {
+        let fork = FrameBirth::Forked(ForkBirth {
             cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 19, time_micros: None },
             filter_digest: None,
-        };
+        });
+        let created = FrameBirth::Created(CreatedBirth {
+            database: Uuid::from_u128(2), history: Uuid::from_u128(3), writer_epoch: 2,
+        });
         for offset in [0, 7, -7, i64::MIN] {
             for stream in [FrameStream::Home, shard(3)] {
                 for ordinal in [0, 1] {
-                    for (kind, birth) in [(FrameKind::Batch, None), (FrameKind::Terminal(Version(12)), None), (FrameKind::Control, Some(birth.clone()))] {
+                    for (kind, birth) in [
+                        (FrameKind::Batch, None),
+                        (FrameKind::Terminal(Version(12)), None),
+                        (FrameKind::Control, Some(fork.clone())),
+                        (FrameKind::Control, Some(created.clone())),
+                    ] {
                         let coordinates = FrameCoordinates { stream, offset, ordinal };
                         let header = FrameHeader { recorded_micros: 3, kind, coordinates, digest: [1; 32], birth };
                         let bytes = header.encode().unwrap();

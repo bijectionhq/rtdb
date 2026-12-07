@@ -123,7 +123,7 @@ impl CellLifecycle {
                 None => None,
             };
             let same_birth = if let Some(published) = published {
-                let same_cut = published.frame.opening.header.birth.is_some_and(|birth| {
+                let same_cut = published.forked().is_some_and(|birth| {
                     birth.cut.parent == parent.0 && birth.cut.position == cut.position && birth.cut.time_micros == cut.time_micros
                         && birth.filter_digest.is_some() == selection.is_some()
                 });

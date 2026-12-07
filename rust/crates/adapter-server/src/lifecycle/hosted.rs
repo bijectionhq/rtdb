@@ -189,8 +189,9 @@ impl WireReplies<'_> {
 
     fn render(&self, outcome: &Outcome) -> Result<Reply<Done>> {
         Ok(Ok(match outcome {
-            Outcome::Created { history, scope } => Done::Created(proto::Created {
+            Outcome::Created { history, scope, birth } => Done::Created(proto::Created {
                 database_id: wire(scope.r#ref.database_id), history_id: wire(*history), scope: Some(scope_proto(scope)),
+                birth: Some(crate::protocol::seal_evidence::birth_evidence(birth)?),
             }),
             Outcome::Dropped { db, record } => Done::Dropped(proto::Dropped {
                 database_id: wire(*db), unreadable_by_micros: record.unreadable_by_micros,

@@ -435,12 +435,12 @@ impl MultiDatabase {
             if let Some(at) = birth_at {
                 let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
                 if let Some(registers) = &seat.log.scoped_heads
-                    && registers.fork_birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_none()
+                    && registers.birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_none()
                 {
                     let segment = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
                         .ok_or_else(rtdb_log::seal_pack::malformed)?;
                     let birth = rtdb_log::sealed_frame::SealedBirth::from_batch(seat.log.frame_batch(&segment, at).await?)?;
-                    registers.publish_fork_birth(&birth).await.map_err(rtdb_log::log_anomaly)?;
+                    registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)?;
                 }
             }
             self.flush_read().register_roots(writer_epoch, None).await?;

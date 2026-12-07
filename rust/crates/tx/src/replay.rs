@@ -447,7 +447,7 @@ impl Committed {
     pub async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_fold_persisted::placed_roots::ColdRoot) -> Result<Self> {
         use rtdb_fold_persisted::placed_roots::ColdRoot;
         match cold {
-            ColdRoot::Empty { window, lost } => {
+            ColdRoot::Empty { window, lost, .. } => {
                 let mut head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
                 if let Some(lost) = lost {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
@@ -1301,6 +1301,21 @@ impl Committed {
             }
             Record::Commissioned => {
                 return Err(invalid("The log holds a record of a retired writer protocol"));
+            }
+            Record::Created { database, history, writer_epoch } => {
+                if (!self.rooted(frame_version) && self.root.is_some())
+                    || frame_version != Version(1)
+                    || lsn != Lsn(1)
+                    || self.head != Lsn(0)
+                    || self.transactions.head().meta.birth_edge().is_some()
+                    || self.transactions.head().meta.succeeds_loss().is_some()
+                    || *database.as_bytes() != self.transactions.head().cut().basis.database_id()
+                    || database.is_nil()
+                    || history.is_nil()
+                    || *writer_epoch == 0
+                {
+                    return Err(invalid("A created database's birth is its first record"));
+                }
             }
             Record::Tx { payload, .. } => {
                 let record = TransactionRecord::decode(payload)?;

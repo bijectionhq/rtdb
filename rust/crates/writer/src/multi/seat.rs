@@ -342,7 +342,17 @@ impl SeatLifecycle<'_> {
             }, staged);
         }
         let is_fork = matches!(cold, ColdRoot::Fork(_));
+        let is_created = matches!(cold, ColdRoot::Empty { lost: None, .. });
         let first = match cold {
+            ColdRoot::Empty { history, lost: None, .. } if unwritten => {
+                let database = self.database.options.database;
+                let history = history.unwrap_or(database);
+                Some(rtdb_format::log_record::Record::Created {
+                    database,
+                    history,
+                    writer_epoch: writer_epoch.epoch.0,
+                })
+            }
             ColdRoot::Fork(fork) if unwritten => {
                 let child = self.database.options.database;
                 let filter = self.database.options.domain_storage.open_staged_fork_filter(child, &fork).await?;
@@ -355,7 +365,7 @@ impl SeatLifecycle<'_> {
             }
             _ => None,
         };
-        let birth_at = is_fork.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
+        let birth_at = (is_fork || is_created).then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
         let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
         self.database.certify_parked_checkpoint(writer_epoch, log, &root).await?;

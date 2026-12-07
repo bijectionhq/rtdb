@@ -41,7 +41,7 @@ use uuid::Uuid;
 /// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
 /// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots, and format 9 omitted the
 /// selection from filtered fork roots.
-const FORMAT: u8 = 13;
+const FORMAT: u8 = 14;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -142,9 +142,10 @@ impl ForkRoot {
 /// What a `Cold` head's root bytes decode to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColdRoot {
-    /// A database created empty, keeping superseded versions for `window` from its first cut; with `lost`, the
-    /// successor of that never-flushed database's declared loss, parked until `lost`'s checked `End` names it.
-    Empty { window: Duration, lost: Option<Uuid> },
+    /// A database created empty, keeping superseded versions for `window` from its first cut; `history` carries a
+    /// caller-reserved history id when present; with `lost`, the successor of that never-flushed database's declared
+    /// loss, parked until `lost`'s checked `End` names it.
+    Empty { window: Duration, history: Option<Uuid>, lost: Option<Uuid> },
     Root(RootRef),
     Fork(ForkRoot),
 }
@@ -219,7 +220,14 @@ impl ColdImage {
     /// cut. Refuses `rtdb.multi/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
     /// is written.
     pub fn empty(window: Duration) -> Result<Self> {
-        Self::of(&ColdRoot::Empty { window: birth_window(window)?, lost: None }, RootBasis::Empty)
+        Self::of(&ColdRoot::Empty { window: birth_window(window)?, history: None, lost: None }, RootBasis::Empty)
+    }
+
+    pub fn empty_with_history(window: Duration, history: Uuid) -> Result<Self> {
+        if history.is_nil() {
+            return Err(malformed("an empty birth root names a nonzero history"));
+        }
+        Self::of(&ColdRoot::Empty { window: birth_window(window)?, history: Some(history), lost: None }, RootBasis::Empty)
     }
 
     /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where its basis says.
@@ -346,11 +354,23 @@ impl ColdRoot {
         let mut bytes = BytesMut::new();
         bytes.put_u8(FORMAT);
         match self {
-            Self::Empty { window, lost } => {
+            Self::Empty { window, history, lost } => {
                 bytes.put_u8(EMPTY);
                 bytes.put_u64(window_micros(*window)?);
-                if let Some(lost) = lost {
-                    bytes.put_slice(lost.as_bytes());
+                match history {
+                    None => bytes.put_u8(0),
+                    Some(history) => {
+                        if history.is_nil() { return Err(malformed("an empty birth root names a nonzero history")); }
+                        bytes.put_u8(1);
+                        bytes.put_slice(history.as_bytes());
+                    }
+                }
+                match lost {
+                    None => bytes.put_u8(0),
+                    Some(lost) => {
+                        bytes.put_u8(1);
+                        bytes.put_slice(lost.as_bytes());
+                    }
                 }
             }
             Self::Root(root) => {
@@ -407,10 +427,23 @@ impl ColdRoot {
         require_format(&mut bytes)?;
         let tag = take_u8(&mut bytes)?;
         match tag {
-            EMPTY if bytes.remaining() == 8 || bytes.remaining() == 8 + 16 => {
+            EMPTY if bytes.remaining() >= 10 => {
                 let window = decoded_window(bytes.get_u64())?;
-                let lost = (bytes.remaining() == 16).then(|| take_uuid(&mut bytes));
-                Ok(Self::Empty { window, lost })
+                let history = match take_u8(&mut bytes)? {
+                    0 => None,
+                    1 if bytes.remaining() >= 17 => {
+                        let id = take_uuid(&mut bytes);
+                        if id.is_nil() { return Err(malformed("an empty birth root names a nonzero history")); }
+                        Some(id)
+                    }
+                    _ => return Err(malformed("an empty birth root's history is malformed")),
+                };
+                let lost = match (take_u8(&mut bytes)?, bytes.remaining()) {
+                    (0, 0) => None,
+                    (1, 16) => Some(take_uuid(&mut bytes)),
+                    _ => return Err(malformed("an empty birth root's loss predecessor is malformed")),
+                };
+                Ok(Self::Empty { window, history, lost })
             }
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             FORK => {
@@ -767,7 +800,7 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
 pub async fn put_unflushed_loss_successor(store: &dyn ObjectStore, lost: Uuid, successor: Uuid) -> Result<(ColdImage, RootBasis)> {
     let birth = object_at(store, lost, Lsn(0)).await?;
     let cold = match (birth.decode()?, &birth.basis) {
-        (ColdRoot::Empty { window, .. }, RootBasis::Empty) => ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost) }, RootBasis::Empty)?,
+        (ColdRoot::Empty { window, .. }, RootBasis::Empty) => ColdImage::of(&ColdRoot::Empty { window, history: None, lost: Some(lost) }, RootBasis::Empty)?,
         (ColdRoot::Fork(fork), RootBasis::Fork { .. }) => {
             if fork.filtered.is_none() {
                 rtdb_unit_store::crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
@@ -823,7 +856,8 @@ mod tests {
         };
         let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork.clone() });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9) }, ..fork.clone() });
-        let empty_loss = ColdRoot::Empty { window: DAY, lost: Some(Uuid::from_u128(9)) };
+        let empty_history = ColdRoot::Empty { window: DAY, history: Some(Uuid::from_u128(4)), lost: None };
+        let empty_loss = ColdRoot::Empty { window: DAY, history: None, lost: Some(Uuid::from_u128(9)) };
         let filtered = ColdRoot::Fork(ForkRoot {
             filtered: Some(FilteredFork {
                 owner: Uuid::from_u128(3), digest: [6; 32], position: 5, time: Timestamp(5),
@@ -832,14 +866,14 @@ mod tests {
             ..fork.clone()
         });
         assert_eq!(filtered.depth(), 0);
-        for cold in [ColdRoot::Empty { window: DAY, lost: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, loss, filtered] {
+        for cold in [ColdRoot::Empty { window: DAY, history: None, lost: None }, empty_history, empty_loss, root, ColdRoot::Fork(fork), as_of, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
     }
 
     #[test]
     fn earlier_cold_root_formats_are_refused() {
-        for format in [8, 9, 10, 12] {
+        for format in [8, 9, 10, 12, 13] {
             assert_eq!(ColdRoot::decode(&[format, FORK]).unwrap_err().code, "rtdb/root-format");
         }
     }

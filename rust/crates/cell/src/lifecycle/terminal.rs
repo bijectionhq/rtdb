@@ -139,7 +139,7 @@ impl CellLifecycle {
                     let birth = child_log.fork_birth_evidence(&head.value).await?
                         .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending",
                             "The reserved split child's signed birth is unavailable"))?;
-                    let birth = birth.frame.opening.header.birth.ok_or_else(rtdb_log::seal_pack::malformed)?;
+                    let birth = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?;
                     if birth.cut.parent != source_db.0 || birth.cut.child != child.0 {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     }

@@ -13,7 +13,7 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52")]
     kind: Option<Kind>,
 }
 
@@ -88,6 +88,8 @@ enum Kind {
     Stream(shard::ShardDatabase),
     #[prost(message, tag = "51")]
     VersionLease(shard::VersionLease),
+    #[prost(message, tag = "52")]
+    Created(Created),
 }
 
 #[derive(Message)]
@@ -333,6 +335,16 @@ struct Forked {
 }
 
 #[derive(Message)]
+struct Created {
+    #[prost(bytes = "vec", tag = "1")]
+    database: Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    history: Vec<u8>,
+    #[prost(uint64, tag = "3")]
+    writer_epoch: u64,
+}
+
+#[derive(Message)]
 struct Commissioned {}
 
 #[derive(Message)]
@@ -410,6 +422,16 @@ impl TryFrom<&super::Record> for Record {
             Settle { tx } => Kind::Settle(TimedDecision { tx_lsn: tx.0 }),
             Refuse { tx } => Kind::Refuse(TimedDecision { tx_lsn: tx.0 }),
             Commissioned => Kind::Commissioned(self::Commissioned {}),
+            Created { database, history, writer_epoch } => {
+                if database.is_nil() || history.is_nil() || *writer_epoch == 0 {
+                    return Err(invalid("A created birth record names a nonzero database, history and writer epoch"));
+                }
+                Kind::Created(self::Created {
+                    database: database.as_bytes().to_vec(),
+                    history: history.as_bytes().to_vec(),
+                    writer_epoch: *writer_epoch,
+                })
+            }
             StorePurgeFloor { since, keep_from } => Kind::StorePurgeFloor(self::StorePurgeFloor {
                 since: since.to_bytes().to_vec(),
                 keep_from: keep_from.0,
@@ -495,6 +517,14 @@ impl TryFrom<Record> for super::Record {
                     tx: Version(decision.tx_lsn),
                 },
                 Kind::Commissioned(_) => Self::Commissioned,
+                Kind::Created(created) => {
+                    let database = uuid(&created.database)?;
+                    let history = uuid(&created.history)?;
+                    if database.is_nil() || history.is_nil() || created.writer_epoch == 0 {
+                        return Err(invalid("A created birth record names a nonzero database, history and writer epoch"));
+                    }
+                    Self::Created { database, history, writer_epoch: created.writer_epoch }
+                }
                 Kind::StorePurgeFloor(floor) => Self::StorePurgeFloor {
                     since: Basis::from_bytes(&floor.since)
                         .map_err(|_| invalid("The store purge floor has an invalid basis"))?,

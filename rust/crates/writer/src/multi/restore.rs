@@ -528,7 +528,7 @@ impl ForkHistory<'_> {
         let Some(edge) = meta.birth_edge() else { return Ok((floor, None)); };
 
         if let Some(birth) = self.fork_birth_proof(log, observed, edge.predecessor.through.0).await? {
-            let cut = birth.frame.opening.header.birth.as_ref().ok_or_else(invalid_restore)?.cut;
+            let cut = birth.forked().ok_or_else(invalid_restore)?.cut;
             if cut.child != log.database() || cut.parent == cut.child || cut.position > edge.predecessor.through.0 {
                 return Err(invalid_restore());
             }

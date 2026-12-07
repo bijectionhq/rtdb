@@ -5,7 +5,7 @@ use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_fold_persisted::meta::FoldMetaEffect;
 use rtdb_log::segment_log::{SegmentLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
 use logkeeper_contract::Lsn;
-use {rtdb_log::frame_header::{ForkBirthRecord, FrameCoordinates, FrameHeader, FrameKind}, rtdb_value::lineage::ForkFilter};
+use {rtdb_log::frame_header::{BirthRecord, CreatedBirth, ForkBirthRecord, FrameBirth, FrameCoordinates, FrameHeader, FrameKind}, rtdb_value::lineage::ForkFilter};
 use crate::{replay::StreamMap, transact::{Effect, TransactionRecord}};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -50,11 +50,17 @@ impl RecordLog for SegmentLog {
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
         let (kind, time) = frame_kind(&entry.record, now)?;
-        let birth = if let Record::Forked { filter, .. } = &entry.record {
-            let cut = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?;
-            Some(ForkBirthRecord { cut, filter: filter.as_ref() })
-        } else {
-            None
+        let birth = match &entry.record {
+            Record::Created { database, history, writer_epoch } => Some(BirthRecord::Created(CreatedBirth {
+                database: *database,
+                history: *history,
+                writer_epoch: *writer_epoch,
+            })),
+            Record::Forked { filter, .. } => {
+                let cut = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?;
+                Some(BirthRecord::Forked(ForkBirthRecord { cut, filter: filter.as_ref() }))
+            }
+            _ => None,
         };
         let frame = self.frame(lsn, coordinates, entry.epoch, &entry.record.encode()?, folds_witness, masks, time, kind, birth).await?;
         entry.witnessed = frame.witnessed.clone();
@@ -68,7 +74,7 @@ impl RecordLog for SegmentLog {
         let record = Record::decode(&framed.record)?;
         let header = StoredFrame::opening(bytes)?.header;
         let fork_filter_digest = if matches!(record, Record::Forked { .. }) {
-            header.birth.and_then(|birth| birth.filter_digest)
+            header.birth.and_then(|birth| birth.filter_digest())
         } else { None };
         Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork_filter_digest, coordinates: header.coordinates })
     }
@@ -119,11 +125,19 @@ pub fn agrees_with_header(
     let (kind, time) = frame_kind(record, header.recorded_micros)?;
     if (header.kind, header.recorded_micros) != (kind, time) { return Ok(false); }
     match (record, &header.birth) {
-        (Record::Forked { parent, at, cap, filter, .. }, Some(birth)) => Ok(birth.cut.child == database
+        (Record::Created { database: record_db, history, writer_epoch }, Some(FrameBirth::Created(birth))) => Ok(
+            birth.database == database
+                && *record_db == database
+                && birth.history == *history
+                && !birth.history.is_nil()
+                && birth.writer_epoch == *writer_epoch
+                && birth.writer_epoch > 0,
+        ),
+        (Record::Forked { parent, at, cap, filter, .. }, Some(FrameBirth::Forked(birth))) => Ok(birth.cut.child == database
             && birth.cut.parent == *parent && birth.cut.position <= at.0
             && cap.is_none_or(|cap| Some(cap) == birth.cut.time_micros)
             && filter.as_ref().map(filter_digest).transpose()? == birth.filter_digest),
-        (Record::Forked { .. }, None) | (_, Some(_)) => Ok(false),
+        (Record::Created { .. } | Record::Forked { .. }, None) | (_, Some(_)) => Ok(false),
         (_, None) => Ok(true),
     }
 }
@@ -177,7 +191,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
         // A restore hides every version above its time from the cuts it reaches back over.
         Record::Restored { .. } => true,
-        Record::Commissioned | Record::Beacon => false,
+        Record::Commissioned | Record::Created { .. } | Record::Beacon => false,
         // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
         // the log, and hides none of them.
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
@@ -283,7 +297,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         },
         Record::HistoryWindow { .. } | Record::Restored { .. } => true,
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
-        | Record::Settle { .. } | Record::Refuse { .. } | Record::Commissioned | Record::StorePurgeFloor { .. }
+        | Record::Settle { .. } | Record::Refuse { .. } | Record::Commissioned | Record::Created { .. } | Record::StorePurgeFloor { .. }
         | Record::StorePurgeReclaim { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
         | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }

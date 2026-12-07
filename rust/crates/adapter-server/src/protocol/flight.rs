@@ -1440,20 +1440,17 @@ async fn lifecycle(
             use proto::create_reply::Outcome;
             let request: proto::CreateRequest = decode_control(frame)?;
             validate::create(&request)?;
-            let ids = (request.database_id.clone(), request.history_id.clone());
-            let outcome = match backend.create(request).await {
+            let database = request.database_id.clone();
+            let outcome = match backend.create(request.clone()).await {
                 Ok(created) => {
-                    if (created.database_id.clone(), created.history_id.clone()) != ids {
-                        return Err(Status::internal("adapter create answered another database or history"));
-                    }
-                    validate::serving_scope_reply(created.scope.as_ref(), &created.database_id)?;
+                    validate::created(&created, &request)?;
                     Outcome::Created(created)
                 }
                 Err(reason) => Outcome::Refusal(refusal(reason)),
             };
             encode_frame(
                 proto::CreateReply {
-                    database_id: ids.0,
+                    database_id: database,
                     outcome: Some(outcome),
                 },
                 Rows::empty(),
@@ -1523,12 +1520,9 @@ async fn lifecycle(
             let request: proto::AttachRequest = decode_control(frame)?;
             validate::attach(&request)?;
             let child = request.child_database_id.clone();
-            let outcome = match backend.attach(request).await {
+            let outcome = match backend.attach(request.clone()).await {
                 Ok(attached) => {
-                    if attached.database_id != child {
-                        return Err(Status::internal("adapter attach answered another child"));
-                    }
-                    validate::serving_scope_reply(attached.scope.as_ref(), &child)?;
+                    validate::attached(&attached, &request)?;
                     Outcome::Attached(attached)
                 }
                 Err(reason) => Outcome::Refusal(refusal(reason)),

@@ -3,7 +3,7 @@ use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_format::log_record::Record;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::RecordProtection;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_log::frame_header::{ForkBirthRecord, FrameCoordinates, FrameKind, FrameOpening}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_log::frame_header::{BirthRecord, FrameCoordinates, FrameKind, FrameOpening}};
 
 pub(crate) struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
@@ -26,11 +26,11 @@ impl LogRecordProtection {
 #[async_trait::async_trait]
 impl RecordProtection for LogRecordProtection {
     async fn seal(
-        &self, at: Lsn, coordinates: FrameCoordinates, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>,
+        &self, at: Lsn, coordinates: FrameCoordinates, recorded_micros: i64, kind: FrameKind, birth: Option<BirthRecord<'_>>,
         staged_filter: Option<&[u8]>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes)> {
         let address = coordinates.address(at)?;
-        let (payload, sealed) = match (birth.as_ref().and_then(|birth| birth.filter), staged_filter) {
+        let (payload, sealed) = match (birth.as_ref().and_then(|birth| birth.filter()), staged_filter) {
             (Some(filter), Some(staged)) => self.keys.seal_fork_birth(address, filter, staged, plain).await?,
             (None, None) => {
                 let payload = RecordPayload::new(plain)?;

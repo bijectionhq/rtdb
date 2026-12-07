@@ -29,6 +29,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Settle { tx: rtdb_value::position::Version(1) },
         Record::Refuse { tx: rtdb_value::position::Version(u64::MAX) },
         Record::Commissioned,
+        Record::Created { database: Uuid::from_u128(12), history: Uuid::from_u128(13), writer_epoch: 2 },
         Record::StorePurgeFloor {
             since: Basis::new([0xab; 16], u64::MAX),
             keep_from: u64::MAX - 1,
@@ -386,6 +387,7 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::HistoryPinReleased { name: "n".into() }, Global),
         (Record::HistoryWindow { micros: 1 }, Global),
         (Record::Commissioned, Global),
+        (Record::Created { database: Uuid::from_u128(2), history: Uuid::from_u128(3), writer_epoch: 2 }, Global),
         (Record::Fork { child: Uuid::from_u128(2), at: Lsn(1), root: [0; 32] }, Global),
         (Record::ForkReleased { child: Uuid::from_u128(2) }, Global),
         (Record::Forked { parent: Uuid::from_u128(2), at: Lsn(1), root: [0; 32], cap: None, filter: None }, Global),

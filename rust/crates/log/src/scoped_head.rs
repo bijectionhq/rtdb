@@ -156,8 +156,12 @@ impl HeadObservation {
         }).transpose()
     }
 
-    pub fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
+    pub fn birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
         decode_birth(db, self.register.as_ref().map_or(&[], |register| register.birth.as_ref()))
+    }
+
+    pub fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
+        Ok(self.birth(db)?.filter(SealedBirth::is_forked))
     }
 
     pub fn checked_loss_basis(&self, db: &DbRef) -> ReadResult<Option<(RestorableFloor, DeclaredLossBasis)>> {
@@ -199,11 +203,23 @@ impl AdoptedHead {
         let birth = decode_birth(&self.db, &self.birth)?;
         let loss = decode_loss(&self.db, &self.loss)?;
         if let Some(birth) = &birth {
-            let cut = birth.frame.opening.header.birth.as_ref().ok_or(Refusal::Corrupted)?.cut;
-            if cut.parent == cut.child || cut.position > birth.witness.genesis.predecessor_end().0
-                || birth.witness.genesis.base > self.through
-            {
-                return Err(Refusal::InvalidBasis);
+            match birth.frame.opening.header.birth.as_ref().ok_or(Refusal::Corrupted)? {
+                crate::frame_header::FrameBirth::Forked(fork) => {
+                    let cut = fork.cut;
+                    if cut.parent == cut.child || cut.position > birth.witness.genesis.predecessor_end().0
+                        || birth.witness.genesis.base > self.through
+                    {
+                        return Err(Refusal::InvalidBasis);
+                    }
+                }
+                crate::frame_header::FrameBirth::Created(created) => {
+                    if created.database != crate::log_address::database(&self.db)
+                        || created.history.is_nil() || created.writer_epoch == 0
+                        || birth.witness.genesis.base > self.through
+                    {
+                        return Err(Refusal::InvalidBasis);
+                    }
+                }
             }
         }
         if loss.as_ref().is_some_and(|(floor, _)| floor.position > self.through.0) {
@@ -212,10 +228,10 @@ impl AdoptedHead {
         if annex.position == 0 {
             let has_floor = match self.origin {
                 Some(BirthOrigin::Fork(parent)) => loss.is_none() && birth.is_some_and(|birth| {
-                    birth.frame.opening.header.birth.is_some_and(|birth| birth.cut.parent == parent)
+                    birth.forked().is_some_and(|birth| birth.cut.parent == parent)
                 }),
                 Some(BirthOrigin::DeclaredLoss(parent)) => loss.is_some_and(|(_, proof)| proof.predecessor == parent.into_bytes()),
-                None => birth.is_none() && loss.is_none()
+                None => birth.as_ref().is_none_or(SealedBirth::is_created) && loss.is_none()
                     && !matches!(next.head, Head::Cold(logkeeper_contract::ColdImage { basis: logkeeper_contract::RootBasis::Fork { .. } | logkeeper_contract::RootBasis::Lost { .. }, .. })),
             };
             if !has_floor { return Err(Refusal::InvalidBasis); }
@@ -285,15 +301,23 @@ impl ScopedHeadRegisters {
         }
     }
 
-    pub async fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
+    pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
         let births = if let Some(pending) = PendingRestore::decode(&bytes) { pending.base } else { &bytes };
         let (birth, _) = split_birth(births).ok_or(Refusal::Corrupted)?;
         decode_birth(db, birth.fork)
     }
 
-    pub async fn publish_fork_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
+    pub async fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
+        Ok(self.birth(db).await?.filter(SealedBirth::is_forked))
+    }
+
+    pub async fn publish_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
+        if !birth.is_created() && !birth.is_forked() {
+            return Err(Refusal::Corrupted);
+        }
         let evidence = birth.encode().map_err(|_| Refusal::Corrupted)?;
+        let event = birth.is_forked().then_some((ChangeKind::Forked, evidence.as_slice()));
         let db = &birth.witness.genesis.db;
         let key = head_key(db);
         loop {
@@ -307,12 +331,19 @@ impl ScopedHeadRegisters {
                 return Err(Refusal::Busy);
             }
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { fork: &evidence, ..prior }, last_seal);
-            match self.write_head(&head, &key, next, Condition::Matches(tag), Some(&bytes), Some((ChangeKind::Forked, &evidence))).await {
+            match self.write_head(&head, &key, next, Condition::Matches(tag), Some(&bytes), event).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(read_error(error)),
             }
         }
+    }
+
+    pub async fn publish_fork_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
+        if !birth.is_forked() {
+            return Err(Refusal::Corrupted);
+        }
+        self.publish_birth(birth).await
     }
 
     pub(crate) async fn publish_loss_basis(&self, db: &DbRef, floor: RestorableFloor, proof: &DeclaredLossBasis) -> ReadResult<()> {
