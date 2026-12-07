@@ -114,7 +114,6 @@ system_tables! {
     TrieStats => ("xt", "trie_stats"),
     Indexes => ("xt", "indexes"),
     LiveTrieArtefacts => ("xt", "live_trie_artefacts"),
-    LiveOrderedIndexStorage => ("xt", "live_ordered_index_storage"),
     LiveTables => ("xt", "live_tables"),
     LiveColumns => ("xt", "live_columns"),
     MetricsTimers => ("xt", "metrics_timers"),

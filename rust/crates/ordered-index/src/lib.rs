@@ -17,7 +17,6 @@ mod references;
 mod replay_coverage;
 mod seek;
 mod tree;
-mod usage;
 
 use std::{mem::size_of, sync::Arc};
 
@@ -37,7 +36,6 @@ pub use tree::DecodedPage;
 pub use lane::OrderedIndexArtefacts;
 pub use maintenance::OrderedIndexMaintenance;
 pub use plugin::{DESCRIPTOR as ORDERED_DESCRIPTOR, ORDERED_FORMAT, ORDERED_KIND, ordered_index_plugin};
-pub use usage::Inventory;
 
 const LEAF_LAYOUT_VERSION: u8 = 11;
 const PAGE_LAYOUT_VERSION: u8 = 15;

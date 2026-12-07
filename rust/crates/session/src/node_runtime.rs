@@ -57,7 +57,6 @@ pub struct RuntimeAssembly {
     pub write_resolver: fn(WriteResolverContext) -> Arc<dyn rtdb_tx::resolution::Resolver>,
     pub initialize: fn(&'static dyn rtdb_budget::runtime::HostClock),
     pub ordered_index: fn() -> Arc<dyn rtdb_query::IndexAccess>,
-    pub ordered_inventory: fn() -> Arc<dyn rtdb_query::OrderedIndexInventory>,
 }
 
 /// The node's run, which ends once, when the node shuts down or closes.
@@ -103,7 +102,6 @@ pub struct Node {
     pub(crate) runtime: Arc<runtime::RuntimeProviders>,
     scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     shared_plans: Arc<crate::SharedPlans>,
-    ordered_inventory: fn() -> Arc<dyn rtdb_query::OrderedIndexInventory>,
 }
 
 pub struct NodeDriver {
@@ -147,7 +145,7 @@ impl Node {
         let run = Arc::new(NodeRun::new());
         let runtime = Arc::new(runtime::RuntimeProviders { system_database: "xtdb".into(), users: services.catalog_users, metrics: services.catalog_metrics,
             catalog: Arc::clone(&catalog), factory: Arc::clone(&factory), owner: run.token.clone() });
-        let node = Self { runtime_clock: services.runtime_clock, factory, placement: Arc::new(placement), run, runtime, scan_fragmenter, shared_plans, ordered_inventory: assembly.ordered_inventory };
+        let node = Self { runtime_clock: services.runtime_clock, factory, placement: Arc::new(placement), run, runtime, scan_fragmenter, shared_plans };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
     pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { self.placement.catalog() }
@@ -360,8 +358,7 @@ impl PlacedSessionHost for Node {
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         let snapshots = BTreeMap::from([(database.to_owned(), crate::query_view::engine_snapshot(read, &held.storage))]);
-        let mut catalog = CatalogSnapshot::new(database, snapshots, false)?
-            .with_ordered_indexes((self.ordered_inventory)());
+        let mut catalog = CatalogSnapshot::new(database, snapshots, false)?;
         if !matches!(cut, CatalogReadCut::Single) {
             catalog = catalog.with_runtime(Arc::new(runtime::NodeCatalogRuntime::new(Arc::clone(&self.runtime), cancellation.clone())));
         }

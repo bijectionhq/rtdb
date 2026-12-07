@@ -13,7 +13,7 @@ use crate::{accelerate::{ExecutionConstants, SearchQueries,
     access_path::{AccessPathSelection, MatchAnswerSource, PartitionAccess, PrimaryAccess, RankedPartition},
     point_read::{PointOutcome, PointRead}, verifier::ScanVerifier}, context::Execution, invalid};
 
-use super::{PushdownFilters, ScanCursor, admission::{IidAdmission, ScanAdmission, ScanKind}, bind_partition, persisted_bytes};
+use super::{PushdownFilters, ScanCursor, admission::{IidAdmission, ScanAdmission}, bind_partition, persisted_bytes};
 
 struct ScanProjection {
     queries: Vec<Option<Arc<PreparedSearchQuery>>>,
@@ -68,11 +68,7 @@ pub(crate) async fn open_primary_partition(
     admission: ScanAdmission<'_>, execution: &Execution, snapshot: &Snapshot, storage: &Arc<BufferPool>,
     constants: &ExecutionConstants<'_>, pushdowns: Option<Arc<Pushdowns>>,
 ) -> Result<PrimaryPartition> {
-    let ScanAdmission { scan, kind, iids } = admission;
-    let pushdowns = match kind {
-        ScanKind::Table => pushdowns,
-        ScanKind::RetainedMetadata => None,
-    };
+    let ScanAdmission { scan, iids } = admission;
     let canonical = scan.access.points().is_none() && iids.candidates().is_none()
         && pushdowns.as_ref().is_some_and(|filters| filters.needs_entity_iid_proof(&scan.columns))
         && snapshot.has_canonical_entity_iids(&scan.table.name.table);
@@ -103,16 +99,12 @@ impl ScanCursor {
         let database_partitions = database.partitions();
         let storage = &database.storage;
         let candidates = context.catalog.ranked_candidates(&scan.table.name);
-        let ScanAdmission { scan, kind, iids } = ScanAdmission::normalize(
+        let ScanAdmission { scan, iids } = ScanAdmission::normalize(
             scan, &context.catalog, database_partitions, execution.parameters.as_parameters(), candidates,
         )?;
-        let pushdowns = match kind {
-            ScanKind::Table => pushdowns,
-            ScanKind::RetainedMetadata => None,
-        };
         // A read across shards keeps each partition's scan to the rows its shard owns, which no index narrowing knows;
         // without acceleration no fragmenter splits it either.
-        let accelerate = matches!(kind, ScanKind::Table) && scan.nullness.is_empty() && !database.is_shared();
+        let accelerate = scan.nullness.is_empty() && !database.is_shared();
         let rank_source = accelerate && scan.access.ranked().is_some();
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("scan-size", "Scan labels exceed allocation range"))?;
         let reservation = execution.context.memory.reserve(bytes)?;

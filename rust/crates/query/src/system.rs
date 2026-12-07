@@ -57,7 +57,6 @@ enum RuntimeRows {
     Roles { users: CatalogRows<CatalogUser>, memberships: CatalogRows<(String, String)> },
     Memberships(CatalogRows<(String, String)>),
     Metrics(CatalogRows<CatalogMetric>),
-    OrderedIndexes(CatalogRows<crate::OrderedIndexStorage>),
 }
 
 pub(crate) struct SystemCursor {
@@ -101,12 +100,6 @@ async fn runtime_rows(kind: SystemTable, scan: &Scan, context: &QueryContext) ->
         SystemTable::PgRoles => RuntimeRows::Roles { users: runtime()?.users()?, memberships: runtime()?.memberships().await? },
         SystemTable::PgAuthMembers => RuntimeRows::Memberships(runtime()?.memberships().await?),
         SystemTable::MetricsTimers | SystemTable::MetricsGauges | SystemTable::MetricsCounters => RuntimeRows::Metrics(runtime()?.sample().await?),
-        SystemTable::LiveOrderedIndexStorage => {
-            let inventory = context.catalog.ordered_indexes.as_ref().ok_or_else(|| {
-                Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.query/catalog-runtime-unavailable", "Ordered index inventory provider was not supplied")
-            })?;
-            RuntimeRows::OrderedIndexes(inventory.sample(&scan.table.name.database, context).await?)
-        }
         _ => RuntimeRows::None,
     })
 }
@@ -352,19 +345,6 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                         ("definition_name", definition.as_deref().map_or(Cell::Null, Cell::Str)),
                         ("definition_ordinal", Cell::I64(i64::from(artefact.definition_ordinal()))), ("encoding", Cell::Str(artefact.encoding())), ("definition_version", Cell::I64(artefact.definition_version())),
                         ("historical", Cell::Bool(historical)), ("file_size", artefact.file_size.map(Cell::I64).unwrap_or(Cell::Null)),
-                    ])? { yield page; }
-                }
-            }
-            SystemTable::LiveOrderedIndexStorage => {
-                let indexes = match &runtime {
-                    RuntimeRows::OrderedIndexes(indexes) => indexes,
-                    _ => Err(invalid("catalog-runtime", "Ordered index inventory is absent"))?,
-                };
-                for index in indexes.rows() {
-                    if let Some(page) = record!(output, [
-                        ("schema_name", Cell::Str(&index.table.schema)), ("table_name", Cell::Str(&index.table.table)),
-                        ("index_name", Cell::Str(&index.name)), ("definition_version", Cell::I64(index.version)),
-                        ("through_block", Cell::I64(index.through_block)), ("file_bytes", Cell::I64(index.bytes)),
                     ])? { yield page; }
                 }
             }

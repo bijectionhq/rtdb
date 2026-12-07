@@ -38,7 +38,7 @@ pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork,
 
 mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy,
-    RankProjection, ScanMatch, point_resolver, projects_retained_metadata};
+    RankProjection, ScanMatch, point_resolver};
 
 mod scores;
 pub use scores::{CandidateScores, SnapshotRow};
@@ -49,8 +49,5 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::An
 
 mod scan_parts;
 pub use scan_parts::{ScanPart, ScanParts};
-
-mod retained_metadata;
-pub use retained_metadata::has_retained_metadata;
 
 pub mod basis;

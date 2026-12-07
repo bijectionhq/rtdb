@@ -1,6 +1,6 @@
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Scan, access::TableKeys};
-use rtdb_query_scan::{CandidateIids, has_retained_metadata, projects_retained_metadata};
+use rtdb_query_scan::CandidateIids;
 use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 use std::collections::BTreeSet;
 
@@ -27,12 +27,6 @@ impl IidAdmission<'_> {
 pub(crate) struct ScanAdmission<'a> {
     pub(crate) scan: Scan,
     pub(crate) iids: IidAdmission<'a>,
-    pub(super) kind: ScanKind,
-}
-
-pub(super) enum ScanKind {
-    Table,
-    RetainedMetadata,
 }
 
 impl<'a> ScanAdmission<'a> {
@@ -65,19 +59,11 @@ impl<'a> ScanAdmission<'a> {
             (None, None) => IidAdmission::Nominate,
         };
         Self::require_table(catalog, &scan)?;
-        let virtual_metadata = projects_retained_metadata(&scan)
-            && partitions.iter().any(has_retained_metadata);
-        if virtual_metadata {
-            // The filter above this scan evaluates the projected values.
-            let metadata = scan.columns.iter().find(|field| field.name == "user_metadata").map(|field| field.id);
-            scan.predicates.retain(|predicate| metadata.is_none_or(|id| !predicate.referenced_columns().contains(&id)));
-        }
         if matches!(iids, IidAdmission::Nominate) && let Some(iids) = Self::inferred_iids(&scan, partitions, parameters)
         {
             scan.access.restrict(iids);
         }
-        let kind = if virtual_metadata { ScanKind::RetainedMetadata } else { ScanKind::Table };
-        Ok(Self { scan, kind, iids })
+        Ok(Self { scan, iids })
     }
 }
 

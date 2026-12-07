@@ -26,7 +26,7 @@ fn bind_control_arguments(arguments: Option<&BoundSqlArguments>, memory: &Arc<Me
     }).transpose()
 }
 
-enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql, CopyOutFormat), Dml(PreparedSql), Control(PreparedControl), Keywords }
+enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql, CopyOutFormat), Dml(PreparedSql), Control(PreparedControl) }
 
 /// How a portal's query cursor is opened: rows for the extended and simple protocols, Arrow columns for COPY TO.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -562,30 +562,26 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 drop(input);
                 let memory = self.node.memory();
                 StatementBatch::parse(original, memory, |_| false)
-                    .map_err(|error| extended_syntax_error(original, original, error, memory))?;
+                    .map_err(|error| extended_syntax_error(original, error, memory))?;
                 return Err(protocol("A prepared statement must contain exactly one statement"));
             }
             ExtendedStatement::Ordinary(source) => source,
             ExtendedStatement::Prepare(syntax) => return self.retain_sql_prepare(syntax, oids),
         };
-        let source = replace_namespace_query(source, (source, ""));
         let mut options = self.options();
         if let Some(settings) = settings { options = StatementOptions::with_search_path(search_path(settings.search_path)); }
         let shape = if source.is_empty() {
             PreparedShape { kind: PreparedKind::Empty, columns: None, parameter_count: 0 }
-        } else if legacy_keyword_probe(source) {
-            keyword_shape()
         } else if let Some(control) = options.parse_control(source, self.node.memory())
-            .map_err(|error| extended_syntax_error(source, original, error, self.node.memory()))? {
+            .map_err(|error| extended_syntax_error(original, error, self.node.memory()))? {
             match control.statement().kind() {
                 ControlKind::CopyOut { query, format } => self.prepare_copy_out(query, format, options, &oids, settings).await?,
                 _ => control_shape(PreparedControl::Extended(control), oids.len())?,
             }
         } else {
             let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
-            let _rewrite_syntax = StatementRead::reserve_rewrite(original.len(), source.len(), context.memory())?;
             let prepared = context.prepare_postgres(source, options.into_search_path(), &oids, self.session.shared_plans(),
-                |error| extended_syntax_error(source, original, error, context.memory()))?;
+                |error| extended_syntax_error(original, error, context.memory()))?;
             sql_shape(prepared, oids.len())
         };
         self.retain_prepared(source, oids, shape)
@@ -707,7 +703,6 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         };
         charges.push(self.node.memory().reserve(std::mem::size_of::<Portal>())?);
         let columns = match &prepared.columns {
-            Some(columns) if matches!(prepared.ordinary_kind(), Some(PreparedKind::Keywords)) => Some(Arc::clone(columns)),
             Some(columns) => {
                 let (columns, charge) = bind_portal_columns(columns, formats, self.node.memory())?;
                 if let Some(charge) = charge { charges.push(charge); }
@@ -773,12 +768,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 let _active = self.cancellations.enter(&token);
                 let context = match read.take() {
                     Some(context) => context,
-                    None => {
-                        // A type probe reads the catalog, not the transaction: it leaves a read-write transaction unread.
-                        let probe = matches!(&portal.prepared.body, PreparedBody::Ordinary { source, .. } if is_type_probe(source));
-                        let checked = opened == Opened::CopyOut || !self.session.state().is_read_write() || !probe;
-                        self.session.open_statement_read(&token, checked).await?
-                    }
+                    None => self.session.open_statement_read(&token, true).await?,
                 };
                 let arguments = portal.arguments.as_ref();
                 token.run_until_cancelled(Box::pin(async {
@@ -815,7 +805,6 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         };
         match (kind, control.map(SessionControl::kind)) {
             (PreparedKind::Empty, _) => writer.empty(b'I').await,
-            (PreparedKind::Keywords, _) => { let env = self.environment()?; let value = rtdb_pg_codec::encode(PgType::VarChar, Format::Text, &Value::Utf8("xtdb".into()), &env, self.node.memory())?; writer.row(&[value]).await?; writer.string(b'C', "SELECT 1").await },
             (PreparedKind::Query(_), _) | (PreparedKind::Control(_), Some(
                 ControlKind::Show(_) | ControlKind::ShowTransactionIsolationLevel | ControlKind::ShowSessionParameter,
             )) => {
@@ -979,10 +968,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         &mut self, original: &str, writer: &mut Writer<W>,
     ) -> std::result::Result<(), SimpleQueryFailure> {
         let normalized = normalized_simple_text(original);
-        let keyword = keyword_prefix(normalized);
-        let marker = simple_query_marker(normalized)
-            .or((keyword == KeywordPrefix::MatchesEveryLocale).then_some(SimpleQueryMarker::Keywords));
-        if let Some(marker) = marker {
+        if let Some(marker) = simple_query_marker(normalized) {
             self.begin_implicit(None)?;
             let result: Result<()> = async {
                 match marker {
@@ -991,11 +977,6 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                         writer.empty(b'n').await?;
                         writer.string(b'C', " 0").await
                     }
-                    SimpleQueryMarker::Keywords => {
-                        writer.empty(b'n').await?;
-                        writer.send(b'D', KEYWORDS_DATA_ROW).await?;
-                        writer.string(b'C', "SELECT 1").await
-                    }
                 }
             }.await;
             self.simple_statement_result(result, writer).await?;
@@ -1003,20 +984,13 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         }
 
         let memory = Arc::clone(self.node.memory());
-        let rewritten = replace_namespace_query(original, normalized);
-        let (source, _normalized_allocation) = if !std::ptr::eq(rewritten, original) {
-            (Cow::Borrowed(rewritten), None)
-        } else if normalized.1.is_empty() {
+        let (source, _normalized_allocation) = if normalized.1.is_empty() {
             (Cow::Borrowed(normalized.0), None)
         } else {
             let allocation = memory.reserve(normalized.0.len() + normalized.1.len())?;
             (Cow::Owned([normalized.0, normalized.1].concat()), Some(allocation))
         };
-        let parsed = if keyword == KeywordPrefix::LocaleDependent {
-            StatementBatch::parse(&source, &memory, legacy_keyword_probe)
-        } else {
-            StatementBatch::parse(&source, &memory, |_| false)
-        };
+        let parsed = StatementBatch::parse(&source, &memory, |_| false);
         let mut batch = parsed.map_err(|error| SimpleQueryFailure::from_batch(error, &source, original, &memory))?;
         let single_autocommit = batch.is_single() && self.session.state().status() == TransactionStatus::Idle;
         while let Some(statement) = batch.next_for_execution() {
@@ -1087,18 +1061,6 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     }
 }
 
-fn legacy_keyword_probe(source: &str) -> bool {
-    source.as_bytes().get(..KEYWORDS_PREFIX.len()).is_some_and(|prefix| prefix.eq_ignore_ascii_case(KEYWORDS_PREFIX.as_bytes()))
-}
-
-fn keyword_shape() -> PreparedShape {
-    PreparedShape {
-        kind: PreparedKind::Keywords,
-        columns: Some(Arc::from([Column { name: "col1".into(), ty: PgType::VarChar, format: Format::Text }])),
-        parameter_count: 0,
-    }
-}
-
 fn control_shape(control: PreparedControl, declared_parameters: usize) -> Result<PreparedShape> {
     let statement = control.statement();
     let parameter_count = match statement.kind() {
@@ -1126,15 +1088,11 @@ fn sql_shape(prepared: PreparedSql, declared_parameters: usize) -> PreparedShape
 }
 
 /// Extended Parse reaches the reference's multi-statement grammar, as Simple Query does.
-fn extended_syntax_error(source: &str, original: &str, error: Anomaly, memory: &Arc<MemoryBudget>) -> Anomaly {
+fn extended_syntax_error(original: &str, error: Anomaly, memory: &Arc<MemoryBudget>) -> Anomaly {
     if error.category != AnomalyCategory::Incorrect || error.code != "xtdb/sql-error" {
         return error;
     }
-    let (body, suffix) = if source == DBEAVER_NAMESPACE_REPLACEMENT {
-        (source, "")
-    } else {
-        normalized_simple_text(original)
-    };
+    let (body, suffix) = normalized_simple_text(original);
     let replay = |source: &str| {
         StatementDiagnostic::from_batch(source, original, &error, memory)
     };
@@ -1181,36 +1139,6 @@ impl SimpleQueryFailure {
 enum SimpleQueryMarker {
     Empty,
     Semicolon,
-    Keywords,
-}
-
-const KEYWORDS_PREFIX: &str = "select string_agg(word, ',') from pg_catalog.pg_get_keywords()";
-const KEYWORDS_DATA_ROW: &[u8] = b"\0\x01\0\0\0\x04xtdb";
-
-#[derive(Debug, PartialEq, Eq)]
-enum KeywordPrefix {
-    MatchesEveryLocale,
-    LocaleDependent,
-    DoesNotMatch,
-}
-
-fn keyword_prefix((body, suffix): (&str, &str)) -> KeywordPrefix {
-    let mut characters = body.chars().chain(suffix.chars()).peekable();
-    let mut disposition = KeywordPrefix::MatchesEveryLocale;
-    for expected in KEYWORDS_PREFIX.chars() {
-        let Some(character) = characters.next() else { return KeywordPrefix::DoesNotMatch; };
-        match (expected, character) {
-            ('i', 'I') => {
-                let _ = characters.next_if_eq(&'\u{307}');
-                disposition = KeywordPrefix::LocaleDependent;
-            }
-            ('i', '\u{130}') => disposition = KeywordPrefix::LocaleDependent,
-            ('k', '\u{212a}') => (),
-            _ if character.eq_ignore_ascii_case(&expected) => (),
-            _ => return KeywordPrefix::DoesNotMatch,
-        }
-    }
-    disposition
 }
 
 fn simple_query_marker((body, suffix): (&str, &str)) -> Option<SimpleQueryMarker> {
@@ -1301,17 +1229,6 @@ fn bind_portal_columns(columns: &Arc<[Column]>, formats: &[Format], memory: &Arc
         .map(|(index, column)| Ok(Column { name: column.name.clone(), ty: column.ty, format: item_format(formats, columns.len(), index)? }))
         .collect::<Result<_>>()?;
     Ok((bound, Some(reservation)))
-}
-fn is_type_probe(source: &str) -> bool { let mut prior_space = false; source.chars().filter(|character| { let repeated = *character == ' ' && prior_space; prior_space = *character == ' '; !repeated }).collect::<String>() == "SELECT pg_type.oid, typname FROM pg_catalog.pg_type LEFT JOIN (select ns.oid as nspoid, ns.nspname, r.r from pg_namespace as ns join ( select s.r, (current_schemas(false))[s.r] as nspname from generate_series(1, array_upper(current_schemas(false), 1)) as s(r) ) as r using ( nspname ) ) as sp ON sp.nspoid = typnamespace WHERE typname = $1 ORDER BY sp.r, pg_type.oid DESC LIMIT 1" }
-const DBEAVER_NAMESPACE_QUERY: &str = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
-const DBEAVER_NAMESPACE_REPLACEMENT: &str = "SELECT n.oid,n.nspname,n.nspowner,n.nspacl,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
-
-fn replace_namespace_query<'source>(source: &'source str, (body, suffix): (&str, &str)) -> &'source str {
-    if body == DBEAVER_NAMESPACE_QUERY && suffix.is_empty() {
-        DBEAVER_NAMESPACE_REPLACEMENT
-    } else {
-        source
-    }
 }
 
 fn decode_transit_argument(
@@ -1826,83 +1743,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn namespace_rewrite_matches_only_the_complete_normalized_simple_query() {
-        let query = DBEAVER_NAMESPACE_QUERY;
-        let normalized = format!("\u{1c}\u{2003}{query};\t\r\n");
-        for source in [query, normalized.as_str()] {
-            let rewritten = replace_namespace_query(source, normalized_simple_text(source));
-            assert_eq!(rewritten, DBEAVER_NAMESPACE_REPLACEMENT);
-        }
-        for source in [
-            query.to_ascii_lowercase(),
-            format!("SELECT 1; {query}"),
-            format!("{query} "),
-            format!("{query};\u{2028}"),
-            format!("\u{a0}{query};"),
-        ] {
-            let rewritten = replace_namespace_query(&source, normalized_simple_text(&source));
-            assert!(std::ptr::eq(rewritten, source.as_str()));
-        }
-    }
-
-    #[test]
-    fn extended_namespace_rewrite_admits_only_syntax_growth_over_the_full_input() {
-        let original = DBEAVER_NAMESPACE_QUERY.len();
-        let rewritten = DBEAVER_NAMESPACE_REPLACEMENT.len();
-        let initial = original;
-        let growth = rewritten - original;
-        let short = MemoryBudget::new(initial + growth - 1);
-        let classification = short.reserve(initial).unwrap();
-        let error = StatementRead::reserve_rewrite(original, rewritten, &short).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(short.peak_bytes(), initial);
-        assert_eq!(short.used_bytes(), initial);
-        drop(classification);
-        assert_eq!(short.used_bytes(), 0);
-
-        let exact = MemoryBudget::new(initial + growth);
-        let classification = exact.reserve(initial).unwrap();
-        let extra = StatementRead::reserve_rewrite(original, rewritten, &exact).unwrap().unwrap();
-        assert_eq!(extra.bytes(), growth);
-        assert_eq!(exact.used_bytes(), rewritten);
-        for padded in [rewritten, rewritten + 1] {
-            assert!(StatementRead::reserve_rewrite(padded, rewritten, &exact).unwrap().is_none());
-        }
-        drop(extra);
-        assert_eq!(exact.used_bytes(), initial);
-        drop(classification);
-        assert_eq!(exact.used_bytes(), 0);
-    }
-
-    #[test]
-    fn keyword_prefix_distinguishes_openjdk_locale_independent_and_dependent_spellings() {
-        for (spelling, expected) in [
-            ("StriNG", KeywordPrefix::MatchesEveryLocale),
-            ("STRING", KeywordPrefix::LocaleDependent),
-            ("STR\u{130}NG", KeywordPrefix::LocaleDependent),
-            ("STRI\u{307}NG", KeywordPrefix::LocaleDependent),
-            ("STRi\u{307}NG", KeywordPrefix::DoesNotMatch),
-            ("STR\u{130}\u{307}NG", KeywordPrefix::DoesNotMatch),
-            ("STRI\u{323}\u{307}NG", KeywordPrefix::DoesNotMatch),
-            ("STRI\u{307}\u{307}NG", KeywordPrefix::DoesNotMatch),
-            ("STR\u{131}NG", KeywordPrefix::DoesNotMatch),
-            ("STRINGER", KeywordPrefix::DoesNotMatch),
-        ] {
-            let source = format!("SELECT {spelling}_AGG(word, ',') FROM pg_catalog.pg_get_\u{212a}EYWORDS();\u{2028}");
-            assert_eq!(keyword_prefix(normalized_simple_text(&source)), expected, "{source:?}");
-        }
-        let lower = KEYWORDS_PREFIX;
-        assert_eq!(keyword_prefix(normalized_simple_text(&format!("\u{1c}{lower}unexpected @"))), KeywordPrefix::MatchesEveryLocale);
-        for source in [
-            format!("SELECT 42; {lower}"),
-            lower.replacen('s', "\u{17f}", 1),
-            lower.trim_end_matches(')').to_owned(),
-        ] {
-            assert_eq!(keyword_prefix(normalized_simple_text(&source)), KeywordPrefix::DoesNotMatch, "{source:?}");
-        }
-    }
-
     /// A session on `xtdb`, a Multi writer placed on an in-memory test cell, which the caller keeps alive with the session.
     async fn test_frontend() -> (ProtocolSession<rtdb_session::node_runtime::Node>, rtdb_session::node_runtime::NodeDriver, rtdb_testkit::placed::TestCell) {
         use rtdb_budget::memory::MemoryBudget;
@@ -2086,70 +1926,6 @@ mod tests {
             frontend.message(&valid, &mut writer).await.unwrap();
             assert!(frontend.portals.remove("candidate").is_some());
         }
-        drop(frontend);
-        driver.close_without_run().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn extended_namespace_rewrite_holds_syntax_growth_through_plan_admission() {
-        let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
-        let baseline = memory.used_bytes();
-        let original = DBEAVER_NAMESPACE_QUERY;
-        let rewritten = DBEAVER_NAMESPACE_REPLACEMENT;
-        let padded = format!("{original}{}", " ".repeat(rewritten.len() - original.len()));
-
-        let scratch = MemoryBudget::new(32 << 20);
-        let mut options = rtdb_sql::PrepareOptions { search_path: frontend.options().into_search_path(), ..Default::default() };
-        assert!(rtdb_sql::parse_admitted_control_in(rewritten, &options, &scratch).unwrap().is_none());
-        let token = frontend.token();
-        let context = frontend.session.prepare_context(&token).await.unwrap();
-        let context_bytes = memory.used_bytes() - baseline;
-        let probe = context.memory.reserve(1).unwrap();
-        assert_eq!(memory.used_bytes(), baseline + context_bytes + 1);
-        drop(probe);
-        options.default_timezone = context.timezone.clone();
-        options.generate_series_end_exclusive = context.options.generate_series_end_exclusive;
-        let raw = rtdb_sql::prepare_in(rewritten, &context.catalog, &options, &scratch).unwrap();
-        assert_eq!(scratch.used_bytes(), 0);
-        let plan = rtdb_query::PreparedQuery::from_prepared(raw, &scratch).unwrap();
-        let plan_bytes = scratch.used_bytes();
-        drop((plan, context));
-        assert_eq!(scratch.used_bytes(), 0);
-        assert_eq!(memory.used_bytes(), baseline);
-
-        let limit = memory.limit_bytes();
-        let previous_peak = memory.peak_bytes();
-        let calibration = memory.reserve(limit / 2 - baseline).unwrap();
-        let calibration_floor = memory.used_bytes();
-        assert!(calibration_floor > previous_peak);
-        let prepared = frontend.prepare_client(&padded, Vec::new(), None).await.unwrap();
-        let successful_headroom = memory.peak_bytes() - calibration_floor;
-        let retained = memory.used_bytes() - calibration_floor;
-        assert!(successful_headroom >= plan_bytes);
-        assert!(matches!(prepared.ordinary_kind(), Some(PreparedKind::Query(query)) if query.source() == rewritten));
-        drop((prepared, calibration));
-        assert_eq!(memory.used_bytes(), baseline);
-
-        let short = memory.reserve(limit - baseline - plan_bytes + 1).unwrap();
-        for source in [padded.as_str(), original] {
-            let error = frontend.prepare_client(source, Vec::new(), None).await.err().unwrap();
-            assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-            assert_eq!(memory.used_bytes(), baseline + short.bytes());
-        }
-        drop(short);
-
-        let exact = memory.reserve(limit - baseline - successful_headroom).unwrap();
-        for source in [padded.as_str(), original] {
-            let prepared = frontend.prepare_client(source, Vec::new(), None).await.unwrap();
-            assert!(matches!(prepared.ordinary_kind(), Some(PreparedKind::Query(query)) if query.source() == rewritten));
-            assert_eq!(memory.used_bytes(), baseline + exact.bytes() + retained);
-            drop(prepared);
-            assert_eq!(memory.used_bytes(), baseline + exact.bytes());
-        }
-        assert_eq!(memory.peak_bytes(), limit);
-        drop(exact);
-        assert_eq!(memory.used_bytes(), baseline);
         drop(frontend);
         driver.close_without_run().await.unwrap();
     }

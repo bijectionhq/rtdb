@@ -1620,18 +1620,6 @@ async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_ba
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
 
-    let measured = rows(session.query_sql(
-        "SELECT index_name, definition_version, through_block, file_bytes \
-         FROM xt.live_ordered_index_storage WHERE schema_name = 'public' AND table_name = 'orders'",
-        vec![],
-    ).await.unwrap()).await;
-    let [entry] = measured.as_slice() else { panic!("Expected exactly one published index: {measured:?}"); };
-    let [Value::Utf8(name), Value::I64(version), Value::I64(through), Value::I64(bytes)] = entry.as_slice()
-    else { panic!("Expected one published index's metadata: {entry:?}"); };
-    assert_eq!(name, "orders_by_customer");
-    assert!(*version >= 0);
-    assert!(*through >= 0);
-    assert!(*bytes > 0);
     assert!(placed.head("xtdb").await.snapshot.trie_entries(&TableRef::new("public", "orders")).iter().all(|trie| trie.key.level() == 0));
 
     let warm = "SELECT _id FROM orders WHERE customer = 'a' ORDER BY priority, _id LIMIT 1";

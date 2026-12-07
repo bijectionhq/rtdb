@@ -47,7 +47,6 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition { source: TableSource::System(SystemTable::TrieStats), fields: "schema_name:s table_name:s trie_key:s level:i recency:date? trie_state:s data_file_size:l row_count:l? temporal_metadata:temporal?" },
     Definition { source: TableSource::System(SystemTable::Indexes), fields: "table:s name:s kind:s columns:ls partition_columns:ls generation:l options:tags" },
     Definition { source: TableSource::System(SystemTable::LiveTrieArtefacts), fields: "schema_name:s table_name:s object_key:s kind:s definition_name:s? definition_ordinal:l encoding:s definition_version:l historical:b file_size:l?" },
-    Definition { source: TableSource::System(SystemTable::LiveOrderedIndexStorage), fields: "schema_name:s table_name:s index_name:s definition_version:l through_block:l file_bytes:l" },
     Definition { source: TableSource::System(SystemTable::LiveTables), fields: "schema_name:s table_name:s row_count:l" },
     Definition { source: TableSource::System(SystemTable::LiveColumns), fields: "schema_name:s table_name:s col_name:s col_type:s" },
     Definition { source: TableSource::System(SystemTable::MetricsTimers), fields: "name:s tags:tags count:l mean_time:duration? p75_time:duration? p95_time:duration? p99_time:duration? p999_time:duration? max_time:duration?" },

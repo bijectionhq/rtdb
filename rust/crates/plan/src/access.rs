@@ -182,8 +182,7 @@ impl ScanKeys {
                     }
                     TableSource::System(
                         SystemTable::TrieStats
-                        | SystemTable::LiveTrieArtefacts
-                        | SystemTable::LiveOrderedIndexStorage,
+                        | SystemTable::LiveTrieArtefacts,
                     ) => {
                         keys.virtual_places = Some(TableKeys::Unbounded);
                     }

@@ -49,9 +49,6 @@ pub trait ScanEvaluator: BatchWork + Clone + Send + 'static {
 
     async fn evaluate_constant(&self, expression: &Expr) -> Result<Value>;
     async fn select_filter(&self, filter: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection>;
-    async fn open_retained_metadata_scan(&self, snapshot: &Snapshot, storage: &Arc<BufferPool>,
-        qualified: QualifiedTable, iids: Option<BTreeSet<Iid>>, names: &[&str], valid_time: TemporalFilter,
-    ) -> Result<Option<BoxBatchCursor>>;
 }
 
 #[derive(Clone, Copy)]
@@ -65,11 +62,6 @@ pub struct ScanPolicy {
 pub enum ScanHistory {
     Legacy,
     Admitted(Basis),
-}
-
-pub fn projects_retained_metadata(scan: &Scan) -> bool {
-    scan.table.source() == rtdb_plan::TableSource::Transactions
-        && scan.columns.iter().any(|field| field.name == "user_metadata")
 }
 
 pub fn point_resolver(
@@ -358,13 +350,12 @@ pub struct PartitionScan<W: ScanEvaluator> {
     candidate_iids: Option<CandidateIids>,
     /// Parallel to the scan's columns: the match each evaluates, if any.
     slots: Vec<Option<usize>>,
-    metadata_time: Option<Option<Value>>,
 }
 
 impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn new(read: PartitionRead<W>, observation: Arc<dyn ScanObservation>) -> Self {
         let slots = vec![None; read.scan.columns.len()];
-        Self { read, matches: Vec::new(), ranking: None, candidate_iids: None, slots, metadata_time: None, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
+        Self { read, matches: Vec::new(), ranking: None, candidate_iids: None, slots, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter: None, read_any_rows: false }
     }
     pub fn projected(mut self, matches: Vec<ScanMatch>, ranking: Option<RankProjection>,
@@ -407,7 +398,6 @@ fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>) -> Vec<String
 impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn can_filter_before_gather(&self) -> bool {
         self.read.scan.access.is_plain()
-            && !projects_retained_metadata(&self.read.scan)
             && !self.read.policy.range_event_positions
     }
 
@@ -1063,9 +1053,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         filtered: bool, predicate_page: Option<(&Schema, &ColumnBatch)>,
     ) -> Result<ColumnBatch> {
         let evidence = self.read.policy.range_event_positions;
-        let mut metadata = crate::retained_metadata::MetadataRead {
-            read: &self.read, metadata_time: &mut self.metadata_time,
-        }.retained_transaction_metadata(rows, batches).await?;
         let page = &self.pages.entries[page].source;
         let memory = self.read.evaluator.memory();
         let output = gather_with_funded_columns(rows, batches, &self.read.scan.columns, memory, |position| {
@@ -1085,9 +1072,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 return self.rank_column(ranking, rows, batches).map(|column| Some((column, None)));
             }
             if let Some((column, charge)) = history_column(&field.name, rows, batches, evidence, memory)? {
-                return Ok(Some((column, Some(charge))));
-            }
-            if field.name == "user_metadata" && let Some((column, charge)) = metadata.take() {
                 return Ok(Some((column, Some(charge))));
             }
             if let Some(slot) = self.slots[position] {

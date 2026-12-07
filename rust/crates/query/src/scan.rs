@@ -602,26 +602,6 @@ impl ScanEvaluator for Execution {
         admitted_predicate_selection(input, &filter.predicate, &filter.schema, &self.expressions(),
             Some(&filter.compiled), Some(&filter.admission)).await
     }
-
-    async fn open_retained_metadata_scan(&self, snapshot: &Snapshot, storage: &Arc<BufferPool>,
-        qualified: rtdb_plan::QualifiedTable, iids: Option<BTreeSet<Iid>>, names: &[&str], valid_time: TemporalFilter,
-    ) -> Result<Option<BoxBatchCursor>> {
-        let Some(table) = self.context.catalog.table(&qualified)? else { return Ok(None); };
-        let columns = names.iter().enumerate().map(|(index, name)| rtdb_plan::Field {
-            id: rtdb_plan::ColumnId(index as u32), name: (*name).to_owned(),
-            qualifier: None, qualified_only: false, unnamed: false, data_type: table.scan_column_type(name),
-        }).collect();
-        let scan = Scan {
-            table, columns, valid_time, system_time: TemporalFilter::Default, clamp_valid_time: false,
-            access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(),
-        };
-        let admission = ScanAdmission::normalize(scan, &self.context.catalog, std::slice::from_ref(snapshot),
-            self.parameters.as_parameters(), None)?;
-        let search_queries = SearchQueries::default();
-        let constants = ExecutionConstants { execution: self, search_queries: &search_queries };
-        Box::pin(open_primary_partition(admission, self, snapshot, storage, &constants, None))
-            .await.map(|cursor| Some(Box::new(cursor) as BoxBatchCursor))
-    }
 }
 
 #[cfg(test)]
@@ -3648,63 +3628,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
         drop(cursor);
         assert_eq!(memory.used_bytes(), 0);
     }
-
-    #[tokio::test]
-    async fn retained_metadata_uses_the_captured_clock_and_keeps_receipt_and_original_cells() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-        let memory = MemoryBudget::new(1 << 24);
-        let table = TableRef::new("xt", "txs");
-        let receipts = TableRef::new("xt", "idempotency_receipts");
-        let head = TransactionKey { tx_id: TxId(2), system_time: Timestamp(100) };
-        let timestamp = |value| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
-        let metadata = |byte| Value::Struct(StructFields::from([("payload".into(), Value::Binary(vec![byte; 64]))]));
-        let mut write = TransactionBuffer::new(state.value().snapshot(), head, Arc::clone(&memory)).unwrap();
-        for id in 0..3 {
-            write.put(table.clone(), StructFields::from([
-                ("_id".into(), Value::I64(id)), ("system_time".into(), timestamp(100)), ("receipt_time".into(), timestamp(20)),
-                ("user_metadata".into(), metadata(id as u8)),
-            ]), Interval::ALL).unwrap();
-        }
-        for (id, value) in [(0, metadata(42)), (1, Value::Null)] {
-            write.put(receipts.clone(), StructFields::from([
-                ("_id".into(), Value::I64(id)), ("user_metadata".into(), value),
-            ]), Interval::from_micros(10, 50).unwrap()).unwrap();
-        }
-        state.apply(&write.stage().unwrap()).unwrap();
-
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
-        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
-        let table = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
-        let columns = ["_id", "user_metadata"].into_iter().enumerate().map(|(index, name)| Field {
-            id: ColumnId(index as u32), name: name.into(), qualifier: None, qualified_only: false,
-            unnamed: false, data_type: table.scan_column_type(name),
-        }).collect();
-        let scan = Scan {
-            table, columns, valid_time: TemporalFilter::All, system_time: TemporalFilter::Default,
-            clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
-        };
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(1_000), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-        let execution = Execution {
-            parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: OuterRows::empty(&memory).unwrap(), context, bindings: None, analysis: None,
-        };
-        let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
-        let mut pages = Vec::new();
-        while let Some(page) = cursor.next_batch().await.unwrap() { pages.push(page); }
-        drop((cursor, state));
-        let mut values = BTreeMap::new();
-        for page in pages {
-            assert_eq!(page.columns.len(), 2);
-            assert!(matches!(&page.columns[1], Column::Selected(_)));
-            for row in 0..page.len {
-                let Value::I64(id) = page.columns[0].value(row).unwrap() else { panic!("Expected a transaction id"); };
-                values.insert(id, page.columns[1].value(row).unwrap());
-            }
-        }
-        assert_eq!(values, BTreeMap::from([(0, metadata(42)), (1, Value::Null), (2, metadata(2))]));
-    }
-
 
     #[tokio::test]
     async fn bj_table_binding_exposes_no_archive_position_columns() {

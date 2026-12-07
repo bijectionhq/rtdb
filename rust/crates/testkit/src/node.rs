@@ -67,7 +67,6 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
             rtdb_metrics::arrow_flow::install(clock);
         },
         ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ORDERED_RUNTIME)),
-        ordered_inventory: || Arc::new(rtdb_ordered_index::Inventory::new(ORDERED_RUNTIME)),
     };
     Node::open_with_memory(options, services, memory, assembly).await
 }

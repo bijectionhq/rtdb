@@ -254,21 +254,6 @@ pub trait StatementResidency: Send + Sync {
     async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<StatementPartitions>>;
 }
 
-#[derive(Clone, Debug)]
-pub struct OrderedIndexStorage {
-    pub table: TableRef,
-    pub name: String,
-    pub version: i64,
-    pub through_block: i64,
-    pub bytes: i64,
-}
-
-#[async_trait::async_trait]
-pub trait OrderedIndexInventory: Send + Sync {
-    /// Resolve the published index files for the database in this query's captured catalog.
-    async fn sample(&self, database: &str, context: &QueryContext) -> Result<rtdb_observe::CatalogRows<OrderedIndexStorage>>;
-}
-
 #[derive(Clone)]
 pub struct CatalogSnapshot {
     pub(crate) default_database: String,
@@ -276,7 +261,6 @@ pub struct CatalogSnapshot {
     transaction_scoped: bool,
     restricted_table: Option<(QualifiedTable, Option<CandidateIids>)>,
     pub(crate) runtime: Option<Arc<dyn CatalogRuntime>>,
-    pub(crate) ordered_indexes: Option<Arc<dyn OrderedIndexInventory>>,
     pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
     read_lease: Option<Arc<rtdb_unit_store::ReadLease>>,
@@ -303,14 +287,10 @@ impl CatalogSnapshot {
         if transaction_scoped && databases.get(&default_database).is_none_or(|database| !database.snapshot().resolves_one_read()) {
             return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
         }
-        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, restricted_table: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), statement_residency: None })
+        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, restricted_table: None, runtime: None, fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), statement_residency: None })
     }
 
     pub fn with_runtime(mut self, runtime: Arc<dyn CatalogRuntime>) -> Self { self.runtime = Some(runtime); self }
-    pub fn with_ordered_indexes(mut self, inventory: Arc<dyn OrderedIndexInventory>) -> Self {
-        self.ordered_indexes = Some(inventory);
-        self
-    }
     /// Splits this catalog's scans into fragments wherever `fragmenter` asks.
     pub fn with_fragmenter(mut self, fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>, origin: Option<rtdb_query_scan::FragmentOrigin>) -> Self {
         self.fragmenter = fragmenter;

@@ -190,15 +190,6 @@ impl StatementRead {
         QueryCursor::from_rows(schema, vec![vec![value]], context, reservation).map(ResultCursor)
     }
 
-    pub fn reserve_rewrite(
-        original_bytes: usize, rewritten_bytes: usize, memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<Arc<rtdb_budget::memory::MemoryReservation>>> {
-        if rewritten_bytes <= original_bytes {
-            return Ok(None);
-        }
-        memory.reserve(rewritten_bytes - original_bytes).map(Some)
-    }
-
     pub fn memory(&self) -> &Arc<MemoryBudget> {
         &self.0.memory
     }

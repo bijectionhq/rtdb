@@ -70,7 +70,7 @@ impl AccessPathSelection<'_> {
     }
 
     pub(crate) async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usize>, projection: &[usize]) -> Result<Option<OrderedScan>> {
-        if scan.access.ordered().is_none() || rtdb_query_scan::projects_retained_metadata(scan) {
+        if scan.access.ordered().is_none() {
             return Ok(None);
         }
         let context = &execution.context;
