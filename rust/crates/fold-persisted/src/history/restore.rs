@@ -17,7 +17,9 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timest
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
-use crate::meta::{Defined, FoldMeta, ForkCap, Head, Map};
+use rtdb_value::coord::Cut as Basis;
+
+use crate::meta::{Defined, FoldMeta, ForkCap, Map};
 
 use super::{Definitions, Lineage};
 
@@ -84,109 +86,102 @@ impl<K> Restore<K> {
 
 impl FoldMeta {
     /// This fold restored by `restore`, whose record lies above its head.
-    /// Only the definitions and the custody groups' creations take their value at the restore's time, so a revocation,
-    /// a transfer or a condemned key after it stays in force.
+    /// Each register folds the restore on its own: the lineage records it and caps what it undid
+    /// ([`Lineage::restore`]), the definitions go back to those set by its time ([`Definitions::restore`]) and the
+    /// source rewinds. Every other register (retention, admitted schemas, erasure, placement and census) is monotone or
+    /// erasure state and keeps its value, so a revocation, a transfer or a condemned key after the restore stays in force.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
-        let Restore { position, cap, at, through, root, kept, scope_change, previous_marker } = restore;
-        if at <= self.head.cut.basis.position() || position > self.head.cut.basis.position() || cap >= self.head.cut.system_time {
+        let head = self.head.cut;
+        let (cap, at) = (restore.cap, restore.at);
+        if at <= head.basis.position() || restore.position > head.basis.position() || cap >= head.system_time {
             return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
         }
-        if previous_marker.is_some_and(|prev| prev == 0 || prev >= at)
-            || self.lineage.last_restore_marker().is_some_and(|last| previous_marker != Some(last))
-        {
-            return Err(Anomaly::incorrect("rtdb/restore-chain", "A restore must name its predecessor restore marker"));
-        }
-        let mut pinned = self.clone();
-        if let Some(kept) = &kept {
-            pinned.lineage.fork_pins.pin_fork(kept.child, PinnedRoot { at: through, root })?;
-        }
-        let FoldMeta {
-            head: Head { cut: head, witnessed_lo },
-            lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: mut fork_caps, restores: mut restores, evicted_restore: mut evicted_restore, kept_names: mut kept_names, fork_pins },
-            definitions: Definitions { tables: definitions, changed: _ },
-            retention,
-            admitted,
-            erasure,
-            source,
-            shard_placement,
-            census,
-            census_registers,
-            filtered_birth_census,
-            limits,
-        } = pinned;
+        let mut next = self.clone();
+        next.lineage.restore(restore)?;
+        next.definitions.restore(cap, head.basis);
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
-        let source = source.rewind(head.basis.database_id(), at)?;
-        let definitions = definitions.iter().filter_map(|(table, history)| {
-            let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
-            (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
-        }).collect::<Map<_, _>>();
-        restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });
-        if restores.len() > MAX_RESTORES {
-            let evicted = restores.remove(0);
-            evicted_restore = Some(evicted.mark());
-            if let Some(kept) = evicted.kept {
-                kept_names.remove(&kept);
-            }
-        }
-        if let Some(KeptFork { child, name }) = kept {
-            kept_names.insert(child, name);
-        }
-        fork_caps.push(ForkCap { at, position, system_time: cap });
-        Ok(Self {
-            head: Head { cut: head, witnessed_lo },
-            lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names, fork_pins },
-            definitions: Definitions { tables: definitions, changed: Some(head.basis) },
-            retention,
-            admitted,
-            erasure,
-            source,
-            limits,
-            shard_placement,
-            census,
-            census_registers,
-            filtered_birth_census,
-        })
+        next.source = next.source.rewind(head.basis.database_id(), at)?;
+        Ok(next)
     }
 
-    /// This fold's global replica restored by home's `restore` (SHARD-v1 §8 "Restore", V6): the definitions and the
-    /// custody groups go back to what they were at the restore's cut, exactly as [`FoldMeta::restored`] takes them back,
-    /// and everything else stays. It is the restore of a shard whose own head is at or below the cap: the shard has no
-    /// row or file to undo, yet it applied home's global records after the cap, each stamped at home's version and time
+    /// This fold's global replica restored by home's `restore` (SHARD-v1 §8 "Restore", V6): the definitions go back to
+    /// what they were at the restore's cut, exactly as [`FoldMeta::restored`] takes them back, and everything else
+    /// stays. It is the restore of a shard whose own head is at or below the cap: the shard has no row or file to undo,
+    /// yet it applied home's global records after the cap, each stamped at home's version and time
     /// ([`FoldMeta::apply_global`]), so the cut is home's, `(restore.position, restore.cap)`, and a catalog it changes
     /// is changed at the restore's own version. The restore is recorded among the lineage's restores, as every shard and
-    /// home record it: a version in its undone interval `(position, at)` reads as undone here as on home
-    /// ([`FoldMeta::check_not_undone`]), and the shard's next restore names it as its predecessor.
+    /// home record it ([`Lineage::record_restore`]), with no cap and no pin: a version in its undone interval
+    /// `(position, at)` reads as undone here as on home ([`FoldMeta::check_not_undone`]), and the shard's next restore
+    /// names it as its predecessor.
     pub fn restored_global_replica(&self, restore: RestoreRecord) -> Self {
-        let Restore { position, cap, at, through, root, kept, scope_change, previous_marker } = restore;
         let mut restored = self.clone();
-        let definitions = definitions_set_by(&self.definitions.tables, cap);
-        if definitions != self.definitions.tables {
-            let changed = rtdb_value::coord::Cut::new(self.head.cut.basis.database_id(), at);
-            restored.definitions = Definitions { tables: definitions, changed: Some(changed) };
-        }
-        let lineage = &mut restored.lineage;
-        let child = kept.as_ref().map(|kept| kept.child);
-        lineage.restores.push(Restore { position, cap, at, through, root, kept: child, scope_change, previous_marker });
-        if lineage.restores.len() > MAX_RESTORES {
-            let evicted = lineage.restores.remove(0);
-            lineage.evicted_restore = Some(evicted.mark());
-            if let Some(kept) = evicted.kept {
-                lineage.kept_names.remove(&kept);
-            }
-        }
-        if let Some(KeptFork { child, name }) = kept {
-            lineage.kept_names.insert(child, name);
-        }
+        let changed = rtdb_value::coord::Cut::new(self.head.cut.basis.database_id(), restore.at);
+        restored.definitions.restore_replica(restore.cap, changed);
+        restored.lineage.record_restore(restore);
         restored
     }
 }
 
-/// Each table's definitions set by `cap`, without the tables that had none then: what [`FoldMeta::restored`] keeps.
+impl Definitions {
+    /// The definitions home's restore to `cap` keeps, those set by `cap`, the catalog changed at the head `changed`.
+    pub(crate) fn restore(&mut self, cap: Timestamp, changed: Basis) {
+        self.tables = definitions_set_by(&self.tables, cap);
+        self.changed = Some(changed);
+    }
+
+    /// The definitions a shard's global replica keeps for home's restore to `cap`: those set by `cap`, the catalog
+    /// changed at the restore's version `changed` only when the restore takes a definition back.
+    pub(crate) fn restore_replica(&mut self, cap: Timestamp, changed: Basis) {
+        let definitions = definitions_set_by(&self.tables, cap);
+        if definitions != self.tables {
+            *self = Definitions { tables: definitions, changed: Some(changed) };
+        }
+    }
+}
+
+/// Each table's definitions set by `cap`, without the tables that had none then: what a restore keeps.
 fn definitions_set_by(definitions: &Map<TableRef, Arc<Vec<Defined>>>, cap: Timestamp) -> Map<TableRef, Arc<Vec<Defined>>> {
     definitions.iter().filter_map(|(table, history)| {
         let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
         (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
     }).collect()
+}
+
+impl Lineage {
+    /// Home's restore folded into the lineage: it must name its predecessor restore marker, it pins the restored root
+    /// for the fork that keeps the undone head, it is recorded among the restores, and it caps every file the catalog
+    /// admitted before its record. The birth edge, depth, ancestors and earlier caps stay as they were.
+    pub(crate) fn restore(&mut self, restore: RestoreRecord) -> Result<()> {
+        let (position, cap, at) = (restore.position, restore.cap, restore.at);
+        if restore.previous_marker.is_some_and(|prev| prev == 0 || prev >= at)
+            || self.last_restore_marker().is_some_and(|last| restore.previous_marker != Some(last))
+        {
+            return Err(Anomaly::incorrect("rtdb/restore-chain", "A restore must name its predecessor restore marker"));
+        }
+        if let Some(kept) = &restore.kept {
+            self.fork_pins.pin_fork(kept.child, PinnedRoot { at: restore.through, root: restore.root })?;
+        }
+        self.record_restore(restore);
+        self.caps.push(ForkCap { at, position, system_time: cap });
+        Ok(())
+    }
+
+    /// Records `restore` among the restores the change feeds report, evicting the oldest past [`MAX_RESTORES`] with
+    /// its kept name, and names the fork that keeps its undone head.
+    pub(crate) fn record_restore(&mut self, restore: RestoreRecord) {
+        let Restore { position, cap, at, through, root, kept, scope_change, previous_marker } = restore;
+        self.restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });
+        if self.restores.len() > MAX_RESTORES {
+            let evicted = self.restores.remove(0);
+            self.evicted_restore = Some(evicted.mark());
+            if let Some(kept) = evicted.kept {
+                self.kept_names.remove(&kept);
+            }
+        }
+        if let Some(KeptFork { child, name }) = kept {
+            self.kept_names.insert(child, name);
+        }
+    }
 }
 
 impl Lineage {

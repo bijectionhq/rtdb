@@ -964,15 +964,21 @@ class ShellTests(unittest.TestCase):
     def test_an_idle_shard_records_home_s_restore(self):
         shell = "shard-restore"
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
-        push = "lineage.restores.push(Restore { position, cap, at, through, root, kept: child, scope_change, previous_marker });"
+        home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
+        push = "self.restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
+        recorded = "        restored.lineage.record_restore(restore);\n        restored\n    }"
         for law, original, replacement in (
-            (replica, push, "let _ = child;"),
-            (replica, push, push.replace("Restore { position,", "Restore { position: position.min(self.head.cut.basis.position()),")),
-            (replica, "        if lineage.restores.len() > MAX_RESTORES {", "        if false {"),
-            (replica, "        restored\n    }",
-             "        restored.lineage.fork_caps.push(ForkCap { at, position, system_time: cap });\n        restored\n    }"),
-            ("home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork",
-             "        if restores.len() > MAX_RESTORES {", "        if false {"),
+            (replica, recorded, "        restored\n    }"),
+            (replica, recorded,
+             "        restored.lineage.record_restore(restore);\n        restored.lineage.caps.push(ForkCap { at: 0, position: 0, system_time: Timestamp::MIN });\n        restored\n    }"),
+            (replica, "        let mut restored = self.clone();\n        let changed",
+             "        let mut restored = self.clone();\n        restored.lineage.fork_pins = Default::default();\n        let changed"),
+            (replica, push, push.replace("Restore { position,", "Restore { position: position.min(at),")),
+            (replica, "        if self.restores.len() > MAX_RESTORES {", "        if false {"),
+            (home, "        if self.restores.len() > MAX_RESTORES {", "        if false {"),
+            (home, push, "let _ = kept;"),
+            (home, "|| self.last_restore_marker().is_some_and(|last| restore.previous_marker != Some(last))", "|| false"),
+            (home, "        self.kept_names.insert(child, name);", ""),
             ("a version strictly inside a kept or evicted restore's undone interval is undone, newest first, and the last marker chains",
              ".find(|mark| mark.position < position && position < mark.at)\n    }\n\n    /// The marker position",
              ".find(|mark| mark.position <= position && position < mark.at)\n    }\n\n    /// The marker position"),
@@ -997,8 +1003,11 @@ class ShellTests(unittest.TestCase):
             ("positional definition and table lookups go through lookup_basis",
              "self.definitions.tables(self.lookup_basis(basis))", "self.definitions.tables(basis)"),
             ("a replica restore takes definitions back to home's cap and changes the catalog at the restore's version",
-             "definitions_set_by(&self.definitions.tables, cap)",
-             "self.definitions.tables.clone()"),
+             "definitions_set_by(&self.tables, cap);\n        if definitions",
+             "self.tables.clone();\n        if definitions"),
+            ("a replica restore takes definitions back to home's cap and changes the catalog at the restore's version",
+             "database_id(), restore.at);\n        restored.definitions.restore_replica",
+             "database_id(), restore.position);\n        restored.definitions.restore_replica"),
             ("the speculative head folds a global effect at home's version and time, durable and staged",
              "meta.apply_global(effect.clone(), version, time).map(Arc::new)", "meta.apply(effect.clone()).map(Arc::new)"),
             ("a replay folds a global transaction's table-free effects at its version and the time it took",
@@ -2976,16 +2985,19 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
 
     def test_inherited_rewind_cannot_reset_the_birth_edge_caps_or_erasure_state(self):
-        lineage = ("lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, "
-                   "ancestors, caps: fork_caps,")
-        erasure = ("admitted,\n            erasure,\n            source,\n            limits,")
         law = "rewind keeps the existing birth edge caps and erasure state"
+        composed = "        let mut next = self.clone();\n        next.lineage.restore(restore)?;"
+        capped = "        self.record_restore(restore);\n        self.caps.push(ForkCap { at, position, system_time: cap });"
         self.check_rejected_replacements(
-            "inherited-restore", law, lineage,
-            (lineage.replace("edge,", "edge: None,"), lineage.replace("caps: fork_caps", "caps: Vec::new()")),
+            "inherited-restore", law, composed,
+            (composed.replace("self.clone();", "self.clone();\n        next.erasure = Default::default();"),
+             composed.replace("self.clone()", "FoldMeta::new(self.head.cut.basis.database_id())")),
         )
         self.check_rejected_replacements(
-            "inherited-restore", law, erasure, (erasure.replace("erasure,", "erasure: Default::default(),"),),
+            "inherited-restore", law, capped,
+            ("        self.edge = None;\n" + capped,
+             capped.replace("self.caps.push(ForkCap { at, position, system_time: cap });",
+                            "self.caps = vec![ForkCap { at, position, system_time: cap }];")),
         )
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
@@ -4171,13 +4183,28 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "restore leaves the source cursor in place and requires rebinding",
-            "let source = source.rewind(head.basis.database_id(), at)?;",
-            ("let source = source;",),
+            "next.source = next.source.rewind(head.basis.database_id(), at)?;",
+            ("next.source = next.source.clone();",),
         )
         self.check_rejected_replacements(
             shell, "restore adds its cap while preserving monotone subfolds",
-            "            erasure,\n            source,\n            limits,\n",
-            ("            erasure: Default::default(),\n            source,\n            limits,\n",),
+            "        next.definitions.restore(cap, head.basis);\n",
+            ("        next.definitions.restore(cap, head.basis);\n        next.erasure = Default::default();\n",),
+        )
+        self.check_rejected_replacements(
+            shell, "restoration folds the kept fork pin before reconstructing metadata",
+            "self.fork_pins.pin_fork(kept.child, PinnedRoot { at: restore.through, root: restore.root })?;",
+            ("let _ = kept;",),
+        )
+        self.check_rejected_replacements(
+            shell, "restore clips definitions only through its selected cut",
+            "self.tables = definitions_set_by(&self.tables, cap);",
+            ("self.tables = self.tables.clone();",),
+        )
+        self.check_rejected_replacements(
+            shell, "restore clips definitions only through its selected cut",
+            ".filter(|defined| defined.set_by(cap)).cloned()",
+            (".cloned()",),
         )
 
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
