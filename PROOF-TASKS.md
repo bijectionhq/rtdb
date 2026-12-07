@@ -1233,7 +1233,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: key the decision's read at the home iid of a placed row, stage a put before the record's `Effect::Place`, or let a delete by `_id` alone of a table placed by another column stage.
 - note (RT-A): the `ordered_effect_composition` and `ordinary_store_selection` Lean bindings were deleted with the ordered-Store engine (cfe4648e61); the obligation is proved in `RTDB.Writer.PlacedKeys` and bound in `shells/placed-row-keys.json`.
 - ruling: defect. Candidate::write must emit DeletePlaced at the keyed iid, as delete_at does; routed to source.
-- status (placed-ttl-delete): claimed RT-A 2026-12-07 (source landed in 602ba54be7)
+- status (placed-ttl-delete): written 13241349d2 (source landed in 602ba54be7)
 
 ## Anchored receipts are read where they are written
 
@@ -1247,7 +1247,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 F6: `image_complete` per shard root of the root of roots
 
-- status: todo
+- status: claimed RT-A 2026-12-07
 - files: `rust/crates/fold-persisted/src/pages/pages/shards.rs` (`ShardRoot`, `exact_read_root`, `ShardRoot::serves_exact_read`), `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::{with_shard_roots, shard_roots_at, with_frontier}`, `FoldImage::frontier`), `rust/crates/fold-persisted/src/pages/pages/tables.rs` (`image_complete`), `rust/crates/format/src/envelope/chained.rs` (`CheckpointPublish.frontier`), `verification/rtdb/RTDB/Repr/Flush.lean` (`imageComplete`).
 - obligation: a database's image at version `v` is the union over shards of each shard's image at `v`. For every shard `s` listed in home's root of roots, `image_complete` holds of `s`'s root against that entry's `frontier` (the shard root's own `FoldImage::frontier(through)`, equal to the entry's), never its `through`; and an exact read at `v` built from, for each shard, `exact_read_root(roots_s, v)` plus `s`'s stream in `(frontier_s, v]` sees exactly the versions `≤ v` of every place, each from the one shard owning it at that version (V3). With one shard (no entries, `frontier = through`), the statement is the F1 `imageComplete` theorem.
 - maps-to: SHARD-v1 §4 (exact read at a past `v`), §8 (root of roots) and §11 F6.
@@ -1888,7 +1888,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## A TTL put to a column-placed table deletes its row at the placed iid
 
-- status: claimed RT-A 2026-12-07 (as placed-ttl-delete)
+- status: written 13241349d2 (as placed-ttl-delete)
 - note (RT-A): proved with the placed-row keying task, in `RTDB.Writer.PlacedKeys` (`a_ttl_delete_is_staged_where_its_put_was`) and bound in `shells/placed-row-keys.json`.
 - files: `rust/crates/tx/src/transact/candidate.rs` (`Candidate::write`).
 - obligation: the delete `write` splits off a put at its TTL's expiry is `Effect::DeletePlaced` at the iid the decision keyed the row at when the table is placed by a column other than `_id` (as `delete_at` stages it), so a put the decision accepts never fails staging with `rtdb.place/locality`; for an unplaced table and a table placed by `_id` it stays `Effect::Delete` by `_id`, so such a request encodes and stages as before (N = 1).
