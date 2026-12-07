@@ -22,12 +22,11 @@ The cell executable is `target/debug/rtdb-multi`.
 The `s3` and `aws` features enable S3 registers and AWS Private CA identity issuance.
 Run `./target/debug/rtdb-multi --build-info` from the repository root to check the built executable's version and protocol.
 
-See link:../dev/doc/crate-graph-target.md[crate architecture] and link:../dev/doc/rtdb-native-runtime.adoc[native runtime reference] for crate boundaries, operational surfaces, and packaging documentation.
+See link:../dev/architecture/README.md[crate architecture] and link:../spec/rtdb.allium[system specifications] for crate boundaries and subsystem records.
 
 == Local development
 
 For local Multi development, use a loopback `rtdb-multi node --local` with file-backed registers and a local storage domain.
-See the link:../dev/doc/rtdb-native-runtime.adoc[configuration and client settings] for the node process.
 
 == Ownership
 

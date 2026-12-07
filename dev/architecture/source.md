@@ -1,0 +1,10 @@
+# Source subsystem
+
+Spec: [source.allium](../../spec/source.allium) · Lean namespace: `RTDB.Source` · Crates: `rtdb-source-state`, `rtdb-record-decode`, `rtdb-pg-codec`, `rtdb-outbound`, `rtdb-source`, `rtdb-source-postgres`, `rtdb-source-kafka`.
+
+## Scope and invariants
+
+`rtdb-source-state` owns persisted source values (`SourceBinding`, `Mark`, `Cursor`, `Frontier`, `UpstreamId`, `DecodeEnvironment`, `PendingRelease`) and the passive `SourceRegister`.
+`rtdb-source` owns the closed `SourceKinds` registry, `SourceSupervisor` Active Object, per-site fault classification (`UpstreamOutage` vs binding-halting faults), payload-free quarantine routing, head-free upstream lease release, and stateless wake probing.
+`rtdb-source-postgres` and `rtdb-source-kafka` are passive adapters over `rtdb-outbound`, `rtdb-record-decode`, and `rtdb-pg-codec`; every transition routes through `Request::Source` and `decide_kernel`, and upstream acknowledgement uses `CommittedThrough` alone.
+`rtdb-source-import` translates legacy Java properties, JAAS, keystores, Connect converters/SMTs, and date patterns offline into typed source bindings.

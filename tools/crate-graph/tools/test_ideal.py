@@ -112,8 +112,8 @@ class Architecture(unittest.TestCase):
         doc[0], doc[1] = doc[1], doc[0]
         doc[-1] = doc[-1].replace('Move binding.', 'Move execution.')
         self.assertEqual(ideal.check_doc('\n'.join(doc), allowed), [
-            'layer order differs between crate-graph-target.md and ideal.py',
-            'normal rtdb-query -> rtdb-sql differs between crate-graph-target.md and inversions.allow',
+            'layer order differs between README.md and ideal.py',
+            'normal rtdb-query -> rtdb-sql differs between README.md and inversions.allow',
         ])
 
     def test_literal_path_cannot_mount_another_package_in_any_configuration(self):

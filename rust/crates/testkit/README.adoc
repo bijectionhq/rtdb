@@ -1,4 +1,3 @@
 = rtdb-testkit
 
 Supplies shared fixtures for storage, logs and placed databases.
-Its band is `test`.

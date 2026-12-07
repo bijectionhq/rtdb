@@ -1,4 +1,4 @@
-"""Check and report the RTDB workspace boundaries in dev/doc/crate-graph-target.md."""
+"""Check and report the RTDB workspace boundaries in dev/architecture/README.md."""
 
 import json
 from pathlib import Path
@@ -13,7 +13,7 @@ import graphlib
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 ALLOW = HERE / 'inversions.allow'
-TARGET = REPO / 'dev/doc/crate-graph-target.md'
+TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history observe pg-codec record-decode seal source-state sql-syntax text value wire',

@@ -1,8 +1,6 @@
 = Native embedded ABI
 
 Exposes the in-process RTDB service hosted by `rtdb_host` through one versioned C ABI function table.
-Its band is `process`.
-
 == ABI table
 
 `rtdb-ffi` exports a single symbol `rtdb_abi_v2()` returning a pointer to an immutable `RtdbAbi` struct containing `{ major, size, non-null fn pointers... }`.

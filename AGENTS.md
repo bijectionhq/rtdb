@@ -16,10 +16,10 @@ RTDB is a Rust workspace built with Cargo.
 * Do not re-run a test that already passed on unchanged code, and do not build or test for documentation, spec or comment-only changes.
 * Still write the regression tests a change needs, in the same commit as the change.
   Report anything you did not run as unverified; never describe unexecuted tests as passing.
-* Check crate layering against `dev/doc/crate-graph-target.md` before adding any dependency edge.
+* Check crate layering against `dev/architecture/README.md` before adding any dependency edge.
 * Run `dev/lint-vocabulary.sh` before every push.
 
-See developer documentation in `dev/`: `dev/CODING.adoc` carries the conventions code is held to, `dev/README.adoc` covers setup and tooling, and `dev/doc/` carries architecture and design documents.
+See developer documentation in `dev/`: `dev/CODING.adoc` carries the conventions code is held to, `dev/README.adoc` covers setup and tooling, and `dev/architecture/` carries the crate taxonomy and subsystem architecture records.
 
 We develop using tidy-first methodology — separate equivalence changes (moves, renames, extractions) from behaviour changes in distinct commits.
 Make illegal states unrepresentable: prefer sealed enums, narrow port traits, and explicit construction over runtime flags or fallback arms.

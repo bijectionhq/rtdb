@@ -1,4 +1,3 @@
 = rtdb-identity-issuer
 
 Runs the certificate issuance entry point.
-Its band is `process`.

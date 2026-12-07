@@ -1,4 +1,3 @@
 = rtdb-ordered-index
 
 Maintains and reads ordered secondary-index runs.
-Its band is `fold`.

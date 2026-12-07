@@ -11,7 +11,7 @@ RTDB is an immutable, bitemporal SQL and XTQL database written in Rust, built on
 
 == Development
 
-See link:dev/README.adoc[Developing RTDB], link:dev/CODING.adoc[Coding practices], and link:dev/doc/crate-graph-target.md[Crate architecture].
+See link:dev/README.adoc[Developing RTDB], link:dev/CODING.adoc[Coding practices], link:dev/architecture/README.md[Crate architecture], and link:spec/rtdb.allium[System guarantees].
 
 == License
 

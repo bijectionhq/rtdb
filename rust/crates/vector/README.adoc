@@ -1,4 +1,3 @@
 = rtdb-vector
 
 Builds and searches approximate nearest-neighbour index artefacts.
-Its band is `fold`.

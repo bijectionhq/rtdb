@@ -1,4 +1,3 @@
 = rtdb-erasure
 
 Executes reachability collection and physical erasure.
-Its band is `erasure`.

@@ -1,4 +1,3 @@
 = rtdb-multi
 
 Launches Multi node, worker, ingress and control processes.
-Its band is `process`.

@@ -7,8 +7,8 @@ RTDB is a Rust workspace built and tested with Cargo.
 * link:CODING.adoc[Coding practices in RTDB] — the conventions code is held to
 * link:../.claude/skills/rtdb-git/SKILL.md[Git practices in RTDB] — linear history, rebase conflict resolution, direct landing
 * link:../.claude/skills/rtdb-testing/SKILL.md[Testing RTDB] — Cargo tests, whole-system simulation, black-box acceptance
-* link:./doc/crate-graph-target.md[RTDB crate architecture] — crate layers and dependency rules
-* link:./doc[Developer documentation]
+* link:./architecture/README.md[RTDB crate architecture] — crate layers, subsystem map, and dependency rules
+* link:../spec/rtdb.allium[Specifications] — per-subsystem Allium specifications
 
 == Prerequisites
 

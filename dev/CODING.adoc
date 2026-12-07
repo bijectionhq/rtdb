@@ -36,7 +36,7 @@ For wire formats, persisted records, and domain configurations, construct every 
 
 Layering and narrow ports::
 +
-Follow the crate layers in `dev/doc/crate-graph-target.md`.
+Follow the crate layers in `dev/architecture/README.md`.
 Supply time, storage, networking, and randomness through explicit port values rather than ambient globals or environment variables.
 
 Hard cutovers::

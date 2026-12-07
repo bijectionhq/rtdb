@@ -2,8 +2,6 @@
 
 Owns compiled operator templates, physical batch operators and spill cursors.
 Grouping, aggregate reduction, sorting and windows use funded batches.
-Its band is `fold`.
-
 Relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.
 The caller supplies table statistics and identifies which tables support MATCH evaluation in their scans.
 

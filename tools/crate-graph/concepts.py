@@ -1,49 +1,16 @@
-"""concepts.py META OUT: how many crates each IDEAL §13 concept is spread over, tagged module by module.
+"""concepts.py META OUT: how many crates each layer in dev/architecture/README.md is spread over.
 
-A module takes the concept of the longest MODULES prefix that names it (a trailing `*` matches a name prefix, so
-`tx::resolver::footprint_grant*` takes `footprint_grant_state` too); a module no prefix names takes its crate's band
-from ideal.py's MAP. MODULES starts from crate-graph.md §7 and
-is the table to edit as modules move. `multi` is not a §13 module but a concept the regroup has to place: code
-behind `#[cfg(feature = "multi")]` and the MULTI crates, whatever their band. Writes OUT/concepts.json.
+A module takes the concept of the longest MODULES prefix that names it (a trailing `*` matches a name prefix);
+a module no prefix names takes its crate's layer from ideal.py's MAP. Writes OUT/concepts.json.
 """
 import collections, fnmatch, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 import ideal
 
-MODULES = {
-    # base
-    'storage::io_region': 'base',
-    # log
-    'storage::log': 'log',
-    **{f'kafka::{m}': 'log' for m in ('barrier', 'client', 'driver', 'sealed', 'tail', 'trim', 'topic_config', 'log_configuration')},
-    # store
-    'storage::reclaim::names': 'store', 'format::keys': 'store', 'format::generated': 'store',
-    # keys
-    'storage::sealing': 'keys', 'store::keys': 'keys', 'store::token_keys': 'keys', 'format::envelope': 'keys',
-    # fold
-    'types::owned_world': 'fold', 'types::owned_schema': 'fold', 'types::owned_changes': 'fold', 'types::fixed_range': 'fold',
-    # writer
-    'db': 'writer', 'store::objects': 'writer', 'tx::placed_attempt': 'writer', 'tx::assertion': 'writer',
-    # erasure
-    'storage::reclaim': 'erasure', 'db::domain::erasure': 'erasure', 'db::domain::erase_ledger': 'erasure',
-    'db::domain::collection': 'erasure', 'db::domain::collector': 'erasure',
-    'db::multi::adapter_erase': 'erasure', 'db::multi::reclaim': 'erasure',
-    'db::multi::erase_ledger': 'erasure', 'index::footprint': 'erasure', 'index::lineage_erasures': 'erasure',
-    'maintenance::erase_mask': 'erasure', 'tx::resolver::footprint_grant*': 'erasure', 'kafka::erasure': 'erasure',
-    # cell
-    'db::multi::due': 'cell',
-    # serve
-    'kafka-connect': 'serve', 'kafka::tls': 'serve', 'kafka::config': 'serve', 'kafka::http_client': 'serve',
-    # process
-    'node::backends': 'process', 'node::kafka_connect': 'process', 'node::postgres': 'process',
-    # test
-    'flight-sql::dst': 'test', 'logkeeper::testing': 'test', 'db::multi::test_support': 'test',
-    'db::multi::tests': 'test', 'cell::testing': 'test',
-}
-MULTI = {'rtdb-writer', 'rtdb-log', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge', 'rtdb-directory', 'rtdb-identity'}
-CONCEPTS = [*ideal.BANDS, 'base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge',
-            'serve', 'process', 'test', 'multi']
+MODULES = {}
+MULTI = set()
+CONCEPTS = [*ideal.BANDS]
 
 
 def module_paths(c):

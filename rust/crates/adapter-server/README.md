@@ -1,8 +1,6 @@
 # RTDB adapter v1
 
 Serves the Adapter v1 Flight protocol through attachment and lifecycle ports.
-Its band is `serve`.
-
 The adapter carries ordered byte-table operations in one Arrow Flight DoExchange.
 The versioned descriptors, frame layout, and payloads are defined in [rtdb.data.v1.proto](../../proto/rtdb.data.v1.proto) and [rtdb.cell.v1.proto](../../proto/rtdb.cell.v1.proto), published through `rtdb-adapter-api`.
 Stored keys and values are Arrow Binary columns.

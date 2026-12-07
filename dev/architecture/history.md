@@ -1,0 +1,15 @@
+# History subsystem
+
+Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.History` · Crates: `rtdb-history`, `rtdb-format`, `rtdb-fold-core`, `rtdb-fold-persisted`.
+
+## Scope and invariants
+
+`rtdb-history` owns ordered entry sections, passive register contracts, canonical `SignedBirth` (created, forked, declared-loss), and authenticated `ForkFilterOpening` under domain-separated derived sub-salts (`salt_r` for restore openings, `salt_f` for fork-filter openings, never revealing the record salt).
+`rtdb-format` owns per-family `Schema`/`SchemaId`/`SchemaAdmitted` framing, trie encodings, copy-on-write page decoding, and plaintext log record encoding.
+`rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `FoldMeta`.
+
+## Recovery and restore
+
+Recovery selects the newest complete published root image at or above `restorable_floor` and at or below `head`, installs that image, and replays the remaining suffix through a chain-verifying cursor so `fold(prefix) = install(image) ⊕ replay(suffix)`.
+In-place restores chain via `RestoreLink` back to genesis or `restorable_floor`; cuts strictly inside `(cap, marker)` are refused with typed `Undone{marker, cap}`.
+Under SHARD-v1, home-scope aligned replays switch to multiplexed on encountering another stream or stage-2 record, and every genesis frame is sealed at aligned offset 0 so `version == position` at birth.

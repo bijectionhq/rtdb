@@ -1,4 +1,3 @@
 = rtdb-reclaim
 
 Defines authenticated reclaim images, reachability decisions and retained floors.
-Its band is `erasure`.
