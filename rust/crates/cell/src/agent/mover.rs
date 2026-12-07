@@ -6,7 +6,7 @@ use rtdb_store::directory::Db;
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lineage::LineageDbId}, rtdb_budget::runtime::HostClock};
 use tokio_util::sync::CancellationToken;
 
-use crate::{decide::Outcome, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}, wire::parse_writer};
+use crate::{decide::Outcome, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
 
 use super::{member::MemberPresence, residency::{InUse, Residency, WakeKind, not_held}};
 
@@ -99,9 +99,9 @@ impl Mover {
     /// Drain: member `draining`, then each database moves to its `rank` successor at the drain rate; then the member
     /// record goes. Databases left at the stop timeout fail over after `q`.
     pub async fn drain(&self) {
-        let key = self.presence.begin_drain(self.residency.utilization()).await;
+        self.presence.begin_drain(self.residency.utilization()).await;
         self.move_all().await;
-        self.presence.withdraw(key).await;
+        self.presence.withdraw().await;
         self.exit.cancel();
     }
 
@@ -110,7 +110,7 @@ impl Mover {
             .rank(&Db(db_id.0).to_string(), self.clock.unix_millis(), None)
             .into_iter()
             .filter(|candidate| &candidate.key.node != self.presence.node())
-            .find_map(|candidate| Some((parse_writer(&candidate.record.key_digest)?, candidate.record.addr)))
+            .find_map(|candidate| Some((candidate.record.writer_key()?, candidate.record.addr().to_owned())))
     }
 
     async fn move_all(&self) {

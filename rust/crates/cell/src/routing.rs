@@ -225,18 +225,24 @@ impl CellRouter {
             .pool(&Pool::new(name))
             .into_iter()
             .flat_map(|snapshot| snapshot.rank(key, self.clock.unix_millis(), self.format))
-            .map(|candidate| candidate.record.addr)
+            .map(|candidate| candidate.record.addr().to_owned())
             .collect()
     }
 
     /// The member whose writer key is `writer`.
     pub async fn writer(&self, pool: &Pool, writer: KeyDigest) -> Result<Option<Candidate>> {
+        let now = self.clock.unix_millis();
+        if let Some(view) = self.membership.pool(pool)
+            && let Some(candidate) = view.by_writer(writer, now)
+        {
+            return Ok(Some(candidate.clone()));
+        }
         Ok(self
             .registers
-            .members()
-            .member_by_writer(pool, &writer_key_hex(writer))
+            .control_records()
+            .member_by_writer(pool, writer, now)
             .await?
-            .map(|(key, record)| Candidate { key, record }))
+            .map(Candidate::of))
     }
 
     /// Follows a node's answer for `name`, whose database is `db` in `pool`.
@@ -566,6 +572,7 @@ mod tests {
         membership.install(PoolSnapshotRecord {
             version: 1,
             updated_at_millis: now,
+            refresh_by_millis: now + 30_000,
             members: vec![MemberRecord {
                 node: NodeId::new("n1"),
                 zone: "z1".into(),

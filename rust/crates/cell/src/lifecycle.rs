@@ -18,7 +18,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use crate::registers::member::MemberRole;
 use crate::registers::name::NameRecord;
 use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Tagged};
 use crate::registers::Registers;
@@ -41,7 +40,7 @@ use super::decide::{
     not_lost, successor_ended,
 };
 use super::seam::{LifecycleStorage, PreparedPark, RestorePoints, SourceDeclaration, SuspensionWriter, WriterPorts};
-use crate::registers::member::MemberKey;
+use crate::rank::MemberKey;
 use super::timers::{Requests as TimerRequests, arm_owed, awake_marker, orphan_marker, segment_subject};
 use super::{PoolLogs, pool_id};
 use rtdb_identity::Clock as _;
@@ -229,11 +228,11 @@ impl CellLifecycle {
         if peer.scope.pool() != self.pool().as_str() {
             return false;
         }
-        let digest = super::routing::writer_key_hex(peer.key);
         let now = self.clock.unix_millis();
-        self.registers.members().member_by_writer(self.pool(), &digest).await.is_ok_and(|member| {
-            member.is_some_and(|(key, record)| {
-                key.node.as_str() == peer.node.to_string() && record.role == MemberRole::Node && record.expires_at > now
+        let node = NodeId::new(peer.node.to_string());
+        self.registers.control_records().read_member(self.pool(), &node).await.is_ok_and(|member| {
+            member.is_some_and(|record| {
+                record.writer_key() == Some(peer.key) && record.expires_at_millis > now
             })
         })
     }

@@ -18,7 +18,6 @@ use sha2::{Digest, Sha256};
 mod disposal;
 pub mod due;
 pub mod log;
-pub mod member;
 pub mod name;
 pub mod retry;
 pub mod route;
@@ -50,6 +49,10 @@ impl Registers {
 
     pub fn shared(&self) -> &SharedRegisters { &self.shared }
 
+    pub fn control_records(&self) -> crate::records::ControlRecords {
+        crate::records::ControlRecords::new(Arc::clone(self.shared.objects().store()))
+    }
+
     pub fn retries(&self) -> retry::RetryRegisters<'_> {
         retry::RetryRegisters { store: self.shared.objects() }
     }
@@ -66,10 +69,6 @@ impl Registers {
             self.timer_notices.topology().notify_one();
         }
         Ok(())
-    }
-
-    pub fn members(&self) -> member::MemberRegisters<'_> {
-        member::MemberRegisters { store: self.shared.objects() }
     }
 
     pub fn names(&self) -> name::NameRegisters<'_> {

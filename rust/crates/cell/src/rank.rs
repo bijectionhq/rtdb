@@ -1,13 +1,20 @@
 //! Bounded `rank` (SPEC r4 §5.3): rendezvous over the first `k` nodes clockwise from `H(key)` on the pool's ring.
-//! Placement weights the score by admission headroom. The ring is the pool's nodes only: workers advertise under `member/<pool>/` too,
-//! but they never take a candidate slot. The pool membership snapshot supplies the ring.
+//! Placement weights the score by admission headroom. The ring is the pool's nodes only: workers and control replicas
+//! advertise under `ControlFamily::Member` too, but never take a candidate slot.
 
+use crate::records::MemberRecord;
 use crate::registers::ring_position;
 use rtdb_store::directory::{FormatVersion, Millis, NodeId};
-use crate::registers::member::{MemberKey, MemberRecord};
 
 /// About eight: enough candidates to skip a few draining or expired members without a second listing.
 pub const K: usize = 8;
+
+/// One member's place on its pool's ring.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MemberKey {
+    pub ring: String,
+    pub node: NodeId,
+}
 
 /// One candidate: where it sits on the ring and what it advertised.
 #[derive(Clone, Debug, PartialEq)]
@@ -16,12 +23,19 @@ pub struct Candidate {
     pub record: MemberRecord,
 }
 
+impl Candidate {
+    pub fn of(record: MemberRecord) -> Self {
+        let key = MemberKey { ring: ring_position(record.rank_id()), node: record.node.clone() };
+        Self { key, record }
+    }
+}
+
 const RANK_DOMAIN: &[u8] = b"rtdb.cell.rank.v1\0";
 
 /// Orders ring candidates for `key` by rendezvous score over their rank ids, after the hard filters. Pure.
 pub fn order(key: &str, candidates: Vec<Candidate>, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
     let eligible: Vec<Candidate> = candidates.into_iter().filter(|candidate| candidate.record.is_candidate(now, format)).collect();
-    let ranked = rtdb_value::rendezvous::rank(RANK_DOMAIN, key, &eligible, |candidate| candidate.record.rank_id(&candidate.key.node));
+    let ranked = rtdb_value::rendezvous::rank(RANK_DOMAIN, key, &eligible, |candidate| candidate.record.rank_id());
     ranked.into_iter().cloned().collect()
 }
 
@@ -29,10 +43,10 @@ pub(crate) fn placement_order(key: &str, candidates: Vec<Candidate>, now: Millis
     let mut ranked: Vec<_> = candidates.into_iter()
         .filter(|candidate| candidate.record.is_candidate(now, format))
         .map(|candidate| {
-            let score = rtdb_value::rendezvous::score(RANK_DOMAIN, key, candidate.record.rank_id(&candidate.key.node));
+            let score = rtdb_value::rendezvous::score(RANK_DOMAIN, key, candidate.record.rank_id());
             let sample = u64::from_be_bytes(score[..8].try_into().expect("eight score bytes")) >> 12;
             let uniform = (sample + 1) as f64 / ((1_u64 << 52) + 1) as f64;
-            let headroom = 1.0 - candidate.record.utilization.clamp(0.0, 1.0);
+            let headroom = 1.0 - candidate.record.utilization().clamp(0.0, 1.0);
             // Exponential races choose a candidate with probability proportional to its headroom.
             let priority = if headroom > 0.0 { -uniform.ln() / headroom } else { f64::INFINITY };
             (priority, score, candidate)
@@ -48,20 +62,25 @@ pub fn uncached(node: &str) -> MemberKey { MemberKey { ring: ring_position(node)
 
 #[cfg(test)]
 mod tests {
-    use crate::registers::member::MemberRole;
+    use crate::records::MemberRole;
 
     use super::*;
 
-    fn candidate(node: &str, draining: bool, expires_at: Millis) -> Candidate { member(node, MemberRole::Node, draining, expires_at) }
-
-    fn member(node: &str, role: MemberRole, draining: bool, expires_at: Millis) -> Candidate {
-        Candidate {
-            key: MemberKey { ring: ring_position(node), node: NodeId::new(node) },
-            record: MemberRecord {
-                role, zone: "a".into(), addr: format!("{node}:1"), key_digest: "00".into(), peer_cache: None, cache: None,
-                reads_up_to: 1, draining, utilization: 0.0, expires_at,
+    fn candidate(node: &str, draining: bool, expires_at: Millis) -> Candidate {
+        Candidate::of(MemberRecord {
+            node: NodeId::new(node),
+            zone: "a".into(),
+            role: MemberRole::Node {
+                writer_key: [0; 32],
+                addr: format!("{node}:1"),
+                peer_cache: None,
+                cache: None,
+                reads_up_to: 1,
+                draining,
+                utilization: 0.0,
             },
-        }
+            expires_at_millis: expires_at,
+        })
     }
 
     #[test]
@@ -82,7 +101,9 @@ mod tests {
         let affinity = order("db", candidates.clone(), 5, None);
         assert_eq!(placement_order("db", candidates.clone(), 5, None), affinity);
         let first = candidates.iter_mut().find(|candidate| candidate.key == affinity[0].key).unwrap();
-        first.record.utilization = 1.0;
+        if let MemberRole::Node { utilization, .. } = &mut first.record.role {
+            *utilization = 1.0;
+        }
         let placed = placement_order("db", candidates, 5, None);
         assert_eq!((&placed[0].key, &placed[1].key), (&affinity[1].key, &affinity[0].key));
     }

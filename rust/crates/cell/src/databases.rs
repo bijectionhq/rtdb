@@ -164,10 +164,10 @@ impl rtdb_writer::WorkerDirectory for MemberWorkers {
         let now = self.clock.unix_millis();
         let Some(snapshot) = self.membership.pool(&self.pool) else { return Ok(Vec::new()); };
         Ok(snapshot.workers.iter()
-            .filter(|(_, record)| record.is_worker(now))
-            .filter_map(|(key, record)| {
-                let node = uuid::Uuid::parse_str(key.node.as_str()).ok().map(rtdb_identity::NodeId)?;
-                let addr = record.addr.parse().ok()?;
+            .filter(|record| record.is_worker(now))
+            .filter_map(|record| {
+                let node = uuid::Uuid::parse_str(record.node.as_str()).ok().map(rtdb_identity::NodeId)?;
+                let addr = record.addr().parse().ok()?;
                 Some((node, addr))
             })
             .collect())

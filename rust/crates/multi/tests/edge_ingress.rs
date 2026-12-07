@@ -9,7 +9,7 @@ use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_store::directory::{Cell, Db, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_cell::registers::member::{MemberRecord, MemberRole};
+use rtdb_cell::records::{MemberRecord, MemberRole, PoolSnapshotRecord};
 use rtdb_cell::registers::name::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -27,14 +27,27 @@ impl Cluster {
     async fn bind(&self, pool: &str) {
         let pool = Pool::new(pool);
         self.registers.names().put_name(&pool, "orders", None, &NameRecord::Bound { db: self.db, share: None, read_fanout: None }).await.unwrap();
-        let node = format!("{pool}-node");
+        let node = NodeId::new(format!("{pool}-node"));
+        let now = SystemClock.unix_millis();
         let record = MemberRecord {
-            role: MemberRole::Node, zone: "a".into(), addr: "127.0.0.1:7000".into(), key_digest: "00".into(), peer_cache: None, cache: None,
-            reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 600_000,
+            node: node.clone(),
+            zone: "a".into(),
+            role: MemberRole::Node {
+                writer_key: [0; 32],
+                addr: "127.0.0.1:7000".into(),
+                peer_cache: None,
+                cache: None,
+                reads_up_to: 1,
+                draining: false,
+                utilization: 0.0,
+            },
+            expires_at_millis: now + 600_000,
         };
-        let key = self.registers.members().advertise_member(&pool, &NodeId::new(&node), &record).await.unwrap();
-        self.registers.members().put_snapshot(&pool, None, &rtdb_cell::registers::member::MembershipSnapshot {
-            refresh_by: record.expires_at, members: vec![(key, record)],
+        let records = self.registers.control_records();
+        let key = records.member_key(&pool, &node).unwrap();
+        records.members().create(&key, &record).await.unwrap();
+        records.put_snapshot(&pool, None, &PoolSnapshotRecord {
+            version: 1, updated_at_millis: now, refresh_by_millis: record.expires_at_millis, members: vec![record],
         }).await.unwrap();
     }
 
@@ -155,22 +168,39 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     };
     assert!(!cell.admits_pool_node(&peer).await);
     let member = NodeId::new(peer.node.to_string());
+    let records = cluster.registers.control_records();
+    let member_key = records.member_key(&pool, &member).unwrap();
     let mut record = MemberRecord {
-        role: MemberRole::Worker, zone: "a".into(), addr: "127.0.0.1:7000".into(),
-        key_digest: rtdb_cell::routing::writer_key_hex(peer.key), peer_cache: None, cache: None,
-        reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 60_000,
+        node: member.clone(),
+        zone: "a".into(),
+        role: MemberRole::Worker {
+            addr: "127.0.0.1:7000".into(),
+            peer_cache: None,
+            cache: None,
+            reads_up_to: 1,
+            draining: false,
+        },
+        expires_at_millis: SystemClock.unix_millis() + 60_000,
     };
-    cluster.registers.members().advertise_member(&pool, &member, &record).await.unwrap();
+    let tag = records.members().create(&member_key, &record).await.unwrap().applied().unwrap();
     assert!(!cell.admits_pool_node(&peer).await);
 
-    record.role = MemberRole::Node;
-    cluster.registers.members().advertise_member(&pool, &member, &record).await.unwrap();
+    record.role = MemberRole::Node {
+        writer_key: peer.key,
+        addr: "127.0.0.1:7000".into(),
+        peer_cache: None,
+        cache: None,
+        reads_up_to: 1,
+        draining: false,
+        utilization: 0.0,
+    };
+    let tag = records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
     assert!(cell.admits_pool_node(&peer).await);
     let other_pool = Certified { scope: Scope::new("c", "pool-b").unwrap(), ..peer.clone() };
     assert!(!cell.admits_pool_node(&other_pool).await);
 
-    record.expires_at = SystemClock.unix_millis() - 1;
-    cluster.registers.members().advertise_member(&pool, &member, &record).await.unwrap();
+    record.expires_at_millis = SystemClock.unix_millis() - 1;
+    records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
     assert!(!cell.admits_pool_node(&peer).await);
 
     let observed = cluster.registers.names().name(&pool, "orders").await.unwrap().unwrap();

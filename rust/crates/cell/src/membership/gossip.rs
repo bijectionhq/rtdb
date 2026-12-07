@@ -9,7 +9,7 @@ use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
 use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
 
 use super::{Membership, PoolSnapshot};
-use crate::{peer::{Transport, read_frame, write_frame}, rank::Candidate, routing::writer_key_hex};
+use crate::{peer::{Transport, read_frame, write_frame}, rank::Candidate};
 
 pub(crate) const ALPN: &[u8] = b"rtdb-membership/1";
 const EXCHANGE_WITHIN: Duration = Duration::from_secs(2);
@@ -60,7 +60,7 @@ impl MembershipClient {
     async fn exchange(
         &self, pool: &Pool, target: &Candidate, current: Option<&PoolSnapshot>, clock: &dyn Clock,
     ) -> Result<Option<PoolSnapshot>> {
-        let tcp = TcpStream::connect(&target.record.addr).await.map_err(unavailable)?;
+        let tcp = TcpStream::connect(target.record.addr()).await.map_err(unavailable)?;
         tcp.set_nodelay(true).map_err(unavailable)?;
         let name = ServerName::try_from("rtdb-peer").expect("valid peer name");
         let mut stream = self.tls.connect(name, tcp).await.map_err(unavailable)?;
@@ -69,7 +69,7 @@ impl MembershipClient {
         let chain = connection.peer_certificates().ok_or_else(|| unavailable("Peer certificate is missing"))?;
         let peer = self.trust.verify(chain, clock.now(), Usage::Server)?;
         if peer.scope.pool() != pool.as_str() || peer.node.to_string() != target.key.node.as_str()
-            || writer_key_hex(peer.key) != target.record.key_digest
+            || target.record.writer_key() != Some(peer.key)
         {
             return Err(unavailable("Peer certificate does not match the advertised pool member"));
         }
@@ -130,8 +130,8 @@ mod tests {
     use super::*;
     use crate::{
         peer::{self, Handler, Request},
-        rank::uncached,
-        registers::{Registers, member::{MemberRecord, MemberRole, MembershipSnapshot}},
+        records::{MemberRecord, MemberRole, PoolSnapshotRecord},
+        registers::Registers,
     };
 
     struct GossipNode(Membership);
@@ -153,20 +153,32 @@ mod tests {
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemClock.now()).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let now = SystemClock.unix_millis();
-        let target = Candidate {
-            key: uncached(&identity.node().to_string()),
-            record: MemberRecord {
-                role: MemberRole::Node, zone: "a".into(), addr: listener.local_addr().unwrap().to_string(),
-                key_digest: writer_key_hex(identity.key_digest()), peer_cache: None, cache: None, reads_up_to: 1,
-                draining: false, utilization: 0.0, expires_at: now + 60_000,
+        let target_record = MemberRecord {
+            node: rtdb_store::directory::NodeId::new(identity.node().to_string()),
+            zone: "a".into(),
+            role: MemberRole::Node {
+                writer_key: identity.key_digest(),
+                addr: listener.local_addr().unwrap().to_string(),
+                peer_cache: None,
+                cache: None,
+                reads_up_to: 1,
+                draining: false,
+                utilization: 0.0,
             },
+            expires_at_millis: now + 60_000,
         };
+        let target = Candidate::of(target_record.clone());
         let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let records = registers.control_records();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
-        let members = std::iter::once((target.key.clone(), target.record.clone()))
-            .chain((0..512).map(|id| (uncached(&format!("other-{id}")), target.record.clone()))).collect();
-        let snapshot = MembershipSnapshot { refresh_by: now + 30_000, members };
-        let tag = registers.members().put_snapshot(&pool, None, &snapshot).await.unwrap().applied().unwrap();
+        let members = std::iter::once(target_record.clone())
+            .chain((0..512).map(|id| MemberRecord {
+                node: rtdb_store::directory::NodeId::new(format!("other-{id}")),
+                ..target_record.clone()
+            }))
+            .collect();
+        let snapshot = PoolSnapshotRecord { version: 1, updated_at_millis: now, refresh_by_millis: now + 30_000, members };
+        let tag = records.put_snapshot(&pool, None, &snapshot).await.unwrap().applied().unwrap();
         let node = Arc::new(GossipNode(Membership::default()));
         node.0.refresh_authority(&registers, &pool).await.unwrap();
         let cancel = CancellationToken::new();
@@ -176,8 +188,8 @@ mod tests {
         assert_eq!(first.version, tag);
         assert!(first.encoded.len() > 64 << 10);
         assert!(client.follow(&pool, &target, Some(&first), &SystemClock).await.unwrap().is_none());
-        let next = MembershipSnapshot { refresh_by: snapshot.refresh_by + 1, ..snapshot };
-        let next_tag = registers.members().put_snapshot(&pool, Some(&tag), &next).await.unwrap().applied().unwrap();
+        let next = PoolSnapshotRecord { version: 2, refresh_by_millis: snapshot.refresh_by_millis + 1, ..snapshot };
+        let next_tag = records.put_snapshot(&pool, Some(&tag), &next).await.unwrap().applied().unwrap();
         node.0.refresh_authority(&registers, &pool).await.unwrap();
         let second = client.follow(&pool, &target, Some(&first), &SystemClock).await.unwrap().unwrap();
         assert_eq!(second.version, next_tag);

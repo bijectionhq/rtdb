@@ -50,7 +50,7 @@ impl DueTimers {
                 return;
             }
             let request = Request::TimerChanged { key, armed };
-            let result = tokio::time::timeout(Duration::from_secs(2), dialer.request(&owner.record.addr, &request)).await;
+            let result = tokio::time::timeout(Duration::from_secs(2), dialer.request(owner.record.addr(), &request)).await;
             if !matches!(result, Ok(Ok((Answer::Done, _, peer))) if peer.node.to_string() == owner.key.node.as_str()
                 && peer.scope.pool() == self.pool.as_str())
             {

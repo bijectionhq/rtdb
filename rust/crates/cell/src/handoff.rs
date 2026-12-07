@@ -51,10 +51,10 @@ impl HandToSuccessor {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
         })?;
         let request = Request::SealHandoff { db_id, handed, last_writer };
-        match self.dialer.request(&successor.record.addr, &request).await?.0 {
+        match self.dialer.request(successor.record.addr(), &request).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-seal",
-                format!("{} did not seal over {db_id} ({other:?})", successor.record.addr))),
+                format!("{} did not seal over {db_id} ({other:?})", successor.record.addr()))),
         }
     }
 }
@@ -70,14 +70,13 @@ mod tests {
     use std::sync::Arc;
 
     use parking_lot::Mutex;
+    use crate::records::{MemberRecord, MemberRole};
     use crate::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
-    use crate::registers::member::MemberRecord;
     use rtdb_identity::Certified;
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::routing::writer_key_hex;
     use crate::peer::{Handler, Transport, write_frame};
 
     #[derive(Default)]
@@ -105,12 +104,24 @@ mod tests {
     }
 
     async fn advertise(registers: &Registers, identity: &NodeIdentity, addr: String) {
+        let node = MemberNode::new(identity.node().to_string());
         let record = MemberRecord {
-            role: crate::registers::member::MemberRole::Node, zone: "a".into(), addr,
-            key_digest: writer_key_hex(identity.key().digest()), peer_cache: None, cache: None,
-            reads_up_to: 1, draining: false, utilization: 0.0, expires_at: rtdb_identity::SystemClock.unix_millis() + 3_600_000,
+            node: node.clone(),
+            zone: "a".into(),
+            role: MemberRole::Node {
+                writer_key: identity.key().digest(),
+                addr,
+                peer_cache: None,
+                cache: None,
+                reads_up_to: 1,
+                draining: false,
+                utilization: 0.0,
+            },
+            expires_at_millis: rtdb_identity::SystemClock.unix_millis() + 3_600_000,
         };
-        registers.members().advertise_member(&Pool::new("pool"), &MemberNode::new(identity.node().to_string()), &record).await.unwrap();
+        let records = registers.control_records();
+        let key = records.member_key(&Pool::new("pool"), &node).unwrap();
+        records.members().create(&key, &record).await.unwrap();
     }
 
     #[tokio::test]

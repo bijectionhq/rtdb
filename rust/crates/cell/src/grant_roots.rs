@@ -70,16 +70,25 @@ impl RemoteFootprintRoots {
         use std::time::Duration;
 
         let control = Pool::new(rtdb_identity::CONTROL_POOL);
-        let members = self.registers.members();
-        let ring = crate::registers::ring_position(pool);
+        let now = self.clock.unix_millis();
+        let records = self.registers.control_records();
+        let live: Vec<_> = records
+            .list_members(&control)
+            .await?
+            .into_iter()
+            .filter(|member| member.is_control() && member.expires_at_millis > now)
+            .collect();
+        let ordered = rtdb_value::rendezvous::rank(
+            b"rtdb.cell.footprint-root.v1\0",
+            pool,
+            &live,
+            |member| member.rank_id(),
+        );
         let request = Request::ReadFootprintRoot { pool: Pool::new(pool), root_id: root_id.into() };
-        for key in members.ring_from(&control, &ring, crate::rank::K).await? {
-            let Some(member) = members.member(&control, &key).await? else { continue };
-            if member.expires_at <= self.clock.unix_millis() || member.draining { continue; }
-            let reply = tokio::time::timeout(Duration::from_secs(2), self.dialer.request(&member.addr, &request)).await;
+        for member in ordered.into_iter().take(crate::rank::K) {
+            let reply = tokio::time::timeout(Duration::from_secs(2), self.dialer.request(member.addr(), &request)).await;
             if let Ok(Ok((Answer::FootprintRoot(root), _, peer))) = reply
-                && peer.scope.is_control() && peer.node.to_string() == key.node.as_str()
-                && crate::routing::writer_key_hex(peer.key) == member.key_digest
+                && peer.scope.is_control() && peer.node.to_string() == member.node.as_str()
             {
                 return Ok(root);
             }

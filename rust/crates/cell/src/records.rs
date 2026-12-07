@@ -362,6 +362,35 @@ impl MemberRecord {
             MemberRole::Node { addr, .. } | MemberRole::Worker { addr, .. } | MemberRole::Control { addr } => addr,
         }
     }
+
+    pub fn draining(&self) -> bool {
+        match &self.role {
+            MemberRole::Node { draining, .. } | MemberRole::Worker { draining, .. } => *draining,
+            MemberRole::Control { .. } => false,
+        }
+    }
+
+    pub fn utilization(&self) -> f64 {
+        match &self.role {
+            MemberRole::Node { utilization, .. } => *utilization,
+            MemberRole::Worker { .. } | MemberRole::Control { .. } => 0.0,
+        }
+    }
+
+    pub fn peer_cache(&self) -> Option<&str> {
+        match &self.role {
+            MemberRole::Node { peer_cache, .. } | MemberRole::Worker { peer_cache, .. } => peer_cache.as_deref(),
+            MemberRole::Control { .. } => None,
+        }
+    }
+
+    pub fn is_node(&self) -> bool {
+        matches!(self.role, MemberRole::Node { .. })
+    }
+
+    pub fn is_control(&self) -> bool {
+        matches!(self.role, MemberRole::Control { .. })
+    }
 }
 
 /// Pool membership snapshot (`ControlFamily::MembershipSnapshot`).
@@ -370,10 +399,16 @@ impl MemberRecord {
 pub struct PoolSnapshotRecord {
     pub version: u64,
     pub updated_at_millis: i64,
+    #[serde(default)]
+    pub refresh_by_millis: i64,
     pub members: Vec<MemberRecord>,
 }
 
 impl PoolSnapshotRecord {
+    pub fn refresh_by(&self) -> i64 {
+        if self.refresh_by_millis > 0 { self.refresh_by_millis } else { self.updated_at_millis }
+    }
+
     /// Pool-wide minimum readable format across every unexpired node and worker.
     pub fn format_minimum(&self, now_millis: i64) -> Option<u32> {
         self.members
@@ -588,6 +623,122 @@ impl ControlRecords {
 
     pub fn member_key(&self, pool: &Pool, node: &NodeId) -> Result<RegisterKey> {
         ControlFamily::Member.key(pool.as_str(), &[node.as_str()])
+    }
+
+    pub fn snapshot_key(&self, pool: &Pool) -> Result<RegisterKey> {
+        ControlFamily::MembershipSnapshot.key(pool.as_str(), &["snapshot"])
+    }
+
+    pub fn encode_snapshot(snapshot: &PoolSnapshotRecord) -> Result<bytes::Bytes> {
+        rtdb_store::register::encode_envelope(ControlFamily::MembershipSnapshot.declaration().format(), snapshot)
+            .map(bytes::Bytes::from)
+    }
+
+    pub fn decode_snapshot(bytes: &[u8]) -> Result<PoolSnapshotRecord> {
+        rtdb_store::register::decode_envelope(ControlFamily::MembershipSnapshot.declaration().format(), bytes)
+    }
+
+    /// Direct single-key read of a member record at `member/<node>` (no `alias/` indirection).
+    pub async fn read_member(&self, pool: &Pool, node: &NodeId) -> Result<Option<MemberRecord>> {
+        let key = self.member_key(pool, node)?;
+        Ok(self.members().read(&key).await?.map(|tagged| tagged.value))
+    }
+
+    /// Lists and reads all member records advertised in `pool`.
+    pub async fn list_members(&self, pool: &Pool) -> Result<Vec<MemberRecord>> {
+        let prefix = ControlFamily::Member.prefix(pool.as_str(), &[])?;
+        let keys = self.store.list_all(prefix.as_str()).await?;
+        let reg = self.members();
+        let mut members = Vec::with_capacity(keys.len());
+        for raw in keys {
+            let Some(node_part) = raw.rsplit('/').next() else { continue };
+            let key = self.member_key(pool, &NodeId::new(node_part))?;
+            if let Some(tagged) = reg.read(&key).await? {
+                members.push(tagged.value);
+            }
+        }
+        Ok(members)
+    }
+
+    /// Resolves a live pool node by writer key digest: checks the published snapshot first, then
+    /// falls back to the pool's `member/<node>` records before the first snapshot lands.
+    pub async fn member_by_writer(
+        &self,
+        pool: &Pool,
+        writer_key: [u8; 32],
+        now_millis: i64,
+    ) -> Result<Option<MemberRecord>> {
+        let snap_key = self.snapshot_key(pool)?;
+        if let Some(tagged) = self.membership_snapshots().read(&snap_key).await?
+            && let Some(found) = tagged
+                .value
+                .members
+                .into_iter()
+                .find(|m| m.writer_key() == Some(writer_key) && m.expires_at_millis > now_millis)
+        {
+            return Ok(Some(found));
+        }
+        Ok(self
+            .list_members(pool)
+            .await?
+            .into_iter()
+            .find(|m| m.writer_key() == Some(writer_key) && m.expires_at_millis > now_millis))
+    }
+
+    pub async fn read_snapshot_raw(
+        &self,
+        pool: &Pool,
+        known: Option<&Tag>,
+    ) -> Result<rtdb_store::TaggedRead> {
+        let key = self.snapshot_key(pool)?;
+        match known {
+            Some(tag) => self.store.read_tagged(key.as_str(), tag).await,
+            None => Ok(self
+                .store
+                .get_tagged(key.as_str())
+                .await?
+                .map_or(rtdb_store::TaggedRead::Missing, |(bytes, tag)| rtdb_store::TaggedRead::Changed(bytes, tag))),
+        }
+    }
+
+    pub async fn put_snapshot_raw(
+        &self,
+        pool: &Pool,
+        observed: Option<&Tag>,
+        bytes: bytes::Bytes,
+    ) -> Result<PutOutcome> {
+        let key = self.snapshot_key(pool)?;
+        let condition = observed.map_or(rtdb_store::Condition::Absent, |tag| rtdb_store::Condition::Matches(tag.clone()));
+        self.store.put_if(key.as_str(), bytes, condition).await
+    }
+
+    pub async fn put_snapshot(
+        &self,
+        pool: &Pool,
+        observed: Option<&Tag>,
+        snapshot: &PoolSnapshotRecord,
+    ) -> Result<PutOutcome> {
+        self.put_snapshot_raw(pool, observed, Self::encode_snapshot(snapshot)?).await
+    }
+
+    /// Discovers every pool that has published a `ControlFamily::MembershipSnapshot`.
+    pub async fn snapshot_pools(&self) -> Result<Vec<Pool>> {
+        let decl = ControlFamily::MembershipSnapshot.declaration();
+        let suffix = format!(
+            "/{}/{}/{}/snapshot",
+            decl.grant_class().as_str(),
+            decl.owner().as_str(),
+            decl.family()
+        );
+        let keys = self.store.list_all("rtdb/pool/").await?;
+        Ok(keys
+            .into_iter()
+            .filter_map(|key| {
+                let rest = key.strip_prefix("rtdb/pool/")?;
+                let pool = rest.strip_suffix(&suffix)?;
+                (!pool.contains('/')).then(|| Pool::new(pool))
+            })
+            .collect())
     }
 
     pub fn due_report_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
@@ -896,9 +1047,40 @@ mod tests {
         assert!(worker.is_worker(50));
         assert!(!worker.is_candidate(50, None));
 
-        let snap = PoolSnapshotRecord { version: 1, updated_at_millis: 50, members: vec![node, worker, control] };
+        let snap = PoolSnapshotRecord { version: 1, updated_at_millis: 50, refresh_by_millis: 100, members: vec![node, worker, control] };
         assert_eq!(snap.format_minimum(50), Some(227));
         assert_eq!(snap.format_minimum(100), None);
+        assert_eq!(snap.refresh_by(), 100);
+    }
+
+    #[tokio::test]
+    async fn member_lookup_and_snapshot_discovery_use_control_families_without_aliases() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("p1");
+        let node = NodeId::new("n1");
+        let record = MemberRecord {
+            node: node.clone(),
+            zone: "z1".into(),
+            role: MemberRole::Node {
+                writer_key: [9; 32],
+                addr: "10.0.0.1:7000".into(),
+                peer_cache: None,
+                cache: Some("cache-1".into()),
+                reads_up_to: 242,
+                draining: false,
+                utilization: 0.0,
+            },
+            expires_at_millis: 1_000,
+        };
+        let key = records.member_key(&pool, &node).unwrap();
+        records.members().create(&key, &record).await.unwrap();
+        assert_eq!(records.read_member(&pool, &node).await.unwrap(), Some(record.clone()));
+        assert_eq!(records.member_by_writer(&pool, [9; 32], 500).await.unwrap(), Some(record.clone()));
+        assert_eq!(records.member_by_writer(&pool, [9; 32], 1_000).await.unwrap(), None);
+
+        let snap = PoolSnapshotRecord { version: 1, updated_at_millis: 500, refresh_by_millis: 900, members: vec![record] };
+        records.put_snapshot(&pool, None, &snap).await.unwrap().applied().unwrap();
+        assert_eq!(records.snapshot_pools().await.unwrap(), vec![pool]);
     }
 
     #[test]

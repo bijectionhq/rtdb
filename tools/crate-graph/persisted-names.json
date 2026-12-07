@@ -1,5 +1,5 @@
 {
- "format_version": 242,
+ "format_version": 243,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -411,7 +411,7 @@
    "rtdb.multi/loss-successor-unrooted",
    "rtdb.multi/loss-unconfirmed",
    "rtdb.multi/loss-undeclared",
-   "rtdb.multi/member-read",
+   "rtdb.multi/member-displaced",
    "rtdb.multi/membership-config",
    "rtdb.multi/membership-gossip",
    "rtdb.multi/move",
@@ -1405,8 +1405,6 @@
    "logical-search/",
    "loss-released/",
    "masking-mark/",
-   "member/",
-   "membership/",
    "memory/",
    "meta/",
    "name-bindings/",
@@ -4087,7 +4085,6 @@
    "LossStage=snake_case",
    "LossStep=snake_case",
    "Measurement=snake_case",
-   "MemberRole=snake_case",
    "Method=kebab-case",
    "NameRecord=snake_case",
    "OriginalClosureRequest=snake_case",
@@ -4917,8 +4914,6 @@
    "MemberRole::Control",
    "MemberRole::Node",
    "MemberRole::Worker",
-   "MemberRole::node",
-   "MemberRole::worker",
    "MembershipReply::Changed",
    "MembershipReply::Unavailable",
    "MembershipReply::Unchanged",

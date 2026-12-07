@@ -79,24 +79,27 @@ impl ControlDisposal {
     pub(crate) async fn retire(&self, marker: &crate::registers::due::DueMarker) -> Result<()> {
         let control = Pool::new(rtdb_identity::CONTROL_POOL);
         let rank_key = format!("{}/{}/{}", marker.pool, marker.subject(), marker.at);
-        let ring = crate::registers::ring_position(&rank_key);
-        let members = self.registers.members();
-        let keys = members.ring_from(&control, &ring, crate::rank::K).await?;
-        let candidates = stream::iter(keys).map(|key| {
-            let (members, control) = (&members, &control);
-            async move {
-                let record = members.member(control, &key).await?;
-                Ok::<_, Anomaly>(record.map(|record| crate::rank::Candidate { key, record }))
-            }
-        }).buffer_unordered(crate::rank::K).collect::<Vec<_>>().await;
-        let candidates = candidates.into_iter().collect::<Result<Vec<_>>>()?.into_iter().flatten().collect();
-        let target = crate::rank::order(&rank_key, candidates, self.clock.unix_millis(), None).into_iter().next()
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/control-disposal", "No live control replica is available for register disposal"))?;
+        let now = self.clock.unix_millis();
+        let records = self.registers.control_records();
+        let live: Vec<_> = records
+            .list_members(&control)
+            .await?
+            .into_iter()
+            .filter(|record| record.is_control() && record.expires_at_millis > now)
+            .collect();
+        let target = rtdb_value::rendezvous::rank(
+            b"rtdb.cell.control-disposal.v1\0",
+            &rank_key,
+            &live,
+            |record| record.rank_id(),
+        )
+        .into_iter()
+        .next()
+        .cloned()
+        .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/control-disposal", "No live control replica is available for register disposal"))?;
         let req = peer::Request::DisposeRegisters { key: marker.key() };
-        let (answer, _, peer) = self.dialer.request(&target.record.addr, &req).await?;
-        if !peer.scope.is_control() || peer.node.to_string() != target.key.node.as_str()
-            || writer_key_hex(peer.key) != target.record.key_digest
-        {
+        let (answer, _, peer) = self.dialer.request(target.addr(), &req).await?;
+        if !peer.scope.is_control() || peer.node.to_string() != target.node.as_str() {
             return Err(peer::unauthenticated());
         }
         match answer {
@@ -310,7 +313,7 @@ impl ControlPlane {
         let Some(view) = membership.pool(pool) else { return };
         let request = peer::Request::RootsRotated { pool: pool.clone(), version };
         let addresses: Vec<_> = view.live_nodes(self.clock.unix_millis())
-            .map(|node| node.record.addr.clone())
+            .map(|node| node.record.addr().to_owned())
             .collect();
         let request = &request;
         stream::iter(addresses)
@@ -379,7 +382,7 @@ impl ControlPlane {
                     Outcome::Redirect { writer } if hops < HOPS => {
                         hops += 1;
                         match self.edge.writer(pool, writer).await? {
-                            Some(writer) => targets.push(writer.record.addr),
+                            Some(writer) => targets.push(writer.record.addr().to_owned()),
                             None => failure = Some(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-unlisted",
                                 format!("{}'s writer advertises no member record yet; retry", act.name()))),
                         }
@@ -415,7 +418,7 @@ impl Acts for ControlPlane {
         Box::pin(async move {
             Ok(self.edge.writer(pool, writer).await?.map(|candidate| NodeRef {
                 node: candidate.key.node.as_str().to_owned(),
-                addr: Some(candidate.record.addr.clone()),
+                addr: Some(candidate.record.addr().to_owned()),
             }))
         })
     }

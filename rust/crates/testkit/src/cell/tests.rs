@@ -702,7 +702,7 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     assert_eq!(answer, Outcome::Redirect { writer: key(2) });
     let EdgeNext::To(writer) = edge.follow("n", &p, db, &answer).await.expect("follow") else { panic!("no redirect") };
     assert_eq!(writer.key.node.as_str(), "y");
-    assert_eq!(writer.record.addr, "y:7000");
+    assert_eq!(writer.record.addr(), "y:7000");
     assert_eq!(edge.ring(&p, db)[0].key.node.as_str(), "y", "the cache now leads with the writer");
     assert!(x.lifecycle.writing().is_empty());
 }

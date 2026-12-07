@@ -259,7 +259,7 @@ mod tests {
         }
 
         use crate::membership::Membership;
-        use crate::registers::member::{MemberRecord, MemberRole, MembershipSnapshot};
+        use crate::records::{MemberRecord, MemberRole, PoolSnapshotRecord};
 
         let clock = Box::leak(Box::new(Clock(tokio::time::Instant::now())));
         let store = Arc::new(MemoryStore::default());
@@ -268,11 +268,21 @@ mod tests {
         let me = crate::rank::uncached("runner");
         let membership = Arc::new(Membership::default());
         let record = MemberRecord {
-            role: MemberRole::Node, zone: "zone".into(), addr: "localhost:1".into(), key_digest: "aa".into(),
-            peer_cache: None, cache: None, reads_up_to: 1, draining: false, utilization: 0.0, expires_at: 20_000,
+            node: me.node.clone(),
+            zone: "zone".into(),
+            role: MemberRole::Node {
+                writer_key: [0xaa; 32],
+                addr: "localhost:1".into(),
+                peer_cache: None,
+                cache: None,
+                reads_up_to: 1,
+                draining: false,
+                utilization: 0.0,
+            },
+            expires_at_millis: 20_000,
         };
-        registers.members().put_snapshot(&pool, None, &MembershipSnapshot {
-            refresh_by: 20_000, members: vec![(me.clone(), record)],
+        registers.control_records().put_snapshot(&pool, None, &PoolSnapshotRecord {
+            version: 1, updated_at_millis: 0, refresh_by_millis: 20_000, members: vec![record],
         }).await.unwrap();
         membership.refresh_authority(&registers, &pool).await.unwrap();
         let recovered = DueMarker::of_db(pool.clone(), 150, DueKind::Erasure, Db(uuid::Uuid::from_u128(1)));

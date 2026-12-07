@@ -15,7 +15,7 @@ use crate::memory_store::MemoryStore;
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_cell::registers::due::{DueKind, DueMarker};
 #[cfg(test)]
-use rtdb_cell::registers::member::MemberRecord;
+use rtdb_cell::records::{MemberRecord, MemberRole};
 use rtdb_store::directory::registers::named::SurvivingCut;
 #[cfg(test)]
 use rtdb_cell::registers::name::NameRecord;
@@ -1301,11 +1301,24 @@ async fn created(node: &Node, name: &str) -> Db {
 
 #[cfg(test)]
 async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
+    let node = NodeId::new(name);
     let record = MemberRecord {
-        role: rtdb_cell::registers::member::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_key_hex(me), peer_cache: None, cache: None,
-        reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 3_600_000,
+        node: node.clone(),
+        zone: "a".into(),
+        role: MemberRole::Node {
+            writer_key: me,
+            addr: format!("{name}:7000"),
+            peer_cache: None,
+            cache: None,
+            reads_up_to: 1,
+            draining: false,
+            utilization: 0.0,
+        },
+        expires_at_millis: SystemClock.unix_millis() + 3_600_000,
     };
-    registers.members().advertise_member(pool, &NodeId::new(name), &record).await.expect("advertise");
+    let records = registers.control_records();
+    let key = records.member_key(pool, &node).expect("key");
+    records.members().create(&key, &record).await.expect("advertise");
 }
 
 async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> Vec<DueMarker> {
