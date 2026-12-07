@@ -34,6 +34,8 @@ pub(super) struct Candidate<'a> {
     sizes: BTreeMap<rtdb_fold_persisted::store::sizes::SizeBucket, rtdb_fold_persisted::store::sizes::SizeBalance>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
     counts: BTreeMap<rtdb_fold_persisted::meta::CountedGroup, rtdb_fold_persisted::meta::GroupCount>,
+    /// Recomputed census secondary-index bytes for surviving pre-existing rows of reindexed tables.
+    census_indexes: BTreeMap<TableRef, Vec<(rtdb_value::id::Iid, Vec<(Interval, u64)>)>>,
     /// The placement class each table this arm declared placed holds (SHARD-v1 §7).
     placements: BTreeMap<TableRef, rtdb_value::id::PlacementClass>,
     /// The head's table catalog with an oid for each table a custody or hold effect of this arm names that the head
@@ -103,7 +105,7 @@ impl<'a> Candidate<'a> {
             view, meta: view.meta().advance(cut)?, cut, effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope, terms_time: None,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), sizes: BTreeMap::new(), counts: BTreeMap::new(),
-            placements: BTreeMap::new(), provisional: None,
+            census_indexes: BTreeMap::new(), placements: BTreeMap::new(), provisional: None,
         })
     }
 
@@ -189,6 +191,9 @@ impl<'a> Candidate<'a> {
     pub(super) fn into_effects(mut self) -> Vec<Effect> {
         self.effects.extend(std::mem::take(&mut self.sizes).into_iter().map(|(bucket, balance)| Effect::StoreSize { bucket, balance }));
         self.effects.extend(std::mem::take(&mut self.counts).into_iter().map(|(group, count)| Effect::CountGroup { group, count }));
+        self.effects.extend(std::mem::take(&mut self.census_indexes).into_iter()
+            .filter(|(_, rows)| !rows.is_empty())
+            .map(|(table, rows)| Effect::CensusIndex { table, rows }));
         self.effects
     }
 
@@ -798,6 +803,7 @@ impl<'a> Candidate<'a> {
         }
         self.push_meta(FoldMetaEffect::Define { table: table.clone(), definition: definition.clone() })?;
         self.count_declared_groups(table, previous.as_ref(), &definition)?;
+        self.recount_declared_indexes(table, &definition)?;
         self.declared.insert(table.clone());
         Ok(())
     }

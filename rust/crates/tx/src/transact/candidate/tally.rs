@@ -5,10 +5,10 @@ use rtdb_fold_persisted::store::{VALUE_COLUMN, sizes::SizeBalance, sizes::SizeBu
 use rtdb_fold_persisted::meta::store_rows::store_table;
 use rtdb_fold_persisted::meta::{FoldMetaView, BranchTable, CountedGroup, GroupCount, GroupedCount, keeps_group_counts};
 use rtdb_fold_persisted::meta::group_counts_table;
-use rtdb_value::{id::{EntityId, TableRef}, error::Result, timestamp::Timestamp, value::Value};
+use rtdb_value::{id::{EntityId, TableRef}, error::Result, time::Interval, timestamp::Timestamp, value::Value};
 
 use super::super::db_writer::{Version, visible};
-use super::super::state::Rows;
+use super::super::state::{Rows, current_generation};
 use super::*;
 
 type Steps = BTreeMap<Timestamp, i64>;
@@ -111,6 +111,51 @@ impl Candidate<'_> {
             if steps.is_empty() { continue; }
             let count = GroupCount::default().merged(&steps, now)?;
             self.counts.insert(group, count);
+        }
+        Ok(())
+    }
+
+    /// Recomputes census secondary-index bytes for surviving pre-existing rows of `table`
+    /// when a declaration adds or drops an ordered or ranked secondary index.
+    pub(super) fn recount_declared_indexes(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
+        if !rtdb_fold_persisted::census::includes(table) || *table == store_table() {
+            return Ok(());
+        }
+        if definition.dropped {
+            self.census_indexes.remove(table);
+            return Ok(());
+        }
+        let initial = self.view.meta().table(table);
+        let unchanged = initial.is_some_and(|prior| {
+            !prior.dropped && prior.indexes == definition.indexes && prior.ranked_indexes == definition.ranked_indexes
+        }) || (initial.is_none() && definition.indexes.is_empty() && definition.ranked_indexes.is_empty());
+        if unchanged {
+            self.census_indexes.remove(table);
+            return Ok(());
+        }
+        let now = self.cut.system_time;
+        let span = Interval::new(now, Timestamp::MAX)?;
+        let mut rows = Vec::new();
+        for (iid, history) in self.view.reads.table_iids(table)? {
+            let history = current_generation(self.view.meta(), table, history);
+            if history.is_empty() { continue; }
+            let points = super::endpoints(&history, span);
+            let mut segments = Vec::new();
+            for pair in points.windows(2) {
+                let interval = Interval::new(pair[0], pair[1])?;
+                if let Some(cells) = visible(&history, pair[0]).and_then(|version| version.cells.as_ref()) {
+                    let (_, size) = rtdb_fold_persisted::census::measure(table, Some(definition), cells.clone())?;
+                    segments.push((interval, size.index_bytes));
+                }
+            }
+            if !segments.is_empty() {
+                rows.push((iid, segments));
+            }
+        }
+        if rows.is_empty() {
+            self.census_indexes.remove(table);
+        } else {
+            self.census_indexes.insert(table.clone(), rows);
         }
         Ok(())
     }

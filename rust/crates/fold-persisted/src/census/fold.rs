@@ -64,18 +64,27 @@ impl CensusFold {
         Ok(())
     }
 
-    pub fn apply_event(&mut self, table: &TableRef, table_id: Iid, at: Timestamp, event: StoredEvent) -> Result<()> {
+    pub fn apply_event(
+        &mut self, table: &TableRef, definition: Option<&crate::meta::BranchTable>, table_id: Iid, at: Timestamp, event: StoredEvent,
+    ) -> Result<()> {
         let id = (table_id, event.iid);
         let written = (event.system_from, event.header().ordinal());
         match event.operation {
             StoredOperation::Put(cells) => {
-                let (key, size) = super::measure(table, cells)?;
+                let (key, size) = super::measure(table, definition, cells)?;
                 self.put_version(id, &key, at, event.valid_time, size, written)
             }
             StoredOperation::Delete => self.delete(id, at, event.valid_time),
             StoredOperation::Erase => self.erase(id),
             StoredOperation::Redacted => self.delete(id, at, event.valid_time),
         }
+    }
+
+    pub fn update_index_bytes(&mut self, id: RowId, at: Timestamp, segments: &[(Interval, u64)]) -> Result<()> {
+        let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
+        let mut next = old.clone();
+        next.timeline.reindex(at, segments)?;
+        self.replace(id, Some(&old), next)
     }
 
     pub fn advance(&mut self, at: Timestamp) -> Result<()> {

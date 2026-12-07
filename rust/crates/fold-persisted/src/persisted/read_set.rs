@@ -603,7 +603,7 @@ pub async fn rebuild_census(
             visited?;
             events.sort_unstable_by_key(|event| (event.iid, event.header().precedence()));
             for event in events {
-                census.apply_event(table, table_id, cut.system_time, event)?;
+                census.apply_event(table, definition, table_id, cut.system_time, event)?;
             }
         }
     }

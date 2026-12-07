@@ -756,7 +756,15 @@ pub(super) fn read_keys(
             Op::LandCustodyBranch { placements, .. } => {
                 keys.extend(placements.iter().map(|placement| point(&placement.table, &placement.row.id)));
             }
-            Op::Declare { table, change: Declaration::Schema(_) | Declaration::Index(_) | Declaration::Visibility(_) | Declaration::Place(_) } => {
+            Op::Declare {
+                table,
+                change: Declaration::Schema(_)
+                    | Declaration::Index(_)
+                    | Declaration::RankedIndex { .. }
+                    | Declaration::DropIndex(_)
+                    | Declaration::Visibility(_)
+                    | Declaration::Place(_),
+            } => {
                 keys.insert(whole_table(table));
             }
             Op::ScopedHold(ScopedHoldCommand::Retain(hold)) => {

@@ -1,5 +1,5 @@
 {
- "format_version": 213,
+ "format_version": 214,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -4701,6 +4701,7 @@
    "EdnKind::Symbol",
    "EdnKind::Tagged",
    "EdnKind::Vector",
+   "Effect::CensusIndex",
    "Effect::CountGroup",
    "Effect::Delete",
    "Effect::DeletePlaced",

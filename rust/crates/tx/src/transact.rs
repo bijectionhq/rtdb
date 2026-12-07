@@ -871,6 +871,23 @@ impl ResolvedTransact {
                 }),
                 Effect::StoreReading(_) | Effect::StoreKey(_) | Effect::StoreSize { .. } | Effect::CountGroup { .. }
                 | Effect::EraseScope { .. } => owns(Place::Home),
+                Effect::CensusIndex { table, rows } => {
+                    if class(table).is_home() {
+                        if owns(Place::Home) {
+                            effects.push(effect.clone());
+                        }
+                    } else {
+                        let kept: Vec<_> = rows.iter().filter(|(iid, _)| {
+                            let mut place = [0; 4];
+                            place.copy_from_slice(&iid.0[..4]);
+                            owns(Place::At(place))
+                        }).cloned().collect();
+                        if !kept.is_empty() {
+                            effects.push(Effect::CensusIndex { table: table.clone(), rows: kept });
+                        }
+                    }
+                    continue;
+                }
             };
             if keep {
                 effects.push(effect.clone());
@@ -895,7 +912,8 @@ impl ResolvedTransact {
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_) | Effect::StoreReading(_)
-            | Effect::StoreKey(_) | Effect::StoreSize { .. } | Effect::CountGroup { .. } | Effect::Place { .. } => None,
+            | Effect::StoreKey(_) | Effect::StoreSize { .. } | Effect::CountGroup { .. } | Effect::Place { .. }
+            | Effect::CensusIndex { .. } => None,
         }).collect()
     }
 
@@ -913,7 +931,7 @@ impl ResolvedTransact {
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::StoreSize { .. } | Effect::CountGroup { .. }
             | Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,
             Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,
-            Effect::Place { .. } | Effect::DeletePlaced { .. } => true,
+            Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
         })
     }
 

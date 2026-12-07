@@ -243,6 +243,17 @@ impl<'a> Reads<'a> {
             .map_while(Version::from_event).collect())
     }
 
+    /// Every entity of a table with its iid and versions, newest first.
+    pub(crate) fn table_iids(&self, table: &TableRef) -> Result<Vec<(Iid, Vec<Version>)>> {
+        let entries = StoreReads::range(self, table, &[], &[])?;
+        let mut entities = Vec::with_capacity(entries.len());
+        for (_, events) in entries.iter() {
+            let Some(iid) = events.first().map(|event| event.iid) else { continue; };
+            entities.push((iid, versions(events)));
+        }
+        Ok(entities)
+    }
+
     /// Every entity of a table with its versions, newest first. A whole-table predicate's
     /// cost is this read, bounded by the request's admission.
     pub(crate) fn table(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
@@ -331,6 +342,8 @@ pub enum Effect {
     /// Deletes `id`'s row of a table placed by a column other than `_id` over `valid`, at `iid`: the iid its locality
     /// value keys it at, which `id` alone does not give (SHARD-v1 §7).
     DeletePlaced { table: TableRef, id: EntityId, iid: Iid, valid: Interval },
+    /// Recomputes census secondary-index bytes for surviving pre-existing rows of `table` after an index declaration or drop.
+    CensusIndex { table: TableRef, rows: Vec<(Iid, Vec<(Interval, u64)>)> },
 }
 
 impl Effect {
@@ -339,7 +352,7 @@ impl Effect {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.owned_entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. } | Self::EraseScope { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_)
-            | Self::StoreSize { .. } | Self::CountGroup { .. } | Self::Place { .. } => None,
+            | Self::StoreSize { .. } | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } => None,
         }
     }
 
@@ -365,13 +378,13 @@ impl Effect {
             | Self::DeletePlaced { table, .. } => Some(table),
             Self::Meta(FoldMetaEffect::Define { table, .. }) | Self::Place { table, .. } => Some(table),
             Self::EraseScope { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. }
-            | Self::CountGroup { .. } => None,
+            | Self::CountGroup { .. } | Self::CensusIndex { .. } => None,
         }
     }
 
     /// Whether it is fold state its record's row writes moved, rather than a change of its own.
     pub(crate) fn is_tally(&self) -> bool {
-        matches!(self, Self::StoreSize { .. } | Self::CountGroup { .. } | Self::StoreKey(_))
+        matches!(self, Self::StoreSize { .. } | Self::CountGroup { .. } | Self::StoreKey(_) | Self::CensusIndex { .. })
     }
 }
 
@@ -423,6 +436,7 @@ fn stage_over(
     let mut labels = Vec::new();
     let mut keys_declared = false;
     let (mut sizes_declared, mut counts_declared) = (false, false);
+    let mut reindexed = Vec::new();
     for effect in effects {
         match effect {
             // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
@@ -480,6 +494,7 @@ fn stage_over(
                 system.observe(change);
                 meta = meta.apply_above(change.clone(), base.catalog.fold().read_floor(), &addresses)?;
             }
+            Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
     }
     system.write(before, &meta, cut, &mut buffer)?;
@@ -490,15 +505,24 @@ fn stage_over(
     for table in &renewed {
         meta.census_fold_mut().drop_table(census::table_id(keys, table))?;
     }
+    for (table, rows) in reindexed {
+        if !census::includes(table) || meta.table(table).is_some_and(|definition| definition.dropped) { continue; }
+        let table_id = census::table_id(keys, table);
+        let census = meta.census_fold_mut();
+        for (iid, segments) in rows {
+            census.update_index_bytes((table_id, *iid), cut.system_time, segments)?;
+        }
+    }
     for (table, written) in write.tables() {
         if !census::includes(table) { continue; }
         let table_id = census::table_id(keys, table);
         if meta.table(table).is_some_and(|definition| definition.dropped) {
             meta.census_fold_mut().drop_table(table_id)?;
         } else if let Some(batch) = written.batch() {
+            let definition = meta.table(table).cloned();
             let census = meta.census_fold_mut();
             for row in 0..batch.len() {
-                census.apply_event(table, table_id, cut.system_time, batch.view().read_event(row)?)?;
+                census.apply_event(table, definition.as_ref(), table_id, cut.system_time, batch.view().read_event(row)?)?;
             }
         }
     }

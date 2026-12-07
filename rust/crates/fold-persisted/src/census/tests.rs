@@ -202,7 +202,7 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
         ("v".into(), Value::Utf8(value.to_owned())),
     ]);
     for (iid, key, ordinal, valid_time, value) in entries {
-        census.apply_event(&table, table_id, at, StoredEvent {
+        census.apply_event(&table, None, table_id, at, StoredEvent {
             position: Some(EventPosition { transaction: TxId(1), ordinal }), origin: None,
             iid, system_from: at, commit_position: 0, valid_time, entity_key: None,
             operation: StoredOperation::Put(document(key, value)), recency: None,
@@ -215,11 +215,71 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
         let mut visible = BTreeMap::<Iid, (&[u8], RowSize)>::new();
         for (iid, key, ordinal, valid, value) in entries {
             if valid.contains(time) && (iid != subject || ordinal > 1) {
-                visible.insert(iid, (key, measure(&table, document(key, value))?.1));
+                visible.insert(iid, (key, measure(&table, None, document(key, value))?.1));
             }
         }
         let totals = census.aggregate_with_erases(&keys, std::iter::once(&table), &masks)?;
         assert_recount(&totals, &visible.into_values().collect());
     }
+    Ok(())
+}
+
+#[test]
+fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reindex() -> Result<()> {
+    use crate::meta::{BranchTable, IndexDefinition, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
+    use rtdb_format::data::{StoredEvent, StoredOperation};
+    use rtdb_value::{id::{EntityId, TableRef}, position::TxId, time::EventPosition};
+
+    let table = TableRef::new("public", "docs");
+    let keys = rtdb_testkit::keys::lineage_keys();
+    let table_id = table_id(&keys, &table);
+    let iid = keys.table(&table).of(&EntityId::Binary(b"d/1".to_vec()));
+    let cells = StructFields::from([
+        ("_id".into(), Value::Binary(b"d/1".to_vec())),
+        ("tag".into(), Value::Utf8("alpha".into())),
+        ("rank".into(), Value::I64(42)),
+        ("body".into(), Value::Utf8("hello world".into())),
+    ]);
+    let mut definition = BranchTable::default();
+    definition.indexes.insert("by_tag".into(), IndexDefinition {
+        name: "by_tag".into(), column: "tag".into(), additional_columns: Vec::new(),
+    });
+    definition.indexes.insert("by_tag_rank".into(), IndexDefinition {
+        name: "by_tag_rank".into(), column: "tag".into(), additional_columns: vec!["rank".into()],
+    });
+    definition.indexes.insert("by_missing".into(), IndexDefinition {
+        name: "by_missing".into(), column: "tag".into(), additional_columns: vec!["absent".into()],
+    });
+    definition.ranked_indexes.insert("body_search".into(), RankedIndexDeclaration {
+        definition: RankedIndexDefinition {
+            columns: vec!["body".into(), "absent".into()],
+            kind: RankedIndexKind::Search { analyzer: "simple".into(), history: false },
+        },
+        position: 1,
+    });
+
+    let key_bytes = 4u64;
+    let tag_bytes = encode_msgpack(&value_to_transit(&Value::Utf8("alpha".into()))?)?.len() as u64;
+    let rank_bytes = encode_msgpack(&value_to_transit(&Value::I64(42))?)?.len() as u64;
+    let body_bytes = encode_msgpack(&value_to_transit(&Value::Utf8("hello world".into()))?)?.len() as u64;
+    let expected = (key_bytes + tag_bytes) + (key_bytes + tag_bytes + rank_bytes) + (key_bytes + body_bytes);
+    let (_, sized) = measure(&table, Some(&definition), cells.clone())?;
+    assert_eq!(sized.key_bytes, key_bytes);
+    assert_eq!(sized.index_bytes, expected);
+    assert_eq!(measure(&table, None, cells.clone())?.1.index_bytes, 0);
+
+    let mut census = CensusFold::empty(register(1));
+    let at = Timestamp(1);
+    census.advance(at)?;
+    census.apply_event(&table, None, table_id, at, StoredEvent {
+        position: Some(EventPosition { transaction: TxId(1), ordinal: 1 }), origin: None,
+        iid, system_from: at, commit_position: 0, valid_time: Interval::ALL, entity_key: None,
+        operation: StoredOperation::Put(cells), recency: None,
+    })?;
+    assert_eq!(census.aggregate().groups().next().unwrap().1.index_bytes, 0);
+    census.update_index_bytes((table_id, iid), at, &[(Interval::new(at, Timestamp::MAX)?, expected)])?;
+    assert_eq!(census.aggregate().groups().next().unwrap().1.index_bytes, expected);
+    census.update_index_bytes((table_id, iid), at, &[(Interval::new(at, Timestamp::MAX)?, 0)])?;
+    assert_eq!(census.aggregate().groups().next().unwrap().1.index_bytes, 0);
     Ok(())
 }

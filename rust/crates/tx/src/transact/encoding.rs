@@ -79,9 +79,14 @@ mod tests {
         assert_eq!(encode(&Effect::Delete { table: table.clone(), id: EntityId::Integer(1), valid: Interval::ALL }).unwrap()[0], 1,
             "a delete keeps its tag");
 
-        let op = Op::DeletePlaced { table, rows: vec![PlacedEntity { id: EntityId::Integer(1), locality: EntityId::Integer(9) }], valid: None };
+        let op = Op::DeletePlaced { table: table.clone(), rows: vec![PlacedEntity { id: EntityId::Integer(1), locality: EntityId::Integer(9) }], valid: None };
         let encoded = encode(&op).unwrap();
         assert_eq!(encoded[0], 28, "the operation's tag follows ErasePlaced's");
         assert_eq!(format!("{:?}", decode::<Op>(&encoded).unwrap()), format!("{op:?}"));
+
+        let reindex = Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(Interval::ALL, 24)])] };
+        let encoded = encode(&reindex).unwrap();
+        assert_eq!(encoded[0], 12, "the census index effect's tag follows DeletePlaced's");
+        assert_eq!(decode::<Effect>(&encoded).unwrap(), reindex);
     }
 }

@@ -86,4 +86,36 @@ impl RowTimeline {
         self.changes.clear();
         Ok(())
     }
+
+    pub(super) fn reindex(&mut self, at: Timestamp, segments: &[(Interval, u64)]) -> Result<()> {
+        self.advance(at)?;
+        for &(interval, _) in segments {
+            let start = interval.lower();
+            if start > at && !self.changes.contains_key(&start) {
+                let existing = self.value_at(start);
+                self.changes.insert(start, existing);
+            }
+        }
+        let lookup = |time: Timestamp| -> u64 {
+            segments.iter()
+                .find(|(interval, _)| interval.contains(time))
+                .map_or(0, |(_, bytes)| *bytes)
+        };
+        if let Some(contribution) = &mut self.current {
+            contribution.size.index_bytes = lookup(at);
+        }
+        let mut previous = self.current;
+        let mut compacted = BTreeMap::new();
+        for (time, mut entry) in std::mem::take(&mut self.changes) {
+            if let Some(contribution) = &mut entry {
+                contribution.size.index_bytes = lookup(time);
+            }
+            if entry != previous {
+                compacted.insert(time, entry);
+                previous = entry;
+            }
+        }
+        self.changes = compacted;
+        Ok(())
+    }
 }

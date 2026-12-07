@@ -8,7 +8,7 @@ pub use timeline::RowTimeline;
 use rtdb_format::{
     CUSTODY_GROUP_COLUMN, census::CensusRegister,
     protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN, WRITTEN_BASIS_COLUMN},
-    transit::encode_msgpack, transit_cell::document_to_transit,
+    transit::encode_msgpack, transit_cell::{document_to_transit, value_to_transit},
 };
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -140,16 +140,71 @@ pub fn table_id(keys: &LineageKeys, table: &TableRef) -> Iid {
     keys.table(table).of_handle(b'C', b"census")
 }
 
-pub fn measure(table: &TableRef, mut cells: StructFields<Value>) -> Result<(Vec<u8>, RowSize)> {
+pub fn index_bytes(
+    table: &TableRef,
+    definition: Option<&crate::meta::BranchTable>,
+    cells: &StructFields<Value>,
+    key_bytes: u64,
+) -> Result<u64> {
+    if *table == crate::meta::store_rows::store_table() {
+        return Ok(key_bytes);
+    }
+    let Some(definition) = definition else { return Ok(0); };
     let invalid = || Anomaly::fault("rtdb.census/invalid-row", "A live census row has no measurable key or value");
-    let id = match cells.remove("_id").ok_or_else(invalid)? {
-        Value::Binary(key) | Value::FixedSizeBinary(key) => EntityId::Binary(key),
+    let add = |total: &mut u64, bytes: u64| -> Result<()> {
+        *total = total.checked_add(bytes).ok_or_else(invalid)?;
+        Ok(())
+    };
+    let present = |column: &str| cells.get(column).filter(|value| !matches!(value, Value::Null | Value::Undefined));
+    let mut total = 0u64;
+    for index in definition.indexes.values() {
+        let mut entry = 0u64;
+        let mut complete = true;
+        for column in index.columns() {
+            let Some(value) = present(column) else {
+                complete = false;
+                break;
+            };
+            add(&mut entry, encode_msgpack(&value_to_transit(value)?)?.len() as u64)?;
+        }
+        if complete {
+            add(&mut entry, key_bytes)?;
+            add(&mut total, entry)?;
+        }
+    }
+    for ranked in definition.ranked_indexes.values() {
+        let mut entry = 0u64;
+        let mut any = false;
+        for column in &ranked.definition.columns {
+            if let Some(value) = present(column) {
+                any = true;
+                add(&mut entry, encode_msgpack(&value_to_transit(value)?)?.len() as u64)?;
+            }
+        }
+        if any {
+            add(&mut entry, key_bytes)?;
+            add(&mut total, entry)?;
+        }
+    }
+    Ok(total)
+}
+
+pub fn measure(
+    table: &TableRef,
+    definition: Option<&crate::meta::BranchTable>,
+    mut cells: StructFields<Value>,
+) -> Result<(Vec<u8>, RowSize)> {
+    let invalid = || Anomaly::fault("rtdb.census/invalid-row", "A live census row has no measurable key or value");
+    let id = match cells.get("_id").ok_or_else(invalid)? {
+        Value::Binary(key) | Value::FixedSizeBinary(key) => EntityId::Binary(key.clone()),
         value => value.owned_entity_id()?,
     };
     let mut integer = [0; 8];
     let (_, key) = id.handle_parts(&mut integer);
     let store = *table == crate::meta::store_rows::store_table();
     let key_bytes = key.len() as u64 + u64::from(!store);
+    let index_bytes = index_bytes(table, definition, &cells, key_bytes)?;
+    cells.remove("_id");
     let value_bytes = if store {
         match cells.get("v") {
             Some(Value::Binary(value)) => value.len() as u64,
@@ -169,7 +224,6 @@ pub fn measure(table: &TableRef, mut cells: StructFields<Value>) -> Result<(Vec<
         (encode_msgpack(&document_to_transit(&cells)?)?.len() as u64)
             .checked_add(protected as u64).ok_or_else(invalid)?
     };
-    let index_bytes = if store { key_bytes } else { 0 };
     Ok((key.to_vec(), RowSize { key_bytes, value_bytes, index_bytes }))
 }
 

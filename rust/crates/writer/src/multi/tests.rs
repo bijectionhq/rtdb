@@ -2278,6 +2278,129 @@ async fn census_store_index_bytes_match_the_live_key_recount_before_and_after_er
 }
 
 #[tokio::test]
+async fn census_native_secondary_index_bytes_match_the_live_recount_across_declarations_and_mutations() {
+    use rtdb_fold_persisted::{
+        census::{self, Aggregate},
+        meta::{IndexDefinition, RankedIndexDefinition, RankedIndexKind},
+        persisted::ReadKey,
+    };
+    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_tx::transact::Declaration;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let put_doc = |key: u8, id: i64, fields: Vec<(&str, Value)>| {
+        request(key, Op::Put {
+            table: table(),
+            rows: vec![Row {
+                id: EntityId::Integer(id),
+                valid: None,
+                custody_group: None,
+                protected_columns: Vec::new(),
+                custody_payload: None,
+                cells: fields.into_iter().map(|(col, val)| (col.into(), TxCell::Value(val))).collect(),
+            }],
+            if_absent: false,
+        })
+    };
+    async fn assert_recount(database: &MultiDatabase) {
+        use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
+        use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+
+        let head = database.head();
+        let cut = head.cut();
+        let definition = head.meta.table(&table());
+        let keys = BTreeSet::from([ReadKey::Range { table: table(), lo: Vec::new(), hi: Vec::new() }]);
+        let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX })
+            .unwrap().admit(0, 0).unwrap();
+        let set = rtdb_fold_persisted::persisted::prefetch(&head, &database.buffers(), &keys, cut, &mut admission).await.unwrap();
+        let mut expected = Aggregate::empty(head.meta.census_register().clone());
+        for (_, events) in set.range(&table(), &[], &[]).unwrap() {
+            let mut active = None;
+            for event in events {
+                if event.system_from <= cut.system_time && event.valid_time.contains(cut.system_time) {
+                    active = match &event.operation {
+                        rtdb_format::data::StoredOperation::Put(cells) => Some(cells.clone()),
+                        _ => None,
+                    };
+                    break;
+                }
+            }
+            if let Some(cells) = active {
+                let (key, size) = census::measure(&table(), definition, cells).unwrap();
+                expected.replace(&key, None, Some(size)).unwrap();
+            }
+        }
+        assert_eq!(head.meta.census_aggregate(), &expected);
+    }
+
+    writer.apply_transaction(&put_doc(1, 1, vec![
+        ("tag", Value::Utf8("alpha".into())), ("body", Value::Utf8("hello world".into())), ("extra", Value::I64(7)),
+    ])).await.unwrap();
+    writer.apply_transaction(&put_doc(2, 2, vec![
+        ("tag", Value::Utf8("beta".into())), ("body", Value::Utf8("second".into())),
+    ])).await.unwrap();
+    assert_eq!(writer.head().meta.census_aggregate().ungrouped().index_bytes, 0);
+    assert_recount(&writer).await;
+
+    // Adding ordered, compound, and ranked secondary indexes on a populated table updates index_bytes immediately.
+    writer.apply_transaction(&request(3, Op::Declare {
+        table: table(),
+        change: Declaration::Index(IndexDefinition { name: "by_tag".into(), column: "tag".into(), additional_columns: Vec::new() }),
+    })).await.unwrap();
+    assert!(writer.head().meta.census_aggregate().ungrouped().index_bytes > 0);
+    assert_recount(&writer).await;
+
+    writer.apply_transaction(&request(4, Op::Declare {
+        table: table(),
+        change: Declaration::Index(IndexDefinition { name: "by_tag_extra".into(), column: "tag".into(), additional_columns: vec!["extra".into()] }),
+    })).await.unwrap();
+    assert_recount(&writer).await;
+
+    writer.apply_transaction(&request(5, Op::Declare {
+        table: table(),
+        change: Declaration::RankedIndex {
+            name: "body_search".into(),
+            definition: RankedIndexDefinition {
+                columns: vec!["body".into()],
+                kind: RankedIndexKind::Search { analyzer: "simple".into(), history: false },
+            },
+        },
+    })).await.unwrap();
+    let before_drop = writer.head().cut().system_time;
+    assert_recount(&writer).await;
+
+    // Overwrites, deletes, and dropping an index all stay exact.
+    writer.apply_transaction(&put_doc(6, 1, vec![
+        ("tag", Value::Utf8("gamma-longer".into())), ("body", Value::Utf8("updated".into())),
+    ])).await.unwrap();
+    assert_recount(&writer).await;
+
+    writer.apply_transaction(&request(7, Op::Delete {
+        table: table(), ids: vec![EntityId::Integer(2)], valid: None,
+    })).await.unwrap();
+    assert_recount(&writer).await;
+
+    writer.apply_transaction(&request(8, Op::Declare {
+        table: table(), change: Declaration::DropIndex("by_tag".into()),
+    })).await.unwrap();
+    assert_recount(&writer).await;
+
+    // Register edit and cold replay preserve the exact secondary-index bytes.
+    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "positive".into(), prefix: vec![0x80] }]).unwrap();
+    writer.edit_census_register(replacement).await.unwrap();
+    assert_recount(&writer).await;
+
+    writer.park().await.unwrap();
+    assert_recount(&cell.reader(DATABASE).await).await;
+
+    let mut writer = cell.writer(DATABASE, 2).await;
+    writer.forks().restore_to(before_drop, None).await.unwrap();
+    assert_recount(&writer).await;
+}
+
+#[tokio::test]
 async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_collected() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();

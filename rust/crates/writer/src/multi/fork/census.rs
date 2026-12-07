@@ -24,7 +24,8 @@ impl MaterializedCensus {
     pub(super) fn add(&mut self, meta: &FoldMeta, keys: &LineageKeys, rows: &LiveTable, memory: &Arc<MemoryBudget>) -> Result<()> {
         let table = rows.table();
         if !census::includes(table) { return Ok(()); }
-        let generation = match meta.definition_at(table, self.cut.system_time) {
+        let definition = meta.definition_at(table, self.cut.system_time);
+        let generation = match definition {
             Some(definition) if definition.dropped => return Ok(()),
             Some(definition) => definition.generation,
             None => 0,
@@ -40,7 +41,7 @@ impl MaterializedCensus {
             {
                 continue;
             }
-            self.fold.apply_event(table, table_id, self.cut.system_time, event)?;
+            self.fold.apply_event(table, definition, table_id, self.cut.system_time, event)?;
         }
         Ok(())
     }
