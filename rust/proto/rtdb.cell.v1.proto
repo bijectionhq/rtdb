@@ -537,7 +537,7 @@ message PoolWatchEnded {
     bytes database_id = 2;
   }
   message Loss { Destination successor = 1; }
-  message Terminal { SealEvidence last_segment = 1; }
+  message Terminal { rtdb.data.v1.SealEvidence last_segment = 1; }
   // The split head retains its final cut and basis, and names each child at its birth pool.
   message Split {
     repeated Successor successors = 1;
