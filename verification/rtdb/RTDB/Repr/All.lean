@@ -7,6 +7,7 @@ import RTDB.Repr.Catalog.LiveContents
 import RTDB.Repr.Catalog.Pages
 import RTDB.Repr.Catalog.PublicationObservation
 import RTDB.Repr.Catalog.RangeRefinement
+import RTDB.Repr.Catalog.Readmit
 import RTDB.Repr.Catalog.Representation
 import RTDB.Repr.Catalog.Statistics
 import RTDB.Repr.Controls

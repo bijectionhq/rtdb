@@ -1296,6 +1296,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_merge_readmission_keeps_producer_relative_erase_checks_sound(self):
+        shell = "merge-readmission"
+        readmitted = ("re-admission inserts each giver file live as this catalog's own, admitted at 0 where the giver's erase "
+                      "taints it and at the merge otherwise, first unchanged, carried 0 where a giver revocation taints it")
+        for law, original, replacement in (
+            (readmitted, "first: life.first, producer: own,", "first: life.first, producer: giver_id,"),
+            (readmitted, "admitted: if erased { Version(0) } else { at },", "admitted: at,"),
+            ("the merged last erase is the later of the two and its revocations the union less those tainting no live file",
+             "revocations.extend(giver.revocations.iter().filter(|revocation| !self.revocations.contains(revocation)));",
+             "revocations.extend(Vec::<Revocation>::new());"),
+            ("re-admission refuses a retired table, an empty giver, a replay and a known name",
+             "if given.iter().all(|&(file, _)| readmitted(file))", "if given.iter().all(|&(file, _)| readmitted(file) && false)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
         for law, original, replacement in (

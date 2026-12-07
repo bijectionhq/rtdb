@@ -1,0 +1,60 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/pages/publish.rs"
+      ],
+      "require": {
+        "admitted_in reads the admission only for this catalog's own file and 0 for an inherited one": "pub\\s+fn\\s+admitted_in\\(\\&self,\\s+own:\\s+DatabaseId\\)\\s+\\->\\s+Version\\s+\\{\\s+if\\s+self\\.producer\\s+==\\s+own\\s+\\{\\s+self\\.admitted\\s+\\}\\s+else\\s+\\{\\s+Version\\(0\\)\\s+\\}\\s+\\}",
+        "revocation_admitted_in reads the carried position, else the admission, only for this catalog's own file": "pub\\s+fn\\s+revocation_admitted_in\\(\\&self,\\s+own:\\s+DatabaseId\\)\\s+\\->\\s+Version\\s+\\{\\s*if\\s+self\\.producer\\s+==\\s+own\\s+\\{\\s+self\\.carried\\.unwrap_or\\(self\\.admitted\\)\\s+\\}\\s+else\\s+\\{\\s+Version\\(0\\)\\s+\\}\\s*\\}",
+        "revoked_by and outstanding judge a file by its revocation position in this catalog": "self\\.revocations\\.iter\\(\\)\\.find\\(\\|revocation\\|\\s+revocation\\.taints\\(life\\.revocation_admitted_in\\(own\\),\\s+live\\.descriptor\\(\\)\\)\\)[\\s\\S]*?revocations\\.iter\\(\\)\\.filter\\(\\|revocation\\|\\s+self\\.live_files\\(\\)\\.any\\(\\|live\\|\\s+\\{\\s*self\\.life_of\\(\\&live\\.meta\\(\\)\\.object\\.name\\)\\.is_some_and\\(\\|life\\|\\s+revocation\\.taints\\(life\\.revocation_admitted_in\\(own\\),\\s+live\\.descriptor\\(\\)\\)\\)\\s*\\}\\)\\)",
+        "a derived publication's erase check judges each extended trie by its admission in this catalog": "\\.find\\(\\|trie\\|\\s+self\\.life_of\\(trie\\)\\.is_some_and\\(\\|life\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(own\\)\\.0,\\s+erase\\.0,\\s+witness\\.map\\(\\|position\\|\\s+position\\.0\\)\\)\\)\\)",
+        "a file publication's erase check judges each input by its admission in this catalog": "if\\s+let\\s+Some\\(erase\\)\\s+=\\s+self\\.last_erase\\s+\\{\\s*let\\s+witness\\s+=\\s+p\\.absorbs_erase\\.map\\(\\|position\\|\\s+position\\.0\\);[\\s\\S]*?self\\.life_of\\(name\\)\\.is_some_and\\(\\|life\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(own\\)\\.0,\\s+erase\\.0,\\s+witness\\)\\)",
+        "re-admission refuses a retired table, an empty giver, a replay and a known name": "pub\\s+fn\\s+readmit\\(\\&self,\\s+at:\\s+Version,\\s+own:\\s+DatabaseId,\\s+giver:\\s+\\&TableCat,\\s+giver_id:\\s+DatabaseId\\)[^{]*\\{\\s*if\\s+self\\.retired\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(CatalogRefusal\\(Decision::TableRetired\\)\\);\\s+\\}\\s*let\\s+given:\\s+Vec<\\(\\&LiveFile,\\s+\\&Life\\)>\\s+=\\s+giver\\.live_files\\(\\)\\s*\\.filter_map\\(\\|file\\|\\s+Some\\(\\(file,\\s+giver\\.life_of\\(\\&file\\.meta\\(\\)\\.object\\.name\\)\\?\\)\\)\\)\\.collect\\(\\);\\s*if\\s+given\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(CatalogRefusal\\(Decision::Empty\\)\\);\\s+\\}\\s*let\\s+readmitted\\s+=\\s+\\|file:\\s+\\&LiveFile\\|\\s+self\\.live_file\\(\\&file\\.meta\\(\\)\\.object\\.name\\)\\.is_some\\(\\)\\s*\\&\\&\\s+self\\.life_of\\(\\&file\\.meta\\(\\)\\.object\\.name\\)\\.is_some_and\\(\\|life\\|\\s+life\\.producer\\s+==\\s+own\\);\\s*if\\s+given\\.iter\\(\\)\\.all\\(\\|\\&\\(file,\\s+_\\)\\|\\s+readmitted\\(file\\)\\)\\s+\\{\\s+return\\s+Err\\(CatalogRefusal\\(Decision::AlreadyApplied\\)\\);\\s+\\}\\s*if\\s+let\\s+Some\\(\\(file,\\s+_\\)\\)\\s+=\\s+given\\.iter\\(\\)\\.find\\(\\|\\(file,\\s+_\\)\\|\\s+self\\.life_of\\(\\&file\\.meta\\(\\)\\.object\\.name\\)\\.is_some\\(\\)\\)\\s+\\{\\s*return\\s+Err\\(CatalogRefusal\\(Decision::OutputNotFresh\\(file\\.meta\\(\\)\\.object\\.name\\)\\)\\);",
+        "re-admission inserts each giver file live as this catalog's own, admitted at 0 where the giver's erase taints it and at the merge otherwise, first unchanged, carried 0 where a giver revocation taints it": "let\\s+erased\\s+=\\s+giver\\.last_erase\\s*\\.is_some_and\\(\\|erase\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(giver_id\\)\\.0,\\s+erase\\.0,\\s+None\\)\\);\\s*let\\s+revoked\\s+=\\s+giver\\.revoked_by\\(\\&name,\\s+giver_id\\)\\.is_some\\(\\);\\s*let\\s+leaf\\s+=\\s+Arc::make_mut\\(next\\.leaves\\.entry\\(file\\.meta\\(\\)\\.part\\.clone\\(\\)\\)\\.or_default\\(\\)\\);\\s*leaf\\.life\\.insert\\(name,\\s+Life\\s+\\{\\s*admitted:\\s+if\\s+erased\\s+\\{\\s+Version\\(0\\)\\s+\\}\\s+else\\s+\\{\\s+at\\s+\\},\\s+removed:\\s+None,\\s+first:\\s+life\\.first,\\s+producer:\\s+own,\\s*carried:\\s+revoked\\.then_some\\(Version\\(0\\)\\),\\s*\\}\\);\\s*leaf\\.live\\.insert\\(name,\\s+file\\.clone\\(\\)\\);",
+        "the merged last erase is the later of the two and its revocations the union less those tainting no live file": "next\\.last_erase\\s+=\\s+self\\.last_erase\\.max\\(giver\\.last_erase\\);\\s*let\\s+mut\\s+revocations\\s+=\\s+self\\.revocations\\.clone\\(\\);\\s*revocations\\.extend\\(giver\\.revocations\\.iter\\(\\)\\.filter\\(\\|revocation\\|\\s+!self\\.revocations\\.contains\\(revocation\\)\\)\\);\\s*revocations\\.sort_by_key\\(\\|revocation\\|\\s+revocation\\.at\\(\\)\\);\\s*next\\.revocations\\s+=\\s+next\\.outstanding\\(\\&revocations,\\s+own\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/publish_step.rs"
+      ],
+      "require": {
+        "an erase is covered by an admission at or above it or by a witness to it": "pub\\s+fn\\s+erase_witness_covers_input\\(admitted:\\s+u64,\\s+erase:\\s+u64,\\s+witness:\\s+Option<u64>\\)\\s+\\->\\s+bool\\s+\\{\\s*erase\\s+<=\\s+admitted\\s+\\|\\|\\s+witness\\s+==\\s+Some\\(erase\\)\\s*\\}",
+        "a revocation taints a file that may hold its group admitted below it": "pub\\s+fn\\s+revocation_taints_input\\(admitted:\\s+u64,\\s+revoked:\\s+u64,\\s+may_hold:\\s+bool\\)\\s+\\->\\s+bool\\s+\\{\\s*may_hold\\s+\\&\\&\\s+admitted\\s+<\\s+revoked\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/pages/taint.rs"
+      ],
+      "require": {
+        "Revocation::taints asks whether the file's custody index may hold the group": "revocation_taints_input\\(admitted\\.0,\\s+self\\.at\\.0,\\s*rtdb_format::CustodyIndex::of_file\\(file\\)\\.may_hold\\(\\&self\\.group\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/pages/pages.rs"
+      ],
+      "require": {
+        "the bounded catalog re-admits under its own and the giver root's database ids": "\\.readmit\\(at,\\s+self\\.root\\.database_id,\\s+\\&given,\\s+giver\\.root\\.database_id\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "a replayed merge skips a table already re-admitted": "catalog\\.readmit\\(at,\\s+table,\\s+\\&given\\.catalog\\)\\s+\\{\\s*Ok\\(next\\)\\s+=>\\s+next,\\s*Err\\(CatalogRefusal\\(crate::table_catalog::Decision::Empty\\s+\\|\\s+crate::table_catalog::Decision::AlreadyApplied\\)\\)\\s+=>\\s+continue,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "replay re-admits only for a multiplexed log's Adopted naming a merged shard's root": "if\\s+self\\.multiplexed\\s*\\&\\&\\s+let\\s+Record::Shard\\(ShardRecord::Adopted\\s+\\{\\s+from,\\s+root:\\s+Some\\(digest\\),\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\&entry\\.record[\\s\\S]*?let\\s+readmitted\\s+=\\s+head\\.readmitted\\(version,\\s+\\&giver\\)\\.await\\?;"
+      }
+    }
+  ]
+}
