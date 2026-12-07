@@ -28,9 +28,8 @@ pub fn copy_evaluated_cells(
 ) -> Result<(ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
     const CELLS: usize = 128;
     let overflow = || Anomaly::incorrect("rtdb/column-size", "Evaluated column exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
-    let _inventory = memory.reserve(rows.div_ceil(CELLS).checked_mul(128)
-        .and_then(|size| size.checked_add(256)).ok_or_else(overflow)?)?;
-    let mut arrays = Vec::with_capacity(rows.div_ceil(CELLS));
+    let credit = rtdb_budget::credit::Credit::new(memory);
+    let mut arrays = rtdb_budget::credit::try_funded_vec_with_capacity(rows.div_ceil(CELLS), credit.allocator())?;
     for start in (0..rows).step_by(CELLS) {
         let end = start.saturating_add(CELLS).min(rows);
         let bytes = (start..end).try_fold((end - start) * std::mem::size_of::<Value>(), |bytes, row| {

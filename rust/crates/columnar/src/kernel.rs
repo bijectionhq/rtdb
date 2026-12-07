@@ -271,6 +271,22 @@ pub fn take(
     })
 }
 
+/// Takes non-null indices from a borrowed Arrow array at a boundary without funded input columns.
+/// Any backing shared with the input is admitted as part of this call's retained output.
+pub fn take_from_array(
+    array: &dyn Array,
+    indices: &UInt32Array,
+    budget: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
+    if indices.null_count() != 0 {
+        return Err(Anomaly::incorrect("rtdb/row-index", "Borrowed array take requires non-null indices"));
+    }
+    let bound = sum_bound(take_array_bound(array, indices.values())?, array.get_buffer_memory_size())?;
+    run_bounded_array(&[], bound, budget, || {
+        arrow_select::take::take(array, indices, None).map_err(super::arrow_error)
+    })
+}
+
 /// Bounded wrapper around `arrow_select::take::take_record_batch`.
 pub fn take_batch(
     batch: &FundedBatch,
@@ -364,6 +380,34 @@ pub fn concat_batches_bound(batches: &[&FundedBatch]) -> Result<usize> {
         bound = sum_bound(bound, concat_arrays_bound(&cols)?)?;
     }
     Ok(bound)
+}
+
+/// Concatenates Arrow arrays at a boundary without funded input columns.
+/// The bound includes backing shared with the input.
+pub fn concat_from_arrays(arrays: &[&dyn Array], budget: &Arc<MemoryBudget>) -> Result<FundedColumn> {
+    let bound = concat_arrays_bound(arrays)?;
+    run_bounded_array(&[], bound, budget, || {
+        arrow_select::concat::concat(arrays).map_err(super::arrow_error)
+    })
+}
+
+/// Concatenates existing Arrow batches, accounting for every buffer that crosses the boundary.
+pub fn concat_from_batches(
+    schema: &SchemaRef,
+    batches: &[&RecordBatch],
+    budget: &Arc<MemoryBudget>,
+) -> Result<FundedBatch> {
+    let bound = schema.fields().iter().enumerate().try_fold(0, |bound, (index, _)| {
+        let arrays = batches.iter().map(|batch| {
+            batch.columns().get(index).map(|array| array.as_ref()).ok_or_else(|| {
+                Anomaly::incorrect("rtdb/invalid-arrow", "Input batch lacks a concatenated column")
+            })
+        }).collect::<Result<Vec<_>>>()?;
+        sum_bound(bound, concat_arrays_bound(&arrays)?)
+    })?;
+    run_bounded_batch(&[], bound, budget, || {
+        arrow_select::concat::concat_batches(schema, batches.iter().copied()).map_err(super::arrow_error)
+    })
 }
 
 /// Bounded wrapper around `arrow_select::concat::concat`.
@@ -465,6 +509,20 @@ pub fn interleave_batches_bound(
         bound = sum_bound(bound, interleave_arrays_bound(&cols, indices)?)?;
     }
     Ok(bound)
+}
+
+/// Interleaves existing Arrow arrays, admitting the backing retained by the result.
+pub fn interleave_from_arrays(
+    arrays: &[&dyn Array],
+    indices: &[(usize, usize)],
+    budget: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
+    let bound = arrays.iter().try_fold(interleave_arrays_bound(arrays, indices)?, |bytes, array| {
+        sum_bound(bytes, array.get_buffer_memory_size())
+    })?;
+    run_bounded_array(&[], bound, budget, || {
+        arrow_select::interleave::interleave(arrays, indices).map_err(super::arrow_error)
+    })
 }
 
 /// Bounded wrapper around `arrow_select::interleave::interleave`.
@@ -731,4 +789,35 @@ fn sum_bound(left: usize, right: usize) -> Result<usize> {
 
 fn mul_bound(left: usize, right: usize) -> Result<usize> {
     left.checked_mul(right).ok_or_else(builder_overflow)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arrow_array::Int32Array;
+
+    #[test]
+    fn borrowed_kernel_retains_and_releases_a_single_input_concat() {
+        let input = Int32Array::from(vec![1, 2, 3]);
+        let budget = MemoryBudget::new(1 << 20);
+        let output = concat_from_arrays(&[&input], &budget).unwrap();
+        let retained = budget.used_bytes();
+        assert_eq!(retained, input.get_buffer_memory_size());
+        let array = Arc::clone(output.array());
+        drop((input, output));
+        assert_eq!(budget.used_bytes(), retained);
+        assert_eq!(array.as_any().downcast_ref::<Int32Array>().unwrap().values().as_ref(), &[1, 2, 3]);
+        drop(array);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn borrowed_kernel_refuses_before_creating_a_take_result() {
+        let input = Int32Array::from(vec![1, 2, 3]);
+        let rows = UInt32Array::from(vec![2, 0]);
+        let budget = MemoryBudget::new(0);
+        let error = take_from_array(&input, &rows, &budget).unwrap_err();
+        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(budget.used_bytes(), 0);
+    }
 }
