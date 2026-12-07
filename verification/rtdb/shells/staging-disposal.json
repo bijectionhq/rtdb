@@ -39,21 +39,21 @@
     },
     {
       "paths": [
-        "rust/crates/azure/src/fork_upload.rs"
+        "rust/crates/azure/src/blob_store.rs"
       ],
       "require": {
-        "Azure must arm its block-list publication before sending it": "blocks\\.push_str\\(\"</BlockList>\"\\);\\s*attachment\\.arm\\(\\)\\.await\\.map_err\\(\\|error\\|\\s*remote\\(path,\\s*error\\)\\)\\?;[\\s\\S]*?append_pair\\(\"comp\",\\s*\"blocklist\"\\);[\\s\\S]*?\\.insert\\(\"if-none-match\",\\s*\"\\*\"\\.parse\\(\\)\\.expect\\(\"static precondition\"\\)\\);[\\s\\S]*?self\\.request\\(path,\\s*request\\)\\.await\\?",
-        "Azure cancellation can delete only an uncommitted name": "let\\s+mut\\s+request\\s*=\\s*request\\(path,\\s*\"DELETE\",\\s*&url,\\s*HttpRequestBody::empty\\(\\)\\)\\?;[\\s\\S]*?request\\.headers_mut\\(\\)\\.insert\\(\"if-none-match\",\\s*\"\\*\"\\.parse\\(\\)\\.expect\\(\"static precondition\"\\)\\);[\\s\\S]*?self\\.request\\(path,\\s*request\\)\\.await\\?;"
+        "Azure must arm its block-list publication before sending it": "let\\s+payload\\s*=\\s*self\\.decode_token\\(token\\)\\?;[\\s\\S]*?blocks\\.push_str\\(\"</BlockList>\"\\);[\\s\\S]*?append_pair\\(\"comp\",\\s*\"blocklist\"\\);[\\s\\S]*?self\\s*\\.send_authed\\(\\s*token\\.key\\(\\),\\s*Method::PUT,\\s*&url,\\s*Bytes::from\\(blocks\\),\\s*&\\[\\(\"if-none-match\",\\s*\"\\*\"\\),\\s*\\(\"content-type\",\\s*\"application/xml\"\\)\\]",
+        "Azure cancellation can delete only an uncommitted name": "let\\s+_payload\\s*=\\s*self\\.decode_token\\(token\\)\\?;[\\s\\S]*?Method::DELETE,[\\s\\S]*?\\(\"if-none-match\",\\s*\"\\*\"\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/gcs/src/fork_upload.rs"
+        "rust/crates/gcs/src/blob_store.rs"
       ],
       "require": {
-        "the GCS resumable upload is create-only": "append_pair\\(\"name\",\\s*path\\.as_ref\\(\\)\\)\\.append_pair\\(\"ifGenerationMatch\",\\s*\"0\"\\)",
-        "the final GCS request needs a live staging attachment": "if\\s+next\\s*==\\s*length\\s*\\{\\s*attachment\\.arm\\(\\)\\.await\\.map_err\\(\\|error\\|\\s*remote\\(path,\\s*error\\)\\)\\?;\\s*\\}\\s*let\\s+response",
-        "GCS recovery cancels or confirms the end of the exact resumable session": "let\\s+url\\s*=\\s*self\\.session\\(path,\\s*fence\\)\\?;\\s*let\\s+response\\s*=\\s*self\\.request\\(path,\\s*Method::DELETE,\\s*&url,\\s*Bytes::new\\(\\),\\s*&\\[\\]\\)\\.await\\?;\\s*match\\s+response\\.status\\(\\)\\.as_u16\\(\\)\\s*\\{\\s*499\\s*\\|\\s*404\\s*\\|\\s*410\\s*=>\\s*Ok\\(\\(\\)\\),"
+        "the GCS resumable upload is create-only": "append_pair\\(\"name\",\\s*physical\\.as_str\\(\\)\\)\\s*\\.append_pair\\(\"ifGenerationMatch\",\\s*\"0\"\\)",
+        "the final GCS request needs a live staging attachment": "let\\s+payload\\s*=\\s*self\\.decode_token\\(token\\)\\?;\\s*let\\s+url\\s*=\\s*self\\.session_url\\(token,\\s*&payload\\.session_url\\)\\?;\\s*let\\s+range\\s*=",
+        "GCS recovery cancels or confirms the end of the exact resumable session": "let\\s+payload\\s*=\\s*self\\.decode_token\\(token\\)\\?;\\s*let\\s+url\\s*=\\s*self\\.session_url\\(token,\\s*&payload\\.session_url\\)\\?;\\s*let\\s+response\\s*=\\s*self\\.send_authed\\(token\\.key\\(\\),\\s*Method::DELETE,\\s*&url,\\s*Bytes::new\\(\\),\\s*&\\[\\]\\)\\.await\\?;\\s*match\\s+response\\.status\\(\\)\\.as_u16\\(\\)\\s*\\{\\s*499\\s*\\|\\s*404\\s*\\|\\s*410\\s*=>\\s*Ok\\(\\(\\)\\),"
       }
     },
     {

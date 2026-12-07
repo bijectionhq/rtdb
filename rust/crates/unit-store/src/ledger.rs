@@ -13,7 +13,7 @@ use fs2::FileExt;
 use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{AppleSync, IoRegion, durability::sync_publication_parents};
+use crate::IoRegion;
 use rtdb_blob::{error::Error, key::ObjectKey};
 
 
@@ -296,12 +296,11 @@ impl LocalLedger {
     }
 
     fn sync_entry(&self) -> Result<()> {
-        let path = self.directory().join(LEDGER_KEY);
-        Ok(sync_publication_parents(
-            &path,
-            &self.root,
-            AppleSync::Full,
-        )?)
+        let directory = self.directory();
+        rtdb_store::open_for_sync(&directory)
+            .and_then(|file| file.sync_all())
+            .map_err(|error| Error::io(&directory, error))?;
+        Ok(())
     }
 
     fn replace(&self, expected: Option<Entry>, replacement: Entry) -> Result<bool> {
@@ -315,7 +314,7 @@ impl LocalLedger {
         temporary
             .write_all(&replacement.encode())
             .map_err(|error| Error::io(temporary.path(), error))?;
-        crate::sync_file(temporary.as_file(), AppleSync::Full)
+        temporary.as_file().sync_all()
             .map_err(|error| Error::io(temporary.path(), error))?;
         let path = directory.join(LEDGER_KEY);
         temporary

@@ -158,24 +158,85 @@ async fn domain_key_media(
         }
         #[cfg(feature = "s3")]
         KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } => {
-            use keyhome::{AwsKms, ObjectStoreBucket, Versioning};
+            use keyhome::{AwsKms, Versioning};
+
+            struct S3KeyHomeBucket {
+                name: String,
+                bucket: String,
+                client: aws_sdk_s3::Client,
+                versioning: Versioning,
+            }
+
+            impl KeyBucket for S3KeyHomeBucket {
+                fn name(&self) -> &str { &self.name }
+                fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<Versioning>> {
+                    let v = self.versioning;
+                    Box::pin(async move { Ok(v) })
+                }
+                fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+                    Box::pin(async move {
+                        let out = match self.client.get_object().bucket(&self.bucket).key(path).send().await {
+                            Ok(out) => out,
+                            Err(error)
+                                if error.raw_response().map(|r| r.status().as_u16()) == Some(404)
+                                    || error.as_service_error().and_then(aws_sdk_s3::error::ProvideErrorMetadata::code) == Some("NoSuchKey") =>
+                            {
+                                return Ok(None);
+                            }
+                            Err(error) => return Err(keyhome::Error::Unavailable(error.to_string())),
+                        };
+                        let tag = out.e_tag().map(|t| keyhome::Tag(t.to_owned()))
+                            .ok_or_else(|| keyhome::Error::Unavailable(format!("{} returns no entity tag for {path}", self.name)))?;
+                        let bytes = out.body.collect().await
+                            .map_err(|error| keyhome::Error::Unavailable(error.to_string()))?
+                            .into_bytes();
+                        Ok(Some((bytes, tag)))
+                    })
+                }
+                fn put<'a>(&'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
+                    Box::pin(async move {
+                        let mut req = self.client.put_object().bucket(&self.bucket).key(path)
+                            .body(aws_sdk_s3::primitives::ByteStream::from(bytes));
+                        match condition {
+                            None => {}
+                            Some(keyhome::Precondition::Absent) => { req = req.if_none_match("*"); }
+                            Some(keyhome::Precondition::Matches(keyhome::Tag(etag))) => { req = req.if_match(etag); }
+                        }
+                        match req.send().await {
+                            Ok(out) => out.e_tag().map(|t| keyhome::Tag(t.to_owned()))
+                                .ok_or_else(|| keyhome::Error::Unavailable(format!("{} returns no entity tag for {path}", self.name))),
+                            Err(error) if matches!(error.raw_response().map(|r| r.status().as_u16()), Some(409 | 412)) => Err(keyhome::Error::Conflict),
+                            Err(error) => Err(keyhome::Error::Unavailable(error.to_string())),
+                        }
+                    })
+                }
+                fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> {
+                    Box::pin(async move {
+                        match self.client.delete_object().bucket(&self.bucket).key(path).send().await {
+                            Ok(_) => Ok(()),
+                            Err(error) if error.raw_response().map(|r| r.status().as_u16()) == Some(404) => Ok(()),
+                            Err(error) => Err(keyhome::Error::Unavailable(error.to_string())),
+                        }
+                    })
+                }
+            }
 
             /// The key-home bucket `bucket`, once S3 reports it has never had a versioning configuration: a deleted
             /// key must not survive as an old version (IDEAL §6), so the bucket is declared unversioned only then.
             async fn bucket(name: &str, bucket: &str, key: &crate::config::KmsKeyArn) -> Result<Arc<dyn KeyBucket>> {
                 let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
                     .region(aws_config::Region::new(key.region().to_owned())).load().await;
-                let versioning = aws_sdk_s3::Client::new(&aws).get_bucket_versioning().bucket(bucket).send().await
+                let client = aws_sdk_s3::Client::new(&aws);
+                let versioning = client.get_bucket_versioning().bucket(bucket).send().await
                     .map_err(|error| rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.server/key-home",
                         format!("The key-home bucket {bucket}'s versioning could not be read: {error}")))?;
                 require_never_versioned(bucket, &versioning)?;
-                let client = object_store::aws::AmazonS3Builder::from_env()
-                    .with_bucket_name(bucket)
-                    .with_region(key.region())
-                    .build()
-                    .map_err(|error| rtdb_value::error::Anomaly::incorrect("rtdb.server/key-home",
-                        format!("The key-home bucket {bucket} does not open: {error}")))?;
-                Ok(Arc::new(ObjectStoreBucket::new(name, Arc::new(client), Versioning::Unversioned)))
+                Ok(Arc::new(S3KeyHomeBucket {
+                    name: name.to_owned(),
+                    bucket: bucket.to_owned(),
+                    client,
+                    versioning: Versioning::Unversioned,
+                }))
             }
             async fn kms_client(key: &crate::config::KmsKeyArn) -> aws_sdk_kms::Client {
                 let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())

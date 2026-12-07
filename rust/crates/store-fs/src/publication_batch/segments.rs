@@ -6,7 +6,7 @@ use std::{fs::{self, File}, io::Read, path::PathBuf};
 use bytes::Bytes;
 use rtdb_blob::{error::Error, error::Result, key::ObjectKey};
 use rtdb_budget::runtime::HostClock;
-use rtdb_unit_store::{AppleSync, pack::write_buffered_pack, sync_file};
+use crate::{durability::{AppleSync, sync_file}, pack::write_buffered_pack};
 
 use crate::segments::{SegmentFile, Segments};
 
@@ -80,7 +80,7 @@ pub(super) fn publish(
     fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
     let scratch = root.path.join(".tmp");
     let ordinary = if policy == AppleSync::Full { AppleSync::Fsync } else { policy };
-    let mut written: Vec<(PathBuf, rtdb_unit_store::pack::PackIndex)> = Vec::with_capacity(groups.len());
+    let mut written: Vec<(PathBuf, crate::pack::PackIndex)> = Vec::with_capacity(groups.len());
     let segment_directory = Directory::open(directory.clone())?;
     let result = (|| {
         for (position, group) in groups.into_iter().enumerate() {
@@ -88,10 +88,10 @@ pub(super) fn publish(
             let members: Vec<(&str, &[u8])> = group.iter().map(|(k, b)| (k.as_str(), b.as_ref())).collect();
             let index = write_buffered_pack(upload.as_file_mut(), &members)
                 .map_err(|error| Error::io(upload.path(), error))?;
-            rtdb_unit_store::durability::order_before_later_writes(upload.as_file(), policy)
+            crate::durability::order_before_later_writes(upload.as_file(), policy)
                 .map_err(|error| Error::io(upload.path(), error))?;
             if position > 0 {
-                rtdb_unit_store::durability::order_before_later_writes(&segment_directory.file, policy)
+                crate::durability::order_before_later_writes(&segment_directory.file, policy)
                     .map_err(|error| Error::io(&directory, error))?;
             }
             let path = SegmentFile::first(&directory);

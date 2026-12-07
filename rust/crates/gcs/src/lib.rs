@@ -1,23 +1,24 @@
-mod credential;
+//! Google Cloud Storage byte provider leaf (Pass L §3.1, §3.5).
+//!
+//! Single native HTTP client over the configured endpoint and host-supplied [`credential_port::GcsCredentialPort`].
+
+pub mod blob_store;
 pub mod credential_port;
-mod fork_upload;
-mod retirement;
 
 use std::sync::Arc;
-use object_store::gcp::GoogleCloudStorageBuilder;
-use rtdb_unit_store::layout::StorageRoot;
-use rtdb_unit_store::{IoRegion, ObjectStore};
-use rtdb_unit_store::remote::RemoteStore;
-use rtdb_blob::key::ObjectKey;
-use rtdb_value::error::{Anomaly, Result};
+
+use rtdb_blob::{IoRegion, ObjectKey, OpenedProvider, RetirementHandle, StorageRoot, error::Result};
 use serde::{Deserialize, Serialize};
 
+pub use blob_store::GcsBlobStore;
+
+/// Leaf-owned configuration schema for Google Cloud Storage (Pass L §3.1, I01-33, I12-34).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GcsConfig {
     pub project_id: String,
     pub bucket: String,
     pub prefix: Option<String>,
-    /// Optional explicit GCS API endpoint (Pass L §3.1, I01-33: never hard-coded).
+    /// Optional explicit GCS API endpoint (never hard-coded; defaults to `https://storage.googleapis.com` when omitted).
     #[serde(default)]
     pub endpoint: Option<String>,
 }
@@ -27,34 +28,36 @@ impl GcsConfig {
         Self { project_id: project_id.into(), bucket: bucket.into(), prefix: None, endpoint: None }
     }
 
-    pub fn object_prefix(&self, storage_root: &ObjectKey) -> Result<ObjectKey> {
-        if let Some(prefix) = self.prefix.as_deref().filter(|prefix| !prefix.is_empty()) { ObjectKey::new(prefix.to_owned()).map_err(Anomaly::from)?; }
-        ObjectKey::new(StorageRoot::under_prefix(self.prefix.as_deref(), storage_root.as_str())).map_err(Anomaly::from)
+    pub fn object_prefix(&self, storage_root: &StorageRoot) -> Result<ObjectKey> {
+        let base = match self.prefix.as_deref().filter(|prefix| !prefix.is_empty()) {
+            Some(prefix) => Some(ObjectKey::new(prefix)?),
+            None => None,
+        };
+        match (base, storage_root.prefix()) {
+            (Some(base), Some(root)) => base.join(root),
+            (Some(base), None) => Ok(base),
+            (None, Some(root)) => Ok(root.clone()),
+            (None, None) => ObjectKey::new("root"),
+        }
     }
 
-    /// `storage_root` is appended to the configured prefix and must already contain the storage version and epoch.
-    /// Application Default Credentials refresh during requests and retain their quota-project headers.
-    /// The owner closes and joins `io` after store consumers finish and before shutting down the runtime.
+    /// Single probing open returning the probed [`rtdb_blob::ProviderProfile`] and disjoint-prefix handles.
     pub async fn open(
         &self,
-        storage_root: &ObjectKey,
+        credentials: Arc<dyn credential_port::GcsCredentialPort>,
         io: Arc<IoRegion>,
-    ) -> Result<Arc<dyn ObjectStore>> {
-        if self.project_id.is_empty() || self.bucket.is_empty() { return Err(Anomaly::incorrect("xtdb.gcp/invalid-config", "GCS requires a project ID and bucket")); }
-        let prefix = self.object_prefix(storage_root)?;
-        let credentials = google_cloud_auth::credentials::Builder::default().with_scopes(["https://www.googleapis.com/auth/devstorage.full_control"]).build()
-            .map_err(|error| Anomaly::incorrect("xtdb.gcp/credentials", error.to_string()))?;
-        let bridge = credential::CredentialBridge::new(credentials);
-        let builder = GoogleCloudStorageBuilder::new().with_bucket_name(&self.bucket).with_skip_signature(false)
-            .with_credentials(Arc::new(bridge.clone()));
-        let client = builder.clone().with_http_connector(bridge.clone()).build()
-            .map_err(|error| Anomaly::incorrect("xtdb.gcp/invalid-config", error.to_string()))?;
-        let retirement = retirement::AllocationRetirement::new(&self.bucket, &bridge)
-            .map_err(|error| Anomaly::incorrect("xtdb.gcp/invalid-config", error.to_string()))?;
-        let store = RemoteStore::new_in(Arc::new(client), Some(prefix), io)
-            .with_exact_allocation_deletion(Arc::new(retirement))
-            .with_fork_uploads(Arc::new(fork_upload::ResumableUploads::new(&self.bucket, &bridge)
-                .map_err(|error| Anomaly::incorrect("xtdb.gcp/invalid-config", error.to_string()))?));
-        Ok(Arc::new(store))
+        storage_root: &StorageRoot,
+    ) -> Result<OpenedProvider> {
+        blob_store::open_provider(self, credentials, io, storage_root).await
+    }
+
+    /// Opens the retirement handle moved only to pass D's collector.
+    pub async fn open_retirement(
+        &self,
+        credentials: Arc<dyn credential_port::GcsCredentialPort>,
+        io: Arc<IoRegion>,
+        storage_root: &StorageRoot,
+    ) -> Result<RetirementHandle> {
+        blob_store::open_retirement(self, credentials, io, storage_root).await
     }
 }

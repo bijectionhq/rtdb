@@ -16,7 +16,6 @@ mod io_lane;
 pub mod io_region;
 pub mod layout;
 pub mod object_store;
-pub mod pack;
 pub mod page_view;
 pub(crate) mod read_lease;
 pub mod provider_publication;
@@ -35,9 +34,6 @@ pub mod receipt_seals;
 pub mod seal_archive;
 pub mod search_staging;
 mod remote_version_step;
-pub mod durability;
-mod write_vectored;
-pub use durability::{AppleSync, sync_directory, sync_file};
 #[cfg(feature = "remote")]
 pub mod publication_log;
 #[cfg(feature = "remote")]

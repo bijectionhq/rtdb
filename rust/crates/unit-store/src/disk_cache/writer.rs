@@ -153,7 +153,7 @@ impl Thread {
     fn rewrite_tombstones(&self) {
         let mut tombstones = self.shared.tombstones.lock();
         if self.stranded || tombstones.appended() < TOMBSTONE_REWRITE { return; }
-        let kept = crate::sync_directory(&self.shared.regions, crate::AppleSync::default()).map_err(|error| rtdb_blob::error::Error::io(&self.shared.regions, error))
+        let kept = rtdb_store::open_for_sync(&self.shared.regions).and_then(|file| file.sync_all()).map_err(|error| rtdb_blob::error::Error::io(&self.shared.regions, error))
             .and_then(|()| tombstones.retain_newer_than(self.shared.index.lock().oldest_record()));
         if let Err(error) = kept { tracing::warn!(target: "rtdb_cache::disk_cache::writer", "Disk cache kept its tombstones: {error}"); }
     }

@@ -395,16 +395,18 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "Azure must arm its block-list publication before sending it",
-            "attachment.arm().await.map_err(|error| remote(path, error))?;", ("",),
+            '&[("if-none-match", "*"), ("content-type", "application/xml")]',
+            ('&[("content-type", "application/xml")]',),
         )
         self.check_rejected_replacements(
             shell, "the final GCS request needs a live staging attachment",
-            "if next == length { attachment.arm().await.map_err(|error| remote(path, error))?; }", ("",),
+            "let url = self.session_url(token, &payload.session_url)?;\n        let range =",
+            ("let range =",),
         )
         self.check_rejected_replacements(
             shell, "GCS recovery cancels or confirms the end of the exact resumable session",
-            "self.request(path, Method::DELETE, &url, Bytes::new(), &[])",
-            ("self.request(path, Method::GET, &url, Bytes::new(), &[])",),
+            "self.send_authed(token.key(), Method::DELETE, &url, Bytes::new(), &[])",
+            ("self.send_authed(token.key(), Method::GET, &url, Bytes::new(), &[])",),
         )
         self.check_rejected_replacements(
             shell, "the unborn fence is built from the matching Logkeeper CAS reply",

@@ -1,12 +1,15 @@
 use std::fs::File;
 use std::path::Path;
 
-use rtdb_blob::error::{Error, Result};
+use rtdb_blob::{
+    Durability,
+    error::{Error, Result},
+};
 
 /// How a durable write reaches storage on Apple platforms, where `fsync` stops at the drive's volatile write cache.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppleSync {
-    /// `F_FULLFSYNC`: the drive flushes its cache, so an acknowledged write survives power loss, as with the JDK's `force`.
+    /// `F_FULLFSYNC`: the drive flushes its cache, so an acknowledged write survives power loss.
     #[default]
     Full,
     /// `fsync` alone: faster, but the last acknowledged writes can be lost or reordered on power loss.
@@ -21,25 +24,59 @@ impl AppleSync {
             None | Some("") => Ok(Self::Full),
             Some(value) if value.eq_ignore_ascii_case("full") => Ok(Self::Full),
             Some(value) if value.eq_ignore_ascii_case("fsync") => Ok(Self::Fsync),
-            Some(_) => Err(rtdb_value::error::Anomaly::incorrect("rtdb.storage/apple-sync", "The Apple sync policy must be 'full' or 'fsync'")),
+            Some(_) => Err(rtdb_value::error::Anomaly::incorrect(
+                "rtdb.storage/apple-sync",
+                "The Apple sync policy must be 'full' or 'fsync'",
+            )),
         }
     }
 }
 
-/// Flushes a file's data and metadata to stable storage, as the reference's `FileChannel.force(true)` does.
-/// On Apple platforms that is `F_FULLFSYNC`, as the JDK issues there, unless `policy` is [`AppleSync::Fsync`];
-/// where the filesystem or file type does not support `F_FULLFSYNC`, it falls back to `fsync` and reports that once per process.
+/// Probes durability on `root` at open time and refuses if `AppleSync::Full` is demanded
+/// on a medium that refuses `F_FULLFSYNC` (Pass L §3.1, invariant 18).
+pub fn probe_full_sync(root: &Path, demanded: AppleSync) -> Result<Durability> {
+    let probe = tempfile::NamedTempFile::new_in(root).map_err(|error| Error::io(root, error))?;
+    #[cfg(target_vendor = "apple")]
+    {
+        if demanded == AppleSync::Full {
+            if let Some(error) = unsupported_full_sync(probe.as_file()).map_err(|error| Error::io(root, error))? {
+                return Err(Error::probe_refused(
+                    "store-fs",
+                    format!("F_FULLFSYNC is unsupported at {}: {error}", root.display()),
+                ));
+            }
+            return Ok(Durability::FullSync { observed: "apple:F_FULLFSYNC".into() });
+        }
+        sync_file(probe.as_file(), AppleSync::Fsync).map_err(|error| Error::io(root, error))?;
+        Ok(Durability::FullSync { observed: "apple:fsync".into() })
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        let _ = demanded;
+        probe.as_file().sync_all().map_err(|error| Error::io(root, error))?;
+        Ok(Durability::FullSync { observed: "posix:fsync".into() })
+    }
+}
+
+/// Flushes a file's data and metadata to stable storage.
+/// On Apple platforms under [`AppleSync::Full`], invokes `F_FULLFSYNC` and refuses if unsupported
+/// rather than silently downgrading (Pass L invariant 18).
 pub fn sync_file(file: &File, policy: AppleSync) -> std::io::Result<()> {
     #[cfg(target_vendor = "apple")]
     {
         use std::os::fd::AsRawFd;
         if policy == AppleSync::Full {
-            let Some(error) = unsupported_full_sync(file)? else { return Ok(()); };
-            static REPORTED: std::sync::Once = std::sync::Once::new();
-            REPORTED.call_once(|| tracing::warn!("RTDB durable writes fall back from F_FULLFSYNC to fsync where it is unsupported: {error}"));
+            if let Some(error) = unsupported_full_sync(file)? {
+                return Err(error);
+            }
+            return Ok(());
         }
         // SAFETY: the descriptor is owned by `file`, which outlives the call.
-        if unsafe { libc::fsync(file.as_raw_fd()) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+        if unsafe { libc::fsync(file.as_raw_fd()) } == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
     }
     #[cfg(not(target_vendor = "apple"))]
     {
@@ -52,7 +89,9 @@ pub fn sync_file(file: &File, policy: AppleSync) -> std::io::Result<()> {
 pub fn unsupported_full_sync(file: &File) -> std::io::Result<Option<std::io::Error>> {
     use std::os::fd::AsRawFd;
     // SAFETY: the descriptor is owned by `file`, which outlives the call.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) } != -1 { return Ok(None); }
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) } != -1 {
+        return Ok(None);
+    }
     let error = std::io::Error::last_os_error();
     if matches!(error.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL | libc::ENOTTY)) {
         Ok(Some(error))
@@ -69,9 +108,13 @@ pub fn order_before_later_writes(file: &File, policy: AppleSync) -> std::io::Res
     if policy == AppleSync::Full {
         use std::os::fd::AsRawFd;
         // SAFETY: the descriptor is owned by `file`, which outlives the call.
-        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_BARRIERFSYNC) } != -1 { return Ok(()); }
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_BARRIERFSYNC) } != -1 {
+            return Ok(());
+        }
         let error = std::io::Error::last_os_error();
-        if !matches!(error.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL | libc::ENOTTY)) { return Err(error); }
+        if !matches!(error.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL | libc::ENOTTY)) {
+            return Err(error);
+        }
     }
     sync_file(file, policy)
 }
@@ -82,14 +125,16 @@ pub fn sync_directory(path: &Path, policy: AppleSync) -> std::io::Result<()> {
 }
 
 fn synchronize_directory(path: &Path, apple_sync: AppleSync) -> Result<()> {
-    crate::sync_directory(path, apple_sync).map_err(|error| Error::io(path, error))
+    sync_directory(path, apple_sync).map_err(|error| Error::io(path, error))
 }
 
 pub fn sync_parents(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
     let mut current = path.parent().ok_or_else(|| Error::InvalidKey(path.display().to_string()))?;
     loop {
         synchronize_directory(current, apple_sync)?;
-        if current == root { return Ok(()); }
+        if current == root {
+            return Ok(());
+        }
         current = current.parent().ok_or_else(|| Error::InvalidKey(path.display().to_string()))?;
     }
 }
@@ -113,7 +158,7 @@ fn try_sync_publication_volume(path: &Path, root: &Path) -> Result<bool> {
         if directory.metadata().map_err(|error| Error::io(parent, error))?.dev() != device {
             return Ok(false);
         }
-        crate::sync_file(&directory, AppleSync::Fsync).map_err(|error| Error::io(parent, error))?;
+        sync_file(&directory, AppleSync::Fsync).map_err(|error| Error::io(parent, error))?;
     }
     // F_FULLFSYNC flushes the device cache, including the preceding fsyncs on this device.
     Ok(unsupported_full_sync(&root_directory).map_err(|error| Error::io(root, error))?.is_none())
@@ -137,13 +182,11 @@ mod tests {
     }
 
     #[test]
-    fn files_and_directories_reach_stable_storage_under_each_policy() {
+    fn probe_full_sync_succeeds_on_local_tempdir() {
         let directory = tempfile::tempdir().unwrap();
-        let mut file = std::fs::File::create(directory.path().join("log")).unwrap();
-        file.write_all(b"durable").unwrap();
         for policy in [AppleSync::Full, AppleSync::Fsync] {
-            super::sync_file(&file, policy).unwrap();
-            super::sync_directory(directory.path(), policy).unwrap();
+            let durability = super::probe_full_sync(directory.path(), policy).unwrap();
+            assert!(matches!(durability, rtdb_blob::Durability::FullSync { .. }));
         }
     }
 

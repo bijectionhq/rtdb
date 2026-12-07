@@ -66,10 +66,16 @@ pub async fn domain_storage(
             let mut objects = rtdb_s3::S3Config::new(bucket.clone());
             objects.prefix = prefix.clone();
             objects.region = aws.region().map(|region| region.as_ref().to_owned());
-            objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new(), Arc::clone(crate::host_effects::os_effects().wall())).await?
+            let wall = Arc::clone(crate::host_effects::os_effects().wall());
+            let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
+            let opened = objects
+                .open(creds, rtdb_blob::IoRegion::new(), &rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?)
+                .await?;
+            Arc::new(OpenedProviderObjectStore(opened))
         }
         DomainObjects::Cloud(objects) => {
-            open_cloud_objects(objects, &ObjectKey::new(format!("data/{domain}"))?, IoRegion::new()).await?
+            let opened = open_cloud_objects(objects, &rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?, rtdb_blob::IoRegion::new()).await?;
+            Arc::new(OpenedProviderObjectStore(opened))
         }
     };
     let keys = crate::resources::domain_key_service(settings).await?;
@@ -107,7 +113,97 @@ fn plaintext_cache(
     Ok(PlaintextCache::enable(&config, memory.scope(), Arc::new(SystemPageLock))?)
 }
 
-async fn open_cloud_objects(objects: &CloudObjects, root: &ObjectKey, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
+struct OpenedProviderObjectStore(rtdb_blob::OpenedProvider);
+
+#[async_trait::async_trait]
+impl rtdb_store::ObjectStore for OpenedProviderObjectStore {
+    async fn head(&self, key: &ObjectKey) -> rtdb_blob::Result<rtdb_store::StoredObject> {
+        let meta = self.0.units.head(key).await?;
+        Ok(rtdb_store::StoredObject { key: meta.key, size: meta.size })
+    }
+    async fn read_object(&self, key: &ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::Result<bytes::Bytes> {
+        match read {
+            rtdb_store::ObjectRead::Range(range) => self.0.units.read(key, Some(range)).await,
+            _ => self.0.units.read(key, None).await,
+        }
+    }
+    async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        Ok(self.0.registers.get_tagged(key).await?.map(|(b, t)| (
+            b.clone(),
+            rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
+                .unwrap_or_else(|| rtdb_store::Tag::content(&b)),
+        )))
+    }
+    async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_blob::Result<rtdb_store::PutOutcome> {
+        match condition {
+            rtdb_store::Condition::Absent | rtdb_store::Condition::AbsentOrIdentical => {
+                match self.0.registers.create(key, bytes.clone()).await? {
+                    rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
+                        rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
+                            .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
+                    )),
+                    rtdb_blob::CreateOutcome::Occupied => Ok(rtdb_store::PutOutcome::Conflict),
+                }
+            }
+            rtdb_store::Condition::Matches(tag) => {
+                let blob_tag = rtdb_blob::Tag::provider(tag.entity_tag().map(str::to_owned), tag.generation().map(str::to_owned))
+                    .unwrap_or_else(|| rtdb_blob::Tag::new(""));
+                match self.0.registers.replace(key, &blob_tag, bytes.clone()).await? {
+                    rtdb_blob::ReplaceOutcome::Replaced(t) => Ok(rtdb_store::PutOutcome::Applied(
+                        rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
+                            .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
+                    )),
+                    rtdb_blob::ReplaceOutcome::Conflict => Ok(rtdb_store::PutOutcome::Conflict),
+                }
+            }
+        }
+    }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> rtdb_blob::Result<bool> {
+        let blob_tag = rtdb_blob::Tag::provider(tag.entity_tag().map(str::to_owned), tag.generation().map(str::to_owned))
+            .unwrap_or_else(|| rtdb_blob::Tag::new(""));
+        self.0.registers.delete_tagged(key, &blob_tag).await
+    }
+    async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_blob::Result<()> {
+        let _ = self.0.units.publish_file(key, source).await?;
+        Ok(())
+    }
+    async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::Result<Vec<rtdb_store::StoredObject>> {
+        let entries = self.0.units.list_all(directory).await?;
+        Ok(entries.into_iter().map(|m| rtdb_store::StoredObject { key: m.key, size: m.size }).collect())
+    }
+    async fn delete(&self, key: &ObjectKey) -> rtdb_blob::Result<()> {
+        if let Some((_, tag)) = self.0.registers.get_tagged(key).await? {
+            let _ = self.0.registers.delete_tagged(key, &tag).await?;
+        }
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_unit_store::ReservedReads for OpenedProviderObjectStore {
+    async fn get_reserved_range(&self, key: &ObjectKey, range: std::ops::Range<u64>, reservation: rtdb_unit_store::ReadReservation) -> rtdb_blob::Result<rtdb_unit_store::RetainedBytes> {
+        let bytes = self.0.units.read(key, Some(range)).await?;
+        reservation.finish(bytes)
+    }
+}
+
+#[async_trait::async_trait]
+impl ObjectStore for OpenedProviderObjectStore {
+    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_blob::Result<rtdb_unit_store::StoredUnit> {
+        let published = self.0.units.publish(name.key(), bytes).await?;
+        Ok(rtdb_unit_store::StoredUnit { sha256: published.digest, length: published.size, sealed: None })
+    }
+    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::Result<rtdb_unit_store::StoredUnit> {
+        let published = self.0.units.publish_file(name.key(), source).await?;
+        Ok(rtdb_unit_store::StoredUnit { sha256: published.digest, length: published.size, sealed: None })
+    }
+}
+
+async fn open_cloud_objects(
+    objects: &CloudObjects,
+    root: &rtdb_blob::StorageRoot,
+    io: Arc<rtdb_blob::IoRegion>,
+) -> Result<rtdb_blob::OpenedProvider> {
     #[cfg(not(any(feature = "azure", feature = "gcs")))]
     let _ = (root, io);
 
@@ -118,10 +214,10 @@ async fn open_cloud_objects(objects: &CloudObjects, root: &ObjectKey, io: Arc<Io
             config.prefix = prefix.clone();
             config.user_managed_identity_client_id = user_managed_identity_client_id.clone();
             config.storage_account_endpoint = storage_account_endpoint.clone();
-            let wall: Arc<dyn rtdb_effects::WallClock> = Arc::new(crate::host_effects::HostWallClock);
+            let wall = Arc::clone(crate::host_effects::os_effects().wall());
             let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> =
                 Arc::new(rtdb_cloud_identity::AzureManagedIdentitySource::new(user_managed_identity_client_id.clone(), wall)?);
-            config.open(root, &std::collections::BTreeMap::new(), Some(creds), io).await
+            Ok(config.open(creds, io, root).await?)
         }
         #[cfg(not(feature = "azure"))]
         CloudObjects::Azure { .. } => Err(Anomaly::incorrect(
@@ -131,7 +227,10 @@ async fn open_cloud_objects(objects: &CloudObjects, root: &ObjectKey, io: Arc<Io
         CloudObjects::Gcs { project_id, bucket, prefix } => {
             let mut config = rtdb_gcs::GcsConfig::new(project_id.clone(), bucket.clone());
             config.prefix = prefix.clone();
-            config.open(root, io).await
+            let wall = Arc::clone(crate::host_effects::os_effects().wall());
+            let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> =
+                Arc::new(rtdb_cloud_identity::GcpAdcSource::default_adc(wall)?);
+            Ok(config.open(creds, io, root).await?)
         }
         #[cfg(not(feature = "gcs"))]
         CloudObjects::Gcs { .. } => Err(Anomaly::incorrect(

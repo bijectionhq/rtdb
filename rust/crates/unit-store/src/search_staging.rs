@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_value::error::{AnomalyCategory, Result};
+use rtdb_value::error::Result;
 
 #[async_trait]
 pub trait SearchStageOwner: Send + Sync {
@@ -20,11 +20,7 @@ impl SearchStaging {
         match self {
             Self::Unavailable => Ok(false),
             Self::Volatile => Ok(true),
-            Self::Durable(owner) => match owner.admit_staging().await {
-                Ok(()) => Ok(true),
-                Err(error) if error.category == AnomalyCategory::Unsupported => Ok(false),
-                Err(error) => Err(error),
-            },
+            Self::Durable(owner) => owner.admit_staging().await.map(|()| true),
         }
     }
 }

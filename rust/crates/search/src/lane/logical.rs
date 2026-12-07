@@ -1602,11 +1602,16 @@ mod tests {
 
     #[tokio::test]
     async fn logical_search_staging_retains_local_and_volatile_writers() {
+        struct AdmittedOwner;
+        #[async_trait::async_trait]
+        impl rtdb_unit_store::search_staging::SearchStageOwner for AdmittedOwner {
+            async fn admit_staging(&self) -> Result<()> { Ok(()) }
+        }
         let directory = tempfile::tempdir().unwrap();
         let local = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let slug = TableSlug::recorded("public$docs").unwrap();
-        for builder in [builder(local.clone(), SearchStaging::Durable(local)), builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile)] {
+        for builder in [builder(local.clone(), SearchStaging::Durable(Arc::new(AdmittedOwner))), builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile)] {
             assert!(builder.staging.admit().await.unwrap());
             let prepared = write_run(&builder, &index, &slug, 0).await.unwrap();
             let bytes = std::fs::read(&prepared.file.path).unwrap();

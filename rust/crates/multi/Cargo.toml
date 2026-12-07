@@ -17,7 +17,7 @@ gcs = ["hosted", "dep:rtdb-gcs", "dep:rtdb-cloud-identity"]
 multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "serde_json/arbitrary_precision"]
 kafka-connect = ["source-kafka"]
 source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka", "dep:rtdb-outbound"]
-s3 = ["dep:rtdb-s3", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
+s3 = ["dep:rtdb-s3", "dep:rtdb-cloud-identity", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "keyhome/aws"]
 # Serialization audit: profile heap allocations into BIJECTION_DHAT_DIR.
 dhat-heap = ["dep:dhat"]
 pg-source = ["source-postgres"]
@@ -92,7 +92,6 @@ rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
 rtdb-store-fs = { workspace = true, optional = true }
 keyhome = { workspace = true, features = ["logkeeper"] }
-object_store = { workspace = true, features = ["aws"], optional = true }
 rtdb-s3 = { workspace = true, optional = true }
 regex.workspace = true
 uuid.workspace = true

@@ -1,6 +1,6 @@
 use std::{fs::File, path::Path, thread};
 
-use rtdb_unit_store::{AppleSync, sync_file};
+use crate::durability::{AppleSync, sync_file};
 use rtdb_blob::error::{Error, Result};
 
 use super::{Directory, StagedObject};
@@ -60,7 +60,7 @@ pub(super) fn sync_directories(directories: &[Directory], policy: AppleSync) -> 
 mod tests {
     use std::{fs::File, io::Write, path::Path};
 
-    use rtdb_unit_store::AppleSync;
+    use crate::durability::AppleSync;
     use rtdb_blob::error::Error;
 
     use super::sync_descriptors;

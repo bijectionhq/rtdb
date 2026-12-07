@@ -731,7 +731,7 @@ impl DiskCache {
 fn cache_closed() -> Error { Error::Closed("disk cache is closed".into()) }
 
 fn sync(directory: &Path) -> Result<()> {
-    crate::sync_directory(directory, crate::AppleSync::default()).map_err(|error| Error::io(directory, error))
+    rtdb_store::open_for_sync(directory).and_then(|file| file.sync_all()).map_err(|error| Error::io(directory, error))
 }
 
 /// Whether `hands`, keyed by their byte offset, cover the requested range.

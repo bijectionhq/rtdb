@@ -11,8 +11,9 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_unit_store::unit_name::UnitName;
-use rtdb_unit_store::{AppleSync, IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit, durability::{sync_parents, sync_publication_parents}, ledger::Ledger, object_store::checked_range};
-use rtdb_store::{DeleteOutcome, ObjectRead, Condition, PutOutcome, Tag, StoredObject, read_expecting, wrong_size};
+use rtdb_unit_store::{IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit, object_store::checked_range};
+use crate::durability::{AppleSync, sync_parents, sync_publication_parents};
+use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, read_expecting, wrong_size};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_store::{
     directory::registers::fork_staging::WritingForkStaging,
@@ -32,7 +33,6 @@ pub struct LocalStore {
     clock: &'static dyn HostClock,
     root: Arc<PathBuf>,
     io: Arc<IoRegion>,
-    search_witness: Arc<parking_lot::Mutex<Option<(uuid::Uuid, File)>>>,
     mapped: Arc<parking_lot::Mutex<MappedObjects>>,
     segments: Arc<crate::segments::Segments>,
     apple_sync: AppleSync,
@@ -184,72 +184,10 @@ struct AdmittedFile<R> {
     _admission: rtdb_unit_store::io_region::IoAdmission,
 }
 
-/// Reads a checkpoint's immutable files on one admitted blocking worker.
-pub struct LocalCheckpointReader<'a> {
-    root: &'a Path,
-    io: &'a IoRegion,
-    segments: &'a crate::segments::Segments,
-    lease: Option<&'a rtdb_unit_store::ReadLease>,
-}
-
-impl LocalCheckpointReader<'_> {
-    pub fn read(&self, key: &ObjectKey, memory: &Arc<rtdb_budget::memory::MemoryBudget>)
-        -> rtdb_value::error::Result<RetainedBytes> {
-        let _admission = self.io.admit()?;
-        if let Some(lease) = self.lease { lease.check()?; }
-        if let Some(member) = self.segments.open(key)? {
-            let length = usize::try_from(member.len())
-                .map_err(|_| Error::Task(format!("Checkpoint object {key} exceeds addressable memory")))?;
-            let reservation = ReadReservation::funded(length, memory.reserve(length)?, None);
-            let bytes = match self.lease {
-                Some(lease) => lease.classify(member.read(key))?,
-                None => member.read(key)?,
-            };
-            return Ok(reservation.finish(bytes)?);
-        }
-        let path = self.root.join(key.as_str());
-        let opened = open_object(&path, key);
-        let mut file = match self.lease {
-            Some(lease) => lease.classify(opened)?,
-            None => opened?,
-        };
-        let length = usize::try_from(file.metadata().map_err(|error| Error::io(&path, error))?.len())
-            .map_err(|_| Error::Task(format!("Checkpoint object {key} exceeds addressable memory")))?;
-        let reservation = ReadReservation::funded(length, memory.reserve(length)?, None);
-        let bytes = read_local_exact(&mut file, &path, key, length)?;
-        Ok(reservation.finish(bytes)?)
-    }
-}
-
 impl LocalStore {
     pub fn root(&self) -> &Path { &self.root }
 
     pub(crate) fn io_region(&self) -> &Arc<IoRegion> { &self.io }
-
-    /// Admits scratch writes for a local checkpoint until the batch finishes or is dropped.
-    /// Returns no batch when the platform or descriptor limit precludes staging.
-    pub async fn begin_checkpoint_publication(&self) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
-        crate::LocalPublicationBatch::open(self, false).await
-    }
-
-    /// Admits a batch whose staged objects are published together as segment files.
-    /// With `checkpoint-bench`, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for buffered members.
-    /// `RTDB_BENCH_SEGMENT_PUBLISHERS` limits concurrent segment publications per process in that build.
-    pub async fn begin_segment_publication(&self) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
-        crate::LocalPublicationBatch::open(self, true).await
-    }
-
-    /// Reads a published local checkpoint under the caller's current recovery view.
-    pub async fn read_checkpoint<T: Send + 'static>(
-        &self, read: impl FnOnce(LocalCheckpointReader<'_>) -> rtdb_value::error::Result<T> + Send + 'static,
-    ) -> rtdb_value::error::Result<T> {
-        let io = self.io.clone();
-        let segments = Arc::clone(&self.segments);
-        let lease = IoRegion::current_read_lease();
-        self.io.read(self.root.clone(), (), move |root, _| {
-            Ok(read(LocalCheckpointReader { root, io: &io, segments: &segments, lease: lease.as_deref() }))
-        }).await?
-    }
 
     /// Opens a store with an independent I/O region; its owner calls `close_and_wait` before runtime shutdown.
     pub fn open(root: impl AsRef<Path>, clock: &'static dyn HostClock) -> Result<Self> {
@@ -268,7 +206,6 @@ impl LocalStore {
             clock,
             root: Arc::new(root),
             io,
-            search_witness: Arc::new(parking_lot::Mutex::new(None)),
             mapped,
             segments,
             apple_sync: AppleSync::Full,
@@ -293,7 +230,7 @@ impl LocalStore {
                 Some(member) => (member.path, member.file),
                 None => { let path = root.join(key.as_str()); let file = open_object(&path, key)?; (path, file) }
             };
-            rtdb_unit_store::sync_file(&file, apple_sync).map_err(|error| Error::io(&path, error))?;
+            crate::durability::sync_file(&file, apple_sync).map_err(|error| Error::io(&path, error))?;
             sync_parents(&path, root, apple_sync)
         }).await
     }
@@ -321,14 +258,14 @@ impl LocalStore {
                     Err(error) => return Err(Error::io(&root.join(key.as_str()), error)),
                 }
             }
-            let (encoded, index) = rtdb_unit_store::pack::encode_pack(&objects, Vec::new(), 0);
+            let (encoded, index) = crate::pack::encode_pack(&objects, Vec::new(), 0);
             let directory = segments.directory();
             fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
             let temp_dir = root.join(".tmp");
             fs::create_dir_all(&temp_dir).map_err(|error| Error::io(&temp_dir, error))?;
             let mut upload = tempfile::NamedTempFile::new_in(&temp_dir).map_err(|error| Error::io(&temp_dir, error))?;
             upload.write_all(&encoded).map_err(|error| Error::io(upload.path(), error))?;
-            rtdb_unit_store::sync_file(upload.as_file(), apple_sync).map_err(|error| Error::io(upload.path(), error))?;
+            crate::durability::sync_file(upload.as_file(), apple_sync).map_err(|error| Error::io(upload.path(), error))?;
             let path = crate::segments::SegmentFile::first(&directory);
             upload.persist_noclobber(&path).map_err(|error| Error::io(&path, error.error))?;
             sync_publication_parents(&path, &root, apple_sync)?;
@@ -383,7 +320,7 @@ impl LocalStore {
                 upload
                     .write_all(&bytes)
                     .map_err(|error| Error::io(upload.path(), error))?;
-                rtdb_unit_store::sync_file(upload.as_file(), apple_sync)
+                crate::durability::sync_file(upload.as_file(), apple_sync)
                     .map_err(|error| Error::io(upload.path(), error))?;
                 match condition {
                     Condition::Matches(tag) => {
@@ -447,7 +384,7 @@ impl LocalStore {
             fs::create_dir_all(&temp_dir).map_err(|error| Error::io(&temp_dir, error))?;
             let mut upload = tempfile::NamedTempFile::new_in(&temp_dir).map_err(|error| Error::io(&temp_dir, error))?;
             std::io::copy(&mut input.file, &mut upload).map_err(|error| Error::io(upload.path(), error))?;
-            rtdb_unit_store::sync_file(upload.as_file(), apple_sync).map_err(|error| Error::io(upload.path(), error))?;
+            crate::durability::sync_file(upload.as_file(), apple_sync).map_err(|error| Error::io(upload.path(), error))?;
             install_local_file(upload, &path, &key)?;
             sync_publication_parents(&path, &root, apple_sync)
         }).await
@@ -760,33 +697,6 @@ impl rtdb_store::ObjectStore for LocalStore {
 impl ObjectStore for LocalStore {
     async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
-
-
-}
-
-#[async_trait::async_trait]
-impl rtdb_unit_store::search_staging::SearchStageOwner for LocalStore {
-    async fn admit_staging(&self) -> rtdb_value::error::Result<()> {
-        let root = Arc::clone(&self.root);
-        let witness = Arc::clone(&self.search_witness);
-        let apple_sync = self.apple_sync;
-        self.io.run(move || {
-            let mut live = witness.lock();
-            if live.is_some() { return Ok(()); }
-            let directory = root.join(".tmp");
-            fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
-            let attachment = uuid::Uuid::new_v4();
-            let path = directory.join(format!("search-writer-{attachment}"));
-            let file = fs::OpenOptions::new().write(true).read(true).create_new(true).open(&path)
-                .map_err(|error| Error::io(&path, error))?;
-            fs2::FileExt::lock_exclusive(&file).map_err(|error| Error::io(&path, error))?;
-            rtdb_unit_store::sync_file(&file, apple_sync).map_err(|error| Error::io(&path, error))?;
-            rtdb_unit_store::sync_directory(&directory, apple_sync).map_err(|error| Error::io(&directory, error))?;
-            *live = Some((attachment, file));
-            Ok(())
-        }).await?;
-        Ok(())
-    }
 }
 
 #[async_trait::async_trait]
@@ -851,19 +761,6 @@ impl ReservedReads for LocalStore {
     }
 }
 
-#[async_trait]
-impl rtdb_unit_store::retirement::Retirement for LocalStore {
-    fn ledger(&self) -> rtdb_value::error::Result<Ledger> {
-        Ok(Ledger::local(self.root(), Arc::clone(&self.io)))
-    }
-    async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_unit_store::retirement::DeletionObserver) -> Result<DeleteOutcome> {
-        self.remove_in_region(key.clone(), move || {
-            observer(DeleteOutcome::Deleted);
-            DeleteOutcome::Deleted
-        }).await
-    }
-}
-
 /// Removes an object, whether a segment member or a file of its own.
 fn remove_object(segments: &crate::segments::Segments, root: &Path, key: &ObjectKey, path: &Path,
     mapped: &parking_lot::Mutex<MappedObjects>, apple_sync: AppleSync) -> Result<()> {
@@ -901,7 +798,7 @@ fn remove_local_object(root: &Path, path: &Path, mapped: &parking_lot::Mutex<Map
     // If a containing directory is also absent, confirm its removal.
     let mut parent = path.parent().ok_or_else(|| Error::InvalidKey(path.display().to_string()))?;
     loop {
-        match rtdb_unit_store::sync_directory(parent, apple_sync) {
+        match crate::durability::sync_directory(parent, apple_sync) {
             Ok(()) => return Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound && parent != root => {
                 parent = parent.parent().ok_or_else(|| Error::InvalidKey(path.display().to_string()))?;
@@ -1027,10 +924,6 @@ mod mapping_tests {
         reader.seek(SeekFrom::End(-4)).unwrap();
         reader.read_to_end(&mut tail).unwrap();
         assert_eq!(tail, b"6789");
-        let checkpoint = store.read_checkpoint(move |reader| {
-            Ok(reader.read(&root, &rtdb_budget::memory::MemoryBudget::new(1 << 10))?.as_slice().to_vec())
-        }).await.unwrap();
-        assert_eq!(checkpoint, b"root");
 
         let listed: Vec<_> = store.list(None).await.unwrap().into_iter().map(|object| (object.key.to_string(), object.size)).collect();
         assert_eq!(listed, vec![
@@ -1105,7 +998,7 @@ mod mapping_tests {
     fn write_segment(root: &Path, name: &str, objects: &[(&str, &'static [u8])]) {
         let directory = root.join("~segments");
         fs::create_dir_all(&directory).unwrap();
-        let (encoded, _) = rtdb_unit_store::pack::encode_pack(&members(objects), Vec::new(), 0);
+        let (encoded, _) = crate::pack::encode_pack(&members(objects), Vec::new(), 0);
         fs::write(directory.join(name), encoded).unwrap();
     }
 
@@ -1176,7 +1069,7 @@ mod mapping_tests {
     async fn a_segment_that_does_not_decode_holds_no_members() {
         let location = tempfile::tempdir().unwrap();
         fs::create_dir_all(location.path().join("~segments")).unwrap();
-        let (encoded, _) = rtdb_unit_store::pack::encode_pack(&members(&[("blocks/b01.binpb", b"root")]), Vec::new(), 0);
+        let (encoded, _) = crate::pack::encode_pack(&members(&[("blocks/b01.binpb", b"root")]), Vec::new(), 0);
         fs::write(location.path().join("~segments/b01-0000000000000000.seg"), &encoded[..encoded.len() - 3]).unwrap();
         let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
         assert!(matches!(store.read_object(&ObjectKey::new("blocks/b01.binpb").unwrap(), ObjectRead::Whole).await, Err(Error::MissingObject(_))));

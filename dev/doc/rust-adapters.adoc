@@ -6,7 +6,7 @@ The paths described here have regression sources; platform and service qualifica
 
 == Azure credentials
 
-The Azure storage bridge selects environment credentials, workload identity, managed identity, and developer credentials through `rust/crates/azure/src/credential.rs`.
+The Azure storage leaf receives credentials through `rust/crates/azure/src/credential_port.rs`, implemented by root-only `rust/crates/cloud-identity`.
 Environment client secrets take precedence over certificates and username/password credentials.
 The username/password path requires `AZURE_CLIENT_ID`, `AZURE_USERNAME`, and `AZURE_PASSWORD` and uses `AZURE_TENANT_ID` when supplied.
 Its default tenant is `organizations`.

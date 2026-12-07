@@ -65,7 +65,6 @@ where
     Ok(index)
 }
 
-
 /// Writes a pack incrementally: each member is copied in as it is appended, and the index follows the last one.
 pub struct PackWriter<W> { writer: W, position: u64, index: PackIndex }
 

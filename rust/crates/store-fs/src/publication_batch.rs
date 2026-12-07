@@ -13,7 +13,7 @@ use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::LocalStore;
 
 #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-use rtdb_unit_store::{AppleSync, sync_file};
+use crate::durability::{AppleSync, sync_file};
 
 #[cfg(target_vendor = "apple")]
 mod apple;
@@ -244,7 +244,7 @@ impl<'a> LocalPublicationBatch<'a> {
 
     /// Whether a phase can share a durability barrier with the next phase.
     pub fn can_defer_phases(&self) -> bool {
-        cfg!(target_vendor = "apple") && self.store.apple_sync() == rtdb_unit_store::AppleSync::Full
+        cfg!(target_vendor = "apple") && self.store.apple_sync() == crate::durability::AppleSync::Full
     }
 
     /// Installs the staged names while preparing the next phase's private bytes.

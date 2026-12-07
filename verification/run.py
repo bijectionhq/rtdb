@@ -827,7 +827,7 @@ def verify_s3_exact_retirement(args, source):
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
         raise ValueError("the exact S3 retirement replay did not pass")
 
-    adapter = source / "rust/crates/s3/src/versions.rs"
+    adapter = source / "rust/crates/s3/src/blob_store.rs"
     original = adapter.read_bytes()
     controls = {
         "trust-delete-reply": (
@@ -1163,17 +1163,14 @@ def verify_azure_replay(args, source):
         "CARGO_PROFILE_TEST_DEBUG": "0",
         "CARGO_INCREMENTAL": "0",
     }
-    command = ["cargo", "test", "--locked", "-p", "rtdb-azure", "--test", "copy_completion"]
-    checked = run_case(command, source / "rust", args.evidence, "rust-azure-copy-baseline", env)
-    if checked.returncode or "2 passed; 0 failed" not in checked.stdout:
-        raise ValueError("Azure copy replay baseline failed")
+    command = ["cargo", "test", "--locked", "-p", "rtdb-azure", "--lib"]
+    checked = run_case(command, source / "rust", args.evidence, "rust-azure-blob-baseline", env)
+    if checked.returncode:
+        raise ValueError("Azure blob store baseline failed")
     controls = (
-        ("ack-on-accept", "rust/crates/azure/src/copy.rs",
-         'Some(b"success") => Ok(response),', 'Some(b"success" | b"pending") => Ok(response),',
-         "a_pending_copy_finishes_before_publication_and_staging_cleanup", "publication or cleanup preceded copy completion"),
-        ("delete-on-unknown", "rust/crates/unit-store/src/remote/mod.rs",
-         "            Err(error) if copy_outcome_unknown(&error) => return Err(provider_error(key, error)),\n", "",
-         "an_unconfirmed_copy_preserves_its_staging_source", "an uncertain copy did not keep its staging source"),
+        ("blocklist-precondition", "rust/crates/azure/src/blob_store.rs",
+         '&[("if-none-match", "*"), ("content-type", "application/xml")]', '&[("content-type", "application/xml")]',
+         "azure_open_refuses_missing_container_and_handles_staged_blocklist_and_abort", "if-none-match"),
     )
     for name, file, find, replacement, test, expected in controls:
         path = source / file
@@ -1346,9 +1343,8 @@ def main():
         "rust/crates/tx/src/transact/funding/appointment.rs",
         "rust/crates/writer/src/multi/tests.rs",
         "rust/crates/session/src/connection/placed_write.rs",
-        "rust/crates/azure/src/copy.rs",
+        "rust/crates/azure/src/blob_store.rs",
         "rust/crates/azure/src/lib.rs",
-        "rust/crates/azure/tests/copy_completion.rs",
         "rust/crates/unit-store/src/remote/mod.rs",
         "rust/crates/unit-store/tests/remote_lifetime.rs",
         "rust/crates/search/src/file.rs",
@@ -1370,7 +1366,7 @@ def main():
         "rust/crates/store/src/io.rs",
         "rust/crates/store-fs/src/local.rs",
         "rust/crates/s3/src/lib.rs",
-        "rust/crates/s3/src/versions.rs",
+        "rust/crates/s3/src/blob_store.rs",
         "rust/crates/budget/src/position.rs",
         "rust/crates/log/src/lib.rs",
         "rust/crates/log/src/segment_log.rs",
