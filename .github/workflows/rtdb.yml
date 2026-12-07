@@ -1,0 +1,99 @@
+# The one RTDB workflow (pass O §3.5): the build-free landing gate, the whole Cargo workspace, the deterministic
+# simulations at fixed seeds, the release binary, and the proof build.
+# There is no package list and no secret-conditional skip; a missing toolchain fails its job.
+name: RTDB
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  RUST_MIN_STACK: '16777216'
+
+jobs:
+  gate:
+    name: Landing gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - name: Proof inventory and bindings
+        run: |
+          python3 verification/rtdb/gate.py --selftest
+          python3 verification/rtdb/check_inventory.py
+          python3 verification/rtdb/check_verus_bindings.py --self-test
+      - name: Landing gate (shells, self-tests, schema and graph checks)
+        run: dev/lint-vocabulary.sh
+
+  workspace:
+    name: Cargo workspace
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Set up Rust
+        run: |
+          rustup toolchain install 1.94.1 --profile minimal
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler
+      - name: Test every workspace crate
+        run: cargo +1.94.1 test --locked --workspace --no-fail-fast
+      - name: Check the feature-gated host
+        run: cargo +1.94.1 check --locked -p rtdb-host --features hosted
+
+  simulation:
+    name: Deterministic simulation
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - run: rustup toolchain install 1.94.1 --profile minimal
+      - name: Run the simulations
+        run: |
+          cargo +1.94.1 test --locked -p rtdb-flight-sql --features multi --lib dst::
+          cargo +1.94.1 test --locked -p rtdb-simulation --test cell
+
+  binary:
+    name: Release binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - run: rustup toolchain install 1.94.1 --profile minimal
+      - name: Build rtdb
+        run: |
+          cargo +1.94.1 build --release --locked -p rtdb-cli --features s3,aws
+          target/release/rtdb --build-info
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rtdb
+          path: target/release/rtdb
+
+  proofs:
+    name: Proof build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Install Elan
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build and audit RTDB
+        working-directory: verification/rtdb
+        run: |
+          lake build RTDB
+          python3 audit_axioms.py --module RTDB
