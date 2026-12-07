@@ -149,6 +149,9 @@ fn folds_at(frame: &CommittedFrame) -> Version {
 
 async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: ShardId) -> Result<()> {
     match &global.record {
+        // A head folds home's global records as they land, above its own cut: the `Place` at `v` is already in a head
+        // whose placement map's version is `v` or later, and folds there once (SHARD-v1 §9 step 3).
+        Record::Shard(ShardRecord::Place { .. }) if global.version.0 <= state.head().meta.shard_placement().version() => Ok(()),
         Record::Shard(ShardRecord::Place { places, shard, epoch }) => state.fold_place(place_effect(places, *shard, *epoch, global.version.0), own),
         Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, census } => {
             let restore = RestoreRecord {

@@ -185,14 +185,18 @@ impl CatalogFlush {
         for keys in &written.keys {
             keys.publish().await?;
         }
+        // A shard appends no `Publish`: its records fold just above the cut they planned at, `hi`, where home's fold at
+        // their own later versions. A catalog folds a publication only above its base (engine audit A39), and the base
+        // of a cut through `hi` is `hi`.
         let hi = written.hi;
-        let head = Self::fold(head, &written.records, |_| hi.unwrap_or(Version(0))).await?;
+        let folded_at = hi.map_or(Version(0), |hi| Version(hi.0.saturating_add(1)));
+        let head = Self::fold(head, &written.records, |_| folded_at).await?;
         // No sketch page the root names was taken from an erased value, and every page it names is one it encoded.
         let drops = head.catalog.sketch_drops(&self.erased());
         let head = if drops.is_empty() { head } else {
             let event = CatalogEvent::DropSketches(drops);
             let head = head.make_event_resident(&event).await?;
-            head.step(hi.unwrap_or(Version(0)).max(writer.applied_through()), &event)?
+            head.step(folded_at.max(writer.applied_through()), &event)?
         };
         // The root covers the shard's last frame: a transaction, or its `Adopted`, whose version the frontier is.
         let (frontier, through) = match writer.last_frame() {
@@ -224,8 +228,9 @@ impl CatalogFlush {
         // Home's sketch drop is a record of its stream, after its `Publish` records, as today's root appends it. It is
         // read off the head with the publications folded, as the root will name it: a publication registers its table
         // and folds the statistics of the rows it moved, whose sketches may hold a value an inherited erase names.
-        let hi = written.hi.unwrap_or(Version(0));
-        let drops = Self::fold(head.clone(), &written.records, |_| hi).await?.catalog.sketch_drops(&self.erased());
+        // Folded just above the cut's base, as the group's slots will be (a catalog folds a publication only above it).
+        let above = written.hi.map_or(Version(0), |hi| Version(hi.0.saturating_add(1)));
+        let drops = Self::fold(head.clone(), &written.records, |_| above).await?.catalog.sketch_drops(&self.erased());
         let dropping = usize::from(!drops.is_empty());
         let count = written.records.len() + dropping + 2;
         let records = written.records.clone();
