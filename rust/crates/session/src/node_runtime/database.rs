@@ -129,6 +129,8 @@ impl crate::connection::PlacedWriteHost for Database {
 
     fn require_writable(&self) -> Result<()> { Database::require_writable(self) }
 
+    fn database_name(&self) -> &str { &self.name }
+
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
     fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]> {

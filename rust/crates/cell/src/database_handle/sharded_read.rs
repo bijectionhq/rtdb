@@ -7,7 +7,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::TableRef, position::{Version, WireBasis as Basis}};
 use rtdb_log::{applied_cut::Cut, selection::At};
 
-pub use rtdb_writer::shard::{FreshRead, ShardHead, ShardReads};
+pub use rtdb_writer::shard::{FreshRead, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads};
 
 use super::{DatabaseHandle, read_capture::{CapturedHead, DatabaseRead, exact}, read_files::DatabaseFiles};
 

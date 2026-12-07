@@ -153,6 +153,28 @@ impl DatabaseRead {
         self.1.as_deref()
     }
 
+    /// `shard`'s part of a read across shards as a read of its own, which a write placed on `shard` resolves against
+    /// (SHARD-v1 §3, §4); `None` where the read holds no part of `shard`. A read of one shard is its own part.
+    pub fn shard_part(&self, shard: ShardId) -> Option<DatabaseRead> {
+        match &self.1 {
+            None => (shard == ShardId::HOME).then(|| Self(self.0.clone(), None)),
+            Some(parts) => parts.reads.iter().find(|(owner, _)| *owner == shard).map(|(_, read)| Self(read.clone(), None)),
+        }
+    }
+
+    /// This read with `shard`'s part replaced by `read`: a write's own writes over the one part it resolves on, beside
+    /// every other shard's part at the same version. A read of one shard becomes `read`.
+    pub fn with_shard_part(self, shard: ShardId, read: Read) -> Result<Self> {
+        let Some(parts) = self.1 else { return Ok(Self(read, None)) };
+        let ShardParts { cut, placement, mut reads } = Arc::unwrap_or_clone(parts);
+        let part = reads.iter_mut().find(|(owner, _)| *owner == shard)
+            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part of the write's shard"))?;
+        part.1 = read;
+        let first = reads.first().map(|(_, read)| read.clone())
+            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part"))?;
+        Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads }))))
+    }
+
     /// The partitions an engine reads: today's one at one shard, and each shard's part beside its shard across shards.
     pub fn into_engine_parts(self) -> EngineParts {
         match self.1 {

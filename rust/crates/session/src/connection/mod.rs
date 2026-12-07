@@ -7,6 +7,7 @@ mod open_write;
 mod placed_connection;
 mod placed_session;
 mod placed_write;
+mod placed_route;
 mod write_retry;
 mod connection_host;
 pub mod placed_receipts;

@@ -68,7 +68,10 @@ pub fn route(head: &CapturedHead, reads: &Reads, every: &BTreeSet<ShardId>) -> R
             for statement in rtdb_sql::parse(sql)? {
                 let prepared = statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?;
                 let Statement::Query(relation) = &prepared.statement else { return Ok(every.clone()) };
-                shards.extend(read_route(relation, &NoParameters, &|table| head.row_iids(table), placement).shards());
+                // Planning pushes each `PLACE BY` predicate into its scan, where the route reads it; a statement that
+                // does not plan here is routed to every shard, and fails as it would at one.
+                let Ok(relation) = rtdb_plan::prepare(Arc::clone(relation), false) else { return Ok(every.clone()) };
+                shards.extend(read_route(&relation, &NoParameters, &|table| head.row_iids(table), placement).shards());
             }
             shards
         }
@@ -80,8 +83,16 @@ pub fn route(head: &CapturedHead, reads: &Reads, every: &BTreeSet<ShardId>) -> R
     Ok(if shards.is_empty() { BTreeSet::from([ShardId::HOME]) } else { shards })
 }
 
+/// The statements of `sql`, bound against `head`'s catalog: what a write's route reads (SHARD-v1 §3).
+pub(crate) fn bound_statements(head: &CapturedHead, database: &str, sql: &str) -> Result<Vec<Statement>> {
+    let catalog = Lookups { head, database, named: RefCell::default() };
+    rtdb_sql::parse(sql)?.into_iter()
+        .map(|statement| Ok(statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?.statement))
+        .collect()
+}
+
 /// A statement routed before it is executed binds no parameter values: a parameter bounds no place.
-struct NoParameters;
+pub(crate) struct NoParameters;
 
 impl IdentityParameters for NoParameters {
     fn known(&self, _index: usize) -> Option<&rtdb_value::value::Value> { None }

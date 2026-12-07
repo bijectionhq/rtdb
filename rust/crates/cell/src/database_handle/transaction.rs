@@ -174,20 +174,27 @@ impl OrderedTransaction {
     }
 }
 
-/// Effects materialized against one admitted read and ready for writer submission.
-pub struct ResolvedEffects(Vec<Op>);
+/// Effects materialized against one admitted read and ready for writer submission, with the place their request is
+/// anchored at: `Home` at one shard, and across shards a place of the shard they resolved on, which routes the request
+/// to it (SHARD-v1 §3).
+pub struct ResolvedEffects(Vec<Op>, rtdb_value::id::Place);
 
 impl From<Vec<Op>> for ResolvedEffects {
     fn from(ops: Vec<Op>) -> Self {
-        Self(ops)
+        Self(ops, rtdb_value::id::Place::Home)
     }
 }
 
 impl ResolvedEffects {
+    /// These effects anchored at `anchor`, a place of the shard they resolved on (SHARD-v1 §3).
+    pub fn anchored_at(self, anchor: rtdb_value::id::Place) -> Self {
+        Self(self.0, anchor)
+    }
+
     pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
         let mut request = Transact {
             key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], ops: self.0,
-            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: Some(fingerprint), request_memory: None, anchor: Default::default(),
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: Some(fingerprint), request_memory: None, anchor: self.1,
         };
         let bytes = request.canonical_request()?.as_bytes().len();
         request.request_memory = Some(memory.reserve(bytes)?);
