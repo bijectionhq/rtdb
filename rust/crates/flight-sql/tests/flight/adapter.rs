@@ -1360,7 +1360,8 @@ mod erase {
     }
 
     #[tokio::test]
-    async fn while_suspended_a_typed_erase_naming_the_writer_epoch_is_refused_suspended() {
+    async fn while_suspended_a_typed_erase_naming_the_writer_epoch_is_refused_suspended_before_dispatch() {
+        use rtdb_session::Adapter;
         use rtdb_store::register::Db;
         use rtdb_writer::{ScopeRef, SeatGrant, WriterAdmission};
         use rtdb_store::directory::registers::terminal::TerminalCut;
@@ -1368,12 +1369,28 @@ mod erase {
         let running = Running::start_with_options(Some("secret"), server(), &[], None, NodeOptions::default()).await;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
+        let fence = {
+            let initial = Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory));
+            let cancellation = tokio_util::sync::CancellationToken::new();
+            let bound = initial.adapter_writer(&cancellation).await.unwrap();
+            let binding = rtdb_cell_api::protocol::WriterBinding {
+                database: rtdb_cell_api::protocol::DatabaseId(*DATABASE.as_bytes()),
+                db_log: bound.db_log,
+                epoch: rtdb_value::coord::WriterEpoch(bound.epoch),
+            };
+            let request = define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"kept")]);
+            let lowered = rtdb_cell_api::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+            let (receipt, _) = initial.adapter_submit(
+                bound.epoch, [0; 32], lowered, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, &cancellation,
+            ).await.unwrap();
+            receipt.basis.position()
+        };
         let suspended_writer = cell.writer_with_grant(
             DATABASE,
             1,
             SeatGrant::from_admission(WriterAdmission::Suspended {
                 scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
-                fence: Some(TerminalCut { position: 0, time_micros: None }),
+                fence: Some(TerminalCut { position: fence, time_micros: None }),
                 retired_through: 0,
             }),
         ).await;
@@ -1392,9 +1409,11 @@ mod erase {
         match proto::SubmitReply::decode(reply).unwrap().outcome.unwrap() {
             submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
                 assert_eq!(suspended.scope.and_then(|scope| scope.r#ref).map(|reference| reference.writer_epoch), Some(1));
+                assert_eq!(suspended.fence_cut.map(|cut| cut.position), Some(fence));
             }
             other => panic!("an erase the suspended serving epoch sends is its output, and is refused: {other:?}"),
         }
+        assert_eq!(count(&mut client, None).await, 2, "the refused erase never reached the writer: both rows still read");
         running.stop().await;
     }
 }
