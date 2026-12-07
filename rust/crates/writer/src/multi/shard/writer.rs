@@ -866,6 +866,10 @@ impl ShardWriter {
             return Ok(());
         }
         match &global.record {
+            // A head carried over from an earlier writer of this shard may hold the `Place` at `v` already, above the
+            // records it was handed over with: it folds once (SHARD-v1 §9 step 3), as `exact::fold_global` does.
+            Record::Shard(ShardRecord::Place { .. })
+                if global.version.0 <= self.pipeline.durable().head().meta.shard_placement().version() => {}
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
                 self.pipeline.withdraw();
                 self.pipeline.durable_mut().fold_place(place_effect(places, *shard, *epoch, global.version.0), self.shard)?;
