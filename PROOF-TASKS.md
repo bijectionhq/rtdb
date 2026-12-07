@@ -1062,7 +1062,7 @@ No prover runs until the final pass: a written task names its checker command in
 ## Placed reclaim decisions and their effects
 - status: written a60528235b
 - claimed: codex-rtdb 2026-12-05T09:37:46+01:00
-- status (masking mark before a recovered `EraseRecorded`): claimed RT-A 2026-12-07T16:57:35+0100
+- status (masking mark before a recovered `EraseRecorded`): written e418068d0e
 - status (authenticated generation ledger projection): todo
 - files: `rust/crates/reclaim/src/collection.rs`, `rust/crates/reclaim/src/collection/disposal.rs`, `rust/crates/reclaim/src/erase/{arm,receipt,rotation,inherit}.rs`, `rust/crates/erasure/src/passes/{collection,collector,erasure/plan}.rs`, `rust/crates/unit-store/src/crypt/lineage.rs`, `rust/crates/writer/src/multi/{erase_ledger,erasure,reclaim}.rs`, `rust/crates/tx/src/transact/erase_apply.rs`.
 - obligation: In the ReverseBirth binding, replace the traversal in `Reachability::reader` and `ErasePlan::outside_reach` with `reclaim::collection::reach` and `BranchWalk::follow`.
