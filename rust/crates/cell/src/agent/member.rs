@@ -2,7 +2,6 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Duration;
 
 use logkeeper_contract::KeyDigest;
-use rtdb_identity::Clock as _;
 use rtdb_store::directory::{Domain, NodeId, Pool};
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock};
 use tokio_util::sync::CancellationToken;
@@ -117,7 +116,7 @@ impl MemberPresence {
     }
 
     pub(super) async fn writer_advertised(&self, writer: KeyDigest) -> bool {
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         if let Some(view) = self.membership.pool(&self.pool)
             && view.by_writer(writer, now).is_some()
         {
@@ -128,7 +127,7 @@ impl MemberPresence {
 
     /// The member advertising writer key `writer`, as a redirect names it.
     pub(super) async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         if let Some(view) = self.membership.pool(&self.pool)
             && let Some(candidate) = view.by_writer(writer, now)
         {
@@ -202,7 +201,7 @@ pub(super) async fn run_membership(presence: &MemberPresence, client: &Membershi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_identity::SystemClock;
+    use rtdb_testkit::TestHostClock;
     use rtdb_testkit::memory_store::MemoryStore;
 
     #[tokio::test]
@@ -211,7 +210,7 @@ mod tests {
         options.cache = Some("cache-life".into());
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let presence = MemberPresence::new(
-            &SystemClock, Pool::new("p"), NodeId::new("n"), Arc::default(),
+            &TestHostClock, Pool::new("p"), NodeId::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),
             [1; 32], "localhost:1".into(), &options,
         );

@@ -5,7 +5,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_store::directory::{Db, NodeId as MemberNode, Pool};
-use rtdb_identity::Clock as _;
+use rtdb_effects::WallClock;
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -32,7 +32,7 @@ impl HandToSuccessor {
             membership,
             pool: crate::peer::own_pool(&identity.scope())?,
             member: MemberNode::new(identity.node().to_string()),
-            dialer: Dialer::new(identity.clone(), SEAL_WITHIN, Arc::new(clock))?,
+            dialer: Dialer::new(identity.clone(), SEAL_WITHIN, Arc::new(crate::HostWall(clock)))?,
             clock,
         })
     }
@@ -46,7 +46,7 @@ impl HandToSuccessor {
 
     async fn seal_successor(&self, db_id: LineageDbId, handed: u64, last_writer: KeyDigest) -> Result<()> {
         let successor = self.membership.pool(&self.pool).into_iter()
-            .flat_map(|snapshot| snapshot.rank(&Db(db_id.0).to_string(), self.clock.unix_millis(), None))
+            .flat_map(|snapshot| snapshot.rank(&Db(db_id.0).to_string(), crate::wall_millis(self.clock), None))
             .find(|candidate| candidate.key.node != self.member).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
         })?;
@@ -117,7 +117,7 @@ mod tests {
                 draining: false,
                 utilization: 0.0,
             },
-            expires_at_millis: rtdb_identity::SystemClock.unix_millis() + 3_600_000,
+            expires_at_millis: rtdb_testkit::TestHostClock.now().as_millis().max(0) + 3_600_000,
         };
         let records = registers.control_records();
         let key = records.member_key(&Pool::new("pool"), &node).unwrap();
@@ -126,7 +126,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_handoff_asks_the_rank_successor_to_seal_rather_than_its_own_node() {
-        let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_testkit::TestHostClock), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let (old, successor) = (certified(&authority).await, certified(&authority).await);
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -135,7 +135,7 @@ mod tests {
         advertise(&registers, &successor, addr).await;
         let recorded = Arc::new(Recorded::default());
         let cancellation = CancellationToken::new();
-        tokio::spawn(crate::peer::serve(listener, successor.clone(), Arc::new(rtdb_identity::SystemClock), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
+        tokio::spawn(crate::peer::serve(listener, successor.clone(), Arc::new(rtdb_testkit::TestHostClock), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
         let database = uuid::Uuid::from_u128(0x77);
         let clock = &rtdb_testkit::TestHostClock;
@@ -143,7 +143,7 @@ mod tests {
         let client = crate::membership::MembershipClient::new("cell", authority.trust()).unwrap();
         membership.refresh_node(
             &registers, &client, &Pool::new("pool"), &MemberNode::new(old.node().to_string()),
-            &rtdb_identity::SystemClock, Duration::from_secs(10), false,
+            &rtdb_testkit::TestHostClock, Duration::from_secs(10), false,
         ).await.unwrap();
         let hook = HandToSuccessor::new(&old, membership, clock).unwrap();
         hook.seal_successor(LineageDbId(database), 7, [1; 32]).await.unwrap();

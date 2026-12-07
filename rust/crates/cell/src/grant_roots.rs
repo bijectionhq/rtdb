@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use logkeeper::{Condition, RegisterError, Tag};
 use rtdb_budget::runtime::HostClock;
-use rtdb_identity::Clock as _;
 use rtdb_log::head_feed::HeadFeed;
 use rtdb_store::directory::{
     Cell, Db, Pool, RegisterObjects, Registers, Tagged,
@@ -70,7 +69,7 @@ impl RemoteFootprintRoots {
         use std::time::Duration;
 
         let control = Pool::new(rtdb_identity::CONTROL_POOL);
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         let records = self.registers.control_records();
         let live: Vec<_> = records
             .list_members(&control)

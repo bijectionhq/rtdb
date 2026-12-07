@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use logkeeper_contract::Head;
-use rtdb_identity::Clock as _;
 use rtdb_log::{KeeperWitness, PoolLog, WitnessSource, log_error};
 use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded};
 use {rtdb_budget::runtime::HostClock, rtdb_value::{error::Result, timestamp::Timestamp, lineage::LineageDbId}};
@@ -42,14 +41,14 @@ impl DisposalRunner {
             && matches!(self.log.database(db.0).head().await.map_err(log_error)?.value, Head::End { root: None, .. })
         {
             self.page_unfinished_drop(db.0).await;
-            return Ok(Some(self.clock.unix_millis() + DISPOSAL_RETRY_MS));
+            return Ok(Some(crate::wall_millis(self.clock) + DISPOSAL_RETRY_MS));
         }
         let step = self.dispose_step(ended).await;
         if !matches!(step, Ok(None)) {
             self.page_unfinished_drop(ended.db()).await;
             return step;
         }
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         let storage = self.databases.storage();
         if storage.disposed(ended.db()).await? {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
@@ -78,7 +77,7 @@ impl DisposalRunner {
 
     async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
         let step = self.databases.storage().dispose(&self.log, ended).await?;
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         let next = disposal_retry(step, now);
         // A whole-database destroy can lift the hold before the expiry in the terminal register.
         if let DisposalStep::Remaining { until } = step

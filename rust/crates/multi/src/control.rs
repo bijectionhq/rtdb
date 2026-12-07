@@ -32,8 +32,8 @@ pub async fn run_control(
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));
     }
     let cell = Cell::new(identity.scope().cell.to_string());
-    let peer_clock = Arc::new(clock);
-    let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, peer_clock.clone())?;
+    let peer_wall = Arc::clone(crate::host_effects::os_effects().wall());
+    let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
     let plane = ControlPlane::new(store.clone(), cell.clone(), dialer, clock);
     let registers = Registers::new(store.clone());
     let membership = Arc::clone(plane.membership());
@@ -57,12 +57,13 @@ pub async fn run_control(
         })
     };
     let membership_cancel = cancellation.child_token();
+    let refresh_wall = Arc::clone(&peer_wall);
     let refresh = tokio::spawn(async move {
-        rtdb_cell::membership::run_cell(&membership, &membership_registers, &membership_client, &clock, membership_cancel).await;
+        rtdb_cell::membership::run_cell(&membership, &membership_registers, &membership_client, refresh_wall.as_ref(), membership_cancel).await;
     });
     let (operator_http2, incoming) = tokio::sync::mpsc::channel(32);
     let admin = rtdb_flight_sql::serve_root_admin(Arc::new(RootAdmin(plane.clone())), incoming, cancellation.clone());
-    let peers = peer::serve(listener, identity, peer_clock, Arc::new(ControlHandler { plane, operator_http2 }), cancellation);
+    let peers = peer::serve(listener, identity, peer_wall, Arc::new(ControlHandler { plane, operator_http2 }), cancellation);
     let served = tokio::try_join!(peers, admin).map(|((), ())| ());
     refresh.abort();
     member_cancel.cancel();

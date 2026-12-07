@@ -23,30 +23,10 @@ use std::{
 };
 
 use parking_lot::Mutex;
+use rtdb_effects::{Monotonic, WallClock, WallTime, deadline_tick};
 use tokio::{sync::watch, task::JoinHandle};
 
 use crate::{IdentityPort, NodeIdentity};
-
-/// The process clock. The simulator supplies its own.
-pub trait Clock: Send + Sync {
-    fn now(&self) -> SystemTime;
-
-    fn unix_millis(&self) -> i64 {
-        self.now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis() as i64).unwrap_or(0)
-    }
-}
-
-impl Clock for &dyn rtdb_budget::runtime::HostClock {
-    fn now(&self) -> SystemTime { self.wall_now() }
-}
-
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> SystemTime {
-        SystemTime::now()
-    }
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Policy {
@@ -92,15 +72,17 @@ pub type InstallHook = Arc<dyn Fn(&NodeIdentity) -> rtdb_value::error::Result<()
 
 type Hooks = Arc<Mutex<Vec<InstallHook>>>;
 
-/// The renewal task. Dropping it stops renewal.
+/// The renewal Active Object. Dropping it signals shutdown and stops renewal.
 pub struct Renewal {
     standing: watch::Receiver<Standing>,
     hooks: Hooks,
+    stop: watch::Sender<bool>,
     task: JoinHandle<()>,
 }
 
 impl Drop for Renewal {
     fn drop(&mut self) {
+        let _ = self.stop.send(true);
         self.task.abort();
     }
 }
@@ -110,13 +92,15 @@ impl Renewal {
         identity: NodeIdentity,
         port: Arc<dyn IdentityPort>,
         policy: Policy,
-        clock: Arc<dyn Clock>,
+        wall: Arc<dyn WallClock>,
+        monotonic: Arc<dyn Monotonic>,
     ) -> Self {
-        let initial = standing(Validity::of(&identity), &policy, clock.now(), false);
+        let initial = standing(Validity::of(&identity), &policy, wall.now(), false);
         let (sender, standing) = watch::channel(initial);
+        let (stop, stop_rx) = watch::channel(false);
         let hooks = Hooks::default();
-        let task = tokio::spawn(run(identity, port, policy, clock, sender, hooks.clone()));
-        Self { standing, hooks, task }
+        let task = tokio::spawn(run(identity, port, policy, wall, monotonic, sender, hooks.clone(), stop_rx));
+        Self { standing, hooks, stop, task }
     }
 
     /// Registers a consumer built from the identity as it stands now. Every
@@ -133,47 +117,53 @@ impl Renewal {
     }
 }
 
-/// A chain's validity window.
+/// A chain's validity window in civil [`WallTime`], retaining the exact `not_after` `SystemTime` for [`Standing`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Validity {
-    not_before: SystemTime,
-    not_after: SystemTime,
+    not_before: WallTime,
+    not_after: WallTime,
+    not_after_system: SystemTime,
 }
 
 impl Validity {
     fn of(identity: &NodeIdentity) -> Self {
-        Self { not_before: identity.not_before(), not_after: identity.not_after() }
+        let not_after_system = identity.not_after();
+        Self {
+            not_before: WallTime::from_system_time(identity.not_before()),
+            not_after: WallTime::from_system_time(not_after_system),
+            not_after_system,
+        }
     }
 }
 
 struct Schedule {
-    renew_at: SystemTime,
-    alarm_at: SystemTime,
-    expiring_at: SystemTime,
-    not_after: SystemTime,
+    renew_at: WallTime,
+    alarm_at: WallTime,
+    expiring_at: WallTime,
+    not_after: WallTime,
+    not_after_system: SystemTime,
 }
 
 fn schedule(validity: Validity, policy: &Policy) -> Schedule {
-    let Validity { not_before, not_after } = validity;
-    let third = not_after
-        .duration_since(not_before)
-        .unwrap_or_default()
-        / 3;
+    let Validity { not_before, not_after, not_after_system } = validity;
+    let third = not_after.saturating_duration_since(not_before) / 3;
+    let two_thirds = not_before.saturating_add(third * 2);
     Schedule {
-        renew_at: not_before + third,
-        alarm_at: not_before + third * 2,
+        renew_at: not_before.saturating_add(third),
+        alarm_at: two_thirds,
         expiring_at: not_after
             .checked_sub(policy.expiry_lead)
             .unwrap_or(not_before)
-            .max(not_before + third * 2),
+            .max(two_thirds),
         not_after,
+        not_after_system,
     }
 }
 
-fn standing(validity: Validity, policy: &Policy, now: SystemTime, failing: bool) -> Standing {
+fn standing(validity: Validity, policy: &Policy, now: WallTime, failing: bool) -> Standing {
     let schedule = schedule(validity, policy);
-    let not_after = schedule.not_after;
-    if now >= not_after {
+    let not_after = schedule.not_after_system;
+    if now >= schedule.not_after {
         Standing::Expired
     } else if now >= schedule.expiring_at {
         Standing::Expiring { not_after }
@@ -184,24 +174,25 @@ fn standing(validity: Validity, policy: &Policy, now: SystemTime, failing: bool)
     }
 }
 
-fn until(now: SystemTime, at: SystemTime) -> Duration {
-    at.duration_since(now).unwrap_or_default()
-}
-
 async fn run(
     identity: NodeIdentity,
     port: Arc<dyn IdentityPort>,
     policy: Policy,
-    clock: Arc<dyn Clock>,
+    wall: Arc<dyn WallClock>,
+    monotonic: Arc<dyn Monotonic>,
     sender: watch::Sender<Standing>,
     hooks: Hooks,
+    mut stop: watch::Receiver<bool>,
 ) {
     let mut failing = false;
     // The validity every consumer presents: the identity's once every hook
     // has installed it.
     let mut presented = Validity::of(&identity);
     loop {
-        let now = clock.now();
+        if *stop.borrow() {
+            return;
+        }
+        let now = wall.now();
         let current = standing(presented, &policy, now, failing);
         sender.send_if_modified(|previous| {
             let changed = *previous != current;
@@ -215,13 +206,18 @@ async fn run(
                 .filter(|at| *at > now)
                 .min()
                 .unwrap_or(schedule.renew_at);
-            tokio::time::sleep(until(now, next)).await;
-            continue;
+            let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), next);
+            tokio::select! {
+                biased;
+                _ = stop.changed() => return,
+                _ = monotonic.sleep_until(deadline) => continue,
+            }
         }
         // The identity may already hold a renewed chain that a hook failed to
         // install: then only the hooks are repeated.
         let renewed = if Validity::of(&identity) == presented {
-            renew(&identity, port.as_ref(), clock.now()).await
+            let now_sys = wall.now().to_system_time().unwrap_or(UNIX_EPOCH);
+            renew(&identity, port.as_ref(), now_sys).await
         } else {
             Ok(())
         };
@@ -237,23 +233,29 @@ async fn run(
             }
             Err(error) => {
                 failing = true;
-                let now = clock.now();
+                let now = wall.now();
                 if now >= schedule.alarm_at {
                     tracing::error!(
                         node = %identity.node(),
-                        not_after = crate::node::unix_seconds(schedule.not_after),
+                        not_after = crate::node::unix_seconds(schedule.not_after_system),
                         code = %error.code,
                         "node certificate renewal overdue by T_cert/3; the CA or issuance function is unreachable"
                     );
                 } else {
                     tracing::warn!(node = %identity.node(), code = %error.code, "node certificate renewal failed");
                 }
-                let next = [now + policy.retry, schedule.expiring_at, schedule.not_after]
+                let retry_at = now.saturating_add(policy.retry);
+                let next = [retry_at, schedule.expiring_at, schedule.not_after]
                     .into_iter()
                     .filter(|at| *at > now)
                     .min()
-                    .unwrap_or(now + policy.retry);
-                tokio::time::sleep(until(now, next)).await;
+                    .unwrap_or(retry_at);
+                let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), next);
+                tokio::select! {
+                    biased;
+                    _ = stop.changed() => return,
+                    _ = monotonic.sleep_until(deadline) => {}
+                }
             }
         }
     }
@@ -271,18 +273,31 @@ async fn renew(identity: &NodeIdentity, port: &dyn IdentityPort, now: SystemTime
 }
 
 #[cfg(test)]
-mod register_time_tests {
-    use super::{Clock, Duration, SystemTime, UNIX_EPOCH};
-
-    struct FixedTime(SystemTime);
-
-    impl Clock for FixedTime {
-        fn now(&self) -> SystemTime { self.0 }
-    }
+mod tests {
+    use super::*;
 
     #[test]
-    fn register_time_truncates_to_milliseconds_and_clamps_at_the_epoch() {
-        assert_eq!(FixedTime(UNIX_EPOCH + Duration::from_micros(1_234)).unix_millis(), 1);
-        assert_eq!(FixedTime(UNIX_EPOCH - Duration::from_secs(1)).unix_millis(), 0);
+    fn standing_transitions_across_schedule_boundaries_in_wall_time() {
+        let start = WallTime::from_secs(1_700_000_000).unwrap();
+        let end = start.saturating_add(Duration::from_secs(3_600));
+        let validity = Validity {
+            not_before: start,
+            not_after: end,
+            not_after_system: end.to_system_time().unwrap(),
+        };
+        let policy = Policy {
+            expiry_lead: Duration::from_secs(600),
+            retry: Duration::from_secs(30),
+        };
+        let sched = schedule(validity, &policy);
+        assert_eq!(sched.renew_at, start.saturating_add(Duration::from_secs(1_200)));
+        assert_eq!(sched.alarm_at, start.saturating_add(Duration::from_secs(2_400)));
+        assert_eq!(sched.expiring_at, start.saturating_add(Duration::from_secs(3_000)));
+
+        assert!(matches!(standing(validity, &policy, start, false), Standing::Serving { .. }));
+        assert!(matches!(standing(validity, &policy, sched.alarm_at, false), Standing::Serving { .. }));
+        assert!(matches!(standing(validity, &policy, sched.alarm_at, true), Standing::Overdue { .. }));
+        assert!(matches!(standing(validity, &policy, sched.expiring_at, true), Standing::Expiring { .. }));
+        assert_eq!(standing(validity, &policy, end, true), Standing::Expired);
     }
 }

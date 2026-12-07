@@ -13,7 +13,8 @@ use rtdb_log::keeper::{Scale, Zones};
 use rtdb_cell::zone_peers;
 use rtdb_cell::registers::Registers;
 use rtdb_store::ObjectStore;
-use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, Trust};
+use rtdb_effects::{Monotonic, WallClock, WallTime, deadline_tick};
+use rtdb_identity::{Certificate, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_log::CellLimits;
 use crate::config::NodeConfiguration;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -199,53 +200,75 @@ pub fn peer_cache_port(arguments: &Arguments) -> Result<u16> {
 }
 
 /// The process identity, its renewal standing, and the renewal task that must live as long as the process.
-pub async fn identity(arguments: &Arguments, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
-    let clock: Arc<dyn Clock> = Arc::new(runtime_clock);
+pub async fn identity(arguments: &Arguments, _runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+    let effects = crate::host_effects::os_effects();
+    let wall = Arc::clone(effects.wall());
+    let monotonic = Arc::clone(effects.monotonic());
     let trust = Trust::from_pem(
         &std::fs::read(arguments.required("trust")?).map_err(io)?,
         Arc::new(rtdb_log::keeper::subject::LogkeeperSubjectCodec),
     )?;
     if let Some(url) = arguments.optional("identity-url") {
-        return issued(url, trust, clock).await;
+        return issued(url, trust, wall, monotonic).await;
     }
     let certificate = Certificate::from_pem(&std::fs::read(arguments.required("certificate")?).map_err(io)?)?;
     let key = NodeKey::from_pkcs8(&std::fs::read(arguments.required("private-key")?).map_err(io)?)?;
-    let identity = NodeIdentity::new(key, certificate, trust, clock.now())?;
-    Ok((identity.clone(), static_standing(identity, clock), None))
+    let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
+    let identity = NodeIdentity::new(key, certificate, trust, now)?;
+    Ok((identity.clone(), static_standing(identity, wall, monotonic), None))
 }
 
 #[cfg(feature = "aws")]
-async fn issued(url: &str, trust: Trust, clock: Arc<dyn Clock>) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+async fn issued(
+    url: &str,
+    trust: Trust,
+    wall: Arc<dyn WallClock>,
+    monotonic: Arc<dyn Monotonic>,
+) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
     use rtdb_identity::{IdentityPort, Policy, Renewal};
-    let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&clock)).await?;
-    let identity = NodeIdentity::obtain(port.as_ref(), trust, clock.now()).await?;
-    let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), clock);
+    let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&wall)).await?;
+    let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
+    let identity = NodeIdentity::obtain(port.as_ref(), trust, now).await?;
+    let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), wall, monotonic);
     Ok((identity, renewal.standing(), Some(renewal)))
 }
 
 #[cfg(not(feature = "aws"))]
-async fn issued(_: &str, _: Trust, _: Arc<dyn Clock>) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+async fn issued(
+    _: &str,
+    _: Trust,
+    _: Arc<dyn WallClock>,
+    _: Arc<dyn Monotonic>,
+) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
     Err(Anomaly::unsupported("rtdb.multi/identity", "This binary was built without the aws feature"))
 }
 
 /// A certificate that is never renewed still hands off before it expires: `Expiring` one lead before `not_after`, then
 /// `Expired`.
-fn static_standing(identity: NodeIdentity, clock: Arc<dyn Clock>) -> watch::Receiver<Standing> {
-    let not_after = identity.not_after();
+fn static_standing(
+    identity: NodeIdentity,
+    wall: Arc<dyn WallClock>,
+    monotonic: Arc<dyn Monotonic>,
+) -> watch::Receiver<Standing> {
+    let not_after_sys = identity.not_after();
+    let not_before = WallTime::from_system_time(identity.not_before());
+    let not_after = WallTime::from_system_time(not_after_sys);
     let lead = rtdb_identity::Policy::default().expiry_lead;
-    let expiring_at = not_after.checked_sub(lead).unwrap_or(identity.not_before()).max(identity.not_before());
-    let standing = move |now: SystemTime| {
+    let expiring_at = not_after.checked_sub(lead).unwrap_or(not_before).max(not_before);
+    let standing = move |now: WallTime| {
         if now >= not_after { Standing::Expired }
-        else if now >= expiring_at { Standing::Expiring { not_after } }
-        else { Standing::Serving { not_after } }
+        else if now >= expiring_at { Standing::Expiring { not_after: not_after_sys } }
+        else { Standing::Serving { not_after: not_after_sys } }
     };
-    let (sender, receiver) = watch::channel(standing(clock.now()));
+    let (sender, receiver) = watch::channel(standing(wall.now()));
     tokio::spawn(async move {
         loop {
-            let now = clock.now();
+            let now = wall.now();
             let next = if now < expiring_at { expiring_at } else if now < not_after { not_after } else { return };
-            tokio::time::sleep(next.duration_since(now).unwrap_or_default().min(Duration::from_secs(60))).await;
-            let current = standing(clock.now());
+            let capped = now.saturating_add(Duration::from_secs(60)).min(next);
+            let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), capped);
+            monotonic.sleep_until(deadline).await;
+            let current = standing(wall.now());
             sender.send_if_modified(|value| { let changed = *value != current; *value = current; changed });
             if sender.is_closed() { return; }
         }

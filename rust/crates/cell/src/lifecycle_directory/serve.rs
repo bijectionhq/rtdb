@@ -772,7 +772,6 @@ mod tests {
     use std::sync::Arc;
 
     use logkeeper_contract::KeyDigest;
-    use rtdb_identity::Clock as _;
     use crate::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
 

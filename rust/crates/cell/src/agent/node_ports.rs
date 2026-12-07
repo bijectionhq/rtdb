@@ -428,7 +428,7 @@ impl SeatWriter for NodeWriter {
 
     fn owed(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
-            let now = self.storage.options().runtime_clock.unix_millis();
+            let now = crate::wall_millis(self.storage.options().runtime_clock);
             Ok(owed(&self.serving.writer().owing().await?, now))
         })
     }
@@ -449,7 +449,7 @@ impl ParkWriter for NodeWriter {
     fn prepare_park(&self) -> Fut<'_, PreparedPark<'_>> {
         Box::pin(async move {
             let parked = self.serving.writer().park_cold().await?;
-            let now = self.storage.options().runtime_clock.unix_millis();
+            let now = crate::wall_millis(self.storage.options().runtime_clock);
             Ok(PreparedPark {
                 owed: owed(&parked.owing, now),
                 settled_head: self.settled_head(),

@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use rtdb_identity::Clock as _;
 use rtdb_store::directory::{NodeId, Pool};
 
 use crate::databases::MemberWorkers;
@@ -23,7 +22,7 @@ impl PoolFormatGate {
 impl rtdb_writer::FormatGate for PoolFormatGate {
     fn pool_reads(&self) -> Fut<'_, Option<u32>> {
         Box::pin(async move {
-            let now = self.workers.clock.unix_millis();
+            let now = crate::wall_millis(self.workers.clock);
             Ok(self.workers.membership().pool(&self.pool).and_then(|view| view.read_format(&self.node, now)))
         })
     }

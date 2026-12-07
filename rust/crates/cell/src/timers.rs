@@ -34,7 +34,6 @@ use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, DueTimers, checked, millis};
 use super::agent::timer_host::record_timer_failure;
 use super::seam::{DisposalStorage, ForkStorage, Fut, Owed};
-use rtdb_identity::Clock as _;
 
 pub(crate) mod row_deadlines;
 mod scheduler;

@@ -24,6 +24,12 @@ mod writer_cases;
 
 pub struct TestHostClock;
 
+impl TestHostClock {
+    pub fn wall_millis(&self) -> i64 {
+        rtdb_effects::WallClock::now(self).as_millis().max(0)
+    }
+}
+
 impl rtdb_budget::runtime::HostClock for TestHostClock {
     fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
     fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }

@@ -7,7 +7,6 @@ use std::{
 
 use futures::{StreamExt, stream};
 use rtdb_budget::runtime::HostClock;
-use rtdb_identity::Clock as _;
 use rtdb_store::{Tag, directory::Millis};
 use rtdb_value::error::Result;
 use tokio::{
@@ -43,7 +42,7 @@ impl DueTimers {
         messages.for_each_concurrent(16, |(work, armed)| async move {
             if work.marker.pool != self.pool { return; }
             let Some(view) = membership.pool(&self.pool) else { return; };
-            let Some(owner) = view.background_owner(&work.shard().rank_key(&self.pool), clock.unix_millis()) else { return; };
+            let Some(owner) = view.background_owner(&work.shard().rank_key(&self.pool), crate::wall_millis(clock)) else { return; };
             let key = work.key();
             if owner.key.node == self.me.node {
                 let _ = self.registers.receive_timer_notice(&self.pool, &key, armed);
@@ -73,7 +72,7 @@ impl DueTimers {
                 _ = notices.topology().notified() => {}
                 _ = tasks.join_next(), if !tasks.is_empty() => {}
             }
-            let now = clock.unix_millis();
+            let now = crate::wall_millis(clock);
             let timers = self.registers.timers();
             let map = match timers.shard_map(&self.pool).await {
                 Ok(map) => map,
@@ -160,7 +159,7 @@ impl DueTimers {
             let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
             tokio::select! {
                 () = wait_for_deadline(next, clock), if firing.is_empty() => {
-                    let now = clock.unix_millis();
+                    let now = crate::wall_millis(clock);
                     if !membership.pool(&self.pool).is_some_and(|view| view.ranks_first(&self.me.node, &rank_key, now)) {
                         return;
                     }
@@ -264,7 +263,7 @@ fn apply_repair_page(
 async fn wait_for_deadline(next: Option<Millis>, clock: &dyn HostClock) {
     match next {
         Some(at) => {
-            let remaining = at.saturating_sub(clock.unix_millis()).max(0) as u64;
+            let remaining = at.saturating_sub(crate::wall_millis(clock)).max(0) as u64;
             let now = Instant::from_std(clock.runtime_now());
             let wait = now.checked_add(Duration::from_millis(remaining));
             match wait {

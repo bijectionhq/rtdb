@@ -155,7 +155,7 @@ impl Agent {
             )
         });
         let exit = CancellationToken::new();
-        let timer_dialer = crate::peer::Dialer::new(identity.clone(), Duration::from_secs(2), Arc::new(clock))?;
+        let timer_dialer = crate::peer::Dialer::new(identity.clone(), Duration::from_secs(2), Arc::new(crate::HostWall(clock)))?;
         let mover = Mover::new(identity, clock, residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
         let timers = TimerHost::new(clock, presence.clone(), residency.clone(), disposal, sources, retries, &options, exit.clone(), timer_dialer);
         let agent = Arc::new(Self { presence, membership_client, residency, mover, timers, exit });

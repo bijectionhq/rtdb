@@ -78,7 +78,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     use logkeeper_proto::{HintBucket, hint_members_key};
     let store = Arc::new(MemoryStore::default());
     let objects = HintObjects(LogRegisters::new(RegisterObjects::new(store.clone()), &rtdb_testkit::TestHostClock));
-    let now = u64::try_from(rtdb_identity::Clock::unix_millis(&rtdb_identity::SystemClock)).unwrap();
+    let now = u64::try_from(rtdb_testkit::TestHostClock.wall_millis()).unwrap();
     let far = now + 60_000;
     let live = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far)];
     for hint in live.iter().chain([&hint(4, "c", 1), &hint(5, "d", far)]) {
@@ -115,7 +115,7 @@ fn a_node_on_keeper_hints_without_its_cells_zones_is_refused() {
 async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     use logkeeper::KeeperPort;
     use logkeeper_testkit::MemoryKeepers;
-    let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
+    let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_testkit::TestHostClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let store = Arc::new(MemoryStore::default());
@@ -124,7 +124,7 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     let port: Arc<dyn KeeperPort> = keepers.port(me, LogNode(identity.node().0.as_u128()), cell, PoolId::new("pool").unwrap());
     let zones = zones(&["z0", "z1", "z2"]);
     let hints = Arc::new(logkeeper_testkit::MemoryHints::new());
-    let now = u64::try_from(rtdb_identity::Clock::unix_millis(&rtdb_identity::SystemClock)).unwrap();
+    let now = u64::try_from(rtdb_testkit::TestHostClock.wall_millis()).unwrap();
     for member in keepers.members() {
         hints.join("cell", &hint(member.keeper.0, member.zone.as_str(), now + 60_000), now).await.unwrap();
     }
@@ -208,7 +208,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
 async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup() {
     use logkeeper::KeeperPort;
     use logkeeper_testkit::MemoryKeepers;
-    let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
+    let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_testkit::TestHostClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let cell = CellId::new("cell").unwrap();
@@ -222,7 +222,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 
 #[tokio::test]
 async fn the_keepers_transport_presents_the_node_certificates_key() {
-    let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
+    let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_testkit::TestHostClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
     let logs = super::LogkeeperLogs::connect(&identity, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), zones(&["a", "b", "c"]), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), crate::process_runtime::process_clock()).await.unwrap();
     assert_eq!(logs.of(&Pool::new("pool")).unwrap().limits, LIMITS);

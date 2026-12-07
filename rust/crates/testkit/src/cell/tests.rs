@@ -162,13 +162,13 @@ async fn an_obligation_whose_marker_was_lost_is_rearmed_by_the_failover_the_awak
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     // The commit: its obligation is folded, its acknowledgement sent, and its marker never put.
-    let erase_by = SystemClock.unix_millis() + 60_000;
+    let erase_by = TestHostClock.wall_millis() + 60_000;
     storage.owed.lock().push(Owed { kind: DueKind::Erasure, at: erase_by });
     assert!(markers(&registers, &p, db, DueKind::Erasure).await.is_empty());
     // x crashes: the keepers stop hearing from it.
     shared.silence(key(1));
     drop(x);
-    let later = SystemClock.unix_millis() + 3_600_000;
+    let later = TestHostClock.wall_millis() + 3_600_000;
     let runner = y.lifecycle.due_timers(100);
     let awake = markers(&registers, &p, db, DueKind::Awake).await;
     assert!(!awake.is_empty(), "the wake left its awake timer");
@@ -317,10 +317,10 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     assert!(y.lifecycle.writing().is_empty());
 
     // A sweep timer read through the forgery acts on nothing, and stays.
-    let marker = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Sweep, db);
+    let marker = DueMarker::of_db(p.clone(), TestHostClock.wall_millis(), DueKind::Sweep, db);
     registers.timers().arm(&marker, "y").await.expect("arm");
     let runner = y.lifecycle.due_timers(100);
-    assert_eq!(runner.fire(&marker, SystemClock.unix_millis()).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(runner.fire(&marker, TestHostClock.wall_millis()).await.unwrap_err().code, "rtdb/fence-certificate");
     assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.len(), 1, "the marker fires again");
     assert_eq!(head(&x.log, db).await, parked);
 }
@@ -348,12 +348,12 @@ async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothi
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
     assert_eq!(armed, vec![disposal_marker(&p, db), expiry.clone()], "the drop armed its immediate and expiry dispose timers");
 
-    assert_eq!(runner(&y).fire(&armed[0], SystemClock.unix_millis()).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(runner(&y).fire(&armed[0], TestHostClock.wall_millis()).await.unwrap_err().code, "rtdb/fence-certificate");
     assert!(storage.disposed.lock().is_empty(), "nothing was disposed");
     assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, armed, "the marker fires again");
     assert_eq!(head(&x.log, db).await, ended);
 
-    runner(&x).fire(&armed[0], SystemClock.unix_millis()).await.expect("dispose");
+    runner(&x).fire(&armed[0], TestHostClock.wall_millis()).await.expect("dispose");
     assert_eq!(*storage.disposed.lock(), vec![db]);
     assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, vec![expiry]);
 }
@@ -379,7 +379,7 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
     assert_eq!(y.lifecycle.drop_name("n").await.expect("drop at y"), Outcome::Redirect { writer: key(1) });
     let early = markers(&registers, &p, db, DueKind::Dispose).await;
     assert_eq!(early.len(), 1, "the drop armed its marker before the decision");
-    runner(&x).fire(&early[0], SystemClock.unix_millis()).await.expect("fire on Hot");
+    runner(&x).fire(&early[0], TestHostClock.wall_millis()).await.expect("fire on Hot");
     assert!(storage.disposed.lock().is_empty(), "a Hot database is never disposed");
     assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty(), "the marker of an unsealed drop goes");
     assert!(matches!(head(&x.log, db).await.value, Head::Hot { writer, .. } if writer == key(1)));
@@ -395,11 +395,11 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
     assert_eq!(armed, vec![disposal_marker(&p, db), expiry.clone()], "the post-seal disposal marker and durable expiry marker replace the pre-seal one");
 
     forged.forge(forged_signature);
-    assert_eq!(runner(&y).fire(&armed[0], SystemClock.unix_millis()).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(runner(&y).fire(&armed[0], TestHostClock.wall_millis()).await.unwrap_err().code, "rtdb/fence-certificate");
     assert!(storage.disposed.lock().is_empty(), "a forged End disposes nothing");
     assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, armed, "the marker fires again");
 
-    runner(&x).fire(&armed[0], SystemClock.unix_millis()).await.expect("dispose");
+    runner(&x).fire(&armed[0], TestHostClock.wall_millis()).await.expect("dispose");
     assert_eq!(*storage.disposed.lock(), vec![db]);
     assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, vec![expiry]);
 }
@@ -445,11 +445,11 @@ async fn a_drop_arms_its_durable_expiry_dispose_marker_with_the_drop_record_and_
 async fn a_dispose_timer_beside_a_moved_end_disposes_nothing() {
     let (registers, _, db, x, _, _, _) = moved_out_and_forged(|head| head).await;
     let a = pool("a");
-    let marker = DueMarker::of_db(a.clone(), SystemClock.unix_millis(), DueKind::Dispose, db);
+    let marker = DueMarker::of_db(a.clone(), TestHostClock.wall_millis(), DueKind::Dispose, db);
     registers.timers().arm(&marker, "x").await.expect("arm");
     let storage = Arc::new(FakeStorage::default());
     let runner = x.lifecycle.due_timers(100);
-    runner.fire(&marker, SystemClock.unix_millis()).await.expect("fire");
+    runner.fire(&marker, TestHostClock.wall_millis()).await.expect("fire");
     assert!(storage.disposed.lock().is_empty());
     assert!(markers(&registers, &a, db, DueKind::Dispose).await.is_empty());
 }
@@ -491,9 +491,9 @@ async fn an_unbound_end_is_disposed_and_the_sweep_rearms_a_lost_disposal_marker(
 
     // The marker is lost; a sweep reading the End arms it again, and it disposes.
     registers.timers().clear(&armed[0]).await.expect("lose the marker");
-    let sweep = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Sweep, db);
+    let sweep = DueMarker::of_db(p.clone(), TestHostClock.wall_millis(), DueKind::Sweep, db);
     registers.timers().arm(&sweep, "x").await.expect("arm");
-    runner.fire(&sweep, SystemClock.unix_millis()).await.expect("sweep");
+    runner.fire(&sweep, TestHostClock.wall_millis()).await.expect("sweep");
     assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, armed, "the sweep armed the disposal marker");
     fire_disposals(&registers, &runner, &p, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db]);
@@ -518,12 +518,12 @@ async fn a_drop_that_crashed_between_its_seal_and_its_marker_is_disposed_through
 
     let awake = markers(&registers, &p, db, DueKind::Awake).await;
     assert!(!awake.is_empty(), "the wake left its awake timer");
-    runner.fire(&awake[0], SystemClock.unix_millis()).await.expect("awake");
+    runner.fire(&awake[0], TestHostClock.wall_millis()).await.expect("awake");
     assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1, "the awake timer armed the disposal marker");
     // A sweep arms the same create-only marker: still one.
-    let sweep = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Sweep, db);
+    let sweep = DueMarker::of_db(p.clone(), TestHostClock.wall_millis(), DueKind::Sweep, db);
     registers.timers().arm(&sweep, "x").await.expect("arm");
-    runner.fire(&sweep, SystemClock.unix_millis()).await.expect("sweep");
+    runner.fire(&sweep, TestHostClock.wall_millis()).await.expect("sweep");
     assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1);
     fire_disposals(&registers, &runner, &p, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db]);
@@ -566,7 +566,7 @@ async fn an_awake_marker_on_a_cold_head_settles_without_waking_it() {
     let runner = x.lifecycle.due_timers(100);
     let db = created(&x, "n").await;
     let parked = head(&x.log, db).await;
-    let marker = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Awake, db);
+    let marker = DueMarker::of_db(p.clone(), TestHostClock.wall_millis(), DueKind::Awake, db);
     registers.timers().arm(&marker, "x").await.expect("arm");
     runner.fire(&marker, marker.at).await.expect("fire");
     assert_eq!(head(&x.log, db).await, parked, "nothing woke it");
@@ -654,9 +654,9 @@ async fn a_sweep_beside_a_disposed_drop_arms_nothing() {
     assert_eq!(*storage.disposed.lock(), vec![db]);
     assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, vec![expiry.clone()]);
 
-    let sweep = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Sweep, db);
+    let sweep = DueMarker::of_db(p.clone(), TestHostClock.wall_millis(), DueKind::Sweep, db);
     registers.timers().arm(&sweep, "x").await.expect("arm");
-    runner.fire(&sweep, SystemClock.unix_millis()).await.expect("sweep");
+    runner.fire(&sweep, TestHostClock.wall_millis()).await.expect("sweep");
     assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await, vec![expiry], "a disposed database gets no new marker");
     assert!(markers(&registers, &p, db, DueKind::Sweep).await.is_empty(), "the sweep settled");
 }
@@ -688,9 +688,9 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     control.registers.routes().claim_route(&control.cell, "n", &p, Tier::Standard).await.expect("route");
     let db = created(&x, "n").await;
     let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, &crate::TestHostClock);
-    let authority = crate::identity::FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+    let authority = crate::identity::FakeAuthority::new(Arc::new(crate::TestHostClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
     let client = rtdb_cell::membership::MembershipClient::new("c", authority.trust()).unwrap();
-    edge.membership().refresh_node(&registers, &client, &p, &NodeId::new("x"), &SystemClock, Duration::from_secs(10), false).await.unwrap();
+    edge.membership().refresh_node(&registers, &client, &p, &NodeId::new("x"), &crate::TestHostClock, Duration::from_secs(10), false).await.unwrap();
     // The edge caches a ring in which only x exists.
     let resolved = edge.resolve("n").await.expect("resolve");
     assert_eq!(resolved.candidates.iter().map(|candidate| candidate.key.node.as_str()).collect::<Vec<_>>(), vec!["x"]);
@@ -939,7 +939,7 @@ async fn a_collect_timer_collects_its_database_without_waking_it() {
     let db = created(&x, "n").await;
     x.lifecycle.park(db).await.expect("park");
     let parked = head(&x.log, db).await;
-    let at = SystemClock.unix_millis();
+    let at = TestHostClock.wall_millis();
     registers.timers().arm(&DueMarker::of_db(p.clone(), at, DueKind::Collect, db), "x").await.expect("arm");
 
     let runner = x.lifecycle.due_timers(100);
@@ -1534,7 +1534,7 @@ async fn a_successor_that_dies_before_its_seal_leaves_the_database_to_the_awake_
 
     let awake = markers(&registers, &p, db, DueKind::Awake).await;
     assert!(!awake.is_empty(), "x's wake left its awake timer");
-    x.lifecycle.due_timers(100).pass_prefix(awake[0].prefix(), SystemClock.unix_millis() + 3_600_000).await.expect("pass");
+    x.lifecycle.due_timers(100).pass_prefix(awake[0].prefix(), TestHostClock.wall_millis() + 3_600_000).await.expect("pass");
 
     let after = head(&x.log, db).await;
     let Head::Hot { writer, segment, .. } = &after.value else { panic!("not awake") };
@@ -1583,16 +1583,16 @@ async fn a_declared_loss_arms_no_disposal_and_a_stray_dispose_marker_settles_onc
     assert!(matches!(head(&o.log, db).await.value, Head::End { cause: EndCause::Lost { .. }, .. }), "D is lost");
     assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty(), "nothing armed D's disposal");
 
-    let stray = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Dispose, db);
+    let stray = DueMarker::of_db(p.clone(), TestHostClock.wall_millis(), DueKind::Dispose, db);
     registers.timers().arm(&stray, "o").await.expect("arm");
-    runner.fire(&stray, SystemClock.unix_millis()).await.expect("a stray dispose marker on a lost End");
+    runner.fire(&stray, TestHostClock.wall_millis()).await.expect("a stray dispose marker on a lost End");
     assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty(), "it settled once and nothing re-armed it");
     assert!(storage.disposed.lock().is_empty(), "the lost database is not disposed");
 
     for kind in [DueKind::Awake, DueKind::Sweep] {
-        let backstop = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), kind, db);
+        let backstop = DueMarker::of_db(p.clone(), TestHostClock.wall_millis(), kind, db);
         registers.timers().arm(&backstop, "o").await.expect("arm");
-        runner.fire(&backstop, SystemClock.unix_millis()).await.expect("a backstop reading the lost End");
+        runner.fire(&backstop, TestHostClock.wall_millis()).await.expect("a backstop reading the lost End");
     }
     assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty(), "the backstop arms no disposal for a loss");
     assert!(storage.disposed.lock().is_empty());
@@ -1620,9 +1620,9 @@ async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
     assert_eq!(replayed, answer, "a replay answers the decision that stands");
     assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()));
 
-    let early = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Dispose, db);
+    let early = DueMarker::of_db(p.clone(), TestHostClock.wall_millis(), DueKind::Dispose, db);
     registers.timers().arm(&early, "x").await.expect("arm");
-    assert!(runner.fire(&early, SystemClock.unix_millis()).await.is_err(), "an undropped decision is not a disposal witness");
+    assert!(runner.fire(&early, TestHostClock.wall_millis()).await.is_err(), "an undropped decision is not a disposal witness");
     assert!(storage.disposed.lock().is_empty(), "nothing is disposed before the drop");
     registers.timers().clear(&early).await.expect("clear");
 
@@ -1916,8 +1916,8 @@ mod suspension {
         assert_eq!(x.lifecycle.wake(db, true).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(x.lifecycle.set_history_window("n", Duration::from_secs(60)).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
-        let sweep = DueMarker::of_db(pool("p"), SystemClock.unix_millis(), DueKind::Sweep, db);
-        assert_eq!(x.lifecycle.due_timers(4).fire(&sweep, SystemClock.unix_millis()).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        let sweep = DueMarker::of_db(pool("p"), TestHostClock.wall_millis(), DueKind::Sweep, db);
+        assert_eq!(x.lifecycle.due_timers(4).fire(&sweep, TestHostClock.wall_millis()).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(head(&x.log, db).await, parked);
 
         let fence = TerminalCut { position: 0, time_micros: None };

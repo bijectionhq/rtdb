@@ -310,7 +310,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(settings.runtime_clock, grants, due_keys);
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.logs.head_feed.clone(), own_log.scope.pool.clone());
         settings.heads.attach_pool_watch(pool.to_string(), settings.runtime_clock, roots.freshness());
-        let control_dialer = rtdb_cell::peer::Dialer::new(settings.identity.clone(), Duration::from_secs(2), Arc::new(settings.runtime_clock))?;
+        let control_dialer = rtdb_cell::peer::Dialer::new(settings.identity.clone(), Duration::from_secs(2), Arc::clone(crate::host_effects::os_effects().wall()))?;
         settings.heads.attach_remote_footprint_roots(rtdb_cell::grant_roots::RemoteFootprintRoots::new(
             settings.registers.clone(), control_dialer, settings.runtime_clock,
         ));
@@ -378,7 +378,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight, roots_rotated, membership });
-    tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::new(settings.runtime_clock), handler, cancellation.clone()));
+    tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::clone(crate::host_effects::os_effects().wall()), handler, cancellation.clone()));
     Ok(RunningNode { server, agent, lifecycle, peer_address, client_address, cancellation, tasks })
 }
 
@@ -428,8 +428,9 @@ pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationTo
         served.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
     }
     let refresh = cancellation.child_token();
+    let wall = Arc::clone(crate::host_effects::os_effects().wall());
     let membership_task = tokio::spawn(async move {
-        rtdb_cell::membership::run_cell(&membership, &settings.registers, &settings.membership_client, &settings.clock, refresh).await;
+        rtdb_cell::membership::run_cell(&membership, &settings.registers, &settings.membership_client, wall.as_ref(), refresh).await;
     });
     let mut failure = None;
     while let Some(result) = served.join_next().await {
@@ -476,10 +477,10 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
         let pool = pool.clone();
         let client = MembershipClient::new(&peer.identity.scope().cell, peer.identity.trust().clone())?;
         let id = peer.identity.node().to_string();
-        let clock = peer.clock;
+        let wall = Arc::clone(crate::host_effects::os_effects().wall());
         let cancellation = cancellation.clone();
         tasks.spawn(async move {
-            rtdb_cell::membership::run_pool(&reader, &registers, &client, &pool, &id, &clock, cancellation).await;
+            rtdb_cell::membership::run_pool(&reader, &registers, &client, &pool, &id, wall.as_ref(), cancellation).await;
             Ok(())
         });
         membership

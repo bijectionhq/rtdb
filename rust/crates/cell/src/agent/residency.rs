@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, future::Future, ops::Bound::{Excluded, Unbounde
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Predecessor, Versioned, Writer as LogWriter};
 use parking_lot::Mutex;
 use rtdb_fold_persisted::placed_roots::{ColdImage, recovery::Won};
-use rtdb_identity::{Clock as _, Standing};
+use rtdb_identity::Standing;
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::directory::{Db, registers::suspension::WriterAdmission};
 use rtdb_tx::external_source::SourceFactories;

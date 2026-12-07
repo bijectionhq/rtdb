@@ -235,7 +235,7 @@ async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime
 /// `admin`, `move` and `drain`: one request to the process at `--<to>`, answered once.
 async fn operator(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock, to: &str, request: Request) -> Result<()> {
     let (identity, _standing, _renewal) = identity(arguments, clock).await?;
-    let dialer = Dialer::new(identity, rtdb_cell::control::ACT_TIMEOUT, Arc::new(clock))?;
+    let dialer = Dialer::new(identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(rtdb_host::host_effects::os_effects().wall()))?;
     match dialer.request(arguments.required(to)?, &request).await?.0 {
         Answer::Done => Ok(()),
         Answer::Admin(reply) => print(&reply),

@@ -1,6 +1,5 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_identity::Clock as _;
 use rtdb_store::directory::{Db, Pool, Tagged};
 use crate::registers::{Registers, due::DueMarker};
 use rtdb_store::PutOutcome;
@@ -94,7 +93,7 @@ impl LifecycleRetries {
                             }
                             expires_at
                         }
-                        None => self.clock.unix_millis().saturating_add(millis(self.retry_for)),
+                        None => crate::wall_millis(self.clock).saturating_add(millis(self.retry_for)),
                     };
                     // Timer before decision: a record never outlives its timer.
                     let timer = RetryTimer { pool: self.retry_pool.clone(), at: expires_at, id: id.clone() };

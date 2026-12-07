@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use crate::memory_store::MemoryStore;
-use rtdb_identity::{Clock as _, SystemClock};
+use crate::TestHostClock;
 use rtdb_cell::registers::due::{DueKind, DueMarker};
 #[cfg(test)]
 use rtdb_cell::records::{MemberRecord, MemberRole};
@@ -1314,7 +1314,7 @@ async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest
             draining: false,
             utilization: 0.0,
         },
-        expires_at_millis: SystemClock.unix_millis() + 3_600_000,
+        expires_at_millis: TestHostClock.wall_millis() + 3_600_000,
     };
     let records = registers.control_records();
     let key = records.member_key(pool, &node).expect("key");
@@ -1330,7 +1330,7 @@ async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> V
 
 /// Fires every due `dispose` marker of `db`, once each.
 pub async fn fire_disposals(registers: &Registers, runner: &DueTimers, pool: &Pool, db: Db) {
-    let now = SystemClock.unix_millis();
+    let now = TestHostClock.wall_millis();
     for marker in markers(registers, pool, db, DueKind::Dispose).await {
         if marker.at <= now {
             runner.fire(&marker, now).await.expect("dispose");

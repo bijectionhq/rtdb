@@ -5,10 +5,9 @@ use std::time::Duration;
 
 use rtdb_cell::routing::CellRouter;
 use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
-use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_store::directory::{Cell, Db, NodeId, Pool};
 use rtdb_cell::registers::Registers;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_testkit::{TestHostClock, memory_store::MemoryStore};
 use rtdb_cell::records::{MemberRecord, MemberRole, PoolSnapshotRecord};
 use rtdb_cell::registers::name::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -28,7 +27,7 @@ impl Cluster {
         let pool = Pool::new(pool);
         self.registers.names().put_name(&pool, "orders", None, &NameRecord::Bound { db: self.db, share: None, read_fanout: None }).await.unwrap();
         let node = NodeId::new(format!("{pool}-node"));
-        let now = SystemClock.unix_millis();
+        let now = TestHostClock.wall_millis();
         let record = MemberRecord {
             node: node.clone(),
             zone: "a".into(),
@@ -54,10 +53,10 @@ impl Cluster {
     async fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
         let routes = CellRouter::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, &TestHostClock);
-        let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(TestHostClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = rtdb_cell::membership::MembershipClient::new(self.cell.as_str(), authority.trust()).unwrap();
         routes.membership().refresh_node(
-            &self.registers, &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), &SystemClock,
+            &self.registers, &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), &TestHostClock,
             Duration::from_secs(10), false,
         ).await.unwrap();
         Ingress::new(routes, options).unwrap()
@@ -137,14 +136,6 @@ async fn a_client_that_opens_with_ssl_request_is_closed_unrouted() {
     cancellation.cancel();
 }
 
-struct TestHostClock;
-
-impl rtdb_budget::runtime::HostClock for TestHostClock {
-    fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
-    fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
-    fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
-}
-
 #[tokio::test]
 async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     use rtdb_identity::{Certified, NodeId as CertifiedNode, PoolAddress};
@@ -180,7 +171,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
             reads_up_to: 1,
             draining: false,
         },
-        expires_at_millis: SystemClock.unix_millis() + 60_000,
+        expires_at_millis: TestHostClock.wall_millis() + 60_000,
     };
     let tag = records.members().create(&member_key, &record).await.unwrap().applied().unwrap();
     assert!(!cell.admits_pool_node(&peer).await);
@@ -199,7 +190,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let other_pool = Certified { scope: PoolAddress::new("c", "pool-b").unwrap(), ..peer.clone() };
     assert!(!cell.admits_pool_node(&other_pool).await);
 
-    record.expires_at_millis = SystemClock.unix_millis() - 1;
+    record.expires_at_millis = TestHostClock.wall_millis() - 1;
     records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
     assert!(!cell.admits_pool_node(&peer).await);
 

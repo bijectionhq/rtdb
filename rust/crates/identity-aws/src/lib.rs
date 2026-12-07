@@ -29,7 +29,8 @@ use aws_smithy_runtime_api::client::identity::Identity;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rustls::pki_types::CertificateDer;
 
-use rtdb_identity::{Certificate, Certified, Clock, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
+use rtdb_effects::WallClock;
+use rtdb_identity::{Certificate, Certified, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
     issuance::CertificateAuthority};
 
 pub mod issuance;
@@ -148,7 +149,7 @@ pub struct FunctionUrlPort {
     credentials: SharedCredentialsProvider,
     http: reqwest::Client,
     trust: Trust,
-    clock: Arc<dyn Clock>,
+    wall: Arc<dyn WallClock>,
 }
 
 impl FunctionUrlPort {
@@ -157,7 +158,7 @@ impl FunctionUrlPort {
         region: impl Into<String>,
         credentials: SharedCredentialsProvider,
         trust: Trust,
-        clock: Arc<dyn Clock>,
+        wall: Arc<dyn WallClock>,
     ) -> Self {
         Self {
             url: url.into(),
@@ -165,12 +166,12 @@ impl FunctionUrlPort {
             credentials,
             http: reqwest::Client::new(),
             trust,
-            clock,
+            wall,
         }
     }
 
     /// Credentials from the ECS task role, through the default chain.
-    pub async fn from_environment(url: impl Into<String>, trust: Trust, clock: Arc<dyn Clock>) -> Result<Arc<Self>> {
+    pub async fn from_environment(url: impl Into<String>, trust: Trust, wall: Arc<dyn WallClock>) -> Result<Arc<Self>> {
         let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
         let region = config
             .region()
@@ -179,7 +180,7 @@ impl FunctionUrlPort {
         let credentials = config
             .credentials_provider()
             .ok_or_else(|| unavailable("rtdb.identity/issuance", "no AWS credentials configured"))?;
-        Ok(Arc::new(Self::new(url, region, credentials, trust, clock)))
+        Ok(Arc::new(Self::new(url, region, credentials, trust, wall)))
     }
 
     async fn request(&self, key: &NodeKey) -> Result<Certificate> {
@@ -195,7 +196,7 @@ impl FunctionUrlPort {
             .identity(&identity)
             .region(&self.region)
             .name("lambda")
-            .time(self.clock.now())
+            .time(self.wall.now().to_system_time().unwrap_or(UNIX_EPOCH))
             .settings(SigningSettings::default())
             .build()
             .map_err(|error| unavailable("rtdb.identity/issuance", error))?

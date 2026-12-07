@@ -4078,7 +4078,7 @@ async fn a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
     use rtdb_identity::{PeerPolicy, PoolAddress};
     use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot};
     let cell = Cell::new();
-    let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+    let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_testkit::TestHostClock), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
     let (worker, db_writer, stranger) = (tls_identity(&authority, "cell").await, tls_identity(&authority, "cell").await,
         tls_identity(&authority, "other").await);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

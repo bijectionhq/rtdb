@@ -27,7 +27,7 @@ use rtdb_cell::registers::Registers;
 use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
 use rtdb_cell::registers::due::DueKind;
 use rtdb_testkit::identity::FakeAuthority;
-use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject, SystemClock};
+use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
 use logkeeper_testkit::MemoryKeepers;
 use rtdb_log::keeper::LogTier;
@@ -190,7 +190,7 @@ impl Cell {
             keepers,
             registers: Registers::new(objects.clone()),
             register_store,
-            authority: FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
+            authority: FakeAuthority::new(Arc::new(rtdb_testkit::TestHostClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
             objects: Arc::new(MemoryStore::default()),
             key_files: tempdir::Dir::new(),
             witness_ahead: std::sync::Mutex::new(0),

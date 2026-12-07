@@ -23,8 +23,9 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer};
 use time::OffsetDateTime;
 
+use rtdb_effects::WallClock;
 use rtdb_identity::{
-    Certificate, Certified, Clock, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage, issuance::CertificateAuthority,
+    Certificate, Certified, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage, issuance::CertificateAuthority,
 };
 
 pub struct FakeAuthority {
@@ -32,7 +33,7 @@ pub struct FakeAuthority {
     root: CertificateDer<'static>,
     trust: Trust,
     codec: Arc<dyn SubjectCodec>,
-    clock: Arc<dyn Clock>,
+    wall: Arc<dyn WallClock>,
     lifetime: Duration,
     serial: AtomicU64,
     reachable: AtomicBool,
@@ -40,7 +41,7 @@ pub struct FakeAuthority {
 
 impl FakeAuthority {
     /// `lifetime` is `T_cert`.
-    pub fn new(clock: Arc<dyn Clock>, lifetime: Duration, codec: impl SubjectCodec + 'static) -> Result<Arc<Self>> {
+    pub fn new(wall: Arc<dyn WallClock>, lifetime: Duration, codec: impl SubjectCodec + 'static) -> Result<Arc<Self>> {
         let key = KeyPair::generate().map_err(fault)?;
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
@@ -60,7 +61,7 @@ impl FakeAuthority {
             root,
             trust,
             codec,
-            clock,
+            wall,
             lifetime,
             serial: AtomicU64::new(2),
             reachable: AtomicBool::new(true),
@@ -116,7 +117,7 @@ impl FakeAuthority {
             ExtendedKeyUsagePurpose::ServerAuth,
         ];
         params.use_authority_key_identifier_extension = true;
-        params.not_before = OffsetDateTime::from(self.clock.now());
+        params.not_before = OffsetDateTime::from(self.wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH));
         params.not_after = OffsetDateTime::from(not_after);
         params.serial_number = Some(SerialNumber::from(self.serial.fetch_add(1, Ordering::SeqCst)));
         let leaf = params
@@ -140,7 +141,8 @@ pub struct FakePort {
 
 impl FakePort {
     fn issue(&self, key: &NodeKey) -> Result<Certificate> {
-        let not_after = self.authority.clock.now() + self.authority.lifetime;
+        let not_after = self.authority.wall.now().saturating_add(self.authority.lifetime)
+            .to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
         self.authority.sign(&key.csr()?, &self.subject, not_after)
     }
 }

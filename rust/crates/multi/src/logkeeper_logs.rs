@@ -12,7 +12,7 @@ use logkeeper_contract::{AdvanceReplayPage, AdvanceReplayPoint, AdvanceVector, A
 use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
 use rtdb_store::directory::{Pool, RegisterObjects};
 use rtdb_store::ObjectStore;
-use rtdb_identity::{Clock as _, NodeIdentity};
+use rtdb_identity::NodeIdentity;
 use rtdb_budget::runtime::HostClock;
 use rtdb_log::{CellLimits, PoolLog};
 use rtdb_log::keeper::{LogTier, Placement, Scale, Zones};
@@ -163,7 +163,7 @@ impl LogkeeperLogs {
         )
         .map_err(tier_error)?
         .with_head_feed(Arc::new(rtdb_log::head_feed::HeadFeed::new(heads)),
-            move || u64::try_from(clock.unix_millis() / 1000).unwrap_or_default())
+            move || u64::try_from(rtdb_effects::WallTime::from_system_time(clock.wall_now()).as_secs().max(0)).unwrap_or_default())
         .with_root_time(cold_root_time);
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));

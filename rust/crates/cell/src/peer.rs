@@ -16,7 +16,8 @@ use std::time::Duration;
 
 
 use rtdb_log::keeper::subject::KEEPERS_POOL;
-use rtdb_identity::{CONTROL_POOL, Certified, Clock, NodeIdentity, PoolAddress, Usage, PeerPolicy};
+use rtdb_effects::WallClock;
+use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -190,16 +191,16 @@ pub struct Dialer {
     connector: TlsConnector,
     identity: NodeIdentity,
     timeout: Duration,
-    clock: Arc<dyn Clock>,
+    wall: Arc<dyn WallClock>,
 }
 
 pub type PeerStream = tokio_rustls::client::TlsStream<TcpStream>;
 
 impl Dialer {
     /// Peers outside this process's cell fail the handshake.
-    pub fn new(identity: NodeIdentity, timeout: Duration, clock: Arc<dyn Clock>) -> Result<Self> {
+    pub fn new(identity: NodeIdentity, timeout: Duration, wall: Arc<dyn WallClock>) -> Result<Self> {
         let config = identity.client_config(PeerPolicy::Cell(identity.scope().cell))?;
-        Ok(Self { connector: TlsConnector::from(config), identity, timeout, clock })
+        Ok(Self { connector: TlsConnector::from(config), identity, timeout, wall })
     }
 
     pub fn identity(&self) -> &NodeIdentity { &self.identity }
@@ -212,7 +213,8 @@ impl Dialer {
             let name = ServerName::try_from(PEER_SERVER_NAME).expect("a valid server name");
             let stream = self.connector.connect(name, tcp).await.map_err(io)?;
             let chain = stream.get_ref().1.peer_certificates().ok_or_else(unauthenticated)?.to_vec();
-            let peer = self.identity.peer(&chain, self.clock.now(), Usage::Server)?;
+            let now = self.wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH);
+            let peer = self.identity.peer(&chain, now, Usage::Server)?;
             if peer.scope.cell != self.identity.scope().cell { return Err(unauthenticated()); }
             Ok((stream, peer))
         }).await.map_err(|_| unreachable(addr))?
@@ -244,7 +246,7 @@ fn admits_operator_http2(own: &PoolAddress, peer: &PoolAddress) -> bool {
 
 /// Accepts peers until cancelled. The membership ALPN serves only the node's published view.
 pub async fn serve(
-    listener: TcpListener, identity: NodeIdentity, clock: Arc<dyn Clock>, handler: Arc<dyn Handler>, cancellation: CancellationToken,
+    listener: TcpListener, identity: NodeIdentity, wall: Arc<dyn WallClock>, handler: Arc<dyn Handler>, cancellation: CancellationToken,
 ) -> Result<()> {
     let mut tls = identity.server_config(PeerPolicy::Cell(identity.scope().cell))?;
     if identity.scope().is_control() && handler.operator_http2().is_some() {
@@ -269,7 +271,7 @@ pub async fn serve(
         let gossip_tls = gossip_tls.clone();
         let gossip_slots = gossip_slots.clone();
         let identity = identity.clone();
-        let clock = Arc::clone(&clock);
+        let wall = Arc::clone(&wall);
         let handler = Arc::clone(&handler);
         let pool = pool.clone();
         let cancellation = cancellation.child_token();
@@ -284,7 +286,7 @@ pub async fn serve(
                     if let Ok(_slot) = gossip_slots.try_acquire() {
                         let serve = async {
                             if let Ok(Ok(stream)) = tokio::time::timeout(REQUEST_WITHIN, hello.into_stream(config)).await {
-                                crate::membership::gossip::serve(membership, &pool, stream, clock.as_ref()).await;
+                                crate::membership::gossip::serve(membership, &pool, stream, wall.as_ref()).await;
                             }
                         };
                         let _ = cancellation.run_until_cancelled(serve).await;
@@ -294,7 +296,8 @@ pub async fn serve(
                 let mut stream = tokio::time::timeout(REQUEST_WITHIN, hello.into_stream(tls))
                     .await.map_err(|_| unauthenticated())?.map_err(io)?;
                 let chain = stream.get_ref().1.peer_certificates().ok_or_else(unauthenticated)?.to_vec();
-                let peer = identity.peer(&chain, clock.now(), Usage::Client)?;
+                let now = wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH);
+                let peer = identity.peer(&chain, now, Usage::Client)?;
                 if peer.scope.cell != identity.scope().cell { return Err(unauthenticated()); }
                 if stream.get_ref().1.alpn_protocol() == Some(b"h2") {
                     if admits_operator_http2(&identity.scope(), &peer.scope)

@@ -1,7 +1,7 @@
 use std::{cmp::Reverse, net::SocketAddr, sync::Arc, time::Duration};
 
 use logkeeper_contract::KeyDigest;
-use rtdb_identity::{Clock as _, NodeIdentity, Standing};
+use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::directory::Db;
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lineage::LineageDbId}, rtdb_budget::runtime::HostClock};
 use tokio_util::sync::CancellationToken;
@@ -38,7 +38,7 @@ impl Mover {
     ) -> Result<Self> {
         Ok(Self {
             clock, residency, presence, exit,
-            dialer: Dialer::new(identity, TAKEOVER_WITHIN, Arc::new(clock))?,
+            dialer: Dialer::new(identity, TAKEOVER_WITHIN, Arc::new(crate::HostWall(clock)))?,
             pace: Duration::from_secs(1) / drain_per_second.max(1),
         })
     }
@@ -107,7 +107,7 @@ impl Mover {
 
     fn successor(&self, db_id: LineageDbId) -> Option<(KeyDigest, String)> {
         self.presence.membership().pool(self.residency.cell().pool())?
-            .rank(&Db(db_id.0).to_string(), self.clock.unix_millis(), None)
+            .rank(&Db(db_id.0).to_string(), crate::wall_millis(self.clock), None)
             .into_iter()
             .filter(|candidate| &candidate.key.node != self.presence.node())
             .find_map(|candidate| Some((candidate.record.writer_key()?, candidate.record.addr().to_owned())))

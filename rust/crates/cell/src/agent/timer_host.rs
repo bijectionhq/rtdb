@@ -215,7 +215,7 @@ mod tests {
     use rtdb_store::directory::{Db, Millis, Pool};
     use crate::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_identity::{Clock as _, SystemClock};
+    use rtdb_testkit::TestHostClock;
     use rtdb_log::PoolLog;
     use rtdb_value::timestamp::Timestamp;
 
@@ -229,7 +229,7 @@ mod tests {
         fn end_unbound(&self, db: Db, _name: Option<String>) -> Fut<'_, Outcome> { unreachable!("{db}") }
         fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { unreachable!("{:?}", ended.db()) }
         fn erase(&self, db: Db) -> Fut<'_, ()> {
-            self.erased.lock().push((db, SystemClock.unix_millis()));
+            self.erased.lock().push((db, crate::wall_millis(&TestHostClock)));
             Box::pin(async { Ok(()) })
         }
         fn close_fork_edge(&self, parent: Db, _child: Db) -> Fut<'_, ()> { unreachable!("{parent}") }
@@ -378,7 +378,7 @@ mod tests {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(8));
-        let due = SystemClock.unix_millis();
+        let due = crate::wall_millis(&TestHostClock);
         let marker = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db);
         let prefix = marker.prefix();
         let other = (10..).map(|id| Db(uuid::Uuid::from_u128(id)))
@@ -420,7 +420,7 @@ mod tests {
             fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> { self.inner.end_unbound(db, name) }
             fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { self.inner.dispose(ended) }
             fn erase(&self, db: Db) -> Fut<'_, ()> {
-                self.inner.erased.lock().push((db, SystemClock.unix_millis()));
+                self.inner.erased.lock().push((db, crate::wall_millis(&TestHostClock)));
                 Box::pin(async { Err(rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Busy,
                     "rtdb.multi/erase-audit-unfinished", "a pass within the margin, its incident raised")) })
             }
@@ -432,7 +432,7 @@ mod tests {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(9));
-        let due = SystemClock.unix_millis();
+        let due = crate::wall_millis(&TestHostClock);
         let set = ObligationSet {
             through: 3,
             obligations: vec![Obligation {
@@ -479,7 +479,7 @@ mod tests {
                 } else {
                     DisposalStep::Deferred
                 };
-                let retry = crate::agent::disposal::disposal_retry(step, SystemClock.unix_millis());
+                let retry = crate::agent::disposal::disposal_retry(step, crate::wall_millis(&TestHostClock));
                 Box::pin(async move { Ok(retry) })
             }
             fn erase(&self, db: Db) -> Fut<'_, ()> { self.inner.erase(db) }
@@ -514,11 +514,11 @@ mod tests {
         };
         let prefix = armed[0].prefix();
 
-        let first = SystemClock.unix_millis();
+        let first = crate::wall_millis(&TestHostClock);
         assert_eq!(runner.pass_prefix(prefix.clone(), first).await.unwrap(), 1, "the deferral settles the marker that fired");
         let retry = dispose(&registers).await;
         assert_eq!(retry.len(), 2, "and arms the next one beside the expiry marker");
-        assert!((first + crate::agent::disposal::DISPOSAL_RETRY_MS..=SystemClock.unix_millis() + crate::agent::disposal::DISPOSAL_RETRY_MS).contains(&retry[0].at),
+        assert!((first + crate::agent::disposal::DISPOSAL_RETRY_MS..=crate::wall_millis(&TestHostClock) + crate::agent::disposal::DISPOSAL_RETRY_MS).contains(&retry[0].at),
             "thirty seconds on: {} after {first}", retry[0].at);
         assert_eq!(retry[1], expiry);
         assert_eq!(runner.pass_prefix(retry[0].prefix(), retry[0].at - 1).await.unwrap(), 0, "not before then");

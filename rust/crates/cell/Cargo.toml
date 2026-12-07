@@ -10,6 +10,7 @@ description = "RTDB cell: names, routes, members, timers and the database lifecy
 [dependencies]
 rtdb-trust.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-columnar.workspace = true
 rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

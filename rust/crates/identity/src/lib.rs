@@ -29,6 +29,6 @@ pub use issuance::T_CERT;
 pub use key::NodeKey;
 pub use node::{NodeIdentity, PeerPolicy};
 pub use port::IdentityPort;
-pub use renewal::{Clock, InstallHook, Policy, Renewal, Standing, SystemClock};
+pub use renewal::{InstallHook, Policy, Renewal, Standing};
 pub use subject::{CONTROL_POOL, Certified, NodeId, NodePool, NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec};
 pub use trust::{Trust, Usage};

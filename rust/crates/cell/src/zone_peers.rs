@@ -10,7 +10,6 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
-use rtdb_identity::Clock as _;
 use rtdb_unit_store::peer_cache::{NodeId, ZonePeers};
 use rtdb_store::directory::Pool;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -76,7 +75,7 @@ impl RosterPeers {
 impl ZonePeers for RosterPeers {
     fn peers(&self) -> Vec<(NodeId, SocketAddr)> {
         self.membership.pool(&self.pool).map_or_else(Vec::new, |snapshot| {
-            snapshot.cache_peers(&self.zone, self.clock.unix_millis())
+            snapshot.cache_peers(&self.zone, crate::wall_millis(self.clock))
         })
     }
 }

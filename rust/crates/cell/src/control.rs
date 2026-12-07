@@ -37,7 +37,7 @@ use rtdb_store::PutOutcome;
 use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord};
 use crate::registers::name::NameRecord;
 use crate::registers::route::Tier;
-use rtdb_identity::{Certified, Clock as _};
+use rtdb_identity::Certified;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::routing::{CellRouter, PoolSide, RouteControl, WindowSide, writer_key_hex};
@@ -79,7 +79,7 @@ impl ControlDisposal {
     pub(crate) async fn retire(&self, marker: &crate::registers::due::DueMarker) -> Result<()> {
         let control = Pool::new(rtdb_identity::CONTROL_POOL);
         let rank_key = format!("{}/{}/{}", marker.pool, marker.subject(), marker.at);
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         let records = self.registers.control_records();
         let live: Vec<_> = records
             .list_members(&control)
@@ -312,7 +312,7 @@ impl ControlPlane {
         let membership = self.edge.membership();
         let Some(view) = membership.pool(pool) else { return };
         let request = peer::Request::RootsRotated { pool: pool.clone(), version };
-        let addresses: Vec<_> = view.live_nodes(self.clock.unix_millis())
+        let addresses: Vec<_> = view.live_nodes(crate::wall_millis(self.clock))
             .map(|node| node.record.addr().to_owned())
             .collect();
         let request = &request;

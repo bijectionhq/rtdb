@@ -23,7 +23,7 @@ The host clock port supplies it to the log, storage and adapter feed.
 The process adapter supplies Tokio time for pacing and a wall sample for relay and register times.
 Tests pause and advance the Tokio clock (`#[tokio::test(start_paused = true)]`, `tokio::time::advance`) and so does the simulator, so it is the injected clock for pacing.
 `purity.py` counts it as its own category, runtime clock (pacing), with its own allowlist, `tools/crate-graph/runtime-clock.allow`, under the same ratchet: counts only fall, and a new read fails `purity.py --check` until it is recorded there and in the table below.
-Certificate validity reads `rtdb_identity::Clock`, backed by the injected process clock or the simulator clock.
+Certificate validity reads `rtdb_effects::WallClock`, backed by the injected host or deterministic effects.
 
 ## Classification
 

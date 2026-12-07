@@ -12,7 +12,6 @@ use rtdb_writer::parent_roots::ParentRoots;
 use rtdb_writer::{DomainStorage, MultiDatabase};
 use rtdb_store::directory::{Cell, Domain, Pool};
 use crate::registers::Registers;
-use rtdb_identity::Clock as _;
 use crate::membership::Membership;
 use rtdb_identity::{NodeIdentity, PeerPolicy};
 use rtdb_value::error::Result;
@@ -161,7 +160,7 @@ impl MemberWorkers {
 #[async_trait::async_trait]
 impl rtdb_writer::WorkerDirectory for MemberWorkers {
     async fn workers(&self, _domain: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> {
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         let Some(snapshot) = self.membership.pool(&self.pool) else { return Ok(Vec::new()); };
         Ok(snapshot.workers.iter()
             .filter(|record| record.is_worker(now))

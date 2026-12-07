@@ -41,7 +41,7 @@ impl PoolActs {
     pub fn new(identity: &NodeIdentity, clock: &'static dyn HostClock) -> Result<Self> {
         Ok(Self {
             local: OnceLock::new(),
-            dialer: Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, Arc::new(clock))?,
+            dialer: Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, Arc::new(crate::HostWall(clock)))?,
         })
     }
 
@@ -88,7 +88,7 @@ impl crate::control::Acts for PoolActs {
 #[cfg(test)]
 #[test]
 fn the_control_target_is_pool_scoped_and_expires_with_its_lifecycle() {
-    use rtdb_identity::SystemClock;
+    use rtdb_testkit::TestHostClock;
     use rtdb_store::directory::{Domain, NodeId};
     use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node, pool, registers};
 
@@ -97,7 +97,7 @@ fn the_control_target_is_pool_scoped_and_expires_with_its_lifecycle() {
     let storage = Arc::new(FakeStorage::default());
     let node = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "n", key(1));
     let presence = Arc::new(MemberPresence::new(
-        &SystemClock, pool.clone(), NodeId::new("n"), Arc::default(), registers, Domain::new("d"),
+        &TestHostClock, pool.clone(), NodeId::new("n"), Arc::default(), registers, Domain::new("d"),
         key(1), "localhost:1".into(), &super::AgentOptions::default(),
     ));
     let target = LocalPool { lifecycle: Arc::downgrade(&node.lifecycle), presence: Arc::downgrade(&presence) };

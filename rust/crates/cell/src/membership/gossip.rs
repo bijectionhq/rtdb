@@ -1,7 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use rtdb_identity::{Clock, Trust, Usage, PeerPolicy};
+use rtdb_effects::WallClock;
+use rtdb_identity::{Trust, Usage, PeerPolicy};
 use rtdb_store::{Tag, directory::{Millis, Pool}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -51,14 +52,14 @@ impl MembershipClient {
     }
 
     pub(super) async fn follow(
-        &self, pool: &Pool, target: &Candidate, current: Option<&PoolSnapshot>, clock: &dyn Clock,
+        &self, pool: &Pool, target: &Candidate, current: Option<&PoolSnapshot>, wall: &dyn WallClock,
     ) -> Result<Option<PoolSnapshot>> {
-        tokio::time::timeout(EXCHANGE_WITHIN, self.exchange(pool, target, current, clock)).await
+        tokio::time::timeout(EXCHANGE_WITHIN, self.exchange(pool, target, current, wall)).await
             .map_err(|_| unavailable("Membership exchange timed out"))?
     }
 
     async fn exchange(
-        &self, pool: &Pool, target: &Candidate, current: Option<&PoolSnapshot>, clock: &dyn Clock,
+        &self, pool: &Pool, target: &Candidate, current: Option<&PoolSnapshot>, wall: &dyn WallClock,
     ) -> Result<Option<PoolSnapshot>> {
         let tcp = TcpStream::connect(target.record.addr()).await.map_err(unavailable)?;
         tcp.set_nodelay(true).map_err(unavailable)?;
@@ -67,7 +68,8 @@ impl MembershipClient {
         let connection = stream.get_ref().1;
         if connection.alpn_protocol() != Some(ALPN) { return Err(unavailable("Peer did not negotiate membership gossip")); }
         let chain = connection.peer_certificates().ok_or_else(|| unavailable("Peer certificate is missing"))?;
-        let peer = self.trust.verify(chain, clock.now(), Usage::Server)?;
+        let now_sys = wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH);
+        let peer = self.trust.verify(chain, now_sys, Usage::Server)?;
         if peer.scope.pool() != pool.as_str() || peer.node.to_string() != target.key.node.as_str()
             || target.record.writer_key() != Some(peer.key)
         {
@@ -75,14 +77,14 @@ impl MembershipClient {
         }
         write_frame(&mut stream, &current.map(|view| Version::from(&view.version))).await?;
         match read_frame(&mut stream).await? {
-            MembershipReply::Unchanged if current.is_some_and(|view| view.refresh_by > clock.unix_millis()) => Ok(None),
+            MembershipReply::Unchanged if current.is_some_and(|view| view.refresh_by > wall.now().as_millis().max(0)) => Ok(None),
             MembershipReply::Changed { version, bytes } if (bytes as usize) <= MAXIMUM_SNAPSHOT_BYTES => {
                 let tag = Tag::provider(version.entity_tag, version.generation)
                     .ok_or_else(|| unavailable("Membership tag is missing"))?;
                 let mut body = vec![0; bytes as usize];
                 stream.read_exact(&mut body).await.map_err(unavailable)?;
                 let snapshot = PoolSnapshot::decode(tag, Bytes::from(body))?;
-                if snapshot.refresh_by <= clock.unix_millis()
+                if snapshot.refresh_by <= wall.now().as_millis().max(0)
                     || current.is_some_and(|view| snapshot.refresh_by <= view.refresh_by)
                 {
                     return Err(unavailable("Peer membership is stale"));
@@ -94,10 +96,10 @@ impl MembershipClient {
     }
 }
 
-pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut stream: impl Transport, clock: &dyn Clock) {
+pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut stream: impl Transport, wall: &dyn WallClock) {
     let _ = tokio::time::timeout(EXCHANGE_WITHIN, async {
         let known: Option<Version> = read_frame(&mut stream).await?;
-        let Some(view) = membership.pool(pool).filter(|view| view.refresh_by > clock.unix_millis()) else {
+        let Some(view) = membership.pool(pool).filter(|view| view.refresh_by > wall.now().as_millis().max(0)) else {
             return write_frame(&mut stream, &MembershipReply::Unavailable).await;
         };
         let version = Version::from(&view.version);
@@ -122,8 +124,8 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_identity::{Certified, NodeIdentity, PoolAddress, NodeSubject, SystemClock};
-    use rtdb_testkit::{identity::FakeAuthority, memory_store::MemoryStore};
+    use rtdb_identity::{Certified, NodeIdentity, PoolAddress, NodeSubject};
+    use rtdb_testkit::{TestHostClock, identity::FakeAuthority, memory_store::MemoryStore};
     use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
 
@@ -147,12 +149,12 @@ mod tests {
 
     #[tokio::test]
     async fn membership_gossips_changed_versions_to_a_keyless_client() {
-        let authority = FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let authority = FakeAuthority::new(Arc::new(TestHostClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
         let subject = NodeSubject { node: rtdb_identity::NodeId(uuid::Uuid::new_v4()), scope: PoolAddress::new("cell", pool.as_str()).unwrap() };
-        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemClock.now()).await.unwrap();
+        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), TestHostClock.now().to_system_time().unwrap()).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let now = SystemClock.unix_millis();
+        let now = TestHostClock.now().as_millis().max(0);
         let target_record = MemberRecord {
             node: rtdb_store::directory::NodeId::new(identity.node().to_string()),
             zone: "a".into(),
@@ -182,20 +184,20 @@ mod tests {
         let node = Arc::new(GossipNode(Membership::default()));
         node.0.refresh_authority(&registers, &pool).await.unwrap();
         let cancel = CancellationToken::new();
-        let serving = tokio::spawn(peer::serve(listener, identity, Arc::new(SystemClock), node.clone(), cancel.clone()));
+        let serving = tokio::spawn(peer::serve(listener, identity, Arc::new(TestHostClock), node.clone(), cancel.clone()));
 
-        let first = client.follow(&pool, &target, None, &SystemClock).await.unwrap().unwrap();
+        let first = client.follow(&pool, &target, None, &TestHostClock).await.unwrap().unwrap();
         assert_eq!(first.version, tag);
         assert!(first.encoded.len() > 64 << 10);
-        assert!(client.follow(&pool, &target, Some(&first), &SystemClock).await.unwrap().is_none());
+        assert!(client.follow(&pool, &target, Some(&first), &TestHostClock).await.unwrap().is_none());
         let next = PoolSnapshotRecord { version: 2, refresh_by_millis: snapshot.refresh_by_millis + 1, ..snapshot };
         let next_tag = records.put_snapshot(&pool, Some(&tag), &next).await.unwrap().applied().unwrap();
         node.0.refresh_authority(&registers, &pool).await.unwrap();
-        let second = client.follow(&pool, &target, Some(&first), &SystemClock).await.unwrap().unwrap();
+        let second = client.follow(&pool, &target, Some(&first), &TestHostClock).await.unwrap().unwrap();
         assert_eq!(second.version, next_tag);
-        assert!(client.follow(&Pool::new("wrong-pool"), &target, None, &SystemClock).await.is_err());
+        assert!(client.follow(&Pool::new("wrong-pool"), &target, None, &TestHostClock).await.is_err());
         node.0.replace(&pool, Some(&second), Some(first));
-        assert!(client.follow(&pool, &target, Some(&second), &SystemClock).await.is_err());
+        assert!(client.follow(&pool, &target, Some(&second), &TestHostClock).await.is_err());
 
         cancel.cancel();
         serving.await.unwrap().unwrap();

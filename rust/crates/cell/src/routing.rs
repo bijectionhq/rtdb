@@ -9,7 +9,6 @@ use logkeeper_contract::KeyDigest;
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use rtdb_budget::runtime::HostClock;
-use rtdb_identity::Clock as _;
 use rtdb_store::{
     PutOutcome, Tag,
     directory::{Cell, Db, FormatVersion, Millis, Pool, Tagged},
@@ -68,13 +67,13 @@ impl RoutingPort {
 
     /// Ranked placement candidates for `db`, filtered by `required_format`.
     pub fn candidates(&self, db: Db, required_format: Option<u32>) -> Option<Vec<MemberRecord>> {
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         self.membership.candidates(&db.to_string(), now, required_format)
     }
 
     /// Resolves a redirect writer key through [`PoolMembership`], preserving `Live | Absent | Unknown`.
     pub fn redirect_target(&self, writer_key: [u8; 32]) -> MemberStatus {
-        self.membership.by_writer_key(writer_key, self.clock.unix_millis())
+        self.membership.by_writer_key(writer_key, crate::wall_millis(self.clock))
     }
 }
 
@@ -152,7 +151,7 @@ impl CellRouter {
 
     /// The pool `name` routes to, from the cache or `route/`.
     pub async fn route(&self, name: &str) -> Result<Pool> {
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         if let Some(pool) = self.fresh(self.routes.lock().get_mut(name), now) {
             return Ok(pool);
         }
@@ -198,7 +197,7 @@ impl CellRouter {
         let Some(snapshot) = self.membership.pool(pool) else {
             return Vec::new();
         };
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         let key = (pool.clone(), db);
         let cached = self.fresh(self.rings.lock().get_mut(&key), now);
         if let Some(ring) = cached.filter(|ring| ring.version == snapshot.version) {
@@ -224,14 +223,14 @@ impl CellRouter {
         self.membership
             .pool(&Pool::new(name))
             .into_iter()
-            .flat_map(|snapshot| snapshot.rank(key, self.clock.unix_millis(), self.format))
+            .flat_map(|snapshot| snapshot.rank(key, crate::wall_millis(self.clock), self.format))
             .map(|candidate| candidate.record.addr().to_owned())
             .collect()
     }
 
     /// The member whose writer key is `writer`.
     pub async fn writer(&self, pool: &Pool, writer: KeyDigest) -> Result<Option<Candidate>> {
-        let now = self.clock.unix_millis();
+        let now = crate::wall_millis(self.clock);
         if let Some(view) = self.membership.pool(pool)
             && let Some(candidate) = view.by_writer(writer, now)
         {
@@ -550,7 +549,7 @@ impl RouteControl {
 mod tests {
     use super::*;
     use crate::records::{MemberRole, PoolSnapshotRecord, RouteRecord};
-    use rtdb_identity::SystemClock;
+    use rtdb_testkit::TestHostClock;
     use rtdb_store::directory::NodeId;
     use rtdb_testkit::memory_store::MemoryStore;
     use uuid::Uuid;
@@ -568,7 +567,7 @@ mod tests {
             .unwrap();
 
         let membership = Arc::new(PoolMembership::new(60_000));
-        let now = SystemClock.unix_millis();
+        let now = crate::wall_millis(&TestHostClock);
         membership.install(PoolSnapshotRecord {
             version: 1,
             updated_at_millis: now,
@@ -589,7 +588,7 @@ mod tests {
             }],
         });
 
-        let port = RoutingPort::new(&SystemClock, cell, records, membership);
+        let port = RoutingPort::new(&TestHostClock, cell, records, membership);
         assert_eq!(port.pool_of(&name).await.unwrap(), Pool::new("p1"));
         assert_eq!(port.candidates(Db(Uuid::from_u128(1)), Some(228)).unwrap().len(), 1);
         assert!(port.candidates(Db(Uuid::from_u128(1)), Some(229)).unwrap().is_empty());
