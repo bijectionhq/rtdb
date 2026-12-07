@@ -442,15 +442,15 @@ impl<S: Attestable> Signable for Attestation<S> {
     }
 }
 
-impl<S: Attestable> Signed<Attestation<S>> {
-    pub fn verify_at(&self, root: &Root, now: Timestamp) -> rtdb_value::error::Result<Attestation<S>> {
+impl<S: Attestable> Attestation<S> {
+    pub fn verify_at(signed: &Signed<Self>, root: &Root, now: Timestamp) -> rtdb_value::error::Result<Self> {
         let RootRule::Single { key } = &root.definition.rule else {
             return Err(invalid_attestation());
         };
         if key.algorithm() != SignatureAlgorithm::Ed25519 {
             return Err(invalid_attestation());
         }
-        let attestation = self.verify(key)?;
+        let attestation = signed.verify(key)?;
         if attestation.activation != root.version || now >= attestation.expires_at {
             return Err(invalid_attestation());
         }

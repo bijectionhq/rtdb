@@ -597,7 +597,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     assert_eq!(pending.event_id.as_ref(), fired_event.as_bytes());
     assert_eq!(pending.address.as_ref().unwrap().row_key.as_ref(), b"seat");
     let ticket = Signed::<Attestation<RowDueStatement>>::from_bytes(&pending.ticket).unwrap();
-    let statement = ticket.verify_at(&signer.root(), Timestamp(100)).unwrap().statement;
+    let statement = Attestation::verify_at(&ticket, &signer.root(), Timestamp(100)).unwrap().statement;
     assert_eq!(&statement.event_id, fired_event.as_bytes());
     assert_eq!(statement.row_key, b"seat");
 

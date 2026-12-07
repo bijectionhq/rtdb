@@ -86,12 +86,13 @@ mod tests {
         let signer = PoolSigner::new(1, &[5; 32]);
         let ticket = signer.attest(statement.clone(), Timestamp(1)).unwrap();
         let root = signer.root();
-        assert_eq!(ticket.verify_at(&root, Timestamp(2)).unwrap().statement, statement);
-        assert!(ticket.verify_at(&root, Timestamp(1 + DUE_TICKET_MICROS)).is_err());
-        assert!(ticket.verify_at(&PoolSigner::new(2, &[5; 32]).root(), Timestamp(2)).is_err());
-        assert!(ticket.verify_at(&PoolSigner::new(1, &[6; 32]).root(), Timestamp(2)).is_err());
+        assert_eq!(Attestation::verify_at(&ticket, &root, Timestamp(2)).unwrap().statement, statement);
+        assert!(Attestation::verify_at(&ticket, &root, Timestamp(1 + DUE_TICKET_MICROS)).is_err());
+        assert!(Attestation::verify_at(&ticket, &PoolSigner::new(2, &[5; 32]).root(), Timestamp(2)).is_err());
+        assert!(Attestation::verify_at(&ticket, &PoolSigner::new(1, &[6; 32]).root(), Timestamp(2)).is_err());
 
         let legacy = br#"{"claims":{"writer_epoch":7},"root_version":1}"#;
-        assert!(Signed::<Attestation<RowDueStatement>>::from_bytes(legacy).unwrap().verify_at(&root, Timestamp(2)).is_err());
+        let legacy = Signed::<Attestation<RowDueStatement>>::from_bytes(legacy).unwrap();
+        assert!(Attestation::verify_at(&legacy, &root, Timestamp(2)).is_err());
     }
 }
