@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 use arrow_array::Array;
 use rtdb_value::temporal_text::{date, duration, format_iso_duration, interval, nanos, time, timestamp, timestamp_range};
 use rtdb_value::{error::{Anomaly, Result}, list_value::ListView, numeric_list::NumericCell, logical::TimeUnit, value::Value};
-use {crate::{admission::Admission, numeric::overflow, temporal::IntervalParts}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
+use {crate::{numeric::overflow, temporal::IntervalParts}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 
 /// Formats an ordinary Arrow string or a floating-point list with SQL `str` semantics.
 pub fn arrow_text(cell: rtdb_columnar::ArrowCell<'_>, allocation: &EvaluationScope) -> Result<Option<String>> {
@@ -70,7 +70,7 @@ pub(crate) fn text(value: &Value) -> Result<String> {
             let parts = IntervalParts::of(value).ok_or_else(overflow)?;
             interval(parts.months, parts.days, parts.nanos)
         }
-        Value::Transit(bytes) => crate::transit_object::cast_text(bytes, Admission::Standalone)?,
+        Value::Transit(_) => return Err(Anomaly::unsupported("rtdb.expr/transit-unsupported", "Transit values are decoded at the wire boundary")),
         value => reader(value, 0)?,
     })
 }
@@ -105,7 +105,7 @@ fn reader(value: &Value, depth: usize) -> Result<String> {
         Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) => list(value.list_view().unwrap(), depth)?,
         Value::Struct(fields) => record(fields.iter(), depth)?,
         Value::Map { entries, .. } => format!("{{{}}}", entries.iter().map(|(key, value)| Ok(format!("{} {}", object(key, depth + 1)?, object(value, depth + 1)?))).collect::<Result<Vec<_>>>()?.join(", ")),
-        Value::Transit(bytes) => crate::transit_object::printed_text(bytes, Admission::Standalone)?,
+        Value::Transit(_) => return Err(Anomaly::unsupported("rtdb.expr/transit-unsupported", "Transit values are decoded at the wire boundary")),
         _ => return Err(crate::numeric::inapplicable("text", &[value])),
     })
 }

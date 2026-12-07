@@ -110,11 +110,6 @@ impl ScalarDecimal {
         Ok(compare_parts(&self.coefficient, i64::from(self.scale), &other.coefficient, i64::from(other.scale)))
     }
 
-    pub(crate) fn number(&self, context: &crate::EvalContext<'_>) -> Result<crate::jvm_number::Number> {
-        reserve_work(context, self.digit_bound())?;
-        Ok(crate::jvm_number::Number::Decimal { coefficient: self.coefficient.clone(), scale: self.scale })
-    }
-
     pub(crate) fn arithmetic(self, op: BinaryOp, other: Self, params: DecimalParameters, context: &crate::EvalContext<'_>) -> Result<Self> {
         let (ls, rs) = (i64::from(self.scale), i64::from(other.scale));
         let (a, b) = (self.digit_bound(), other.digit_bound());

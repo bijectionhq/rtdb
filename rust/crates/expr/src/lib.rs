@@ -30,7 +30,7 @@ mod volatile;
 mod admission;
 pub mod kernels;
 
-pub use env::{DeclaredLocale, DerivedDateFormats, ImmutableExpr, ServerIdentity, SessionEnv, StatementEnv, StatementInstant};
+pub use env::{DeclaredLocale, ImmutableExpr, ServerIdentity, SessionEnv, StatementEnv, StatementInstant};
 pub use pg_catalog::{PgCatalogLookup, format_relation_name, requires_pg_catalog};
 pub use string::render::arrow_text;
 
@@ -45,8 +45,5 @@ pub use timezone::normalize_timezone;
 pub use decimal::{decimal_long_value, decimal_rescale, decimal_to_f64, decimal_sum, infer_decimal};
 
 mod field;
-mod transit_object;
-pub(crate) use rtdb_java_date::jvm_number;
-mod semantic_text;
 
 mod vector;

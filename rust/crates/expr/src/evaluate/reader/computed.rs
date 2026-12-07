@@ -134,15 +134,10 @@ fn decimal_order(
 }
 
 fn decimal_equal(left: &Output<'_>, right: &Output<'_>, strict: bool, frame: &EvaluationFrame<'_>) -> Result<bool> {
-    match (left, right) {
-        (Output::Decimal(decimal), Output::Value(EvalValue::Scalar(Value::Transit(bytes))))
-        | (Output::Value(EvalValue::Scalar(Value::Transit(bytes))), Output::Decimal(decimal)) => {
-            let scope = crate::transit_object::scope(frame.context.allocation)?;
-            let stored = crate::transit_object::Decoded::read(bytes, scope)?;
-            Ok(stored.equivalent_number(&decimal.number(frame.context)?))
-        }
-        _ if strict && !(left.is_decimal() && right.is_decimal()) => Ok(false),
-        _ => Ok(decimal_order(left, right, frame, false)? == Some(Ordering::Equal)),
+    if strict && !(left.is_decimal() && right.is_decimal()) {
+        Ok(false)
+    } else {
+        Ok(decimal_order(left, right, frame, false)? == Some(Ordering::Equal))
     }
 }
 

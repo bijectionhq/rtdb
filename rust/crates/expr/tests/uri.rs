@@ -64,7 +64,6 @@ fn uri_expression_equality_uses_objects_and_ordering_reaches_the_byte_buffer_err
 
 #[test]
 fn nested_uri_ascii_rendering_uses_nfc_and_keeps_direct_text_and_escape_spelling() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
     for (original,ascii) in [
         ("HTTP://host/e\u{301}","HTTP://host/%C3%A9"),
         ("/\u{1100}\u{1161}","/%EA%B0%80"),
@@ -76,8 +75,6 @@ fn nested_uri_ascii_rendering_uses_nfc_and_keeps_direct_text_and_escape_spelling
         assert_eq!(scalar_call("str",std::slice::from_ref(&uri),&EvalContext::default()).unwrap(),text(original));
         let expected = text(&format!("[#xt/uri {ascii:?}]"));
         assert_eq!(scalar_call("str",&[V::list(vec![uri])],&EvalContext::default()).unwrap(),expected);
-        let transit = V::Transit(encode_msgpack(&T::Array(vec![T::Tagged { tag: "r".into(),representation: Box::new(T::String(original.into())) }])).unwrap());
-        assert_eq!(scalar_call("str",&[transit],&EvalContext::default()).unwrap(),expected);
     }
 }
 
@@ -91,15 +88,6 @@ fn uri_nfc_scratch_is_admitted_before_nested_rendering() {
     assert!(scalar_call("str",&[value],&context).is_err());
     drop(scope);
     assert_eq!(memory.used_bytes(),0);
-}
-
-#[test]
-fn transit_uri_rendering_rejects_invalid_object_construction() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
-    for representation in [T::String("bad space".into()),T::Integer(1)] {
-        let value = V::Transit(encode_msgpack(&T::Tagged { tag: "r".into(),representation: Box::new(representation) }).unwrap());
-        assert!(scalar_call("str",&[value],&EvalContext::default()).is_err());
-    }
 }
 
 fn equality_scope() -> rtdb_budget::allocation::AllocationScope {

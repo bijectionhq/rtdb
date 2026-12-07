@@ -555,8 +555,7 @@ FORMAT uses the normalized Path string for a root Path argument.
 Windows builds construct normalized Windows file paths, including drive roots and UNC shares.
 The Windows provider compares and hashes simple uppercase UTF-16 code units and retains the original normalized casing in written text.
 Other default-platform encodings and externally installed filesystem providers require separate environment support.
-`tests/transit_paths.rs` records normalization, nested invalid paths and retained key identity as unexecuted regression source.
-link:src/transit_object/path/WINDOWS.adoc[Windows Path source evidence] records the pinned parser and URI behavior.
+Stored Transit objects are decoded at the wire boundary (`rtdb-xtdb-wire`) and no longer exist inside `rtdb-expr`.
 
 Decoded Transit anomalies retain their complete normalized exception data and cause while their writer omits the cause.
 Their object equality compares message, Clojure map equivalence and recursive cause equality; their hash follows the Java message/data/cause hash.

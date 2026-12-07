@@ -243,13 +243,7 @@ pub(crate) fn emitted_byte_buffer(value: &Value) -> Option<&[u8]> {
     }
 }
 
-fn emitted_eq(left: &Value, right: &Value, allocation: Option<&EvaluationScope>) -> Result<bool> {
-    if let Value::Transit(left) = left {
-        let left = crate::transit_object::Decoded::read(left, crate::transit_object::scope(allocation)?)?;
-        return if let Value::Transit(right) = right { left.equivalent(&crate::transit_object::Decoded::read(right, crate::transit_object::scope(allocation)?)?) }
-            else { left.equivalent_emitted(right) };
-    }
-    if let Value::Transit(right) = right { return crate::transit_object::Decoded::read(right, crate::transit_object::scope(allocation)?)?.equivalent_emitted(left); }
+fn emitted_eq(left: &Value, right: &Value, _allocation: Option<&EvaluationScope>) -> Result<bool> {
     if let (Some(left), Some(right)) = (emitted_byte_buffer(left), emitted_byte_buffer(right)) { return Ok(left == right); }
     if let (Some(left), Some(right)) = (emitted_integer(left), emitted_integer(right)) { return Ok(left == right); }
     if let (Some(left), Some(right)) = (IntervalParts::of(left), IntervalParts::of(right)) {

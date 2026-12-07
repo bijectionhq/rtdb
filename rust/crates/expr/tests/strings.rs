@@ -75,16 +75,11 @@ fn test_cast_any_to_text_retains_original_collections_binary_and_uri_assertions(
 }
 
 #[test]
-fn reader_text_keeps_nested_extension_and_transit_forms() {
+fn reader_text_keeps_nested_extension_forms() {
     let decimal = V::Decimal(rtdb_value::decimal_text::DecimalValue::new(123i128.to_be_bytes().to_vec(), 3, 2, 128).unwrap());
     assert_eq!(call("str", &[decimal.clone()]), text("1.23"));
     assert_eq!(call("str", &[V::list(vec![decimal, V::Keyword(rtdb_value::id::Keyword::from_name("foo/bar")), V::Uuid([0; 16]), V::Uri("https://example.org/é".into())])]),
         text("[1.23M :foo/bar #uuid \"00000000-0000-0000-0000-000000000000\" #xt/uri \"https://example.org/%C3%A9\"]"));
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
-    let value = V::Transit(encode_msgpack(&T::Array(vec![T::Keyword("x".into()), T::String("hello".into())])).unwrap());
-    assert_eq!(call("str", &[value.clone()]), text("[:x \"hello\"]"));
-    assert_eq!(call("format", &[text("%s"), value]), text("[:x \"hello\"]"));
-    assert_eq!(call("str", &[V::Transit(encode_msgpack(&T::String("hello".into())).unwrap())]), text("hello"));
 }
 
 #[test]
@@ -302,21 +297,6 @@ fn batch_output_container_budget_is_checked_before_any_row_is_evaluated() {
 #[test]
 fn upper_expands_sharp_s_to_two_letters() {
     assert_eq!(call("upper", &[text("straße")]), text("STRASSE"));
-}
-
-#[test]
-fn turkic_and_lithuanian_case_rules_are_javas() {
-    use rtdb_java_date::CaseLanguage;
-    for language in ["tr", "az"] {
-        let rules = CaseLanguage::of(language);
-        assert_eq!(rules.to_upper("istanbul"), "İSTANBUL", "{language}");
-        assert_eq!(rules.to_lower("ISTANBUL"), "ıstanbul", "{language}");
-        assert_eq!(rules.to_lower("İ"), "i", "{language}");
-    }
-    let lithuanian = CaseLanguage::of("lt");
-    assert_eq!(lithuanian.to_lower("Ì"), "i\u{307}\u{300}");
-    assert_eq!(lithuanian.to_upper("i\u{307}"), "I");
-    let root = CaseLanguage::of("en");
-    assert_eq!(root.to_upper("istanbul"), "ISTANBUL");
-    assert_eq!(root.to_lower("İ"), "i\u{307}");
+    assert_eq!(call("upper", &[text("istanbul")]), text("ISTANBUL"));
+    assert_eq!(call("lower", &[text("ISTANBUL")]), text("istanbul"));
 }

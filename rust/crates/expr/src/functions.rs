@@ -657,8 +657,8 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
     }
     let name = function.canonical_name();
     match function {
-        ScalarFunction::Lower => Ok(Value::Utf8(crate::string::case_language()?.to_lower(text(&args[0])?))),
-        ScalarFunction::Upper => Ok(Value::Utf8(crate::string::case_language()?.to_upper(text(&args[0])?))),
+        ScalarFunction::Lower => Ok(Value::Utf8(text(&args[0])?.to_lowercase())),
+        ScalarFunction::Upper => Ok(Value::Utf8(text(&args[0])?.to_uppercase())),
         ScalarFunction::Length => match &args[0] { Value::Utf8(text) => count(text.chars().count()), Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => count(bytes.len()), Value::List(items) => count(items.len()), value => Err(inapplicable(name, &[value])) },
         ScalarFunction::EpochNanosBe => {
             let Value::Timestamp { value, unit, timezone: Some(_) } = &args[0] else {

@@ -1,4 +1,4 @@
-use crate::{EvalContext,admission::Admission,transit_object::{FormatArgument,format_argument}};
+use crate::EvalContext;
 use rtdb_value::{error::{Anomaly, Result}, value::Value};
 use super::{add, float_text, illegal, scalar_text};
 
@@ -112,16 +112,7 @@ fn resolve(value: &Value, context: &EvalContext<'_>) -> Result<Option<String>> {
         Value::DateMilli(value) => (value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)).to_string(),
         Value::Timestamp { value, .. } | Value::Time { value, .. } | Value::Duration { value, .. } => value.to_string(),
         Value::Binary(value) | Value::FixedSizeBinary(value) => String::from_utf8_lossy(value).into_owned(),
-        Value::Transit(bytes) => {
-            context.reserve(value.text_allocation_bound()?)?;
-            let decoded = rtdb_format::transit::decode_msgpack(bytes)?;
-            match format_argument(decoded,Admission::for_context(context.allocation))? {
-                FormatArgument::Semantic(value) => value,
-                FormatArgument::Wire(rtdb_value::transit_value::TransitValue::Null) => return Ok(None),
-                FormatArgument::Wire(rtdb_value::transit_value::TransitValue::String(value)) => value,
-                FormatArgument::Wire(_) => match crate::transit_object::str_text(bytes, Admission::for_context(context.allocation))? { Some(value) => value, None => return Ok(None) },
-            }
-        }
+        Value::Transit(_) => return Err(Anomaly::unsupported("rtdb.expr/transit-unsupported", "Transit values are decoded at the wire boundary")),
         Value::Uuid(value) => String::from_utf8_lossy(value).into_owned(),
         Value::F32(value) => float_text(f64::from(*value), Some(*value)),
         Value::F64(value) => float_text(*value, None),

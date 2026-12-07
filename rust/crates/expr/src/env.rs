@@ -1,24 +1,18 @@
 //! Two-level query/evaluation environment (`SessionEnv`, `StatementEnv`), floored/pinned statement instant
 //! (`StatementInstant`), and environment-free constant folding (`ImmutableExpr`) (Pass G item 5, X1f/X1f').
 
-use std::{
-    collections::BTreeMap,
-    sync::{Arc, Mutex},
-};
+use std::sync::Arc;
 
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use rtdb_effects::{Entropy, Monotonic, WallTime};
-use rtdb_java_date::{CaseLanguage, DateDisplay, DateEnvironment, DateEnvironmentInput, DatePattern, LegacyTimeZone};
 use rtdb_plan::{BuiltinFunction, Expr, Schema};
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::Result,
     instant_text::Instant,
     timestamp::Timestamp,
     value::Value,
     zone::ZoneId,
 };
-
-const INSTANT_PATTERN: &str = "yyyy-MM-dd'T'HH:mm:ss.SSS-00:00";
 
 /// The single instant a statement (read or resolved write) sees, fixed at statement start.
 ///
@@ -70,14 +64,13 @@ impl StatementInstant {
     }
 }
 
-/// Declared locale and case rules carried in [`SessionEnv`]; never read from the host OS.
+/// Declared locale carried in [`SessionEnv`]; never read from the host OS.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeclaredLocale {
     pub language: String,
     pub region: String,
     pub script: String,
     pub variant: String,
-    pub case_language: CaseLanguage,
 }
 
 impl DeclaredLocale {
@@ -87,19 +80,15 @@ impl DeclaredLocale {
             region: "US".into(),
             script: String::new(),
             variant: String::new(),
-            case_language: CaseLanguage::Root,
         }
     }
 
     pub fn new(language: impl Into<String>, region: impl Into<String>) -> Self {
-        let language = language.into();
-        let case_language = CaseLanguage::of(&language);
         Self {
-            language,
+            language: language.into(),
             region: region.into(),
             script: String::new(),
             variant: String::new(),
-            case_language,
         }
     }
 }
@@ -118,65 +107,6 @@ pub struct ServerIdentity {
     pub engine_version: String,
 }
 
-/// Legacy date display and printable pattern derived once per [`SessionEnv`] generation and charged to the
-/// session's memory budget.
-pub struct DerivedDateFormats {
-    display: DateDisplay,
-    printed: Mutex<DatePattern>,
-}
-
-impl DerivedDateFormats {
-    pub fn build(timezone: &ZoneId, locale: &DeclaredLocale, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let tz_name = timezone.to_string();
-        let legacy_zone = LegacyTimeZone::parse(&tz_name).unwrap_or_else(|_| LegacyTimeZone::gmt());
-        let display = DateDisplay::from_zone(legacy_zone, 0, memory)?;
-        let input = DateEnvironmentInput {
-            language: locale.language.clone(),
-            script: locale.script.clone(),
-            region: locale.region.clone(),
-            variant: locale.variant.clone(),
-            unicode: BTreeMap::new(),
-            timezone: tz_name,
-            initialized_at: 0,
-            observed_at: 0,
-            constructed_at: 0,
-        };
-        let environment = DateEnvironment::from_inputs(input, memory)?;
-        let printed = DatePattern::compile(INSTANT_PATTERN, environment, true)?;
-        Ok(Self {
-            display,
-            printed: Mutex::new(printed),
-        })
-    }
-
-    pub fn format_plain(&self, millis: i64, scope: &AllocationScope) -> Result<String> {
-        scope.reserve(self.display.maximum_output_bytes())?;
-        self.display.format(millis)
-    }
-
-    pub fn format_readable(&self, millis: i64, scope: &AllocationScope) -> Result<String> {
-        let mut pattern = self.printed.lock().map_err(|_| {
-            Anomaly::fault(
-                "xtdb.expression/transit-date-text",
-                "The session Date formatter lock was poisoned",
-            )
-        })?;
-        let bound = pattern.maximum_output_bytes();
-        scope.reserve(
-            bound
-                .checked_mul(2)
-                .and_then(|bytes| bytes.checked_add(128))
-                .ok_or_else(crate::numeric::overflow)?,
-        )?;
-        let value = pattern.format(millis)?;
-        let mut text = String::with_capacity(8 + value.len());
-        text.push_str("#inst \"");
-        text.push_str(&value);
-        text.push('"');
-        Ok(text)
-    }
-}
-
 /// Immutable per-session evaluation environment held behind an `Arc` and replaced whole on `SET`.
 /// All fields are typed; there is no general settings map and no host OS lookup.
 pub struct SessionEnv {
@@ -186,7 +116,6 @@ pub struct SessionEnv {
     database: String,
     search_path: Vec<String>,
     server_identity: ServerIdentity,
-    date_formats: DerivedDateFormats,
 }
 
 impl SessionEnv {
@@ -197,9 +126,8 @@ impl SessionEnv {
         database: impl Into<String>,
         search_path: Vec<String>,
         server_identity: ServerIdentity,
-        memory: &Arc<MemoryBudget>,
+        _memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
-        let date_formats = DerivedDateFormats::build(&timezone, &locale, memory)?;
         Ok(Arc::new(Self {
             timezone,
             locale,
@@ -207,7 +135,6 @@ impl SessionEnv {
             database: database.into(),
             search_path,
             server_identity,
-            date_formats,
         }))
     }
 
@@ -249,10 +176,6 @@ impl SessionEnv {
 
     pub fn server_identity(&self) -> &ServerIdentity {
         &self.server_identity
-    }
-
-    pub fn date_formats(&self) -> &DerivedDateFormats {
-        &self.date_formats
     }
 }
 
@@ -448,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn session_env_builds_derived_date_formats_and_replaces_whole_on_timezone_change() {
+    fn session_env_replaces_whole_on_timezone_change() {
         let memory = MemoryBudget::new(16 << 20);
         let scope = AllocationScope::new(&memory).unwrap();
         let identity = ServerIdentity {
@@ -469,8 +392,6 @@ mod tests {
         assert_eq!(env.principal(), "alice");
         assert_eq!(env.database(), "app");
         assert_eq!(env.current_schema(), "public");
-        assert_eq!(env.date_formats().format_plain(0, &scope).unwrap(), "Thu Jan 01 00:00:00 UTC 1970");
-        assert!(env.date_formats().format_readable(0, &scope).unwrap().starts_with("#inst \"1970-01-01T00:00:00.000"));
 
         let paris = env.with_timezone(ZoneId::parse("Europe/Paris").unwrap(), &memory).unwrap();
         assert_eq!(paris.timezone().to_string(), "Europe/Paris");

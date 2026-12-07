@@ -9,10 +9,6 @@ mod format;
 pub(crate) mod pattern;
 pub(crate) mod render;
 
-pub(crate) fn case_language() -> Result<rtdb_java_date::CaseLanguage> {
-    Ok(rtdb_java_date::CaseLanguage::Root)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StringFunction {
     Like,
@@ -319,19 +315,4 @@ fn illegal(message: &str) -> Anomaly { Anomaly::incorrect("xtdb.expression/illeg
 
 pub(crate) fn float_text(value: f64, single: Option<f32>) -> String {
     single.map_or_else(|| rtdb_value::float_text::java_f64_text(value), rtdb_value::float_text::java_f32_text)
-}
-
-#[cfg(test)]
-mod host_locale_tests {
-    use super::language_or_root;
-    use rtdb_value::error::Anomaly;
-    use rtdb_java_date::CaseLanguage;
-
-    #[test]
-    fn an_unreadable_host_locale_falls_back_to_the_root_locale() {
-        let unreadable = Err(Anomaly::incorrect("rtdb.date/invalid-date-environment", "Host locale identifier is not UTF-8"));
-        assert_eq!(language_or_root(unreadable), CaseLanguage::Root);
-        assert_eq!(language_or_root(Ok("tr".into())), CaseLanguage::Turkic);
-        assert_eq!(language_or_root(Ok("en".into())), CaseLanguage::Root);
-    }
 }

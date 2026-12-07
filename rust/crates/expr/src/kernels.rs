@@ -280,15 +280,13 @@ pub fn extremum_texts(arguments: &[&StringArray], greatest: bool, selection: Sel
     Some(texts.finish())
 }
 
-/// UPPER or LOWER over text, under the process default locale's case rules.
+/// UPPER or LOWER over text, under Unicode standard case rules (host-independent).
 pub fn text_case(values: &StringArray, upper: bool, selection: Selection<'_>) -> Result<Option<StringArray>> {
-    let mut language = None;
     let mut texts = TextColumn::new(values.len());
     for row in 0..values.len() {
         if values.is_null(row) || !reads(selection, row) { texts.null(); continue; }
-        let language = match language { Some(language) => language, None => *language.insert(crate::string::case_language()?) };
         let text = values.value(row);
-        if texts.push(&if upper { language.to_upper(text) } else { language.to_lower(text) }).is_none() { return Ok(None); }
+        if texts.push(&if upper { text.to_uppercase() } else { text.to_lowercase() }).is_none() { return Ok(None); }
     }
     Ok(Some(texts.finish()))
 }
