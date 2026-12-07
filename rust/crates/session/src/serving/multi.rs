@@ -576,9 +576,10 @@ impl FeedPort<'_> {
             request.require_limit()?;
             let request = &request;
             if let Some(reads) = self.0.handle.shard_reads().await? {
-                // Home's applied progress wakes the poll; a write to another shard alone waits out the poll's patience.
+                // Any shard's progress wakes the poll: home's applied position, or a shard writer applying a version.
                 let reads = &reads;
-                return request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted,
+                let watch = async move { self.0.watch_applied().await.with_shards(reads.readers.values().cloned()) };
+                return request.poll_attachment(watch, || self.0.runtime_now(), cancellation, interrupted,
                     || async move { self.merged_changes(reads, request).await }).await;
             }
             request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted, || async move {

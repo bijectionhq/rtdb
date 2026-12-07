@@ -86,6 +86,13 @@ impl ShardProgress {
     /// The state the writer last published, `None` before its first.
     pub fn head(&self) -> Option<HeadState> { self.published.borrow().clone() }
 
+    /// Waits until the writer's acknowledged head moves above `seen`.
+    pub async fn applied_after(&self, seen: Version) {
+        let mut progress = self.progress.subscribe();
+        // The sender lives as long as `self`, so the wait ends only once the predicate holds.
+        drop(progress.wait_for(|progress| progress.applied > seen).await);
+    }
+
     /// Records that the writer's state applied through `applied`.
     pub fn applied_through(&self, applied: Version) {
         self.progress.send_if_modified(|progress| {
@@ -158,6 +165,13 @@ impl ShardReader {
 
     /// The epoch the shard's writer holds now, which this reader's next round names.
     pub fn epoch(&self) -> u64 { self.progress.epoch() }
+
+    /// The writer's acknowledged head: the last version of its stream its state applied.
+    pub fn applied(&self) -> Version { self.progress.applied() }
+
+    /// Waits until the writer applies a version above `seen`: what wakes a change feed's long poll on this shard's
+    /// progress (SHARD-v1 §4).
+    pub async fn applied_after(&self, seen: Version) { self.progress.applied_after(seen).await }
 
     /// The state the shard's writer last published. Once [`ShardReader::fresh`] or [`ShardReader::await_complete`]
     /// answered a version, it holds every frame of the shard's stream at or below that version.
@@ -294,4 +308,25 @@ impl ShardReads {
 fn not_running(shard: ShardId) -> Anomaly {
     Anomaly::new(AnomalyCategory::Busy, SHARD_INCOMPLETE, "No writer of a shard the read touches serves here")
         .with_context("shard", shard.0.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_waiter_on_a_shard_s_progress_wakes_once_its_writer_applies_a_later_version() {
+        let progress = ShardProgress::new(Version(3), 1);
+        let waiter = tokio::spawn({
+            let progress = Arc::clone(&progress);
+            async move { progress.applied_after(Version(3)).await }
+        });
+        progress.applied_through(Version(3));
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished(), "the head it saw does not wake it");
+        progress.applied_through(Version(5));
+        tokio::time::timeout(Duration::from_secs(5), waiter).await.expect("a later version wakes it").unwrap();
+        tokio::time::timeout(Duration::from_secs(5), progress.applied_after(Version(4))).await
+            .expect("a head already above the one seen answers at once");
+    }
 }

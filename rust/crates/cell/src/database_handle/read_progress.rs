@@ -8,20 +8,44 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp
 use rtdb_writer::WritePipeline;
 use tokio::time::Instant;
 
-/// Progress of an attached database, without a lease on the attachment itself.
-pub struct AppliedProgress(AppliedWatch);
+/// Progress of an attached database, without a lease on the attachment itself. Across shards (SHARD-v1 §4) it also
+/// watches each shard writer's acknowledged head, so a write to any shard wakes a waiter, not only home's.
+pub struct AppliedProgress(AppliedWatch, Vec<ShardWake>);
+
+/// One shard writer's progress, and the head a waiter last saw.
+struct ShardWake {
+    reader: rtdb_writer::shard::ShardReader,
+    seen: rtdb_value::position::Version,
+}
 
 impl AppliedProgress {
     pub(crate) fn watch(applied: AppliedWatch) -> Self {
-        Self(applied)
+        Self(applied, Vec::new())
+    }
+
+    /// This progress, also woken by each of `readers`' writers applying a version (SHARD-v1 §4). At one shard there
+    /// are none, and only home's applied position wakes it.
+    pub fn with_shards(mut self, readers: impl IntoIterator<Item = rtdb_writer::shard::ShardReader>) -> Self {
+        self.1 = readers.into_iter().map(|reader| ShardWake { seen: reader.applied(), reader }).collect();
+        self
     }
 
     pub fn mark_seen(&mut self) {
         self.0.mark_seen();
+        for wake in &mut self.1 {
+            wake.seen = wake.reader.applied();
+        }
     }
 
     pub async fn changed(&mut self, until: Instant) -> Result<()> {
-        self.0.changed(until).await
+        if self.1.is_empty() {
+            return self.0.changed(until).await;
+        }
+        let shards = futures::future::select_all(self.1.iter().map(|wake| Box::pin(wake.reader.applied_after(wake.seen))));
+        tokio::select! {
+            changed = self.0.changed(until) => changed,
+            _ = shards => Ok(()),
+        }
     }
 
     pub async fn local_changed(&mut self) -> Result<()> {
