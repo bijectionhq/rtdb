@@ -69,7 +69,7 @@ use super::{
 const CAPACITY: usize = 64;
 pub(super) const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
-const CUSTODY_FEATURES: &[&str] = &[
+pub(super) const CUSTODY_FEATURES: &[&str] = &[
     LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE,
     COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS, ROW_CUSTODY,
@@ -1621,6 +1621,7 @@ impl MultiDatabase {
         let read_keys = request.read_keys(&self.options.lineage_keys);
         Ok(super::shard::ShardRequest::Workload(Box::new(super::shard::WorkloadEntry {
             request, read_keys, claims, keeper_upper, memory: Arc::clone(&self.options.memory),
+            vault: self.custody.tokens().custody_vault(),
         })))
     }
 }

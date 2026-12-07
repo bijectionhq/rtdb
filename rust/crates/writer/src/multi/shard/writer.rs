@@ -44,7 +44,7 @@ use rtdb_tx::transact::{
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, position::Version, timestamp::Timestamp};
 
-use super::super::pipeline::{FEATURES, log_record, resolve_rounds};
+use super::super::pipeline::{CUSTODY_FEATURES, FEATURES, log_record, resolve_rounds};
 use super::claims::{ClaimOpener, placed};
 mod adoption;
 mod entry;
@@ -394,7 +394,7 @@ impl ShardWriter {
                             TerminalClock::Unguarded => (Timestamp::MAX, None),
                             TerminalClock::Checked(index) => match &requests[index].kind {
                                 // A workload's `Settle` is appended under its cutoff, as today's is.
-                                Kind::Workload { entry, admission } =>
+                                Kind::Workload { entry, admission, .. } =>
                                     (self.workload_terminal_clock(entry, bound.upper).await, admission.cutoff()),
                                 _ => (bound.upper, None),
                             },
@@ -647,8 +647,8 @@ impl ShardWriter {
                         funding: funding.ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A funded request's funding is verified"))?,
                         record_limit: entry.record_limit,
                     }, reads, claims),
-                    Kind::Workload { admission: workload_admission, .. } =>
-                        pipeline.decide_workload(grant.frame(), request, reads, floor, FEATURES, claims, workload_admission),
+                    Kind::Workload { admission: workload_admission, custody, .. } => pipeline.decide_workload(grant.frame(), request,
+                        reads, floor, if *custody { CUSTODY_FEATURES } else { FEATURES }, claims, workload_admission),
                 }).await;
             planned[index] = Some(match decided {
                 Ok(Decision::Append { position, record }) => {

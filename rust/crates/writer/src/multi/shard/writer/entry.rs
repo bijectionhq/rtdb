@@ -9,14 +9,14 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{persisted::{ReadKey, prefetch}, table_catalog::Admission};
+use rtdb_fold_persisted::{meta::FoldMetaView, persisted::{ReadKey, prefetch}, table_catalog::Admission};
+use rtdb_keys::claims::ClaimVerifier;
 use rtdb_tx::DecisionClock;
 use rtdb_tx::transact::{FundingCommand, FundingInput, Receipt, Transact, TransactState, TransactionRecord, read_until, workload};
 use rtdb_tx::transaction_api::workload::{Family as WorkloadFamily, denied as workload_denied};
 use rtdb_unit_store::crypt::tokens::VerifiedClaims;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
-use super::super::port::SHARD_UNSUPPORTED;
 use super::ShardWriter;
 
 /// A request routed to a shard writer.
@@ -75,6 +75,9 @@ pub struct WorkloadEntry {
     /// The keepers' time the router read: a floor of the time its expiry is checked at.
     pub keeper_upper: Timestamp,
     pub memory: Arc<MemoryBudget>,
+    /// The database's custody vault, which seals a timed custody or original-family write's custody, as today's writer
+    /// does, under the origins of the custody groups home's head holds.
+    pub vault: rtdb_unit_store::crypt::CustodyVault,
 }
 
 /// A request ready to decide.
@@ -87,7 +90,9 @@ pub(super) enum Kind<'a> {
     Plain,
     Granted { expiry: Timestamp },
     Funded(&'a FundedEntry),
-    Workload { entry: &'a WorkloadEntry, admission: Box<workload::Admission> },
+    /// `custody`: a timed custody or original-family write, whose custody is prepared and which decides under
+    /// [`ROW_CUSTODY`](rtdb_tx::transaction_api::ROW_CUSTODY), as today's writer does.
+    Workload { entry: &'a WorkloadEntry, admission: Box<workload::Admission>, custody: bool },
 }
 
 impl Kind<'_> {
@@ -154,7 +159,7 @@ impl ShardWriter {
                 }
                 Ok(Some(admit_before))
             }
-            Kind::Workload { entry, admission } => Ok(Some(admission.cutoff().unwrap_or(entry.request.expires_at))),
+            Kind::Workload { entry, admission, .. } => Ok(Some(admission.cutoff().unwrap_or(entry.request.expires_at))),
             Kind::Plain | Kind::Granted { .. } => Ok(None),
         }
     }
@@ -196,8 +201,9 @@ impl ShardWriter {
     }
 
     /// Prepares a workload request at this writer's head, as today's writer does at its own: its answer, or the
-    /// transaction it appends. A custody or original-family write with a cutoff prepares its custody against the
-    /// witnessed clock, which a shard writer does not hold yet: refused [`SHARD_UNSUPPORTED`].
+    /// transaction it appends. A custody or original-family write with a cutoff is refused once its decision time or
+    /// the log's witnessed lower bound reaches the cutoff, before and after its custody is sealed, and its effect is
+    /// checked by that bound at the head, as today's writer prepares it (SHARD-v1 §5: home is its appender).
     async fn prepare_workload<'a>(&self, entry: &'a WorkloadEntry) -> Result<std::result::Result<Ready<'a>, workload::Reply>> {
         let durable = self.pipeline.durable().clone();
         let decision_time = (self.clock)().max(durable.cut().system_time.next()?);
@@ -207,16 +213,43 @@ impl ShardWriter {
             |set| entry.request.prepare(&durable, set, decision_time)).await?;
         match prepared {
             workload::Prepared::Answer(reply) => Ok(Err(reply)),
-            workload::Prepared::Append { transaction, admission } => {
-                if matches!(admission.family(), WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite)
-                    && admission.cutoff().is_some()
-                {
-                    return Err(Anomaly::unsupported(SHARD_UNSUPPORTED,
-                        "A database of shards prepares no timed custody workload write in stage 1"));
-                }
-                Ok(Ok(Ready { transact: Cow::Owned(transaction), kind: Kind::Workload { entry, admission: Box::new(admission) } }))
+            workload::Prepared::Append { mut transaction, admission } => {
+                let custody = matches!(admission.family(), WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite);
+                let custody = match admission.cutoff().filter(|_| custody) {
+                    Some(cutoff) => {
+                        self.prepare_custody(entry, &durable, &mut transaction, decision_time, cutoff).await?;
+                        true
+                    }
+                    None => false,
+                };
+                Ok(Ok(Ready { transact: Cow::Owned(transaction), kind: Kind::Workload { entry, admission: Box::new(admission), custody } }))
             }
         }
+    }
+
+    /// A timed custody or original-family write's custody, prepared as today's writer prepares it: refused once its
+    /// decision time or the witnessed lower bound home's append checks reaches its cutoff, its claims held to what its
+    /// route verified, its custody sealed under the origins home's head holds, the bound read again, and its effect
+    /// checked by that bound at the head.
+    async fn prepare_custody(
+        &self, entry: &WorkloadEntry, durable: &TransactState, transaction: &mut Transact, decision_time: Timestamp, cutoff: Timestamp,
+    ) -> Result<()> {
+        if decision_time >= cutoff || self.port.witnessed_lower() >= cutoff {
+            return Err(workload_denied());
+        }
+        for claim in transaction.claims() {
+            entry.claims.verify(claim)?;
+        }
+        let vault = entry.vault.clone().with_origins(durable.head().meta.custody_origins());
+        rtdb_tx::transact::prepare_custody(transaction, &vault).await?;
+        let clock = self.port.witnessed_lower();
+        if clock >= cutoff {
+            return Err(workload_denied());
+        }
+        let mut reads = Admission::read(&entry.memory)?;
+        read_until(durable.head(), &self.buffers, &mut reads, entry.read_keys.clone(),
+            |set| entry.request.check_effect(durable, set, clock)).await?;
+        Ok(())
     }
 
     /// Verifies a funded request's funding at this writer's head, as today's writer does before its decision, and a
