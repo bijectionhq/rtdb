@@ -45,7 +45,6 @@ fn funding_owner(call: &Call) -> Option<[u8; 32]> {
     use sha2::{Digest, Sha256};
 
     let caller = &call.session.caller;
-    if !caller.verified_credential { return None; }
     if let Some(scope) = caller.principal.label_scope() {
         return Some(scope.receipt_namespace());
     }
@@ -124,10 +123,8 @@ impl Service {
                             "query.linearizable", "transact", "tx-status", CLEAR_RANK_INPUT,
                             "sql.search-analyzer-stats", "sql.cosine-distance-f32", "sql.ranked-window",
                             "sql.spatial-predicates",
+                            APPLIED_POSITION, changes::APPLIED_POSITIONS,
                         ].map(str::to_owned));
-                        if call.session.caller.verified_credential {
-                            features.extend([APPLIED_POSITION, changes::APPLIED_POSITIONS].map(str::to_owned));
-                        }
                     }
                 }
                 let scoped = call.session.caller.principal.label_scope().is_some();

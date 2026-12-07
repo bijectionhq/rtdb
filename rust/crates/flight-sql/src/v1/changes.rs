@@ -48,7 +48,7 @@ impl Service {
         let (page, images, context, initial, headers, cutoff) = async {
             let admitted = self.admit_attached(&call, &database, Verb::Changes)?;
             if observe_positions && (
-                !call.session.caller.verified_credential || admitted.scope().is_some()
+                admitted.scope().is_some()
                     || call.session.fresh_replica
             ) {
                 return Err(error::unsupported(APPLIED_POSITIONS));

@@ -1067,11 +1067,6 @@ impl<D: AdapterAttachment> AdapterServer<D> {
     ) -> Result<Response<Output<FlightData>>, Status> {
         let pre = |error| status_from_external(error, RefusalEffect::NotApplied);
         let pre_anomaly = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
-        if !call.verified_credential() {
-            return Err(call.error(unauthorized_status(
-                "The adapter requires verified credentials",
-            )));
-        }
         let first = call.cancellation()
             .run_until_cancelled(requests.message())
             .await

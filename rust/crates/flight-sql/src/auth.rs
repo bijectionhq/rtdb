@@ -83,7 +83,7 @@ impl Authentication {
         &self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_value::timestamp::Timestamp,
     ) -> Result<Arc<Caller<Principal>>, Status> {
         let principal = self.authenticator.authenticate_capability_chain(raw, certificate, now).map_err(auth_error)?;
-        Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(Uuid::new_v4()), principal, mac: None, verified_credential: true }))
+        Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(Uuid::new_v4()), principal, mac: None }))
     }
     fn trust(&self, user: Option<&str>, peer: Option<&str>) -> Result<Arc<Principal>, Status> {
         let account = match self.authenticator.trust_outcome(user, peer).map_err(auth_error)? {
@@ -95,38 +95,24 @@ impl Authentication {
     }
 
     pub async fn authenticate(&self, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
-        let (principal, verified_credential) = match credentials {
-            Credentials::None => (self.trust(None, peer)?, false),
+        let principal = match credentials {
+            Credentials::None => self.trust(None, peer)?,
             Credentials::Bearer(_) => return Err(unauthenticated("unknown session")),
             Credentials::Basic { user, secret, .. } => match self.authenticator.method_for(Some(user), peer) {
-                Some(Method::Trust) => (self.trust(Some(user), peer)?, false),
-                Some(Method::Password) => (self.authenticator.verify_password(user, secret).await.map_err(auth_error)?, true),
+                Some(Method::Trust) => self.trust(Some(user), peer)?,
+                Some(Method::Password) => self.authenticator.verify_password(user, secret).await.map_err(auth_error)?,
                 Some(Method::ClientCredentials) => return Err(unauthenticated("send client credentials as `authorization: Client <base64(client-id:client-secret)>`")),
                 Some(Method::DeviceAuth) => return Err(Status::unimplemented("device authorisation isn't supported over Flight SQL")),
                 None => return Err(unauthenticated(format!("no authentication record found for user: {}", user.as_str()))),
             },
             Credentials::Client { id, secret, .. } => {
                 let principal = self.authenticator.verify_client_credentials(id, secret).await.map_err(auth_error)?;
-                if self.authenticator.method_for(principal.user(), peer) != Some(Method::ClientCredentials) { return Err(unauthenticated(format!("Client credentials authentication failed for client: {}", id.as_str()))); } (principal, true)
+                if self.authenticator.method_for(principal.user(), peer) != Some(Method::ClientCredentials) { return Err(unauthenticated(format!("Client credentials authentication failed for client: {}", id.as_str()))); }
+                principal
             }
         };
         let owner = if matches!(credentials, Credentials::None) { CallerOwner::Anonymous } else { CallerOwner::Authenticated(Uuid::new_v4()) };
-        Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keys.credential_mac(raw)), verified_credential }))
-    }
-
-    pub fn authenticate_resumed(&self, user: Option<&str>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
-        let (principal, owner) = match user {
-            None => {
-                (self.trust(None, peer)?, CallerOwner::Anonymous)
-            }
-            Some(user) => {
-                if !matches!(self.authenticator.method_for(Some(user), peer), Some(Method::Trust | Method::Password)) {
-                    return Err(unauthenticated(format!("no resumable authentication record found for user: {user}")));
-                }
-                (self.authenticator.authenticate_trusted(user).map_err(auth_error)?, CallerOwner::Authenticated(Uuid::new_v4()))
-            }
-        };
-        Ok(Arc::new(Caller { owner, principal, mac: None, verified_credential: false }))
+        Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keys.credential_mac(raw)) }))
     }
 }
 pub(crate) fn auth_error(error: Anomaly) -> Status { match error.category { AnomalyCategory::Fault => Status::internal("authentication failed"), AnomalyCategory::Unsupported => Status::unimplemented(error.message.unwrap_or_default()), _ => unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into())) } }
@@ -198,7 +184,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn trusted_login_has_no_verified_custody_credential() {
+    async fn trust_and_password_logins_produce_configured_principal_without_workload_grant() {
         use rtdb_auth::{AuthConfig, NativeHttp, Secret};
         use rtdb_budget::memory::MemoryBudget;
         use std::time::Duration;
@@ -208,12 +194,14 @@ mod tests {
         request.metadata_mut().insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
         let credentials = Credentials::parse(&request).unwrap();
         for password in [None, Some(Secret::new("secret"))] {
-            let verified = password.is_some();
             let http = Arc::new(NativeHttp::new(memory.clone(), Duration::from_secs(1), 1024).unwrap());
             let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), Arc::new(rtdb_auth::SystemClock), http).await.unwrap();
             let caller = Authentication::new(auth).authenticate(&credentials, None).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("xtdb"));
-            assert_eq!(caller.verified_credential, verified);
+            assert!(caller.principal.workload_grant().is_none());
+            assert!(caller.principal.label_scope().is_none());
+            let workload_refusal = rtdb_native_api::error::anomaly(rtdb_tx::transaction_api::workload::denied());
+            assert_eq!(workload_refusal.code(), tonic::Code::PermissionDenied);
         }
     }
 

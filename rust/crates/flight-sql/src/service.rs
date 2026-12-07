@@ -199,7 +199,6 @@ struct AdapterExchangeCall {
 
 #[cfg(feature = "multi")]
 impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime::Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff> for AdapterExchangeCall {
-    fn verified_credential(&self) -> bool { self.call.session.caller.verified_credential }
     fn origin(&self) -> rtdb_native_api::flight::exchange::RequestOrigin { self.origin }
     fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
     fn authenticate_subscription(&self, capability_chain: &[u8]) -> rtdb_value::error::Result<Arc<rtdb_auth::Principal>> {
@@ -433,21 +432,11 @@ impl Service {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
                 .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-xtdb-database"));
-            let (peer, verified_attachment, fresh_replica, exact_writer, exact_replica, resumed_principal) = if let Some(proof) = forwarded_peer {
+            let (peer, verified_attachment, fresh_replica, exact_writer, exact_replica) = if let Some(proof) = forwarded_peer {
                 let verifier = self.0.config.forwarded_peer.as_ref()
                     .ok_or_else(|| auth::unauthenticated("This listener does not accept forwarded peers"))?;
                 let proof = proof.to_str().map_err(|_| auth::unauthenticated("Invalid forwarded peer proof"))?;
-                if let Some((peer, installation, instance, principal)) = verifier.verify_exact_replica_resume(proof).map_err(auth::auth_error)? {
-                    if !matches!(kind, CallKind::V1Query | CallKind::V1Capabilities) {
-                        return Err(Status::permission_denied("An exact-read failover proof admits only exact v1 queries and capabilities"));
-                    }
-                    let name = placed_name()?;
-                    let resolver = self.0.config.exact_replicas.as_ref().ok_or_else(crate::state::placement_changed)?;
-                    if resolver.resolve(name, installation, instance).is_none() {
-                        return Err(crate::state::placement_changed());
-                    }
-                    (Some(peer.to_string()), None, false, false, Some((name.to_owned(), installation, instance)), Some(principal))
-                } else if let Some((peer, installation, instance)) = verifier.verify_exact_replica(proof).map_err(auth::auth_error)? {
+                if let Some((peer, installation, instance)) = verifier.verify_exact_replica(proof).map_err(auth::auth_error)? {
                     if !is_handshake {
                         return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
                     }
@@ -456,55 +445,38 @@ impl Service {
                     if resolver.resolve(name, installation, instance).is_none() {
                         return Err(crate::state::placement_changed());
                     }
-                    (Some(peer.to_string()), None, false, false, Some((name.to_owned(), installation, instance)), None)
+                    (Some(peer.to_string()), None, false, false, Some((name.to_owned(), installation, instance)))
                 } else {
                     let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
-                    if let Some((peer, principal)) = verifier.verify_exact_writer_resume(proof, &attachment).map_err(auth::auth_error)? {
-                        if !matches!(kind, CallKind::V1Query | CallKind::V1Capabilities) {
-                            return Err(Status::permission_denied("An exact-read failover proof admits only exact v1 queries and capabilities"));
-                        }
-                        (Some(peer.to_string()), Some(attachment), false, true, None, Some(principal))
-                    } else if let Some(peer) = verifier.verify_exact_writer(proof, &attachment).map_err(auth::auth_error)? {
+                    if let Some(peer) = verifier.verify_exact_writer(proof, &attachment).map_err(auth::auth_error)? {
                         if !is_handshake {
                             return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
                         }
-                        (Some(peer.to_string()), Some(attachment), false, true, None, None)
+                        (Some(peer.to_string()), Some(attachment), false, true, None)
                     } else {
                         let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(auth::auth_error)?;
                         if fresh_replica && !is_handshake {
                             return Err(Status::permission_denied("A replica route requires its fresh Flight handshake"));
                         }
-                        (Some(peer.to_string()), Some(attachment), fresh_replica, false, None, None)
+                        (Some(peer.to_string()), Some(attachment), fresh_replica, false, None)
                     }
                 }
             } else {
-                (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false, None, None)
+                (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false, None)
             };
-            let caller = match (&resumed_principal, capability_chain) {
-                (Some(principal), _) => self.0.auth.authenticate_resumed(principal.as_deref(), peer.as_deref())?,
-                (None, Some(chain)) => self.0.auth.authenticate_capability_chain(
+            let caller = match capability_chain {
+                Some(chain) => self.0.auth.authenticate_capability_chain(
                     chain, transport.and_then(|transport| transport.client_certificate), self.0.node.now(),
                 )?,
-                (None, None) => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??,
+                None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??,
             };
             if (exact_replica.is_some() || exact_writer)
                 && (caller.principal.label_scope().is_some() || caller.principal.workload_grant().is_some())
             {
                 return Err(Status::permission_denied("The exact-read route requires an unscoped principal"));
             }
-            let exact_resume_principal = if exact_replica.is_some() || exact_writer {
-                match &resumed_principal {
-                    Some(principal) => Some(principal.clone().unwrap_or_default()),
-                    None if matches!(credentials, Credentials::None | Credentials::Basic { .. }) => {
-                        Some(caller.principal.user().unwrap_or_default().to_owned())
-                    }
-                    None => None,
-                }
-            } else {
-                None
-            };
-            if self.follower_only() && (!caller.verified_credential || caller.principal.label_scope().is_some()) {
-                return Err(auth::unauthenticated("The assigned follower requires verified unscoped credentials"));
+            if self.follower_only() && (caller.principal.label_scope().is_some() || caller.principal.workload_grant().is_some()) {
+                return Err(Status::permission_denied("The assigned follower requires an unscoped principal"));
             }
             admit_principal(&caller.principal, fresh_replica)?;
             if caller.principal.label_scope().is_some() && requested_database.is_none_or(str::is_empty) {
@@ -534,7 +506,6 @@ impl Service {
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
             let session = Arc::new(ClientSession::<FlightNode>::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
                 placement, fresh_replica,
-                exact_resume_principal,
                 memory.reserve(capacity).map_err(|error| {
                     if kind.uses_unary_permit() { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
                 })?));
@@ -675,16 +646,7 @@ impl FlightService for Service {
         #[cfg(not(feature = "multi"))]
         let admission_error = |status: Status| status;
         let call = self.call_with_kind(&request, 0, CallKind::Handshake).await.map_err(admission_error)?;
-        let exact_resume_principal = if call.minted && call.session.exact_read_only() {
-            call.session.exact_resume_principal.clone()
-        } else { None };
-        let mut reply = result_stream(call, Vec::new()).map_err(admission_error)?;
-        if let Some(principal) = exact_resume_principal {
-            let mut value: tonic::metadata::MetadataValue<_> = principal.parse().map_err(arrow)?;
-            value.set_sensitive(true);
-            reply.metadata_mut().insert(crate::EXACT_FAILOVER_PRINCIPAL_HEADER, value);
-        }
-        Ok(reply)
+        result_stream(call, Vec::new()).map_err(admission_error)
     }
     async fn list_flights(&self, request: Request<flight::Criteria>) -> Result<Response<Self::ListFlightsStream>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn poll_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::PollInfo>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }

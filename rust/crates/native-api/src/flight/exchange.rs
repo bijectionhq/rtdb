@@ -19,7 +19,6 @@ pub struct RequestOrigin {
 
 /// An admitted exchange owns the transport's call lease through the last reply frame.
 pub trait ExchangeCall<D, P, Grant, Cutoff>: Send + Sync {
-    fn verified_credential(&self) -> bool;
     fn origin(&self) -> RequestOrigin;
     fn principal(&self) -> &Arc<P>;
     fn authenticate_subscription(&self, capability_chain: &[u8]) -> rtdb_value::error::Result<Arc<P>>;

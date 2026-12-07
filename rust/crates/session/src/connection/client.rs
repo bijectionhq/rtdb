@@ -43,7 +43,7 @@ impl<D> ResourceOwner<D> {
         }
     }
 }
-pub struct Caller<P> { pub owner: CallerOwner, pub principal: Arc<P>, pub mac: Option<[u8; 32]>, pub verified_credential: bool }
+pub struct Caller<P> { pub owner: CallerOwner, pub principal: Arc<P>, pub mac: Option<[u8; 32]> }
 struct CatalogSelection { name: String, _reservation: Arc<MemoryReservation> }
 enum ClientSessionState<C> {
     Open {
@@ -80,7 +80,6 @@ pub struct ClientSession<B: ClientSessionBackend> {
     pub id: String,
     pub caller: Arc<Caller<B::Principal>>,
     pub fresh_replica: bool,
-    pub exact_resume_principal: Option<String>,
     placement: Option<SessionPlacement<B::Attachment>>,
     state: Mutex<ClientSessionState<B::Connection>>,
     _reservation: Arc<MemoryReservation>,
@@ -88,10 +87,9 @@ pub struct ClientSession<B: ClientSessionBackend> {
 
 impl<B: ClientSessionBackend> ClientSession<B> {
     pub fn new(id: String, caller: Arc<Caller<B::Principal>>, placement: Option<SessionPlacement<B::Attachment>>, fresh_replica: bool,
-        exact_resume_principal: Option<String>, reservation: Arc<MemoryReservation>) -> Self {
+        reservation: Arc<MemoryReservation>) -> Self {
         Self {
             id, caller, placement, fresh_replica,
-            exact_resume_principal,
             state: Mutex::new(ClientSessionState::Open { connections: BTreeMap::new(), catalog: None }),
             _reservation: reservation,
         }

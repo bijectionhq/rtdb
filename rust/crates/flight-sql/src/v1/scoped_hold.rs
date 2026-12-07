@@ -63,9 +63,6 @@ impl Service {
         let driver = database.serving();
         let admitted = self.admit_attached(call, &database, Verb::ScopedAction)?;
         let scope = admitted.scope().ok_or_else(hold_unavailable)?;
-        if !call.session.caller.verified_credential {
-            return Err(hold_unavailable());
-        }
         let reply = match request {
             Request::Retain {
                 hold_id,

@@ -54,10 +54,7 @@ pub fn admit<'a>(
                 hold: None,
             })
         }
-        Permit::Workload(grant) => {
-            if !caller.verified_credential { return Err(denied()); }
-            Admitted::Workload(ports, grant)
-        }
+        Permit::Workload(grant) => Admitted::Workload(ports, grant),
     };
     admitted.check_still_attached()?;
     Ok(admitted)

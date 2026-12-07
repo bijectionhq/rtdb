@@ -469,7 +469,6 @@ struct FootprintCall {
 }
 
 impl ExchangeCall<Attachment, Principal, DeliveryGrant, DeliveryCutoff> for FootprintCall {
-    fn verified_credential(&self) -> bool { true }
     fn origin(&self) -> RequestOrigin { RequestOrigin { certificate: Some([7; 32]), ..Default::default() } }
     fn principal(&self) -> &Arc<Principal> { &self.principal }
     fn authenticate_subscription(&self, _: &[u8]) -> Result<Arc<Principal>> { unreachable!() }

@@ -13,7 +13,6 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 pub const FORWARDED_PEER_HEADER: &str = "x-rtdb-flight-peer";
-pub const EXACT_FAILOVER_PRINCIPAL_HEADER: &str = "x-rtdb-flight-exact-principal";
 pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
     /// Checks the forwarded peer and reports whether the route is restricted to fresh reads.
     fn verify(&self, proof: &str, attachment: &Database) -> Result<(IpAddr, bool)>;
@@ -25,16 +24,6 @@ pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
 
     /// Checks a forwarded peer proof bound to an exact-read writer session.
     fn verify_exact_writer(&self, _proof: &str, _attachment: &Database) -> Result<Option<IpAddr>> {
-        Ok(None)
-    }
-
-    /// Checks a gateway-signed failover resume proof bound to an exact-read warm replica.
-    fn verify_exact_replica_resume(&self, _proof: &str) -> Result<Option<(IpAddr, Uuid, Uuid, Option<String>)>> {
-        Ok(None)
-    }
-
-    /// Checks a gateway-signed failover resume proof bound to an exact-read writer session.
-    fn verify_exact_writer_resume(&self, _proof: &str, _attachment: &Database) -> Result<Option<(IpAddr, Option<String>)>> {
         Ok(None)
     }
 }

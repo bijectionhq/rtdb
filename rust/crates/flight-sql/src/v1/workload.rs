@@ -63,7 +63,7 @@ impl Service {
     }
 
     fn managed_workload_attachment(&self, call: &Call) -> Result<Arc<Database>, Status> {
-        if !call.session.caller.verified_credential
+        if call.session.caller.principal.workload_grant().is_none()
             || self.follower_only()
             || call.session.fresh_replica
         {

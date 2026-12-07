@@ -510,7 +510,7 @@ impl Service {
             return Err(error::unsupported(super::RECEIVER_CLOCK));
         }
         if request.observe_applied_position && (
-            !call.session.caller.verified_credential || admitted.scope().is_some()
+            admitted.scope().is_some()
                 || call.session.fresh_replica
         ) {
             return Err(error::unsupported(super::APPLIED_POSITION));

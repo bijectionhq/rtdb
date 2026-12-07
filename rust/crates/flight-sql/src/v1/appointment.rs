@@ -27,7 +27,7 @@ pub(super) fn owner(call: &Call) -> Option<[u8; 32]> {
 impl Service {
     fn managed_appointment_attachment(&self, call: &Call) -> Result<(Arc<Database>, AppointmentAccess), Status> {
         let caller = &call.session.caller;
-        if !caller.verified_credential || caller.principal.label_scope().is_some()
+        if caller.principal.label_scope().is_some()
             || self.follower_only()
             || call.session.fresh_replica
         {
