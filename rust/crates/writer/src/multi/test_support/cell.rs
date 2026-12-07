@@ -1,7 +1,7 @@
-use rtdb_erasure::{ByReachability, Collected, Reclamation};
+use rtdb_erasure::{Collected, Reclamation};
 use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, pages::Successors};
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
-use rtdb_testkit::WriterCollectionStorage;
+use rtdb_testkit::{FixtureDisposal, WriterCollectionStorage};
 use rtdb_tx::adapter_erase::{EraseRows, ErasedRows};
 
 use crate::domain::{AdapterErasure, Collection, DisposalStep};
@@ -27,27 +27,31 @@ struct FixtureCollection(WriterCollectionStorage);
 #[async_trait::async_trait]
 impl Collection for FixtureCollection {
     async fn dispose(&self, _: &DomainStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep> {
-        ByReachability.dispose(self.0.storage(), pool, ended).await
+        Ok(match self.0.dispose(pool, ended).await? {
+            FixtureDisposal::Gone => DisposalStep::Gone,
+            FixtureDisposal::Deferred => DisposalStep::Deferred,
+            FixtureDisposal::Remaining { until } => DisposalStep::Remaining { until },
+        })
     }
 
-    async fn collect_parked(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
-        ByReachability.collect_parked(storage, pool, db).await
+    async fn collect_parked(&self, _: &DomainStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
+        self.0.collect_parked(pool, db).await
     }
 
-    async fn close_fork_edge(&self, storage: &DomainStorage, parent: &rtdb_log::DatabaseLog, child: Uuid) -> Result<()> {
-        ByReachability.close_fork_edge(storage, parent, child).await
+    async fn close_fork_edge(&self, _: &DomainStorage, parent: &rtdb_log::DatabaseLog, child: Uuid) -> Result<()> {
+        self.0.close_fork_edge(parent, child).await
     }
 
-    async fn audit(&self, storage: &DomainStorage, db: Uuid) -> Result<()> {
-        ByReachability.audit(storage, db).await
+    async fn audit(&self, _: &DomainStorage, db: Uuid) -> Result<()> {
+        self.0.audit(db).await
     }
 
-    async fn page_unfinished_drop(&self, storage: &DomainStorage, db: Uuid, deadline: Option<rtdb_value::timestamp::Timestamp>) {
-        ByReachability.page_unfinished_drop(storage, db, deadline).await
+    async fn page_unfinished_drop(&self, _: &DomainStorage, db: Uuid, deadline: Option<rtdb_value::timestamp::Timestamp>) {
+        self.0.page_unfinished_drop(db, deadline).await
     }
 
-    async fn page_unread_suspension(&self, storage: &DomainStorage, db: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp) {
-        ByReachability.page_unread_suspension(storage, db, end, erase_by).await
+    async fn page_unread_suspension(&self, _: &DomainStorage, db: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp) {
+        self.0.page_unread_suspension(db, end, erase_by).await
     }
 
     async fn collect(

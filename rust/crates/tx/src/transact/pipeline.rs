@@ -1171,23 +1171,23 @@ mod reclaim_tests {
         let mut pipeline = pipeline(&store);
         let class = PlacementClass::PlaceBy { column: "customer".into() };
         let accepted = |receipts: &[Receipt]| assert!(!receipts.iter().any(|receipt| matches!(receipt.outcome, Outcome::Refused { .. })), "{receipts:?}");
-        committed(&mut pipeline, &store, Frame::at(1), &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
-        committed(&mut pipeline, &store, Frame::at(2), &transact(&[2; 16], vec![
+        committed(&mut pipeline, &store, Frame::at(Version(1)), &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
+        committed(&mut pipeline, &store, Frame::at(Version(2)), &transact(&[2; 16], vec![
             Op::Put { table: orders(), rows: vec![order(1, Some("acme")), order(2, Some("zeta"))], if_absent: false },
         ])).await;
         let by_id = transact(&[3; 16], vec![Op::Erase { table: orders(), ids: vec![EntityId::Integer(1)], permit_digest: None }]);
-        assert_eq!(refusal(&mut pipeline, &store, Frame::at(3), &by_id).await, PLACEMENT_LOCALITY, "an _id alone names no place");
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(Version(3)), &by_id).await, PLACEMENT_LOCALITY, "an _id alone names no place");
 
         let placed = transact(&[4; 16], vec![Op::ErasePlaced {
             table: orders(), rows: vec![PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }], permit_digest: None,
         }]);
-        let Decision::Append { position, .. } = decide_at(&mut pipeline, &store, Frame::at(4), &placed).await.unwrap() else { panic!("no append") };
+        let Decision::Append { position, .. } = decide_at(&mut pipeline, &store, Frame::at(Version(4)), &placed).await.unwrap() else { panic!("no append") };
         accepted(&pipeline.acknowledge(position).unwrap());
         let put_then_erase = transact(&[5; 16], vec![
             Op::Put { table: orders(), rows: vec![order(3, Some("acme"))], if_absent: false },
             Op::Erase { table: orders(), ids: vec![EntityId::Integer(3)], permit_digest: None },
         ]);
-        let Decision::Append { position, .. } = decide_at(&mut pipeline, &store, Frame::at(5), &put_then_erase).await.unwrap() else { panic!("no append") };
+        let Decision::Append { position, .. } = decide_at(&mut pipeline, &store, Frame::at(Version(5)), &put_then_erase).await.unwrap() else { panic!("no append") };
         accepted(&pipeline.acknowledge(position).unwrap());
 
         let head = pipeline.read_head(&put_then_erase).unwrap();
@@ -1230,13 +1230,13 @@ mod reclaim_tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
         let class = PlacementClass::PlaceBy { column: "customer".into() };
-        committed(&mut pipeline, &store, Frame::at(1), &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
-        committed(&mut pipeline, &store, Frame::at(2), &transact(&[2; 16], vec![
+        committed(&mut pipeline, &store, Frame::at(Version(1)), &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
+        committed(&mut pipeline, &store, Frame::at(Version(2)), &transact(&[2; 16], vec![
             Op::Put { table: orders(), rows: vec![order(1, Some("acme")), order(2, Some("zeta"))], if_absent: false },
         ])).await;
         let placed = |id: i64, customer: &str| PlacedEntity { id: EntityId::Integer(id), locality: EntityId::String(customer.into()) };
         let delete = transact(&[3; 16], vec![Op::DeletePlaced { table: orders(), rows: vec![placed(1, "acme")], valid: None }]);
-        let Decision::Append { position, record } = decide_at(&mut pipeline, &store, Frame::at(3), &delete).await.unwrap() else { panic!("no append") };
+        let Decision::Append { position, record } = decide_at(&mut pipeline, &store, Frame::at(Version(3)), &delete).await.unwrap() else { panic!("no append") };
         let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else { panic!("a resolved transaction") };
         let keys = pipeline.read_head(&delete).unwrap().snapshot.lineage_keys().clone();
         let at = |id: i64, customer: &str| keys.table(&orders()).at(keys.place_of(&class, &EntityId::String(customer.into())), &EntityId::Integer(id));
@@ -1249,9 +1249,9 @@ mod reclaim_tests {
             Op::Put { table: orders(), rows: vec![order(3, Some("acme"))], if_absent: false },
             Op::Delete { table: orders(), ids: vec![EntityId::Integer(3)], valid: None },
         ]);
-        committed(&mut pipeline, &store, Frame::at(4), &put_then_delete).await;
+        committed(&mut pipeline, &store, Frame::at(Version(4)), &put_then_delete).await;
         let unkeyed = transact(&[5; 16], vec![Op::Delete { table: orders(), ids: vec![EntityId::Integer(2)], valid: None }]);
-        assert_eq!(refusal(&mut pipeline, &store, Frame::at(5), &unkeyed).await, PLACEMENT_LOCALITY, "an _id alone names no place");
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(Version(5)), &unkeyed).await, PLACEMENT_LOCALITY, "an _id alone names no place");
 
         let events = placed_events(&pipeline, &store, &unkeyed, &[at(1, "acme"), at(2, "zeta"), at(3, "acme")]).await;
         let deletes = |events: &[StoredOperation]| events.iter().filter(|operation| matches!(operation, StoredOperation::Delete)).count();
@@ -1271,8 +1271,8 @@ mod reclaim_tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
         let class = PlacementClass::PlaceBy { column: "customer".into() };
-        committed(&mut pipeline, &store, Frame::at(1), &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
-        committed(&mut pipeline, &store, Frame::at(2), &transact(&[2; 16], vec![
+        committed(&mut pipeline, &store, Frame::at(Version(1)), &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
+        committed(&mut pipeline, &store, Frame::at(Version(2)), &transact(&[2; 16], vec![
             Op::Put { table: orders(), rows: vec![order(1, Some("acme"))], if_absent: false },
         ])).await;
         let placed = |id: i64, customer: &str| PlacedEntity { id: EntityId::Integer(id), locality: EntityId::String(customer.into()) };
@@ -1280,12 +1280,12 @@ mod reclaim_tests {
         let put = |customer: &str| Op::Put { table: orders(), rows: vec![order(1, Some(customer))], if_absent: false };
 
         let put_then_delete = transact(&[3; 16], vec![put("zeta"), delete("acme")]);
-        assert_eq!(refusal(&mut pipeline, &store, Frame::at(3), &put_then_delete).await, PLACEMENT_LOCALITY,
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(Version(3)), &put_then_delete).await, PLACEMENT_LOCALITY,
             "a delete at another place after a put is no move");
         let third = transact(&[4; 16], vec![delete("acme"), put("zeta"), put("omega")]);
-        assert_eq!(refusal(&mut pipeline, &store, Frame::at(4), &third).await, PLACEMENT_LOCALITY, "a row moves once in a transaction");
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(Version(4)), &third).await, PLACEMENT_LOCALITY, "a row moves once in a transaction");
         let moved = transact(&[5; 16], vec![delete("acme"), put("zeta")]);
-        committed(&mut pipeline, &store, Frame::at(5), &moved).await;
+        committed(&mut pipeline, &store, Frame::at(Version(5)), &moved).await;
 
         let keys = pipeline.read_head(&moved).unwrap().snapshot.lineage_keys().clone();
         let at = |customer: &str| keys.table(&orders()).at(keys.place_of(&class, &EntityId::String(customer.into())), &EntityId::Integer(1));

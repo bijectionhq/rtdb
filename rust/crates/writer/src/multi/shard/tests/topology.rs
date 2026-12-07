@@ -159,7 +159,7 @@ async fn a_merge_gives_a_shard_s_places_back_and_home_adopts_its_tail_before_it_
     let (_, frame) = database.log.frames().into_iter().find(|(lsn, _)| *lsn == adopted.lsn).unwrap();
     assert_eq!(frame.coordinates.stream, FrameStream::Home, "home appends its Adopted on its own stream");
 
-    let refused = retire(database.writer(ShardId(1), 1).await, &mut one).unwrap_err();
+    let Err(refused) = retire(database.writer(ShardId(1), 1).await, &mut one) else { panic!("a shard writer retired the root of roots") };
     assert_eq!(refused.code, TOPOLOGY_INVALID, "only home's writer keeps the root of roots");
     let ended = retire(one, &mut home).unwrap();
     assert_eq!(ended.cut().basis.position(), written);

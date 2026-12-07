@@ -684,7 +684,7 @@ mod tests {
         let meta = Arc::new(both.meta.advance(head).unwrap());
         first.meta = Arc::clone(&meta);
         both.meta = meta;
-        let restore = RestoreRecord { position: 1, cap: Timestamp(1), at: 5, through: 4, root: [9; 32], kept: None };
+        let restore = RestoreRecord { position: 1, cap: Timestamp(1), at: 5, through: 4, root: [9; 32], kept: None, scope_change: None };
 
         assert_eq!(first.restored(restore.clone()).unwrap_err().code, "rtdb/restore-unflushed");
 

@@ -122,8 +122,8 @@ pub async fn has_registered_root(store: &dyn ObjectStore, db_id: Uuid) -> Result
     Ok(!decode_registry(&bytes)?.live.is_empty())
 }
 
-/// Removes `db_id`'s registry outright, as though it had never registered a root.
-#[cfg(test)]
+/// Removes `db_id`'s registry outright, as though it had never registered a root. For tests, here and in the writer.
+#[doc(hidden)]
 pub async fn forget_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<()> {
     registry(db_id).remove(store).await
 }

@@ -306,7 +306,7 @@ impl Placed {
     pub async fn stop(self) {
         let writers: Vec<_> = self.attached.lock().unwrap().values().map(|attached| Arc::clone(&attached.serving)).collect();
         for serving in writers {
-            serving.handle().handle().shutdown_writer().await.unwrap();
+            serving.handle().shutdown_writer().await.unwrap();
         }
         self.node.shutdown();
         tokio::time::timeout(Duration::from_secs(10), self.driver).await.unwrap().unwrap().unwrap();

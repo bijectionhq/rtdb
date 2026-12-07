@@ -157,7 +157,7 @@ mod tests {
     fn log_tables_test_tx_ops_decoded_retains_custom_union_tags_and_omits_null_struct_fields() {
         let memory = MemoryBudget::new(128 * 1024 * 1024);
         let source = SourceTransaction::new(vec![TxOp::PutDocs {
-            table: TableRef::new("public", "docs"),
+            table: rtdb_value::id::TableRef::new("public", "docs"),
             documents: Documents::new(vec![[("_id".into(), Value::I64(1)), ("missing".into(), Value::Null)].into()], &memory).unwrap(),
             valid_from: None, valid_to: None,
         }], SubmitOptions::default(), &memory).unwrap();

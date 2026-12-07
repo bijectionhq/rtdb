@@ -172,8 +172,9 @@ impl Aggregate {
             .unwrap_or(self.register.groups().len())
     }
 
-    #[cfg(test)]
-    fn replace(&mut self, key: &[u8], before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
+    /// Moves one row's measured size at `key`, as a test recount does, here and in the writer.
+    #[doc(hidden)]
+    pub fn replace(&mut self, key: &[u8], before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
         self.replace_in(self.bucket(key), &[], before.map(Contribution::measured), after.map(Contribution::measured), Timestamp(0))
     }
 

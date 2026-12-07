@@ -1496,7 +1496,7 @@ mod tests {
         let watch = StoreWatch { ranges: vec![range.clone()], after: first, deadline: Instant::now() };
         assert_eq!(writer.store().watch_store(&watch, &cancellation).await.unwrap_err().code, "rtdb.store/derivative-building");
         let changes = StoreChanges::new(vec![range], first, closed, None, 1).unwrap();
-        assert_eq!(writer.changed_store_keys(&changes, &cancellation).await.err().unwrap().code, "rtdb.store/derivative-building");
+        assert_eq!(writer.store().changed_store_keys(&changes, &cancellation).await.err().unwrap().code, "rtdb.store/derivative-building");
 
         let scan_progress = |route: ClosureRoute| StoreRead {
             range: point(&[SCAN_PROGRESS, &route.partition, &route.world, &route.relation].concat()),
@@ -3301,7 +3301,7 @@ mod tests {
         let next_epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let reopened = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
-        assert!(replay.replayed);
+        // The receipt no longer carries a replay flag: a replay is the first receipt again.
         assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
         assert_eq!(seal, original);
 
@@ -3490,9 +3490,9 @@ mod tests {
             value: Bytes::from_static(b"pii"),
         }])).await.unwrap().basis.position();
         clock.store(120, Ordering::SeqCst);
-        let deleted_erased = writer.writes().adapter_submit(epoch, [4; 32], submit(2, 120, vec![adapter::Op::Delete {
-            key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"secret") },
-        }])).await.unwrap().basis.position();
+        let deleted_erased = writer.writes().adapter_submit(epoch, [4; 32], submit(2, 120, vec![adapter::Op::Delete(
+            adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"secret") },
+        )])).await.unwrap().basis.position();
         clock.store(130, Ordering::SeqCst);
         let kept_put = writer.writes().adapter_submit(epoch, [4; 32], submit(3, 130, vec![adapter::Op::Put {
             key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"kept") },
@@ -3673,7 +3673,8 @@ mod tests {
             (filtered_after_edit, cut2, &r2),
         ] {
             let origin = parent_reader.forks().cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
-            let birth = parent_reader.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut).await.unwrap();
+            let at = rtdb_log::applied_cut::Cut { basis: cut.basis, system_time: cut.system_time };
+            let birth = parent_reader.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, at).await.unwrap();
             put_birth_root(cell.storage().store().as_ref(), child, &birth).await.unwrap();
             cell.logs().database_log(Arc::new(cell.logs().handle(1)), child)
                 .adopt_fork(birth.root, birth.basis).await.unwrap();

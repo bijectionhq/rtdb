@@ -708,7 +708,7 @@ fn a_refused_batch_replays_its_original_cut_after_the_requested_time_becomes_adm
     assert!(matches!(new.outcome, BatchOutcome::Writes { .. }));
     view.receipt = Some(RetainedReceipt::Comparable {
         fingerprint: prepared.fingerprint,
-        recorded,
+        recorded: recorded.clone(),
     });
     assert_eq!(
         resolve(&view, PRINCIPAL, &request, Timestamp(135), 0),

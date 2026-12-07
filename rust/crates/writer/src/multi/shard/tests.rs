@@ -102,7 +102,8 @@ fn quarter(first: u8) -> PlaceRange {
 
 fn delete(key: &[u8], anchor: Place) -> Transact {
     Transact {
-        key: key.to_vec(),
+        // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
+        key: [b"rtdb-shard-test/".as_slice(), key].concat(),
         require: Vec::new(),
         window: Window::default(),
         guards: Vec::new(),
@@ -142,10 +143,8 @@ async fn two_shards_write_their_own_places_through_one_home_log() {
 
     // Concurrent batches of both shards: home appends them in arrival order, possibly in one group, and refuses none
     // for the other shard's versions.
-    let (left, right) = tokio::join!(
-        one.transact(&[delete(b"c", ONE), delete(b"d", ONE)]),
-        home.transact(&[delete(b"e", Place::Home)]),
-    );
+    let (left_batch, right_batch) = ([delete(b"c", ONE), delete(b"d", ONE)], [delete(b"e", Place::Home)]);
+    let (left, right) = tokio::join!(one.transact(&left_batch), home.transact(&right_batch));
     let mut versions: Vec<u64> = left.iter().chain(&right).map(version).collect();
     versions.sort_unstable();
     versions.dedup();
@@ -654,7 +653,8 @@ impl ShardPort for Together {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_frames_in_stream_order() {
-    use super::lane::{Job, Lane, Routes};
+    use super::lane::{Job, Lane, Reply, Routes};
+    use super::ShardRequest;
 
     const ROUNDS: u8 = 8;
     let database = Database::new();
@@ -663,7 +663,7 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
     }
     let barrier = Arc::new(tokio::sync::Barrier::new(4));
     let routes = Arc::new(Routes::new(Arc::clone(&database.home)));
-    let trim = Arc::new(TrimGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, TrimLedger::new(1 << 40, logkeeper_contract::Lsn(1))));
+    let trim = Arc::new(TrimGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, TrimLedger::new(1 << 40, rtdb_value::position::Lsn(1))));
     let due = Arc::new(tokio::sync::Notify::new());
     let mut lanes = Vec::new();
     for shard in 0..4 {
@@ -681,7 +681,9 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
         let mut answers = Vec::new();
         for (shard, anchor) in anchors.iter().enumerate() {
             let (reply, answer) = tokio::sync::oneshot::channel();
-            routes.dispatch(Job { request: delete(&[u8::try_from(shard).unwrap(), round], *anchor), hops: 0, reply });
+            routes.dispatch(Job {
+                request: ShardRequest::Plain(delete(&[u8::try_from(shard).unwrap(), round], *anchor)), hops: 0, reply: Reply::Receipt(reply),
+            });
             answers.push(answer);
         }
         let answered = tokio::time::timeout(std::time::Duration::from_secs(10), futures::future::join_all(answers)).await
@@ -972,7 +974,7 @@ async fn a_shard_s_grant_waits_through_the_terminal_of_home_s_timed_global_write
 /// Home's timed declaration that `public.orders` is placed by `customer`, a global record of the visible class.
 fn timed_declaration(before: i64) -> Transact {
     Transact {
-        key: b"declare orders".to_vec(),
+        key: b"declare orders placement".to_vec(),
         require: Vec::new(),
         window: Window { not_before: None, before: Some(Timestamp(before)) },
         guards: Vec::new(),

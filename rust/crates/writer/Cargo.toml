@@ -49,6 +49,7 @@ rtdb-testkit.workspace = true
 async-trait.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
 logkeeper-testkit.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

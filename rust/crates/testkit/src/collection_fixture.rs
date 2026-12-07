@@ -8,7 +8,7 @@ use rtdb_log::{DatabaseLog, WitnessSource};
 use rtdb_store::directory::Registers;
 use {rtdb_keys::lineage::LineageSecrets, rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, timestamp::Timestamp}};
 use uuid::Uuid;
-use rtdb_writer::{Collection, DomainId, DomainOptions, DomainStorage};
+use rtdb_writer::{Collection, DomainId, DomainOptions, DomainStorage, domain::DisposalStep};
 use rtdb_erasure::ByReachability;
 
 
@@ -27,6 +27,36 @@ impl WriterCollectionStorage {
         }
     }
 
+    /// The real disposal pass, its step told as [`FixtureDisposal`]: the writer's own unit tests link a second copy of
+    /// the writer, whose `DisposalStep` they cannot name.
+    pub async fn dispose(&self, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<FixtureDisposal> {
+        Ok(match ByReachability.dispose(&self.0, pool, ended).await? {
+            DisposalStep::Gone => FixtureDisposal::Gone,
+            DisposalStep::Deferred => FixtureDisposal::Deferred,
+            DisposalStep::Remaining { until } => FixtureDisposal::Remaining { until },
+        })
+    }
+
+    pub async fn collect_parked(&self, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
+        ByReachability.collect_parked(&self.0, pool, db).await
+    }
+
+    pub async fn close_fork_edge(&self, parent: &DatabaseLog, child: Uuid) -> Result<()> {
+        ByReachability.close_fork_edge(&self.0, parent, child).await
+    }
+
+    pub async fn audit(&self, db: Uuid) -> Result<()> {
+        ByReachability.audit(&self.0, db).await
+    }
+
+    pub async fn page_unfinished_drop(&self, db: Uuid, deadline: Option<Timestamp>) {
+        ByReachability.page_unfinished_drop(&self.0, db, deadline).await
+    }
+
+    pub async fn page_unread_suspension(&self, db: Uuid, end: u64, erase_by: Timestamp) {
+        ByReachability.page_unread_suspension(&self.0, db, end, erase_by).await
+    }
+
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<()> {
         ByReachability.run_erasures(&self.0, issuer).await
     }
@@ -42,6 +72,14 @@ impl WriterCollectionStorage {
     pub fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
         ByReachability.successors_through(store, units, db, chain)
     }
+}
+
+/// A disposal pass's step, as [`WriterCollectionStorage::dispose`] reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FixtureDisposal {
+    Gone,
+    Deferred,
+    Remaining { until: Timestamp },
 }
 
 /// The real erasure passes over the objects and keys a writer unit test has opened.

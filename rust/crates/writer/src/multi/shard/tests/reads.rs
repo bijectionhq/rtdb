@@ -84,7 +84,8 @@ async fn m1_a_fresh_read_on_one_shard_includes_its_pending_grant_below_a_write_a
     let mut b = database.writer_on(ShardId(2), 1, Arc::clone(&held) as Arc<dyn ShardPort>).await;
     let reader = b.reader();
 
-    let pending = b.transact(&[delete(b"nine", TWO)]);
+    let batch = [delete(b"nine", TWO)];
+    let pending = b.transact(&batch);
     let scenario = async {
         // B was granted its version and has not committed its frame.
         held.entered.notified().await;
@@ -112,7 +113,8 @@ async fn b1_a_fresh_read_across_shards_waits_for_a_grant_on_the_wire() {
     let mut b = database.writer_on(ShardId(2), 1, Arc::clone(&held) as Arc<dyn ShardPort>).await;
     let readers = [a.reader(), b.reader()];
 
-    let pending = b.transact(&[delete(b"nine", TWO)]);
+    let batch = [delete(b"nine", TWO)];
+    let pending = b.transact(&batch);
     let scenario = async {
         // Home granted B its version; the grant is on the wire.
         held.entered.notified().await;

@@ -179,7 +179,7 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     assert_eq!((signed.lower, signed.upper), (Timestamp(5_000), Timestamp(5_000)));
 
     let reader = cell.reader(DATABASE).await;
-    assert!(rtdb_log::signed_time::fresh(reader.keepers.as_ref()).await.is_err(), "an unseated database has no keepers to ask");
+    assert!(rtdb_log::signed_time::fresh(reader.seat.keepers.as_ref()).await.is_err(), "an unseated database has no keepers to ask");
 }
 
 #[tokio::test]
@@ -1386,7 +1386,7 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
-    child.park().await.unwrap();
+    child.flush_writer().park().await.unwrap();
     let before = cell.logs.observer(CHILD).observe_head().await.unwrap();
 
     parent.apply_transaction(&erase(3, 2)).await.unwrap();
@@ -1397,7 +1397,7 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
 
     let mut child = cell.writer(CHILD, 1).await;
     assert!(child.apply_lineage_masks().await.unwrap());
-    child.park().await.unwrap();
+    child.flush_writer().park().await.unwrap();
     let after = cell.logs.observer(CHILD).observe_head().await.unwrap();
     assert!(after.head.version > before.head.version, "applying the inherited erase mask advances the child head version");
 
@@ -1444,7 +1444,7 @@ async fn a_parked_fork_census_recounts_an_inherited_custody_revocation_with_row_
     rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: sealed });
     child.apply_transaction(&child_protected).await.unwrap();
     assert_eq!(child.head().meta.census_aggregate().ungrouped().live_keys, 3);
-    child.park().await.unwrap();
+    child.flush_writer().park().await.unwrap();
     let before = cell.logs.observer(CHILD).observe_head().await.unwrap();
 
     let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
@@ -1458,7 +1458,7 @@ async fn a_parked_fork_census_recounts_an_inherited_custody_revocation_with_row_
 
     let mut child = cell.writer(CHILD, 1).await.with_row_custody().unwrap();
     assert!(child.apply_lineage_masks().await.unwrap());
-    child.park().await.unwrap();
+    child.flush_writer().park().await.unwrap();
     let after = cell.logs.observer(CHILD).observe_head().await.unwrap();
     assert!(after.head.version > before.head.version, "applying the inherited custody revocation advances the child head version");
 
@@ -2347,7 +2347,7 @@ async fn census_store_index_bytes_match_the_live_key_recount_before_and_after_er
         table: store_table(), ids: vec![EntityId::Binary(b"second-key".to_vec())], permit_digest: None,
     })).await.unwrap();
     assert_recount(&writer).await;
-    writer.park().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     assert_recount(&cell.reader(DATABASE).await).await;
 }
 
@@ -2466,7 +2466,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     writer.edit_census_register(replacement).await.unwrap();
     assert_recount(&writer).await;
 
-    writer.park().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     assert_recount(&cell.reader(DATABASE).await).await;
 
     let mut writer = cell.writer(DATABASE, 2).await;
@@ -3425,7 +3425,7 @@ async fn a_childs_disposal_does_not_wait_on_its_parents_owed_destroy_and_the_fou
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
-    cell.writer(CHILD, 1).await.park().await.unwrap();
+    cell.writer(CHILD, 1).await.flush_writer().park().await.unwrap();
     drop(parent);
     cell.storage.owe_custody_destroy(DATABASE, DATABASE, [6; 16], u64::MAX, Timestamp(i64::MAX)).await.unwrap();
     let lineage = rtdb_unit_store::crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
@@ -3535,7 +3535,7 @@ async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_log::
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut lost = cell.writer(DATABASE, 1).await;
-    lost.transact(&put(1, 1, "shared")).await.unwrap();
+    lost.writes().transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = lost.forks().retained_root(None).await.unwrap();
     lost.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
@@ -3546,9 +3546,9 @@ async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_log::
 /// Roots `CHILD`, the successor, on a root of its own, and closes the fork edge its birth opened.
 async fn root_the_successor(cell: &Cell) {
     let mut successor = cell.writer(CHILD, 1).await;
-    successor.transact(&put(3, 3, "successor")).await.unwrap();
+    successor.writes().transact(&put(3, 3, "successor")).await.unwrap();
     successor.forks().retained_root(None).await.unwrap();
-    successor.park().await.unwrap();
+    successor.flush_writer().park().await.unwrap();
     Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 }
 
@@ -3556,9 +3556,9 @@ async fn root_the_successor(cell: &Cell) {
 async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_successor_reads_its_birth_cut() {
     let (cell, mut lost, birth) = a_lost_database_and_its_successor().await;
     let shared = stored_keys(&cell).await;
-    lost.transact(&put(2, 2, "only the lost database")).await.unwrap();
+    lost.writes().transact(&put(2, 2, "only the lost database")).await.unwrap();
     lost.forks().retained_root(None).await.unwrap();
-    lost.park().await.unwrap();
+    lost.flush_writer().park().await.unwrap();
     let only_lost: std::collections::BTreeSet<_> = stored_keys(&cell).await.difference(&shared)
         .filter(|key| key.as_str().starts_with("catalog/") || key.as_str().starts_with("~objects/")).cloned().collect();
     assert!(!only_lost.is_empty(), "the lost database's last root reaches files of its own");
@@ -3589,7 +3589,7 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
 #[tokio::test]
 async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     let (cell, mut lost, _) = a_lost_database_and_its_successor().await;
-    lost.park().await.unwrap();
+    lost.flush_writer().park().await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let reclamation = Reclamation::over(cell.passes.storage());
@@ -3619,7 +3619,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
 #[tokio::test]
 async fn a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it() {
     let (cell, mut lost, _) = a_lost_database_and_its_successor().await;
-    lost.park().await.unwrap();
+    lost.flush_writer().park().await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let reclamation = Reclamation::over(cell.passes.storage());
@@ -3641,7 +3641,7 @@ async fn a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it(
 #[tokio::test]
 async fn dropping_an_unrooted_loss_successor_releases_and_collects_its_predecessor() {
     let (cell, mut lost, _) = a_lost_database_and_its_successor().await;
-    lost.park().await.unwrap();
+    lost.flush_writer().park().await.unwrap();
     Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
     let store = cell.store.as_ref();
     assert!(!rtdb_unit_store::root_registry::has_registered_root(store, CHILD).await.unwrap());
@@ -4195,6 +4195,7 @@ async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
 
 #[test]
 fn a_committed_head_agrees_with_the_log_until_a_masking_record_passes_it() {
+    use rtdb_log::segment_log::QuorumHead;
     let committed = 7;
     assert!(QuorumHead { head: 7, last_masking: 3 }.agrees_through(committed).unwrap());
     assert!(QuorumHead { head: 12, last_masking: 7 }.agrees_through(committed).unwrap(), "rows written past it");

@@ -14,7 +14,7 @@ pub(super) struct Contribution {
     pub(super) custody_group: Option<[u8; 16]>,
 }
 
-#[cfg(test)]
+// Also behind `Aggregate::replace`, which test recounts outside this crate call.
 impl Contribution {
     pub(super) fn measured(size: RowSize) -> Self {
         Self { size, counter: 0, system_from: Timestamp(0), ordinal: 0, custody_group: None }

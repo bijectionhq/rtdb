@@ -32,11 +32,11 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Created { database: Uuid::from_u128(12), history: Uuid::from_u128(13), writer_epoch: 2 },
         Record::StorePurgeFloor {
             since: Basis::new([0xab; 16], u64::MAX),
-            keep_from: u64::MAX - 1,
+            keep_from: rtdb_value::position::Version(u64::MAX - 1),
         },
         Record::StorePurgeReclaim {
             since: Basis::new([0xab; 16], u64::MAX),
-            keep_from: u64::MAX - 1,
+            keep_from: rtdb_value::position::Version(u64::MAX - 1),
             clock: StorePurgeClock { census_micros: 7, lower_bound_micros: 8 },
         },
         Record::publish(&publication(), files()).unwrap(),
@@ -287,7 +287,7 @@ fn root_publish() -> kernel::RootPublish {
 fn store_purge_census_requires_ordered_clock_coverage() {
     let since = Basis::new([0xab; 16], 8);
     let record = |census_micros, lower_bound_micros| Record::StorePurgeReclaim {
-        since, keep_from: 7, clock: StorePurgeClock { census_micros, lower_bound_micros },
+        since, keep_from: rtdb_value::position::Version(7), clock: StorePurgeClock { census_micros, lower_bound_micros },
     };
     assert!(record(7, 6).encode().is_err());
     assert!(record(-1, 6).encode().is_err());

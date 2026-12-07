@@ -186,7 +186,7 @@ mod tests {
 
         let head = state.head();
         let position = head.cut().basis.position() + 1;
-        let mut admission = Admission::read(state.memory())?;
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(state.memory())?;
         let keys = state.read_keys(request, None);
         let (decision, _) = read_until(head, storage, &mut admission, keys, |reads| {
             Ok(match state.resolve(request, reads, position, now, &[ROW_CUSTODY, TRANSACT_REQUIRES], claims)? {
@@ -401,7 +401,8 @@ mod tests {
         commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
         let memory = MemoryBudget::new(1 << 24);
         let files = rtdb_cell::database_handle::read_files::DatabaseFiles::from(storage);
-        let source = ChangeSource { head: state.head(), storage: &files, memory: &memory, floor: 0, generation: None };
+        let captured = rtdb_cell::database_handle::read_capture::CapturedHead::from(state.head().clone());
+        let source = ChangeSource { head: &captured, storage: &files, memory: &memory, floor: 0, generation: None };
         let request = Changes {
             tables: BTreeSet::from([documents()]), after: None, until: None,
             order: ChangeOrder::Ascending, images: ChangeImages::After, limit: 16, wait: std::time::Duration::ZERO,

@@ -240,6 +240,7 @@ impl AdoptedHead {
     }
 }
 
+#[derive(Debug)]
 pub enum FrameTime {
     Control,
     Batch(i64),

@@ -78,7 +78,7 @@ async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_pa
     let head = writer.head();
     assert_eq!(head.meta.census_aggregate().groups().collect::<Vec<_>>(), vec![("rows", Totals::default())]);
     assert_recount(&writer).await;
-    writer.park().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     assert_recount(&cell.reader(DATABASE).await).await;
 }
 
@@ -107,7 +107,7 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
         let (name, counter) = head.meta.census_aggregate().counters().next().unwrap();
         assert_eq!((name, counter.value, counter.moment.value()), ("balance", expected, moment));
     }
-    writer.park().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     let reader = cell.reader(DATABASE).await;
     let head = reader.head();
     let (name, counter) = head.meta.census_aggregate().counters().next().unwrap();
@@ -148,7 +148,7 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
         ("rows", recount_fork_byte_rows(rows.iter().filter(|(key, _)| key.starts_with(b"d/")))),
     ]);
     assert_eq!(census.ungrouped(), recount_fork_byte_rows(rows.iter().filter(|(key, _)| !key.starts_with(b"d/"))));
-    writer.park().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     assert_eq!(cell.reader(DATABASE).await.head().meta.census_aggregate(), census);
 }
 
@@ -178,7 +178,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
     let later = submission(&cell, &parent, 2, vec![], vec![put_value(b"left/a", b"later"), put_value(b"left/b", b"after cut")]);
     submit(&mut parent, epoch, later).await;
-    parent.park().await.unwrap();
+    parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_database(DATABASE).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
@@ -283,7 +283,7 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
         put_value(b"d/after", b"post-cut"),
     ]);
     submit(&mut parent, epoch, later).await;
-    parent.park().await.unwrap();
+    parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_database(DATABASE).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
@@ -559,14 +559,16 @@ async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
 
-    let stale = writer.writes().adapter_submit(epoch + 1, PRINCIPAL, submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")])).await;
+    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let stale = writer.writes().adapter_submit(epoch + 1, PRINCIPAL, first).await;
     let error = stale.unwrap_err();
     assert_eq!(error.code, ADAPTER_FENCED, "a binding to another epoch");
     assert_eq!(error.context.get("epoch").and_then(|epoch| epoch.as_u64()), Some(epoch));
 
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
     assert_eq!(handed.epoch, epoch);
-    let after = writer.writes().adapter_submit(epoch, PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")])).await;
+    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
+    let after = writer.writes().adapter_submit(epoch, PRINCIPAL, second).await;
     assert_eq!(after.unwrap_err().code, ADAPTER_FENCED, "the departed writer's binding no longer applies");
 
     let successor = cell.writer(DATABASE, 2).await;
@@ -606,9 +608,9 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
-    let Sealed::Hot { head: sealed, writer } = log.heads.seal(&log.db, HeadVersion(handed.version), Next::Hot { checkpoint: None }).await.unwrap()
+    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads.seal(&log.db, HeadVersion(handed.version), Next::Hot { checkpoint: None }).await.unwrap()
     else { panic!("a seal to Hot returns the writer") };
-    let won = Won::failover(log, writer, cell.store.as_ref(), sealed).await.unwrap();
+    let won = Won::failover(log, keeper_writer, cell.store.as_ref(), sealed).await.unwrap();
     writer.seat_lifecycle().open_writer(won).await.unwrap();
     assert!(!writer.seat_status().handed_off());
     assert_eq!(writer.role(), Role::Writer(rtdb_log::segment_log::Epoch(handed.version + 1)));

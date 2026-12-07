@@ -1186,7 +1186,7 @@ mod chunk_tests {
             live = live.append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap())), Timestamp(tx)).unwrap();
         }
         assert_eq!(live.relation().len(), 128);
-        assert_eq!(live.row_count, 8192);
+        assert_eq!(live.row_count(), 8192);
         drop(live);
         assert_eq!(memory.used_bytes(), 0);
     }

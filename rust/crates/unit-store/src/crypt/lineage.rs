@@ -456,7 +456,8 @@ pub async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item =
     Ok(links)
 }
 
-#[cfg(test)]
+/// `parent`'s fork edges, for tests here and in the writer.
+#[doc(hidden)]
 pub async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkEdges> {
     Ok(lineage(store, parent).await?.edges)
 }

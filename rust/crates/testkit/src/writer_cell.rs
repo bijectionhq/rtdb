@@ -96,7 +96,7 @@ macro_rules! writer_cell_fixture {
 
         /// Keyrings in memory, leased on `clock`.
         fn leased_keyrings(clock: &Arc<ManualClock>) -> Arc<UnitKeyrings> {
-            futures::executor::block_on($crate::keyrings::memory_keyrings(clock)).expect("a key home in memory opens")
+            futures::executor::block_on($crate::keyrings::memory_keyrings(clock.clone())).expect("a key home in memory opens")
         }
 
         impl Cell {
@@ -177,7 +177,7 @@ macro_rules! writer_cell_fixture {
                     clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
                     disposal_pace: Duration::from_secs(60),
                     artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
-                    search_audit: Arc::new(rtdb_search::SearchRunAudit),
+                    search_audit: Arc::new($crate::__search::SearchRunAudit),
                     read_cache: None,
                     plaintext_cache: None,
                     lineage_secrets,

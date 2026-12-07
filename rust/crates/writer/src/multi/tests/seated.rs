@@ -572,7 +572,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let recorded = recorded.unwrap();
     let at = Lsn(predecessor.value.recorded().0 + 1);
     assert!(!log.holds_key(parked_segment.id));
-    assert_eq!(sealed.value.recorded().0, at);
+    assert_eq!(sealed.value.recorded(), at);
     assert_eq!(recorded.restore.position, cap);
     assert_eq!(recorded.restore.at, at.0);
 
@@ -783,7 +783,7 @@ async fn a_created_database_seals_and_archives_its_singleton_birth_with_history_
     let history = Uuid::from_u128(0x9999);
     let empty = ColdImage::empty_with_history(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history).unwrap();
     rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty).await.unwrap();
-    let handle = log.handle(DATABASE);
+    let handle = log.log(&cell, KEY, DATABASE);
     let head = handle.heads.birth(&handle.db, logkeeper_contract::Birth::empty(handle.db.db, empty.root)).await.unwrap();
     let mut writer = wake(&cell, &handle, head).await;
     let segment = writer.db_log.seat().unwrap().segment();
@@ -1371,8 +1371,9 @@ async fn parked_with_two_rows(cell: &Cell, handle: &DatabaseLog, cold: Versioned
 async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> MultiDatabase {
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
     let reclamation = Reclamation::over(cell.passes.storage());
+    let mut forks = parent.forks();
     let (forked, pass) = futures::join!(
-        parent.forks().fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW),
+        forks.fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW),
         reclamation.collect_db(handle),
     );
     let (forked, basis) = forked.unwrap();
@@ -1790,7 +1791,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
     let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-    let cold = forked.cold(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    let cold = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
     let child = handle.sibling(CHILD).adopt_fork(cold.root.clone(), forked.basis()).await.unwrap();
     let Head::Cold(logkeeper_contract::ColdImage { basis: child_root_basis, .. }) = child.value.clone() else { panic!("a fork child is born parked") };
@@ -1819,7 +1820,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
     let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-    let cold = forked.cold(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    let cold = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
     let born = handle.sibling(CHILD).adopt_fork(cold.root.clone(), forked.basis()).await.unwrap();
     let (parent, _) = fork_parent(&born.value);
@@ -2410,6 +2411,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
 /// stream in the root's own group, as today's root does: no sketch page the root names was taken from an erased value.
 #[tokio::test]
 async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_the_erased_table_s_sketches() {
+    use rtdb_tx::log_entry::RecordLog as _;
     use crate::multi::shard::CatalogFlush;
     use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
     use rtdb_format::log_record::Record;

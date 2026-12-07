@@ -445,7 +445,7 @@ impl ArrowDocuments {
 
 
 
-    #[cfg(test)]
+    /// The documents as rows, for tests here and in the crates that resolve submissions.
     pub fn to_rows(&self, omit_nulls: bool, memory: &Arc<MemoryBudget>) -> Result<Documents> {
         Documents::read_arrow(&self.array, Arc::clone(&self.layout), omit_nulls, memory)
     }

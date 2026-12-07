@@ -1347,7 +1347,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let names = rtdb_testkit::keys::object_name_key();
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let empty = BoundedCatalog::empty(database_id(), registry(), Arc::clone(&store), names.clone(), Arc::clone(&cache));
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
         let mut published = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
         let root = written(&published, &empty, &store).await;
         assert!(published.is_resident(&table()));
@@ -1367,7 +1367,7 @@ mod tests {
         let names = rtdb_testkit::keys::object_name_key();
         let budget = MemoryBudget::new(1 << 20);
         let cache = PageCache::new(Arc::clone(&budget));
-        let empty = BoundedCatalog::empty(database_id(), registry(), Arc::clone(&store), names.clone(), Arc::clone(&cache));
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
         let published = empty.step(Pos(2), &flush(0, 1, 100)).unwrap().with_fold_meta(&FoldMeta::new([1; 16])).unwrap();
         let root = written(&published, &empty, &store).await;
         let first = BoundedCatalog::install(root, store.clone(), names.clone(), Arc::clone(&cache)).await.unwrap();
@@ -2032,7 +2032,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let keys = rtdb_testkit::keys::object_name_key();
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let empty = BoundedCatalog::empty(database_id(), registry(), Arc::clone(&store), keys.clone(), Arc::clone(&cache));
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
         let mut meta = FoldMeta::new([1; 16]);
         let at = Timestamp(1);
         let valid = Interval::new(at, Timestamp::MAX)?;
@@ -2049,7 +2049,7 @@ mod tests {
         let first = empty.with_fold_meta(&meta)?;
         assert!(first.write_delta(&empty, Lsn(1))?.pages.len() > 256);
         let root = written(&first, &empty, &store).await;
-        let reopened = BoundedCatalog::install(root, Arc::clone(&store), keys, cache).await?;
+        let reopened = BoundedCatalog::install(root, store.clone(), keys, cache).await?;
         let mut meta = reopened.fold_meta::<FoldMeta>()?.unwrap();
         assert_eq!(meta.census_aggregate().ungrouped().live_keys, 4096);
 
@@ -2076,7 +2076,7 @@ mod tests {
         let keys = rtdb_testkit::keys::object_name_key();
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
         let db = uuid::Uuid::from_u128(19);
-        let catalog = BoundedCatalog::empty(super::database_id(db), registry(), Arc::clone(&raw_store), keys.clone(), cache);
+        let catalog = BoundedCatalog::empty(super::database_id(db), registry(), raw_store.clone(), keys.clone(), cache);
 
         let mut census = CensusFold::empty(CensusRegister::ungrouped());
         let at = Timestamp(10);

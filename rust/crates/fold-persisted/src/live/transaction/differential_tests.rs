@@ -203,11 +203,11 @@ fn growing_relation_exceeds_trie_log_limit_with_stable_prefix_and_no_orphaned_sl
             snapshots.push((id as u32 + 1, live.clone()));
         }
     }
-    assert_eq!(live.relation.len(), beyond_limit);
+    assert_eq!(live.relation().len(), beyond_limit);
     assert_eq!(live.row_count(), beyond_limit as u32);
     for (prefix_rows, snap) in &snapshots {
         assert_eq!(snap.row_count(), *prefix_rows);
-        assert_eq!(snap.relation.len(), *prefix_rows as usize);
+        assert_eq!(snap.relation().len(), *prefix_rows as usize);
         assert!(snap.header(*prefix_rows).is_err());
         for row in 0..*prefix_rows {
             assert_eq!(snap.locate(row).unwrap(), (row, 0));

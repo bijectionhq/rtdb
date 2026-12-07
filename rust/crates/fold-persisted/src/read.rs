@@ -239,7 +239,7 @@ mod tests {
         let docs = TableRef::new("public", "docs");
         let version = |group: Option<[u8; 16]>, operation: fn(StructFields<Value>) -> StoredOperation| StoredEvent {
             position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10),
-            valid_time: Interval::ALL, recency: None,
+            valid_time: rtdb_value::time::Interval::ALL, recency: None,
             operation: operation(StructFields::from_iter(group.map(|group| {
                 (rtdb_format::CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec()))
             }))),

@@ -21,6 +21,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 rtdb-testkit.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

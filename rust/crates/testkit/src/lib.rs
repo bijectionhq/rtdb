@@ -2,7 +2,10 @@
 
 pub mod cell;
 mod collection_fixture;
-pub use collection_fixture::{WriterCollectionStorage, collection_fixture};
+pub use collection_fixture::{FixtureDisposal, WriterCollectionStorage, collection_fixture};
+/// The search audit [`writer_cell_fixture`] wires in, reachable from crates without their own dependency on it.
+#[doc(hidden)]
+pub use rtdb_search as __search;
 pub mod filesystem;
 pub mod identity;
 pub mod keyrings;

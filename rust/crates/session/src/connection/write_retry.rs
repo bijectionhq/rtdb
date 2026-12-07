@@ -255,6 +255,7 @@ fn read_conflict() -> Anomaly {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    use rtdb_value::timestamp::Timestamp;
 
     #[test]
     fn a_retried_write_keys_its_attempts_as_its_first_try_did_and_another_user_or_key_does_not() {
@@ -420,9 +421,11 @@ mod tests {
             tokio::time::sleep(RESEND_PAUSE / 2).await;
             writer.0.lock().unwrap().down = false;
         };
-        let (decided, ()) = tokio::join!(run(&writer, &mut Resolutions::default()), recover);
+        let mut resolutions = Resolutions::default();
+        let (decided, ()) = tokio::join!(run(&writer, &mut resolutions), recover);
         let (key, Decided::Receipt(answer)) = decided.unwrap() else { panic!("the write is answered a receipt") };
-        assert_eq!(key, RetryKey::new(Some("alice"), &Some("order-7".into())).attempt(0), "no new attempt key is started");
+        let client_key = Some("order-7".into());
+        assert_eq!(key, RetryKey::new(Some("alice"), &client_key).attempt(0), "no new attempt key is started");
         assert_eq!((answer.outcome, answer.replayed), (Outcome::Then, true));
         assert_eq!(writer.0.lock().unwrap().applied, 1);
     }
@@ -437,7 +440,7 @@ mod tests {
         let retry = RetryKey::new(Some("alice"), &None);
         let refused = decide(&writer, &retry, [9; 32], read, &mut resolutions, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code, "rtdb/serialization-failure");
-        assert_eq!(refused.context.get("sql-state"), Some(&Value::from("40001")));
+        assert_eq!(refused.context.get("sql-state"), Some(&serde_json::Value::from("40001")));
         assert_eq!(resolutions.0, 0, "the transaction is not resolved again");
         assert!(conflicts::interactive() > before);
     }
