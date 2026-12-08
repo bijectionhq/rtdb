@@ -60,7 +60,8 @@ fn erasure_storage(opener: &DatabaseOpener, collection: &TestCollection, erase_a
         collection.registers.clone(),
         Arc::clone(opener.incidents()),
         Arc::new(TestParkedFloor(opener.clone())),
-    ).with_object_retirement(collection.objects.clone())
+        collection.objects.clone(),
+    )
 }
 
 pub(crate) struct TestCollection {
@@ -344,7 +345,7 @@ impl Cell {
         let reads = Probe::new();
         let (opened, retirement) = leaf.open_decorated(&StorageRoot::root(), |blob| reads.decorate(blob))
             .expect("a memory leaf opens at its root");
-        let objects = ObjectRetirement::Provider(Arc::new(retirement));
+        let objects = ObjectRetirement::new(Arc::new(retirement));
         let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over the leaf");
         let store: Arc<UnitStore> = Arc::new(units.clone());
@@ -372,7 +373,7 @@ impl Cell {
             rtdb_store::directory::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
         let collection = Arc::new(TestCollection::new(
-            rtdb_erasure::ByReachability::retiring_objects(objects.clone()), objects, &units,
+            rtdb_erasure::ByReachability::without_retirement(), objects, &units,
             rtdb_store::directory::Registers::new(spaces.registers),
         ));
         let storage = DatabaseOpener::new(OpenerParts {

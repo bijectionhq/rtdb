@@ -120,7 +120,8 @@ fn fixture() -> (Fixture, Arc<UnitStore>) {
         rtdb_store::directory::Registers::new(spaces.registers),
         Arc::new(rtdb_observe::reclaim::ReclaimIncidents::default()),
         Arc::new(NoopParkedFloor),
-    ).with_object_retirement(ObjectRetirement::Provider(Arc::new(retirement)));
+        ObjectRetirement::new(Arc::new(retirement)),
+    );
     let roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
     roots.read_objects(unit_store);
     let world = MemoryLog::world(Duration::from_millis(100));

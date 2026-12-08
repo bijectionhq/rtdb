@@ -84,6 +84,7 @@ impl ErasureStorage {
         reclaim_registers: Registers,
         incidents: Arc<ReclaimIncidents>,
         parked_floor: Arc<dyn ParkedFloorReader>,
+        object_retirement: ObjectRetirement,
     ) -> Self {
         Self {
             domain,
@@ -95,13 +96,8 @@ impl ErasureStorage {
             reclaim_registers,
             incidents,
             parked_floor,
-            object_retirement: ObjectRetirement::Store,
+            object_retirement,
         }
-    }
-
-    pub fn with_object_retirement(mut self, object_retirement: ObjectRetirement) -> Self {
-        self.object_retirement = object_retirement;
-        self
     }
 
     pub fn object_retirement(&self) -> &ObjectRetirement {

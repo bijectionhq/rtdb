@@ -13,6 +13,7 @@ use rtdb_observe::reclaim::ReclaimIncidents;
 use rtdb_store::{directory::{Registers, log_ended::LogEnded}, fork_upload::staging::ForkStaging, register::Db};
 use rtdb_unit_store::{
     crypt::{KeyService, StorageDomain, lineage_secrets::KeyHomeLineageSecrets},
+    retirement::ObjectRetirement,
     unit_store::UnitStore,
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -39,6 +40,8 @@ pub struct CollectionParts {
     pub incidents: Arc<ReclaimIncidents>,
     /// Whether a terminal decision retains a database's root; `None` retains none.
     pub terminals: Option<Arc<dyn TerminalRetentionReader>>,
+    /// The provider's retirement handle, through which collection alone deletes the domain's objects (Pass L §3.1).
+    pub objects: ObjectRetirement,
 }
 
 /// Passive: the storage domain's collection and erase passes, as the cell's timers and agents ask for them and as the
@@ -55,6 +58,7 @@ pub struct DomainCollection {
     registers: Registers,
     incidents: Arc<ReclaimIncidents>,
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
+    objects: ObjectRetirement,
 }
 
 /// The erase and collection settings of a domain whose databases are opened with `settings`.
@@ -76,10 +80,10 @@ pub fn erasure_options(
 
 impl DomainCollection {
     pub fn new(reach: ByReachability, parts: CollectionParts) -> Self {
-        let CollectionParts { domain, units, keys, options, registers, incidents, terminals } = parts;
+        let CollectionParts { domain, units, keys, options, registers, incidents, terminals, objects } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(units.keys().lineages()));
-        Self { reach, domain, units, store, keys, options, families, registers, incidents, terminals }
+        Self { reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects }
     }
 
     /// The domain's passes as `rtdb-erasure` runs them, reading a parked database's floor through `opener`.
@@ -94,6 +98,7 @@ impl DomainCollection {
             self.registers.clone(),
             Arc::clone(&self.incidents),
             Arc::new(OpenedParkedFloor { opener: opener.clone(), terminals: self.terminals.clone() }),
+            self.objects.clone(),
         )
     }
 

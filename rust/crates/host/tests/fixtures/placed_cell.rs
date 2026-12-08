@@ -3,7 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_blob::{RetirementHandle, StorageRoot, memory::MemoryBlobStore};
+use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_fold_persisted::{catalog::Limits, derived::DerivedBuilder};
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
@@ -34,8 +34,6 @@ pub struct PlacedCell {
     collection: Arc<rtdb_cell::DomainCollection>,
     /// The provider leaf the domain is opened at, for a test that loses objects past the domain's retirement.
     leaf: Arc<MemoryBlobStore>,
-    /// The leaf's object retirement, which the cell's collection and disposal delete through.
-    retirement: Arc<RetirementHandle>,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
 }
@@ -76,13 +74,12 @@ impl PlacedCell {
         let (opened, retirement) = leaf
             .open_with_retirement(&StorageRoot::root())
             .expect("a memory leaf opens at its root");
-        let retirement = Arc::new(retirement);
         let (units, spaces) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
         let (keys, key_retirement) = LocalKeyService::default().with_retirement::<rtdb_reclaim::CondemnedSeries>();
         let domain = StorageDomain::new("test").unwrap();
         let incidents = Arc::new(rtdb_observe::reclaim::ReclaimIncidents::default());
         let collection = Arc::new(rtdb_cell::DomainCollection::new(
-            ByReachability::new(key_retirement, ObjectRetirement::Provider(Arc::clone(&retirement))),
+            ByReachability::new(key_retirement),
             rtdb_cell::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
@@ -91,6 +88,7 @@ impl PlacedCell {
                 registers: rtdb_store::directory::Registers::new(spaces.registers),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
+                objects: ObjectRetirement::new(Arc::new(retirement)),
             },
         ));
         let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
@@ -114,7 +112,7 @@ impl PlacedCell {
         let store = Arc::clone(opener.store());
         let logs = CellLogs::new(opener, jobs, store).with_limits(LIMITS);
         logs.set_keeper_interval(0, 1);
-        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, retirement, lease }
+        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease }
     }
 
     /// The same cell, whose writers opened from here on run under the cell bound `erase_inflight`.
@@ -122,7 +120,7 @@ impl PlacedCell {
         let logs = self.logs.with_storage(self.logs.storage().reconfigured(|settings| settings.erase_inflight = erase_inflight));
         Self {
             memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, collection: Arc::clone(&self.collection), leaf: Arc::clone(&self.leaf),
-            retirement: Arc::clone(&self.retirement), lease: Arc::clone(&self.lease),
+            lease: Arc::clone(&self.lease),
         }
     }
 
@@ -183,7 +181,7 @@ impl PlacedCell {
 
     /// The collection, disposal and erase passes over the cell's domain, deleting through the leaf's retirement.
     pub fn collector(&self) -> Collector {
-        let storage = self.collection.erasure(self.logs.storage()).with_object_retirement(ObjectRetirement::Provider(Arc::clone(&self.retirement)));
+        let storage = self.collection.erasure(self.logs.storage());
         Collector::over(&storage, self.logs.keeper_time(Uuid::from_u128(1)))
     }
 

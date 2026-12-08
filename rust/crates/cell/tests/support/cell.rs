@@ -151,10 +151,7 @@ impl FakeStorage {
             let domain = StorageDomain::new("test").unwrap();
             let incidents: Arc<_> = Arc::default();
             let collection = Arc::new(rtdb_cell::DomainCollection::new(
-                ByReachability::new(
-                    key_retirement,
-                    rtdb_unit_store::retirement::ObjectRetirement::Provider(Arc::new(retirement)),
-                ),
+                ByReachability::new(key_retirement),
                 rtdb_cell::CollectionParts {
                     domain: domain.clone(),
                     units: units.clone(),
@@ -167,6 +164,7 @@ impl FakeStorage {
                     registers: rtdb_store::directory::Registers::new(spaces.registers),
                     incidents: Arc::clone(&incidents),
                     terminals: None,
+                    objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(retirement)),
                 },
             ));
             let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(

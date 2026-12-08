@@ -240,7 +240,7 @@ impl Cell {
         let (reads, faults) = (Probe::new(), Probe::new());
         let (opened, retirement) = leaf.open_decorated(&StorageRoot::root(), |blob| reads.decorate(blob))
             .expect("a memory leaf opens at its root");
-        let objects = ObjectRetirement::Provider(Arc::new(retirement));
+        let objects = ObjectRetirement::new(Arc::new(retirement));
         let (domain_units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over the leaf");
         let (faulted, _) = leaf.open_decorated(&StorageRoot::root(), |blob| faults.decorate(reads.decorate(blob)))
@@ -281,7 +281,7 @@ impl Cell {
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
             incidents: Arc::clone(&incidents),
             reclaim: Arc::new(DomainCollection {
-                reach: ByReachability::retiring_objects(objects.clone()), objects: objects.clone(), registers: registers.clone(),
+                reach: ByReachability::without_retirement(), objects: objects.clone(), registers: registers.clone(),
             }),
             ports: PoolPorts { masking_marks: Some(masking_marks()), ..PoolPorts::default() },
         });
@@ -293,7 +293,7 @@ impl Cell {
             settings,
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
             incidents,
-            reclaim: Arc::new(FixtureCollection(passes.clone(), objects.clone())),
+            reclaim: Arc::new(FixtureCollection(passes.clone())),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()),
                 row_deadline_store: Some(rtdb_store::register::RegisterStore::in_memory()),
@@ -434,7 +434,8 @@ fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_store::directory::Re
         registers,
         Arc::clone(opener.incidents()),
         Arc::new(WriterParkedFloor(opener.clone())),
-    ).with_object_retirement(objects)
+        objects,
+    )
 }
 
 /// The passes over whichever opener asks, as the cell's collection runs them.
@@ -470,7 +471,7 @@ impl rtdb_maintenance::jobs::SuccessorSource for DomainCollection {
 
 /// The cell's passes, whichever opener asks: a writer's collection and erasures run over the unfaulted store, retiring
 /// objects through the leaf's retirement.
-struct FixtureCollection(ErasureStorage, ObjectRetirement);
+struct FixtureCollection(ErasureStorage);
 
 #[async_trait::async_trait]
 impl DomainReclaim for FixtureCollection {
@@ -478,21 +479,21 @@ impl DomainReclaim for FixtureCollection {
         &self, _: &DatabaseOpener, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
-        ByReachability::retiring_objects(self.1.clone()).collect(&self.0, log, head).await
+        ByReachability::without_retirement().collect(&self.0, log, head).await
     }
 
     async fn run_erasures(&self, _: &DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
-        ByReachability::retiring_objects(self.1.clone()).run_erasures(&self.0, time, issuer).await
+        ByReachability::without_retirement().run_erasures(&self.0, time, issuer).await
     }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for FixtureCollection {
     fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
-        ByReachability::retiring_objects(self.1.clone()).followed_successors(store, units, db)
+        ByReachability::without_retirement().followed_successors(store, units, db)
     }
 
     fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
-        ByReachability::retiring_objects(self.1.clone()).successors_through(store, units, db, chain)
+        ByReachability::without_retirement().successors_through(store, units, db, chain)
     }
 }
 

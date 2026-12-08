@@ -18,7 +18,7 @@ async fn provider_retirement_erases_units_immutable_objects_and_registers_in_the
     let (opened, handle) = blob.open_with_retirement(&root).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
     let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
-    let retirement = ObjectRetirement::Provider(Arc::new(handle));
+    let retirement = ObjectRetirement::new(Arc::new(handle));
     let ctx = ReadContext::foreground();
 
     let unit_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000000001/u0").unwrap();
@@ -46,7 +46,7 @@ async fn provider_retirement_refuses_held_objects_as_unavailable() {
     let (opened, handle) = blob.open_with_retirement(&root).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
     let (store, _) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
-    let retirement = ObjectRetirement::Provider(Arc::new(handle));
+    let retirement = ObjectRetirement::new(Arc::new(handle));
     let ctx = ReadContext::foreground();
 
     let unit_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000000001/held").unwrap();
@@ -58,4 +58,23 @@ async fn provider_retirement_refuses_held_objects_as_unavailable() {
     let err = retirement.retire(&store, &unit_key).await.unwrap_err();
     assert_eq!(err.code, OBJECT_HELD.name);
     assert_eq!(err.category(), AnomalyCategory::Unavailable);
+}
+
+#[tokio::test]
+async fn a_unit_store_cannot_delete_a_unit_that_only_the_retirement_erases() {
+    let blob = MemoryBlobStore::new("test-ns");
+    let root = StorageRoot::parse("data/test-domain").unwrap();
+    let (opened, handle) = blob.open_with_retirement(&root).unwrap();
+    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let (store, _) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let ctx = ReadContext::foreground();
+
+    let unit_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000000001/only").unwrap();
+    let full_unit = ObjectKey::new(format!("data/test-domain/units/{unit_key}")).unwrap();
+    blob.create(&full_unit, Bytes::from_static(b"unit")).await.unwrap();
+
+    assert!(matches!(store.delete(&unit_key).await, Err(Error::Unsupported(_))));
+    assert!(blob.head(&full_unit, &ctx).await.is_ok(), "the store's refusal leaves the unit");
+    ObjectRetirement::new(Arc::new(handle)).retire(&store, &unit_key).await.unwrap();
+    assert!(matches!(blob.head(&full_unit, &ctx).await, Err(Error::MissingObject(_))));
 }

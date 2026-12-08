@@ -482,7 +482,7 @@ impl Cell {
         let (keys, retirement) = keys.with_retirement::<rtdb_reclaim::CondemnedSeries>();
         let incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents> = Arc::default();
         let collection = Arc::new(rtdb_cell::DomainCollection::new(
-            ByReachability::new(retirement, rtdb_unit_store::retirement::ObjectRetirement::Provider(Arc::new(objects))),
+            ByReachability::new(retirement),
             rtdb_cell::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
@@ -491,6 +491,7 @@ impl Cell {
                 registers: self.registers.shared().clone(),
                 incidents: Arc::clone(&incidents),
                 terminals: Some(rtdb_cell::databases::terminal_retention(&self.registers, rtdb_store::register::Cell::new(CELL))),
+                objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(objects)),
             },
         ));
         let opener = DatabaseOpener::new(OpenerParts {

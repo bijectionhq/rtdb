@@ -52,7 +52,7 @@ impl Provider {
     /// The collector's retirement of this leaf's objects.
     fn retirement(&self) -> ObjectRetirement {
         let handle = RetirementHandle::new(Arc::clone(&self.inner) as Arc<dyn BlobRetirement>, &StorageRoot::root()).unwrap();
-        ObjectRetirement::Provider(Arc::new(handle))
+        ObjectRetirement::new(Arc::new(handle))
     }
 }
 

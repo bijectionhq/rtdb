@@ -87,9 +87,9 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     ).expect("a unit store opens over the leaf");
     let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_reclaim::CondemnedSeries>();
     let domain = StorageDomain::new("test").unwrap();
-    let objects = rtdb_unit_store::retirement::ObjectRetirement::Provider(Arc::new(object_retirement));
+    let objects = rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(object_retirement));
     let collection = Arc::new(TestCollection::new(
-        ByReachability::new(retirement, objects.clone()),
+        ByReachability::new(retirement),
         objects,
         &units,
         rtdb_store::directory::Registers::new(spaces.registers),

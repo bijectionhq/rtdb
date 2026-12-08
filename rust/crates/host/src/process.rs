@@ -94,7 +94,7 @@ pub fn node_domain(
     };
     let keys = Arc::clone(retirement.service());
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
-    let reach = ByReachability::new(retirement, rtdb_unit_store::retirement::ObjectRetirement::Provider(objects_retirement));
+    let reach = ByReachability::new(retirement);
     let incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents> = Arc::default();
     let collection = Arc::new(DomainCollection::new(reach, CollectionParts {
         domain: domain.clone(),
@@ -106,6 +106,7 @@ pub fn node_domain(
         registers: opened.registers,
         incidents: Arc::clone(&incidents),
         terminals: Some(rtdb_cell::databases::terminal_retention(seat.registers, seat.cell)),
+        objects: rtdb_unit_store::retirement::ObjectRetirement::new(objects_retirement),
     }));
     let ports = rtdb_cell::databases::pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     let opener = DatabaseOpener::new(OpenerParts {
