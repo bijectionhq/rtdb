@@ -75,7 +75,7 @@ pub async fn restore(home: &Arc<Home>, flush: &dyn ShardFlush, writers: &mut [Sh
     let Some(cap) = super::home::restored_cap(&sections)? else {
         return Err(Anomaly::incorrect(TOPOLOGY_INVALID, "A restore of shards is home's Restored entry"));
     };
-    let pending = home.begin_global_sections(sections)?;
+    let pending = home.begin_global_after_slot(sections).await?;
     for writer in writers.iter_mut() {
         if writer.head().live().row_count() != 0 {
             flush.flush(writer, pending.version()).await?;

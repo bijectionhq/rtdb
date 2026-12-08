@@ -48,6 +48,24 @@ async fn settle(database: &Database, grant: ShardGrant, outcome: ShardOutcome, s
 }
 
 #[tokio::test]
+async fn a_place_waits_for_the_ending_of_a_slot_that_holds_home() {
+    let (database, grant) = opened().await;
+    let v = grant.version;
+    database.home.slot_durable(v).await.unwrap();
+
+    let home = Arc::clone(&database.home);
+    let placing = tokio::spawn(async move { home.place(vec![quarter(0x80)], ShardId(2), 1).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!placing.is_finished(), "a placement change lands after the slot's ending, never inside it");
+    assert!(cross_frames(&database).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Apply { .. })), "the slot has not ended");
+
+    settle(&database, grant, ShardOutcome::Committed, vec![Share { shard: ShardId::HOME, payload: vec![1, 2] }]).await.unwrap().unwrap();
+    database.home.slot_end(v).await.unwrap();
+    let placed = tokio::time::timeout(Duration::from_secs(5), placing).await.expect("the Place proceeds once the ending lands").unwrap().unwrap();
+    assert!(placed.through > v, "the Place takes a version above the slot's ending");
+}
+
+#[tokio::test]
 async fn a_slot_lands_on_every_participant_and_holds_it_until_its_ending_lands() {
     let (database, grant) = opened().await;
     let v = grant.version;

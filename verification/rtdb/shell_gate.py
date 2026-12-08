@@ -2207,6 +2207,18 @@ class ShellTests(unittest.TestCase):
              ".map(|place| placement.owner(place).shard).collect();", ".map(|_| self.shard).collect();"),
             ("a grant carries the slot frames and endings home appended on the shard's behalf above its applied version",
              "ShardRecord::Slot { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }))", "ShardRecord::Slot { .. }))"),
+            ("a restore or placement record never lands inside a slot that holds home: a Place is refused while home is held",
+             "if after_slot && matches!(record, Record::Shard(ShardRecord::Place { .. })) && state.slots.holds(ShardId::HOME) {",
+             "if after_slot && matches!(record, Record::Shard(ShardRecord::Place { .. })) && false {"),
+            ("a restore or placement record never lands inside a slot that holds home: a Restored section is refused while home is held",
+             "if after_slot && restored_cap(&sections)?.is_some() && state.slots.holds(ShardId::HOME) {",
+             "if after_slot && restored_cap(&sections)?.is_some() && false {"),
+            ("a placement change waits for the slot's ending, retrying a refusal until it lands",
+             "Err(error) if is_home_slot_held(&error) => {", "Err(error) if false => {"),
+            ("a public placement change waits behind a slot, and only a fence, which voids the slot, does not",
+             "self.place_record(places, shard, epoch, true).await", "self.place_record(places, shard, epoch, false).await"),
+            ("a restore of shards begins its Restored behind an open slot that holds home",
+             "home.begin_global_after_slot(sections).await?;", "home.begin_global_sections(sections)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2379,7 +2391,7 @@ class ShellTests(unittest.TestCase):
             ("if !catalog.image_complete(frontier) {", "if !catalog.image_complete(Version(through.0)) {"),
             ("if !catalog.image_complete(frontier) {", "if false && !catalog.image_complete(frontier) {"),
             (check + written, written + "\n" + check),
-            ("AnomalyCategory::Busy, \"rtdb/shard-image-incomplete\"", "AnomalyCategory::Unavailable, \"rtdb/shard-image-incomplete\""),
+            ("AnomalyCategory::Busy, \"rtdb/shard-image-incomplete\", \"The shard's", "AnomalyCategory::Unavailable, \"rtdb/shard-image-incomplete\", \"The shard's"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

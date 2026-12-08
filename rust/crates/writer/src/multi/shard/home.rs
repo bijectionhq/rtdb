@@ -43,7 +43,7 @@ use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement, place_effect};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
-use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, coord::Version, timestamp::Timestamp};
 use tokio::sync::{Notify, oneshot, watch};
 
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
@@ -119,6 +119,17 @@ struct HomeState {
 
 /// How many of the newest marker frames home remembers.
 const MARKERS_KEPT: usize = 4096;
+
+/// A restore or placement record refused because home is a participant of an open slot: it lands after the slot's
+/// ending, never inside the slot ([`Home::begin_global_after_slot`]).
+pub const HOME_SLOT_HELD: &str = "rtdb.shard/home-slot-held";
+
+/// Whether `error` is [`HOME_SLOT_HELD`].
+fn is_home_slot_held(error: &Anomaly) -> bool { error.code == HOME_SLOT_HELD }
+
+fn home_slot_held() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Busy, HOME_SLOT_HELD, "A restore or placement change waits for the ending of the open slot that holds home")
+}
 
 impl HomeState {
     /// Records that the frame at `version` is an idle marker (SHARD-v1 §13 A7).
@@ -471,21 +482,55 @@ impl Home {
     /// Takes the next version for a global record of home's own stream, and gates every other shard's grants on it
     /// until it commits.
     pub fn begin_global(self: &Arc<Self>, record: Record) -> Result<PendingGlobal> {
-        self.begin_record(record, rtdb_history::Entry::default(), true)
+        self.begin_record(record, rtdb_history::Entry::default(), true, true)
     }
 
     /// Takes the next version for a Pass B section entry on home's own stream, and gates every other shard's grants on
     /// it until it commits.
     pub fn begin_global_sections(self: &Arc<Self>, sections: rtdb_history::Entry) -> Result<PendingGlobal> {
-        self.begin_record(Record::Beacon, sections, true)
+        self.begin_record(Record::Beacon, sections, true, true)
+    }
+
+    /// [`Self::begin_global_sections`], waiting while home is a participant of an open slot when `sections` carry a
+    /// `Restored` (SHARD-v1 §6: no version above an open slot until its ending lands, as every other shard waits).
+    pub async fn begin_global_after_slot(self: &Arc<Self>, sections: rtdb_history::Entry) -> Result<PendingGlobal> {
+        self.begin_waiting(Record::Beacon, sections, true, true).await
+    }
+
+    /// Takes the next version for `record` / `sections` as [`Self::begin_record`] does, waiting for the ending of an
+    /// open slot that holds home where the record is refused for it: the slot's landing wakes the wait.
+    async fn begin_waiting(self: &Arc<Self>, record: Record, sections: rtdb_history::Entry, gate: bool, after_slot: bool) -> Result<PendingGlobal> {
+        let mut committed = self.globals_committed.subscribe();
+        loop {
+            match self.begin_record(record.clone(), sections.clone(), gate, after_slot) {
+                Err(error) if is_home_slot_held(&error) => {
+                    if committed.changed().await.is_err() {
+                        return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a restore or placement waited on a slot"));
+                    }
+                }
+                begun => return begun,
+            }
+        }
     }
 
     /// Takes the next version for `record` / `sections`, a frame of home's own stream; a global record of the visible
     /// class (`gate`) gates every other shard's grants until it commits, and any other, such as a `VersionLease`, gates
     /// none.
-    fn begin_record(self: &Arc<Self>, record: Record, sections: rtdb_history::Entry, gate: bool) -> Result<PendingGlobal> {
+    ///
+    /// A `Restored` section or a `Place` changes what a slot's `Apply` at `v` would fold its effects against, so with
+    /// `after_slot` it lands only once no open slot holds home (`SlotLedger::holds`): it is refused [`HOME_SLOT_HELD`]
+    /// until then. Census sections, markers and a `RootPublish` change no fold state and take their version at once.
+    fn begin_record(
+        self: &Arc<Self>, record: Record, sections: rtdb_history::Entry, gate: bool, after_slot: bool,
+    ) -> Result<PendingGlobal> {
         debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
         let mut state = self.lock();
+        if after_slot && matches!(record, Record::Shard(ShardRecord::Place { .. })) && state.slots.holds(ShardId::HOME) {
+            return Err(home_slot_held());
+        }
+        if after_slot && restored_cap(&sections)?.is_some() && state.slots.holds(ShardId::HOME) {
+            return Err(home_slot_held());
+        }
         let epoch = state.sequencer.home_epoch();
         let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
         let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
@@ -501,9 +546,16 @@ impl Home {
     /// Gives `places` to `shard` under `epoch` with a global `Place` record (SHARD-v1 §9 step 3). The first `Place` of a
     /// database, the one that first runs a shard, is preceded by the admission of the lazy schema families
     /// ([`Self::admit_shard_schemas`]), so a database that never places keeps its bytes.
+    ///
+    /// A `Place` waits while home is a participant of an open slot, until its ending lands: the slot's `Apply` at `v`
+    /// folds effects decided against the placement the slot began under.
     pub async fn place(self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64) -> Result<Bound> {
+        self.place_record(places, shard, epoch, true).await
+    }
+
+    async fn place_record(self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64, after_slot: bool) -> Result<Bound> {
         self.admit_shard_schemas().await?;
-        self.begin_global(Record::Shard(ShardRecord::Place { places, shard, epoch }))?.commit().await
+        self.begin_waiting(Record::Shard(ShardRecord::Place { places, shard, epoch }), rtdb_history::Entry::default(), true, after_slot).await?.commit().await
     }
 
     /// Appends the `SchemaAdmitted` of the lazy families this build writes ( `rtdb.fold.IdleMarker`) the first time the
@@ -516,7 +568,7 @@ impl Home {
         };
         let Some(admission) = admission else { return Ok(()) };
         let sections = rtdb_history::Entry::new(vec![rtdb_format::schema::Framed::encode(&admission)?.into_untyped()])?;
-        self.begin_record(Record::Beacon, sections, false)?.commit().await.map(drop)
+        self.begin_record(Record::Beacon, sections, false, false)?.commit().await.map(drop)
     }
 
     /// Fences `shard` after its writer died (SHARD-v1 §9, stage 1): a unilateral `Place` of every place it owns to the
@@ -532,7 +584,9 @@ impl Home {
         };
         let next = epoch.checked_add(1).ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A shard's epoch is exhausted"))?;
         let places = places.iter().map(place_range).collect();
-        let fenced = self.place(places, shard, next).await?;
+        // Not held behind a slot: a slot its dead coordinator never settled is voided by this very fence
+        // ([`Self::install_end`]), and the fence moves no place, only the epoch.
+        let fenced = self.place_record(places, shard, next, false).await?;
         // Every version granted to the old epoch is below the fence, since the gate held the shard's grants while the
         // `Place` was in flight: each is a hole now, which completeness no longer waits for (V5).
         if let Some(outstanding) = self.lock().outstanding.get_mut(&shard) {

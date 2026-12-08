@@ -22,7 +22,20 @@
       ],
       "require": {
         "a held shard is granted nothing": "let\\s+held\\s*=\\s*state\\.slots\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*\\(gate\\s*==\\s*GlobalGate::Owner\\s*\\|\\|\\s*state\\.armed\\.is_empty\\(\\)\\)\\s*\\{",
-        "a grant carries the slot frames and endings home appended on the shard's behalf above its applied version": "fn\\s+pushed_frames\\(state:\\s*\\&HomeState,\\s*shard:\\s*ShardId,\\s*after:\\s*Version\\)\\s*\\->\\s*Vec<CommittedFrame>\\s*\\{\\s*state\\.forwarded\\.get\\(\\&shard\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\s*\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*after\\s*\\&\\&\\s*matches!\\(frame\\.record,\\s*Record::Shard\\(ShardRecord::Slot\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Apply\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Void\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\)\\s*\\.cloned\\(\\)\\.collect\\(\\)\\s*\\}"
+        "a grant carries the slot frames and endings home appended on the shard's behalf above its applied version": "fn\\s+pushed_frames\\(state:\\s*\\&HomeState,\\s*shard:\\s*ShardId,\\s*after:\\s*Version\\)\\s*\\->\\s*Vec<CommittedFrame>\\s*\\{\\s*state\\.forwarded\\.get\\(\\&shard\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\s*\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*after\\s*\\&\\&\\s*matches!\\(frame\\.record,\\s*Record::Shard\\(ShardRecord::Slot\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Apply\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Void\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\)\\s*\\.cloned\\(\\)\\.collect\\(\\)\\s*\\}",
+        "a restore or placement record never lands inside a slot that holds home: a Place is refused while home is held": "if\\s+after_slot\\s+&&\\s+matches!\\(record,\\s+Record::Shard\\(ShardRecord::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+&&\\s+state\\.slots\\.holds\\(ShardId::HOME\\)\\s+\\{\\s*return\\s+Err\\(home_slot_held\\(\\)\\);\\s*\\}",
+        "a restore or placement record never lands inside a slot that holds home: a Restored section is refused while home is held": "if\\s+after_slot\\s+&&\\s+restored_cap\\(&sections\\)\\?\\.is_some\\(\\)\\s+&&\\s+state\\.slots\\.holds\\(ShardId::HOME\\)\\s+\\{\\s*return\\s+Err\\(home_slot_held\\(\\)\\);\\s*\\}",
+        "a public placement change waits behind a slot, and only a fence, which voids the slot, does not": "pub\\s+async\\s+fn\\s+place\\([^)]*\\)\\s*->\\s*Result<Bound>\\s*\\{\\s*self\\.place_record\\(places,\\s*shard,\\s*epoch,\\s*true\\)\\.await\\s*\\}",
+        "a placement change begins its Place through the wait": "async\\s+fn\\s+place_record\\([^)]*\\)\\s*->\\s*Result<Bound>\\s*\\{\\s*self\\.admit_shard_schemas\\(\\)\\.await\\?;\\s*self\\.begin_waiting\\(Record::Shard\\(ShardRecord::Place\\s*\\{\\s*places,\\s*shard,\\s*epoch\\s*\\}\\),\\s*rtdb_history::Entry::default\\(\\),\\s*true,\\s*after_slot\\)\\.await\\?\\.commit\\(\\)\\.await\\s*\\}",
+        "a placement change waits for the slot's ending, retrying a refusal until it lands": "async\\s+fn\\s+begin_waiting\\([^)]*\\)\\s*->\\s*Result<PendingGlobal>\\s*\\{\\s*let\\s+mut\\s+committed\\s*=\\s*self\\.globals_committed\\.subscribe\\(\\);\\s*loop\\s*\\{\\s*match\\s+self\\.begin_record\\(record\\.clone\\(\\),\\s*sections\\.clone\\(\\),\\s*gate,\\s*after_slot\\)\\s*\\{\\s*Err\\(error\\)\\s+if\\s+is_home_slot_held\\(&error\\)\\s+=>\\s+\\{\\s*if\\s+committed\\.changed\\(\\)\\.await\\.is_err\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/fork.rs"
+      ],
+      "require": {
+        "a restore of shards begins its Restored behind an open slot that holds home": "let\\s+pending\\s*=\\s*home\\.begin_global_after_slot\\(sections\\)\\.await\\?;"
       }
     }
   ]
