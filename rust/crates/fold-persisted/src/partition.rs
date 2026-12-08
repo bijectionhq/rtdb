@@ -45,7 +45,7 @@ struct Root {
 
 impl Root {
     fn over(&self, snapshot: Snapshot) -> HeadState {
-        HeadState { snapshot: snapshot.with_lineage_erasures(Arc::clone(&self.erased)), catalog: Arc::clone(&self.catalog), meta: Arc::clone(&self.meta) }
+        HeadState::new(snapshot.with_lineage_erasures(Arc::clone(&self.erased)), Arc::clone(&self.catalog), Arc::clone(&self.meta))
     }
 }
 
@@ -60,10 +60,10 @@ impl PartitionValue {
     /// A partition over the files `head` reads, with no live rows above them but those through `flushed`, whose reads
     /// decide against `head`'s root and fold metadata and apply its lineage erasures.
     pub fn at_head(head: &HeadState, flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
-        Self { trie_catalog: Arc::clone(head.snapshot.trie_catalog_ref()), table_catalog: Arc::clone(head.catalog.table_catalog()),
+        Self { trie_catalog: Arc::clone(head.snapshot().trie_catalog_ref()), table_catalog: Arc::clone(head.catalog().table_catalog()),
             live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None, catalog_publication: None,
-            head: Some(Root { catalog: Arc::clone(&head.catalog), meta: Arc::clone(&head.meta), erased: Arc::clone(head.snapshot.lineage_erasures()) }),
-            lineage_keys: head.snapshot.lineage_keys().clone() }
+            head: Some(Root { catalog: Arc::clone(head.catalog()), meta: Arc::clone(&head.meta), erased: Arc::clone(head.snapshot().lineage_erasures()) }),
+            lineage_keys: head.snapshot().lineage_keys().clone() }
     }
     pub fn trie_catalog(&self) -> &Arc<TrieCatalog> { &self.trie_catalog }
     pub fn table_catalog(&self) -> &Arc<TableCatalog> { &self.table_catalog }

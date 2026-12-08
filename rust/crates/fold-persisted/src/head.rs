@@ -46,6 +46,9 @@ impl HeadState {
     /// The live index over the resident files of the catalog this head reads.
     pub fn snapshot(&self) -> &Snapshot { &self.snapshot }
 
+    /// The snapshot this head reads, without the catalog and metadata.
+    pub fn into_snapshot(self) -> Snapshot { self.snapshot }
+
     /// The folded catalog whose resident leaves this head's snapshot reads.
     pub fn catalog(&self) -> &Arc<BoundedCatalog> { &self.catalog }
 

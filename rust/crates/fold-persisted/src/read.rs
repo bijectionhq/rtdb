@@ -59,9 +59,9 @@ pub struct Read {
 /// Reads `root`, and `suffix` above it, at `cut`.
 /// A read over a suffix reads at its top, so `cut` is then the root's head.
 pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Read> {
-    let floor = root.catalog.fold().read_floor();
+    let floor = root.catalog().fold().read_floor();
     within_floor(cut, floor)?;
-    let snapshot = root.snapshot.clone().with_read_floor(floor);
+    let snapshot = root.snapshot().clone().with_read_floor(floor);
     if suffix.is_none() && cut != root.cut() {
         root.meta.check_not_undone(cut.basis.position())?;
     }
@@ -83,22 +83,22 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
         })
         .collect();
     let snapshot = snapshot.with_lineage_erasures(masks).with_label_columns(label_columns);
-    Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&root.catalog), meta }, cut })
+    Ok(Read { head: HeadState::new(snapshot, Arc::clone(root.catalog()), meta), cut })
 }
 
 /// Refuses `rtdb/erased-since-basis` where any table in `tables` was erased after `cut` by an erase the read's
 /// masks do not yet hold, while a file or the live index may still hold the erased rows.
 pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<()> {
-    let masks = head.snapshot.lineage_erasures();
+    let masks = head.snapshot().lineage_erasures();
     for table in tables {
-        let Some(erase) = head.catalog.last_erase(table).filter(|erase| erase.0 > cut.basis.position()) else {
+        let Some(erase) = head.catalog().last_erase(table).filter(|erase| erase.0 > cut.basis.position()) else {
             continue;
         };
         if masks.hold_erase_at(head.meta.ancestors(), erase.0) {
             continue;
         }
         let mut live = head.live().table_segments(table);
-        if head.catalog.tries(table).await?.tainted().any(|tainted| tainted)
+        if head.catalog().tries(table).await?.tainted().any(|tainted| tainted)
             || live.try_fold(false, |held, segment| Ok::<_, Anomaly>(held || segment.holds_erase()?))?
         {
             return Err(Anomaly::new(
@@ -122,7 +122,7 @@ pub async fn open(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Rea
 /// `buffer` must have been opened on `base`'s snapshot, so that every filter `base` applied still applies.
 pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer<Snapshot>) -> Result<Read> {
     let snapshot = buffer.snapshot()?;
-    Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&base.head.catalog), meta: Arc::clone(&base.head.meta) }, cut: base.cut })
+    Ok(Read { head: HeadState::new(snapshot, Arc::clone(base.head.catalog()), Arc::clone(&base.head.meta)), cut: base.cut })
 }
 
 /// `part`, one shard's part of a read across shards at its own last batch at or below the read's version, read at the
@@ -139,13 +139,13 @@ pub fn part_at(part: &Read, cut: Cut) -> Result<Read> {
 /// with the writes `buffer` holds layered over it as [`with_own_writes`] layers them over its base. Every filter `part`
 /// applied still applies: its snapshot carries them.
 pub fn with_own_writes_over(part: &Read, buffer: &TransactionBuffer<Snapshot>) -> Result<Read> {
-    let snapshot = buffer.snapshot_over(&part.head.snapshot)?;
-    Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&part.head.catalog), meta: Arc::clone(&part.head.meta) }, cut: part.cut })
+    let snapshot = buffer.snapshot_over(part.head.snapshot())?;
+    Ok(Read { head: HeadState::new(snapshot, Arc::clone(part.head.catalog()), Arc::clone(&part.head.meta)), cut: part.cut })
 }
 
 /// The lineage erasure masks a read of `root` applies at any cut, for a path that reads events from `root` without a [`Read`].
 pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
-    Arc::clone(root.snapshot.lineage_erasures())
+    Arc::clone(root.snapshot().lineage_erasures())
 }
 
 impl Read {
@@ -154,17 +154,19 @@ impl Read {
     /// The filtered head a resolver decides against.
     pub fn head(&self) -> &HeadState { &self.head }
 
-    pub fn snapshot(&self) -> &Snapshot { &self.head.snapshot }
+    pub fn snapshot(&self) -> &Snapshot { self.head.snapshot() }
 
-    pub fn into_snapshot(self) -> Snapshot { self.head.snapshot }
+    pub fn into_snapshot(self) -> Snapshot { self.head.into_snapshot() }
 
     pub fn into_head(self) -> HeadState { self.head }
 
     /// The same read with its system-time cap lowered to `cap`, as SQL `SNAPSHOT_TIME` lowers it; refused below the
     /// floor.
-    pub fn with_system_time_cap(mut self, cap: Option<Timestamp>) -> Result<Self> {
-        self.head.snapshot = self.head.snapshot.with_system_time_cap(cap)?;
-        Ok(self)
+    pub fn with_system_time_cap(self, cap: Option<Timestamp>) -> Result<Self> {
+        let Self { head, cut } = self;
+        let (catalog, meta) = (Arc::clone(head.catalog()), Arc::clone(&head.meta));
+        let snapshot = head.into_snapshot().with_system_time_cap(cap)?;
+        Ok(Self { head: HeadState::new(snapshot, catalog, meta), cut })
     }
 
     pub fn meta(&self) -> &Arc<FoldMeta> { &self.head.meta }
@@ -194,7 +196,7 @@ impl rtdb_fold_core::erasure::EraseBasis for Read {
 impl Deref for Read {
     type Target = Snapshot;
 
-    fn deref(&self) -> &Snapshot { &self.head.snapshot }
+    fn deref(&self) -> &Snapshot { self.head.snapshot() }
 }
 
 /// The missing-key law over a snapshot [`read`] made, whose masks hold its erases and revocations.
@@ -234,7 +236,7 @@ pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
         rtdb_budget::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), store, snapshot.lineage_keys().object_names().clone(),
         crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
     );
-    let root = HeadState { snapshot, catalog: Arc::new(catalog), meta: Arc::new(FoldMeta::new([0; 16])) };
+    let root = HeadState::new(snapshot, Arc::new(catalog), Arc::new(FoldMeta::new([0; 16])));
     read(&root, None, root.cut()).expect("a bare snapshot has no floor to refuse")
 }
 
@@ -291,8 +293,8 @@ mod tests {
             .apply(FoldMetaEffect::Define { table: docs(), definition: altered.clone() })?;
         let empty = head();
         let live = LiveIndex::new(Some(TransactionKey { tx_id: TxId(2), system_time: Timestamp(300) }), Default::default());
-        let snapshot = Snapshot::new(Arc::default(), Arc::clone(empty.catalog.table_catalog()), Arc::new(live), rtdb_keys::memory::lineage_keys());
-        let root = HeadState { snapshot, catalog: empty.catalog, meta: Arc::new(meta) };
+        let snapshot = Snapshot::new(Arc::default(), Arc::clone(empty.catalog().table_catalog()), Arc::new(live), rtdb_keys::memory::lineage_keys());
+        let root = HeadState::new(snapshot, Arc::clone(empty.catalog()), Arc::new(meta));
         assert_eq!(read(&root, None, timed(1, 100))?.definition(&docs()), Some(&old));
         assert_eq!(read(&root, None, root.cut())?.definition(&docs()), Some(&altered));
         Ok(())

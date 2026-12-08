@@ -631,15 +631,15 @@ pub async fn rebuild_census(
     let head = head.with_lineage_erasures(masks);
     let mut census = census::CensusFold::empty(register);
     census.advance(cut.system_time)?;
-    let tables = head.catalog.tables().chain(head.snapshot.table_names()).collect::<BTreeSet<_>>();
+    let tables = head.catalog().tables().chain(head.snapshot().table_names()).collect::<BTreeSet<_>>();
     for table in tables {
-        if !census::includes(table) || head.catalog.retirement(table).is_some() { continue; }
+        if !census::includes(table) || head.catalog().retirement(table).is_some() { continue; }
         let definition = head.meta.definition_at(table, cut.system_time);
         if definition.is_some_and(|definition| definition.dropped) { continue; }
         let generation = definition.map_or(0, |definition| definition.generation);
         let resident = head.make_resident(std::slice::from_ref(table)).await?;
         let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
-        let table_id = census::table_id(head.snapshot.lineage_keys(), table);
+        let table_id = census::table_id(head.snapshot().lineage_keys(), table);
         let mut spans = vec![(0u128, u128::MAX)];
         while let Some((lower, upper)) = spans.pop() {
             let mut events = Vec::new();
@@ -684,7 +684,7 @@ pub async fn folded_row_deadlines(
     use crate::row_deadlines::{FoldedRowDeadline, ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, row_deadlines_table};
 
     let table = row_deadlines_table();
-    if !head.catalog.tables().any(|existing| *existing == table) && !head.snapshot.contains_table(&table) {
+    if !head.catalog().tables().any(|existing| *existing == table) && !head.snapshot().contains_table(&table) {
         return Ok(BTreeMap::new());
     }
     let masks = crate::read::masks(head);
@@ -740,9 +740,9 @@ pub async fn folded_row_deadlines(
     let mut rows: BTreeMap<crate::row_deadlines::RowAddress, BTreeMap<String, rtdb_log::deadline::row::Armed>> = BTreeMap::new();
     for ((row, role), (armed_at, slot)) in armed {
         if cleared.get(&row).is_some_and(|deleted_at| *deleted_at >= armed_at) { continue; }
-        if head.catalog.retirement(&row.table).is_some() { continue; }
+        if head.catalog().retirement(&row.table).is_some() { continue; }
         if head.meta.definition_at(&row.table, cut.system_time).is_some_and(|def| def.dropped) { continue; }
-        let row_iid = head.snapshot.iids(&row.table).of(&EntityId::Binary(row.row_key.clone()));
+        let row_iid = head.snapshot().iids(&row.table).of(&EntityId::Binary(row.row_key.clone()));
         if masks.table(&row.table).and_then(|erased| erased.t_e(row_iid)).is_some_and(|t_e| t_e >= armed_at) {
             continue;
         }

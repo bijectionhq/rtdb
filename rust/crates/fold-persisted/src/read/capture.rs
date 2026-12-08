@@ -184,7 +184,7 @@ pub struct AdmittedCut {
 impl AdmittedCut {
     /// Admits `cut` (and optional `cap`) against `head`, enforcing the history floor and Amendment 3 (`rtdb/undone`).
     pub fn from_head(head: HeadState, cut: Cut, cap: Option<Timestamp>) -> Result<Self> {
-        let floor = head.catalog.fold().read_floor();
+        let floor = head.catalog().fold().read_floor();
         within_floor(cut, floor)?;
         if cut != head.cut() {
             head.meta.check_not_undone(cut.basis.position())?;
@@ -222,17 +222,17 @@ impl AdmittedCut {
     }
 
     pub fn tables(&self) -> BTreeSet<TableRef> {
-        self.head.snapshot.tables()
+        self.head.snapshot().tables()
     }
 
     pub fn contains_table(&self, table: &TableRef) -> bool {
-        self.head.snapshot.contains_table(table)
+        self.head.snapshot().contains_table(table)
     }
 
     pub fn row_iids(&self, table: &TableRef) -> rtdb_keys::lineage::RowIids {
-        self.head.snapshot.row_iids(table).unwrap_or_else(|_| {
+        self.head.snapshot().row_iids(table).unwrap_or_else(|_| {
             rtdb_keys::lineage::RowIids::new(
-                self.head.snapshot.iids(table),
+                self.head.snapshot().iids(table),
                 rtdb_value::id::PlacementClass::Home,
             )
         })

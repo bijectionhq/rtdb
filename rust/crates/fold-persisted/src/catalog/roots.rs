@@ -167,8 +167,8 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
         })?
         .with_limits(catalogs.fold_meta_limits);
     head.meta.admitted_schemas().require_readable_by(&host_inventory())?;
-    if head.catalog.top_digest().map_err(|error| refused(&error))? != root_publish.root
-        || head.catalog.fold_digest().map_err(|error| refused(&error))? != root_publish.fold
+    if head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root
+        || head.catalog().fold_digest().map_err(|error| refused(&error))? != root_publish.fold
     {
         return Err(refused(&"the installed catalog does not match its publication"));
     }
