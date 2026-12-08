@@ -2,11 +2,18 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/fork_staging.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "the staging timer is durable before admission and the write precedes its completion": "self\\.arm\\(&due,\\s*Some\\(&token\\)\\)\\.await\\?;\\s*let\\s+writing\\s*=\\s*stages\\.start\\(preparing\\)\\.await\\?;[\\s\\S]*?let\\s+staged\\s*=\\s*write\\(writing\\.clone\\(\\)\\)\\.await\\?;\\s*writing\\.finish\\(\\)\\.await\\?;",
-        "due recovery closes admission on a signed lower bound before draining": "let\\s+time\\s*=\\s*KeeperTime::new\\(&log\\)\\.witness\\(fresh_nonce\\(\\)\\)\\.await\\?;\\s*stages\\.close_expired\\(attempt,\\s*time\\.lower\\(\\)\\.0\\.div_euclid\\(1_000\\)\\)\\.await\\?;[\\s\\S]*?self\\.storage\\.forks\\.drain_staging\\(child,\\s*attempt\\)\\.await\\?;"
+        "the staging timer is durable before admission and the write precedes its completion": "self\\.registers\\.timers\\(\\)\\.arm_named\\(&due,\\s*self\\.node\\.as_str\\(\\),\\s*Some\\(&token\\)\\)\\.await\\?;\\s*let\\s+writing\\s*=\\s*stages\\.start\\(preparing\\)\\.await\\?;[\\s\\S]*?let\\s+staged\\s*=\\s*write\\(writing\\.clone\\(\\)\\)\\.await\\?;\\s*writing\\.finish\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "due recovery closes admission on a signed lower bound before draining": "let\\s+time\\s*=\\s*KeeperTime::new\\(&log\\)\\.witness\\(fresh_nonce\\(\\)\\)\\.await\\?;\\s*stages\\.close_expired\\(attempt,\\s*time\\.lower\\(\\)\\.0\\.div_euclid\\(1_000\\)\\)\\.await\\?;[\\s\\S]*?stages\\.drain\\(attempt,\\s*storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.await\\?;"
       }
     },
     {
@@ -58,22 +65,28 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/fork_discard.rs"
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "the unborn fence is built from the matching Logkeeper CAS reply": "let\\s+retirement\\s*=\\s*unborn_retirement\\(&log\\.db,\\s*&named\\.feed_key,\\s*order\\)\\?;\\s*let\\s+result\\s*=\\s*log\\.heads\\.retire_unborn\\(retirement\\.clone\\(\\)\\)\\.await\\.map_err\\(write_error\\)\\?;\\s*let\\s+fence\\s*=\\s*match\\s+result\\s*\\{\\s*RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+if\\s+receipt\\s*==\\s*retirement\\.receipt\\(\\)\\s*=>\\s*ForkDiscardFence::Unborn\\(receipt\\.bytes\\(\\)\\),\\s*RetireUnbornOutcome::RetiredUnborn\\(_\\)\\s*=>\\s*return\\s+Err\\(fork_conflict\\(\\)\\),",
-        "reclaim checks the stored receipt against the reserved child and discard order": "ForkDiscardFence::Unborn\\(bytes\\)\\s*=>\\s*\\{\\s*let\\s+receipt\\s*=\\s*UnbornFenceReceipt::decode\\(bytes\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+retirement\\s*=\\s*unborn_retirement\\(&log\\.db,\\s*feed_key,\\s*order\\)\\?;\\s*LogEnded::retired_unborn\\(&retirement,\\s*&receipt\\)\\.map_err\\(\\|_\\|\\s*fork_conflict\\(\\)\\)\\?\\s*\\}",
-        "the unsealed fork witness takes the inherited source cut": "DiscardedBirth::EndedBeforeSeal\\s*=>\\s*LogEnded::unsealed_fork\\(child\\.0,\\s*&head\\.value,\\s*logkeeper_contract::Lsn\\(source\\.cut\\.position\\)\\)\\?,",
-        "discard reclaims on the named reservation feed key": "let\\s+reclaimed\\s*=\\s*self\\.reclaim_fork_discard\\(child,\\s*source,\\s*&named\\.feed_key,\\s*order,\\s*&fence\\)\\.await\\?;",
-        "the retirement request binds the child feed key and discard order": "fn\\s+unborn_retirement\\(child:\\s*&DbRef,\\s*feed_key:\\s*&\\[u8\\],\\s*order:\\s*ForkDiscard\\)\\s*->\\s*Result<RetireUnborn>\\s*\\{\\s*let\\s+feed_key\\s*=\\s*FeedKey::new\\(feed_key\\.to_vec\\(\\)\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*Ok\\(RetireUnborn\\s*\\{\\s*child:\\s*child\\.clone\\(\\),\\s*feed_key,\\s*reservation:\\s*order\\.reservation,\\s*decision:\\s*order\\.decision\\s*\\}\\)\\s*\\}"
+        "the unborn fence is built from the matching Logkeeper CAS reply": "let\\s+retirement\\s*=\\s*RetireUnborn\\s*\\{\\s*child:\\s*log\\.db\\.clone\\(\\),\\s*feed_key,\\s*reservation:\\s*order\\.reservation,\\s*decision:\\s*order\\.decision\\s*\\};\\s*match\\s+log\\.heads\\.retire_unborn\\(retirement\\.clone\\(\\)\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?\\s*\\{\\s*RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+if\\s+receipt\\s*==\\s*retirement\\.receipt\\(\\)\\s*=>\\s*\\{\\s*Ok\\(RetireOutcome::Unborn\\(receipt\\.bytes\\(\\)\\)\\)\\s*\\}\\s*RetireUnbornOutcome::RetiredUnborn\\(_\\)\\s*=>\\s*Err\\(fork_conflict\\(\\)\\),",
+        "the retirement request binds the child feed key and discard order": "if\\s+named\\.feed_key\\s*!=\\s*expected_feed_key\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}\\s*let\\s+feed_key\\s*=\\s*FeedKey::new\\(named\\.feed_key\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+log\\s*=\\s*self\\.log\\(child\\);\\s*let\\s+retirement\\s*=\\s*RetireUnborn\\s*\\{\\s*child:\\s*log\\.db\\.clone\\(\\),\\s*feed_key,\\s*reservation:\\s*order\\.reservation,\\s*decision:\\s*order\\.decision\\s*\\};"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/fork_staging.rs"
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "staging retries take the feed key from the named reservation": "Some\\(ForkDisposition::Discarded\\s*\\{\\s*order,\\s*fence\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s+named\\s*=\\s*records\\.named\\(self\\.cell\\(\\),\\s*child\\)\\.await\\?\\.ok_or_else\\(staging_pending\\)\\?\\.value;\\s*let\\s+source\\s*=\\s*named\\.fork_source\\.ok_or_else\\(staging_pending\\)\\?;\\s*if\\s+!self\\.reclaim_fork_discard\\(child,\\s*source,\\s*&named\\.feed_key,\\s*order,\\s*&fence\\)\\.await\\?"
+        "the unsealed fork witness takes the inherited source cut": "None\\s+if\\s+end_position\\s*==\\s*target\\.cut\\.position\\s*=>\\s*DiscardedBirth::EndedBeforeSeal,",
+        "discard reclaims on the named reservation feed key": "let\\s+expected_feed_key\\s*=\\s*rtdb_log::feed_key::at_birth\\(&target\\.feed_key,\\s*child\\.0\\);[\\s\\S]*?self\\.heads\\.retire_unborn\\(child,\\s*order,\\s*&expected_feed_key\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "staging retries take the feed key from the named reservation": "if\\s+let\\s+Some\\(named\\)\\s*=\\s*self\\.registers\\.control_records\\(\\)\\.named\\(&self\\.cell,\\s*child\\)\\.await\\?\\.map\\(\\|s\\|\\s*s\\.value\\)\\s*&&\\s*let\\s+Some\\(source\\)\\s*=\\s*named\\.fork_source\\s*&&\\s*matches!\\(\\s*self\\.registers\\.control_records\\(\\)\\.fork_disposition\\(&self\\.pool,\\s*child\\)\\.await\\?\\.map\\(\\|s\\|\\s*s\\.value\\),\\s*Some\\(crate::records::ForkDisposition::Discarded\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\)"
       }
     },
     {

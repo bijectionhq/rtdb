@@ -28,13 +28,27 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal.rs"
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "a parked terminal seal checks time and successor before ordering": "Place::Parked\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+through\\s+=\\s+current\\.value\\.recorded\\(\\)\\.0;\\s+let\\s+recorded\\s+=\\s+if\\s+through\\s*==\\s*0\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{\\s*self\\.storage\\.parked\\.cold_cut_time\\(db,\\s*through\\)\\.await\\?\\s*\\};\\s+if\\s+through\\s+!=\\s+decision\\.expected\\.position\\s+\\|\\|\\s+!decide::expected_time_holds\\(decision\\.expected\\.time_micros,\\s+recorded\\)\\s+\\{[\\s\\S]*?if\\s+let\\s+Some\\(refused\\)\\s+=\\s+self\\.check_terminal_children\\(name,\\s+db,\\s+\\&decision\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(Outcome::Done,\\s+Some\\(refused\\)\\)\\);\\s+\\}\\s+TerminalMode::Order\\s+\\}\\s+\\};[\\s\\S]*?let\\s+reply\\s+=\\s+order::seal_terminal\\(\\&self\\.registers,\\s+\\&self\\.options\\.cell,\\s+\\&self\\.db_log\\(db\\),\\s+name,\\s+decision,\\s+mode,\\s+parked_seal\\.as_ref\\(\\)\\)\\.await\\?;",
-        "only a confirmed fork admits the successor order": "(?s)async fn check_terminal_children\\([^\\n]*\\{\\s*match &decision\\.cause \\{\\s*TerminalCause::Successor\\(successor\\) => self\\.not_forked_at\\(name, db, \\*successor, &decision\\.expected\\)\\.await,.*?async fn not_forked_at\\([^\\n]*\\{\\s*let birth = self\\.storage\\.forks\\.child_birth\\(db, successor\\)\\.await\\?;\\s*Ok\\(match decide::successor_fork\\(birth, expected\\) \\{\\s*SuccessorFork::At => None,\\s*SuccessorFork::NotAt \\{ fork: None \\} => Some\\(TerminalAnswer::NotForkedAt \\{ fork_cut: None \\}\\),\\s*SuccessorFork::NotAt \\{ fork: Some\\(\\(position, as_of\\)\\) \\} => \\{\\s*let time_micros = match as_of \\{\\s*Some\\(as_of\\) => Some\\(as_of\\),\\s*None => self\\.cut_time\\(name, position\\)\\.await\\.ok\\(\\)\\.flatten\\(\\),\\s*\\};\\s*Some\\(TerminalAnswer::NotForkedAt \\{ fork_cut: Some\\(TerminalCut \\{ position, time_micros \\}\\) \\}\\)\\s*\\}\\s*SuccessorFork::Unrecorded => return Err\\(decide::successor_unrecorded\\(successor\\)\\),\\s*\\}\\)\\s*\\}",
-        "the ended recovery refusal is delivered as gone": "TerminalReply::Refused\\(TerminalRefusal::Gone\\) => TerminalAnswer::Gone,",
-        "a local writer is parked before routing and an ended local head uses recovery": "(?s)pub async fn seal_terminal\\(.*?if matches!\\(decide::place\\(&current, self\\.options\\.me\\), Place::Here\\) \\{\\s*if !self\\.held\\.lock\\(\\)\\.contains_key\\(&db\\) \\{ self\\.wake\\(db, false\\)\\.await\\?; \\}\\s*self\\.park\\(db\\)\\.await\\?;\\s*let Some\\(parked\\) = self\\.head\\(db\\)\\.await\\? else \\{ return Ok\\(\\(Outcome::Gone, None\\)\\) \\};\\s*current = parked;\\s*\\}\\s*let mode = match decide::place\\(&current, self\\.options\\.me\\) \\{\\s*Place::Writer\\(writer\\) => return Ok\\(\\(Outcome::Redirect \\{ writer \\}, None\\)\\),\\s*Place::Ended \\{ moved: Some\\(pool\\) \\} => return Ok\\(\\(Outcome::Elsewhere \\{ pool \\}, None\\)\\),\\s*Place::Ended \\{ moved: None \\} => TerminalMode::Recover,\\s*Place::Here => return Err\\(Anomaly::new\\(AnomalyCategory::Conflict,"
+        "a parked terminal seal checks time and successor before ordering": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?if\\s+lsn\\s+!=\\s+evidence\\.cut_position\\s+\\{[\\s\\S]*?self\\.heads\\.verify_terminal_children\\(db,\\s+&evidence\\)\\.await\\?;[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?[\\s\\S]*?SealPlan::bracketed\\([\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+version,\\s+decision\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/terminal.rs"
+      ],
+      "require": {
+        "only a confirmed fork admits the successor order": "let\\s+recorded\\s+=\\s+self\\.cut_time\\(db,\\s+evidence\\.cut_position\\)\\.await\\?;\\s*if\\s+!decide::expected_time_holds\\(evidence\\.cut_time_micros,\\s+recorded\\)\\s+\\{[\\s\\S]*?let\\s+buffers\\s+=\\s+self\\.databases\\.storage\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_unit_store::crypt::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;\\s*let\\s+expected\\s+=\\s+TerminalCut\\s+\\{\\s+position:\\s+evidence\\.cut_position,\\s+time_micros:\\s+evidence\\.cut_time_micros\\s+\\};\\s*return\\s+match\\s+decide::successor_fork\\(birth,\\s+&expected\\)\\s+\\{\\s*SuccessorFork::At\\s+=>\\s+Ok\\(\\(\\)\\),\\s*SuccessorFork::NotAt\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\([\\s\\S]*?SuccessorFork::Unrecorded\\s+=>\\s+Err\\(decide::successor_unrecorded\\(successor\\)\\),",
+        "the successor birth reads the domain store with no placement lookup": "let\\s+buffers\\s+=\\s+self\\.databases\\.storage\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_unit_store::crypt::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/node_heads.rs"
+      ],
+      "require": {
+        "a local writer is parked before routing and an ended local head uses recovery": "async\\s+fn\\s+parked_version\\(&self,\\s+db:\\s+Db,\\s+expected_version:\\s+u64\\)\\s+->\\s+Result<u64>\\s+\\{\\s*match\\s+self\\.seats\\.locate\\(db\\)\\.await\\?\\s+\\{\\s*Some\\(\\(version,\\s+Place::Here\\)\\)\\s+if\\s+version\\s+==\\s+expected_version\\s+=>\\s+Ok\\(self\\.seats\\.park\\(db\\)\\.await\\?\\.version\\.0\\),\\s*Some\\(\\(_,_?\\s*Place::Writer\\(_\\)\\)\\)\\s+=>\\s+Err\\(Anomaly::new\\(AnomalyCategory::Unavailable,\\s+rtdb_value::error::NOT_HELD,[\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version,\\s+decision\\s+\\}\\s+=>\\s+\\{\\s*let\\s+version\\s+=\\s+self\\.parked_version\\(db,\\s+expected_version\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.end_parked\\(db,\\s+version,\\s+&decision\\)\\.await"
       }
     },
     {
@@ -56,20 +70,18 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/agent/node_ports.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "the successor birth reads the domain store with no placement lookup": "fn child_birth\\(&self, parent: Db, child: Db\\) -> Fut<'_, ChildBirth> \\{\\s*Box::pin\\(async move \\{\\s*let buffers = self\\.databases\\.storage\\(\\)\\.buffers\\(\\);\\s*rtdb_unit_store::crypt::lineage::child_birth\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), parent\\.0, child\\.0\\)\\.await\\s*\\}\\)\\s*\\}",
-        "a parked cut resolves its time over the newest stored root": "fn cold_cut_time\\(&self, db: Db, position: u64\\) -> Fut<'_, Option<i64>> \\{\\s*Box::pin\\(async move \\{\\s*let database = self\\.databases\\.reader_database\\(DatabaseId::from\\(db\\.0\\)\\)\\.await\\?;\\s*database\\.load_newest_root\\(\\)\\.await\\?;\\s*Ok\\(database\\.restore_cap_time\\(position\\)\\.await\\?\\.map\\(\\|time\\| time\\.0\\)\\)\\s*\\}\\)\\s*\\}"
+        "a parked cut resolves its time over the newest stored root": "async fn cold_cut_time\\(&self, db: Db, position: u64\\) -> Result<Option<i64>> \\{\\s*let reader = self\\.databases\\.reader_database\\(DatabaseId::from\\(db\\.0\\)\\)\\.await\\?;\\s*reader\\.load_newest_root\\(\\)\\.await\\?;\\s*Ok\\(reader\\.restore_cap_time\\(position\\)\\.await\\?\\.map\\(\\|time\\| time\\.0\\)\\)\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "recovery refuses an absent or refused register before begin": "let record = current\\.as_ref\\(\\)\\.map\\(\\|record\\| &record\\.value\\.record\\);\\s*if mode == TerminalMode::Recover && matches!\\(record, None \\| Some\\(TerminalRecord::Refused \\{ \\.\\. \\}\\)\\) \\{\\s*return Ok\\(TerminalReply::Refused\\(TerminalRefusal::Gone\\)\\);\\s*\\}\\s*let deciding = match TerminalRecord::begin\\(record, &decision\\) \\{\\s*Begin::Stands\\(stands\\) => return Ok\\(standing\\(stands, &decision\\)\\),\\s*Begin::Busy => return settle_other\\(registers, cell, log, current\\.ok_or_else\\(busy\\)\\?, &decision, parked\\)\\.await,\\s*Begin::Resume => current\\.ok_or_else\\(busy\\)\\?,\\s*Begin::Decide => \\{\\s*let record = ScopedTerminalRecord \\{\\s*pool: Pool::new\\(log\\.db\\.pool\\.as_str\\(\\)\\), name: name\\.to_owned\\(\\), record: TerminalRecord::Deciding\\(decision\\.clone\\(\\)\\),\\s*retain_until: None,\\s*\\};\\s*match registers\\.shared\\(\\)\\.terminals\\(\\)\\.put_terminal\\(",
-        "the terminal ending passes the requested position to the versioned seal": "(?s)async fn ending\\([^\\n]*\\{\\s*let expected_end = Lsn\\(decision\\.expected\\.position\\);\\s*match &decision\\.cause \\{\\s*TerminalCause::Successor\\(_\\) => Ok\\(terminal::decision\\(expected_end, decision\\.memo\\(\\)\\.ok_or_else\\(undecided\\)\\?\\.encode\\(\\)\\)\\),.*?let ending = ending\\(registers, cell, log, decision\\)\\.await\\?;\\s*let next = Next::End\\(ending\\.clone\\(\\)\\);\\s*match log\\.seal\\(head\\.version, next\\)\\.await"
+        "the terminal ending passes the requested position to the versioned seal": "(?s)pub fn ending_for\\([^\\n]*\\{\\s*if decision_end\\(decision\\) != through\\.0 \\{[\\s\\S]*?Ok\\(Next::End\\(match decision \\{[\\s\\S]*?TerminalDecision::Sealed \\{ successor, capture_digest, \\.\\. \\} => Ending::Terminal \\{\\s*expected_end: through,\\s*memo: TerminalMemo \\{ successor: \\*successor, capture_digest: \\*capture_digest \\}\\.encode\\(\\)\\.into_bytes\\(\\),\\s*\\},[\\s\\S]*?let next = self\\.ending_for_decision\\(db, decision, committed\\.head\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*let ended = self\\.seal\\(db, committed\\.head\\.version, next\\)\\.await\\?;"
       }
     },
     {
@@ -150,11 +162,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/pool_move.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "pool adoption resolves the moved position through the terminal cut time lookup": "let\\s+old\\s+=\\s+from_log\\.observe_head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+checked\\(\\&from_log,\\s+\\&old\\.head\\.value\\)\\?;\\s+let\\s+moved\\s+=\\s+decide::moved_in\\(old\\.head\\.value\\.clone\\(\\),\\s+db,\\s+from,\\s+\\&self\\.options\\.pool\\)\\?;[\\s\\S]*?if\\s+self\\.head\\(db\\)\\.await\\?\\.is_none\\(\\)\\s+\\{\\s+let\\s+through\\s+=\\s+moved\\.cut\\.through\\.0;\\s+let\\s+time\\s+=\\s+if\\s+through\\s+==\\s+0\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+self\\.storage\\.parked\\.cold_cut_time\\(db,\\s+through\\)\\.await\\?\\s+\\};\\s+let\\s+cut\\s+=\\s+RecordedCut::adopted\\(time,\\s+old\\.cut\\.frame_digest\\);[\\s\\S]*?match\\s+log\\.adopt_moved\\(moved,\\s+\\&old,\\s+cut,\\s+origin\\)\\.await\\s+\\{",
-        "pool adoption checks the raised floor seal before it creates the destination": "if\\s+!witness\\.genesis\\.db\\.same_database\\(\\&log\\.db\\)\\s+\\|\\|\\s+!witness\\.seal\\.is_some_and\\(\\|seal\\|\\s+seal\\.holds\\(logkeeper_contract::Lsn\\(floor\\.position\\)\\)\\s+\\&\\&\\s+rtdb_log::writer_seal::VerifiedSeal::verify\\(\\&witness\\.genesis,\\s+\\&seal\\)\\.is_ok\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(log_error\\(Refusal::InvalidBasis\\)\\);\\s+\\}\\s+\\}\\s+self\\.storage\\.birth\\.birth_origin\\(db\\)\\.await\\?\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};\\s+crate::due_runner::row_deadlines::stage_move\\(\\s*&self\\.registers, from, &self\\.options\\.pool, db, roots, self\\.options\\.node\\.as_str\\(\\),\\s*\\)\\.await\\?;\\s*match\\s+log\\.adopt_moved\\(moved,\\s+\\&old,\\s+cut,\\s+origin\\)\\.await\\s+\\{"
+        "pool adoption resolves the moved position through the terminal cut time lookup": "let\\s+old\\s+=\\s+from_log\\.observe_head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+rtdb_log::checked_head\\(\\&from_log,\\s+\\&old\\.head\\.value\\)\\?;\\s+let\\s+moved\\s+=\\s+decide::moved_in\\(old\\.head\\.value\\.clone\\(\\),\\s+db,\\s+from,\\s+\\&self\\.pool\\)\\?;[\\s\\S]*?let\\s+through\\s+=\\s+moved\\.cut\\.through\\.0;\\s+let\\s+time\\s+=\\s+if\\s+through\\s+==\\s+0\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+self\\.cold_cut_time\\(db,\\s+through\\)\\.await\\?\\s+\\};\\s+let\\s+cut\\s+=\\s+rtdb_log::scoped_head::RecordedCut::adopted\\(time,\\s+old\\.cut\\.frame_digest\\);[\\s\\S]*?match\\s+log\\.adopt_moved\\(moved,\\s+\\&old,\\s+cut,\\s+origin\\)\\.await\\s+\\{",
+        "pool adoption checks the raised floor seal before it creates the destination": "if\\s+!witness\\.genesis\\.db\\.same_database\\(\\&log\\.db\\)\\s+\\|\\|\\s+!witness\\.seal\\.is_some_and\\(\\|seal\\|\\s+seal\\.holds\\(Lsn\\(floor\\.position\\)\\)\\s+\\&\\&\\s+rtdb_log::writer_seal::VerifiedSeal::verify\\(\\&witness\\.genesis,\\s+\\&seal\\)\\.is_ok\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(log_error\\(Refusal::InvalidBasis\\)\\);\\s+\\}\\s+\\}\\s+self\\.birth_origin\\(db\\)\\.await\\?\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};\\s+crate::due_runner::row_deadlines::stage_move\\(&self\\.registers,\\s+from,\\s+&self\\.pool,\\s+db,\\s+roots,\\s+self\\.node\\.as_str\\(\\)\\)\\.await\\?;\\s+match\\s+log\\.adopt_moved\\(moved,\\s+\\&old,\\s+cut,\\s+origin\\)\\.await\\s+\\{"
       }
     },
     {

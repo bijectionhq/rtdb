@@ -1,7 +1,7 @@
 //! The lifecycle's decisions (SPEC r4 §3.3): each takes what an act read (a head, the writer this node holds, the
 //! operator's evidence, a refusal) and answers what the act does next.
 //!
-//! Nothing here reads or writes a register, a log or storage. [`crate::lifecycle::CellLifecycle`] is the act: it takes
+//! Nothing here reads or writes a register, a log or storage. [`crate::lifecycle::acts::LifecycleActs`] is the act: it takes
 //! the database's turn, reads, asks here, and executes the answer (the timers, the seal, the name, the writer).
 
 use std::collections::BTreeSet;
@@ -61,7 +61,7 @@ impl QuietWindow {
 
 /// The operator's evidence for a declared loss (SPEC r4 §3.3, §9 Q11): the lost keepers' instances are terminated, so
 /// their disks cannot return and serve the old quorum. Never produced automatically.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LossEvidence {
     /// The lost keepers, by the ids the segment's genesis names its members by: at least two distinct members, which
     /// Logkeeper's seal checks against the genesis (`LossEvidence{keepers, statement}`).

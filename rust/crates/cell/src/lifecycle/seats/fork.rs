@@ -181,7 +181,7 @@ impl Seats {
                     None => {
                         let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
                         let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-                            .witness(crate::timers::fresh_nonce())
+                            .witness(crate::due_runner::fresh_nonce())
                             .await?
                             .upper();
                         let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);
@@ -402,7 +402,7 @@ impl Seats {
 
     /// The exact seal of the batch holding `db`'s record `at`: from the keepers first, then from the parked
     /// seal kept for `db`'s committed checkpoint, then from archived fork seals.
-    pub(crate) async fn cut_seal_for(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
+    pub async fn cut_seal_for(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
         if let Some((genesis, seal)) = self.log(db).seal_holding(at).await.map_err(log_error)? {
             return Ok(Some(WriterSeal { genesis, seal: Some(seal) }));
         }

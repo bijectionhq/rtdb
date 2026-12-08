@@ -23,10 +23,11 @@ use rtdb_fold_persisted::placed_roots::{ColdImage};
 use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
-use rtdb_store::register::{Db, Millis, Pool};
+use rtdb_store::register::{Db, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
-use rtdb_cell::due_queue::DueKind;
+use rtdb_cell::due::{Disposition, DuePurpose, DueSet, ReportPosition};
+use rtdb_cell::due_runner::FireOutcome;
 use rtdb_identity::local::LocalAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
@@ -41,8 +42,17 @@ use rtdb_log::{CellLimits, PoolLog};
 use rtdb_cell::agent::admission::AdmissionOptions;
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::WakeKind};
 use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
-use rtdb_cell::decide::Outcome;
-use rtdb_cell::lifecycle::CellLifecycle;
+use rtdb_cell::decide::{LossEvidence, Outcome};
+use rtdb_cell::lifecycle::acts::{Created, LifecycleActs};
+use rtdb_cell::lifecycle::desk::{DropScope, IdClaim, LifecycleRead, LifecycleReadAnswer};
+use rtdb_cell::lifecycle::seats::Seats;
+use rtdb_cell::name::DatabaseName;
+use rtdb_cell::records::{
+    ControlFamily, DatabaseClass, DropRecord, DueReportRecord, LifecycleOutcome, RestoreReceipt,
+    ScopeRef, ServingScope,
+};
+use rtdb_cell::standing::SuspensionId;
+use rtdb_format::census::CensusRegister;
 use rtdb_cell::peer::{Verdict, catalog_name};
 use rtdb_value::coord::DatabaseId;
 use rtdb_cell::databases::{MemberWorkers, WriterDatabases, writer_storage};
@@ -273,7 +283,6 @@ impl Cell {
             logs: LifecycleLogs { pools: Arc::clone(&logs), parent_roots: Some(parent_roots) },
             databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
             sources,
-            retries: None,
             attachments: Arc::new(server.node().clone()),
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
             addr: "127.0.0.1:9".into(),
@@ -296,7 +305,7 @@ impl Cell {
             let cancellation = cancellation.clone();
             tasks.spawn(async move { agent.run(cancellation).await; Ok(()) });
         }
-        let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, agent.cell().cell().clone());
+        let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, agent.acts().cell().clone());
         Ok(Node { identity, me, pool: options.pool, storage, keyrings, agent, heads, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
     }
 
@@ -660,9 +669,20 @@ impl Node {
 
     /// `db`'s head and its version, read through this node's Logkeeper log of its own pool.
     pub async fn head_version(&self, db: Db) -> Result<(Head, HeadVersion)> {
-        let versioned = self.lifecycle().log().database(db.0).head().await
+        let versioned = self.log().database(db.0).head().await
             .map_err(|error| Anomaly::fault("rtdb.e2e/head", format!("{error:?}")))?;
         Ok((versioned.value, versioned.version))
+    }
+
+    pub async fn serving_scope(&self, db: Db) -> Result<ServingScope> {
+        match self.acts().read(LifecycleRead::Head { db }).await? {
+            LifecycleReadAnswer::Head(Some(view)) => Ok(ServingScope {
+                r#ref: ScopeRef { database_id: db, writer_epoch: view.writer_epoch },
+                pool: self.pool(),
+                cell: self.acts().cell().clone(),
+            }),
+            _ => Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.e2e/head", format!("{db} has no head"))),
+        }
     }
 
     pub async fn adapter_read_at_head(&self, db: Db, writer_epoch: u64) -> Result<u64> {
@@ -676,10 +696,10 @@ impl Node {
     }
 
     /// A planned handoff of `db`, which this node writes, to `to` in the same pool: this node fences its segment and
-    /// withdraws (`CellLifecycle::move_writer`), then `to` takes the database over, as the `Takeover` peer request this
+    /// withdraws (`LifecycleActs::move_writer`), then `to` takes the database over, as the `Takeover` peer request this
     /// harness has no peer listener for would make it. Answers `to`'s verdict.
     pub async fn handoff(&self, db: Db, to: &Node) -> Result<Verdict> {
-        match self.lifecycle().move_writer(db, to.writer_key()).await? {
+        match self.acts().move_writer(db, to.writer_key()).await? {
             Outcome::Redirect { writer } if writer == to.writer_key() => {}
             other => return Err(unexpected("handoff", &other)),
         }
@@ -687,30 +707,31 @@ impl Node {
     }
 
     /// Moves `db`, bound to `name` in this node's pool, to `to`'s pool: this node ends it here with `to`'s pool as its
-    /// successor (`move_db_out`), `to` adopts the `End` and binds `name` there (`adopt_moved`), and this node marks the
+    /// successor (`move_out`), `to` adopts the `End` and binds `name` there (`adopt`), and this node marks the
     /// old name moved, as the control plane's move drives the two pools.
     pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<()> {
-        match self.lifecycle().move_db_out(db, &to.pool()).await? {
-            Outcome::Elsewhere { pool } if pool == to.pool() => {}
-            other => return Err(unexpected("move out", &other)),
+        let db_name = DatabaseName::parse(name)?;
+        match self.acts().move_out(db, to.pool()).await? {
+            LifecycleOutcome::Moved { to_pool, .. } if to_pool == to.pool() => {}
+            other => return Err(Anomaly::fault("rtdb.e2e/move", format!("move_out answered {other:?}"))),
         }
-        match to.lifecycle().adopt_moved(name, &self.pool(), db).await? {
-            Outcome::Done => {}
-            other => return Err(unexpected("adopt", &other)),
+        match to.acts().adopt(db, &db_name, self.pool()).await? {
+            LifecycleOutcome::Moved { .. } => {}
+            other => return Err(Anomaly::fault("rtdb.e2e/move", format!("adopt answered {other:?}"))),
         }
-        self.lifecycle().mark_moved(name, &to.pool()).await.map(drop)
+        self.acts().mark_moved(db, &db_name, to.pool()).await.map(drop)
     }
 
     /// Drops `segment` under `coverage` through this node's log (IDEAL §0.1): K_S first, then the keepers' bytes.
     /// Refused, with nothing dropped, unless the segment is fenced, its database no longer needs it, and `coverage`
     /// verifies with `through >= E(segment)`.
     pub async fn drop_segment(&self, segment: &SegmentRef, coverage: &Checkpoint) -> WriteResult<()> {
-        self.lifecycle().log().maintenance.drop_segment(segment, coverage).await
+        self.log().maintenance.drop_segment(segment, coverage).await
     }
 
     /// Reads `segment` from `from` through this node's log, as a reader of its records does.
     pub async fn read_segment(&self, segment: &SegmentRef, from: Lsn) -> ReadResult<()> {
-        self.lifecycle().log().segments.read(segment, from, 1).await.map(|_| ())
+        self.log().segments.read(segment, from, 1).await.map(|_| ())
     }
 
     /// Forces a root of `db` whose checkpoint covers the head, and returns that checkpoint's `through`. The served
@@ -743,50 +764,96 @@ impl Node {
         Ok((Lsn(cut.basis.position()), rows, total))
     }
 
-    /// Fires every PinExpiry timer of this node's pool once, whatever time the node's clock says: the timer itself
-    /// judges expiry by witnessed time. Returns the databases whose timer settled (fired and was not re-armed).
+    /// Adds `purpose` to `db`'s due report in this node's pool so [`Self::fire_due`] can fire it.
+    pub async fn arm_due_purpose(&self, db: Db, purpose: DuePurpose) -> Result<()> {
+        let records = self.registers().control_records();
+        let pool = self.pool();
+        let key = records.due_report_key(&pool, db)?;
+        let reg = records.due_reports();
+        let existing = reg.read(&key).await?;
+        let (position, mut set) = match existing.as_ref() {
+            Some(tagged) => (
+                ReportPosition::sealed(tagged.value.position.head_version, tagged.value.position.lsn.saturating_add(1)),
+                tagged.value.set.clone(),
+            ),
+            None => (ReportPosition::sealed(1, 1), DueSet::empty()),
+        };
+        if !set.entries.contains(&purpose) {
+            set.entries.push(purpose);
+        }
+        let record = DueReportRecord { position, set };
+        let _ = reg.cas(&key, existing.as_ref().map(|t| &t.tag), &record).await?;
+        Ok(())
+    }
+
+    /// Fires every matching due purpose across this node's pool once, clearing settled purposes from their report.
+    pub async fn fire_due(&self, matches: impl Fn(&DuePurpose) -> bool) -> Result<Vec<Db>> {
+        let runner = self.agent.due_runner();
+        let pool = self.pool();
+        let records = self.registers().control_records();
+        let prefix = ControlFamily::DueReport.prefix(pool.as_str(), &[])?;
+        let reg = records.due_reports();
+        let mut settled = Vec::new();
+        for raw in records.store().list_all(prefix.as_str()).await? {
+            let Some(db_part) = raw.rsplit('/').next() else { continue };
+            let Ok(uuid) = uuid::Uuid::parse_str(db_part) else { continue };
+            let db = Db(uuid);
+            let key = records.due_report_key(&pool, db)?;
+            let Some(tagged) = reg.read(&key).await? else { continue };
+            let matching: Vec<DuePurpose> = tagged.value.set.entries.iter().filter(|p| matches(p)).cloned().collect();
+            if matching.is_empty() {
+                continue;
+            }
+            let mut remaining = tagged.value.set.clone();
+            let mut changed = false;
+            for purpose in &matching {
+                match runner.fire_purpose(db, purpose).await? {
+                    FireOutcome::Done | FireOutcome::Superseded => {
+                        remaining.entries.retain(|entry| entry != purpose);
+                        changed = true;
+                    }
+                    FireOutcome::NotYet | FireOutcome::Deferred | FireOutcome::Failed { .. } => {}
+                }
+            }
+            if changed {
+                let updated = DueReportRecord {
+                    position: ReportPosition::sealed(
+                        tagged.value.position.head_version,
+                        tagged.value.position.lsn.saturating_add(1),
+                    ),
+                    set: remaining.clone(),
+                };
+                let _ = reg.cas(&key, Some(&tagged.tag), &updated).await?;
+                if !remaining.entries.iter().any(&matches) {
+                    settled.push(db);
+                }
+            }
+        }
+        Ok(settled)
+    }
+
+    /// Fires every `PinExpiry` purpose of this node's pool once, whatever time the node's clock says: the executor
+    /// judges expiry by witnessed time. Returns the databases whose `PinExpiry` settled.
     pub async fn pin_expiry(&self) -> Result<Vec<Db>> {
-        let runner = self.agent.due_timers();
-        let pool = self.pool();
-        let registers = self.lifecycle().registers();
-        let mut settled = Vec::new();
-        for (shard, _) in registers.timers().shards(&pool).await? {
-            for work in registers.timers().due(&pool, &shard, Millis::MAX, usize::MAX).await? {
-                let marker = work.marker;
-                if marker.kind != DueKind::PinExpiry { continue; }
-                let Some(db) = marker.db() else { continue };
-                runner.fire(&marker, now_millis()).await?;
-                if !registers.timers().markers_of(&pool, &db.to_string()).await?.iter().any(|left| left.kind == DueKind::PinExpiry) {
-                    settled.push(db);
-                }
-            }
-        }
-        Ok(settled)
+        self.fire_due(|p| matches!(p, DuePurpose::PinExpiry { .. })).await
     }
 
-    /// Fires every Dispose timer of this node's pool once. Returns the databases whose timer settled: their disposal
-    /// finished, so no Dispose marker of theirs is left.
+    /// Fires every `Dispose` purpose of this node's pool once. Returns the databases whose disposal settled.
     pub async fn dispose_due(&self) -> Result<Vec<Db>> {
-        let runner = self.agent.due_timers();
-        let pool = self.pool();
-        let registers = self.lifecycle().registers();
-        let mut settled = Vec::new();
-        for (shard, _) in registers.timers().shards(&pool).await? {
-            for work in registers.timers().due(&pool, &shard, Millis::MAX, usize::MAX).await? {
-                let marker = work.marker;
-                if marker.kind != DueKind::Dispose { continue; }
-                let Some(db) = marker.db() else { continue };
-                runner.fire(&marker, now_millis()).await?;
-                if !registers.timers().markers_of(&pool, &db.to_string()).await?.iter().any(|left| left.kind == DueKind::Dispose) {
-                    settled.push(db);
-                }
-            }
-        }
-        Ok(settled)
+        self.fire_due(|p| matches!(p, DuePurpose::Dispose { .. })).await
     }
 
-    /// The lifecycle the control process's acts run through on this node.
-    pub fn lifecycle(&self) -> &Arc<CellLifecycle> { self.agent.cell() }
+    /// The passive lifecycle executor on this node.
+    pub fn acts(&self) -> &Arc<LifecycleActs> { self.agent.acts() }
+
+    /// The writer-bound head authority on this node.
+    pub fn seats(&self) -> &Arc<Seats> { self.agent.seats() }
+
+    /// This node's Logkeeper log for its own pool.
+    pub fn log(&self) -> &PoolLog { self.agent.seats().pool_log() }
+
+    /// This node's registers handle.
+    pub fn registers(&self) -> &Registers { self.agent.seats().registers() }
 
     pub fn storage(&self) -> &DomainStorage { &self.storage }
 
@@ -794,10 +861,91 @@ impl Node {
 
     /// Creates the database `name`, born parked.
     pub async fn create(&self, name: &str) -> Result<Db> {
-        match self.lifecycle().create(name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await? {
-            Outcome::Created { db } => Ok(db),
-            other => Err(unexpected("create", &other)),
+        let db = Db(uuid::Uuid::new_v4());
+        let db_name = DatabaseName::parse(name)?;
+        let created = Created {
+            window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+            class: DatabaseClass::Ordinary,
+            census: CensusRegister::default(),
+            source: None,
+            claim: IdClaim::First,
+        };
+        match self.acts().create(db, &db_name, created).await? {
+            LifecycleOutcome::Created { database, .. } => Ok(database),
+            other => Err(Anomaly::fault("rtdb.e2e/create", format!("create answered {other:?}"))),
         }
+    }
+
+    /// Forks `parent` at `cut_position` (or its current head when `None`) into `child_name`.
+    pub async fn fork(
+        &self,
+        parent: Db,
+        child_name: &str,
+        cut_position: Option<u64>,
+        filter: Option<rtdb_history::lineage::ForkFilter>,
+    ) -> Result<(Db, Vec<u8>)> {
+        let cut = match cut_position {
+            Some(pos) => pos,
+            None => self.head_evidence(parent).await?.position,
+        };
+        let child = Db(uuid::Uuid::new_v4());
+        let name = DatabaseName::parse(child_name)?;
+        match self.acts().fork(parent, child, &name, cut, filter, rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await? {
+            LifecycleOutcome::Forked { child, birth_bytes, .. } => Ok((child, birth_bytes)),
+            other => Err(Anomaly::fault("rtdb.e2e/fork", format!("fork answered {other:?}"))),
+        }
+    }
+
+    /// Forks `parent` as of `as_of_micros` into `child_name`.
+    pub async fn fork_as_of(&self, parent: Db, child_name: &str, as_of_micros: i64) -> Result<(Db, Vec<u8>)> {
+        let (_, cut) = self.seats().resolve_restore_time(parent, as_of_micros).await?;
+        self.fork(parent, child_name, Some(cut.position), None).await
+    }
+
+    /// Drops `db` bound to `name`.
+    pub async fn drop_db(&self, db: Db, name: &str) -> Result<LifecycleOutcome> {
+        let db_name = DatabaseName::parse(name)?;
+        let record = DropRecord { unreadable_by_micros: now_micros() + 60_000_000, origin: Default::default() };
+        self.acts().drop_database(db, &db_name, record, DropScope::Ordinary).await
+    }
+
+    /// Restores `db` in place to `target_position`.
+    pub async fn restore(&self, db: Db, target_position: u64, retry: Option<[u8; 32]>) -> Result<Option<RestoreReceipt>> {
+        let digest = retry.unwrap_or_else(|| {
+            let mut d = [0u8; 32];
+            d[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+            d
+        });
+        match self.acts().restore(db, target_position, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, digest).await? {
+            LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),
+            other => Err(Anomaly::fault("rtdb.e2e/restore", format!("restore answered {other:?}"))),
+        }
+    }
+
+    /// Declares `db` (named `name`) lost with `successor` and `evidence`.
+    pub async fn declare_lost(
+        &self,
+        db: Db,
+        name: &str,
+        successor: Db,
+        evidence: LossEvidence,
+    ) -> Result<LifecycleOutcome> {
+        let db_name = DatabaseName::parse(name)?;
+        self.acts()
+            .declare_lost(
+                db,
+                &db_name,
+                (db_name.clone(), successor),
+                rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+                evidence,
+            )
+            .await
+    }
+
+    /// Suspends `db` under `identity`.
+    pub async fn suspend(&self, db: Db, identity: SuspensionId) -> Result<LifecycleOutcome> {
+        let parked = self.acts().heads().derive(db, Disposition::Parked).await?;
+        self.acts().suspend(db, identity, parked).await
     }
 
     /// What a session for `db` is told when it reaches this node: the relay's wake verdict, which wakes a parked
@@ -927,10 +1075,7 @@ impl Node {
 
     /// Parks `db` if this node writes it.
     pub async fn park(&self, db: Db) -> Result<()> {
-        match self.lifecycle().park(db).await? {
-            Outcome::Done => Ok(()),
-            other => Err(unexpected("park", &other)),
-        }
+        self.acts().park(db).await.map(drop)
     }
 
     /// The process dies: the keepers stop hearing from it, its agent stops renewing its member record and its
@@ -1044,9 +1189,6 @@ fn nonce() -> [u8; 32] {
     nonce[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
     nonce
 }
-
-/// The node's wall clock in milliseconds, as its timers read it.
-fn now_millis() -> Millis { chrono::Utc::now().timestamp_millis() }
 
 /// The wall clock in microseconds: the clock the databases stamp system time with.
 pub fn now_micros() -> i64 { chrono::Utc::now().timestamp_micros() }

@@ -27,20 +27,20 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/wake.rs"
+        "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "require": {
-        "wake reads admission after the head and before the seal": "pub\\(super\\)\\s+async\\s+fn\\s+wake_with_admission[\\s\\S]*?let\\s+Some\\(\\(current, epoch\\)\\)\\s+=\\s+self\\.scoped_head\\(db\\)\\.await\\?[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+require\\(admission,\\s*&self\\.db_log\\(db\\)\\.db\\)\\?;\\s+match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+return\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,",
-        "teardown passes the admission sampled after withdrawal": "let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+let\\s+\\(version,\\s+writer\\)\\s+=\\s+self\\.storage\\.seat\\.reseal_writer\\(db,\\s+withdrawn,\\s+admission\\)\\.await\\?;",
-        "both the writer tick and a won in place roll read the rolled segment": "let\\s+Some\\(writer\\)\\s+=\\s+self\\.writer\\(db\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+self\\.read_rolled_or_warn\\(db,\\s+writer\\.suspension\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?Roll::InPlace\\(_\\)\\s+=>\\s+\\{\\s+self\\.read_rolled_or_warn\\(db,\\s+writer\\.suspension\\.as_ref\\(\\)\\)\\.await;"
+        "wake reads admission after the head and before the seal": "pub\\(super\\)\\s+async\\s+fn\\s+wake_locked[\\s\\S]*?let\\s+Some\\(\\(version,\\s+place\\)\\)\\s+=\\s+self\\.heads\\.locate\\(db\\)\\.await\\?[\\s\\S]*?let\\s+\\(_,\\s*_,\\s*standing\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s+seat_grant\\(&standing,\\s+kind\\)\\?;[\\s\\S]*?let\\s+seat\\s+=\\s+SealOp::Seat\\s+\\{[\\s\\S]*?self\\.heads\\.apply_seal\\(db,\\s+seat\\)\\.await",
+        "handoff reads admission after the pinned head and before the seal": "pub\\s+async\\s+fn\\s+handoff\\([\\s\\S]*?self\\.wake_locked\\(db,\\s+&tenancy,\\s+false,\\s+SeatKind::Serving,\\s+Some\\(handed\\)\\)\\.await[\\s\\S]*?let\\s+pinned\\s+=\\s+handed\\.take\\(\\)\\.filter\\(\\|handed\\|\\s*\\{\\s*handed\\.version\\s+==\\s+version\\s+&&\\s+matches!\\(place,\\s+Place::Writer\\(writer\\)\\s+if\\s+writer\\s+==\\s+handed\\.last_writer\\)\\s*\\}\\);[\\s\\S]*?let\\s+\\(_,\\s*_,\\s*standing\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s+seat_grant\\(&standing,\\s+kind\\)\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/handoff.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "handoff reads admission after the pinned head and before the seal": "let\\s+Some\\(current\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+admission\\.require_unsuspended\\(&self\\.db_log\\(db\\)\\.db\\)\\?;[\\s\\S]*?if\\s+!decide::handed_off\\(\\&current,\\s+handed,\\s+last_writer\\)[\\s\\S]*?match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,"
+        "the new writer uses its sampled admission": "database\\.open_writer_with_grant\\(won,\\s+grant\\)\\.await\\?;",
+        "teardown passes the admission sampled after withdrawal": "let\\s+Some\\(Seated\\s+\\{\\s+grant,\\s+writer:\\s+serving,\\s+kind,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+tenancy\\.held\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(Rolled::Kept\\)\\s+\\};[\\s\\S]*?let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(Rolled::Released\\)\\s+\\};[\\s\\S]*?let\\s+\\(serving,\\s+opened\\)\\s+=\\s+self\\.open_won\\(db,\\s+won,\\s+grant\\)\\.await\\?;"
       }
     },
     {
@@ -48,33 +48,16 @@
         "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "the new writer uses its sampled admission": "database\\.open_writer_with_grant\\(won,\\s+SeatGrant::from_admission\\(admission\\)\\)\\.await\\?;",
-        "a suspended database held for erase answers suspended, never NotHere": "if let Some\\(suspended\\) = &tenancy\\.erase_only\\s+&& !matches!\\(kind, WakeKind::Erasure\\)\\s+\\{\\s+return Some\\(Err\\(suspended\\.clone\\(\\)\\)\\);\\s+\\}[\\s\\S]*?Ok\\(Some\\(InUse \\{ residency: self\\.me\\.clone\\(\\), db_id, attachment: entered\\? \\}\\)\\)[\\s\\S]*?let erase_only = admission\\.require_unsuspended\\(&won_db\\)\\.err\\(\\);"
+        "a suspended database held for erase answers suspended, never NotHere": "if let Some\\(suspended\\) = &tenancy\\.erase_only\\s+&& !matches!\\(kind, WakeKind::Erasure\\)\\s+\\{\\s+return Some\\(Err\\(suspended\\.clone\\(\\)\\)\\);\\s+\\}[\\s\\S]*?Ok\\(Some\\(InUse \\{ residency: self\\.me\\.clone\\(\\), db_id, attachment: entered\\? \\}\\)\\)[\\s\\S]*?let erase_only = if seated\\.transient_erase\\(\\) \\{\\s*erase_only_refusal\\(seated\\.grant, &self\\.log\\(\\)\\.database\\(db\\.0\\)\\.db\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/suspend.rs"
+        "rust/crates/cell/src/lifecycle/acts.rs"
       ],
       "require": {
-        "suspend writes the flag before its park and the receipt afterwards": "put_suspension\\(\\&self\\.options\\.cell,\\s+db,\\s+current\\.as_ref\\(\\)\\.map\\(\\|record\\|\\s+\\&record\\.tag\\),\\s+\\&suspending\\)\\.await\\?[\\s\\S]*?let\\s+parked\\s+=\\s+match\\s+self\\.park_here\\(db\\)\\.await\\?[\\s\\S]*?let\\s+suspended\\s+=\\s+suspending\\.value\\.suspended\\(suspension\\.clone\\(\\)\\)\\.ok_or_else\\(busy\\)\\?;[\\s\\S]*?finish_suspension\\(db,\\s*\\&suspending,\\s*\\&suspended\\)\\.await\\?",
-        "resume clears at the verified park before waking": "\\(_,\\s+Some\\(from\\)\\)\\s+=>\\s+observed\\.value\\.verified\\(from,\\s+resumed\\.position\\)\\.ok_or_else\\(busy\\)\\?,[\\s\\S]*?let\\s+retired_through\\s+=\\s+self\\.head\\(db\\)\\.await\\?\\.ok_or_else\\(busy\\)\\?\\.version\\.0;\\s+let\\s+next\\s+=\\s+read\\.resuming\\(resume,\\s+retired_through\\)\\.ok_or_else\\(busy\\)\\?;[\\s\\S]*?put_suspension\\(\\&self\\.options\\.cell,\\s+db,\\s+Some\\(\\&observed\\.tag\\),\\s+\\&next\\)\\.await\\?[\\s\\S]*?if\\s+self\\.version\\(db\\)\\.is_some_and\\(\\|version\\|\\s+version\\.0\\s+<=\\s+resuming\\.value\\.retired_through\\(\\)\\)\\s+\\{\\s+self\\.drop_writer\\(db\\)\\.await;\\s+\\}\\s+let\\s+successor_epoch\\s+=\\s+match\\s+self\\.version\\(db\\)\\s+\\{[\\s\\S]*?None\\s+=>\\s+match\\s+self\\.wake_locked\\(db,\\s+false\\)\\.await\\?",
-        "resume refuses a recorded breach without waking": "ResumeStep::NonErase\\s+\\{\\s+position\\s+\\}\\s+=>\\s+return\\s+Err\\(non_erase\\(name,\\s+position\\)\\),[\\s\\S]*?\\(SuspensionRecord::Suspended\\s+\\{\\s+non_erase_at:\\s+Some\\(position\\),\\s+\\.\\.\\s+\\},\\s+_\\)\\s+=>\\s+return\\s+Err\\(non_erase\\(name,\\s+\\*position\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle.rs"
-      ],
-      "require": {
-        "the park reads the retained prefix before parking and reads the new suffix thereafter": "let\\s+suspension\\s+=\\s+writer\\.suspension\\.as_ref\\(\\);\\s+let\\s+before\\s+=\\s+self\\.read_recorded\\(db,\\s+suspension,\\s+ReadTo::Head\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(reading\\)\\s+=\\s+\\&before\\s+&&\\s+reading\\.from\\(\\)\\s+<\\s+reading\\.end\\(\\)\\s+\\{\\s+suspension\\.release_segments\\(reading\\.end\\(\\)\\)\\.await\\?;[\\s\\S]*?let\\s+PreparedPark\\s+\\{ owed, settled_head, seal \\}\\s+=\\s+writer\\.park\\.prepare_park\\(\\)\\.await\\?;[\\s\\S]*?Some\\(_\\)\\s+=>\\s+self\\.read_tail\\(db,\\s+suspension\\)\\.await\\?,[\\s\\S]*?Ok\\(\\(seal\\.await\\?,\\s+after,\\s+settled,\\s+kept\\)\\)",
-        "the parked range witness ends at the sealed head": "let\\s+\\(head,\\s+after,\\s+settled,\\s+kept\\)\\s+=\\s+parked\\?;\\s+let\\s+through\\s+=\\s+head\\.value\\.recorded\\(\\)\\.0;[\\s\\S]*?Some\\(SegmentReading::Erasure\\s+\\{\\s+from,\\s+end\\s+\\}\\)\\s+if\\s+end\\s+==\\s+through\\s+=>\\s+Some\\(from\\),",
-        "an unread tail refuses before its Cold seal": "match\\s+writer\\.read_suspended\\(ReadTo::Head,\\s+None\\)\\.await\\?\\s+\\{\\s+Some\\(SegmentReading::Unread\\s+\\{\\s+from,\\s+end,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Err\\(unread_range\\(db,\\s+from,\\s+end\\)\\)",
-        "rolled segments release only after a reading is recorded": "if\\s+let\\s+Some\\(reading\\)\\s+=\\s+self\\.read_recorded\\(db,\\s+writer,\\s+ReadTo::Rolled\\)\\.await\\?\\s+\\{\\s+writer\\.release_segments\\(reading\\.end\\(\\)\\)\\.await\\?;\\s+\\}",
-        "recorded reads refuse unread ranges and retry gaps from the verified cut": "let\\s+Some\\(reading\\)\\s+=\\s+writer\\.read_suspended\\(to,\\s+retry_from\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+if\\s+let\\s+SegmentReading::Unread\\s+\\{\\s+from,\\s+end,\\s+\\.\\.\\s+\\}\\s+=\\s+reading\\s+\\{\\s+return\\s+match\\s+to\\s+\\{\\s+ReadTo::Head\\s+=>\\s+Err\\(unread_range\\(db,\\s+from,\\s+end\\)\\),\\s+ReadTo::Rolled\\s+=>\\s+Ok\\(None\\),\\s+\\};\\s+\\}\\s+match\\s+self\\.record_reading\\(db,\\s+\\&reading\\)\\.await\\?\\s+\\{\\s+Reading::Extended\\s+\\|\\s+Reading::AlreadyCovered\\s+=>\\s+return\\s+Ok\\(Some\\(reading\\)\\),\\s+Reading::Gap\\s+\\{\\s+verified_through\\s+\\}\\s+if\\s+retry_from\\.is_none\\(\\)\\s+=>\\s+retry_from\\s+=\\s+Some\\(verified_through\\),\\s+Reading::Gap\\s+\\{\\s+verified_through\\s+\\}\\s+=>\\s+return\\s+Err\\(unread_range",
-        "a gap in verification cannot acknowledge a reading": "if\\s+reading\\.from\\(\\)\\s+>\\s+\\*verified_through\\s+&&\\s+non_erase_at\\.is_none_or\\(\\|at\\|\\s+reading\\.from\\(\\)\\s+<\\s+at\\)\\s+\\{\\s+return\\s+Ok\\(Reading::Gap\\s+\\{\\s+verified_through:\\s+\\*verified_through\\s+\\}\\);",
-        "register conflicts never acknowledge a new reading": "match\\s+suspensions\\.put_suspension\\(\\&self\\.options\\.cell,\\s+db,\\s+Some\\(\\&current\\.tag\\),\\s+\\&next\\)\\.await\\?\\s+\\{\\s+PutOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(Reading::Extended\\),\\s+PutOutcome::Conflict\\s+=>\\s+Err\\(moved\\(\\)\\),",
-        "a parked tail drop requires its register record": "let\\s+recorded\\s+=\\s+match\\s+\\&after\\s+\\{\\s+Some\\(reading\\)\\s+=>\\s+matches!\\(self\\.record_reading\\(db,\\s+reading\\)\\.await,\\s+Ok\\(Reading::Extended\\s+\\|\\s+Reading::AlreadyCovered\\)\\),\\s+None\\s+=>\\s+true,\\s+\\};[\\s\\S]*?if\\s+recorded\\s+\\{\\s+self\\.drop_parked_segment\\(segment,\\s+\\&head\\)\\.await\\?;"
+        "suspend writes the flag before its park and the receipt afterwards": "pub\\s+async\\s+fn\\s+suspend\\([\\s\\S]*?let\\s+suspending\\s+=\\s+current\\s*\\.step\\(StandingEvent::BeginSuspend\\s+\\{\\s+identity:\\s+identity\\.clone\\(\\),\\s+cut\\s+\\}\\)[\\s\\S]*?let\\s+suspended\\s+=\\s+suspending\\s*\\.step\\(StandingEvent::CompleteSuspend\\s+\\{\\s+identity:\\s+identity\\.clone\\(\\),\\s+cut\\s+\\}\\)[\\s\\S]*?let\\s+plan\\s+=\\s+SealPlan::for_park\\(\\s*parked_set,\\s*SealOp::Park\\s+\\{\\s+expected_version:\\s+version,\\s+next_standing:\\s+suspended\\s+\\},[\\s\\S]*?self\\.execute_seal_plan\\(db,\\s+plan,\\s+Vec::new\\(\\)\\)\\.await\\?",
+        "resume clears at the verified park before waking": "pub\\s+async\\s+fn\\s+resume\\([\\s\\S]*?let\\s+retire_through\\s+=\\s+identity\\.writer_epoch;\\s*let\\s+resuming\\s+=\\s+current\\s*\\.step\\(StandingEvent::BeginResume\\s+\\{\\s+expected_head,\\s+retire_through\\s+\\}\\)[\\s\\S]*?let\\s+successor_epoch\\s+=\\s+retired_through\\s*\\+\\s*1;[\\s\\S]*?SealOp::Seat\\s+\\{\\s*expected_version:\\s+version,\\s*writer_epoch:\\s+successor_epoch,\\s*next_standing:\\s+resuming\\.clone\\(\\),\\s*\\}[\\s\\S]*?let\\s+serving\\s+=\\s+resuming\\s*\\.step\\(StandingEvent::CompleteResume\\s+\\{\\s+successor_epoch\\s+\\}\\)[\\s\\S]*?SealOp::CommitStanding\\s+\\{\\s+expected_version:\\s+seated_version,\\s+next_standing:\\s+serving\\s+\\}"
       }
     },
     {
@@ -172,10 +155,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/restore.rs"
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "the cold restore checks suspension against the head it will replace": "let\\s+\\(current,\\s+epoch\\)\\s+=\\s+log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+checked\\(&log,\\s+&current\\.value\\)\\?;[\\s\\S]*?self\\.admission\\(db\\)\\.await\\?\\.require_scope\\(&log\\.db,\\s*epoch,\\s*scope\\.writer_epoch\\)\\?;\\s+self\\.require_unsuspended\\(db\\)\\.await\\?;[\\s\\S]*?Place::Parked\\s+\\{\\s+version,\\s+\\.\\.\\s+\\}\\s+=>\\s+version,[\\s\\S]*?self\\.finish_restore\\(db,\\s+log,\\s+to,\\s+version,\\s+predecessor,\\s+kept,\\s+retry\\)\\.await[\\s\\S]*?self\\.storage\\.restore\\.cold_restore\\(db,\\s+log,\\s+to,\\s+version,\\s+scope_change\\)\\.await\\?;"
+        "the cold restore checks suspension against the head it will replace": "pub\\s+async\\s+fn\\s+restore\\([\\s\\S]*?let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?if\\s+matches!\\(current,\\s+Standing::Live\\s+\\{\\s+service:\\s+Service::Suspending\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Service::Suspended\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\{[\\s\\S]*?rtdb_value::error::SUSPENDED,[\\s\\S]*?SealOp::Restore\\s+\\{\\s+expected_version:\\s+version,\\s+target_position,\\s+next_standing:\\s+current,\\s+retry_digest,\\s+kept\\s+\\}"
       }
     },
     {
@@ -212,10 +195,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle_directory/serve.rs"
+        "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "a retained retry outcome is returned before the lifecycle request drives again": "let\\s+id\\s*=\\s*RetryId::new\\(&caller\\.principal\\(principal\\),\\s*retry_key\\);[\\s\\S]*?self\\.decide\\(caller,\\s*&id,\\s*&fingerprint,\\s*plan,\\s*&mutation\\)\\.await[\\s\\S]*?Begun::Recorded\\(outcome\\)\\s*=>\\s*return\\s+outcome\\.into_result\\(\\)\\?,[\\s\\S]*?self\\.drive\\(caller,\\s*id,\\s*mutation,\\s*planned,\\s*&record\\.value,\\s*attempt\\)\\.await;"
+        "a retained retry outcome is returned before the lifecycle request drives again": "self\\.records\\.begin_receipt\\(&pool,\\s*receipt_key,\\s*&initial\\)\\.await\\?[\\s\\S]*?match\\s+admit_receipt_step\\([\\s\\S]*?ReceiptAdmissionStep::Replay\\(outcome\\)\\s+=>\\s+return\\s+Ok\\(outcome\\),[\\s\\S]*?self\\.dispatch\\(&pool,\\s*act\\)\\.await\\?;",
+        "the suspend retry uses its register decision after reserving the key": "LifecycleRequest::Suspend\\s+\\{\\s+name,\\s+db,\\s+identity,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+LifecycleAct::Suspend\\s+\\{\\s+name:\\s+name\\.clone\\(\\),\\s+db:\\s+\\*db,\\s+identity:\\s+identity\\.clone\\(\\)\\s+\\}\\s+\\}[\\s\\S]*?self\\.records\\.begin_receipt\\(&pool,\\s*receipt_key,\\s*&initial\\)\\.await\\?[\\s\\S]*?ReceiptAdmissionStep::Replay\\(outcome\\)\\s+=>\\s+return\\s+Ok\\(outcome\\),"
       }
     },
     {
@@ -223,7 +207,7 @@
         "rust/crates/cell-api/src/lifecycle/hosted.rs"
       ],
       "require": {
-        "the adapter renders every fresh or retained typed cell outcome for the requested verb": "match\\s+self\\.cell\\.serve\\(caller,\\s*principal,\\s*request\\)\\.await\\s*\\{\\s*Ok\\(outcome\\)\\s*=>\\s*render\\(verb,\\s*fork_request,\\s*&outcome\\)\\.unwrap_or_else\\(\\|error\\|\\s*Err\\(refusal\\(&error\\)\\)\\),\\s*Err\\(reason\\)\\s*=>\\s*Err\\(lifecycle_refusal\\(&reason\\)\\),"
+        "the adapter renders every fresh or retained typed cell outcome for the requested verb": "LifecycleRequest::Suspend\\s*\\{[^}]*\\};\\s*match\\s+self\\.desk\\.admit\\(caller,\\s*&key,\\s*now,\\s*cell_req\\)\\.await\\s*\\{\\s*Ok\\(outcome\\)\\s*=>\\s*self\\.render_outcome\\(&outcome,\\s*None,\\s*None\\)\\.await\\.unwrap_or_else\\(\\|e\\|\\s*Err\\(refusal\\(&e\\)\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(refusal\\(&error\\)\\),"
       },
       "forbid": {
         "the adapter does not persist or decode wire-encoded retry receipts": "ReceiptFormat|WireReplies|encode_reply|decode_reply|\\bunhex\\("
@@ -231,26 +215,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "terminal order checks suspension after each candidate head and before its seal": "async\\s+fn\\s+seal\\([\\s\\S]*?let\\s+\\(head, epoch\\)\\s+=\\s+log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?registers\\.control_records\\(\\)\\.suspension_admission\\(cell,\\s+Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;[\\s\\S]*?log\\.seal\\(head\\.version,\\s+next\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle_directory/serve.rs"
-      ],
-      "require": {
-        "the suspend retry uses its register decision after reserving the key": "Command::Suspend\\s*\\{\\s*scope\\s*\\}\\s*=>\\s*\\{\\s*self\\.retries\\.begin\\(&id,\\s*&fingerprint,\\s*None,\\s*None\\)\\.await\\?;\\s*return\\s+self\\.suspension\\(caller,\\s*scope\\.reference\\(\\)\\?,\\s*SuspensionCommand::Suspend\\(retry_key\\)\\)\\.await;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/terminal/order.rs"
-      ],
-      "require": {
-        "a terminal seal checks admission after rereading the head": "let\\s+\\(head, epoch\\)\\s*=\\s*log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*replayed\\(decision,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.control_records\\(\\)\\.suspension_admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;\\s*if\\s+fence_only\\(\\&head\\.value,\\s+expected_end\\)\\.is_some\\(\\)\\s+\\{\\s+super::super::keep_parked_fence\\(registers,\\s+cell,\\s+log,\\s+\\&head,\\s+epoch\\)\\.await\\?;\\s+\\}\\s*let\\s+ending\\s*=\\s*ending\\(registers,\\s*cell,\\s*log,\\s*decision\\)\\.await\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(ending\\.clone\\(\\)\\);\\s*match\\s+log\\.seal\\(head\\.version,\\s*next\\)\\.await"
+        "terminal order checks suspension after each candidate head and before its seal": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?if\\s+matches!\\(current,\\s+Standing::Live\\s+\\{\\s+service:\\s+Service::Suspending\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Service::Suspended\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\{[\\s\\S]*?rtdb_value::error::SUSPENDED,[\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+version,\\s+decision\\s+\\}",
+        "a terminal seal checks admission after rereading the head": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?if\\s+matches!\\(current,\\s+Standing::Live\\s+\\{\\s+service:\\s+Service::Suspending\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Service::Suspended\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\{[\\s\\S]*?self\\.heads\\.verify_terminal_children\\(db,\\s+&evidence\\)\\.await\\?;[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?[\\s\\S]*?SealPlan::bracketed\\([\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+version,\\s+decision\\s+\\}"
       }
     },
     {

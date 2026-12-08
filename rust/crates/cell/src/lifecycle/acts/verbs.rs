@@ -120,7 +120,7 @@ impl LifecycleActs {
     /// The disposition `db` stands in on this node: `Serving` while a seat is held, else `Parked`.
     fn standing_disposition(&self, db: Db) -> Disposition {
         match self.residency.get(db).map(|tenancy| tenancy.state()) {
-            Some(TenancyState::Held { .. }) => Disposition::Serving,
+            Some(TenancyState::Held(_)) => Disposition::Serving,
             _ => Disposition::Parked,
         }
     }
@@ -577,7 +577,7 @@ impl LifecycleActs {
     /// Terminal seal (single successor or multi-child split): writes the create-only terminal-seal
     /// evidence BEFORE the `End{Terminal}` / `End{Split}` seal that references its digest; refused
     /// while quarantined or suspended, and verifies successor/split children before sealing.
-    pub async fn seal_terminal(&self, db: Db, evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
+    pub async fn seal_terminal(&self, db: Db, mut evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let evidence_digest = evidence.digest();
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
@@ -634,10 +634,20 @@ impl LifecycleActs {
             ));
         }
         self.heads.verify_terminal_children(db, &evidence).await?;
+        if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
+            let (_, upper) = self.heads.fork_time().await?;
+            let duration = i64::try_from(Duration::from_secs(evidence.retain_for).as_micros()).map_err(|_| {
+                Anomaly::incorrect("rtdb.multi/terminal-retention", "Terminal retention hold overflows timestamp range")
+            })?;
+            let until = upper.checked_add(duration).ok_or_else(|| {
+                Anomaly::incorrect("rtdb.multi/terminal-retention", "Terminal retention hold overflows timestamp range")
+            })?;
+            evidence.retain_until_micros = Some(until);
+        }
         let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
         if let PutOutcome::Conflict = self.records.terminal_evidence().create(&key, &evidence).await? {
             let recorded = self.records.terminal_evidence().read(&key).await?.map(|tagged| tagged.value);
-            if recorded.as_ref() != Some(&evidence) {
+            if recorded.as_ref().is_none_or(|recorded| recorded.digest() != evidence_digest) {
                 return Err(ended(db));
             }
         }
@@ -682,7 +692,7 @@ impl LifecycleActs {
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
-        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
         let records = vec![PostSealRecord::Name(NameWrite::Succeed { name: name.clone(), lost: db, successor })];
         if let Standing::Ended(TerminalDecision::Lost { successor: sealed, end_position }) = &current {
             if *sealed != successor.0 {
@@ -706,14 +716,19 @@ impl LifecycleActs {
             version + 1,
             lsn,
         );
-        match self.execute_seal_plan(db, plan, records).await? {
-            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Lost {
+        match self.execute_seal_plan(db, plan, records).await {
+            Ok(SealOutcome::Sealed { .. }) => Ok(LifecycleOutcome::Lost {
                 database: db,
                 successor,
                 end_position: lsn,
                 birth_bytes: born.birth_bytes,
             }),
-            SealOutcome::Equivocated(_) => Err(quarantined_during("declared loss")),
+            Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("declared loss")),
+            Err(error) if error.code == crate::decide::NOT_LOST => {
+                let _ = self.end_unbound(successor).await;
+                Err(error)
+            }
+            Err(error) => Err(error),
         }
     }
 

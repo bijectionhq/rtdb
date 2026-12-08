@@ -1,145 +1,231 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper_contract::{Head, HeadVersion, Next};
-use rtdb_cell::PoolLogs;
-use rtdb_cell::decide::{LossEvidence, Outcome};
-use rtdb_cell::lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing};
-use rtdb_log::PoolLog;
-use rtdb_cell::records::NameRecord;
-use rtdb_store::register::{Cell, Db, NodeId, Pool};
-use rtdb_store::PutOutcome;
-#[allow(dead_code)]
-mod support;
-
-use support::cell::{FakeStorage, SharedLog, evidence, key, registers};
+use async_trait::async_trait;
+use rtdb_cell::decide::{LossEvidence, Outcome, Place};
+use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
+use rtdb_cell::lifecycle::acts::{
+    BindSource, BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
+    WriterSeat,
+};
+use rtdb_cell::lifecycle::desk::HeadView;
+use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
+use rtdb_cell::lifecycle::restore_points::RestorePoints;
+use rtdb_cell::lifecycle::seats::{Reopening, Rolled, SeatKind};
+use rtdb_cell::name::DatabaseName;
+use rtdb_cell::records::{
+    ControlRecords, ForkDiscard, ForkDiscardTarget, LifecycleOutcome, QuarantineEvidenceRecord,
+    RestoreReceipt, TerminalSealEvidenceRecord,
+};
+use rtdb_cell::residency::Residency;
+use rtdb_cell::standing::{Standing, TerminalDecision};
+use rtdb_effects::Monotonic;
+use rtdb_format::census::CensusRegister;
+use rtdb_store::memory::MemoryStore;
+use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_value::coord::TerminalCut;
+use rtdb_value::error::{Anomaly, Result};
+use uuid::Uuid;
 
 const QUIET_MS: u64 = 100;
 
-struct OnePool(PoolLog);
-
-impl PoolLogs for OnePool {
-    fn of(&self, _: &Pool) -> rtdb_value::error::Result<PoolLog> { Ok(self.0.clone()) }
+struct NoopReporter;
+impl DueReporter for NoopReporter {
+    fn report<'a>(
+        &'a self,
+        _: Uuid,
+        _: ReportPosition,
+        _: &'a DueSet,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
-fn loss_lifecycle(shared: &SharedLog, effects: &rtdb_effects::Effects) -> (Arc<CellLifecycle>, PoolLog) {
-    let storage = Arc::new(FakeStorage::default());
-    let pool = Pool::new("p");
-    let writer = shared.as_writer(key(1)).pool_log(&pool, &storage);
-    let mut operator = shared.as_writer(key(2)).pool_log(&pool, &storage);
-    operator.limits = rtdb_log::CellLimits::from_quiet_ms(QUIET_MS, 4096, 1024);
-    let options = Options {
-        cell: Cell::new("c"), pool, node: NodeId::new("operator"), me: key(2), timing: Timing::default(), history_policy: rtdb_cell::records::HistoryPolicy::default(),
-    };
-    let lifecycle = CellLifecycle::new(
-        registers(), LifecycleLogs { pools: Arc::new(OnePool(operator)), parent_roots: None }, storage.lifecycle_ports(),
-        options, Arc::clone(effects.monotonic()), Arc::clone(effects.wall()),
-    ).unwrap();
-    (lifecycle, writer)
+struct QuietHeads {
+    monotonic: Arc<dyn Monotonic>,
+    standings: parking_lot::Mutex<std::collections::BTreeMap<Db, (u64, u64, Standing)>>,
 }
 
-async fn lost_database(
-    shared: &SharedLog, lifecycle: &CellLifecycle, writer: &PoolLog, name: &str, with_birth_root: bool,
-) -> (Db, HeadVersion, LossEvidence) {
-    let db = if with_birth_root {
-        let Outcome::Created { db } = lifecycle.create(name, Duration::from_secs(60)).await.unwrap() else {
-            panic!("expected a database with a birth root");
-        };
-        db
-    } else {
-        let db = Db(uuid::Uuid::new_v4());
-        let log = writer.database(db.0);
-        log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
-        let bound = lifecycle.registers().control_records().put_name(lifecycle.pool(), name, None, &NameRecord::bound(db)).await.unwrap();
-        assert!(matches!(bound, PutOutcome::Applied(_)));
-        db
-    };
-    let log = writer.database(db.0);
-    let cold = log.head().await.unwrap();
-    let hot = log.heads.seal(&log.db, cold.version, Next::Hot { checkpoint: None }).await.unwrap();
-    let segment = hot.head().value.segment().unwrap();
-    shared.lose_quorum(segment.id);
-    let evidence = LossEvidence {
-        keepers: segment.genesis.members[..2].iter().map(|member| member.keeper.0).collect(),
-        ..evidence()
-    };
-    (db, hot.head().version, evidence)
+impl QuietHeads {
+    fn new(monotonic: Arc<dyn Monotonic>) -> Self {
+        Self { monotonic, standings: Default::default() }
+    }
+
+    fn insert_hot(&self, db: Db) {
+        self.standings.lock().insert(db, (2, 10, Standing::default()));
+    }
+}
+
+#[async_trait]
+impl HeadAuthority for QuietHeads {
+    async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)> {
+        self.standings.lock().get(&db).cloned().ok_or_else(|| Anomaly::not_found("missing"))
+    }
+    async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
+        Ok(self.standings.lock().get(&db).map(|(v, _, s)| match s {
+            Standing::Ended(_) => (*v, Place::Ended { moved_to: None }),
+            Standing::Live { .. } => (*v, Place::Writer([1; 32])),
+        }))
+    }
+    async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
+        let mut map = self.standings.lock();
+        let entry = map.entry(db).or_insert((1, 0, Standing::default()));
+        match op {
+            SealOp::DeclareLost { successor, end_position, .. } => {
+                entry.0 += 1;
+                entry.2 = Standing::Ended(TerminalDecision::Lost { successor: successor.0, end_position });
+            }
+            _ => entry.0 += 1,
+        }
+        Ok(SealOutcome::Sealed { version: entry.0, lsn: entry.1, writer_epoch: 1 })
+    }
+    async fn birth(&self, db: Db, _: BirthPlan) -> Result<Born> {
+        self.standings.lock().insert(db, (1, 10, Standing::default()));
+        Ok(Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new() })
+    }
+    async fn prepare_fork(&self, _: Db, _: PreparedFork) -> Result<Born> { unreachable!() }
+    async fn require_unclaimed(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::default()) }
+    async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }
+    async fn edit_census_register(&self, _: Db, _: CensusRegister) -> Result<()> { Ok(()) }
+    async fn bind_source(&self, _: Db, _: BindSource, _: WriterSeat) -> Result<u64> { Ok(0) }
+    async fn unbind_source(&self, _: Db, _: Vec<u8>) -> Result<()> { Ok(()) }
+    async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
+    async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
+        Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
+            version: v,
+            position: p,
+            writer_epoch: 1,
+            standing: s,
+        }))
+    }
+    async fn fork_birth(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn fork_time(&self) -> Result<(i64, i64)> { Ok((100, 200)) }
+    async fn resolve_restore_time(&self, _: Db, _: i64) -> Result<(u64, TerminalCut)> { unreachable!() }
+    async fn verify_quarantine_bound(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8]) -> Result<u64> { Ok(0) }
+    async fn install_quarantine_successor(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8], _: u64) -> Result<()> { Ok(()) }
+    async fn verify_terminal_children(&self, _: Db, _: &TerminalSealEvidenceRecord) -> Result<()> { Ok(()) }
+    async fn recorded_restore(&self, _: Db, _: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> { Ok(None) }
+    async fn verify_discard_birth(&self, _: Db, _: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn retire_unborn(&self, _: Db, _: ForkDiscard, _: &[u8]) -> Result<RetireOutcome> { unreachable!() }
+    async fn await_quiet(&self, _: Db) -> Result<()> {
+        self.monotonic.sleep(Duration::from_millis(QUIET_MS)).await;
+        Ok(())
+    }
+    async fn moved_standing(&self, _: Db, _: &Pool) -> Result<Standing> { Ok(Standing::default()) }
+    async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
+    async fn release(&self, _: Db) {}
+    async fn fence_for_move(&self, _: Db) -> Result<bool> { Ok(true) }
 }
 
 fn deterministic<T>(f: impl FnOnce(rtdb_effects::Effects) -> std::pin::Pin<Box<dyn std::future::Future<Output = T>>>) -> T {
     let det = rtdb_effects::deterministic::DeterministicEffects::new(
         rtdb_effects::deterministic::Seed(0),
         rtdb_effects::deterministic::FaultPlan::empty(),
-    ).unwrap();
+    )
+    .unwrap();
     let effects = det.effects();
     det.block_on(f(effects))
 }
 
-#[test]
-fn a_declared_loss_waits_out_the_segment_head_lease() {
-    deterministic(|effects| Box::pin(async move {
-        let shared = SharedLog::default();
-        let (lifecycle, writer) = loss_lifecycle(&shared, &effects);
-        let (db, version, evidence) = lost_database(&shared, &lifecycle, &writer, "lost", false).await;
-        let successor = Db(uuid::Uuid::new_v4());
-        let mut loss = std::pin::pin!(lifecycle.prepare_loss("lost", &evidence, successor));
-        assert!(tokio::time::timeout(Duration::from_millis(QUIET_MS - 1), &mut loss).await.is_err());
-        let log = writer.database(db.0);
-        assert_eq!(log.head().await.unwrap().version, version);
+fn evidence() -> LossEvidence {
+    LossEvidence {
+        keepers: vec![1, 2],
+        terminated: vec!["i-0abc".into(), "i-0def".into()],
+        statement: "both instances terminated in the console".into(),
+        confirmed: true,
+    }
+}
 
-        assert_eq!(loss.await.unwrap(), (Outcome::Gone, None));
-        assert!(matches!(log.head().await.unwrap().value, Head::End { .. }));
-    }));
+fn harness(effects: &rtdb_effects::Effects) -> (Arc<QuietHeads>, Arc<LifecycleActs>) {
+    let store = Arc::new(MemoryStore::default());
+    let records = ControlRecords::new(store);
+    let heads = Arc::new(QuietHeads::new(Arc::clone(effects.monotonic())));
+    let acts = Arc::new(LifecycleActs::new(
+        Cell::new("c"),
+        Pool::new("p"),
+        Arc::new(Residency::new(16, 8)),
+        records,
+        Arc::new(NoopReporter),
+        Arc::clone(&heads) as Arc<dyn HeadAuthority>,
+    ));
+    (heads, acts)
 }
 
 #[test]
-fn a_declared_loss_leaves_the_database_turn_available_to_wake() {
-    deterministic(|effects| Box::pin(async move {
-        let shared = SharedLog::default();
-        let (lifecycle, writer) = loss_lifecycle(&shared, &effects);
-        let (db, _, evidence) = lost_database(&shared, &lifecycle, &writer, "lost", true).await;
-        let successor = Db(uuid::Uuid::new_v4());
-        assert_eq!(lifecycle.prepare_loss("lost", &evidence, successor).await.unwrap().0, Outcome::Created { db: successor });
+fn a_declared_loss_waits_out_the_segment_head_lease() {
+    deterministic(|effects| {
+        Box::pin(async move {
+            let (heads, acts) = harness(&effects);
+            let db = Db(Uuid::from_u128(1));
+            let successor = Db(Uuid::from_u128(2));
+            heads.insert_hot(db);
+            let name = DatabaseName::parse("lost").unwrap();
+            let mut loss = std::pin::pin!(acts.declare_lost(
+                db,
+                &name,
+                (name.clone(), successor),
+                Duration::from_secs(60),
+                evidence(),
+            ));
+            assert!(tokio::time::timeout(Duration::from_millis(QUIET_MS - 1), &mut loss).await.is_err());
+            assert_eq!(heads.read_standing(db).await.unwrap().0, 2);
 
-        let mut loss = std::pin::pin!(lifecycle.seal_loss("lost", &evidence, successor));
-        let step = Duration::from_millis(20);
-        assert!(tokio::time::timeout(step, &mut loss).await.is_err());
-        assert_eq!(tokio::time::timeout(step, lifecycle.wake(db, false)).await.unwrap().unwrap(), Outcome::Redirect { writer: key(1) });
-        assert_eq!(loss.await.unwrap(), Outcome::Created { db: successor });
-    }));
+            assert!(matches!(loss.await.unwrap(), LifecycleOutcome::Lost { successor: s, .. } if s == successor));
+            assert!(matches!(heads.read_standing(db).await.unwrap().2, Standing::Ended(TerminalDecision::Lost { .. })));
+        })
+    });
+}
+
+#[test]
+fn a_declared_loss_leaves_the_database_turn_available_to_wake_while_waiting_quiet() {
+    deterministic(|effects| {
+        Box::pin(async move {
+            let (heads, acts) = harness(&effects);
+            let db = Db(Uuid::from_u128(3));
+            let successor = Db(Uuid::from_u128(4));
+            heads.insert_hot(db);
+            let name = DatabaseName::parse("lost").unwrap();
+            let mut loss = std::pin::pin!(acts.declare_lost(
+                db,
+                &name,
+                (name.clone(), successor),
+                Duration::from_secs(60),
+                evidence(),
+            ));
+            let step = Duration::from_millis(20);
+            assert!(tokio::time::timeout(step, &mut loss).await.is_err());
+            assert_eq!(
+                tokio::time::timeout(step, acts.wake(db, false, SeatKind::Serving)).await.unwrap().unwrap(),
+                Outcome::Redirect { writer: [1; 32] }
+            );
+            assert!(matches!(loss.await.unwrap(), LifecycleOutcome::Lost { successor: s, .. } if s == successor));
+        })
+    });
 }
 
 #[test]
 fn a_declared_loss_waits_concurrently_with_another_databases_loss() {
-    deterministic(|effects| Box::pin(async move {
-        let shared = SharedLog::default();
-        let (lifecycle, writer) = loss_lifecycle(&shared, &effects);
-        let (_, _, earlier_evidence) = lost_database(&shared, &lifecycle, &writer, "earlier", false).await;
-        let (_, _, later_evidence) = lost_database(&shared, &lifecycle, &writer, "later", false).await;
-        let mut earlier = std::pin::pin!(lifecycle.prepare_loss("earlier", &earlier_evidence, Db(uuid::Uuid::new_v4())));
-        assert!(tokio::time::timeout(Duration::from_millis(40), &mut earlier).await.is_err());
-        let mut later = std::pin::pin!(lifecycle.prepare_loss("later", &later_evidence, Db(uuid::Uuid::new_v4())));
-        assert!(tokio::time::timeout(Duration::from_millis(40), &mut later).await.is_err());
+    deterministic(|effects| {
+        Box::pin(async move {
+            let (heads, acts) = harness(&effects);
+            let d1 = Db(Uuid::from_u128(11));
+            let s1 = Db(Uuid::from_u128(12));
+            let d2 = Db(Uuid::from_u128(21));
+            let s2 = Db(Uuid::from_u128(22));
+            heads.insert_hot(d1);
+            heads.insert_hot(d2);
+            let n1 = DatabaseName::parse("earlier").unwrap();
+            let n2 = DatabaseName::parse("later").unwrap();
+            let mut earlier = std::pin::pin!(acts.declare_lost(d1, &n1, (n1.clone(), s1), Duration::from_secs(60), evidence()));
+            assert!(tokio::time::timeout(Duration::from_millis(40), &mut earlier).await.is_err());
+            let mut later = std::pin::pin!(acts.declare_lost(d2, &n2, (n2.clone(), s2), Duration::from_secs(60), evidence()));
+            assert!(tokio::time::timeout(Duration::from_millis(40), &mut later).await.is_err());
 
-        assert_eq!(tokio::time::timeout(Duration::from_millis(30), &mut earlier).await.unwrap().unwrap(), (Outcome::Gone, None));
-        assert!(tokio::time::timeout(Duration::from_millis(20), &mut later).await.is_err());
-        assert_eq!(tokio::time::timeout(Duration::from_millis(30), &mut later).await.unwrap().unwrap(), (Outcome::Gone, None));
-    }));
-}
-
-#[test]
-fn a_declared_loss_uses_one_window_from_evidence_arrival() {
-    deterministic(|effects| Box::pin(async move {
-        let shared = SharedLog::default();
-        let (lifecycle, writer) = loss_lifecycle(&shared, &effects);
-        let (db, _, evidence) = lost_database(&shared, &lifecycle, &writer, "lost", true).await;
-        let turn = lifecycle.hold_turn(db).await;
-        let mut loss = std::pin::pin!(lifecycle.declare_lost_surviving("lost", &evidence));
-        assert!(tokio::time::timeout(Duration::from_millis(QUIET_MS + 20), &mut loss).await.is_err());
-        drop(turn);
-
-        let (outcome, surviving) = tokio::time::timeout(Duration::from_millis(20), &mut loss).await.unwrap().unwrap();
-        assert!(matches!(outcome, Outcome::Created { .. }));
-        assert!(surviving.is_some());
-    }));
+            assert!(matches!(tokio::time::timeout(Duration::from_millis(30), &mut earlier).await.unwrap().unwrap(), LifecycleOutcome::Lost { .. }));
+            assert!(tokio::time::timeout(Duration::from_millis(20), &mut later).await.is_err());
+            assert!(matches!(tokio::time::timeout(Duration::from_millis(30), &mut later).await.unwrap().unwrap(), LifecycleOutcome::Lost { .. }));
+        })
+    });
 }

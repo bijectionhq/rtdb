@@ -1,47 +1,250 @@
 use std::sync::Arc;
+use std::time::Duration;
 
-use rtdb_cell::{decide::Outcome, wire::TerminalAnswer};
+use async_trait::async_trait;
+use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
+use rtdb_cell::lifecycle::acts::{
+    BindSource, BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
+    WriterSeat,
+};
+use rtdb_cell::lifecycle::desk::{
+    ActDispatcher, AllowAuthorized, CallerScope, DropScope, HeadView, LifecycleAct, LifecycleDesk,
+    LifecycleRead, LifecycleReadAnswer, LifecycleRequest,
+};
+use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
+use rtdb_cell::lifecycle::restore_points::RestorePoints;
+use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
+use rtdb_cell::name::DatabaseName;
+use rtdb_cell::records::{
+    ControlFamily, ControlRecords, DatabaseClass, DropOrigin, DropRecord, ForkDiscard,
+    ForkDiscardTarget, HistoryPolicy, LifecycleOutcome, QuarantineEvidenceRecord, ReceiptKey,
+    RestoreReceipt, TerminalSealEvidenceRecord,
+};
+use rtdb_cell::residency::Residency;
+use rtdb_cell::standing::{Standing, TerminalDecision};
+use rtdb_format::census::CensusRegister;
+use rtdb_source_state::Cursor;
+use rtdb_store::memory::MemoryStore;
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::TerminalCut;
-use rtdb_store::{register::Db, directory::registers::terminal::{TerminalDecision}};
-#[allow(dead_code)]
-mod support;
+use rtdb_value::error::{Anomaly, Result};
+use uuid::Uuid;
 
-use support::cell::{FakeStorage, SharedLog, key, node, pool, registers};
+struct NoopReporter;
+impl DueReporter for NoopReporter {
+    fn report<'a>(
+        &'a self,
+        _: Uuid,
+        _: ReportPosition,
+        _: &'a DueSet,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+}
 
-#[tokio::test]
-async fn terminal_retention_cannot_exceed_the_standard_tier_cap() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let node = node(&registers, &storage, vec![(pool("p"), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let lifecycle = &node.lifecycle;
-    let Outcome::Created { db } = lifecycle.create("orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap() else {
-        panic!("expected a newly created database");
-    };
-    let decision = TerminalDecision {
-        retain_for: 35 * 86_400 + 1,
-        ..TerminalDecision::successor(Db(uuid::Uuid::new_v4()), TerminalCut { position: 0, time_micros: None }, [5; 32])
-    };
-    assert_eq!(lifecycle.seal_terminal("orders", decision, false).await.unwrap_err().code, "rtdb.multi/terminal-retention");
-    assert!(registers.shared().terminals().terminal(lifecycle.cell(), db).await.unwrap().is_none());
+#[derive(Default)]
+struct StubHeads {
+    standings: parking_lot::Mutex<std::collections::BTreeMap<Db, (u64, u64, Standing)>>,
+}
+
+#[async_trait]
+impl HeadAuthority for StubHeads {
+    async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)> {
+        self.standings
+            .lock()
+            .get(&db)
+            .cloned()
+            .ok_or_else(|| Anomaly::not_found("missing"))
+    }
+    async fn locate(&self, _: Db) -> Result<Option<(u64, rtdb_cell::decide::Place)>> { Ok(None) }
+    async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
+        let mut map = self.standings.lock();
+        let entry = map.entry(db).or_insert((1, 0, Standing::default()));
+        match op {
+            SealOp::End { decision, .. } => {
+                entry.0 += 1;
+                entry.2 = Standing::Ended(decision);
+            }
+            SealOp::CommitStanding { next_standing, .. } => {
+                entry.0 += 1;
+                entry.2 = next_standing;
+            }
+            _ => {
+                entry.0 += 1;
+            }
+        }
+        Ok(SealOutcome::Sealed { version: entry.0, lsn: entry.1, writer_epoch: 1 })
+    }
+    async fn birth(&self, db: Db, _: BirthPlan) -> Result<Born> {
+        self.standings.lock().insert(db, (1, 0, Standing::default()));
+        Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: Vec::new() })
+    }
+    async fn prepare_fork(&self, _: Db, _: PreparedFork) -> Result<Born> { unreachable!() }
+    async fn require_unclaimed(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::default()) }
+    async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }
+    async fn edit_census_register(&self, _: Db, _: CensusRegister) -> Result<()> { Ok(()) }
+    async fn bind_source(&self, _: Db, _: BindSource, _: WriterSeat) -> Result<u64> { Ok(0) }
+    async fn unbind_source(&self, _: Db, _: Vec<u8>) -> Result<()> { Ok(()) }
+    async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
+    async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
+        Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
+            version: v,
+            position: p,
+            writer_epoch: 1,
+            standing: s,
+        }))
+    }
+    async fn fork_birth(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn fork_time(&self) -> Result<(i64, i64)> { Ok((100, 200)) }
+    async fn resolve_restore_time(&self, _: Db, _: i64) -> Result<(u64, TerminalCut)> { unreachable!() }
+    async fn verify_quarantine_bound(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8]) -> Result<u64> { Ok(0) }
+    async fn install_quarantine_successor(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8], _: u64) -> Result<()> { Ok(()) }
+    async fn verify_terminal_children(&self, _: Db, _: &TerminalSealEvidenceRecord) -> Result<()> { Ok(()) }
+    async fn recorded_restore(&self, _: Db, _: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> { Ok(None) }
+    async fn verify_discard_birth(&self, _: Db, _: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn retire_unborn(&self, _: Db, _: ForkDiscard, _: &[u8]) -> Result<RetireOutcome> { unreachable!() }
+    async fn await_quiet(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn moved_standing(&self, _: Db, _: &Pool) -> Result<Standing> { Ok(Standing::default()) }
+    async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
+    async fn release(&self, _: Db) {}
+    async fn fence_for_move(&self, _: Db) -> Result<bool> { Ok(true) }
+}
+
+struct Direct(Arc<LifecycleActs>);
+#[async_trait]
+impl ActDispatcher for Direct {
+    async fn dispatch(&self, _: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> { self.0.act(act).await }
+    async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> { self.0.read(read).await }
+}
+
+fn setup() -> (ControlRecords, LifecycleDesk) {
+    let store = Arc::new(MemoryStore::default());
+    let records = ControlRecords::new(store);
+    let cell = Cell::new("c");
+    let pool = Pool::new("p");
+    let acts = Arc::new(LifecycleActs::new(
+        cell.clone(),
+        pool,
+        Arc::new(Residency::new(8, 4)),
+        records.clone(),
+        Arc::new(NoopReporter),
+        Arc::new(StubHeads::default()),
+    ));
+    let desk = LifecycleDesk::new(
+        cell,
+        records.clone(),
+        HistoryPolicy::default(),
+        60_000,
+        Arc::new(AllowAuthorized),
+        Arc::new(Direct(acts)),
+    );
+    (records, desk)
 }
 
 #[tokio::test]
-async fn a_plain_drop_refuses_a_terminal_seal_without_creating_a_register() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let node = node(&registers, &storage, vec![(pool("p"), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let lifecycle = &node.lifecycle;
-    let Outcome::Created { db } = lifecycle.create("orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap() else {
-        panic!("expected a newly created database");
-    };
-    assert_eq!(lifecycle.end(db).await.unwrap(), Outcome::Done);
+async fn terminal_retention_cannot_exceed_the_policy_cap() {
+    let (records, desk) = setup();
+    let caller = CallerScope::Pool { principal: "op".into(), pool: Pool::new("p") };
+    let db = Db(Uuid::from_u128(1));
+    let name = DatabaseName::parse("orders").unwrap();
+    let key1 = ReceiptKey { issued_at_millis: 10, principal: "op".into(), key: "k1".into() };
+    desk.admit(
+        &caller,
+        &key1,
+        10,
+        LifecycleRequest::Create {
+            name: name.clone(),
+            pool: Pool::new("p"),
+            history_window: None,
+            planned: db,
+            class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
+        },
+    )
+    .await
+    .unwrap();
 
-    let decision = TerminalDecision::successor(
-        Db(uuid::Uuid::new_v4()), TerminalCut { position: 0, time_micros: None }, [5; 32],
-    );
-    assert_eq!(
-        lifecycle.seal_terminal("orders", decision, false).await.unwrap(),
-        (Outcome::Done, Some(TerminalAnswer::Gone)),
-    );
-    assert!(registers.shared().terminals().terminal(lifecycle.cell(), db).await.unwrap().is_none());
+    let key2 = ReceiptKey { issued_at_millis: 11, principal: "op".into(), key: "k2".into() };
+    let evidence = TerminalSealEvidenceRecord {
+        database: db,
+        successor: Uuid::from_u128(2),
+        cut_position: 0,
+        cut_time_micros: None,
+        capture_digest: [5; 32],
+        sealed_batch: None,
+        split_children: Vec::new(),
+        split_source: None,
+        retain_for: 35 * 86_400 + 1,
+        retain_until_micros: None,
+    };
+    let err = desk
+        .admit(&caller, &key2, 11, LifecycleRequest::SealTerminal { name, pool: Pool::new("p"), db, evidence })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "rtdb.multi/terminal-retention");
+    let ev_key = ControlFamily::TerminalSealEvidence.key("c", &[&db.to_string()]).unwrap();
+    assert!(records.terminal_evidence().read(&ev_key).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
+    let (records, desk) = setup();
+    let caller = CallerScope::Pool { principal: "op".into(), pool: Pool::new("p") };
+    let db = Db(Uuid::from_u128(3));
+    let name = DatabaseName::parse("orders").unwrap();
+    let key1 = ReceiptKey { issued_at_millis: 10, principal: "op".into(), key: "k1".into() };
+    desk.admit(
+        &caller,
+        &key1,
+        10,
+        LifecycleRequest::Create {
+            name: name.clone(),
+            pool: Pool::new("p"),
+            history_window: None,
+            planned: db,
+            class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
+        },
+    )
+    .await
+    .unwrap();
+    let key2 = ReceiptKey { issued_at_millis: 11, principal: "op".into(), key: "k2".into() };
+    desk.admit(
+        &caller,
+        &key2,
+        11,
+        LifecycleRequest::Drop {
+            name: name.clone(),
+            pool: Pool::new("p"),
+            db,
+            record: DropRecord { unreadable_by_micros: 100, origin: DropOrigin::default() },
+            scope: DropScope::Ordinary,
+        },
+    )
+    .await
+    .unwrap();
+    let key3 = ReceiptKey { issued_at_millis: 12, principal: "op".into(), key: "k3".into() };
+    let evidence = TerminalSealEvidenceRecord {
+        database: db,
+        successor: Uuid::from_u128(4),
+        cut_position: 0,
+        cut_time_micros: None,
+        capture_digest: [5; 32],
+        sealed_batch: None,
+        split_children: Vec::new(),
+        split_source: None,
+        retain_for: 60,
+        retain_until_micros: None,
+    };
+    let err = desk
+        .admit(&caller, &key3, 12, LifecycleRequest::SealTerminal { name, pool: Pool::new("p"), db, evidence })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "rtdb.multi/standing-state");
+    let ev_key = ControlFamily::TerminalSealEvidence.key("c", &[&db.to_string()]).unwrap();
+    assert!(records.terminal_evidence().read(&ev_key).await.unwrap().is_none());
 }

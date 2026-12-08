@@ -2,15 +2,34 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle.rs"
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "a declared loss samples confirmed termination before its quiet deadline": "fn loss_deadline\\([^\\n]*\\n\\s*check_loss_evidence\\(evidence\\)\\?;[\\s\\S]*?let quiet = decide::QuietWindow::from_limits\\(self\\.own\\.limits\\)\\?;\\s*Ok\\(self\\.monotonic\\.now\\(\\) \\+ quiet\\.duration\\(\\)\\)",
-        "a loss waits until its deadline": "async fn wait_for_loss_deadline\\([^\\n]*\\n\\s*if self\\.monotonic\\.now\\(\\) < deadline \\{\\s*self\\.monotonic\\.sleep_until\\(deadline\\)\\.await;",
-        "both parts of a one-call declaration share the deadline": "pub async fn declare_lost_surviving\\([^\\n]*\\n\\s*let deadline = self\\.loss_deadline\\(evidence\\)\\?;\\s*let planned = Db\\(uuid::Uuid::new_v4\\(\\)\\);\\s*let \\(outcome, surviving\\) = self\\.prepare_loss_at\\(name, evidence, planned, deadline\\)\\.await\\?;\\s*let Outcome::Created \\{ db: successor \\} = outcome else \\{ return Ok\\(\\(outcome, surviving\\)\\) \\};\\s*Ok\\(\\(self\\.seal_loss_at\\(name, evidence, successor, deadline\\)\\.await\\?, surviving\\)\\)",
-        "loss preparation waits before taking the database turn": "async fn prepare_loss_at\\([\\s\\S]*?if db == successor \\{ return self\\.prepared\\(successor\\)\\.await; \\}\\s*self\\.wait_for_loss_deadline\\(deadline\\)\\.await;\\s*let turn = self\\.turn\\(db\\);\\s*let _turn = turn\\.lock\\(\\)\\.await;",
-        "loss seal preparation waits before taking the database turn": "async fn seal_loss_at\\([\\s\\S]*?if db == successor \\{ return Ok\\(Outcome::Created \\{ db: successor \\}\\); \\}\\s*self\\.wait_for_loss_deadline\\(deadline\\)\\.await;\\s*let turn = self\\.turn\\(db\\);\\s*let _turn = turn\\.lock\\(\\)\\.await;",
-        "a loss seal waits before replacing the head": "async fn seal_lost_head\\([^\\{]*\\{\\s*self\\.wait_for_loss_deadline\\(deadline\\)\\.await;\\s*self\\.seal\\(db, expected, decide::lost\\(evidence, continued\\)\\)\\.await"
+        "a declared loss derives its quiet window from the keepers' required limits": "pub\\s+fn\\s+quiet_window\\(&self\\)\\s*->\\s*Result<QuietWindow>\\s*\\{\\s*QuietWindow::from_limits\\(self\\.own\\.limits\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/node_heads.rs"
+      ],
+      "require": {
+        "a loss waits out its quiet window on the monotonic clock": "async\\s+fn\\s+await_quiet\\(&self,\\s*_db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+quiet\\s*=\\s*self\\.heads\\.quiet_window\\(\\)\\?;\\s*self\\.monotonic\\.sleep\\(quiet\\.duration\\(\\)\\)\\.await;\\s*Ok\\(\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+      ],
+      "require": {
+        "a declared loss awaits the quiet window before birthing its successor and sealing the lost head": "self\\.heads\\.await_quiet\\(db\\)\\.await\\?;\\s*let\\s+named\\s*=[\\s\\S]*?self\\.execute_birth\\(successor,[\\s\\S]*?SealOp::DeclareLost\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "a declared loss checks confirmed operator evidence before sealing": "pub\\s+async\\s+fn\\s+declare_lost\\([\\s\\S]*?decide::check_loss_evidence\\(evidence\\)\\?;"
       }
     },
     {

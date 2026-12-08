@@ -3,7 +3,6 @@
 pub mod admission;
 pub(crate) mod disposal;
 pub mod mover;
-mod node_ports;
 pub mod pool_acts;
 pub mod residency;
 
@@ -25,7 +24,14 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     databases::{MemberWorkers, WriterDatabases, worker_client_tls},
-    lifecycle::{CellLifecycle, DueTimers, Options as CellOptions, Timing},
+    due_runner::{DueRunner, DueRunnerConfig, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork},
+    lifecycle::{
+        Timing,
+        acts::LifecycleActs,
+        node_heads::NodeHeads,
+        pool_heads::PoolHeads,
+        seats::{Seats, SeatsParts},
+    },
     membership::{
         self, Membership, MembershipClient,
         agent::{DisplacedDrain, MembershipAgent, MembershipConfig, MembershipExit, PresenceState},
@@ -34,16 +40,14 @@ use crate::{
     rank::MemberKey,
     records::MemberRole,
     registers::{Registers, ring_position},
-    seam::LifecycleStorage,
 };
 use rtdb_writer::JobDispatcher;
 
 use admission::AdmissionOptions;
 use disposal::DisposalRunner;
 use mover::Mover;
-use node_ports::{NodeSeat, NodeStorage};
 use pool_acts::PoolActs;
-use residency::{JOB_BACKSTOP, LocalAttachments, Residency};
+use residency::{JOB_BACKSTOP, LocalAttachments, Residency, ServingEnd};
 
 const DISPLACED_PARK_DEADLINE: Duration = Duration::from_secs(30);
 
@@ -137,6 +141,13 @@ impl NodePresence {
     }
 
     pub(super) fn node(&self) -> &MemberNode { &self.node }
+
+    /// Whether `peer` is a current node of this pool: its certificate names this pool, and an unexpired member record
+    /// advertises its writer key.
+    pub(super) async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> bool {
+        let now = crate::wall_millis(self.wall.as_ref());
+        self.registers.control_records().admits_pool_node(&self.pool, now, peer).await
+    }
     pub(super) fn membership(&self) -> &Arc<Membership> { &self.membership }
     pub(super) fn is_draining(&self) -> bool { self.draining.load(Ordering::Acquire) }
 
@@ -337,15 +348,12 @@ impl Default for AgentOptions {
 }
 
 pub struct Agent {
-    monotonic: Arc<dyn rtdb_effects::Monotonic>,
-    wall: Arc<dyn WallClock>,
+    residency: Arc<Residency>,
     presence: Arc<NodePresence>,
     membership_client: crate::membership::MembershipClient,
-    residency: Arc<Residency>,
     disposal: Arc<DisposalRunner>,
     mover: Mover,
-    due_timers: DueTimers,
-    timers_every: Duration,
+    due_runner: Arc<DueRunner>,
     audit_every: Duration,
     /// Cancelled when the node must exit: drained, or certificate expired.
     exit: CancellationToken,
@@ -359,7 +367,6 @@ pub struct AgentParts {
     pub logs: crate::lifecycle::LifecycleLogs,
     pub databases: Arc<dyn WriterDatabases>,
     pub sources: Arc<dyn SourceRuntime>,
-    pub retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
     pub attachments: Arc<dyn LocalAttachments>,
     pub addr: String,
     pub standing: Receiver<Standing>,
@@ -368,7 +375,7 @@ pub struct AgentParts {
 
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
-        let AgentParts { monotonic, wall, identity, registers, logs, databases, sources, retries, attachments, addr, standing, options } = parts;
+        let AgentParts { monotonic, wall, identity, registers, logs, databases, sources, attachments, addr, standing, options } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
@@ -385,46 +392,64 @@ impl Agent {
         let disposal = Arc::new(DisposalRunner::new(
             Arc::clone(&wall), cell_id.clone(), pool.clone(), registers.clone(), log.clone(), databases.clone(),
         ));
-        let storage = Arc::new(NodeStorage {
-            registers: registers.clone(), pool: pool.clone(), log: log.clone(), databases: databases.clone(),
-        });
         let domain = Domain::new(databases.storage().domain().as_str());
         let presence = Arc::new(NodePresence::new(Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options));
+        // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
+        // registry adds none of its own.
+        let tenancies = Arc::new(crate::residency::Residency::new(usize::MAX, usize::MAX));
         let residency = Arc::new_cyclic(|me| {
             presence.bind_residency(me.clone());
-            let ports = LifecycleStorage {
-                birth: storage.clone(),
-                seat: Arc::new(NodeSeat { residency: me.clone(), storage: databases.storage().clone() }),
-                parked: storage.clone(), forks: storage.clone(), restore: storage.clone(), loss: storage.clone(),
-                disposal: disposal.clone(), fork_seals: Some(storage),
-            };
-            let cell = CellLifecycle::with_pool_log(registers.clone(), logs, ports, CellOptions {
-                cell: cell_id, pool, node: presence.node().clone(), me: writer_key, timing: options.timing,
-                history_policy: options.history_policy,
-            }, Arc::clone(&monotonic), Arc::clone(&wall), log);
+            let seats = Arc::new(Seats::new(SeatsParts {
+                cell: cell_id.clone(), pool: pool.clone(), node: presence.node().clone(), me: writer_key, own: log.clone(),
+                databases: databases.clone(), registers: registers.clone(), residency: Arc::clone(&tenancies),
+                sources: sources.clone(), ends: Arc::new(ServingEnd(me.clone())),
+            }));
+            let heads = PoolHeads::new(cell_id.clone(), pool.clone(), log.clone(), Arc::clone(&logs.pools), registers.control_records());
+            let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic)));
+            let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), presence.node().as_str());
+            let acts = Arc::new(LifecycleActs::new(
+                cell_id.clone(), pool.clone(), Arc::clone(&tenancies), registers.control_records(), reporter, node_heads,
+            ));
             Residency::new(
-                me.clone(), Arc::clone(&monotonic), cell, presence.clone(), standing, databases.clone(),
+                me.clone(), Arc::clone(&monotonic), acts, seats, presence.clone(), standing, databases.clone(),
                 jobs, sources.clone(), attachments, &options,
             )
         });
         let exit = CancellationToken::new();
-        let timer_dialer = crate::peer::Dialer::new(identity.clone(), Duration::from_secs(2), Arc::clone(&wall))?;
         let mover = Mover::new(identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
-        let cell = residency.cell();
-        let control = crate::control::ControlDisposal {
-            registers: cell.registers().clone(), dialer: timer_dialer, wall: Arc::clone(&wall),
-        };
-        let due_timers = cell.due_timers_as(presence.key(), 64, retries, Some(control));
-        let agent = Arc::new(Self {
+        let pool_work = Arc::new(NodePoolDueWork::new(
+            Arc::clone(&wall),
+            cell_id.clone(),
+            pool.clone(),
+            writer_key,
+            registers.clone(),
+            log.clone(),
+            databases,
+            Arc::clone(residency.acts()),
+        ));
+        let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
+            cell: cell_id,
+            pool: pool.clone(),
+            acts: Arc::clone(residency.acts()),
+            registers: registers.clone(),
+            log,
+            sources: Arc::new(NoSourceDuePort),
+            work: pool_work,
+        }));
+        let due_runner = Arc::new(DueRunner::new(
+            pool,
             monotonic,
-            wall,
+            DueRunnerConfig::default(),
+            registers.control_records(),
+            executor,
+        ));
+        let agent = Arc::new(Self {
+            residency,
             presence,
             membership_client,
-            residency,
             disposal,
             mover,
-            due_timers,
-            timers_every: options.timers_every,
+            due_runner,
             audit_every: options.collection_every,
             exit,
         });
@@ -432,15 +457,19 @@ impl Agent {
     }
 
     pub fn node_id(&self) -> &str { self.presence.node().as_str() }
-    pub fn pool(&self) -> &Pool { self.cell().pool() }
+    pub fn pool(&self) -> &Pool { self.residency.seats().pool() }
     pub fn exit(&self) -> CancellationToken { self.exit.clone() }
-    pub fn cell(&self) -> &Arc<CellLifecycle> { self.residency.cell() }
+    /// The node's lifecycle acts, which the pool's lifecycle desk dispatches to.
+    pub fn acts(&self) -> &Arc<LifecycleActs> { self.residency.acts() }
+    /// The node's writer-bound head authority: what this node writes, and its pool's logs and records.
+    pub fn seats(&self) -> &Arc<Seats> { self.residency.seats() }
+    pub async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> bool { self.presence.admits_pool_node(peer).await }
     pub fn residency(&self) -> &Residency { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
-    pub fn due_timers(&self) -> &DueTimers { &self.due_timers }
+    pub fn due_runner(&self) -> &Arc<DueRunner> { &self.due_runner }
 
     pub fn bind_pool_acts(&self, acts: &PoolActs) {
-        acts.install(self.cell(), &self.presence);
+        acts.install(self.acts(), &self.presence);
     }
 
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
@@ -448,13 +477,7 @@ impl Agent {
             self.presence.run_agent(|| self.residency.utilization(), &self.exit, cancellation.clone()),
             self.presence.run_membership(&self.membership_client, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
-            self.due_timers.run(
-                self.timers_every,
-                Arc::clone(&self.monotonic),
-                Arc::clone(&self.wall),
-                self.presence.membership(),
-                cancellation.clone(),
-            ),
+            Arc::clone(&self.due_runner).run(cancellation.clone()),
             self.run_writer_tick(cancellation.clone()),
             self.run_audit(cancellation),
         );

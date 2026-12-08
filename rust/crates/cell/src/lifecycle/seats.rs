@@ -57,7 +57,7 @@ use crate::records::{
     ControlRecords, ForkDiscardTarget, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
 };
 use crate::registers::Registers;
-use crate::residency::{Residency, TenancyState};
+use crate::residency::{Opened, Residency, Seated, TenancyState};
 use crate::standing::{Service, Standing};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
@@ -110,10 +110,31 @@ pub fn seat_grant(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
             rtdb_value::error::SUSPENDED,
             "A suspended database holds no idle seat; only a transient erase-only seat is admitted",
         )),
-        (_, SeatKind::Erasure) | (Service::Suspending { .. }, SeatKind::Serving) => {
+        (Service::Suspending { identity, cut, .. } | Service::Suspended { identity, cut, .. }, _) => {
+            Ok(SeatGrant::ErasureOnly { retired_through, scope: Some(suspension_scope(identity)), fence: Some(suspension_fence(cut)) })
+        }
+        (Service::Serving { .. } | Service::Resuming { .. }, SeatKind::Erasure) => {
             Ok(SeatGrant::ErasureOnly { retired_through, scope: None, fence: None })
         }
     }
+}
+
+/// The scope a suspension names: the database and the writer epoch it suspended, which `rtdb/suspended` carries.
+fn suspension_scope(identity: &crate::standing::SuspensionId) -> crate::records::ScopeRef {
+    crate::records::ScopeRef { database_id: Db(identity.database_id), writer_epoch: identity.writer_epoch }
+}
+
+/// The fence a suspension parked at, which `rtdb/suspended` carries.
+fn suspension_fence(cut: &crate::standing::SuspensionCut) -> TerminalCut {
+    TerminalCut { position: cut.head_position, time_micros: cut.time_micros }
+}
+
+/// The refusal every use of an erase-only seat but an erase answers: `rtdb/suspended` with the suspension's scope and
+/// fence, never `NotHere`, so a caller retries for erasure. `None` for a serving seat, or an erase-only seat that names
+/// no suspension.
+pub fn erase_only_refusal(grant: SeatGrant, db: &logkeeper_contract::DbRef) -> Option<Anomaly> {
+    let SeatGrant::ErasureOnly { retired_through, scope: Some(scope), fence } = grant else { return None };
+    crate::records::WriterAdmission::Suspended { scope, fence, retired_through }.require_unsuspended(db).err()
 }
 
 /// What a writer's roll did (SPEC r4 §3.3; storage's `SeatStatus::needs_reseal`).
@@ -152,6 +173,20 @@ pub fn seat_refused(db: Db, refusal: Refusal) -> Anomaly {
     }
 }
 
+/// The end of the serving region of a writer seated here (Pass C §3.2): the node stops answering for the database
+/// (its view closes and its serving bookkeeping goes) before the writer shuts down. The agent's residency answers it.
+#[async_trait::async_trait]
+pub trait ServingEnds: Send + Sync {
+    async fn end(&self, db: Db);
+}
+
+/// What a fenced roll holds while it tears the writer down and seats a fresh one: the agent's reopen of the
+/// database's serving attachment, so a session reads on across the roll. A roll in place reopens nothing.
+pub type Reopening = Box<dyn FnOnce() -> Box<dyn Send> + Send>;
+
+/// A roll that reopens nothing: one inside a park, whose writer ends anyway.
+pub fn no_reopening() -> Reopening { Box::new(|| Box::new(())) }
+
 /// The construction parts of [`Seats`].
 pub struct SeatsParts {
     pub cell: Cell,
@@ -166,6 +201,7 @@ pub struct SeatsParts {
     pub residency: Arc<Residency>,
     /// The root-injected source runtime a binding is validated and supervised through.
     pub sources: Arc<dyn SourceRuntime>,
+    pub ends: Arc<dyn ServingEnds>,
 }
 
 /// Passive writer-bound authority of one pool node (Pass C §3.2: the acting node owns head authority).
@@ -180,18 +216,23 @@ pub struct Seats {
     records: ControlRecords,
     residency: Arc<Residency>,
     sources: Arc<dyn SourceRuntime>,
+    ends: Arc<dyn ServingEnds>,
     fresh: FreshProbes,
 }
 
 impl Seats {
     pub fn new(parts: SeatsParts) -> Self {
-        let SeatsParts { cell, pool, node, me, own, databases, registers, residency, sources } = parts;
+        let SeatsParts { cell, pool, node, me, own, databases, registers, residency, sources, ends } = parts;
         let fresh = FreshProbes::new(own.clone());
         let records = registers.control_records();
-        Self { cell, pool, node, me, own, databases, registers, records, residency, sources, fresh }
+        Self { cell, pool, node, me, own, databases, registers, records, residency, sources, ends, fresh }
     }
 
     pub fn me(&self) -> KeyDigest { self.me }
+    pub fn cell(&self) -> &Cell { &self.cell }
+    pub fn pool(&self) -> &Pool { &self.pool }
+    pub fn pool_log(&self) -> &PoolLog { &self.own }
+    pub fn registers(&self) -> &Registers { &self.registers }
 
     fn log(&self, db: Db) -> DatabaseLog { self.own.database(db.0) }
 
@@ -214,20 +255,21 @@ impl Seats {
 
     /// The writer this node holds for `db`, if it is seated here.
     pub fn held(&self, db: Db) -> Option<Arc<DatabaseHandle>> {
-        self.residency.get(db).and_then(|tenancy| tenancy.held()).map(|(_, _, writer, _)| writer)
+        self.residency.get(db).and_then(|tenancy| tenancy.held()).map(|seated| seated.writer)
     }
 
-    /// Ends this node's writing of `db`: the tenancy is `Released`, then the writer shuts down. Called after any
-    /// seal that moved the head away, and after a failed one (the head stays `Hot{me}` and the next wake seals
-    /// it onward).
+    /// Ends this node's writing of `db`: the tenancy is `Released`, the serving region ends (the node stops
+    /// answering for it), then the writer shuts down. Called after any seal that moved the head away, and after a
+    /// failed one (the head stays `Hot{me}` and the next wake seals it onward).
     pub async fn release(&self, db: Db) {
         let Some(tenancy) = self.residency.get(db) else { return };
         let prior = tenancy.swap_state(TenancyState::Released);
         self.residency.prune_if_released(db);
-        if let TenancyState::Held { writer, .. } = prior
-            && let Err(error) = writer.shutdown_writer().await
-        {
-            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "The writer did not shut down cleanly");
+        if let TenancyState::Held(Seated { writer, .. }) = prior {
+            self.ends.end(db).await;
+            if let Err(error) = writer.shutdown_writer().await {
+                tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "The writer did not shut down cleanly");
+            }
         }
     }
 
@@ -273,18 +315,13 @@ impl Seats {
             return Err(Anomaly::fault("rtdb.multi/seat", "A seat installed a head that is not Hot"));
         };
         let seat_version = won.version.0;
-        let serving = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
+        let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
             let _ = serving.shutdown_writer().await;
             return Ok(SealOutcome::Equivocated(report));
         }
         let tenancy = self.residency.tenancy(db);
-        tenancy.swap_state(TenancyState::Held {
-            seat_version,
-            grant,
-            writer: Arc::clone(&serving),
-            transient_erase: matches!(kind, SeatKind::Erasure),
-        });
+        tenancy.swap_state(TenancyState::Held(Seated { seat_version, grant, writer: Arc::clone(&serving), opened, kind }));
         let committed = match self.commit_seated_standing(db, next_standing).await {
             Ok(committed) => committed,
             Err(error) => {
@@ -367,7 +404,7 @@ impl Seats {
     /// here drops it, which zeroizes its keys.
     async fn open(
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, grant: SeatGrant,
-    ) -> Result<Arc<DatabaseHandle>> {
+    ) -> Result<(Arc<DatabaseHandle>, Opened)> {
         let Some(segment) = won.value.segment() else {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
@@ -401,12 +438,19 @@ impl Seats {
         self.open_won(db, won, grant).await
     }
 
-    /// Opens a fresh writer of `db` on `won` under `grant`.
-    async fn open_won(&self, db: Db, won: Won, grant: SeatGrant) -> Result<Arc<DatabaseHandle>> {
+    /// Opens a fresh writer of `db` on `won` under `grant`, answering what it opened on. A roll, a failover or a
+    /// move leaves fenced segments below the new one (`won`'s tail): a pending flush cut of another writer's carries
+    /// its committed seal, so the new writer covers and drops them as it would its own.
+    async fn open_won(&self, db: Db, won: Won, grant: SeatGrant) -> Result<(Arc<DatabaseHandle>, Opened)> {
+        let opened = Opened {
+            segment: won.segment().id.0,
+            feed_key: won.segment().genesis.feed_key.as_bytes().to_vec(),
+            rolled: !won.tail.is_empty(),
+        };
         let database = self.databases.writer_database(DatabaseId::from(db.0)).await?;
         database.read_fresh(self.fresh.of(db)).await?;
         database.open_writer_with_grant(won, grant).await?;
-        Ok(Arc::new(DatabaseHandle::open(database)))
+        Ok((Arc::new(DatabaseHandle::open(database)), opened))
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -416,10 +460,11 @@ impl Seats {
     /// unfenced, due by its lifetime or record count or degraded by a lost member rolls in place. A fenced roll
     /// never rolls in place: the writer is withdrawn once every append in flight returned, its capability
     /// reseals the segment onto fresh members (`Withdrawn::reseal`), and a fresh writer opens on the `Won` it
-    /// returns under the same grant. A lost roll releases the writer and never tries again in place.
-    pub async fn roll(&self, db: Db) -> Result<Rolled> {
+    /// returns under the same grant. A lost roll releases the writer and never tries again in place. `reopening` is
+    /// called once the roll will tear the writer down, and what it returns is held until the fresh writer is seated.
+    pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
-        let Some((_, grant, serving, transient_erase)) = tenancy.held() else { return Ok(Rolled::Kept) };
+        let Some(Seated { grant, writer: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
         let status = serving.writer().status();
         match decide::reseal(status.needs_reseal, status.handed_off) {
             Reseal::Keep => return Ok(Rolled::Kept),
@@ -438,6 +483,7 @@ impl Seats {
             }
             Roll::Fenced => {}
         }
+        let _reopen = reopening();
         let withdrawn = serving.writer().withdraw().await;
         self.release(db).await;
         // No capability to reseal with (an adapter handoff took it, or an earlier withdrawal): the head stays
@@ -456,9 +502,40 @@ impl Seats {
             Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),
         };
         let seat_version = won.version.0;
-        let serving = self.open_won(db, won, grant).await?;
-        self.residency.tenancy(db).swap_state(TenancyState::Held { seat_version, grant, writer: serving, transient_erase });
+        let (serving, opened) = self.open_won(db, won, grant).await?;
+        self.residency.tenancy(db).swap_state(TenancyState::Held(Seated { seat_version, grant, writer: serving, opened, kind }));
         Ok(Rolled::Reseated)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Planned move, the old writer's half
+
+    /// The old writer's half of a planned move: the node stops answering for `db`, its writer stops, drains, fences
+    /// its own segment (a writer may fence it at any time, S1) and withdraws, and is released. The head stays
+    /// `Hot{me}` over a fenced segment: a seal installs only the sealer's own key, so the successor seals it to itself
+    /// (a takeover). A writer storage withdrew already (an append failed) is fenced through the head, if it still names
+    /// this node. Answers whether this node held a writer to fence.
+    pub async fn fence_for_move(&self, db: Db) -> Result<bool> {
+        let Some(serving) = self.held(db) else { return Ok(false) };
+        self.ends.end(db).await;
+        let fenced = match serving.fence_for_move().await {
+            Ok(_) => Ok(()),
+            Err(error) => match self.observe(db).await? {
+                Some(observed) if matches!(&observed.head.value, Head::Hot { writer, .. } if *writer == self.me) => {
+                    let segment = observed.head.value.segment()
+                        .ok_or_else(|| Anomaly::fault("rtdb.multi/move", "A Hot head names no segment"))?;
+                    // Fencing is idempotent: an unknown outcome is this move's refusal, and its retry fences again.
+                    self.own.maintenance.fence(&segment).await.map(drop).map_err(|fenced| {
+                        tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "fence_for_move failed; fenced through the head");
+                        write_error(fenced)
+                    })
+                }
+                // The head moved away already: nothing of this node's is left to fence.
+                _ => Ok(()),
+            },
+        };
+        self.release(db).await;
+        fenced.map(|()| true)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -471,7 +548,7 @@ impl Seats {
     /// whatever the outcome; a failed park leaves the head `Hot{me}` for the next wake to seal onward.
     pub async fn park(&self, db: Db) -> Result<Versioned<Head>> {
         if self.held(db).is_none() { return Err(not_held(db)) }
-        if let Rolled::Released = self.roll(db).await? { return Err(not_held(db)) }
+        if let Rolled::Released = self.roll(db, no_reopening()).await? { return Err(not_held(db)) }
         let serving = self.held(db).ok_or_else(|| not_held(db))?;
         let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         let segment = decide::parked_segment(&before.head.value, self.me);
@@ -480,7 +557,7 @@ impl Seats {
             Err(error) => match decide::park_refused(&error.code) {
                 decide::ParkRefused::Again => {
                     // The segment expired under the park: roll onto a fresh segment of this node and park once more.
-                    if !matches!(self.roll(db).await?, Rolled::Reseated | Rolled::InPlace) {
+                    if !matches!(self.roll(db, no_reopening()).await?, Rolled::Reseated | Rolled::InPlace) {
                         return Err(error);
                     }
                     let serving = self.held(db).ok_or_else(|| not_held(db))?;
@@ -692,7 +769,7 @@ impl Seats {
     }
 
     /// The keeper-witnessed system time of `db`'s cut at `position`, from its writer here or its newest root.
-    async fn cut_time(&self, db: Db, position: u64) -> Result<Option<i64>> {
+    pub async fn cut_time(&self, db: Db, position: u64) -> Result<Option<i64>> {
         if position == 0 { return Ok(None) }
         if let Some(serving) = self.held(db) {
             return Ok(serving.writer().restore_cap_time(position).await?.map(|time| time.0));
@@ -956,7 +1033,7 @@ impl Seats {
                 None => {
                     let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
                     let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-                        .witness(crate::timers::fresh_nonce()).await?.upper();
+                        .witness(crate::due_runner::fresh_nonce()).await?.upper();
                     let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);
                     match &selection {
                         Some((filter, cut)) => database.filtered_birth(child.0, &origin, window, filter, *cut, Some(staging)).await,
@@ -1034,7 +1111,7 @@ impl Seats {
         let (durable, _) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/loss-durable",
                 format!("{lost} has no durable point a successor can continue; retry")))?;
-        let birth_time = rtdb_log::KeeperTime::new(&self.own.database(lost.0)).witness(crate::timers::fresh_nonce()).await?.upper();
+        let birth_time = rtdb_log::KeeperTime::new(&self.own.database(lost.0)).witness(crate::due_runner::fresh_nonce()).await?.upper();
         let (cold, basis) = match &durable {
             DurablePoint::Checkpoint(checkpoint) => {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(checkpoint, successor.0, birth_time).await?
@@ -1123,7 +1200,7 @@ impl Seats {
 
     /// The keepers' witnessed time, checked against this cell: a fork's evidence expires by it.
     pub async fn fork_time(&self) -> Result<(i64, i64)> {
-        let nonce = crate::timers::fresh_nonce();
+        let nonce = crate::due_runner::fresh_nonce();
         let witness = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
         let time = witness.check(&self.own.scope.cell, &nonce, self.own.verifier.as_ref()).map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
@@ -1288,6 +1365,25 @@ mod tests {
         assert_eq!(seat_kind(&Standing::default()), SeatKind::Serving);
         assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert!(seat_grant(&standing, SeatKind::Erasure).unwrap().is_erasure_only());
+    }
+
+    #[test]
+    fn a_suspended_erase_seat_carries_the_suspension_scope_and_fence_its_refusal_answers() {
+        let grant = seat_grant(&suspended(), SeatKind::Erasure).unwrap();
+        assert_eq!(grant, SeatGrant::ErasureOnly {
+            retired_through: 0,
+            scope: Some(crate::records::ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 }),
+            fence: Some(TerminalCut { position: 9, time_micros: None }),
+        });
+        let db = logkeeper_contract::DbRef {
+            cell: logkeeper_contract::CellId::new("cell").unwrap(),
+            pool: logkeeper_contract::PoolId::new("pool").unwrap(),
+            db: logkeeper_contract::DbId(1),
+        };
+        let refused = erase_only_refusal(grant, &db).expect("a suspended erase seat refuses every other use");
+        assert_eq!(refused.code, rtdb_value::error::SUSPENDED, "a suspended database held for erase answers suspended, never NotHere");
+        assert!(erase_only_refusal(SeatGrant::Serving { retired_through: 0 }, &db).is_none());
+        assert!(erase_only_refusal(seat_grant(&Standing::default(), SeatKind::Erasure).unwrap(), &db).is_none());
     }
 
     #[test]

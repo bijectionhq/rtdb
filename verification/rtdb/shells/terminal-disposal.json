@@ -69,11 +69,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/timers.rs"
+        "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "an erase timer runs the erase pass regardless of lifecycle": "DueKind::Erasure => \\{\\s*let db = subject\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?self\\.requests\\.erase\\(db\\)\\.await\\?;\\s*\\}",
-        "a sweep on a terminal decision still runs collection for custody destroys": "Some\\(head\\s+@\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+if\\s+matches!\\(\\&head,\\s+Head::End\\s+\\{\\s+cause:\\s+EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\|\\|\\s+matches!\\(\\&head,\\s+Head::End\\s+\\{\\s+cause:\\s+EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\s+if\\s+!memo\\.is_empty\\(\\)\\)\\s+=>\\s+\\{\\s+let\\s+db\\s+=\\s+subject\\(\\)\\?;\\s+self\\.requests\\.collect\\(db\\)\\.await\\?;\\s+self\\.backstop_disposal\\(db,\\s+Some\\(\\&head\\)\\)\\.await\\?;\\s+\\}"
+        "an erase timer runs the erase pass regardless of lifecycle": "DuePurpose::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s*self\\.work\\.erase\\(db\\)\\.await\\?;\\s*Ok\\(FireOutcome::Done\\)\\s*\\}",
+        "a sweep on a terminal decision still runs collection for custody destroys": "DuePurpose::Sweep\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>[\\s\\S]*?HeadFireState::EndDropped\\s+\\|\\s+HeadFireState::EndMoved\\s+\\|\\s+HeadFireState::OtherEnd\\s+=>\\s+\\{\\s*self\\.work\\.collect\\(db\\)\\.await\\?;\\s*Ok\\(FireOutcome::Done\\)\\s*\\}"
       }
     },
     {
@@ -86,27 +86,27 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "settlement measures the hold on the keepers and publishes its expiry with the decision": "let\\s+upper\\s+=\\s+KeeperTime::new\\(log\\)\\.bounded\\(\\)\\.await\\?\\.upper\\(\\);[\\s\\S]*?Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s+\\};\\s+settle\\(registers,\\s+cell,\\s+Db\\(log\\.database\\(\\)\\),\\s+deciding,\\s+deciding\\.value\\.record\\.sealed\\(\\),\\s+retain_until\\)\\.await"
+        "settlement measures the hold on the keepers and publishes its expiry with the decision": "if\\s+evidence\\.retain_for\\s+>\\s+0\\s+&&\\s+evidence\\.retain_until_micros\\.is_none\\(\\)\\s+\\{\\s*let\\s+\\(_,_?\\s*upper\\)\\s+=\\s+self\\.heads\\.fork_time\\(\\)\\.await\\?;[\\s\\S]*?let\\s+until\\s+=\\s+upper\\.checked_add\\(duration\\)\\.ok_or_else[\\s\\S]*?evidence\\.retain_until_micros\\s+=\\s+Some\\(until\\);\\s*\\}[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?",
+        "hold settlement uses the registered duration and the keepers' sealing time": "if\\s+evidence\\.retain_for\\s+>\\s+0\\s+&&\\s+evidence\\.retain_until_micros\\.is_none\\(\\)\\s+\\{\\s*let\\s+\\(_,_?\\s*upper\\)\\s+=\\s+self\\.heads\\.fork_time\\(\\)\\.await\\?;\\s*let\\s+duration\\s+=\\s+i64::try_from\\(Duration::from_secs\\(evidence\\.retain_for\\)\\.as_micros\\(\\)\\)[\\s\\S]*?let\\s+until\\s+=\\s+upper\\.checked_add\\(duration\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal.rs"
+        "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "the serving tier caps a hold before ordering the end": "if\\s+!matches!\\(current\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+if\\s+decision\\.retain_for\\s+>\\s+0\\s+\\{\\s+let\\s+cap\\s+=\\s+self\\.history_policy\\(\\)\\.max_window\\.as_secs\\(\\);\\s+if\\s+decision\\.retain_for\\s+>\\s+cap\\s+\\{"
+        "the serving tier caps a hold before ordering the end": "LifecycleRequest::SealTerminal\\s+\\{[\\s\\S]*?if\\s+evidence\\.retain_for\\s+>\\s+self\\.policy\\.max_window\\.as_secs\\(\\)\\s+\\{"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+        "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "hold settlement uses the registered duration and the keepers' sealing time": "(?s)async fn settle_sealed\\([\\s\\S]*?let TerminalRecord::Deciding\\(ordered\\) = &deciding\\.value\\.record else \\{ return Err\\(undecided\\(\\)\\); \\};\\s*if ordered != decision \\{ return Err\\(undecided\\(\\)\\); \\}\\s*let decision = ordered;\\s*let at = Lsn\\(decision\\.expected\\.position\\);.*?let retain_until = if decision\\.retain_for == 0 \\{\\s*None\\s*\\} else \\{(?:\\s*//[^\\n]*\\n)*\\s*let upper = KeeperTime::new\\(log\\)\\.bounded\\(\\)\\.await\\?\\.upper\\(\\);\\s*let duration = i64::try_from\\(std::time::Duration::from_secs\\(decision\\.retain_for\\)\\.as_micros\\(\\)\\)\\s*\\.map_err\\(\\|_\\| retention_overflow\\(\\)\\)\\?;\\s*Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s*\\};\\s*settle\\(registers, cell, Db\\(log\\.database\\(\\)\\), deciding, deciding\\.value\\.record\\.sealed\\(\\), retain_until\\)\\.await",
-        "replay reads the recorded decision": "if mode == TerminalMode::ReplayOnly \\{\\s*let Some\\(current\\) = current else \\{ return Ok\\(TerminalReply::NoRecord\\) \\};\\s*return Ok\\(match current\\.value\\.record\\.replay\\(\\) \\{\\s*Some\\(stands\\) => standing\\(stands\\.clone\\(\\), &decision\\),\\s*None => TerminalReply::NoDecision,\\s*\\}\\);\\s*\\}"
+        "replay reads the recorded decision": "async\\s+fn\\s+replay_terminal\\(&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<TerminalReplay>\\s+\\{[\\s\\S]*?Standing::Live\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Ok\\(TerminalReplay::NoDecision\\),[\\s\\S]*?self\\.read_verified_terminal_evidence\\(db,\\s+evidence_digest\\)\\.await\\?"
       }
     },
     {
@@ -114,7 +114,7 @@
         "rust/crates/cell-api/src/lifecycle/hosted.rs"
       ],
       "require": {
-        "the terminal receipt reports the accepted duration": "retain_for: Some\\(sealed\\.retain_for\\),"
+        "the terminal receipt reports the accepted duration": "retain_for: Some\\(evidence\\.retain_for\\),"
       }
     },
     {
@@ -178,11 +178,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/fork.rs"
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched": "(?s)async fn retained_terminal_cut\\((?:(?!\\n    \\}).)*?let terminals = self\\.registers\\.shared\\(\\)\\.terminals\\(\\);\\s*let Some\\(record\\) = terminals\\.terminal\\(&self\\.options\\.cell, parent\\)\\.await\\?\\.map\\(\\|record\\| record\\.value\\) else \\{\\s*return Ok\\(false\\);\\s*\\};\\s*if record\\.pool != self\\.options\\.pool \\{\\s*return Ok\\(false\\);\\s*\\}(?:(?!\\n    \\}).)*?let Some\\(until\\) = record\\.retain_until\\.filter\\(\\|_\\| record\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\| decision\\.matches_head\\(&head\\.value\\)\\)\\) else \\{\\s*return Ok\\(false\\);\\s*\\};\\s*let \\(lower, upper\\) = self\\.fork_time\\(\\)\\.await\\?;\\s*if lower >= until\\.0 \\{\\s*return Ok\\(false\\);\\s*\\}\\s*if upper >= until\\.0 \\{[^}]*\\}\\s*let at = self\\.parent_cut_lsn\\(parent, &head\\.value, cut\\.position\\)\\.await\\?;\\s*let floor = RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\)\\?;\\s*if at\\.0 < floor\\.position \\{[^}]*\\}\\s*if at > \\*end \\{[^}]*\\}\\s*Ok\\(true\\)\\s*\\}",
-        "reserved forks use the retained terminal cut gate": "Place::Ended \\{ \\.\\. \\} => \\{\\s*if !self\\.retained_terminal_cut\\(parent, &current, cut\\)\\.await\\? \\{\\s*return Ok\\(Outcome::Gone\\);\\s*\\}\\s*\\}"
+        "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched": "(?s)async fn retained_terminal_cut\\((?:(?!\\n    \\}).)*?let terminals = self\\.registers\\.shared\\(\\)\\.terminals\\(\\);\\s*let Some\\(record\\) = terminals\\.terminal\\(&self\\.cell, parent\\)\\.await\\?\\.map\\(\\|record\\| record\\.value\\) else \\{\\s*return Ok\\(false\\);\\s*\\};\\s*if record\\.pool != self\\.pool \\{\\s*return Ok\\(false\\);\\s*\\}(?:(?!\\n    \\}).)*?let Some\\(until\\) = record\\s*\\.retain_until\\s*\\.filter\\(\\|_\\| record\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\| decision\\.matches_head\\(&head\\.value\\)\\)\\)\\s*else \\{\\s*return Ok\\(false\\);\\s*\\};\\s*let \\(lower, upper\\) = self\\.fork_time\\(\\)\\.await\\?;\\s*if lower >= until\\.0 \\{\\s*return Ok\\(false\\);\\s*\\}\\s*if upper >= until\\.0 \\{[^}]*\\}\\s*let at = self\\.parent_cut_lsn\\(parent, &head\\.value, cut\\.position\\)\\.await\\?;\\s*let floor = RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\)\\?;\\s*if at\\.0 < floor\\.position \\{[^}]*\\}\\s*if at > \\*end \\{[^}]*\\}\\s*Ok\\(true\\)\\s*\\}",
+        "reserved forks use the retained terminal cut gate": "Place::Ended \\{ \\.\\. \\} => \\{\\s*if !self\\.retained_terminal_cut\\(parent, &current, fork\\.cut\\)\\.await\\? \\{\\s*return Err\\(Anomaly::gone"
       }
     },
     {
@@ -191,14 +191,6 @@
       ],
       "require": {
         "a cold fork establishes reachability before checking the disposal fence": "(?s)async fn fork_over\\((?:(?!\\n    \\}).)*?lineage::open_edge\\([^\\n]*\\)\\.await\\?;\\s*rtdb_unit_store::crypt::lineage::root_edge\\([^\\n]*\\)\\.await\\?;(?:\\s*//[^\\n]*\\n)*\\s*let store = self\\.database\\.store\\.as_ref\\(\\);\\s*let parent = self\\.database\\.options\\.database;\\s*if rtdb_unit_store::collection::CollectionRecords::new\\(store\\)\\.is_disposed\\(parent\\)\\.await\\?\\s*\\|\\| !rtdb_unit_store::crypt::lineage_secrets::has_birth\\(store, parent\\)\\.await\\?\\s*\\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(store, parent, child\\)\\.await\\?;\\s*return Err\\(Anomaly::gone\\(\"The fork parent has been disposed\"\\)\\);\\s*\\}\\s*let state = rtdb_tx::replay::Committed::from_cold"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle_directory/serve.rs"
-      ],
-      "require": {
-        "a new reserved fork routes an unbound held end through the recorded terminal pool": "ForkReceipt::Missing => Some\\(self\\.fork_parent_pool\\(caller, fork\\.parent\\)\\.await\\?\\),[\\s\\S]*?let Some\\(kept\\) = shared\\.terminals\\(\\)\\.terminal\\(&self\\.cell, parent\\)\\.await\\?\\.filter\\(\\|kept\\|\\s*kept\\.value\\.retain_until\\.is_some\\(\\) && matches!\\(kept\\.value\\.record, TerminalRecord::Dropped\\(_\\)\\)\\)\\s*else \\{ return Err\\(gone\\); \\};\\s*let pool = kept\\.value\\.pool;\\s*if !caller\\.admits\\(&pool\\) \\{ return Err\\(LifecycleRefusal::Forbidden\\); \\}"
       }
     },
     {

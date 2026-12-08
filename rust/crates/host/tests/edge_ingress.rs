@@ -144,17 +144,24 @@ async fn a_client_that_opens_with_ssl_request_is_closed_unrouted() {
 async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     use rtdb_identity::{Certified, PoolAddress};
     use rtdb_value::names::NodeId as CertifiedNode;
-    use fixtures::cell::{FakeStorage, SharedLog, key, node};
+    use fixtures::cell::key;
     use rtdb_value::coord::DatabaseId;
 
     let cluster = Cluster::new().await;
     let pool = Pool::new("pool-a");
-    let storage = Arc::new(FakeStorage::default());
-    let log = SharedLog::default();
-    let node = node(&cluster.registers, &storage, vec![(pool.clone(), log.as_writer(key(1)))], "local", key(1));
-    let cell = node.lifecycle;
-    assert_eq!(cell.serving_database("orders").await.unwrap(), Some(DatabaseId::from(cluster.db.0)));
-    assert_eq!(cell.serving_database("missing").await.unwrap(), None);
+    let records = cluster.registers.control_records();
+    let serving = |name: &str| {
+        let records = records.clone();
+        let pool = pool.clone();
+        let name = name.to_owned();
+        async move {
+            Ok::<_, rtdb_value::error::Anomaly>(
+                records.name(&pool, &name).await?.and_then(|record| record.value.serving()).map(|db| DatabaseId::from(db.0)),
+            )
+        }
+    };
+    assert_eq!(serving("orders").await.unwrap(), Some(DatabaseId::from(cluster.db.0)));
+    assert_eq!(serving("missing").await.unwrap(), None);
 
     let peer = Certified {
         node: CertifiedNode::new(uuid::Uuid::from_u128(2)).unwrap(),
@@ -162,9 +169,8 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         not_after: std::time::SystemTime::now() + Duration::from_secs(60),
         key: key(2),
     };
-    assert!(!cell.admits_pool_node(&peer).await);
+    assert!(!records.admits_pool_node(&pool, wall_millis(), &peer).await);
     let member = NodeId::new(peer.node.to_string());
-    let records = cluster.registers.control_records();
     let member_key = records.member_key(&pool, &member).unwrap();
     let mut record = MemberRecord {
         node: member.clone(),
@@ -180,7 +186,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         expires_at_millis: wall_millis() + 60_000,
     };
     let tag = records.members().create(&member_key, &record).await.unwrap().applied().unwrap();
-    assert!(!cell.admits_pool_node(&peer).await);
+    assert!(!records.admits_pool_node(&pool, wall_millis(), &peer).await);
 
     record.role = MemberRole::Node {
         writer_key: peer.key,
@@ -192,18 +198,18 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         utilization: 0.0,
     };
     let tag = records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
-    assert!(cell.admits_pool_node(&peer).await);
+    assert!(records.admits_pool_node(&pool, wall_millis(), &peer).await);
     let other_pool = Certified { scope: PoolAddress::new("c", "pool-b").unwrap(), ..peer.clone() };
-    assert!(!cell.admits_pool_node(&other_pool).await);
+    assert!(!records.admits_pool_node(&pool, wall_millis(), &other_pool).await);
 
     record.expires_at_millis = wall_millis() - 1;
     records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
-    assert!(!cell.admits_pool_node(&peer).await);
+    assert!(!records.admits_pool_node(&pool, wall_millis(), &peer).await);
 
-    let observed = cluster.registers.control_records().name(&pool, "orders").await.unwrap().unwrap();
+    let observed = records.name(&pool, "orders").await.unwrap().unwrap();
     let moved = NameRecord::Moved { db: observed.value.serving().unwrap(), pool: Pool::new("pool-b") };
-    cluster.registers.control_records().put_name(&pool, "orders", Some(&observed), &moved).await.unwrap();
-    assert_eq!(cell.serving_database("orders").await.unwrap(), None);
+    records.put_name(&pool, "orders", Some(&observed), &moved).await.unwrap();
+    assert_eq!(serving("orders").await.unwrap(), None);
 }
 
 fn wall_millis() -> i64 {

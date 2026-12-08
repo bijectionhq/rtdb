@@ -50,6 +50,38 @@ pub use node_executor::{
     SourceDuePort,
 };
 
+/// 32 random bytes: a witness nonce, fresh for each ask, so no keeper answer is replayed into it.
+pub(crate) fn fresh_nonce() -> [u8; 32] {
+    let mut nonce = [0u8; 32];
+    nonce[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+    nonce[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+    nonce
+}
+
+pub(crate) fn drop_deadline_retained_through(record: &crate::records::DropRecord) -> i64 {
+    let retry_micros = i64::try_from(crate::control::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
+    record.unreadable_by_micros.saturating_add(retry_micros)
+}
+
+pub(crate) fn drop_expiry_at(record: &crate::records::DropRecord) -> rtdb_store::register::Millis {
+    drop_deadline_retained_through(record).div_euclid(1_000).saturating_add(1)
+}
+
+/// The `dispose` marker that collects `db`'s `dropped/<pool>/<db>` record once its legal erasure
+/// deadline and lifecycle retry window have elapsed.
+pub fn drop_expiry_marker(
+    pool: &Pool,
+    db: Db,
+    record: &crate::records::DropRecord,
+) -> crate::due_queue::DueMarker {
+    crate::due_queue::DueMarker::of_db(pool.clone(), drop_expiry_at(record), crate::due_queue::DueKind::Dispose, db)
+}
+
+/// The immediate `dispose` marker of `db` once a drop's `End` is sealed.
+pub fn disposal_marker(pool: &Pool, db: Db) -> crate::due_queue::DueMarker {
+    crate::due_queue::DueMarker::of_db(pool.clone(), 0, crate::due_queue::DueKind::Dispose, db)
+}
+
 /// The shortest wait the writer tick schedules, so failing chores never spin.
 pub(crate) const MIN_TICK: Duration = Duration::from_millis(100);
 
@@ -730,7 +762,7 @@ impl DueReporter for DueRunner {
 /// Cell-side [`DueReporter`] installed on a node's `DomainStorage` (`cell::databases::writer_storage`).
 ///
 /// Writes authoritative Pass C `due-report` / `source-watch` records into [`ControlRecords`], arms
-/// the pool's due queue markers for `DueTimers` pickup, and arms/reconciles Amendment 7 row deadlines.
+/// the pool's due queue markers for `DueRunner` pickup, and arms/reconciles Amendment 7 row deadlines.
 pub struct CellDueReporter {
     registers: crate::registers::Registers,
     pool: Pool,
@@ -774,11 +806,11 @@ impl DueReporter for CellDueReporter {
                     ));
                 }
             }
-            let owed: Vec<crate::seam::Owed> = crate::due::due_commit(&owned)
-                .into_iter()
-                .map(|due| crate::seam::Owed { kind: due.kind, at: due.at })
-                .collect();
-            crate::timers::arm_owed(&self.registers, &self.pool, db, &owed, &self.armed_by).await
+            for due in crate::due::due_commit(&owned) {
+                let marker = crate::due_queue::DueMarker::of_db(self.pool.clone(), due.at, due.kind, db);
+                self.registers.timers().arm(&marker, &self.armed_by).await?;
+            }
+            Ok(())
         })
     }
 

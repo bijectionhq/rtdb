@@ -20,7 +20,7 @@ use super::desk::HeadView;
 use super::restore_points::RestorePoints;
 use rtdb_value::coord::TerminalCut;
 use super::pool_heads::{PoolHeads, RetireOutcome};
-use super::seats::{Rolled, Seats};
+use super::seats::{Reopening, Rolled, Seats};
 use crate::PoolLogs;
 use crate::decide::Place;
 use crate::due::{Disposition, DueSet};
@@ -126,8 +126,8 @@ impl HeadAuthority for NodeHeads {
         }
     }
 
-    async fn roll(&self, db: Db) -> Result<Rolled> {
-        self.seats.roll(db).await
+    async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
+        self.seats.roll(db, reopening).await
     }
 
     async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born> {
@@ -235,6 +235,10 @@ impl HeadAuthority for NodeHeads {
 
     async fn release(&self, db: Db) {
         self.seats.release(db).await;
+    }
+
+    async fn fence_for_move(&self, db: Db) -> Result<bool> {
+        self.seats.fence_for_move(db).await
     }
 }
 

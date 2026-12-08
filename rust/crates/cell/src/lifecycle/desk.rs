@@ -2,7 +2,7 @@
 //! (Pass C §1.3, §2, §3.2, §3.5, T6, T7, T37, I05-04, I05-09, I09-48).
 //!
 //! [`LifecycleDesk`] owns:
-//! - typed caller scope ([`CallerScope`], no `Pool::new("control")` or `armed_by: "control"`),
+//! - typed caller scope ([`CallerScope`], no synthetic control pool or control armed-by string),
 //! - [`DatabaseName`] validation,
 //! - [`HistoryPolicy`] checks,
 //! - pass M access authorization via [`AccessAuthorizer`],
@@ -39,7 +39,7 @@ pub use super::receipt_step::{
     ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
 };
 
-/// Typed caller scope admitted by [`LifecycleDesk`] (replaces `Pool::new("control")`, I05-09).
+/// Typed caller scope admitted by [`LifecycleDesk`] (replaces synthetic control pool, I05-09).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallerScope {
     /// A caller authorized to act within one data pool.
@@ -90,6 +90,18 @@ pub enum LifecycleVerb {
 #[async_trait]
 pub trait AccessAuthorizer: Send + Sync {
     async fn admits(&self, principal: &str, name: &DatabaseName, verb: LifecycleVerb) -> Result<bool>;
+}
+
+/// Authorizer for surfaces whose callers are already authenticated and authorized at their own
+/// boundary (mTLS control-plane admin API, and pool-hosted Flight lifecycle after capability checks).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AllowAuthorized;
+
+#[async_trait]
+impl AccessAuthorizer for AllowAuthorized {
+    async fn admits(&self, _principal: &str, _name: &DatabaseName, _verb: LifecycleVerb) -> Result<bool> {
+        Ok(true)
+    }
 }
 
 /// Whether a drop may end a quarantined database: an ordinary drop is refused while the writer's
@@ -486,14 +498,14 @@ impl LifecycleRequest {
 
 /// Whether a create's planned id is claimed by this dispatch: the first dispatch of a receipt claims it, and is
 /// born only where nothing ever used it; a retry of the receipt finds what its earlier attempt made and finishes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum IdClaim {
     First,
     Again,
 }
 
-/// Typed `Act` dispatched from [`LifecycleDesk`] to the holding node's `LifecycleActs`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Typed `Act` dispatched from [`LifecycleDesk`] to the holding node's `LifecycleActs`, over the peer channel.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LifecycleAct {
     Create {
         name: DatabaseName,
@@ -556,11 +568,39 @@ impl LifecycleAct {
             other => other,
         }
     }
+
+    /// The database the act seals, by whose id the dispatcher ranks the pool's nodes: the writer usually first.
+    pub const fn db(&self) -> Db {
+        match self {
+            Self::Create { db, .. } | Self::Fork { db, .. } | Self::Attach { db, .. } | Self::Drop { db, .. }
+            | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
+            | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
+            | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
+            | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. } | Self::BindSource { db, .. }
+            | Self::UnbindSource { db, .. } => *db,
+            Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => *child,
+        }
+    }
+
+    /// Whether a pool node hosting the pool's lifecycle desk may forward this act to another node
+    /// of the same pool that holds the writer. Control-only operator acts (quarantine clearing,
+    /// quarantined drops, declared loss, and pool moves) are never forwarded by a pool node.
+    pub const fn follows_pool_writer(&self) -> bool {
+        !matches!(
+            self,
+            Self::ClearQuarantine { .. }
+                | Self::DeclareLost { .. }
+                | Self::Drop { scope: DropScope::EvenQuarantined, .. }
+                | Self::MovePool { .. }
+                | Self::Adopt { .. }
+                | Self::MarkMoved { .. }
+        )
+    }
 }
 
 /// A lifecycle read the holding node answers from the committed head or its writer (Pass C §3.2:
 /// the desk keeps receipts only for acts, so a read changes nothing and is answered fresh).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LifecycleRead {
     /// The committed head's version, position and writer epoch, and the `Standing` it carries: a
     /// suspension's state, and the scope a client serves under.
@@ -578,7 +618,7 @@ pub enum LifecycleRead {
 }
 
 /// What [`LifecycleRead::ReplayTerminal`] answers for a database.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TerminalReplay {
     /// The database is still live (no terminal decision stands).
     NoDecision,
@@ -592,8 +632,20 @@ pub enum TerminalReplay {
     Gone,
 }
 
+impl LifecycleRead {
+    /// The database the read is of; `None` for a pool-wide read.
+    pub fn db(&self) -> Option<&Db> {
+        match self {
+            Self::Head { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. }
+            | Self::ReplayTerminal { db } => Some(db),
+            Self::ForkBirth { child } => Some(child),
+            Self::ForkTime => None,
+        }
+    }
+}
+
 /// The committed head of a database as a [`LifecycleRead::Head`] answers it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HeadView {
     pub version: u64,
     pub position: u64,
@@ -602,7 +654,7 @@ pub struct HeadView {
 }
 
 /// What a [`LifecycleRead`] answers, variant for variant.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LifecycleReadAnswer {
     /// `None` before the database's birth.
     Head(Option<HeadView>),
@@ -654,6 +706,7 @@ impl LifecycleDesk {
     }
 
     pub fn cell(&self) -> &Cell { &self.cell }
+    pub fn records(&self) -> &ControlRecords { &self.records }
     pub fn policy(&self) -> HistoryPolicy { self.policy }
 
     /// Admits `request` under `caller` and `receipt_key`, returning its idempotent

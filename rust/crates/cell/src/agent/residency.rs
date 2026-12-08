@@ -1,16 +1,14 @@
 use std::{collections::BTreeMap, future::Future, ops::Bound::{Excluded, Unbounded}, sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
 
-use logkeeper_contract::{Head, HeadVersion, KeyDigest, Predecessor, Versioned, Writer as LogWriter};
+use logkeeper_contract::{Head, HeadVersion, KeyDigest, Versioned};
 use parking_lot::Mutex;
-use rtdb_fold_persisted::placed_roots::{ColdImage, recovery::Won};
 use rtdb_identity::Standing;
-use rtdb_log::{DatabaseLog, PoolLog, log_error};
+use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
-use crate::records::WriterAdmission;
 use rtdb_tx::ingest::SourceRuntime;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_effects::Monotonic};
 use crate::residency::ResidencyOverload;
-use rtdb_writer::{JobDispatcher, JobPacing, SeatGrant};
+use rtdb_writer::{JobDispatcher, JobPacing};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 
 #[cfg(test)]
@@ -18,16 +16,18 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::{
     PlacementAt, PlacedOpenPermit, database_handle::DatabaseHandle, databases::WriterDatabases,
-    decide::Outcome, due_runner::{Deadlines, Left, MIN_TICK, next_visit},
-    fresh::FreshProbes, lifecycle::{CellLifecycle, checked},
-    peer::{Verdict, catalog_name}, seam::WriterPorts,
+    decide::{self, Outcome, Place}, due_runner::{Deadlines, Left, MIN_TICK, next_visit},
+    lifecycle::{
+        acts::{Handed, LifecycleActs},
+        seats::{Reopening, Rolled, SeatKind, Seats, ServingEnds, erase_only_refusal},
+    },
+    peer::{Verdict, catalog_name},
 };
 
 use super::{
     AgentOptions,
     admission::{Activation, Admission, Admitted, Load, store_prefix},
     NodePresence,
-    node_ports::NodeWriter,
 };
 
 pub(super) const JOB_BACKSTOP: u32 = 20;
@@ -274,14 +274,14 @@ pub trait LocalAttachments: Send + Sync {
 pub struct Residency {
     me: Weak<Residency>,
     monotonic: Arc<dyn Monotonic>,
-    cell: Arc<CellLifecycle>,
+    acts: Arc<LifecycleActs>,
+    seats: Arc<Seats>,
     presence: Arc<NodePresence>,
     standing: Receiver<Standing>,
     databases: Arc<dyn WriterDatabases>,
     jobs: Arc<JobDispatcher>,
     sources: Arc<dyn SourceRuntime>,
     attachments: Arc<dyn LocalAttachments>,
-    fresh: FreshProbes,
     holdings: Mutex<Tenancies>,
     rescheduled: Notify,
     admission: Admission,
@@ -292,17 +292,29 @@ pub struct Residency {
     quiet_visit_every: Duration,
 }
 
+/// The agent's answer to [`Seats`]' end of a serving region: the node stops answering for the database before its
+/// writer shuts down.
+pub(super) struct ServingEnd(pub(super) Weak<Residency>);
+
+#[async_trait::async_trait]
+impl ServingEnds for ServingEnd {
+    async fn end(&self, db: Db) {
+        if let Some(residency) = self.0.upgrade() {
+            residency.end_serving(DatabaseId::from(db.0)).await;
+        }
+    }
+}
+
 impl Residency {
     pub(super) fn new(
-        me: Weak<Self>, monotonic: Arc<dyn Monotonic>, cell: Arc<CellLifecycle>, presence: Arc<NodePresence>,
-        standing: Receiver<Standing>, databases: Arc<dyn WriterDatabases>, jobs: Arc<JobDispatcher>,
-        sources: Arc<dyn SourceRuntime>, attachments: Arc<dyn LocalAttachments>, options: &AgentOptions,
+        me: Weak<Self>, monotonic: Arc<dyn Monotonic>, acts: Arc<LifecycleActs>, seats: Arc<Seats>,
+        presence: Arc<NodePresence>, standing: Receiver<Standing>, databases: Arc<dyn WriterDatabases>,
+        jobs: Arc<JobDispatcher>, sources: Arc<dyn SourceRuntime>, attachments: Arc<dyn LocalAttachments>,
+        options: &AgentOptions,
     ) -> Self {
         let admission = Admission::new(options.admission, Arc::clone(&monotonic));
         Self {
-            me, monotonic, presence, standing, databases, jobs, sources, attachments,
-            fresh: FreshProbes::new(cell.log().clone()),
-            cell,
+            me, monotonic, acts, seats, presence, standing, databases, jobs, sources, attachments,
             holdings: Default::default(),
             rescheduled: Notify::new(),
             admission,
@@ -314,7 +326,9 @@ impl Residency {
         }
     }
 
-    pub(super) fn cell(&self) -> &Arc<CellLifecycle> { &self.cell }
+    pub fn acts(&self) -> &Arc<LifecycleActs> { &self.acts }
+    pub fn seats(&self) -> &Arc<Seats> { &self.seats }
+    fn log(&self) -> &PoolLog { self.seats.pool_log() }
     pub(super) fn standing(&self) -> Receiver<Standing> { self.standing.clone() }
     pub(super) fn holding_count(&self) -> usize { self.holdings.lock().len() }
     pub(super) fn utilization(&self) -> f64 {
@@ -354,7 +368,8 @@ impl Residency {
     pub async fn admit_adapter_database(
         &self, name: &str, user: Option<&str>,
     ) -> Result<DatabaseId> {
-        let db_id = self.cell.serving_database(name).await?
+        let db_id = self.seats.registers().control_records().name(self.seats.pool(), name).await?
+            .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0))
             .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
         if self.tenant_access(Db(db_id.uuid())).await?.is_some_and(|access| !access.admits(user)) {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/adapter-access", "This principal cannot access the database"));
@@ -365,24 +380,29 @@ impl Residency {
     /// The birth feed key of `db_id`, which a feed-key capability must cover to reach it.
     pub async fn adapter_feed_key(&self, db_id: DatabaseId) -> Result<Vec<u8>> {
         let db = Db(db_id.uuid());
-        let named = self.cell.registers().control_records().named(self.cell.cell(), db).await?
+        let named = self.seats.registers().control_records().named(self.seats.cell(), db).await?
             .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
         Ok(rtdb_log::feed_key::at_birth(&named.value.feed_key, db_id.uuid()))
     }
 
     pub async fn adapter_reader(&self, db_id: DatabaseId) -> Result<DatabaseHandle> {
-        self.cell.open_adapter_reader(self.databases.as_ref(), db_id).await
+        crate::database_handle::open_adapter_reader(&self.seats, self.databases.as_ref(), db_id).await
     }
 
     async fn tenant_access(&self, db: Db) -> Result<Option<crate::records::TenantAccess>> {
         use crate::records::{NameRecord, TenantAccess};
-        let Some(named) = self.cell.registers().control_records().binding(self.cell.cell(), db).await? else { return Ok(None); };
+        let records = self.seats.registers().control_records();
+        let Some(named) = records.binding(self.seats.cell(), db).await? else { return Ok(None); };
         let Some(provisioned) = named.provisioned else { return Ok(None); };
-        let bound = self.cell.registers().control_records().name(self.cell.pool(), &named.name).await?
+        let bound = records.name(self.seats.pool(), &named.name).await?
             .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
         Ok(Some(if bound { provisioned.access } else { TenantAccess::Hidden }))
     }
 
+    /// Wakes `db_id` here for `kind`: node admission, then the seat (`LifecycleActs::wake`, whose seat report lands
+    /// before it answers), then the serving region over the seated writer. The `Standing` the seat commits decides
+    /// what it admits: a quarantined or ended database seats no writer, a suspended one only a transient erase-only
+    /// seat.
     pub async fn wake(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Verdict> {
         let db = Db(db_id.uuid());
         if matches!(kind, WakeKind::Demand | WakeKind::Erasure)
@@ -391,7 +411,6 @@ impl Residency {
             return Ok(Verdict::Gone { rescope: None });
         }
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
-        self.cell.registers().control_records().require_clear_quarantine(self.cell.cell(), db).await?;
         if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
 
         let activation = kind.activation(self.writer_silent(db)).await;
@@ -400,32 +419,46 @@ impl Residency {
             Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
         };
         let failover = matches!(activation, Activation::Failover);
-        let outcome = match kind {
-            WakeKind::Erasure => self.cell.wake_for_erasure(db, failover).await,
-            WakeKind::Demand | WakeKind::Takeover => self.cell.wake(db, failover).await,
+        let seat = match kind {
+            WakeKind::Erasure => SeatKind::Erasure,
+            WakeKind::Demand | WakeKind::Takeover => SeatKind::Serving,
         };
+        let outcome = self.acts.wake(db, failover, seat).await;
+        let outcome = self.serving(db, outcome).await;
         drop(admitted);
         self.verdict(db, outcome).await
     }
 
-    /// An adapter handoff's successor seal (`CellLifecycle::seal_handoff`): the old writer of `db_id` replied
+    /// An adapter handoff's successor seal (`LifecycleActs::handoff`): the old writer of `db_id` replied
     /// `last_writer` and the epoch `handed + 1`, and withdrew; this node seals the head to itself expecting `handed`.
-    /// Admitted as a failover. A head that moved since the handoff answers as an activation would.
+    /// Admitted as a failover. A head that moved since the handoff answers as an activation would. A database held
+    /// here only for a transient erase answers `rtdb/suspended`.
     pub async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         let db = Db(db_id.uuid());
-        self.cell.registers().control_records().require_clear_quarantine(self.cell.cell(), db).await?;
         if let Some(verdict) = self.held_verdict(db_id).await {
-            self.cell.registers().control_records().suspension_admission(self.cell.cell(), db).await?.require_unsuspended(&self.cell.log().database(db.0).db)?;
+            if let Some(suspended) = self.holdings.lock().get(&db_id).and_then(|tenancy| tenancy.erase_only.clone()) {
+                return Err(suspended);
+            }
             return verdict;
         }
         let admitted = match self.admit(Activation::Failover, db).await {
             Ok(admitted) => admitted,
             Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
         };
-        let outcome = self.cell.seal_handoff(db, handed, last_writer).await;
+        let outcome = self.acts.handoff(db, Handed { version: handed.0, last_writer }).await;
+        let outcome = self.serving(db, outcome).await;
         drop(admitted);
         self.verdict(db, outcome).await
+    }
+
+    /// Starts the serving region of a wake or handoff that answered `Writing`, unless it already serves.
+    async fn serving(&self, db: Db, outcome: Result<Outcome>) -> Result<Outcome> {
+        let outcome = outcome?;
+        if let Outcome::Writing { .. } = outcome {
+            self.serve_seated(db).await?;
+        }
+        Ok(outcome)
     }
 
     /// Once the adapter handoff withdraws a writer, redirects follow the successor's checked head.
@@ -439,7 +472,7 @@ impl Residency {
         if !handed_off(&serving) {
             return Some(self.writing_verdict(Db(db_id.uuid())).await);
         }
-        Some(match handed_off_writer(self.cell.log(), Db(db_id.uuid()), self.cell.me()).await {
+        Some(match handed_off_writer(self.log(), Db(db_id.uuid()), self.seats.me()).await {
             Ok(Some(writer)) => Ok(Verdict::Redirect { to: self.presence.node_of(writer).await }),
             Ok(None) => Err(not_held()),
             Err(error) => Err(error),
@@ -459,18 +492,32 @@ impl Residency {
         }
     }
 
+    /// `Accept` at the serving scope of the head this node writes: the database and the writer epoch the head names.
     async fn writing_verdict(&self, db: Db) -> Result<Verdict> {
-        Ok(match self.cell.writing_scope(db).await? {
-            Some(scope) => Verdict::Accept { scope },
-            None => Verdict::Redirect { to: None },
+        let Some(observed) = self.seats.observe(db).await? else { return Ok(Verdict::Redirect { to: None }) };
+        Ok(match decide::place(&observed.head, self.seats.me()) {
+            Place::Here => Verdict::Accept { scope: crate::records::ServingScope {
+                r#ref: crate::records::ScopeRef { database_id: db, writer_epoch: observed.writer_epoch },
+                pool: self.seats.pool().clone(),
+                cell: self.seats.cell().clone(),
+            } },
+            _ => Verdict::Redirect { to: None },
+        })
+    }
+
+    /// The writer key of `db`'s head when another node writes it.
+    pub async fn remote_writer(&self, db: Db) -> Result<Option<KeyDigest>> {
+        Ok(match self.acts.locate(db).await? {
+            Some((_, Place::Writer(writer))) => Some(writer),
+            _ => None,
         })
     }
 
     /// Whether `db`'s head names a writer that no unexpired member of the pool advertises: a failover candidate. The
     /// keepers decide (S1): a writer that is in fact alive refuses the fence, and the wake answers a redirect.
     async fn writer_silent(&self, db: Db) -> bool {
-        let writer = match self.cell.log().database(db.0).head().await {
-            Ok(Versioned { value: Head::Hot { writer, .. }, .. }) if writer != self.cell.me() => writer,
+        let writer = match self.log().database(db.0).head().await {
+            Ok(Versioned { value: Head::Hot { writer, .. }, .. }) if writer != self.seats.me() => writer,
             _ => return false,
         };
         !self.presence.writer_advertised(writer).await
@@ -491,20 +538,29 @@ impl Residency {
         }
     }
 
-    /// Rolls `db` if its writer must (`CellLifecycle::reseal`), in place unless its segment may be fenced, logging a
+    /// Rolls `db` if its writer must (`LifecycleActs::roll`), in place unless its segment may be fenced, logging a
     /// failure: the writer tick's and an append error's check. A roll covers the segment it left at once, as an open does.
     async fn reseal(&self, db: Db) {
         // A roll is not a move: a session on the database reads on across the reopen of its serving attachment.
         let name = catalog_name(DatabaseId::from(db.0));
-        match self.cell.reseal_reopening(db, || self.attachments.reopen(&name)).await {
-            Ok(true) => {
+        let attachments = Arc::clone(&self.attachments);
+        let reopening: Reopening = Box::new(move || attachments.reopen(&name));
+        match self.acts.roll(db, reopening).await {
+            Ok(Rolled::InPlace) => {
                 tracing::info!(%db, "The writer rolled onto a fresh segment");
                 let serving = self.holdings.lock().get(&DatabaseId::from(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
                 if let Some(serving) = serving {
                     self.cover_rolled(db, serving).await;
                 }
             }
-            Ok(false) => {}
+            Ok(Rolled::Reseated) => {
+                tracing::info!(%db, "The writer resealed onto a fresh segment");
+                // The fresh writer's serving region covers the fenced segment below it.
+                if let Err(error) = self.serve_seated(db).await {
+                    tracing::warn!(%db, code = %error.code, "The resealed writer did not start serving; the next request seals onward");
+                }
+            }
+            Ok(Rolled::Kept | Rolled::Released) => {}
             Err(error) => tracing::warn!(%db, code = %error.code, "A self-seal failed; the next request or the awake timer seals onward"),
         }
     }
@@ -517,7 +573,8 @@ impl Residency {
     async fn cover_rolled(&self, db: Db, serving: Arc<DatabaseHandle>) {
         // Under the turn, so a park never fences the segment under this flush; a writer parked or resealed meanwhile
         // is no longer the one this open or roll left, and its successor covers on its own.
-        let _turn = self.cell.hold_turn(db).await;
+        let Some(tenancy) = self.acts.residency().get(db) else { return };
+        let _turn = tenancy.lock_turn().await;
         let current = self.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
         if !current { return }
         let flushed = serving.writer().flush().await;
@@ -528,74 +585,34 @@ impl Residency {
         }
     }
 
-    /// Opens a writer on the `Hot` head `won` this node's CAS installed, and attaches it to the serving node.
-    ///
-    /// - A wake opens from the `Cold` head it sealed, with no tail.
-    /// - A failover or planned move opens from the newest root object, with the fenced segments above it.
-    ///
-    /// `writer` is the capability the CAS's seal returned (`Sealed::Hot`): the only one that appends to the segment `won`
-    /// names. Any refusal here drops it, which zeroizes its keys; the head stays `Hot{me}` with no writer, which the
-    /// next request self-seals or the `awake` timer fails over.
-    pub(super) async fn open(
-        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission,
-    ) -> Result<Arc<WriterPorts>> {
-        let Some(segment) = won.value.segment() else {
-            return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
-        };
-        if segment.id != writer.segment().id {
-            return Err(Anomaly::fault("rtdb.multi/open", "The seal's writer does not write the segment its head names"));
-        }
-        // The wake checked the parked head before its CAS (`CellLifecycle::head`); check the value it opens from again.
-        checked(&log, &previous)?;
-        // The woken segment continues the parked end and chain: Logkeeper's seal from `Cold` names it by the head's
-        // basis, `Empty` from an empty birth, the checkpoint itself, or the root for a fork, re-root or loss.
-        if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &previous
-            && !match &segment.genesis.predecessor {
-                Predecessor::Empty => through.0 == 0,
-                Predecessor::Checkpoint(checkpoint) => checkpoint.through == *through && checkpoint.chain == *chain,
-                Predecessor::Root { through: from, chain: continued, .. } => from == through && continued == chain,
-                Predecessor::Segment { .. } => false,
-            }
-        {
-            return Err(Anomaly::fault("rtdb/root-mismatch", "The woken segment does not continue the parked head's end and chain"));
-        }
-        let won = match previous {
-            cold @ Head::Cold(..) => Won {
-                log, writer, version: won.version,
-                root: ColdImage::of_cold_head(&cold).ok_or_else(|| Anomaly::fault("rtdb.multi/open", "A Cold head names no root"))?,
-                tail: Vec::new(),
-            },
-            // A failover or planned move: storage walks the genesis predecessors down to the newest root object, and the
-            // fenced segments above it are the tail.
-            Head::Hot { .. } => {
-                let store = self.databases.storage().buffers();
-                Won::failover(log, writer, store.object_store().as_ref(), won).await?
-            }
-            Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/open", "An ended head has no writer to open")),
-        };
-        self.open_won(db, won, admission).await
-    }
-
-    /// Opens a fresh writer of `db` on `won` and starts its serving region.
-    pub(super) async fn open_won(&self, db: Db, won: Won, admission: WriterAdmission) -> Result<Arc<WriterPorts>> {
+    /// Starts the serving region over the writer of `db` seated here (`Tenancy::held`), unless it already serves:
+    /// the node's open slot is reserved after the seat, and a refused slot or attach releases the seat, leaving the
+    /// head `Hot{me}` with no writer for the next wake to seal onward.
+    async fn serve_seated(&self, db: Db) -> Result<()> {
         let db_id = DatabaseId::from(db.0);
-        let placement = PlacementAt { database: db_id.uuid(), version: won.version.0, segment: won.segment().id.0 };
-        let feed_key = won.segment().genesis.feed_key.as_bytes().to_vec();
-        let won_db = won.log.db.clone();
-        // A roll, a failover or a move: fenced segments lie below the new one. A pending flush cut of another writer's
-        // carries its committed seal, so the new writer covers and drops them as it would its own.
-        let rolled = !won.tail.is_empty();
-        let permit = self.attachments.reserve_open()?.ok_or_else(|| {
-            ResidencyOverload::AwakeState.into_anomaly_with("The node has no free database open slot")
-        })?;
-        let database = self.databases.writer_database(db_id).await?;
-        let keeper_time = rtdb_log::KeeperTime::new(&won.log);
-        database.read_fresh(self.fresh.of(db)).await?;
-        database.open_writer_with_grant(won, SeatGrant::from_admission(admission)).await?;
-        let serving = Arc::new(DatabaseHandle::open(database));
-        let erase_only = admission.require_unsuspended(&won_db).err();
-        self.serve(db, Arc::clone(&serving), ServingRegion { placement, permit, feed_key, rolled, erase_only }).await?;
-        Ok(NodeWriter::ports(self.me.clone(), db_id, serving, self.databases.storage().clone(), self.sources.clone(), keeper_time))
+        let seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
+        if self.holdings.lock().get(&db_id).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &seated.writer)) {
+            return Ok(());
+        }
+        let started = async {
+            let permit = self.attachments.reserve_open()?.ok_or_else(|| {
+                ResidencyOverload::AwakeState.into_anomaly_with("The node has no free database open slot")
+            })?;
+            let placement = PlacementAt { database: db.0, version: seated.seat_version, segment: seated.opened.segment };
+            let erase_only = if seated.transient_erase() {
+                erase_only_refusal(seated.grant, &self.log().database(db.0).db)
+            } else {
+                None
+            };
+            self.serve(db, Arc::clone(&seated.writer), ServingRegion {
+                placement, permit, feed_key: seated.opened.feed_key.clone(), rolled: seated.opened.rolled, erase_only,
+            }).await
+        }.await;
+        if let Err(error) = started {
+            self.acts.release(db).await;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Starts the serving region over `serving`, a writer of `db` just seated here: its progress reaches the writer
@@ -612,7 +629,7 @@ impl Residency {
             }
         });
         let access = self.tenant_access(db).await?;
-        self.attachments.attach(catalog_name(db_id), Arc::clone(&serving), placement, permit, access, self.cell.pool().to_string(), feed_key).await?;
+        self.attachments.attach(catalog_name(db_id), Arc::clone(&serving), placement, permit, access, self.seats.pool().to_string(), feed_key).await?;
         let now = self.monotonic.now().into_tokio();
         let transient_erase = erase_only.is_some();
         // The returning wake has one tick to transfer the seat to the erase request.
@@ -646,7 +663,7 @@ impl Residency {
     }
 
     /// Closes the node's view of `db_id`: it stops answering for it once the detach returns.
-    pub(super) async fn close_view(&self, db_id: DatabaseId) {
+    async fn close_view(&self, db_id: DatabaseId) {
         let name = catalog_name(db_id);
         if self.attachments.attached(&name)
             && let Err(error) = self.attachments.detach(name).await
@@ -655,38 +672,41 @@ impl Residency {
         }
     }
 
-    /// Ends this node's serving of `db_id` after a seal moved its head away (or a failed one left it `Hot{me}` with no
-    /// writer): out of the map, view closed, write pipeline and jobs stopped.
-    pub(super) async fn retire(&self, db_id: DatabaseId) {
-        let removed = self.holdings.lock().remove(&db_id);
+    /// Ends this node's serving of `db_id` once its seat ends ([`ServingEnd`]): out of the map and view closed; the
+    /// seat then shuts the writer down, which stops its write pipeline and jobs.
+    async fn end_serving(&self, db_id: DatabaseId) {
+        self.holdings.lock().remove(&db_id);
         self.close_view(db_id).await;
-        if let Some(tenancy) = removed
-            && let Err(error) = tenancy.serving.shutdown_writer().await
-        {
-            tracing::warn!(%db_id, code = %error.code, "The writer did not shut down cleanly");
-        }
     }
 
+    /// Park of a held database (a drain, a displaced node): `LifecycleActs::park`, whose plan reports what the parked
+    /// database owes before and after its seal.
     pub async fn park(&self, db_id: DatabaseId) -> Result<()> {
-        self.cell.park(Db(db_id.uuid())).await.map(drop)
+        self.acts.park(Db(db_id.uuid())).await.map(drop)
     }
 
-    /// Park when idle (`Hot{me} → Cold{root, through: E}`): storage's `park_cold`, the timers it owes, `seal_parked`.
+    /// Park when idle (`Hot{me} → Cold{root, through: E}`), once no request uses it: the [`Parking`] guard keeps
+    /// requests out until the park's seal lands or fails.
     async fn park_idle(&self, db_id: DatabaseId, transient_erase: bool) -> Result<()> {
-        self.cell.park_if(Db(db_id.uuid()), || {
+        let parking = {
             let mut holdings = self.holdings.lock();
-            let tenancy = holdings.get_mut(&db_id)?;
-            if tenancy.usage != Usage::Serving(0) || tenancy.erase_only.is_some() != transient_erase { return None; }
+            let Some(tenancy) = holdings.get_mut(&db_id) else { return Ok(()) };
+            if tenancy.usage != Usage::Serving(0) || tenancy.erase_only.is_some() != transient_erase { return Ok(()); }
             tenancy.usage = Usage::Parking;
-            Some(Parking { residency: self.me.clone(), db_id, attachment: Arc::downgrade(&tenancy.serving) })
-        }).await.map(drop)
+            Parking { residency: self.me.clone(), db_id, attachment: Arc::downgrade(&tenancy.serving) }
+        };
+        let parked = self.acts.park(Db(db_id.uuid())).await.map(drop);
+        drop(parking);
+        parked
     }
 
     /// `due`, most unflushed bytes first (§9 Q7).
     pub(super) fn take_due(&self) -> Vec<DatabaseId> {
-        let mut due = self.holdings.lock().take_due(self.monotonic.now().into_tokio());
+        let mut holdings = self.holdings.lock();
+        let mut due = holdings.take_due(self.monotonic.now().into_tokio());
         due.sort_by_cached_key(|db_id| {
-            (std::cmp::Reverse(self.cell.writer(Db(db_id.uuid())).map_or(0, |writer| writer.seat.unflushed_bytes())), *db_id)
+            let unflushed = holdings.get(db_id).map_or(0, |tenancy| tenancy.serving.writer().status().unflushed_bytes);
+            (std::cmp::Reverse(unflushed), *db_id)
         });
         due
     }
@@ -769,7 +789,8 @@ impl Residency {
         let Some(demand) = demand else {
             return;
         };
-        let _turn = self.cell.hold_turn(Db(db_id.uuid())).await;
+        let Some(tenancy) = self.acts.residency().get(Db(db_id.uuid())) else { return };
+        let _turn = tenancy.lock_turn().await;
         let current = self.holdings.lock().get(&db_id).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
         if current {
             self.run_jobs(db_id, &serving, demand).await;
@@ -783,6 +804,11 @@ impl Residency {
         })
     }
 
+    /// Whether the writer serving `db` here needs its roll (`SeatStatus::needs_reseal`).
+    fn needs_reseal(&self, db: Db) -> bool {
+        self.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(|tenancy| tenancy.serving.writer().status().needs_reseal)
+    }
+
     /// The writer's chores: head observation and self-seal. Answers whether it wants another visit within a tick: a
     /// chore failed, or more may be owed.
     async fn chores(&self, db: Db) -> bool {
@@ -793,9 +819,9 @@ impl Residency {
         {
             tracing::debug!(%db, code = %error.code, "A writer tick could not read the head");
         }
-        if self.cell.writer(db).is_some_and(|writer| writer.seat.needs_reseal()) {
+        if self.needs_reseal(db) {
             self.reseal(db).await;
-            again |= self.cell.writer(db).is_some_and(|writer| writer.seat.needs_reseal());
+            again |= self.needs_reseal(db);
         }
         again
     }
@@ -812,7 +838,7 @@ pub(super) fn handed_off(serving: &DatabaseHandle) -> bool {
 async fn handed_off_writer(log: &PoolLog, db: Db, me: KeyDigest) -> Result<Option<KeyDigest>> {
     let log = log.database(db.0);
     let current = log.head().await.map_err(log_error)?;
-    checked(&log, &current.value)?;
+    rtdb_log::checked_head(&log, &current.value)?;
     Ok(match current.value {
         Head::Hot { writer, .. } if writer != me => Some(writer),
         _ => None,

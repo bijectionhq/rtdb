@@ -262,6 +262,7 @@ mod tests {
     async fn a_subscription_allows_an_idle_database_to_park() {
         use rtdb_cell::decide::Outcome;
         use crate::test_support::cell::{FakeStorage, SharedLog, key, node};
+        use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
 
         use rtdb_cell::PoolLogs;
         use rtdb_store::register::Pool;
@@ -275,29 +276,29 @@ mod tests {
         let storage = Arc::new(FakeStorage::default());
         let pool = Pool::new("pool");
         let host = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "host", key(1));
-        let Outcome::Created { db } = host.lifecycle.create("orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap()
-            else { panic!("expected birth") };
-        assert!(matches!(host.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { .. }));
+        let db = host.create("orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        assert!(matches!(host.wake(db, false).await.unwrap(), Outcome::Writing { .. }));
         let database_id = Bytes::copy_from_slice(db.0.as_bytes());
-        let scope = host.lifecycle.serving_scope(db).await.unwrap();
+        let LifecycleReadAnswer::Head(Some(view)) = host.acts.read(LifecycleRead::Head { db }).await.unwrap()
+            else { panic!("expected head view") };
         let wire_scope = proto::ServingScope::placed(
-            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: scope.r#ref.writer_epoch },
-            pool.as_str(), host.lifecycle.cell().as_str(),
+            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: view.writer_epoch },
+            pool.as_str(), host.acts.cell().as_str(),
         );
         let signals = crate::heads::route::tests::fixture_heads();
         let signal = signals.access.feed_signal(pool.as_str()).unwrap();
         let mut subscriber = Subscriber {
-            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.lifecycle.cell().clone())),
+            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.acts.cell().clone())),
             principal: crate::heads::route::tests::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
             from: 0, resume: Resume::default(), scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
             memory: rtdb_budget::memory::MemoryBudget::new(1 << 20), retained: None, signal, catch_up: true,
         };
 
-        host.lifecycle.park(db).await.unwrap();
+        host.acts.park(db).await.unwrap();
         let parked = host.db(db).head().await.unwrap();
         assert!(matches!(parked.value, Head::Cold(..)));
-        assert!(host.lifecycle.version(db).is_none());
+        assert!(host.seats.held(db).is_none());
         subscriber.changed(proto::PoolWatchChange {
             database_id: database_id.clone(),
             committed: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: None }),

@@ -34,7 +34,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
-use rtdb_cell::lifecycle_directory::{CellLifecycle, LifecycleOptions};
+use rtdb_cell::lifecycle::desk::{AllowAuthorized, LifecycleDesk};
 use rtdb_cell_api::lifecycle::PoolLifecycle;
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
@@ -316,16 +316,15 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let membership = Arc::new(rtdb_cell::membership::Membership::default());
     let effects = settings.effects;
     let lifecycle_acts = Arc::new(PoolActs::new(&settings.identity, Arc::clone(effects.wall()))?);
-    let cell_lifecycle = Arc::new(CellLifecycle::new(
-        settings.registers.clone(), rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()),
+    let desk = Arc::new(LifecycleDesk::new(
+        rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()),
+        settings.registers.control_records(),
+        settings.history_policy,
+        60_000,
+        Arc::new(AllowAuthorized),
         lifecycle_acts.clone(),
-        LifecycleOptions {
-            history_policy: settings.history_policy,
-            ..LifecycleOptions::for_pool(pool.clone(), settings.identity.node().to_string())
-        },
-        Arc::clone(effects.wall()),
     ));
-    let lifecycle = Arc::new(PoolLifecycle::new(Arc::clone(&cell_lifecycle), pool.clone(), Arc::clone(effects.wall())));
+    let lifecycle = Arc::new(PoolLifecycle::new(desk, pool.clone(), Arc::clone(effects.wall())));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     settings.configuration = settings.configuration.with_adapter_handoff(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
         &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
@@ -400,7 +399,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         wall: Arc::clone(effects.wall()),
         identity: settings.identity.clone(), registers: settings.registers.clone(),
         logs: settings.logs, databases, sources: settings.sources, attachments: Arc::new(server.node().clone()), addr, standing: settings.standing,
-        retries: Some(cell_lifecycle),
         options: agent_options,
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));

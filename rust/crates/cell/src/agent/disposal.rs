@@ -6,7 +6,7 @@ use rtdb_store::{register::{Cell, Db, Domain, Millis, Pool}, directory::log_ende
 use {rtdb_effects::WallClock, rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp}};
 use rtdb_writer::domain::DisposalStep;
 
-use crate::{databases::WriterDatabases, due_queue::{DueKind, DueMarker}, registers::Registers, seam::{DisposalStorage, Fut}};
+use crate::{databases::WriterDatabases, due_queue::{DueKind, DueMarker}, registers::Registers};
 
 pub(crate) struct DisposalRunner {
     wall: Arc<dyn WallClock>,
@@ -108,30 +108,6 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     Ok(())
 }
 
-impl DisposalStorage for DisposalRunner {
-    fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> {
-        Box::pin(self.dispose_until(ended))
-    }
-
-    fn dispose_fork(&self, ended: LogEnded) -> Fut<'_, bool> {
-        Box::pin(async move { Ok(self.dispose_step(ended).await?.is_none()) })
-    }
-
-    fn disposed(&self, db: Db) -> Fut<'_, bool> {
-        Box::pin(self.databases.storage().disposed(db.0))
-    }
-
-    fn collect(&self, db: Db) -> Fut<'_, ()> {
-        Box::pin(self.databases.storage().collect_parked(&self.log, db.0))
-    }
-
-    fn erase(&self, db: Db) -> Fut<'_, ()> {
-        Box::pin(async move {
-            let time = KeeperTime::new(&self.log.database(db.0));
-            self.databases.storage().run_erasures(&time, db.0).await
-        })
-    }
-}
 
 /// How long a disposal deferred for an owed custody key destroy or a predicate erase's pending resolution waits before
 /// its `dispose` marker fires again.
@@ -148,8 +124,8 @@ pub(super) async fn collect_drop_record(
     }) {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }
-    let retain_through = crate::timers::drop_deadline_retained_through(&record);
-    let next = crate::timers::drop_expiry_at(&record);
+    let retain_through = crate::due_runner::drop_deadline_retained_through(&record);
+    let next = crate::due_runner::drop_expiry_at(&record);
     if now < next { return Ok(Some(next)); }
     let witnessed = time.bounded().await?;
     if !matches!(WitnessedDeadline::from_micros(retain_through.saturating_add(1)).judge(witnessed), Verdict::Past) {

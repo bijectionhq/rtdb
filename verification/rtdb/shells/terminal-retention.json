@@ -26,11 +26,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/timers.rs"
+        "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "an erase timer runs the erase pass regardless of lifecycle": "DueKind::Erasure => \\{\\s*let db = subject\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?self\\.requests\\.erase\\(db\\)\\.await\\?;\\s*\\}",
-        "a sweep on a terminal decision still runs collection for custody destroys": "Some\\(head\\s+@\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+if\\s+matches!\\(\\&head,\\s+Head::End\\s+\\{\\s+cause:\\s+EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\|\\|\\s+matches!\\(\\&head,\\s+Head::End\\s+\\{\\s+cause:\\s+EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\s+if\\s+!memo\\.is_empty\\(\\)\\)\\s+=>\\s+\\{\\s+let\\s+db\\s+=\\s+subject\\(\\)\\?;\\s+self\\.requests\\.collect\\(db\\)\\.await\\?;\\s+self\\.backstop_disposal\\(db,\\s+Some\\(\\&head\\)\\)\\.await\\?;\\s+\\}"
+        "an erase timer runs the erase pass regardless of lifecycle": "DuePurpose::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s*self\\.work\\.erase\\(db\\)\\.await\\?;\\s*Ok\\(FireOutcome::Done\\)\\s*\\}",
+        "a sweep on a terminal decision still runs collection for custody destroys": "DuePurpose::Sweep\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>[\\s\\S]*?HeadFireState::EndDropped\\s+\\|\\s+HeadFireState::EndMoved\\s+\\|\\s+HeadFireState::OtherEnd\\s+=>\\s+\\{\\s*self\\.work\\.collect\\(db\\)\\.await\\?;\\s*Ok\\(FireOutcome::Done\\)\\s*\\}"
       }
     },
     {
@@ -43,18 +43,18 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "settlement measures the hold on the keepers and publishes its expiry with the decision": "let\\s+upper\\s+=\\s+KeeperTime::new\\(log\\)\\.bounded\\(\\)\\.await\\?\\.upper\\(\\);[\\s\\S]*?Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s+\\};\\s+settle\\(registers,\\s+cell,\\s+Db\\(log\\.database\\(\\)\\),\\s+deciding,\\s+deciding\\.value\\.record\\.sealed\\(\\),\\s+retain_until\\)\\.await"
+        "settlement measures the hold on the keepers and publishes its expiry with the decision": "if\\s+evidence\\.retain_for\\s+>\\s+0\\s+&&\\s+evidence\\.retain_until_micros\\.is_none\\(\\)\\s+\\{\\s*let\\s+\\(_,_?\\s*upper\\)\\s+=\\s+self\\.heads\\.fork_time\\(\\)\\.await\\?;[\\s\\S]*?let\\s+until\\s+=\\s+upper\\.checked_add\\(duration\\)\\.ok_or_else[\\s\\S]*?evidence\\.retain_until_micros\\s+=\\s+Some\\(until\\);\\s*\\}[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal.rs"
+        "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "the serving tier caps a hold before ordering the end": "if\\s+!matches!\\(current\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+if\\s+decision\\.retain_for\\s+>\\s+0\\s+\\{\\s+let\\s+cap\\s+=\\s+self\\.history_policy\\(\\)\\.max_window\\.as_secs\\(\\);\\s+if\\s+decision\\.retain_for\\s+>\\s+cap\\s+\\{"
+        "the serving tier caps a hold before ordering the end": "LifecycleRequest::SealTerminal\\s+\\{[\\s\\S]*?if\\s+evidence\\.retain_for\\s+>\\s+self\\.policy\\.max_window\\.as_secs\\(\\)\\s+\\{"
       }
     },
     {

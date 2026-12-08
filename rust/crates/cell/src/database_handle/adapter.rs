@@ -4,7 +4,7 @@ use logkeeper_contract::Head;
 use rtdb_log::log_error;
 use rtdb_store::register::Db;
 
-use crate::{databases::WriterDatabases, lifecycle::CellLifecycle};
+use crate::{databases::WriterDatabases, lifecycle::seats::Seats};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
     rtdb_tx::{adapter_request::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit, SubmitSeal}},
@@ -13,47 +13,46 @@ use {
 
 use super::DatabaseHandle;
 
+/// The scope check of an adapter reader opened on a database this node does not write: the head it reads, the
+/// `Standing` its annex commits, and the writer epoch it names.
 pub(super) struct ReaderScope {
-    cell: Arc<CellLifecycle>,
+    seats: Arc<Seats>,
     db: Db,
 }
 
 impl ReaderScope {
     async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
-        self.cell.check_adapter_reader_scope(self.db, writer_epoch, pool).await
-    }
-}
-
-impl CellLifecycle {
-    pub async fn open_adapter_reader(
-        self: &Arc<Self>, databases: &dyn WriterDatabases, db_id: rtdb_value::coord::DatabaseId,
-    ) -> Result<DatabaseHandle> {
-        let db = Db(db_id.uuid());
-        self.registers().control_records().require_clear_quarantine(self.cell(), db).await?;
-        let log = self.db_log(db);
-        let head = log.head().await.map_err(log_error)?;
-        let storage = databases.storage();
-        let buffers = storage.buffers();
-        let database = storage.reader_at_head(log, head, buffers.object_store().as_ref(), None).await?;
-        Ok(DatabaseHandle::open_with_reader(database, Some(ReaderScope { cell: Arc::clone(self), db })))
-    }
-
-    async fn check_adapter_reader_scope(&self, db: Db, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
-        if pool.is_some_and(|pool| pool != self.pool().as_str()) {
+        if pool.is_some_and(|pool| pool != self.seats.pool().as_str()) {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
                 "The workload grant names a different writer pool"));
         }
-        let log = self.db_log(db);
-        let (head, epoch) = log.head_with_epoch().await.map_err(log_error)?;
-        if matches!(head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
+        let observed = self.seats.observe(self.db).await?.ok_or_else(|| Anomaly::gone("The database does not exist"))?;
+        if matches!(observed.head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
             return Err(Anomaly::ended());
         }
-        if matches!(head.value, Head::End { .. }) {
+        if matches!(observed.head.value, Head::End { .. }) {
             return Err(Anomaly::gone("The database has ended"));
         }
-        self.registers().control_records().require_clear_quarantine(self.cell(), db).await?;
-        self.registers().control_records().suspension_admission(self.cell(), db).await?.require_scope(&log.db, epoch, writer_epoch)
+        let log = self.seats.pool_log().database(self.db.0);
+        let control = rtdb_log::DatabaseLog::control_annex(&observed.head).map_err(log_error)?;
+        crate::standing::Standing::decode(&control)?.require_reader_scope(&log.db, observed.writer_epoch, writer_epoch)
     }
+}
+
+/// Opens an adapter reader of `db_id` at its current head, with the scope check its reads run.
+pub async fn open_adapter_reader(
+    seats: &Arc<Seats>, databases: &dyn WriterDatabases, db_id: rtdb_value::coord::DatabaseId,
+) -> Result<DatabaseHandle> {
+    let db = Db(db_id.uuid());
+    let log = seats.pool_log().database(db.0);
+    let head = log.head().await.map_err(log_error)?;
+    rtdb_log::checked_head(&log, &head.value)?;
+    let control = rtdb_log::DatabaseLog::control_annex(&head).map_err(log_error)?;
+    crate::standing::Standing::decode(&control)?.require_unquarantined(db)?;
+    let storage = databases.storage();
+    let buffers = storage.buffers();
+    let database = storage.reader_at_head(log, head, buffers.object_store().as_ref(), None).await?;
+    Ok(DatabaseHandle::open_with_reader(database, Some(ReaderScope { seats: Arc::clone(seats), db })))
 }
 
 impl DatabaseHandle {

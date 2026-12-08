@@ -74,10 +74,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/restore.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "public restore retry returns the retained proof and marker": "if\\s+let\\s+Some\\(saved\\)\\s+=\\s+saved\\s+\\{\\s+return\\s+recorded_receipt\\(saved\\);\\s+\\}[\\s\\S]*?proof:\\s+scope\\.proof\\.ok_or_else\\(\\|\\|\\s+Anomaly::fault\\(\"rtdb\\.multi/restore\\-scope\",\\s+\"The\\s+recorded\\s+restore\\s+has\\s+no\\s+cut\\s+evidence\"\\)\\)\\?,\\s+marker:\\s+recorded\\.marker,"
+        "public restore retry returns the retained proof and marker": "let\\s+Some\\(recorded\\)\\s*=\\s*reader\\.recorded_restore\\(retry_digest\\)\\.await\\?\\s*else\\s*\\{[\\s\\S]*?let\\s+proof\\s*=\\s*scope\\s*\\.proof\\s*\\.ok_or_else\\(\\|\\|\\s*Anomaly::fault\\(\"rtdb\\.multi/restore\\-scope\",\\s*\"The\\s+recorded\\s+restore\\s+has\\s+no\\s+cut\\s+evidence\"\\)\\)\\?;[\\s\\S]*?proof,\\s*marker:\\s*recorded\\.marker,"
       }
     },
     {
@@ -118,11 +118,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "waking a cold head passes its declared loss birth into seat acquisition": "let\\s+loss_birth\\s+=\\s+match\\s+\\&current\\.value\\s+\\{\\s+Head::Cold\\(image\\)\\s+=>\\s+self\\.storage\\.loss\\.loss_birth\\(db,\\s+image\\)\\?,\\s+_\\s+=>\\s+None,\\s+\\};[\\s\\S]*?self\\.seal_hot\\(db,\\s+current\\.version,\\s+loss_birth\\)\\.await",
-        "hot seal delegates directly to Seat::seal_hot": "match\\s+rtdb_log::seat::Seat::seal_hot\\(\\&log,\\s+expected,\\s+loss_birth\\)\\.await\\?"
+        "waking a cold head passes its declared loss birth into seat acquisition": "let\\s+loss_birth\\s+=\\s+match\\s+\\&current\\.head\\.value\\s+\\{\\s+Head::Cold\\(image\\)\\s+=>\\s+loss_birth\\(db,\\s+image\\)\\?,\\s+_\\s+=>\\s+None,\\s+\\};[\\s\\S]*?self\\.seal_hot\\(db,\\s+current\\.head\\.version,\\s+loss_birth\\)\\.await",
+        "hot seal delegates directly to Seat::seal_hot": "match\\s+rtdb_log::seat::Seat::seal_hot\\(\\&log,\\s+expected,\\s+loss_birth\\.clone\\(\\)\\)\\.await\\?"
       }
     },
     {

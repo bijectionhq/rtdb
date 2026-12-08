@@ -99,12 +99,14 @@ pub enum Request {
     Takeover { db_id: DatabaseId },
     /// An adapter handoff's successor seal, from a node of the same pool: the old writer of `db_id` withdrew at head
     /// version `handed` and replied `last_writer` and epoch `handed + 1`; seal the head to this node expecting `handed`
-    /// (`CellLifecycle::seal_handoff`), and answer as an activation does.
+    /// (`LifecycleActs::handoff`), and answer as an activation does.
     SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
     /// Operator: drain this node, as `SIGTERM` does.
     Drain,
-    /// The control process: one lifecycle act on this node's pool (`cell::wire`).
-    Act(crate::wire::Act),
+    /// The control process's lifecycle desk: one act on this node's pool, which its `LifecycleActs` runs.
+    Act(crate::lifecycle::desk::LifecycleAct),
+    /// The control process's lifecycle desk: one read of this node's pool, which its `LifecycleActs` answers.
+    Read(crate::lifecycle::desk::LifecycleRead),
     /// An operator: one admin request to the control process (`control`).
     Admin(crate::admin::Request),
     /// The control process wakes a node's pool feed consumer after publishing the version.
@@ -123,7 +125,7 @@ pub struct NodeRef { pub node: String, pub addr: Option<String> }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Verdict {
     /// This node writes the database at the scope's head version.
-    Accept { scope: crate::wire::ServingScope },
+    Accept { scope: crate::records::ServingScope },
     /// Try `to`, or, without one, the next candidate.
     Redirect { to: Option<NodeRef> },
     /// Refused before any effect: try the next candidate.
@@ -136,7 +138,8 @@ pub enum Verdict {
 pub enum Answer {
     Verdict(Verdict),
     Done,
-    Acted(crate::wire::Acted),
+    Acted(crate::records::LifecycleOutcome),
+    Read(crate::lifecycle::desk::LifecycleReadAnswer),
     Admin(crate::admin::Reply),
     AdapterReady,
     Refused(Anomaly),
@@ -161,8 +164,11 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
             !own.is_control() && peer.scope.is_control() && own.pool() == pool.as_str() && *version > 0,
         Request::Admin(crate::admin::Request::RotateGrantRoot { pool, .. }) =>
             own.is_control() && (peer.scope.is_control() || peer.scope.pool() == pool.as_str()),
-        Request::Act(act) => !own.is_control() && (peer.scope.is_control()
-            || (peer.scope.same_pool(own) && act.follows_pool_writer())),
+        // Control dispatches any lifecycle act or read; a pool node forwards only pool-hosted acts
+        // (never control-only operator repairs) and reads to the holding writer of its own pool.
+        Request::Act(act) => !own.is_control()
+            && (peer.scope.is_control() || (peer.scope.same_pool(own) && act.follows_pool_writer())),
+        Request::Read(_) => !own.is_control() && (peer.scope.is_control() || peer.scope.same_pool(own)),
         Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),
     }
 }
@@ -416,16 +422,17 @@ mod tests {
     }
 
     #[test]
-    fn only_same_pool_nodes_follow_a_lifecycle_redirect() {
+    fn only_the_control_desk_dispatches_a_lifecycle_act() {
         let own = PoolAddress::new("cell-a", "pool-b").unwrap();
         let db = rtdb_store::register::Db(uuid::Uuid::from_u128(7));
-        let request = Request::Act(crate::wire::Act::DropBound { name: "orders".into(), db,
-            origin: Default::default() });
-        assert!(admits(&own, &certified("pool-b"), &request));
+        let request = Request::Act(crate::lifecycle::desk::LifecycleAct::ClearQuarantine {
+            name: crate::name::DatabaseName::parse("orders").unwrap(), db, seal: vec![1],
+        });
+        assert!(admits(&own, &certified(CONTROL_POOL), &request));
+        assert!(!admits(&own, &certified("pool-b"), &request), "a node of the pool forwards no act");
         assert!(!admits(&own, &certified("pool-a"), &request));
-        let repair = Request::Act(crate::wire::Act::DropQuarantined { name: "orders".into(), db });
-        assert!(!admits(&own, &certified("pool-b"), &repair));
-        assert!(admits(&own, &certified(CONTROL_POOL), &repair));
+        let control = PoolAddress::new("cell-a", CONTROL_POOL).unwrap();
+        assert!(!admits(&control, &certified(CONTROL_POOL), &request), "the control plane writes no database");
     }
 
     #[test]

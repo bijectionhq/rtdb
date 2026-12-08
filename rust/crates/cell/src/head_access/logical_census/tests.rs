@@ -396,12 +396,18 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, ColdRoot, put_birth_root}};
     use rtdb_format::census::{CensusGroup, CensusRegister};
     use rtdb_log::keeper::{LogTier, Placement};
-
     use crate::{
-        decide::Outcome,
-        lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
+        databases::WriterDatabases,
+        lifecycle::{
+            acts::LifecycleActs,
+            node_heads::NodeHeads,
+            pool_heads::PoolHeads,
+            seats::{SeatKind, Seats, SeatsParts, ServingEnds},
+        },
         log_registers::LogRegisters,
-        seam::{Fut, ParkedStorage},
+        name::DatabaseName,
+        records::LifecycleOutcome,
+        residency::Residency,
     };
 
     struct MovePools(BTreeMap<Pool, PoolLog>);
@@ -409,21 +415,33 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         fn of(&self, pool: &Pool) -> Result<PoolLog> { Ok(self.0[pool].clone()) }
     }
 
-    struct StorageParked(rtdb_writer::DomainStorage);
-    impl ParkedStorage for StorageParked {
-        fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
-            Box::pin(async move {
-                let database = self.0.reader_database(db.0).await?;
-                database.load_newest_root().await?;
-                Ok(database.restore_cap_time(position).await?.map(|time| time.0))
-            })
+    struct TestDatabases(rtdb_writer::DomainStorage);
+    #[async_trait::async_trait]
+    impl WriterDatabases for TestDatabases {
+        async fn writer_database(&self, db: rtdb_value::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
+            self.0.writer_database(db.uuid()).await
         }
+        async fn reader_database(&self, db: rtdb_value::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
+            self.0.reader_database(db.uuid()).await
+        }
+        async fn newest_root(&self, db: rtdb_value::coord::DatabaseId) -> Result<Option<ColdImage>> {
+            self.0.newest_root(db.uuid()).await
+        }
+        fn storage(&self) -> &rtdb_writer::DomainStorage { &self.0 }
+    }
 
-        fn puncture_parked_records<'a>(
-            &'a self, _: &'a DatabaseLog, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::Checkpoint,
-        ) -> Fut<'a, ()> {
-            Box::pin(async { Ok(()) })
+    struct NoopSources;
+    impl rtdb_tx::ingest::SourceRuntime for NoopSources {
+        fn validate(&self, _: rtdb_source_state::SourceKindId, _: &[u8], _: &rtdb_source_state::MapperSpec) -> Result<()> { Ok(()) }
+        fn start(&self, _: [u8; 16], _: rtdb_source_state::SourceBinding, _: Option<rtdb_source_state::Cursor>, _: Arc<dyn rtdb_tx::ingest::IngestPort>, _: tokio_util::sync::CancellationToken) -> rtdb_tx::ingest::SourceRunHandle {
+            unreachable!("test starts no source runtime")
         }
+    }
+
+    struct NoopEnds;
+    #[async_trait::async_trait]
+    impl ServingEnds for NoopEnds {
+        async fn end(&self, _: Db) {}
     }
 
     let objects = Arc::new(MemoryStore::default());
@@ -451,16 +469,33 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let (writer_log, from_log) = open(&from);
     let (_, to_log) = open(&to);
     let logs = Arc::new(MovePools(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
+    let databases: Arc<dyn WriterDatabases> = Arc::new(TestDatabases(cell.storage().clone()));
     let lifecycle = |pool: &Pool| {
-        let mut storage = crate::seam::stub_lifecycle_storage();
-        storage.parked = Arc::new(StorageParked(cell.storage().clone()));
-        CellLifecycle::new(
-            registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
-            storage, Options {
-                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
-                me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
-        ).unwrap()
+        let residency = Arc::new(Residency::new(8, 4));
+        let own = logs.of(pool).unwrap();
+        let seats = Arc::new(Seats::new(SeatsParts {
+            cell: Cell::new("cell"),
+            pool: pool.clone(),
+            node: rtdb_store::register::NodeId::new("node"),
+            me: [1; 32],
+            own: own.clone(),
+            databases: Arc::clone(&databases),
+            registers: registers.clone(),
+            residency: Arc::clone(&residency),
+            sources: Arc::new(NoopSources),
+            ends: Arc::new(NoopEnds),
+        }));
+        let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), own, logs.clone(), registers.control_records());
+        let node_heads = Arc::new(NodeHeads::new(heads, seats, logs.clone(), rtdb_effects::system::monotonic()));
+        let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "node");
+        Arc::new(LifecycleActs::new(
+            Cell::new("cell"),
+            pool.clone(),
+            residency,
+            registers.control_records(),
+            reporter,
+            node_heads,
+        ))
     };
     let (source, destination) = (lifecycle(&from), lifecycle(&to));
     let access = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
@@ -501,18 +536,18 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let before_aggregate = before_aggregate.clone();
     let before_totals = assert_docs(before, &parked, 2);
 
-    assert_eq!(source.move_db_out(db, &to).await.unwrap(), Outcome::Elsewhere { pool: to.clone() });
+    assert!(matches!(source.move_out(db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
     let moved = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
     assert_eq!(moved.code, rtdb_value::error::GONE);
     assert_eq!(moved.context.get("cause").and_then(|cause| cause.as_str()), Some("moved"));
     assert_eq!(moved.context.get("pool").and_then(|pool| pool.as_str()), Some(to.as_str()));
 
-    assert_eq!(destination.adopt_moved("orders", &from, db).await.unwrap(), Outcome::Done);
+    assert!(matches!(destination.adopt(db, &DatabaseName::parse("orders").unwrap(), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
     let adopted = to_db.head().await.unwrap();
     assert!(matches!(adopted.value, Head::Cold(..)));
     assert!(adopted.version > parked.version);
 
-    assert_eq!(destination.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+    assert_eq!(destination.wake(db, false, SeatKind::Serving).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
     assert_eq!(to_db.head().await.unwrap(), adopted);
 
     assert!(matches!(
@@ -543,8 +578,8 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             fence_head_version: empty_parked.version.0, frame_digest: None, sealed: None,
         }).unwrap();
     registers.control_records().put_suspension(&Cell::new("cell"), empty_db, None, &empty_suspended).await.unwrap();
-    assert_eq!(source.move_db_out(empty_db, &to).await.unwrap(), Outcome::Elsewhere { pool: to.clone() });
-    assert_eq!(destination.adopt_moved("empty", &from, empty_db).await.unwrap(), Outcome::Done);
+    assert!(matches!(source.move_out(empty_db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
+    assert!(matches!(destination.adopt(empty_db, &DatabaseName::parse("empty").unwrap(), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
     let empty_adopted = empty_to_db.head().await.unwrap();
     assert!(matches!(
         ColdImage::of_cold_head(&empty_adopted.value).unwrap().decode().unwrap(),

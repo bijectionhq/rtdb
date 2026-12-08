@@ -13,7 +13,6 @@ use uuid::Uuid;
 
 use super::*;
 use crate::records::NameRecord;
-use crate::lifecycle_retries::{RetryId, RetryRecord, RetryTimer};
 use crate::due_queue::DueMarker;
 
 struct TestDatabases(DomainStorage);
@@ -49,12 +48,9 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let child = Uuid::from_u128(2);
     let neighbour = Db(Uuid::from_u128(3));
     let name = "orders";
-    let operation = Uuid::from_u128(4);
-    let retry = RetryTimer { pool: pool.clone(), at: 20, id: RetryId::new("user", &[1]) };
     let current_route = registers.control_records().route_key_str(&cell, name).unwrap().into_string();
     let former_name = registers.control_records().name_key(&former, name).unwrap().into_string();
     let local_name = registers.control_records().name_key(&pool, name).unwrap().into_string();
-    let retry_key = retry.id.record_key(&pool).unwrap();
     let quarantine = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
 
     cell_fixture.create(db.0).await;
@@ -85,15 +81,11 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     }
     let old_name = registers.control_records().name(&former, name).await.unwrap().unwrap();
     registers.control_records().put_name(&former, name, Some(&old_name), &NameRecord::Moved { db, pool: pool.clone() }).await.unwrap();
-    registers.timers().arm(&retry.marker(), "node").await.unwrap();
-    crate::lifecycle_retries::put_retry_record(&registers, &pool, &retry.id, None, &RetryRecord {
-        request: "create".into(), planned: Some(db), outcome: None, expires_at: retry.at, fork: None,
-    }).await.unwrap();
 
     let drop = crate::records::DropRecord { unreadable_by_micros: 10, origin: Default::default() };
     let drop_key = registers.control_records().drop_key(&pool, db).unwrap().into_string();
     registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
-    fixture_logs.log().lock().unwrap().set_time(crate::timers::drop_deadline_retained_through(&drop) + 60_000_000);
+    fixture_logs.log().lock().unwrap().set_time(crate::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
     let ended = fixture_logs.end(db.0).await.unwrap();
     let runner = DisposalRunner::new(rtdb_effects::system::wall(), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases(storage.clone())));
     assert!(runner.dispose_until(ended).await.unwrap().is_some());
@@ -104,9 +96,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert_eq!(before, keys(&store).await);
 
     lineage::close_edge(storage.store().as_ref(), db.0, child).await.unwrap();
-    let observed = crate::lifecycle_retries::retry_record(&registers, &pool, &retry.id).await.unwrap();
-    assert!(crate::lifecycle_retries::expire_retry_record(&registers, &retry, observed).await.unwrap());
-    registers.timers().clear(&retry.marker()).await.unwrap();
     assert_eq!(runner.dispose_until(ended).await.unwrap(), None);
     before.extend(keys(&store).await);
     let restarted = Registers::new(store.clone());
@@ -138,9 +127,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 assert!(before.contains(&former_name) && !after.contains(&former_name));
                 assert!(before.contains(&local_name) && !after.contains(&local_name));
             }
-            crate::records::ControlFamily::LifecycleRetry => {
-                assert!(before.contains(&retry_key) && !after.contains(&retry_key));
-            }
+            crate::records::ControlFamily::LifecycleRetry => {}
             crate::records::ControlFamily::NameBinding
             | crate::records::ControlFamily::DropEvidence
             | crate::records::ControlFamily::ForkDisposition
@@ -153,11 +140,11 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             }
             crate::records::ControlFamily::DueTimeIndex => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
-                assert!(!has_family(&after, family, &db_str) && !has_family(&after, family, &retry.marker().id), "disposal left {family:?}");
+                assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
             }
             crate::records::ControlFamily::DueItemState => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
-                assert!(!has_family(&after, family, &db_str) && !has_family(&after, family, &retry.marker().id), "disposal left {family:?}");
+                assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
             }
             crate::records::ControlFamily::TerminalSealEvidence
             | crate::records::ControlFamily::QuarantineEvidence
@@ -253,7 +240,7 @@ mod drop_record_tests {
         let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
         registers.control_records().record_drop(&pool, db, &record).await.unwrap();
-        let expiry = crate::timers::drop_expiry_marker(&pool, db, &record);
+        let expiry = crate::due_runner::drop_expiry_marker(&pool, db, &record);
         registers.timers().arm(&expiry, "node").await.unwrap();
 
         let world = MemoryLog::world(Duration::from_millis(100));

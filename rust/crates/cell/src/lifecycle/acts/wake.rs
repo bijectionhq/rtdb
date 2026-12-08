@@ -14,7 +14,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, HEAD_MOVED, NOT_HELD, Result};
 use super::{LifecycleActs, SealOp, SealOutcome};
 use crate::decide::{self, Outcome, Place, Wake};
 use crate::due::{Disposition, ReportPosition};
-use crate::lifecycle::seats::{Rolled, SeatKind, seat_grant, standing_floor};
+use crate::lifecycle::seats::{Reopening, Rolled, SeatKind, seat_grant, seat_kind, standing_floor};
 use crate::residency::Tenancy;
 
 /// How many times a wake reads the head again after another seal moved it.
@@ -56,11 +56,41 @@ impl LifecycleActs {
         self.wake_locked(db, &tenancy, false, SeatKind::Serving, Some(handed)).await
     }
 
-    /// The writer's roll, under the turn: checked on every writer tick and after an append error.
-    pub async fn roll(&self, db: Db) -> Result<Rolled> {
+    /// The writer's roll, under the turn: checked on every writer tick and after an append error. A teardown holds
+    /// what `reopening` returns until the fresh writer is seated.
+    pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        self.heads.roll(db).await
+        self.heads.roll(db, reopening).await
+    }
+
+    /// The old writer's half of a planned move to the node whose writer key is `to`, under the turn: this node's
+    /// writer fences its own segment and is released, and the request goes to `to`, which seals the head to itself.
+    /// A database this node does not write answers `Done`.
+    pub async fn move_writer(&self, db: Db, to: KeyDigest) -> Result<Outcome> {
+        let tenancy = self.residency.tenancy(db);
+        let moved = {
+            let _turn = tenancy.lock_turn().await;
+            self.heads.fence_for_move(db).await
+        };
+        self.residency.prune_if_released(db);
+        Ok(if moved? { Outcome::Redirect { writer: to } } else { Outcome::Done })
+    }
+
+    /// Releases the writer this node holds of `db`, under the turn: a serving region that could not start leaves
+    /// the head `Hot{me}` with no writer here, which the next wake seals onward.
+    pub async fn release(&self, db: Db) {
+        let tenancy = self.residency.tenancy(db);
+        {
+            let _turn = tenancy.lock_turn().await;
+            self.heads.release(db).await;
+        }
+        self.residency.prune_if_released(db);
+    }
+
+    /// Where `db`'s head leaves this node, read without the turn: `None` when it does not exist.
+    pub async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
+        self.heads.locate(db).await
     }
 
     pub(super) async fn wake_locked(
@@ -81,6 +111,8 @@ impl LifecycleActs {
             }
             let (_, _, standing) = self.heads.read_standing(db).await?;
             seat_grant(&standing, kind)?;
+            // The seat opens what the standing admits: an erasure wake of a serving database seats a serving writer.
+            let seated = seat_kind(&standing);
             let seat = SealOp::Seat {
                 expected_version: version,
                 writer_epoch: standing_floor(&standing),
@@ -107,7 +139,7 @@ impl LifecycleActs {
                     ));
                 }
             };
-            self.report_seat(db, kind, version, lsn).await?;
+            self.report_seat(db, seated, version, lsn).await?;
             self.heads.run_hygiene(db).await?;
             return Ok(Outcome::Writing { db });
         }
@@ -135,5 +167,5 @@ impl LifecycleActs {
 /// Whether a wake keeps the writer this node holds: a `failover` drops one storage withdrew on its own (an
 /// adapter handoff whose successor never sealed) and seals the head onward.
 fn keeps_writer(tenancy: &Tenancy, failover: bool) -> bool {
-    tenancy.held().is_some_and(|(_, _, writer, _)| decide::keeps_writer(failover, writer.writer().status().handed_off))
+    tenancy.held().is_some_and(|seated| decide::keeps_writer(failover, seated.writer.writer().status().handed_off))
 }

@@ -19,6 +19,7 @@ use rtdb_value::error::{Anomaly, Overload, Result};
 use rtdb_writer::SeatGrant;
 
 use crate::database_handle::DatabaseHandle;
+use crate::lifecycle::seats::SeatKind;
 
 /// Admission dimensions owned by [`Residency`] (replacing `OverloadCause` for node residency).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,19 +55,38 @@ impl ResidencyOverload {
     }
 }
 
+/// What a seat opened its writer on: the segment its seal installed, that segment's feed key, and whether fenced
+/// segments lie below it (a roll, a failover or a move), which its first flush covers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opened {
+    pub segment: u128,
+    pub feed_key: Vec<u8>,
+    pub rolled: bool,
+}
+
+/// A writer seated on this node: the head version its seal installed, the grant it opened under, what it opened
+/// on, and what the seat is for.
+#[derive(Clone)]
+pub struct Seated {
+    pub seat_version: u64,
+    pub grant: SeatGrant,
+    pub writer: Arc<DatabaseHandle>,
+    pub opened: Opened,
+    /// [`SeatKind::Erasure`] only for a transient erase-only seat while `Suspended` (Amendment 8).
+    pub kind: SeatKind,
+}
+
+impl Seated {
+    pub fn transient_erase(&self) -> bool { matches!(self.kind, SeatKind::Erasure) }
+}
+
 /// Sealed per-database tenancy state swapped whole inside [`Tenancy`].
 #[derive(Clone)]
 pub enum TenancyState {
     Waking {
         expected_version: u64,
     },
-    Held {
-        seat_version: u64,
-        grant: SeatGrant,
-        writer: Arc<DatabaseHandle>,
-        /// True only for a transient erase-only seat while `Suspended` (Amendment 8).
-        transient_erase: bool,
-    },
+    Held(Seated),
     Parking {
         seat_version: u64,
     },
@@ -77,11 +97,12 @@ impl std::fmt::Debug for TenancyState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Waking { expected_version } => f.debug_struct("Waking").field("expected_version", expected_version).finish(),
-            Self::Held { seat_version, grant, transient_erase, .. } => f
+            Self::Held(Seated { seat_version, grant, opened, kind, .. }) => f
                 .debug_struct("Held")
                 .field("seat_version", seat_version)
                 .field("grant", grant)
-                .field("transient_erase", transient_erase)
+                .field("opened", opened)
+                .field("kind", kind)
                 .finish(),
             Self::Parking { seat_version } => f.debug_struct("Parking").field("seat_version", seat_version).finish(),
             Self::Released => f.write_str("Released"),
@@ -119,12 +140,10 @@ impl Tenancy {
         self.state.lock().clone()
     }
 
-    /// Returns the held writer and seat metadata iff currently [`TenancyState::Held`].
-    pub fn held(&self) -> Option<(u64, SeatGrant, Arc<DatabaseHandle>, bool)> {
+    /// The seated writer iff currently [`TenancyState::Held`].
+    pub fn held(&self) -> Option<Seated> {
         match &*self.state.lock() {
-            TenancyState::Held { seat_version, grant, writer, transient_erase } => {
-                Some((*seat_version, *grant, Arc::clone(writer), *transient_erase))
-            }
+            TenancyState::Held(seated) => Some(seated.clone()),
             _ => None,
         }
     }

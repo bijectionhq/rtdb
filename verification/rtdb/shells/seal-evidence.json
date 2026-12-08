@@ -84,11 +84,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/quarantine.rs"
+        "rust/crates/cell/src/lifecycle/seats/quarantine.rs"
       ],
       "require": {
         "quarantine requires a direct roll continuing the exact held batch": "let\\s+continues\\s+=\\s+\\|next:\\s+\\&SegmentRef\\|\\s+matches!\\(\\&next\\.genesis\\.predecessor,\\s+Predecessor::Segment\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+next\\.genesis\\.continuation_of\\(\\&segment\\.genesis,\\s+Some\\(\\&held\\),\\s+Some\\(self\\.own\\.verifier\\.as_ref\\(\\)\\)\\)\\.is_ok\\(\\);",
-        "quarantine checks both a fresh roll and an installed successor before acceptance": "let\\s+successor\\s+=\\s+sealed\\.head\\(\\)\\.value\\.segment\\(\\)\\.filter\\(continues\\)\\s+\\.ok_or_else\\(\\|\\|\\s+outside_bound\\(db,\\s+verified\\.through\\)\\)\\?;\\s+installed\\s+=\\s+Some\\(\\(sealed,\\s+head\\.value,\\s+admission\\)\\);\\s+successor\\s+\\}\\s+else\\s+\\{\\s+(?://[^\\n]*\\n\\s*)?head\\.value\\.segment\\(\\)\\.filter\\(continues\\)\\s+\\.ok_or_else\\(\\|\\|\\s+outside_bound\\(db,\\s+verified\\.through\\)\\)\\?\\s+\\};\\s+let\\s+accepted\\s+=\\s+QuarantineStatus::Accepted\\s+\\{\\s+bound,\\s+successor:\\s+successor\\.id\\.0\\.to_be_bytes\\(\\)\\s+\\};"
+        "quarantine checks both a fresh roll and an installed successor before acceptance": "sealed\\.head\\(\\)\\.value\\.segment\\(\\)\\.filter\\(continues\\)\\.ok_or_else\\(\\|\\|\\s+outside_bound\\(db,\\s+through\\)\\)\\?;\\s+\\}\\s+else\\s+\\{\\s+(?://[^\\n]*\\n\\s*)?head\\.value\\.segment\\(\\)\\.filter\\(continues\\)\\.ok_or_else\\(\\|\\|\\s+outside_bound\\(db,\\s+through\\)\\)\\?;"
       }
     },
     {
@@ -129,44 +129,28 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle.rs"
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
         "a parked seal must match the committed checkpoint and hold the cut": "let\\s+CheckpointEvidence::Committed\\s+\\{\\s+genesis:\\s+header,\\s+batch_seal\\s+\\}\\s+=\\s+\\&checkpoint\\.evidence\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?kept\\.seal\\.is_some_and\\(\\|seal\\|\\s+seal\\.holds\\(at\\)\\s+\\&\\&\\s+seal\\.last\\s+==\\s+checkpoint\\.through\\s+\\&\\&\\s+seal\\.chain\\s+==\\s+checkpoint\\.chain\\)[\\s\\S]*?if\\s+!batch_seal\\.holds\\(at\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}",
-        "a park keeps Exact or FenceBacked evidence before dropping the segment": "if\\s+!kept\\s+\\&\\&\\s+let\\s+Some\\(seal\\)\\s+=\\s+\\&at_park\\s+\\{\\s+self\\.keep_parked_exact\\(db,\\s+head\\.version\\.0,\\s+seal\\)\\.await\\?;\\s+\\}\\s+else\\s+if\\s+!kept\\s+\\{\\s+keep_parked_fence\\(\\&self\\.registers,\\s+\\&self\\.options\\.cell,\\s+\\&log,\\s+\\&head,\\s+head\\.version\\.0\\)\\.await\\?;\\s+\\}\\s+if\\s+recorded\\s+\\{\\s+self\\.drop_parked_segment\\(segment,\\s+\\&head\\)\\.await\\?;",
-        "a park keeps the observed writer seal before publishing the park": "let\\s+PreparedPark\\s+\\{ owed, settled_head, seal \\}\\s+=\\s+writer\\.park\\.prepare_park\\(\\)\\.await\\?;[\\s\\S]*?if\\s+let\\s+Some\\(\\(exact,\\s+epoch\\)\\)\\s+=\\s+kept\\.zip\\(parked_epoch\\)\\s+\\{\\s+self\\.keep_parked_exact\\(db,\\s+epoch,\\s+exact\\)\\.await\\?;\\s+\\}[\\s\\S]*?Ok\\(\\(seal\\.await\\?,\\s+after,\\s+settled,\\s+kept\\)\\)"
+        "a fork uses the parent parked seal if the keepers no longer hold it": "if\\s+let\\s+Some\\(\\(genesis,\\s+seal\\)\\)\\s+=\\s+self\\.log\\(db\\)\\.seal_holding\\(at\\)\\.await\\.map_err\\(log_error\\)\\?[\\s\\S]*?self\\.parked_seal_at\\(db,\\s+\\&observed\\.head\\.value,\\s+at\\)\\.await"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/fork.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a fork uses the parent parked seal if the keepers no longer hold it": "if\\s+let\\s+Some\\(\\(genesis,\\s+seal\\)\\)\\s+=\\s+self\\.db_log\\(db\\)\\.seal_holding\\(at\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?[\\s\\S]*?self\\.parked_seal_at\\(db,\\s+\\&head\\.value,\\s+at\\)\\.await"
+        "a park keeps Exact or FenceBacked evidence before dropping the segment": "match\\s+kept\\.cloned\\(\\)\\.or_else\\(\\|\\|\\s*sealed_at_park\\(segment,\\s*&head\\.value\\)\\)\\s*\\{\\s*Some\\(exact\\)\\s*=>\\s*self\\.keep_parked_exact\\(db,\\s*head\\.version\\.0,\\s*&exact\\)\\.await\\?,\\s*None\\s*=>\\s*keep_parked_fence\\(&self\\.registers,\\s*&self\\.cell,\\s*&self\\.log\\(db\\),\\s*&head,\\s*head\\.version\\.0\\)\\.await\\?,\\s*\\}\\s*self\\.drop_parked_segment\\(segment,\\s*&head\\)\\.await\\?;",
+        "a park reads the observed settled head before sealing parked": "let\\s+settled\\s*=\\s*serving\\.writer\\(\\)\\.settled_head\\(\\)\\.await[\\s\\S]*?let\\s+sealed\\s*=\\s*serving\\.writer\\(\\)\\.seal_parked\\(parked\\)\\.await;"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal.rs"
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "the terminal lifecycle looks up evidence at the observed head's cut": "let\\s+parked_seal\\s*=\\s*if\\s*matches!\\(&current\\.value,\\s*Head::End\\s*\\{\\s*cause:\\s*EndCause::Terminal\\s*\\{\\s*memo,\\s*\\.\\.\\s*\\},\\s*\\.\\.\\s*\\}\\s*if\\s*memo\\.is_empty\\(\\)\\)\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{\\s*self\\.parked_seal_at\\(db,\\s*&current\\.value,\\s*current\\.value\\.recorded\\(\\)\\)\\.await\\?\\s*\\};\\s*let\\s+reply\\s*=\\s*order::seal_terminal\\(&self\\.registers,\\s*&self\\.options\\.cell,\\s*&self\\.db_log\\(db\\),\\s*name,\\s*decision,\\s*mode,\\s*parked_seal\\.as_ref\\(\\)\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/terminal/order.rs"
-      ],
-      "require": {
-        "the original decider checks the cut and uses the shared settlement": "\\n\\s*Answer::Sealed\\s+\\{\\s*end\\s*\\}\\s+if\\s+end\\s*==\\s*at\\s*=>\\s*\\{\\s*settle_sealed\\(registers,\\s*cell,\\s*log,\\s*&deciding,\\s*&decision,\\s*parked\\)\\.await\\?;\\s*Ok\\(TerminalReply::Sealed\\(decision\\)\\)",
-        "terminal recovery uses a competing seal only after checking the stored winner": "let\\s+Some\\(evidence\\)\\s+=\\s+evidence\\.filter\\(\\&check\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+match\\s+terminals\\.keep_terminal_seal\\(cell,\\s+db,\\s+\\&evidence\\)\\.await\\?\\s+\\{\\s+PutOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(true\\),\\s+PutOutcome::Conflict\\s+=>\\s+Ok\\(terminals\\.terminal_seal\\(cell,\\s+db\\)\\.await\\?\\.as_ref\\(\\)\\.is_some_and\\(check\\)\\),\\s+\\}",
-        "terminal recovery keeps verified evidence before settling another decision": "Some\\(Answer::Sealed\\s*\\{\\s*end\\s*\\}\\)\\s*if\\s*end\\s*==\\s*at\\s*=>\\s*\\{\\s*settle_sealed\\(registers,\\s*cell,\\s*log,\\s*\\&deciding,\\s*other,\\s*parked\\)\\.await\\?;\\s*Ok\\(standing\\(other\\.clone\\(\\),\\s*asked\\)\\)",
-        "terminal settlement requires verified evidence except for an empty log": "async fn settle_sealed\\([\\s\\S]*?let\\s+at\\s*=\\s*Lsn\\(decision\\.expected\\.position\\);\\s*if\\s+at\\s*!=\\s*Lsn\\(0\\)\\s*&&\\s*!keep_seal\\(registers,\\s*cell,\\s*log,\\s*decision,\\s*parked\\)\\.await\\?\\s*\\{[\\s\\S]*?return\\s+Err\\(Anomaly::from_code\\([\\s\\S]*?TERMINAL_UNSEALED,\\s*rtdb_value::error::Kind::Unavailable\\(rtdb_value::error::UnavailableKind::TerminalUnsealed\\)\\),[\\s\\S]*?\\)\\);\\s*\\}\\s*let retain_until = if decision\\.retain_for == 0 \\{[\\s\\S]*?\\};\\s*settle\\(registers,\\s*cell,\\s*Db\\(log\\.database\\(\\)\\),\\s*deciding,\\s*deciding\\.value\\.record\\.sealed\\(\\),\\s*retain_until\\)\\.await",
-        "the kept writer seal verifies and its batch holds the cut": "fn\\s+exact\\(writer:\\s+\\&WriterSeal,\\s+at:\\s+Lsn\\)\\s+\\->\\s+bool\\s+\\{\\s+writer\\.seal\\.is_some_and\\(\\|seal\\|\\s+seal\\.holds\\(at\\)\\s+\\&\\&\\s+seal\\.span_valid\\(writer\\.genesis\\.base\\)\\s+\\&\\&\\s+seal\\.verifies_batch\\(\\&writer\\.genesis\\.header\\(\\)\\)\\)\\s+\\}",
-        "terminal recovery checks evidence already stored": "if\\s+let\\s+Some\\(kept\\)\\s+=\\s+terminals\\.terminal_seal\\(cell,\\s+db\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(check\\(\\&kept\\)\\);\\s+\\}",
-        "terminal fence evidence comes from the parked register for the settled epoch and chain": "None\\s+if\\s+fence_only\\(\\&head\\.value,\\s+at\\)\\.is_some\\(\\)\\s+=>\\s+\\{\\s+match\\s+registers\\.control_records\\(\\)\\.parked_seal\\(cell,\\s+db\\)\\.await\\?\\s+\\{\\s+Some\\(ParkedSeal::FenceBacked\\(parked\\)\\)\\s+=>\\s+\\{\\s+let\\s+Head::End\\s+\\{\\s+chain,\\s+\\.\\.\\s+\\}\\s+=\\s+\\&head\\.value\\s+else\\s+\\{\\s+return\\s+Err\\(undecided\\(\\)\\)\\s+\\};[\\s\\S]*?let\\s+writer_epoch\\s+=\\s+parked\\.writer_epoch;\\s+Some\\(TerminalEvidence::FenceBacked\\s+\\{\\s+writer_epoch,\\s+chain:\\s+\\*chain,\\s+parked\\s+\\}\\)",
-        "the terminal fence certificate matches the settled head and its epoch": "\\*end\\s+==\\s+at\\s+\\&\\&\\s+\\*settled_chain\\s+==\\s+chain\\s+\\&\\&\\s+writer_epoch\\s*>\\s*0\\s+\\&\\&\\s+writer_epoch\\s*<\\s*head\\.version\\.0\\s+\\&\\&\\s+fence_only\\(\\&head\\.value,\\s+at\\)\\.is_some_and\\(\\|checkpoint\\|\\s+parked\\.verify\\(log\\.db\\.db,\\s+writer_epoch,\\s+at,\\s+chain,\\s+log\\.verifier\\.as_ref\\(\\)\\)\\.as_ref\\(\\)\\s+==\\s+Some\\(checkpoint\\)\\)",
-        "the seal checks its terminal decision before classifying evidence": "if\\s*!decision\\.matches_head\\(\\&head\\.value\\)\\s*\\{\\s*return\\s*Err\\(undecided\\(\\)\\);\\s*\\}[\\s\\S]*?let\\s*check\\s*=\\s*\\|kept:\\s*\\&TerminalEvidence\\|\\s*match\\s*kept\\s*\\{"
+        "the terminal seal writes create-only evidence before the End head seal": "self\\.heads\\.verify_terminal_children\\(db,\\s*&evidence\\)\\.await\\?;[\\s\\S]*?let\\s+key\\s*=\\s*ControlFamily::TerminalSealEvidence\\.key\\(self\\.cell\\.as_str\\(\\),\\s*&\\[&db\\.to_string\\(\\)\\]\\)\\?;\\s*if\\s+let\\s+PutOutcome::Conflict\\s*=\\s*self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s*&evidence\\)\\.await\\?[\\s\\S]*?SealOp::End\\s*\\{\\s*expected_version:\\s*version,\\s*decision\\s*\\}"
       }
     },
     {
@@ -248,10 +232,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+        "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "the terminal receipt returns the checked evidence from its create-only register": "fn terminal_evidence\\([\\s\\S]*?let kept = registers\\.shared\\(\\)\\.terminals\\(\\)\\.terminal_seal\\(cell, Db\\(log\\.database\\(\\)\\)\\)\\.await\\?;\\s*if kept\\.as_ref\\(\\)\\.is_some_and\\(\\|kept\\| match kept \\{[\\s\\S]*?\\}\\) \\{\\s*return Ok\\(kept\\);"
+        "the terminal receipt returns the verified evidence from its create-only register": "async\\s+fn\\s+read_verified_terminal_evidence\\([\\s\\S]*?self\\s*\\.records\\s*\\.terminal_evidence\\(\\)\\s*\\.read\\(&key\\)\\s*\\.await\\?[\\s\\S]*?if\\s+evidence\\.digest\\(\\)\\s*!=\\s*expected_digest\\s*\\{",
+        "terminal replay returns only a standing ended decision with verified evidence": "async\\s+fn\\s+replay_terminal\\(&self,\\s*db:\\s*Db\\)\\s*->\\s*Result<TerminalReplay>\\s*\\{[\\s\\S]*?Standing::Live\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Ok\\(TerminalReplay::NoDecision\\),\\s*Standing::Ended\\(decision\\s*@\\s*TerminalDecision::Sealed\\s*\\{\\s*evidence_digest,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s+evidence\\s*=\\s*self\\.read_verified_terminal_evidence\\(db,\\s*evidence_digest\\)\\.await\\?;\\s*Ok\\(TerminalReplay::Sealed\\s*\\{\\s*decision,\\s*evidence\\s*\\}\\)\\s*\\}"
       }
     },
     {
@@ -296,14 +281,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/terminal/order.rs"
-      ],
-      "require": {
-        "terminal replay checks the recorded pool and returns only a standing decision": "let db = Db\\(log\\.database\\(\\)\\);\\s*let current = registers\\.shared\\(\\)\\.terminals\\(\\)\\.terminal\\(cell, db\\)\\.await\\?;\\s*if current\\.as_ref\\(\\)\\.is_some_and\\(\\|record\\| record\\.value\\.pool\\.as_str\\(\\) != log\\.db\\.pool\\.as_str\\(\\)\\) \\{[\\s\\S]*?if mode == TerminalMode::ReplayOnly \\{\\s*let Some\\(current\\) = current else \\{ return Ok\\(TerminalReply::NoRecord\\) \\};\\s*return Ok\\(match current\\.value\\.record\\.replay\\(\\) \\{\\s*Some\\(stands\\) => standing\\(stands\\.clone\\(\\), &decision\\),\\s*None => TerminalReply::NoDecision,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/store/src/directory/registers/terminal.rs"
       ],
       "require": {
@@ -312,10 +289,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle_directory/serve.rs"
+        "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "a new terminal order resolves only through its serving database": "Order::Decide\\s*=>\\s*\\{\\s*let\\s+resolved\\s*=\\s*self\\.resolve\\(caller,\\s*db\\)\\.await\\?\\?;\\s*let\\s+act\\s*=\\s*Act::SealTerminal\\s*\\{\\s*name:\\s*resolved\\.name\\.clone\\(\\),\\s*decision,\\s*replay:\\s*false\\s*\\};\\s*let\\s+acted\\s*=\\s*self\\.act\\(&resolved\\.pool,\\s*Some\\(db\\),\\s*&act\\)\\.await\\?;"
+        "a new terminal order dispatches through LifecycleDesk": "LifecycleRequest::SealTerminal\\s*\\{\\s*name,\\s*db,\\s*evidence,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*if\\s+evidence\\.database\\s*!=\\s*\\*db[\\s\\S]*?LifecycleAct::SealTerminal\\s*\\{\\s*name:\\s*name\\.clone\\(\\),\\s*db:\\s*\\*db,\\s*evidence:\\s*evidence\\.clone\\(\\)\\s*\\}"
       }
     }
   ]

@@ -35,7 +35,8 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle_directory.rs"
+        "rust/crates/cell/src/lifecycle/desk.rs",
+        "rust/crates/cell/src/control.rs"
       ],
       "forbid": {
         "lifecycle admission never synthesizes a hardcoded control pool or armed_by": "Pool::new\\(\"control\"\\)|armed_by:\\s*\"control\""

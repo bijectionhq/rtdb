@@ -1,6 +1,7 @@
 -- allium: 3
 -- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
--- receipt idempotence, MembershipAgent and PoolMembership, restore with writer epoch handoff,
+-- receipt idempotence, passive LifecycleActs over Seats and PoolHeads, DueRunner with
+-- NodeDueExecutor, MembershipAgent and PoolMembership, restore with writer epoch handoff,
 -- fork filters (MAX_FORK_FILTER_ENTRIES = 64), row deadlines, suspension, LKVIEW-v1 pool feed,
 -- and SHARD-v1 intra-database shard placement and sharded due/feed topology.
 
@@ -81,6 +82,9 @@ value FeedPosition {
 }
 
 entity LifecycleDesk {
+    -- Passive admission desk hosted by the control process or pool API.
+    -- LifecycleDesk checks CallerScope, AccessAuthorizer, HistoryPolicy, and ledger rebuild refusals before writing any receipt.
+    -- LifecycleDesk never reads or seals a database head; it dispatches typed LifecycleAct mutations and receipt-free LifecycleRead queries through ActDispatcher.
     pool: trust/PoolId
     expired_through_micros: Integer
     receipts: Map<String, Boolean>
@@ -179,6 +183,8 @@ entity PoolHeadReplayPage {
 
 rule AdmitLifecycleReceipt {
     -- LifecycleDesk admits each ReceiptKey at most once above the single per-pool expired_through watermark.
+    -- The first admission of a Create receipt dispatches IdClaim.first so Seats checks that no head, disposal tombstone, or birth root ever claimed the id.
+    -- A retry of an existing receipt dispatches IdClaim.again so it finishes what its earlier attempt started.
     when: LifecycleAdmitted(desk, key, now_micros)
     requires: not desk.receipts.contains(key) and now_micros >= desk.expired_through_micros
 
@@ -186,7 +192,16 @@ rule AdmitLifecycleReceipt {
         desk.receipts[key] = true
 }
 
+rule LifecycleReadWritesNoReceipt {
+    -- LifecycleDesk answers LifecycleRead queries (Head, RestorePoints, ForkBirth, ForkTime, RestoreTime, ReplayTerminal) under the same pool scope and AccessAuthorizer check without writing a receipt.
+    when: LifecycleReadDispatched(desk)
+
+    ensures:
+        desk.receipts == desk.receipts
+}
+
 rule FinishLifecycleReceipt {
+    -- A confirmed LifecycleAct writes its exact due report before returning its LifecycleOutcome, so the exact report lands before the receipt is finalized.
     when: LifecycleFinished(desk, key)
     requires: desk.receipts.contains(key) and not desk.finished_receipts.contains(key)
 
@@ -195,8 +210,9 @@ rule FinishLifecycleReceipt {
 }
 
 rule CreateRecordsClass {
-    -- A create names its class (data when unset), and the reservation records it in the name-binding record before the database is born.
-    -- A fork child, a restore's kept fork and a declared loss's successor are data databases.
+    -- A create names its class (data when unset), and the create-only birth binding records it in the name-binding register before the pool name binds the database.
+    -- When a created database names a source, its own transient writer seat records BindSource and parks through SealPlan before the pool name binds it.
+    -- A fork child, a restore's kept fork, and a declared loss's successor are data databases.
     -- A retry of the create under the same key with another class is a key conflict.
     when: DatabaseCreated(db, requested_class)
 
@@ -205,14 +221,49 @@ rule CreateRecordsClass {
 }
 
 rule RefuseLedgerRebuild {
-    -- A fork whose parent is a ledger, a restore or rewind of a ledger (with or without keep_undone), and a declared loss of a ledger are refused LedgerClass before any effect.
-    -- The control process refuses a hosted fork or restore before it reserves a child or begins a retry record; the pool node refuses every fork, restore and loss step itself, so an operator's admin request is refused the same way.
-    -- No fork child, kept fork or loss successor is ever made from a ledger's state, and a lost ledger is never succeeded: an operator drops it.
+    -- A fork or prepared fork whose parent is a ledger, a restore or rewind of a ledger (with or without keep_undone), and a declared loss of a ledger are refused LedgerClass before any effect.
+    -- LifecycleDesk refuses any request whose rebuilt database is a ledger before writing a receipt or dispatching an act.
+    -- LifecycleActs checks the same ledger rule itself on the pool node, so every fork, restore, and declared-loss path is refused identically.
+    -- No fork child, kept fork, or loss successor is ever made from a ledger's state, and a lost ledger is never succeeded: an operator drops it.
     when: RebuildRequested(db)
     requires: db.class == ledger
 
     ensures:
         db.restored_in_place = false
+}
+
+rule TerminalSealWritesEvidenceBeforeEnd {
+    -- LifecycleDesk caps a terminal retention hold against HistoryPolicy.max_window before dispatching SealTerminal.
+    -- LifecycleActs refuses a terminal seal while quarantined or suspended, verifies the successor fork or ordered filtered split children and cut time, measures retain_until from keeper upper time when retain_for is positive, writes create-only TerminalSealEvidenceRecord before sealing End, and brackets the seal with cover and exact due reports.
+    -- ReplayTerminal reads the committed head and verifies TerminalSealEvidenceRecord by content digest without mutating state or writing a receipt.
+    when: TerminalSealed(db)
+    requires: db.standing != ended and db.standing != suspended
+
+    ensures:
+        db.standing = ended
+        db.has_idle_seat = false
+}
+
+rule ClearQuarantineRollsDirectlyWithoutWriter {
+    -- Equivocation aborts an act before any End seal, records create-only QuarantineEvidenceRecord, and marks Standing quarantined.
+    -- ClearQuarantine verifies the held batch's recovery bound and installs its continuing direct-roll successor without opening a writer while quarantined, then clears quarantine in Standing so the next wake seats normally.
+    when: QuarantineCleared(db)
+    requires: db.standing != ended
+
+    ensures:
+        db.has_idle_seat = false
+}
+
+rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
+    -- DeclareLost verifies confirmed operator termination evidence and waits out the non-zero quiet window derived from the keepers' required limits before birthing the successor and sealing End.Lost.
+    -- The lost database's due report uses EndDisposition.moved so declared loss does not arm disposal on the lost database.
+    -- If a quorum answers the fence (NOT_LOST), the prepared unbound successor is ended and disposed cleanly.
+    when: LossDeclared(db)
+    requires: db.standing != ended and db.class != ledger
+
+    ensures:
+        db.standing = ended
+        db.has_idle_seat = false
 }
 
 rule SuspendDatabase {
@@ -303,7 +354,8 @@ rule RestoreDatabaseAdvancesWriterEpoch {
 }
 
 rule PoolMoveWithinSameDomain {
-    -- Pool moves stay within one storage domain, preserve SuspensionId if suspended, and ensure destination-only row deadline firing.
+    -- Pool moves stay within one storage domain, preserve Standing and SuspensionId if suspended, and stage destination-only row deadline firing before adopting the destination head.
+    -- LifecycleDesk drives MovePool in the source pool, Adopt in the destination pool, route update to the destination pool, and MarkMoved in the source pool only after the route moves.
     when: PoolMoved(db, dest_pool, dest_domain)
     requires: db.standing != ended and db.storage_domain == dest_domain
 

@@ -32,7 +32,7 @@ use crate::lifecycle::desk::HeadView;
 use crate::lifecycle::pool_heads::RetireOutcome;
 use rtdb_value::coord::TerminalCut;
 use crate::lifecycle::restore_points::RestorePoints;
-use crate::lifecycle::seats::Rolled;
+use crate::lifecycle::seats::{Reopening, Rolled};
 use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use crate::standing::{
@@ -287,10 +287,14 @@ pub trait HeadAuthority: Send + Sync {
     /// The `Live` standing the source pool's head carried when a pool move ended it in `from_pool`.
     async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<Standing>;
     async fn run_hygiene(&self, db: Db) -> Result<()>;
-    /// The held writer's roll ([`Seats::roll`](crate::lifecycle::seats::Seats::roll)).
-    async fn roll(&self, db: Db) -> Result<Rolled>;
+    /// The held writer's roll ([`Seats::roll`](crate::lifecycle::seats::Seats::roll)), holding what `reopening`
+    /// returns across a teardown.
+    async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled>;
     /// Releases the writer this node holds of `db`, if any, and shuts it down.
     async fn release(&self, db: Db);
+    /// The old writer's half of a planned move ([`Seats::fence_for_move`](crate::lifecycle::seats::Seats::fence_for_move)):
+    /// answers whether this node held a writer of `db` to fence.
+    async fn fence_for_move(&self, db: Db) -> Result<bool>;
 }
 
 /// Passive executor running pure `decide` / [`SealPlan`] plans under each database's single
@@ -654,13 +658,18 @@ mod tests {
             Ok(Some((version, place)))
         }
 
-        async fn roll(&self, _db: Db) -> Result<Rolled> {
+        async fn roll(&self, _db: Db, _reopening: Reopening) -> Result<Rolled> {
             self.events.lock().push("roll".into());
             Ok(Rolled::Kept)
         }
 
         async fn release(&self, _db: Db) {
             self.events.lock().push("release".into());
+        }
+
+        async fn fence_for_move(&self, _db: Db) -> Result<bool> {
+            self.events.lock().push("fence-for-move".into());
+            Ok(true)
         }
 
         async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
@@ -1729,7 +1738,7 @@ mod tests {
     #[tokio::test]
     async fn a_roll_runs_under_the_turn() {
         let (trace, acts, _, _) = harness((4, 10, Standing::default()));
-        assert_eq!(acts.roll(Db(Uuid::from_u128(105))).await.unwrap(), Rolled::Kept);
+        assert_eq!(acts.roll(Db(Uuid::from_u128(105)), crate::lifecycle::seats::no_reopening()).await.unwrap(), Rolled::Kept);
         assert_eq!(*trace.events.lock(), vec!["roll"]);
     }
 }

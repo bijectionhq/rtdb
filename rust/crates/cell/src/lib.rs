@@ -57,8 +57,6 @@ pub mod pool_feed;
 pub mod seal_history;
 pub mod standing;
 pub mod lifecycle;
-pub mod lifecycle_directory;
-pub mod lifecycle_retries;
 pub mod log_registers;
 pub use adapter_lifecycle::{AdapterLifecycle, ErasureState, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
 mod local_catalog;
@@ -72,9 +70,6 @@ pub mod replica;
 pub mod residency;
 pub mod routing;
 pub mod membership;
-pub mod seam;
-pub(crate) mod timers;
-pub mod wire;
 pub mod zone_peers;
 
 use logkeeper_contract::PoolId;

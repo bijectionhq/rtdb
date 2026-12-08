@@ -70,11 +70,11 @@ pub enum Request {
 pub enum Reply {
     Done,
     /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
-    Created { name: String, db: Db, scope: crate::wire::ServingScope },
+    Created { name: String, db: Db, scope: crate::records::ServingScope },
     /// The restore landed; `kept` holds the undone head when `keep_undone` was given.
     Restored {
         name: String,
-        receipt: crate::wire::RestoreReceipt,
+        receipt: crate::records::RestoreReceipt,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kept: Option<Db>,
     },

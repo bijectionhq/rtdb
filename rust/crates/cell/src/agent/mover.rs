@@ -53,7 +53,7 @@ impl Mover {
         }));
         if let Some(target) = local()? { return Ok(target); }
         let AdapterOrigin::Client { proof, remote } = origin else { return Err(not_held()); };
-        let verdict = if let Some(writer) = self.residency.cell().remote_writer(Db(db_id.uuid())).await?
+        let verdict = if let Some(writer) = self.residency.remote_writer(Db(db_id.uuid())).await?
             && let Some(to) = self.presence.node_of(writer).await
         {
             Verdict::Redirect { to: Some(to) }
@@ -88,7 +88,7 @@ impl Mover {
     /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
     async fn hand_over(&self, db_id: DatabaseId, to: KeyDigest, addr: &str) -> Result<()> {
-        if self.residency.cell().move_writer(Db(db_id.uuid()), to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
+        if self.residency.acts().move_writer(Db(db_id.uuid()), to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
         match self.dialer.request(addr, &Request::Takeover { db_id }).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             Answer::Refused(refusal) => Err(refusal),
@@ -107,7 +107,7 @@ impl Mover {
     }
 
     fn successor(&self, db_id: DatabaseId) -> Option<(KeyDigest, String)> {
-        self.presence.membership().pool(self.residency.cell().pool())?
+        self.presence.membership().pool(self.residency.seats().pool())?
             .rank(&Db(db_id.uuid()).to_string(), crate::wall_millis(self.wall.as_ref()), None)
             .into_iter()
             .filter(|candidate| &candidate.key.node != self.presence.node())

@@ -1,146 +1,196 @@
-//! `rtdb control`: the cell's control process (the cell's control pool, IDEAL draft 4 §7, SPEC r4 §3.3 and §5).
+//! `rtdb control`: the cell's control process (Pass C §1.3, §3.2).
 //!
-//! It serves the operator API and sends acts to pool nodes selected from their published membership.
-//! The pool nodes change names and heads, and publish routes for the lifecycle acts they execute.
-//! The operator can repair a route, set its tier, or coordinate a pool move.
-//!
-//! | Request | Route | Acts |
-//! | --- | --- | --- |
-//! | `create` | create-only `route → pool, tier` first | `Create{window_secs}` in the pool |
-//! | `drop` | unchanged; the name answers `Dropped` | `Drop` |
-//! | `fork` | `route child → parent's pool, tier` | `Fork{window_secs}` on the parent's writer |
-//! | `restore` | with `keep_undone`, `route keep → pool, name's tier` | `Restore{keep_as}` on the writer |
-//! | `move` | `route A → B` after `B` binds | `MoveOut` in A, `AdoptMoved` in B, then `MarkMoved` in A |
-//! | `declare_loss` | unchanged | `DeclareLost`, with the operator's termination evidence |
-//! | `route` | `route → pool`, once `pool` binds the name | none |
-//! | `set_history_window` | unchanged; read for its tier's cap | `SetHistoryWindow` on the writer (O7) |
-//! | `restore_points` | unchanged | `RestorePoints` on the writer (O7) |
-//! | `pool_signer` | unchanged | none: reads the pool's current grant root set |
-//! | `set_tier` | `tier` rewritten by CAS | downgrade: `RestorePoints`, then `SetHistoryWindow(cap)` if wider |
-//!
-//! The tier (O7, [`Tier`]) lives on the route: `free` caps the history window at 1 day and defaults it to 1 day,
-//! `standard` caps it at 35 days and defaults it to 7. The control process checks a window against the route's tier,
-//! and the node that applies it checks again from the route, refusing `rtdb.multi/history-window` past the cap.
-//!
-//! Database ids resolve through `named/<cell>/<db>`, which records births and declared losses.
-//!
-//! It replaces the RT reconciler and the intent-state lifecycle: there are no intents to resume, because each act's
-//! timers (`cell::timers`) finish or undo what a crashed act left, in the pool, without this process.
+//! Hosts [`LifecycleDesk`] over [`ControlDispatcher`] (implementing [`ActDispatcher`] over the
+//! cell peer protocol) and answers the operator admin API (`peer::Request::Admin`). It never reads
+//! or seals a database head directly; acting nodes hold head authority via `LifecycleActs`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use futures::{StreamExt, stream};
-
-use rtdb_store::register::{Cell, Db, Domain, Pool};
-use crate::registers::Registers;
-use rtdb_store::PutOutcome;
-use crate::records::{LossRecord, LossStage, NamedRecord};
-use crate::records::{HistoryPolicy, NameRecord};
+use rtdb_effects::WallClock;
+use rtdb_format::census::CensusRegister;
 use rtdb_identity::Certified;
+use rtdb_store::register::{Cell, Db, Domain, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use uuid::Uuid;
 
-use crate::routing::{CellRouter, PoolSide, RouteControl, writer_key_hex};
-use crate::decide::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, check_window};
-use crate::seam::Fut;
 use crate::admin::{Reply, Request};
-use crate::wire::{Act, Acted, LossStep, ServingScope};
-use crate::peer::{self, Answer, Dialer, Handler, NodeRef, Transport};
-use logkeeper_contract::KeyDigest;
+use crate::decide::{LossEvidence, check_window};
+use crate::lifecycle::desk::{
+    ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk,
+    LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest,
+};
+use crate::name::DatabaseName;
+use crate::peer::{self, Answer, Dialer, Handler, Transport};
+use crate::records::{
+    ControlFamily, ControlRecords, DatabaseClass, DropOrigin, DropRecord, HistoryPolicy,
+    LifecycleOutcome, NameRecord, QuarantineBound, QuarantineRecord, QuarantineStatus, ReceiptKey,
+    ScopeRef, ServingScope,
+};
+use crate::registers::Registers;
+use crate::routing::{CellRouter, RouteControl};
+use crate::standing::Standing;
 
-/// How many redirects one act follows before it gives up and the operator retries.
-const HOPS: usize = 4;
 /// How many ranked candidates one act tries when they refuse or are unreachable.
 const CANDIDATES: usize = 3;
 const ROOT_NOTIFIERS: usize = 32;
 const ROOT_NOTIFY_TIMEOUT: Duration = Duration::from_secs(1);
 /// How long the control process caches routes and rings.
 const EDGE_TTL: Duration = Duration::from_secs(5);
-/// How long one act may take on a node: a fork or a move flushes first.
+/// Maximum clock skew tolerated on receipt timestamps.
+const MAX_FUTURE_SKEW_MILLIS: i64 = 60_000;
+
 pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
-
 pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
-
 pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Runs one act in a pool and resolves a writer key to its peer address.
-pub trait Acts: Send + Sync {
-    fn act<'a>(&'a self, pool: &'a Pool, db: Option<Db>, act: &'a Act) -> Fut<'a, Acted>;
-    fn writer<'a>(&'a self, pool: &'a Pool, writer: KeyDigest) -> Fut<'a, Option<NodeRef>>;
-}
-
-pub(crate) struct ControlDisposal {
-    pub(crate) registers: Registers,
-    pub(crate) dialer: Dialer,
-    pub(crate) wall: Arc<dyn rtdb_effects::WallClock>,
-}
-
-impl ControlDisposal {
-    pub(crate) async fn retire(&self, marker: &crate::due_queue::DueMarker) -> Result<()> {
-        let control = Pool::new(rtdb_identity::CONTROL_POOL);
-        let rank_key = format!("{}/{}/{}", marker.pool, marker.subject(), marker.at);
-        let now = crate::wall_millis(self.wall.as_ref());
-        let records = self.registers.control_records();
-        let live: Vec<_> = records
-            .list_members(&control)
-            .await?
-            .into_iter()
-            .filter(|record| record.is_control() && record.expires_at_millis > now)
-            .collect();
-        let target = rtdb_value::rendezvous::rank(
-            b"rtdb.cell.control-disposal.v1\0",
-            &rank_key,
-            &live,
-            |record| record.rank_id(),
-        )
-        .into_iter()
-        .next()
-        .cloned()
-        .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/control-disposal", "No live control replica is available for register disposal"))?;
-        let req = peer::Request::DisposeRegisters { key: marker.key() };
-        let (answer, _, peer) = self.dialer.request(target.addr(), &req).await?;
-        if !peer.scope.is_control() || peer.node.to_string() != target.node.as_str() {
-            return Err(peer::unauthenticated());
-        }
-        match answer {
-            Answer::Done => Ok(()),
-            Answer::Refused(refusal) => Err(refusal),
-            _ => Err(Anomaly::fault("rtdb.multi/control-disposal", "Expected a register disposal reply")),
-        }
-    }
-}
-
-/// Routes and acts sent to the pools' nodes.
-pub struct ControlPlane {
-    control: RouteControl,
-    grant_roots: crate::grant_roots::GrantRoots,
-    wall: Arc<dyn rtdb_effects::WallClock>,
-    edge: CellRouter,
+/// Peer-protocol [`ActDispatcher`] sending `LifecycleAct` and `LifecycleRead` to pool nodes.
+struct ControlDispatcher {
+    edge: Arc<CellRouter>,
     dialer: Dialer,
 }
 
+#[async_trait]
+impl ActDispatcher for ControlDispatcher {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        let key = act.db().to_string();
+        let mut targets: Vec<_> = self.edge.pool_candidates(pool.as_str(), &key).into_iter().take(CANDIDATES).collect();
+        targets.reverse();
+        let request = peer::Request::Act(act);
+        let mut failure = None;
+        while let Some(target) = targets.pop() {
+            let answer = match self.dialer.request(&target, &request).await {
+                Ok((answer, _, answered)) if answered.scope.pool() == pool.as_str() => answer,
+                Ok(_) => {
+                    failure = Some(Anomaly::new(
+                        AnomalyCategory::Forbidden,
+                        "rtdb.multi/peer-identity",
+                        format!("{target} is not a node of {pool}"),
+                    ));
+                    continue;
+                }
+                Err(error) => {
+                    failure = Some(error);
+                    continue;
+                }
+            };
+            match answer {
+                Answer::Acted(outcome) => return Ok(outcome),
+                Answer::Refused(refusal) => match refusal.retry() {
+                    rtdb_value::error::Retry::Never | rtdb_value::error::Retry::ResolveFirst => return Err(refusal),
+                    rtdb_value::error::Retry::Now => failure = Some(refusal),
+                    rtdb_value::error::Retry::Later => {
+                        if let Some(delay) = refusal.retry_after() {
+                            let delay = delay.min(ACT_TIMEOUT);
+                            if !delay.is_zero() {
+                                tokio::time::sleep(delay).await;
+                            }
+                        }
+                        failure = Some(refusal);
+                    }
+                },
+                _ => {
+                    failure = Some(Anomaly::fault(
+                        "rtdb.multi/act-answer",
+                        "A node answered a lifecycle act with something else",
+                    ));
+                }
+            }
+        }
+        Err(failure.unwrap_or_else(|| {
+            Anomaly::new(
+                AnomalyCategory::Unavailable,
+                "rtdb.multi/no-node",
+                format!("No node of {pool} took the act on {key}"),
+            )
+        }))
+    }
+
+    async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+        let key = read.db().map(ToString::to_string).unwrap_or_default();
+        let request = peer::Request::Read(read);
+        let mut failure = None;
+        for target in self.edge.pool_candidates(pool.as_str(), &key).into_iter().take(CANDIDATES) {
+            match self.dialer.request(&target, &request).await {
+                Ok((Answer::Read(answer), _, answered)) if answered.scope.pool() == pool.as_str() => return Ok(answer),
+                Ok((Answer::Refused(refusal), _, _)) if matches!(refusal.retry(), rtdb_value::error::Retry::Never) => {
+                    return Err(refusal);
+                }
+                Ok((Answer::Refused(refusal), _, _)) => failure = Some(refusal),
+                Ok(_) => {
+                    failure = Some(Anomaly::fault(
+                        "rtdb.multi/read-answer",
+                        "A node answered a lifecycle read with something else",
+                    ));
+                }
+                Err(error) => failure = Some(error),
+            }
+        }
+        Err(failure.unwrap_or_else(|| {
+            Anomaly::new(
+                AnomalyCategory::Unavailable,
+                "rtdb.multi/no-node",
+                format!("No node of {pool} took the read on {key}"),
+            )
+        }))
+    }
+}
+
+/// Control process hosting [`LifecycleDesk`] and routing admin acts to pool nodes.
+pub struct ControlPlane {
+    control: RouteControl,
+    grant_roots: crate::grant_roots::GrantRoots,
+    wall: Arc<dyn WallClock>,
+    edge: Arc<CellRouter>,
+    dialer: Dialer,
+    desk: LifecycleDesk,
+}
+
 impl ControlPlane {
-    /// `dialer` presents the process's control pool certificate; nodes refuse an act from any other pool.
+    /// `dialer` presents the process's control pool certificate; nodes refuse control-only acts
+    /// from any other pool.
     pub fn new(
         store: Arc<dyn rtdb_store::ObjectStore>,
         cell: Cell,
         dialer: Dialer,
-        monotonic: Arc<dyn rtdb_effects::Monotonic>,
-        wall: Arc<dyn rtdb_effects::WallClock>,
+        _monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        wall: Arc<dyn WallClock>,
     ) -> Arc<Self> {
         let registers = Registers::new(store.clone());
+        let edge = Arc::new(CellRouter::new(registers.clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
+        let dispatcher = Arc::new(ControlDispatcher { edge: Arc::clone(&edge), dialer: dialer.clone() });
+        let desk = LifecycleDesk::new(
+            cell.clone(),
+            registers.control_records(),
+            HistoryPolicy::default(),
+            MAX_FUTURE_SKEW_MILLIS,
+            Arc::new(AllowAuthorized),
+            dispatcher,
+        );
         Arc::new(Self {
             grant_roots: crate::grant_roots::GrantRoots::new(store),
-            edge: CellRouter::new(registers.clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)),
+            edge,
             wall,
             control: RouteControl { registers, cell },
             dialer,
+            desk,
         })
     }
 
     pub fn membership(&self) -> &Arc<crate::membership::Membership> { self.edge.membership() }
-
+    pub fn desk(&self) -> &LifecycleDesk { &self.desk }
     fn registers(&self) -> &Registers { &self.control.registers }
+
+    fn admin_caller(&self) -> CallerScope {
+        CallerScope::Control { principal: "operator".into() }
+    }
+
+    fn fresh_receipt_key(&self) -> (i64, ReceiptKey) {
+        let now = crate::wall_millis(self.wall.as_ref());
+        (now, ReceiptKey { issued_at_millis: now, principal: "operator".into(), key: Uuid::new_v4().to_string() })
+    }
 
     pub async fn edit_grant_root(&self, pool: &str, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
         let pool = peer::data_pool(pool)?;
@@ -149,8 +199,9 @@ impl ControlPlane {
         Ok(())
     }
 
-    /// Answers one admin request.
+    /// Answers one admin request through [`LifecycleDesk`].
     pub async fn handle(&self, request: Request) -> Result<Reply> {
+        let caller = self.admin_caller();
         match request {
             Request::RotateGrantRoot { pool, rotation } => {
                 peer::data_pool(pool.as_str())?;
@@ -161,84 +212,272 @@ impl ControlPlane {
             }
             Request::Create { name, pool, window_secs } => {
                 peer::data_pool(pool.as_str())?;
-                crate::DatabaseName::parse(&name)?;
-                asked_window(HistoryPolicy::default(), window_secs)?;
-                let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs, db: None, source: None, claimed: false }).await?)?;
-                self.name_born(&pool, &reply).await;
-                Ok(reply)
+                let db_name = DatabaseName::parse(&name)?;
+                asked_window(self.desk.policy(), window_secs)?;
+                let (now, key) = self.fresh_receipt_key();
+                let outcome = self
+                    .desk
+                    .admit(
+                        &caller,
+                        &key,
+                        now,
+                        LifecycleRequest::Create {
+                            name: db_name,
+                            pool,
+                            history_window: window_secs.map(Duration::from_secs),
+                            planned: Db(Uuid::new_v4()),
+                            class: DatabaseClass::Data,
+                            census: CensusRegister::ungrouped(),
+                            source: None,
+                        },
+                    )
+                    .await?;
+                match outcome {
+                    LifecycleOutcome::Created { database, writer_epoch, pool, .. } => Ok(Reply::Created {
+                        name,
+                        db: database,
+                        scope: ServingScope {
+                            r#ref: ScopeRef { database_id: database, writer_epoch },
+                            pool,
+                            cell: self.control.cell.clone(),
+                        },
+                    }),
+                    other => Err(unexpected_outcome(&other)),
+                }
             }
             Request::Drop { name } => {
+                let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
-                if let Some(db) = self.bound(&pool, &name).await?
-                    && self.registers().control_records().quarantine(&self.control.cell, db).await?.is_some_and(|record| record.active())
+                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Done) };
+                let quarantined = matches!(
+                    self.desk
+                        .read(&caller, LifecycleReadRequest {
+                            name: db_name.clone(),
+                            pool: pool.clone(),
+                            read: LifecycleRead::Head { db },
+                        })
+                        .await?,
+                    LifecycleReadAnswer::Head(Some(view)) if view.standing.is_quarantined()
+                );
+                let lo_micros = match self
+                    .desk
+                    .read(&caller, LifecycleReadRequest {
+                        name: db_name.clone(),
+                        pool: pool.clone(),
+                        read: LifecycleRead::ForkTime,
+                    })
+                    .await?
                 {
-                    let acted = self.act(&pool, Some(db), &Act::DropQuarantined { name, db }).await?;
-                    return match acted.outcome.outcome()? {
-                        Outcome::Done | Outcome::Gone => Ok(Reply::Done),
-                        other => Err(unexpected(&other)),
-                    };
-                }
-                match drop_named(self.registers(), self, &pool, &name).await? {
-                    Outcome::Done | Outcome::Gone => Ok(Reply::Done),
-                    other => Err(unexpected(&other)),
+                    LifecycleReadAnswer::ForkTime { lo_micros, .. } => lo_micros,
+                    other => return Err(unexpected_read(&other)),
+                };
+                let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+                let record = DropRecord {
+                    unreadable_by_micros: lo_micros.saturating_add(bound),
+                    origin: DropOrigin::default(),
+                };
+                let scope = if quarantined { DropScope::EvenQuarantined } else { DropScope::Ordinary };
+                let (now, key) = self.fresh_receipt_key();
+                match self
+                    .desk
+                    .admit(&caller, &key, now, LifecycleRequest::Drop { name: db_name, pool, db, record, scope })
+                    .await?
+                {
+                    LifecycleOutcome::Dropped { .. } => Ok(Reply::Done),
+                    other => Err(unexpected_outcome(&other)),
                 }
             }
             Request::Fork { parent, child, as_of_micros, window_secs } => {
-                crate::DatabaseName::parse(&child)?;
+                let parent_name = DatabaseName::parse(&parent)?;
+                let child_name = DatabaseName::parse(&child)?;
                 let route = self.control.route_record(&parent).await?.value;
-                asked_window(HistoryPolicy::default(), window_secs)?;
+                asked_window(self.desk.policy(), window_secs)?;
                 let pool = route.pool;
-                let db = self.bound(&pool, &parent).await?;
-                let act = Act::Fork { parent, child: child.clone(), as_of_micros, window_secs, at_position: None, db: None };
-                let reply = self.created(&child, self.act(&pool, db, &act).await?)?;
-                self.name_born(&pool, &reply).await;
-                Ok(reply)
+                let Some(parent_db) = self.bound(&pool, &parent).await? else { return Ok(Reply::Gone) };
+                let cut_position = match as_of_micros {
+                    Some(ts) => match self
+                        .desk
+                        .read(&caller, LifecycleReadRequest {
+                            name: parent_name.clone(),
+                            pool: pool.clone(),
+                            read: LifecycleRead::RestoreTime { db: parent_db, as_of_micros: ts },
+                        })
+                        .await?
+                    {
+                        LifecycleReadAnswer::RestoreTime { cut, .. } => cut.position,
+                        other => return Err(unexpected_read(&other)),
+                    },
+                    None => match self
+                        .desk
+                        .read(&caller, LifecycleReadRequest {
+                            name: parent_name.clone(),
+                            pool: pool.clone(),
+                            read: LifecycleRead::Head { db: parent_db },
+                        })
+                        .await?
+                    {
+                        LifecycleReadAnswer::Head(Some(view)) => view.position,
+                        LifecycleReadAnswer::Head(None) => return Ok(Reply::Gone),
+                        other => return Err(unexpected_read(&other)),
+                    },
+                };
+                let (now, key) = self.fresh_receipt_key();
+                match self
+                    .desk
+                    .admit(
+                        &caller,
+                        &key,
+                        now,
+                        LifecycleRequest::Fork {
+                            parent: parent_name,
+                            parent_db,
+                            cut_position,
+                            filter: None,
+                            child: child_name,
+                            pool,
+                            history_window: window_secs.map(Duration::from_secs),
+                            planned: Db(Uuid::new_v4()),
+                        },
+                    )
+                    .await?
+                {
+                    LifecycleOutcome::Forked { child: db, writer_epoch, pool, .. } => Ok(Reply::Created {
+                        name: child,
+                        db,
+                        scope: ServingScope {
+                            r#ref: ScopeRef { database_id: db, writer_epoch },
+                            pool,
+                            cell: self.control.cell.clone(),
+                        },
+                    }),
+                    other => Err(unexpected_outcome(&other)),
+                }
             }
             Request::Restore { name, as_of_micros, keep_undone } => {
+                let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
-                let db = self.bound(&pool, &name).await?;
-                let resolved = self.act(&pool, db, &Act::ResolveRestoreTime { name: name.clone(), as_of_micros }).await?;
-                match resolved.outcome.outcome()? {
-                    Outcome::Done => {}
-                    Outcome::Gone => return Ok(Reply::Gone),
-                    other => return Err(unexpected(&other)),
-                }
-                let (scope, to) = resolved.scope.zip(resolved.restore_to)
-                    .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-cut", "The requested time resolved to no cut"))?;
-                if db != Some(scope.r#ref.database_id) { return Ok(Reply::Gone); }
-                if let Some(keep) = &keep_undone {
-                    crate::DatabaseName::parse(keep)?;
-                }
-                let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), scope: scope.r#ref, to, retry_digest: None, keep_as: keep_undone.clone(), kept: None }).await?;
-                if let (Some(keep), Some(kept)) = (&keep_undone, acted.kept) {
-                    self.record_birth(&pool, kept, keep).await;
-                }
-                match acted.outcome.outcome()? {
-                    Outcome::Done => Ok(Reply::Restored {
-                        name, kept: acted.kept,
-                        receipt: acted.restored.ok_or_else(|| Anomaly::fault("rtdb.multi/restore-scope", "The restore answered no scope transition"))?,
+                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let to = match self
+                    .desk
+                    .read(&caller, LifecycleReadRequest {
+                        name: db_name.clone(),
+                        pool: pool.clone(),
+                        read: LifecycleRead::RestoreTime { db, as_of_micros },
+                    })
+                    .await?
+                {
+                    LifecycleReadAnswer::RestoreTime { cut, .. } => cut,
+                    other => return Err(unexpected_read(&other)),
+                };
+                let keep_as = keep_undone
+                    .as_deref()
+                    .map(|keep| Ok::<_, Anomaly>((DatabaseName::parse(keep)?, Db(Uuid::new_v4()))))
+                    .transpose()?;
+                let (now, key) = self.fresh_receipt_key();
+                match self
+                    .desk
+                    .admit(
+                        &caller,
+                        &key,
+                        now,
+                        LifecycleRequest::Restore {
+                            name: db_name,
+                            pool,
+                            db,
+                            target_position: to.position,
+                            keep_as,
+                            history_window: None,
+                        },
+                    )
+                    .await?
+                {
+                    LifecycleOutcome::Restored { kept, receipt, .. } => Ok(Reply::Restored {
+                        name,
+                        kept,
+                        receipt: *receipt.ok_or_else(|| {
+                            Anomaly::fault("rtdb.multi/restore-scope", "The restore answered no scope transition")
+                        })?,
                     }),
-                    Outcome::Gone => Ok(Reply::Gone),
-                    other => Err(unexpected(&other)),
+                    other => Err(unexpected_outcome(&other)),
                 }
             }
             Request::Move { name, to_pool } => {
+                let db_name = DatabaseName::parse(&name)?;
                 peer::data_pool(to_pool.as_str())?;
-                let from = self.control.route_record(&name).await?.value.pool;
-                if from == to_pool { return Ok(Reply::Done); }
-                same_domain(self.registers(), &from, &to_pool).await?;
-                let (a, b) = (Remote { plane: self, pool: from }, Remote { plane: self, pool: to_pool });
-                self.control.pool_move(&name, &a, &b).await?;
-                self.edge.forget(&name);
-                Ok(Reply::Done)
+                let from_pool = self.control.route_record(&name).await?.value.pool;
+                if from_pool == to_pool {
+                    return Ok(Reply::Done);
+                }
+                same_domain(self.registers(), &from_pool, &to_pool).await?;
+                let Some(db) = self.bound(&from_pool, &name).await? else { return Ok(Reply::Gone) };
+                let (now, key) = self.fresh_receipt_key();
+                match self
+                    .desk
+                    .admit(&caller, &key, now, LifecycleRequest::MovePool { name: db_name, from_pool, to_pool, db })
+                    .await?
+                {
+                    LifecycleOutcome::Moved { .. } => {
+                        self.edge.forget(&name);
+                        Ok(Reply::Done)
+                    }
+                    other => Err(unexpected_outcome(&other)),
+                }
             }
             Request::DeclareLoss { name, keepers, terminated, statement, confirmed } => {
+                let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
-                let claim = LossClaim { keepers, terminated, statement, confirmed };
-                match declare_loss(self.registers(), &self.control.cell, self, &pool, &name, &claim).await? {
-                    (Outcome::Created { db }, Some(scope)) => Ok(Reply::Created { name, db, scope }),
-                    (Outcome::Gone, _) => Ok(Reply::Gone),
-                    (other, _) => Err(unexpected(&other)),
+                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let keepers = keepers
+                    .iter()
+                    .map(|hex| {
+                        u128::from_str_radix(hex, 16).map_err(|_| {
+                            Anomaly::incorrect("rtdb.multi/loss-evidence", format!("Malformed keeper id {hex}"))
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let evidence = LossEvidence { keepers, terminated, statement, confirmed };
+                let (now, key) = self.fresh_receipt_key();
+                match self
+                    .desk
+                    .admit(
+                        &caller,
+                        &key,
+                        now,
+                        LifecycleRequest::DeclareLost {
+                            name: db_name.clone(),
+                            pool: pool.clone(),
+                            db,
+                            successor: (db_name.clone(), Db(Uuid::new_v4())),
+                            history_window: None,
+                            evidence,
+                        },
+                    )
+                    .await?
+                {
+                    LifecycleOutcome::Lost { successor, .. } => {
+                        let writer_epoch = match self
+                            .desk
+                            .read(&caller, LifecycleReadRequest {
+                                name: db_name,
+                                pool: pool.clone(),
+                                read: LifecycleRead::Head { db: successor },
+                            })
+                            .await?
+                        {
+                            LifecycleReadAnswer::Head(Some(view)) => view.writer_epoch,
+                            _ => 1,
+                        };
+                        Ok(Reply::Created {
+                            name,
+                            db: successor,
+                            scope: ServingScope {
+                                r#ref: ScopeRef { database_id: successor, writer_epoch },
+                                pool,
+                                cell: self.control.cell.clone(),
+                            },
+                        })
+                    }
+                    other => Err(unexpected_outcome(&other)),
                 }
             }
             Request::Route { name, pool } => {
@@ -247,27 +486,43 @@ impl ControlPlane {
                 Ok(Reply::Done)
             }
             Request::SetHistoryWindow { name, window_secs } => {
+                let db_name = DatabaseName::parse(&name)?;
                 let route = self.control.route_record(&name).await?.value;
-                check_window(HistoryPolicy::default(), Duration::from_secs(window_secs))?;
+                let window = Duration::from_secs(window_secs);
+                check_window(self.desk.policy(), window)?;
                 let pool = route.pool;
-                let db = self.bound(&pool, &name).await?;
-                match self.act(&pool, db, &Act::SetHistoryWindow { name, window_secs }).await?.outcome.outcome()? {
-                    Outcome::Done => Ok(Reply::Done),
-                    Outcome::Gone => Ok(Reply::Gone),
-                    other => Err(unexpected(&other)),
+                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let (now, key) = self.fresh_receipt_key();
+                match self
+                    .desk
+                    .admit(&caller, &key, now, LifecycleRequest::EditHistoryWindow { name: db_name, pool, db, window })
+                    .await?
+                {
+                    LifecycleOutcome::HistoryWindowEdited { .. } => Ok(Reply::Done),
+                    other => Err(unexpected_outcome(&other)),
                 }
             }
             Request::EditCensusRegister { name, declaration } => {
+                let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
-                let db = self.bound(&pool, &name).await?;
-                match self.act(&pool, db, &Act::EditCensusRegister { name, declaration }).await?.outcome.outcome()? {
-                    Outcome::Done => Ok(Reply::Done),
-                    Outcome::Gone => Ok(Reply::Gone),
-                    other => Err(unexpected(&other)),
+                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let (now, key) = self.fresh_receipt_key();
+                match self
+                    .desk
+                    .admit(
+                        &caller,
+                        &key,
+                        now,
+                        LifecycleRequest::EditCensusRegister { name: db_name, pool, db, declaration },
+                    )
+                    .await?
+                {
+                    LifecycleOutcome::CensusRegisterEdited { .. } => Ok(Reply::Done),
+                    other => Err(unexpected_outcome(&other)),
                 }
             }
             Request::Resolve { name } => {
-                crate::DatabaseName::parse(&name)?;
+                DatabaseName::parse(&name)?;
                 let route = self.registers().control_records().read_route(&self.control.cell, &name).await?;
                 let db = match route {
                     Some(route) => self.bound(&route.value.pool, &name).await?,
@@ -276,37 +531,92 @@ impl ControlPlane {
                 Ok(Reply::Resolved { name, db })
             }
             Request::ReadQuarantine { name } => {
+                let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                let incident = self.registers().control_records().quarantine(&self.control.cell, db).await?;
+                let records = self.registers().control_records();
+                let key = ControlFamily::QuarantineEvidence.key(self.control.cell.as_str(), &[&db.to_string()])?;
+                let incident = match records.quarantine_evidence().read(&key).await? {
+                    Some(evidence) => {
+                        let status = match self
+                            .desk
+                            .read(&caller, LifecycleReadRequest {
+                                name: db_name,
+                                pool,
+                                read: LifecycleRead::Head { db },
+                            })
+                            .await?
+                        {
+                            LifecycleReadAnswer::Head(Some(view)) => match view.standing {
+                                Standing::Live { quarantine: Some(q), .. } => match q.verified_through {
+                                    Some(through) => QuarantineStatus::Verified(QuarantineBound {
+                                        through,
+                                        seal: evidence.value.held.clone().unwrap_or_default(),
+                                    }),
+                                    None => QuarantineStatus::Pending,
+                                },
+                                _ => QuarantineStatus::Accepted {
+                                    bound: QuarantineBound {
+                                        through: 0,
+                                        seal: evidence.value.held.clone().unwrap_or_default(),
+                                    },
+                                    successor: [0; 16],
+                                },
+                            },
+                            _ => QuarantineStatus::Pending,
+                        };
+                        Some(QuarantineRecord {
+                            genesis: evidence.value.genesis,
+                            held: evidence.value.held,
+                            sent: evidence.value.sent,
+                            status,
+                        })
+                    }
+                    None => records.quarantine(&self.control.cell, db).await?,
+                };
                 Ok(Reply::Quarantine { db, incident })
             }
             Request::AcceptQuarantine { name, db, seal } => {
+                let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
-                let acted = self.act(&pool, Some(db), &Act::AcceptQuarantine { name, db, seal }).await?;
-                match acted.outcome.outcome()? {
-                    Outcome::Done => Ok(Reply::Done),
-                    Outcome::Gone => Ok(Reply::Gone),
-                    other => Err(unexpected(&other)),
+                let (now, key) = self.fresh_receipt_key();
+                match self
+                    .desk
+                    .admit(&caller, &key, now, LifecycleRequest::ClearQuarantine { name: db_name, pool, db, seal })
+                    .await?
+                {
+                    LifecycleOutcome::QuarantineCleared { .. } => Ok(Reply::Done),
+                    other => Err(unexpected_outcome(&other)),
                 }
             }
             Request::PoolSigner { name, pool } => {
                 let pool = peer::data_pool(pool.as_str())?;
                 let roots = self.grant_roots.current(&pool).await?;
-                let slot = roots.as_ref().and_then(|roots| roots.pool_signer()).ok_or_else(|| Anomaly::new(
-                    AnomalyCategory::Unavailable, "rtdb.multi/pool-signer", "The pool has published no pool signer",
-                ))?;
+                let slot = roots.as_ref().and_then(|roots| roots.pool_signer()).ok_or_else(|| {
+                    Anomaly::new(
+                        AnomalyCategory::Unavailable,
+                        "rtdb.multi/pool-signer",
+                        "The pool has published no pool signer",
+                    )
+                })?;
                 let pool_signer = crate::admin::PublishedPoolSigner::new(self.control.cell.as_str(), pool.as_str(), slot);
                 Ok(Reply::PoolSigner { name, pool_signer })
             }
             Request::RestorePoints { name } => {
+                let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
-                let db = self.bound(&pool, &name).await?;
-                let acted = self.act(&pool, db, &Act::RestorePoints { name: name.clone() }).await?;
-                match (acted.outcome.outcome()?, acted.points) {
-                    (Outcome::Done, Some(points)) => Ok(Reply::RestorePoints { name, points }),
-                    (Outcome::Gone, _) => Ok(Reply::Gone),
-                    (other, _) => Err(unexpected(&other)),
+                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                match self
+                    .desk
+                    .read(&caller, LifecycleReadRequest {
+                        name: db_name,
+                        pool,
+                        read: LifecycleRead::RestorePoints { db },
+                    })
+                    .await?
+                {
+                    LifecycleReadAnswer::RestorePoints(points) => Ok(Reply::RestorePoints { name, points }),
+                    other => Err(unexpected_read(&other)),
                 }
             }
         }
@@ -316,7 +626,8 @@ impl ControlPlane {
         let membership = self.edge.membership();
         let Some(view) = membership.pool(pool) else { return };
         let request = peer::Request::RootsRotated { pool: pool.clone(), version };
-        let addresses: Vec<_> = view.live_nodes(crate::wall_millis(self.wall.as_ref()))
+        let addresses: Vec<_> = view
+            .live_nodes(crate::wall_millis(self.wall.as_ref()))
             .map(|node| node.record.addr().to_owned())
             .collect();
         let request = &request;
@@ -329,112 +640,11 @@ impl ControlPlane {
             .await;
     }
 
-    fn created(&self, name: &str, acted: Acted) -> Result<Reply> {
-        match acted.outcome.outcome()? {
-            Outcome::Created { db } => Ok(Reply::Created { name: name.to_owned(), db, scope: acted.require_scope(db)?.clone() }),
-            Outcome::Gone => Ok(Reply::Gone),
-            other => Err(unexpected(&other)),
-        }
-    }
-
-    /// Records the name a database an admin request made was born under (`named/`), so the adapter's lifecycle API
-    /// resolves its id. A hint: a failure is logged, and the request still answers what it did.
-    async fn name_born(&self, pool: &Pool, reply: &Reply) {
-        if let Reply::Created { name, db, .. } = reply {
-            self.record_birth(pool, *db, name).await;
-        }
-    }
-
-    async fn record_birth(&self, pool: &Pool, db: Db, name: &str) {
-        if let Err(error) = name_database(self.registers(), &self.control.cell, pool, db, name).await {
-            tracing::warn!(target: "rtdb_multi::control", code = %error.code, %name, "named/ does not record the new database");
-        }
-    }
-
-    /// The database `name` binds in `pool`, if any: the act is ranked for it, so it usually reaches the writer first.
+    /// The database `name` binds in `pool`, if any.
     async fn bound(&self, pool: &Pool, name: &str) -> Result<Option<Db>> {
         Ok(match self.registers().control_records().name(pool, name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => Some(db),
             _ => None,
-        })
-    }
-
-    /// Sends an act to a pool candidate and follows a writer redirect by its member alias.
-    async fn act(&self, pool: &Pool, db: Option<Db>, act: &Act) -> Result<Acted> {
-        let database_key = db.map(|db| db.to_string());
-        let key = database_key.as_deref().unwrap_or_else(|| act.name());
-        let mut targets: Vec<_> = self.edge.pool_candidates(pool.as_str(), key).into_iter().take(CANDIDATES).collect();
-        targets.reverse();
-        let request = peer::Request::Act(act.clone());
-        let mut failure = None;
-        let mut hops = 0;
-        while let Some(target) = targets.pop() {
-            let answer = match self.dialer.request(&target, &request).await {
-                Ok((answer, _, answered)) if answered.scope.pool() == pool.as_str() => answer,
-                Ok(_) => {
-                    failure = Some(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/peer-identity",
-                        format!("{target} is not a node of {pool}")));
-                    continue;
-                }
-                Err(error) => {
-                    failure = Some(error);
-                    continue;
-                }
-            };
-            match answer {
-                Answer::Acted(acted) => match acted.outcome.outcome()? {
-                    Outcome::Redirect { writer } if hops < HOPS => {
-                        hops += 1;
-                        match self.edge.writer(pool, writer).await? {
-                            Some(writer) => targets.push(writer.record.addr().to_owned()),
-                            None => failure = Some(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-unlisted",
-                                format!("{}'s writer advertises no member record yet; retry", act.name()))),
-                        }
-                    }
-                    Outcome::Redirect { .. } => {
-                        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-moving",
-                            format!("{}'s writer kept moving; retry", act.name())));
-                    }
-                    _ => return Ok(acted),
-                },
-                Answer::Refused(refusal) => {
-                    // Act on Kind::retry(): Never/ResolveFirst return unchanged; Now tries the next candidate
-                    // immediately without reading retry_after; Later returns to the caller's retrier or next
-                    // candidate without reading code text.
-                    match refusal.retry() {
-                        rtdb_value::error::Retry::Never | rtdb_value::error::Retry::ResolveFirst => return Err(refusal),
-                        rtdb_value::error::Retry::Now => failure = Some(refusal),
-                        rtdb_value::error::Retry::Later => {
-                            if let Some(delay) = refusal.retry_after() {
-                                let delay = delay.min(ACT_TIMEOUT);
-                                if !delay.is_zero() {
-                                    tokio::time::sleep(delay).await;
-                                }
-                            }
-                            failure = Some(refusal);
-                        }
-                    }
-                }
-                _ => failure = Some(Anomaly::fault("rtdb.multi/act-answer", "A node answered a lifecycle act with something else")),
-            }
-        }
-        Err(failure.unwrap_or_else(|| {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", format!("No node of {pool} took {}'s act", act.name()))
-        }))
-    }
-}
-
-impl Acts for ControlPlane {
-    fn act<'a>(&'a self, pool: &'a Pool, db: Option<Db>, act: &'a Act) -> Fut<'a, Acted> {
-        Box::pin(ControlPlane::act(self, pool, db, act))
-    }
-
-    fn writer<'a>(&'a self, pool: &'a Pool, writer: KeyDigest) -> Fut<'a, Option<NodeRef>> {
-        Box::pin(async move {
-            Ok(self.edge.writer(pool, writer).await?.map(|candidate| NodeRef {
-                node: candidate.key.node.as_str().to_owned(),
-                addr: Some(candidate.record.addr().to_owned()),
-            }))
         })
     }
 }
@@ -447,38 +657,16 @@ fn asked_window(policy: HistoryPolicy, window_secs: Option<u64>) -> Result<()> {
     }
 }
 
-fn unexpected(outcome: &Outcome) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/act-outcome", format!("The pool answered {outcome:?}; retry"))
+fn unexpected_outcome(outcome: &LifecycleOutcome) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Unavailable,
+        "rtdb.multi/act-outcome",
+        format!("The pool answered {outcome:?}; retry"),
+    )
 }
 
-/// One pool's side of a pool move, as the control process reaches it: each step an act on a node of the pool.
-struct Remote<'a> {
-    plane: &'a ControlPlane,
-    pool: Pool,
-}
-
-impl Remote<'_> {
-    async fn step(&self, name: &str, act: Act) -> Result<Outcome> {
-        let db = self.plane.bound(&self.pool, name).await?;
-        self.plane.act(&self.pool, db, &act).await?.outcome.outcome()
-    }
-}
-
-impl PoolSide for Remote<'_> {
-    fn pool(&self) -> &Pool { &self.pool }
-
-    fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> {
-        Box::pin(self.step(name, Act::MoveOut { name: name.to_owned(), to: to.clone() }))
-    }
-
-    fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome> {
-        // `B` has no name yet: rank for the database itself, which `B`'s timers and wakes will too.
-        Box::pin(async move { self.plane.act(&self.pool, Some(db), &Act::AdoptMoved { name: name.to_owned(), from: from.clone(), db }).await?.outcome.outcome() })
-    }
-
-    fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> {
-        Box::pin(self.step(name, Act::MarkMoved { name: name.to_owned(), to: to.clone() }))
-    }
+fn unexpected_read(answer: &LifecycleReadAnswer) -> Anomaly {
+    Anomaly::fault("rtdb.multi/read-answer", format!("Unexpected lifecycle read answer: {answer:?}"))
 }
 
 /// The control process answers the operator API.
@@ -487,7 +675,7 @@ pub struct ControlHandler {
     pub operator_http2: tokio::sync::mpsc::Sender<Box<dyn Transport>>,
 }
 
-#[async_trait::async_trait]
+#[async_trait]
 impl Handler for ControlHandler {
     fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<Box<dyn Transport>>> {
         Some(&self.operator_http2)
@@ -503,9 +691,12 @@ impl Handler for ControlHandler {
                 }
             }
             peer::Request::DisposeRegisters { key } => {
-                match self.plane.registers().fire_register_disposal(
-                    &self.plane.control.cell, &Pool::new(peer.scope.pool()), &key,
-                ).await {
+                match self
+                    .plane
+                    .registers()
+                    .fire_register_disposal(&self.plane.control.cell, &Pool::new(peer.scope.pool()), &key)
+                    .await
+                {
                     Ok(()) => Answer::Done,
                     Err(error) => Answer::refused(&error),
                 }
@@ -517,147 +708,38 @@ impl Handler for ControlHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            _ => Answer::refused(&Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/not-a-node",
-                "The control process answers operator requests")),
+            _ => Answer::refused(&Anomaly::new(
+                AnomalyCategory::Unsupported,
+                "rtdb.multi/not-a-node",
+                "The control process answers operator requests",
+            )),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }
 }
 
-
-/// Records a birth hint once the name binds the database. A reserved fork uses its pool's attachment instead.
-pub async fn name_database(registers: &Registers, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
-    if registers.control_records().name(pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
-        tracing::debug!(target: "rtdb_multi::lifecycle", %db, name, "The name does not bind the database; named/ is not written");
-        return Ok(());
-    }
-    let records = registers.control_records();
-    let mut existing = records.binding(cell, db).await?;
-    if existing.is_none() {
-        if let PutOutcome::Applied(_) = records.create_named(cell, db, &NamedRecord::new(name)).await? { return Ok(()); }
-        existing = records.binding(cell, db).await?;
-    }
-    if existing.is_some_and(|record| record.name == name) { return Ok(()); }
-    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{db}'s birth record disagrees with {name}'s binding")))
-}
-
-pub async fn drop_named(registers: &Registers, acts: &dyn Acts, pool: &Pool, name: &str) -> Result<Outcome> {
-    let state = registers.control_records().name(pool, name).await?.map(|observed| observed.value);
-    acts.act(pool, state.as_ref().and_then(NameRecord::serving), &Act::Drop { name: name.to_owned() }).await?.outcome.outcome()
-}
-
-/// The operator's evidence for a declared loss, as an admin request carries it (see [`Act::DeclareLost`]).
-#[derive(Clone, Debug)]
-pub struct LossClaim {
-    pub keepers: Vec<String>,
-    pub terminated: Vec<String>,
-    pub statement: String,
-    pub confirmed: bool,
-}
-
-/// A declared loss of the database `name` binds in `pool`, driven by the control process, which alone writes `named/`:
-/// 1. the node makes `D′` and answers the prefix it shares with `D` (`LossStep::Prepare`), deciding nothing;
-/// 2. `D`'s `named/` record keeps the loss `Pending`, and `D′`'s names `D` as the database it succeeds;
-/// 3. the node seals `D` lost to `D′` and moves the name (`LossStep::Seal`);
-/// 4. the loss is `Decided`, and `D`'s kept fork decision moves to `D′`, which its drop then deletes.
-///
-/// A crash anywhere leaves a record a reader answers from its current binding, and the declaration retried completes
-/// it: a `Pending` loss is prepared and sealed again with the same `D′`, which both steps repeat, and a name already on
-/// `D′` finds `D` through `D′`'s record. A loss the seal refuses (`NOT_LOST`, or a `D′` ended first) is forgotten.
-pub async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, pool: &Pool, name: &str, claim: &LossClaim) -> Result<(Outcome, Option<ServingScope>)> {
-    let act = |successor: Db, step: LossStep| Act::DeclareLost {
-        name: name.to_owned(), keepers: claim.keepers.clone(), terminated: claim.terminated.clone(),
-        statement: claim.statement.clone(), confirmed: claim.confirmed, successor, step,
-    };
-    let Some(db) = registers.control_records().name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
-        let acted = acts.act(pool, None, &act(Db(uuid::Uuid::new_v4()), LossStep::Prepare)).await?;
-        return Ok((acted.outcome.outcome()?, acted.scope));
-    };
-    if let Some(lost) = registers.control_records().named(cell, db).await?.and_then(|observed| observed.value.succeeds)
-        && registers.control_records().named(cell, lost).await?.and_then(|observed| observed.value.loss)
-            .is_some_and(|loss| loss.successor == db && loss.stage == LossStage::Pending)
-    {
-        let acted = acts.act(pool, Some(db), &Act::ReadServingScope { name: name.to_owned(), db }).await?;
-        let scope = acted.require_scope(db)?.clone();
-        decide_loss(registers, cell, lost, name).await?;
-        return Ok((Outcome::Created { db }, Some(scope)));
-    }
-    let pending = registers.control_records().named(cell, db).await?.and_then(|observed| observed.value.loss).filter(|loss| loss.stage == LossStage::Pending);
-    let successor = pending.map_or_else(|| Db(uuid::Uuid::new_v4()), |loss| loss.successor);
-    let prepared = acts.act(pool, Some(db), &act(successor, LossStep::Prepare)).await?;
-    match prepared.outcome.outcome()? {
-        Outcome::Created { db: made } if made == successor => {}
-        other => return Ok((other, None)),
-    }
-    let surviving = prepared.surviving
-        .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-prefix", "A prepared loss answered no surviving prefix"))?;
-    let loss = LossRecord { successor, surviving, stage: LossStage::Pending };
-    update_named(registers, cell, db, name, |record| record.loss = Some(loss)).await?;
-    let access = registers.control_records().binding(cell, db).await?.and_then(|named| named.provisioned)
-        .map(|mut provisioned| {
-            provisioned.is_fork = false;
-            provisioned
-        });
-    update_named(registers, cell, successor, name, |record| {
-        record.succeeds = Some(db);
-        record.provisioned.clone_from(&access);
-    }).await?;
-    let scope = match acts.act(pool, Some(db), &act(successor, LossStep::Seal)).await {
-        Ok(acted) => match acted.outcome.outcome()? {
-            Outcome::Created { db: sealed } if sealed == successor => acted.require_scope(successor)?.clone(),
-            other => return Ok((other, None)),
-        },
-        // The node ended `D′` and armed its disposal; nothing names it once its record goes.
-        Err(error) if error.code == NOT_LOST || error.code == LOSS_SUCCESSOR_ENDED => {
-            update_named(registers, cell, db, name, |record| record.loss = None).await?;
-            registers.control_records().forget_named(cell, successor).await?;
-            return Err(error);
-        }
-        Err(error) => return Err(error),
-    };
-    decide_loss(registers, cell, db, name).await?;
-    Ok((Outcome::Created { db: successor }, Some(scope)))
-}
-
-/// Step 4 of [`declare_loss`]: the loss is `Decided`.
-async fn decide_loss(registers: &Registers, cell: &Cell, lost: Db, name: &str) -> Result<()> {
-    let Some(record) = registers.control_records().named(cell, lost).await?.map(|observed| observed.value) else { return Ok(()) };
-    let Some(loss) = record.loss else { return Ok(()) };
-    update_named(registers, cell, lost, name, |record| record.loss = Some(LossRecord { stage: LossStage::Decided, ..loss })).await
-}
-
-/// Applies `change` to `db`'s `named/` record, created for `name` when absent, by compare-and-set.
-async fn update_named(registers: &Registers, cell: &Cell, db: Db, name: &str, change: impl Fn(&mut NamedRecord)) -> Result<()> {
-    for _ in 0..4 {
-        let observed = registers.control_records().named(cell, db).await?;
-        let mut record = observed.as_ref().map_or_else(|| NamedRecord::new(name), |observed| observed.value.clone());
-        change(&mut record);
-        if observed.as_ref().is_some_and(|observed| observed.value == record) { return Ok(()); }
-        let records = registers.control_records();
-        let written = match observed {
-            Some(observed) => records.replace_named(cell, db, &observed.tag, &record).await?,
-            None => records.create_named(cell, db, &record).await?,
-        };
-        if let PutOutcome::Applied(_) = written {
-            return Ok(());
-        }
-    }
-    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{db}'s named record kept changing; retry")))
-}
-
-/// A pool move stays inside one storage domain: the destination's nodes open the database's objects and keys in the
-/// domain they serve, so `to` must serve the domain `from` does. A pool none of whose nodes has started is unknown.
+/// A pool move stays inside one storage domain: the destination's nodes open the database's objects
+/// and keys in the domain they serve, so `to` must serve the domain `from` does.
 async fn same_domain(registers: &Registers, from: &Pool, to: &Pool) -> Result<()> {
     let (source, destination) = (served_domain(registers, from).await?, served_domain(registers, to).await?);
-    if source == destination { return Ok(()) }
-    Err(Anomaly::incorrect("rtdb.multi/move-domain",
-        format!("Pool {from} serves storage domain {source} and pool {to} serves {destination}: a move stays inside one domain")))
+    if source == destination {
+        return Ok(());
+    }
+    Err(Anomaly::incorrect(
+        "rtdb.multi/move-domain",
+        format!("Pool {from} serves storage domain {source} and pool {to} serves {destination}: a move stays inside one domain"),
+    ))
 }
 
 async fn served_domain(registers: &Registers, pool: &Pool) -> Result<Domain> {
-    let records = crate::records::ControlRecords::new(Arc::clone(registers.shared().objects().store()));
-    records.pool_domain(pool).await?.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown",
-        format!("Pool {pool} has not bound a storage domain: none of its nodes has started")))
+    let records = ControlRecords::new(Arc::clone(registers.shared().objects().store()));
+    records.pool_domain(pool).await?.ok_or_else(|| {
+        Anomaly::new(
+            AnomalyCategory::Unavailable,
+            "rtdb.multi/pool-domain-unknown",
+            format!("Pool {pool} has not bound a storage domain: none of its nodes has started"),
+        )
+    })
 }
 
 #[cfg(test)]
@@ -677,7 +759,7 @@ mod tests {
         use rtdb_store::memory::MemoryStore;
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
-        let records = crate::records::ControlRecords::new(Arc::clone(registers.shared().objects().store()));
+        let records = ControlRecords::new(Arc::clone(registers.shared().objects().store()));
         records.bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();
         records.bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();
         records.bind_pool_domain(&green, &Domain::new("d2")).await.unwrap();
@@ -725,6 +807,9 @@ mod tests {
         assert!(check_history_window(Duration::from_secs(1)).is_ok());
         assert!(check_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).is_ok());
         assert_eq!(check_history_window(Duration::ZERO).unwrap_err().code, "rtdb.multi/history-window");
-        assert_eq!(check_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(
+            check_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code,
+            "rtdb.multi/history-window"
+        );
     }
 }

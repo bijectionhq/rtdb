@@ -1595,6 +1595,18 @@ impl ControlRecords {
         Ok(self.members().read(&key).await?.map(|tagged| tagged.value))
     }
 
+    /// Whether `peer` is a current node of `pool`: its certificate names `pool`, and an unexpired
+    /// member record advertises its writer key.
+    pub async fn admits_pool_node(&self, pool: &Pool, now_millis: Millis, peer: &rtdb_identity::Certified) -> bool {
+        if peer.scope.pool() != pool.as_str() {
+            return false;
+        }
+        let node = NodeId::new(peer.node.to_string());
+        self.read_member(pool, &node).await.is_ok_and(|member| {
+            member.is_some_and(|record| record.writer_key() == Some(peer.key) && record.expires_at_millis > now_millis)
+        })
+    }
+
     /// Lists and reads all member records advertised in `pool`.
     pub async fn list_members(&self, pool: &Pool) -> Result<Vec<MemberRecord>> {
         let prefix = ControlFamily::Member.prefix(pool.as_str(), &[])?;

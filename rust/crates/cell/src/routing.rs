@@ -13,14 +13,13 @@ use rtdb_store::{PutOutcome, Tag, register::{Cell, Db, Millis, Pool, Tagged}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::Outcome;
-use crate::lifecycle::{CellLifecycle, millis};
+use crate::lifecycle::millis;
 use crate::membership::Membership;
 use crate::membership::pool::{MemberStatus, PoolMembership};
 use crate::name::DatabaseName;
 use crate::rank::{Candidate, K};
 use crate::records::{ControlRecords, MemberRecord, NameRecord, RouteRecord};
 use crate::registers::Registers;
-use crate::seam::Fut;
 
 /// Canonical lowercase hex formatting of a 32-byte writer key digest (I05-29: one helper).
 pub fn writer_key_hex(digest: [u8; 32]) -> String {
@@ -270,44 +269,6 @@ impl CellRouter {
     }
 }
 
-/// One pool's side of a pool move.
-pub trait PoolSide: Send + Sync {
-    fn pool(&self) -> &Pool;
-    fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome>;
-    fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome>;
-    fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome>;
-}
-
-impl PoolSide for CellLifecycle {
-    fn pool(&self) -> &Pool {
-        CellLifecycle::pool(self)
-    }
-    fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> {
-        Box::pin(CellLifecycle::move_out(self, name, to))
-    }
-    fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome> {
-        Box::pin(CellLifecycle::adopt_moved(self, name, from, db))
-    }
-    fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> {
-        Box::pin(CellLifecycle::mark_moved(self, name, to))
-    }
-}
-
-impl<T: PoolSide + ?Sized> PoolSide for Arc<T> {
-    fn pool(&self) -> &Pool {
-        (**self).pool()
-    }
-    fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> {
-        (**self).move_out(name, to)
-    }
-    fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome> {
-        (**self).adopt_moved(name, from, db)
-    }
-    fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> {
-        (**self).mark_moved(name, to)
-    }
-}
-
 /// Conditional route operations and cross-pool coordination.
 pub struct RouteControl {
     pub registers: Registers,
@@ -346,10 +307,6 @@ impl RouteControl {
         }
     }
 
-    async fn move_route(&self, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<()> {
-        self.registers.control_records().move_route(&self.cell, name, from, to, db).await
-    }
-
     pub async fn route_record(&self, name: &str) -> Result<Tagged<RouteRecord>> {
         self.registers.control_records().read_route(&self.cell, name).await?.ok_or_else(|| {
             Anomaly::new(
@@ -358,62 +315,6 @@ impl RouteControl {
                 format!("{name} has no route"),
             )
         })
-    }
-
-    pub async fn pool_move(
-        &self,
-        name: &str,
-        a: &(impl PoolSide + ?Sized),
-        b: &(impl PoolSide + ?Sized),
-    ) -> Result<()> {
-        let db = match self.registers.control_records().name(a.pool(), name).await?.map(|observed| observed.value) {
-            Some(NameRecord::Bound { db, .. }) => db,
-            Some(NameRecord::Moved { db: moved, pool }) if pool == *b.pool() => {
-                let Some(db) = self
-                    .registers
-                    .control_records()
-                    .name(b.pool(), name)
-                    .await?
-                    .and_then(|observed| observed.value.serving())
-                    .filter(|db| *db == moved)
-                else {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb.multi/move",
-                        format!("{name} is moving"),
-                    ));
-                };
-                db
-            }
-            _ => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::NotFound,
-                    "rtdb.multi/unknown-name",
-                    format!("{name} is not bound in {}", a.pool()),
-                ));
-            }
-        };
-        match a.move_out(name, b.pool()).await? {
-            Outcome::Elsewhere { pool } if pool == *b.pool() => {}
-            Outcome::Done => {}
-            other => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    "rtdb.multi/move",
-                    format!("{name}: the old pool answered {other:?}"),
-                ));
-            }
-        }
-        if b.adopt_moved(name, a.pool(), db).await? != Outcome::Done {
-            return Err(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.multi/move",
-                format!("{name}: the destination did not adopt the database"),
-            ));
-        }
-        self.move_route(name, a.pool(), b.pool(), db).await?;
-        a.mark_moved(name, b.pool()).await?;
-        Ok(())
     }
 }
 

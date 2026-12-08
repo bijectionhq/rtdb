@@ -560,21 +560,21 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_drop_cannot_seal_before_recording_its_deadline(self):
-        record = "self.record_drop_with_origin(db, origin, None).await?;"
-        parked = "ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;"
+        evidence = "PostSealRecord::DropEvidence(record),"
         self.check_rejected_replacements(
-            "drop-deadline", "a parked drop records the deadline before its terminal seal",
-            f"{record}\n                {parked}", (f"{parked}\n                {record}",),
+            "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
+            evidence, ("// omitted",),
         )
+        plan = ("let plan = SealPlan::for_drop(\n"
+                "            &standing,\n"
+                "            dropped,\n"
+                "            SealOp::End { expected_version: version, decision },\n"
+                "            version + 1,\n"
+                "            lsn,\n"
+                "        );")
         self.check_rejected_replacements(
-            "drop-deadline", "the awake operator and API drop records the deadline before the terminal seal",
-            f"{record}\n                let parked = self.park_locked(db).await?;",
-            ("let parked = self.park_locked(db).await?;",),
-        )
-        self.check_rejected_replacements(
-            "drop-deadline", "an unbound timer records the deadline before ending the head",
-            "self.record_drop(db).await?;\n                match self.seal(db, version, decide::end(through)).await? {",
-            ("match self.seal(db, version, decide::end(through)).await? {",),
+            "drop-deadline", "an unbound end seals via SealPlan::for_drop",
+            plan, (plan.replace("SealPlan::for_drop", "SealPlan::unbracketed"),),
         )
 
     def test_drop_record_cannot_replace_the_first_deadline(self):
@@ -632,10 +632,6 @@ class ShellTests(unittest.TestCase):
             "proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros",
             ("proof: dropped.encode_to_vec(), unreadable_by_micros: retry_deadline",),
         )
-        self.check_rejected_replacements(
-            "drop-deadline", "a persisted drop receipt is selected only through its exact origin",
-            ".filter(|record| record.origin == *origin)", ("",),
-        )
 
     def test_drop_paging_covers_every_unfinished_disposal_outcome(self):
         condition = "if !matches!(step, Ok(None)) {\n            self.page_unfinished_drop(ended.db()).await;\n            return step;\n        }"
@@ -675,7 +671,7 @@ class ShellTests(unittest.TestCase):
 
     def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
         shell = "staging-disposal"
-        admission = "self.arm(&due, Some(&token)).await?;\n        let writing = stages.start(preparing).await?;"
+        admission = "self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;\n        let writing = stages.start(preparing).await?;"
         self.check_rejected_replacements(
             shell, "the staging timer is durable before admission and the write precedes its completion",
             admission, ("\n        ".join(reversed(admission.splitlines())),),
@@ -719,17 +715,17 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the unborn fence is built from the matching Logkeeper CAS reply",
-            "ForkDiscardFence::Unborn(receipt.bytes()),",
-            ("ForkDiscardFence::Unborn(UnbornFenceReceipt::decode(&retirement.receipt().bytes()).unwrap().bytes()),",),
+            "Ok(RetireOutcome::Unborn(receipt.bytes()))",
+            ("Ok(RetireOutcome::Unborn(retirement.receipt().bytes()))",),
         )
         self.check_rejected_replacements(
             shell, "the unsealed fork witness requires a checked drop at the inherited cut",
             "if ended.end != inherited { return Err(not_ended(db)); }", ("",),
         )
         self.check_rejected_replacements(
-            shell, "reclaim checks the stored receipt against the reserved child and discard order",
-            "LogEnded::retired_unborn(&retirement, &receipt).map_err(|_| fork_conflict())?",
-            ("LogEnded::retired_unborn(&receipt)",),
+            shell, "discard reclaims on the named reservation feed key",
+            "self.heads.retire_unborn(child, order, &expected_feed_key).await?",
+            ("self.heads.retire_unborn(child, order, &target.feed_key).await?",),
         )
         self.check_rejected_replacements(
             shell, "the unborn end requires the receipt of the expected retirement request",
@@ -1166,22 +1162,22 @@ class ShellTests(unittest.TestCase):
             check for check in json.loads((RULES / "lifecycle-receipts.json").read_text())["checks"]
             if "lifecycle admission never synthesizes a hardcoded control pool or armed_by" in check.get("forbid", {})
         )
-        relative, = forbid_check["paths"]
-        source = (ROOT / relative).read_text()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            target = root / relative
-            target.parent.mkdir(parents=True)
-            trial = root / "lifecycle-receipts.json"
-            trial.write_text(json.dumps({"checks": [{"paths": [relative], "forbid": forbid_check["forbid"]}]}))
-            target.write_text(source)
-            self.assertEqual(check_shell(root, trial), [])
-            for injected in ('Pool::new("control")', 'armed_by: "control"'):
-                with self.subTest(injected=injected):
-                    target.write_text(source + f"\n// {injected}\n")
-                    failures = check_shell(root, trial)
-                    self.assertEqual(len(failures), 1, failures)
-                    self.assertIn("forbidden lifecycle admission never synthesizes a hardcoded control pool or armed_by", failures[0])
+        for relative in forbid_check["paths"]:
+            source = (ROOT / relative).read_text()
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                target = root / relative
+                target.parent.mkdir(parents=True)
+                trial = root / "lifecycle-receipts.json"
+                trial.write_text(json.dumps({"checks": [{"paths": [relative], "forbid": forbid_check["forbid"]}]}))
+                target.write_text(source)
+                self.assertEqual(check_shell(root, trial), [])
+                for injected in ('Pool::new("control")', 'armed_by: "control"'):
+                    with self.subTest(path=relative, injected=injected):
+                        target.write_text(source + f"\n// {injected}\n")
+                        failures = check_shell(root, trial)
+                        self.assertEqual(len(failures), 1, failures)
+                        self.assertIn("forbidden lifecycle admission never synthesizes a hardcoded control pool or armed_by", failures[0])
 
     def test_a_restore_chain_page_is_linked_from_its_start_to_an_authenticated_end(self):
         shell = "restore-chain"
@@ -1401,16 +1397,12 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("an unborn end requires the expected retirement receipt",
              "        if *receipt != request.receipt() { return Err(not_ended(db)); }\n", ""),
-            ("the unborn end is rebuilt from the order and checked against the stored receipt",
-             "LogEnded::retired_unborn(&retirement, &receipt)",
-             "LogEnded::retired_unborn(&RetireUnborn { child: receipt.child.clone(), feed_key: receipt.feed_key.clone(), "
-             "reservation: receipt.reservation, decision: receipt.decision }, &receipt)"),
             ("the unborn fence is the matching receipt of the retirement derived from the child, reserved feed key and discard order",
              "RetireUnbornOutcome::RetiredUnborn(receipt) if receipt == retirement.receipt() =>",
              "RetireUnbornOutcome::RetiredUnborn(receipt) =>"),
             ("the retirement names the child, its reserved feed key and the order's reservation and decision",
-             "reservation: order.reservation, decision: order.decision })",
-             "reservation: order.decision, decision: order.decision })"),
+             "reservation: order.reservation, decision: order.decision };",
+             "reservation: order.decision, decision: order.decision };"),
             ("an unborn end records, retires and tombstones like other ends",
              "EndKind::Unborn => Ok(CheckedEnding::unborn(database)),",
              "EndKind::Unborn => Ok(CheckedEnding::dropped(database, ended.end().0, None)),"),
@@ -4366,48 +4358,21 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_terminal_recovery_checks_exact_kept_evidence(self):
-        guard = "if at != Lsn(0) && !keep_seal(registers, cell, log, decision, parked).await? {"
         checks = (
-            ("terminal settlement requires verified evidence except for an empty log", guard,
-             guard.replace("!keep_seal(registers, cell, log, decision, parked).await?", "false")),
-            ("terminal settlement requires verified evidence except for an empty log", guard,
-             guard.replace("at != Lsn(0) && ", "")),
-            ("the original decider checks the cut and uses the shared settlement",
-             "settle_sealed(registers, cell, log, &deciding, &decision, parked).await?;",
-             "settle(registers, cell, db, &deciding, deciding.value.sealed()).await?;"),
-            ("terminal recovery keeps verified evidence before settling another decision",
-             "Some(Answer::Sealed { end }) if end == at => {", "Some(Answer::Sealed { .. }) => {"),
-            ("the terminal fence certificate matches the settled head and its epoch",
-             "parked.verify(log.db.db, writer_epoch, at, chain, log.verifier.as_ref()).as_ref() == Some(checkpoint)", "true"),
-            ("the terminal fence certificate matches the settled head and its epoch",
-             "writer_epoch > 0 && writer_epoch < head.version.0", "true"),
+            ("the terminal seal writes create-only evidence before the End head seal",
+             "self.records.terminal_evidence().create(&key, &evidence).await?",
+             "Ok::<_, Anomaly>(PutOutcome::Applied(Default::default()))?"),
             ("missing terminal evidence retries through lifecycle routing",
              " | UnavailableKind::TerminalUnsealed)", ")"),
-            ("the kept writer seal verifies and its batch holds the cut",
-             " && seal.verifies_batch(&writer.genesis.header())", ""),
-            ("terminal recovery uses a competing seal only after checking the stored winner",
-             "PutOutcome::Conflict => Ok(terminals.terminal_seal(cell, db).await?.as_ref().is_some_and(check)),",
-             "PutOutcome::Conflict => Ok(true),"),
-            ("the terminal lifecycle looks up evidence at the observed head's cut",
-             "self.parked_seal_at(db, &current.value, current.value.recorded()).await?",
-             "self.parked_seal_at(db, &current.value, logkeeper_contract::Lsn(decision.expected.position)).await?"),
         )
         for law, original, replacement in checks:
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
     def test_terminal_fence_is_kept_from_the_parked_register(self):
-        for law, original, replacement in (
-            ("terminal fence evidence comes from the parked register for the settled epoch and chain",
-             "match registers.control_records().parked_seal(cell, db).await? {",
-             "match fence_from_ended_head(&head.value) {"),
-            ("the terminal fence certificate matches the settled head and its epoch",
-             "*end == at && *settled_chain == chain", "*end == at"),
-            ("terminal recovery checks evidence already stored",
-             "return Ok(check(&kept));", "return Ok(true);"),
-            ("fence-backed evidence verifies the bound checkpoint under trusted keeper identities",
-             "checkpoint.verify_evidence(verifier).ok()?;", ""),
-        ):
-            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "seal-evidence", "fence-backed evidence verifies the bound checkpoint under trusted keeper identities",
+            "checkpoint.verify_evidence(verifier).ok()?;", ("",),
+        )
 
         law = "fence-backed evidence binds the database, epoch, cut and chain"
         for guard in ("self.writer_epoch == writer_epoch", "checkpoint.db.db == database",
@@ -4428,9 +4393,8 @@ class ShellTests(unittest.TestCase):
             ("parked batch coverage requires Exact evidence",
              "let Some(proto::parked_head::Evidence::Exact(exact)) = &parked.evidence",
              "let Some(proto::parked_head::Evidence::FenceBacked(exact)) = &parked.evidence"),
-            ("the terminal receipt returns the checked evidence from its create-only register",
-             "let kept = registers.shared().terminals().terminal_seal(cell, Db(log.database())).await?;",
-             "let kept = find_current_seal(log, at).await?;"),
+            ("the terminal receipt returns the verified evidence from its create-only register",
+             "if evidence.digest() != expected_digest {", "if false {"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
@@ -4444,23 +4408,22 @@ class ShellTests(unittest.TestCase):
 
     def test_public_terminal_replay_uses_the_retained_database_and_pool(self):
         for original, replacement in (
-            ("let kept = match terminals.terminal(&self.cell, db).await?",
-             "let kept = match terminals.terminal(&self.cell, replacement_db).await?"),
-            ("if !caller.admits(&kept.value.pool) {", "if false {"),
-            ("self.acts.act(&kept.value.pool, Some(db), &act)", "self.acts.act(&replacement_pool, Some(db), &act)"),
+            ("let LifecycleReadRequest { name, pool, read } = request;\n        if !caller.admits_pool(&pool) {",
+             "let LifecycleReadRequest { name, pool, read } = request;\n        if false {"),
+            ("if !self.authorizer.admits(caller.principal(), &name, LifecycleVerb::Read).await? {", "if false {"),
         ):
             self.check_rejected_replacements(
-                "terminal-split", "terminal replay retries the retained decision around the name lookup and uses that decision’s pool",
+                "terminal-split", "terminal replay checks pool scope and dispatches without a receipt",
                 original, (replacement,),
             )
         for law, original, replacement in (
-            ("terminal replay checks the recorded pool and returns only a standing decision",
-             "record.value.pool.as_str() != log.db.pool.as_str()", "false"),
+            ("terminal replay returns only a standing ended decision with verified evidence",
+             "Standing::Live { .. } => Ok(TerminalReplay::NoDecision),",
+             "Standing::Live { .. } => Ok(TerminalReplay::Gone),"),
             ("the terminal drop preserves the recorded pool and name by database id",
              "record: dropping, ..current.value", "record: dropping, ..replacement_scope"),
-            ("a new terminal order resolves only through its serving database",
-             "let act = Act::SealTerminal { name: resolved.name.clone(), decision, replay: false };",
-             "let act = Act::ReplayTerminal { name: resolved.name.clone(), db: resolved.db, decision };"),
+            ("a new terminal order dispatches through LifecycleDesk",
+             "if evidence.database != *db {", "if false {"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
@@ -4479,9 +4442,9 @@ class ShellTests(unittest.TestCase):
             ("an erase retries from its kept seal and returns the winning bytes",
              "if at < self.database.state().log_floor", "if false"),
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
-             "self.keep_parked_exact(db, head.version.0, seal).await?;", ""),
+             "self.keep_parked_exact(db, head.version.0, &exact).await?,", "(),"),
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
-             "keep_parked_fence(&self.registers, &self.options.cell, &log, &head, head.version.0).await?;", ""),
+             "keep_parked_fence(&self.registers, &self.cell, &self.log(db), &head, head.version.0).await?,", "(),"),
             ("a parked seal must match the committed checkpoint and hold the cut",
              "seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain",
              "seal.holds(at) && seal.last == checkpoint.through"),
@@ -4575,22 +4538,20 @@ class ShellTests(unittest.TestCase):
             ("terminal expected time compares the full options", "-> bool { expected == recorded }",
              ("-> bool { recorded.is_none() || expected == recorded }",)),
             ("only a confirmed fork admits the successor order",
-             "let birth = self.storage.forks.child_birth(db, successor).await?;",
-             ("let birth = rtdb_unit_store::crypt::lineage::ChildBirth::Forked { at: expected.position, as_of: None };",)),
+             "decide::successor_fork(birth, &expected)",
+             ("SuccessorFork::At",)),
             ("a local writer is parked before routing and an ended local head uses recovery",
-             "Place::Ended { moved: None } => TerminalMode::Recover,",
-             ("Place::Ended { moved: None } => TerminalMode::Order,",)),
+             "Ok(self.seats.park(db).await?.version.0)",
+             ("Ok(version)",)),
             ("a local writer is parked before routing and an ended local head uses recovery",
-             "self.park(db).await?;", ("",)),
-            ("recovery refuses an absent or refused register before begin",
-             "if mode == TerminalMode::Recover && matches!(record, None | Some(TerminalRecord::Refused { .. }))",
-             ("if mode == TerminalMode::ReplayOnly && matches!(record, None | Some(TerminalRecord::Refused { .. }))",)),
+             "SealOp::End { expected_version, decision } => {\n                let version = self.parked_version(db, expected_version).await?;",
+             ("SealOp::End { expected_version, decision } => {\n                let version = expected_version;",)),
             ("only an absent or refused register begins a new decision",
              "Some(TerminalRecord::Deciding(_)) => Begin::Busy,",
              ("Some(TerminalRecord::Deciding(_)) => Begin::Decide,",)),
             ("the terminal ending passes the requested position to the versioned seal",
-             "terminal::decision(expected_end, decision.memo().ok_or_else(undecided)?.encode())",
-             ("terminal::decision(Lsn(0), decision.memo().ok_or_else(undecided)?.encode())",)),
+             "expected_end: through,\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",
+             ("expected_end: Lsn(0),\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",)),
             ("a cut with no batch time returns absence", "if position == 0 { return Ok(None); }",
              ("if position == 0 { return Err(unretained()); }",)),
             ("the batch predecessor returns absence when no event was found",
@@ -4645,9 +4606,9 @@ class ShellTests(unittest.TestCase):
     def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
         for law, original, replacement in (
             ("waking a cold head passes its declared loss birth into seat acquisition",
-             "self.seal_hot(db, current.version, loss_birth).await", "self.seal_hot(db, current.version, None).await"),
+             "self.seal_hot(db, current.head.version, loss_birth).await", "self.seal_hot(db, current.head.version, None).await"),
             ("hot seal delegates directly to Seat::seal_hot",
-             "match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_birth).await?",
+             "match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_birth.clone()).await?",
              "match log.seal(expected, next.clone()).await"),
             ("scoped Heads reads the signed fork or loss birth from the same observation",
              "head.fork_birth(&log.db).map_err(log_error)?", "None"),
@@ -4892,8 +4853,8 @@ class ShellTests(unittest.TestCase):
             ("custody checks the signed birth before opening its filter digest",
              "if !opening.verifies(digest).map_err(|_| SealRefused::Malformed)? {", "if false {"),
             ("the split receipt copies the ordered child digests and explicit source",
-             "database_id: wire(source.database), position: source.cut.position, time_micros: source.cut.time_micros,",
-             "database_id: wire(source.database), position: 0, time_micros: source.cut.time_micros,"),
+             "database_id: wire(source.database),\n            position: source.cut.position,\n            time_micros: source.cut.time_micros,",
+             "database_id: wire(source.database),\n            position: 0,\n            time_micros: source.cut.time_micros,"),
             ("the pool feed roundtrips the ordered split digests",
              "filter_digest: Bytes::copy_from_slice(digest),", "filter_digest: Bytes::new(),"),
             ("fork filter enforces sorted disjoint non-adjacent entries and canonical bytes",
@@ -4979,24 +4940,18 @@ class ShellTests(unittest.TestCase):
     def test_split_children_require_their_reserved_fork_at_the_exact_cut(self):
         for law, original, replacement in (
             ("each split child has an eligible completed fork reservation",
-             "retry_record(&self.registers, &reservation.pool, &reservation.owner)", "retry_record(&self.registers, self.pool(), &reservation.owner)"),
+             "rtdb_log::checked_head(&child_log, &head.value)?;", ""),
             ("each split child has an eligible completed fork reservation",
-             "retry.value.request == reservation.request", "true"),
-            ("each split child has an eligible completed fork reservation",
-             "retry.value.outcome.is_some()", "true"),
-            ("each split child has an eligible completed fork reservation",
-             ">= retry.value.expires_at", "> retry.value.expires_at"),
+             "if matches!(&head.value, Head::End { cause, .. } if !matches!(cause, EndCause::Moved { .. })) {",
+             "if false {"),
             ("a split without an explicit source requires at least two children",
-             "let min_children = if source.is_some() { 1 } else { 2 };", "let min_children = 1;"),
+             "let min_children = if self.split_source.is_some() { 1 } else { 2 };", "let min_children = 1;"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "source.map_or((db, decision.expected), |source| (source.database, source.cut))", "(db, decision.expected)"),
+             "rtdb_unit_store::crypt::lineage::child_birth(buffers.object_store().as_ref(), source_db.0, child.0).await?,",
+             "rtdb_unit_store::crypt::lineage::child_birth(buffers.object_store().as_ref(), db.0, child.0).await?,"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "self.storage.forks.child_birth(source_db, *child).await?", "self.storage.forks.child_birth(db, *child).await?"),
-            ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "point.cut.basis.database.0 != source_db.0.into_bytes() || birth.child().0 != child.0.into_bytes()", "birth.child().0 != child.0.into_bytes()"),
-            ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "point.cut.basis.version.0 != source_cut.position || point.time_micros() != source_cut.time_micros",
-             "point.cut.basis.version.0 != decision.expected.position || point.time_micros() != decision.expected.time_micros"),
+             "point.cut.basis.database.0 != source_db.0.into_bytes() || birth.child().0 != child.0.into_bytes()",
+             "birth.child().0 != child.0.into_bytes()"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
              "point.cut.basis.version.0 != source_cut.position || point.time_micros() != source_cut.time_micros",
              "point.cut.basis.version.0 != source_cut.position"),
@@ -5019,15 +4974,11 @@ class ShellTests(unittest.TestCase):
             "held_digest == asked_digest", ("true",),
         )
         for law, original, replacement in (
-            ("the Exact evidence of a split verifies in the parent database",
-             "writer.genesis.db.same_database(&log.db)", "true"),
-            ("positive split settlement checks the actual fenced end",
-             "EndCause::Terminal { last: None, .. } | EndCause::Split { .. }", "EndCause::Terminal { last: None, .. }"),
             ("a split receipt preserves the asked cause and verifies its parent Exact seal",
              "sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)", "false"),
-            ("terminal replay retries the retained decision around the name lookup and uses that decision’s pool",
-             "let act = Act::ReplayTerminal { name: kept.value.name, db, decision };",
-             "let act = Act::SealTerminal { name: kept.value.name, decision, replay: false };"),
+            ("a dropped terminal database replays through its retained decision",
+             "read: LifecycleRead::ReplayTerminal { db },",
+             "read: LifecycleRead::Head { db },"),
         ):
             self.check_rejected_replacements("terminal-split", law, original, (replacement,))
 
@@ -5416,7 +5367,7 @@ class ShellTests(unittest.TestCase):
             ("each floor CAS attempt refuses a raise against an ended head",
              "if matches!(head.value, Head::End { .. }) {", ("if false {",)),
             ("an erase timer runs the erase pass regardless of lifecycle",
-             "self.requests.erase(db).await?;", ("if !held { self.requests.erase(db).await?; }",)),
+             "self.work.erase(db).await?;", ("if !held { self.work.erase(db).await?; }",)),
             ("the predicate job completes from the exact retained terminal root",
              "decision.expected.position == through", ("decision.expected.position >= through",)),
         ):
@@ -5441,10 +5392,9 @@ class ShellTests(unittest.TestCase):
             )
 
     def test_terminal_disposal_cannot_take_the_duration_from_the_request(self):
-        decision = "let decision = ordered;"
         self.check_rejected_replacements(
             "terminal-disposal", "hold settlement uses the registered duration and the keepers' sealing time",
-            decision, ("let decision = request;",),
+            "Duration::from_secs(evidence.retain_for)", ("Duration::from_secs(0)",),
         )
         self.check_rejected_replacements(
             "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
@@ -5459,7 +5409,11 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):
-        result = ('return Err(Anomaly::new(AnomalyCategory::NotFound, CUT_UNSEALABLE, "The fork cut is past the parent\'s terminal end"));\n'
+        result = ('            return Err(Anomaly::new(\n'
+                  '                AnomalyCategory::NotFound,\n'
+                  '                CUT_UNSEALABLE,\n'
+                  '                "The fork cut is past the parent\'s terminal end",\n'
+                  '            ));\n'
                   '        }\n'
                   '        Ok(true)')
         self.check_rejected_replacements(
@@ -5620,9 +5574,9 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
-        guard = "if self.cell.writer(db).is_some_and(|writer| writer.seat.needs_reseal()) {\n"
+        guard = "if self.needs_reseal(db) {\n"
         reseal = "            self.reseal(db).await;\n"
-        recheck = "            again |= self.cell.writer(db).is_some_and(|writer| writer.seat.needs_reseal());"
+        recheck = "            again |= self.needs_reseal(db);"
         self.check_rejected_replacements(
             "seat-roll", "the writer tick requests reseal when the seat needs it",
             guard + reseal + recheck, ("if true {\n" + reseal + recheck, guard + recheck, guard + reseal),
@@ -6009,19 +5963,12 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):
-        wake = ("let admission = self.admission(db).await?;\n"
-                "            require(admission, &self.db_log(db).db)?;\n"
-                "            match self.seal_me(db, &current).await? {\n"
-                "                Ok(sealed) => return self.install(db, sealed, current.value, admission).await,")
-        after = ("match self.seal_me(db, &current).await? {\n"
-                 "                Ok(sealed) => {\n"
-                 "                    let admission = self.admission(db).await?;\n"
-                 "                    return self.install(db, sealed, current.value, admission).await;\n"
-                 "                },")
+        wake = ("let (_, _, standing) = self.heads.read_standing(db).await?;\n"
+                "            seat_grant(&standing, kind)?;")
         self.check_rejected_replacements(
             "suspension", "wake reads admission after the head and before the seal", wake,
-            (wake.replace("current.value, admission", "current.value, WriterAdmission::Serving { retired_through: 0 }"),
-             after),
+            ("let standing = Standing::default();",
+             wake.replace("seat_grant(&standing, kind)?;", "")),
         )
         admission = "self.database.require_admitted(transact_kind(request))?;\n        self.require_available_for_admission()?;\n        self.reserve_unpublished(request.tables()"
         self.check_rejected_replacements(
@@ -6086,7 +6033,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "suspension", "the new writer uses its sampled admission",
-            "database.open_writer_with_grant(won, SeatGrant::from_admission(admission)).await?;",
+            "database.open_writer_with_grant(won, grant).await?;",
             ("database.open_writer(won).await?;",),
         )
         self.check_forbidden_replacements(
@@ -6097,27 +6044,26 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_suspension_routes_retries_and_retires_the_observed_head(self):
-        guard = "self.retries.begin(&id, &fingerprint, None, None).await?;"
-        terminal = "registers.control_records().suspension_admission(cell, Db(log.database())).await?.require_unsuspended(&log.db)?;"
-        observed = "let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;"
         evidence = "return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;"
         for law, original, replacement in (
             ("a retained retry outcome is returned before the lifecycle request drives again",
-             "Begun::Recorded(outcome) => return outcome.into_result()?,",
-             "Begun::Recorded(_) => return Err(unavailable()),"),
+             "ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),",
+             "ReceiptAdmissionStep::Replay(_) => return Err(unavailable()),"),
             ("the adapter renders every fresh or retained typed cell outcome for the requested verb",
-             "Ok(outcome) => render(verb, fork_request, &outcome).unwrap_or_else(|error| Err(refusal(&error))),",
-             "Ok(_) => Err(unavailable()),"),
+             "let cell_req = LifecycleRequest::Suspend {\n                    name,\n                    pool: self.pool.clone(),\n                    db: scope.database_id,\n                    identity,\n                };\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),",
+             "let cell_req = LifecycleRequest::Suspend {\n                    name,\n                    pool: self.pool.clone(),\n                    db: scope.database_id,\n                    identity,\n                };\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(_) => Err(unavailable()),"),
             ("a matching resume retry reuses its register decision",
              "ResumeStep::Answer { resume: resume.clone(), successor_epoch: *successor_epoch }",
              "ResumeStep::Busy"),
             ("the suspend retry uses its register decision after reserving the key",
-             f"{guard}\n                return self.suspension(caller, scope.reference()?, "
-             "SuspensionCommand::Suspend(retry_key)).await;",
-             "return self.suspension(caller, scope.reference()?, SuspensionCommand::Suspend(retry_key)).await;"),
-            ("a terminal seal checks admission after rereading the head", terminal, ""),
-            ("resume clears at the verified park before waking", observed,
-             "let retired_through = parked.head.version.0;"),
+             "ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),",
+             "ReceiptAdmissionStep::Replay(_) => {},"),
+            ("a terminal seal checks admission after rereading the head",
+             "current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;\n        if matches!(current, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {",
+             "current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;\n        if false {"),
+            ("resume clears at the verified park before waking",
+             "let successor_epoch = retired_through + 1;",
+             "let successor_epoch = retired_through;"),
             ("Directory reads go directly to their evidence route", evidence,
              f"call.bound_scope().await?;\n            {evidence}"),
         ):
@@ -6129,7 +6075,7 @@ class ShellTests(unittest.TestCase):
         )
         relative, = forbid_check["paths"]
         source = (ROOT / relative).read_text()
-        anchor = "Ok(outcome) => render(verb, fork_request, &outcome)"
+        anchor = "fn render_terminal_replay("
         self.assertEqual(source.count(anchor), 1)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -6154,35 +6100,18 @@ class ShellTests(unittest.TestCase):
              "retired_through >= suspension.scope.writer_epoch", "true"),
             ("the resumed epoch must exceed every retired epoch",
              "successor_epoch > *retired_through", "successor_epoch >= *retired_through"),
-            ("the parked range witness ends at the sealed head",
-             "Some(SegmentReading::Erasure { from, end }) if end == through => Some(from),",
-             "Some(SegmentReading::Erasure { from, .. }) => Some(from),"),
-            ("a parked tail drop requires its register record",
-             "if recorded {\n                self.drop_parked_segment(segment, &head).await?;",
-             "if true {\n                self.drop_parked_segment(segment, &head).await?;"),
             ("either parked checkpoint retains a local undropped segment",
              "    let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;",
              "    let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };"),
-            ("the park reads the retained prefix before parking and reads the new suffix thereafter",
-             "let before = self.read_recorded(db, suspension, ReadTo::Head).await?;", "let before = None;"),
-            ("the park reads the retained prefix before parking and reads the new suffix thereafter",
-             "Some(_) => self.read_tail(db, suspension).await?,", "Some(_) => before,"),
             ("resume clears at the verified park before waking",
-             "(_, Some(from)) => observed.value.verified(from, resumed.position).ok_or_else(busy)?,",
-             "(_, Some(_)) => observed.value.clone(),"),
+             "StandingEvent::BeginResume { expected_head, retire_through }",
+             "StandingEvent::BeginResume { expected_head, retire_through: 0 }"),
             ("dropping covered segments honours suspension retention",
              "drop_covered(&coverage, roots.as_ref(), database.drop_limit().min(ceiling),",
              "drop_covered(&coverage, roots.as_ref(), Lsn(u64::MAX).min(ceiling),"),
             ("dropping covered segments honours suspension retention",
              "drop_covered(&coverage, roots.as_ref(), database.drop_limit().min(ceiling),",
              "drop_covered(&coverage, roots.as_ref(), database.drop_limit(),"),
-            ("recorded reads refuse unread ranges and retry gaps from the verified cut",
-             "if let SegmentReading::Unread { from, end, .. } = reading {", "if false {"),
-            ("rolled segments release only after a reading is recorded",
-             "if let Some(reading) = self.read_recorded(db, writer, ReadTo::Rolled).await? {",
-             "if let Some(reading) = writer.read_suspended(ReadTo::Rolled, None).await? {"),
-            ("a gap in verification cannot acknowledge a reading",
-             "return Ok(Reading::Gap { verified_through: *verified_through });", "return Ok(Reading::AlreadyCovered);"),
             ("a suspended scan starts at or above the fence",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0)"),
@@ -6190,9 +6119,6 @@ class ShellTests(unittest.TestCase):
              "coverage.through.min(through)", "coverage.through"),
             ("a non erasure keeps the earliest recorded position and freezes the verified head",
              "|at| at.min(position)", "|at| at.max(position)"),
-            ("resume refuses a recorded breach without waking",
-             "(SuspensionRecord::Suspended { non_erase_at: Some(position), .. }, _) => return Err(non_erase(name, *position)),",
-             ""),
             ("a non erasure increments the incident metric and names its position",
              "self.database.options.domain_storage.incidents().record_suspension_non_erase_record();", ""),
             ("the cold restore refuses a head changed since admission",
@@ -6203,14 +6129,6 @@ class ShellTests(unittest.TestCase):
 
     def test_suspension_scan_retries_gaps_without_releasing_an_unread_range(self):
         for law, original, replacement in (
-            ("a gap in verification cannot acknowledge a reading",
-             "return Ok(Reading::Gap { verified_through: *verified_through });", "return Ok(Reading::AlreadyCovered);"),
-            ("recorded reads refuse unread ranges and retry gaps from the verified cut",
-             "retry_from = Some(verified_through)", "retry_from = Some(reading.end())"),
-            ("register conflicts never acknowledge a new reading",
-             "PutOutcome::Conflict => Err(moved()),", "PutOutcome::Conflict => Ok(Reading::AlreadyCovered),"),
-            ("the park reads the retained prefix before parking and reads the new suffix thereafter",
-             " && reading.from() < reading.end()", ""),
             ("a suspended scan starts at or above the fence",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0)"),
@@ -6338,7 +6256,7 @@ class ShellTests(unittest.TestCase):
             ("Ok(Some(InUse { residency: self.me.clone(), db_id, attachment: entered? }))",
              "Ok(entered.ok().map(|attachment| InUse { residency: self.me.clone(), db_id, attachment }))"),
             # or the seat forgets that it is erase-only.
-            ("let erase_only = admission.require_unsuspended(&won_db).err();", "let erase_only = None::<Anomaly>;"),
+            ("erase_only_refusal(seated.grant, &self.log().database(db.0).db)", "None::<Anomaly>"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         law = "ingress answers a held erase-only seat's suspended refusal, never NotHere"
@@ -6437,19 +6355,14 @@ class ShellTests(unittest.TestCase):
 
     def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):
         for law, original, replacement in (
-            ("a declared loss samples confirmed termination before its quiet deadline",
-             "self.monotonic.now() + quiet.duration()", "self.monotonic.now()"),
-            ("both parts of a one-call declaration share the deadline",
-             "self.seal_loss_at(name, evidence, successor, deadline).await?, surviving",
-             "self.seal_loss_at(name, evidence, successor, self.loss_deadline(evidence)?).await?, surviving"),
-            ("loss preparation waits before taking the database turn",
-             "if db == successor { return self.prepared(successor).await; }\n"
-             "        self.wait_for_loss_deadline(deadline).await;\n        let turn = self.turn(db);",
-             "if db == successor { return self.prepared(successor).await; }\n        let turn = self.turn(db);"),
-            ("loss seal preparation waits before taking the database turn",
-             "if db == successor { return Ok(Outcome::Created { db: successor }); }\n"
-             "        self.wait_for_loss_deadline(deadline).await;\n        let turn = self.turn(db);",
-             "if db == successor { return Ok(Outcome::Created { db: successor }); }\n        let turn = self.turn(db);"),
+            ("a declared loss derives its quiet window from the keepers' required limits",
+             "QuietWindow::from_limits(self.own.limits)", "Ok(QuietWindow::from_millis(0))"),
+            ("a loss waits out its quiet window on the monotonic clock",
+             "self.monotonic.sleep(quiet.duration()).await;", ""),
+            ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",
+             "self.heads.await_quiet(db).await?;", ""),
+            ("a declared loss checks confirmed operator evidence before sealing",
+             "decide::check_loss_evidence(evidence)?;", ""),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 

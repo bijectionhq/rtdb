@@ -43,7 +43,7 @@ pub struct SuspensionCut {
 }
 
 /// Mandatory CAS precondition on erase-while-suspended and `Resume` (Amendment 8).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExpectedHead {
     pub position: u64,
     pub version: u64,
@@ -403,6 +403,36 @@ impl Standing {
     pub fn is_quarantined(&self) -> bool { matches!(self, Self::Live { quarantine: Some(_), .. }) }
     pub fn is_suspended(&self) -> bool { matches!(self, Self::Live { service: Service::Suspended { .. }, .. }) }
 
+    /// Refuses `db` while this standing records a quarantine: a quarantined database has no writer and serves no
+    /// adapter reader until its quarantine is cleared.
+    pub fn require_unquarantined(&self, db: rtdb_store::register::Db) -> Result<()> {
+        if self.is_quarantined() { Err(crate::records::quarantined(db)) } else { Ok(()) }
+    }
+
+    /// What this live standing admits of a writer epoch's calls: a suspending or suspended database admits no commit
+    /// but an erase, and refuses every other call with its suspension's scope and fence. An ended standing admits
+    /// nothing; its head's `End` answers first.
+    pub fn writer_admission(&self) -> crate::records::WriterAdmission {
+        use crate::records::{ScopeRef, WriterAdmission};
+        match self {
+            Self::Live { service: Service::Suspending { identity, cut, retired_through }
+                | Service::Suspended { identity, cut, retired_through, .. }, .. } => WriterAdmission::Suspended {
+                scope: ScopeRef { database_id: rtdb_store::register::Db(identity.database_id), writer_epoch: identity.writer_epoch },
+                fence: Some(rtdb_value::coord::TerminalCut { position: cut.head_position, time_micros: cut.time_micros }),
+                retired_through: *retired_through,
+            },
+            Self::Live { service, .. } => WriterAdmission::Serving { retired_through: service.retired_through() },
+            Self::Ended(_) => WriterAdmission::Serving { retired_through: u64::MAX },
+        }
+    }
+
+    /// An adapter reader's scope check over this standing: the database must be unquarantined, `writer_epoch` the
+    /// head's unretired `current_epoch`, and the database unsuspended.
+    pub fn require_reader_scope(&self, db: &logkeeper_contract::DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
+        self.require_unquarantined(rtdb_store::register::Db(rtdb_log::log_address::database(db)))?;
+        self.writer_admission().require_scope(db, current_epoch, writer_epoch)
+    }
+
     /// Encodes `Standing` for the head annex's opaque control section.
     /// The default live state (`Serving { retired_through: 0 }`, unquarantined) encodes to empty
     /// bytes so untouched heads pay zero annex overhead.
@@ -516,6 +546,31 @@ mod tests {
         assert!(ended.is_ended());
         assert_eq!(ended.step(StandingEvent::RaiseFloor { next_head_version: 2 }), Err(StandingRefusal::Ended(decision.clone())));
         assert_eq!(ended.step(StandingEvent::ClearQuarantine), Err(StandingRefusal::Ended(decision)));
+    }
+
+    #[test]
+    fn a_suspension_admits_reads_only_as_suspended_with_its_scope_and_fence_and_a_quarantine_refuses_readers() {
+        let db = logkeeper_contract::DbRef {
+            cell: logkeeper_contract::CellId::new("cell").unwrap(),
+            pool: logkeeper_contract::PoolId::new("pool").unwrap(),
+            db: logkeeper_contract::DbId(1),
+        };
+        let suspended = Standing::default()
+            .step(StandingEvent::BeginSuspend { identity: id(), cut: cut(9, 5) })
+            .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(9, 5) }))
+            .unwrap();
+        let crate::records::WriterAdmission::Suspended { scope, fence, .. } = suspended.writer_admission() else {
+            panic!("a suspended standing admits only as suspended");
+        };
+        assert_eq!(scope.writer_epoch, id().writer_epoch);
+        assert_eq!(fence.map(|fence| fence.position), Some(9));
+        assert_eq!(suspended.require_reader_scope(&db, 7, 7).unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert!(Standing::default().require_reader_scope(&db, 7, 7).is_ok());
+        let quarantined = Standing::Live {
+            service: Service::default(),
+            quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
+        };
+        assert_eq!(quarantined.require_reader_scope(&db, 7, 7).unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
     }
 
     #[test]

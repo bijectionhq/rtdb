@@ -28,7 +28,7 @@ use crate::lifecycle::seats::SeatKind;
 use crate::registers::Registers;
 use crate::residency::TenancyState;
 use crate::standing::{Service, Standing, TerminalDecision};
-use crate::timers::fresh_nonce;
+use super::fresh_nonce;
 
 /// Passive source-kind probe and lease-release port injected by the process root (`rtdb-source`'s
 /// `SourceKinds` / `LeaseRelease`), keeping `rtdb-cell` decoupled from `rtdb-source` (Pass C §3.3,
@@ -177,14 +177,14 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn reclaim(&self, db: Db) -> Result<()> {
-        let Some((_, _, serving, _)) = self.acts.residency().get(db).and_then(|tenancy| tenancy.held()) else {
+        let Some(seated) = self.acts.residency().get(db).and_then(|tenancy| tenancy.held()) else {
             return Err(Anomaly::new(
                 AnomalyCategory::Unavailable,
                 "rtdb.multi/sweep-unwritten",
                 format!("This node no longer writes {db}; the sweep fires again"),
             ));
         };
-        serving.writer().reclaim_keys().await
+        seated.writer.writer().reclaim_keys().await
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
@@ -332,7 +332,7 @@ impl NodeDueExecutor {
             .acts
             .residency()
             .get(db)
-            .is_some_and(|tenancy| matches!(tenancy.state(), TenancyState::Held { .. }));
+            .is_some_and(|tenancy| matches!(tenancy.state(), TenancyState::Held(_)));
         if !held {
             return Ok(false);
         }
@@ -415,7 +415,7 @@ impl DueExecutor for NodeDueExecutor {
 
     async fn reseat(&self, db: Db) -> Result<()> {
         let serving_held = self.acts.residency().get(db).is_some_and(|tenancy| {
-            matches!(tenancy.state(), TenancyState::Held { transient_erase: false, .. })
+            matches!(tenancy.state(), TenancyState::Held(seated) if !seated.transient_erase())
         });
         if !serving_held {
             return Ok(());

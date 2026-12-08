@@ -24,6 +24,14 @@ impl Seats {
         evidence: &TerminalSealEvidenceRecord,
         pools: &dyn crate::PoolLogs,
     ) -> Result<()> {
+        let recorded = self.cut_time(db, evidence.cut_position).await?;
+        if !decide::expected_time_holds(evidence.cut_time_micros, recorded) {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                rtdb_value::error::HEAD_MOVED,
+                format!("{db}'s cut time does not match expected time"),
+            ));
+        }
         if !evidence.is_split() {
             let successor = Db(evidence.successor);
             let buffers = self.databases.storage().buffers();

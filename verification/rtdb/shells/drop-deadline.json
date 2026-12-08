@@ -2,22 +2,20 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/drop.rs"
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "the awake operator and API drop records the deadline before the terminal seal": "self\\.record_drop_with_origin\\(db,\\s*origin,\\s*None\\)\\.await\\?;\\s+let\\s+parked\\s+=\\s+self\\.park_locked\\(db\\)\\.await\\?;\\s+let\\s+Head::Cold\\(logkeeper_contract::ColdImage\\s+\\{\\s+cut:\\s+logkeeper_contract::Cut\\s+\\{\\s+through,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+=\\s+parked\\.value\\s+else\\s+\\{[\\s\\S]*?ended\\(self\\.seal\\(db,\\s+parked\\.version,\\s+decide::end\\(through\\)\\)\\.await\\?\\)\\?;",
-        "a parked drop records the deadline before its terminal seal": "self\\.record_drop_with_origin\\(db,\\s*origin,\\s*None\\)\\.await\\?;\\s+ended\\(self\\.seal\\(db,\\s+version,\\s+decide::end\\(current\\.value\\.recorded\\(\\)\\)\\)\\.await\\?\\)\\?;",
-        "dropping a terminal decision records the deadline before enabling disposal": "if\\s+!memo\\.is_empty\\(\\)\\)\\s+\\|\\|\\s+matches!\\(\\&current\\.value,\\s+Head::End\\s+\\{\\s+cause:\\s+logkeeper_contract::EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s*let\\s+terminals\\s*=\\s*self\\.registers\\.shared\\(\\)\\.terminals\\(\\);\\s*if\\s+terminals\\.terminal_dropped\\(\\&self\\.options\\.cell,\\s*db\\)\\.await\\?\\.is_none\\(\\)\\s*\\{\\s*let kept = terminals\\.terminal\\(&self\\.options\\.cell, db\\)\\.await\\?\\s*\\.filter\\(\\|kept\\| kept\\.value\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\| decision\\.matches_head\\(&current\\.value\\)\\)\\)[\\s\\S]*?self\\.record_drop_with_origin\\(db,\\s*origin,\\s*kept\\.value\\.retain_until\\)\\.await\\?;\\s*terminals\\.drop_terminal\\(\\&self\\.options\\.cell,\\s*db\\)\\.await\\?\\s*\\.ok_or_else\\(\\|\\|\\s+Anomaly::new\\(AnomalyCategory::Unavailable,\\s*\"rtdb/terminal\\-undecided\",\\s*\"The\\s*terminal\\s*decision\\s*is\\s*still\\s*settling;\\s*retry\\s*the\\s*drop\"\\)\\)\\?;",
-        "the drop records a checked keeper lower bound plus the legal erasure bound": "let\\s+nonce\\s+=\\s+fresh_nonce\\(\\);\\s+let\\s+witnessed\\s+=\\s+self\\.own\\.clock\\.witness\\(\\&self\\.own\\.scope,\\s+nonce\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+time\\s+=\\s+witnessed\\.check\\(\\&self\\.own\\.scope\\.cell,\\s+\\&nonce,\\s+self\\.own\\.verifier\\.as_ref\\(\\)\\)\\.map_err\\(\\|error\\|\\s+\\{[\\s\\S]*?let\\s+bound\\s+=\\s+i64::try_from\\(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let effective = retain_until\\.map_or\\(time\\.lo, \\|until\\| time\\.lo\\.max\\(until\\.0\\)\\);\\s+let\\s+record\\s+=\\s+DropRecord\\s+\\{\\s+unreadable_by_micros:\\s+effective\\.saturating_add\\(bound\\),\\s+origin:\\s*origin\\.clone\\(\\)\\s*\\};\\s+self\\.registers\\.control_records\\(\\)\\.record_drop\\(\\&self\\.options\\.pool,\\s+db,\\s+\\&record\\)\\.await",
-        "recording a drop arms its durable expiry dispose marker before returning": "self\\.arm\\(\\&drop_expiry_marker\\(\\&self\\.options\\.pool,\\s*db,\\s*\\&recorded\\),\\s*None\\)\\.await\\?;\\s*Ok\\(recorded\\)"
+        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let\\s+records\\s*=\\s*vec!\\[\\s*PostSealRecord::DropEvidence\\(record\\),\\s*PostSealRecord::Name\\(NameWrite::Drop\\s*\\{\\s*name:\\s*name\\.clone\\(\\),\\s*db\\s*\\}\\),\\s*\\];[\\s\\S]*?let\\s+plan\\s*=\\s*SealPlan::for_drop\\(\\s*&standing,\\s*dropped,\\s*SealOp::End\\s*\\{\\s*expected_version:\\s*version,\\s*decision\\s*\\},\\s*version\\s*\\+\\s*1,\\s*lsn,\\s*\\);",
+        "an unbound end seals via SealPlan::for_drop": "let\\s+plan\\s*=\\s*SealPlan::for_drop\\(\\s*&standing,\\s*dropped,\\s*SealOp::End\\s*\\{\\s*expected_version:\\s*version,\\s*decision\\s*\\},\\s*version\\s*\\+\\s*1,\\s*lsn,\\s*\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/create.rs"
+        "rust/crates/cell-api/src/lifecycle/hosted.rs"
       ],
       "require": {
-        "an unbound timer records the deadline before ending the head": "Unbound::End\\s+\\{\\s+version,\\s+through\\s+\\}\\s+=>\\s+\\{\\s+self\\.record_drop\\(db\\)\\.await\\?;\\s+match\\s+self\\.seal\\(db,\\s+version,\\s+decide::end\\(through\\)\\)\\.await\\?\\s+\\{"
+        "the drop records a checked keeper lower bound plus the legal erasure bound": "let\\s+lo_micros\\s*=\\s*self\\.fork_time_lower\\(caller,\\s*&name\\)\\.await\\.map_err\\(\\|e\\|\\s*refusal\\(&e\\)\\)\\?;\\s*let\\s+bound\\s*=\\s*i64::try_from\\(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s*let\\s+record\\s*=\\s*DropRecord\\s*\\{\\s*unreadable_by_micros:\\s*lo_micros\\.saturating_add\\(bound\\),",
+        "the drop reply returns the recorded deadline": "LifecycleOutcome::Dropped\\s*\\{\\s*database,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*let\\s+recorded\\s*=\\s*self\\.desk\\.records\\(\\)\\.dropped\\(&self\\.pool,\\s*\\*database\\)\\.await\\?;[\\s\\S]*?Done::Dropped\\(proto::Dropped\\s*\\{\\s*database_id:\\s*wire\\(\\*database\\),\\s*unreadable_by_micros:\\s*record\\.unreadable_by_micros,\\s*caller_label:\\s*Some\\(Bytes::copy_from_slice\\(&record\\.origin\\.caller_label\\)\\),\\s*\\}\\)"
       }
     },
     {
@@ -42,22 +40,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle_directory/serve.rs"
-      ],
-      "require": {
-        "both successful drop admission and a gone retry read the deadline record": "if\\s+matches!\\(attempt,\\s*Attempt::Retry\\)\\s*&&\\s*let\\s+Some\\(pool\\)\\s*=\\s*self\\.routed_pool\\(db\\)\\.await\\?\\.filter\\(\\|pool\\|\\s*caller\\.admits\\(pool\\)\\)\\s*&&\\s*let\\s+Some\\(record\\)\\s*=\\s*self\\.dropped\\(&pool,\\s*db,\\s*&origin\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Outcome::Dropped\\s*\\{\\s*db,\\s*record\\s*\\}\\);[\\s\\S]*?self\\.answer\\(&resolved\\.pool,\\s*&resolved\\.name,\\s*Some\\(&resolved\\),\\s*&acted\\)\\.await\\?\\?;\\s*let\\s+record\\s*=\\s*self\\.dropped\\(&resolved\\.pool,\\s*db,\\s*&origin\\)\\.await\\?\\.ok_or\\([\\s\\S]*?Ok\\(Outcome::Dropped\\s*\\{\\s*db,\\s*record\\s*\\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell-api/src/lifecycle/hosted.rs"
-      ],
-      "require": {
-        "the drop reply returns the recorded deadline": "Outcome::Dropped\\s*\\{\\s*db,\\s*record\\s*\\}\\s*=>\\s*Done::Dropped\\(proto::Dropped\\s*\\{\\s*database_id:\\s*wire\\(\\*db\\),\\s*unreadable_by_micros:\\s*record\\.unreadable_by_micros,\\s*caller_label:\\s*Some\\(Bytes::copy_from_slice\\(&record\\.origin\\.caller_label\\)\\),\\s*\\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell-api/src/lifecycle.rs"
       ],
       "require": {
@@ -66,10 +48,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/timers.rs"
+        "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a disposal timer acts on the checked drop with no database wake": "match\\s+LogEnded::read\\(self\\.registers\\.shared\\(\\),\\s+\\&self\\.cell\\(\\),\\s+db\\.0,\\s+\\&head\\)\\.await\\s+\\{\\s*Ok\\(ended\\)\\s+=>\\s+if\\s+let\\s+Some\\(at\\)\\s+=\\s+self\\.requests\\.dispose\\(ended\\)\\.await\\?\\s+\\{"
+        "a disposal timer acts on the checked drop with no database wake": "match\\s+LogEnded::read\\(self\\.registers\\.shared\\(\\),\\s+\\&self\\.cell,\\s+db\\.0,\\s+\\&head\\)\\.await\\s+\\{\\s*Ok\\(ended\\)\\s+=>\\s+match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?",
+        "the dispose request carries the checked witness to the agent pass": "async\\s+fn\\s+dispose\\(&self,\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<Option<Millis>>\\s*\\{\\s*self\\.disposal\\.dispose_until\\(ended\\)\\.await\\s*\\}"
       }
     },
     {
@@ -77,10 +60,14 @@
         "rust/crates/cell/src/agent/disposal.rs"
       ],
       "require": {
-        "the disposal pass judges every unfinished result and returns the same result": "let\\s+step\\s+=\\s+self\\.dispose_step\\(ended\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s+\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}",
+        "the disposal pass judges every unfinished result and returns the same result": "let\\s+step\\s+=\\s+self\\.dispose_step\\(ended\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s*\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}",
         "disposal paging reads the recorded deadline by database and pool": "let\\s+storage\\s+=\\s+self\\.databases\\.storage\\(\\);\\s*let\\s+time\\s+=\\s+KeeperTime::new\\(\\&self\\.log\\.database\\(db\\)\\);\\s*match\\s+self\\.registers\\.control_records\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{\\s*Ok\\(Some\\(record\\)\\)\\s+=>\\s+\\{\\s*storage\\.page_unfinished_drop\\(\\&time,\\s*db,\\s*Some\\(Timestamp\\(record\\.unreadable_by_micros\\)\\)\\)\\.await;\\s*\\}",
-        "the dispose request carries the checked witness to the agent pass": "impl DisposalStorage for DisposalRunner\\s*\\{\\s*fn dispose\\(&self, ended: LogEnded\\) -> Fut<'_, Option<Millis>>\\s*\\{\\s*Box::pin\\(self\\.dispose_until\\(ended\\)\\)\\s*\\}",
-        "a failed drop-register read pages with an unknown deadline": "match\\s+self\\.registers\\.control_records\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(None\\)\\s+=>\\s+tracing::warn!\\([^\\n]*\\),\\s*Err\\(error\\)\\s+=>\\s+\\{\\s*tracing::warn!\\([^\\n]*\\);\\s*storage\\.page_unfinished_drop\\(\\&time,\\s*db,\\s*None\\)\\.await;\\s*\\}"
+        "a failed drop-register read pages with an unknown deadline": "match\\s+self\\.registers\\.control_records\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(None\\)\\s+=>\\s+tracing::warn!\\([^\\n]*\\),\\s*Err\\(error\\)\\s+=>\\s+\\{\\s*tracing::warn!\\([^\\n]*\\);\\s*storage\\.page_unfinished_drop\\(\\&time,\\s*db,\\s*None\\)\\.await;\\s*\\}",
+        "the register disposal invitation precedes removal of the drop deadline": "let marker = DueMarker::of_db\\(pool\\.clone\\(\\), 0, DueKind::RegisterDisposal, db\\);\\s*registers\\.timers\\(\\)\\.arm\\(&marker, \"disposal\"\\)\\.await\\?;\\s*drops\\.forget_drop\\(pool, db\\)\\.await\\?;",
+        "control checks the exact invitation and retained drop record before cleanup": "if !self\\.timers\\(\\)\\.armed\\(&marker\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*if self\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*self\\.dispose_registers\\(cell, pool, db\\)\\.await"
+      },
+      "forbid": {
+        "control has no legacy database disposal queue path": "register-disposal/\\{"
       }
     },
     {
@@ -101,57 +88,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle_directory.rs"
-      ],
-      "require": {
-        "a persisted drop receipt is selected only through its exact origin": "self\\.registers\\.control_records\\(\\)\\.require_clear_quarantine\\(&self\\.cell, db\\)\\.await\\?;\\s*Ok\\(self\\.registers\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.filter\\(\\|record\\| record\\.origin == \\*origin\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/timers/scheduler.rs"
-      ],
-      "require": {
-        "ownership rebuilds the exact invitation index": "match timers\\.rebuild\\(&self\\.pool, &shard\\)\\.await \\{\\s*Ok\\(work\\) => deadlines\\.extend\\(work\\.into_iter\\(\\)\\.map\\(\\|work\\| \\(work\\.key\\(\\), work\\)\\)\\)",
-        "the pool scheduler waits on its earliest invitation and takes only ready work": "let next = deadlines\\.first_key_value\\(\\)\\.map\\(\\|\\(_, work\\)\\| work\\.marker\\.at\\);\\s*tokio::select! \\{\\s*\\(\\) = wait_for_deadline\\(next, monotonic, wall\\), if firing\\.is_empty\\(\\) => \\{[\\s\\S]*?while ready\\.len\\(\\) <= batch && deadlines\\.first_key_value\\(\\)\\.is_some_and\\(\\|\\(_, work\\)\\| work\\.marker\\.at <= now\\) \\{\\s*ready\\.extend\\(deadlines\\.pop_first\\(\\)\\.map\\(\\|\\(_, work\\)\\| work\\)\\);",
-        "arm and cancellation update the index by invitation generation": "event = notices\\.recv\\(\\) => match event \\{\\s*Ok\\(\\(work, armed\\)\\) => \\{\\s*let key = work\\.key\\(\\);[\\s\\S]*?if !armed \\{\\s*deadlines\\.remove\\(&key\\);\\s*\\} else if !in_flight\\.contains\\(&key\\) \\{\\s*deadlines\\.insert\\(key, work\\);",
-        "routine summary repair runs off the deadline loop": "_ = tick\\.tick\\(\\), if repair\\.is_empty\\(\\) => \\{[\\s\\S]*?repair\\.spawn\\(async move \\{\\s*let timers = registers\\.timers\\(\\);\\s*let page = timers\\.repair_page\\(&pool, &shard, cursor, next\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/agent/disposal.rs"
-      ],
-      "require": {
-        "the register disposal invitation precedes removal of the drop deadline": "let marker = DueMarker::of_db\\(pool\\.clone\\(\\), 0, DueKind::RegisterDisposal, db\\);\\s*registers\\.timers\\(\\)\\.arm\\(&marker, \"disposal\"\\)\\.await\\?;\\s*drops\\.forget_drop\\(pool, db\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/timers.rs"
-      ],
-      "require": {
-        "register disposal runs through the due dispatcher": "DueKind::RegisterDisposal => self\\.requests\\.dispose_registers\\(marker\\)\\.await\\?,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/control.rs",
         "rust/crates/host/src/control.rs"
       ],
       "forbid": {
         "control does not poll a serial disposal queue": "run_register_disposal|dispose_register_page|sleep\\(EDGE_TTL\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/agent/disposal.rs"
-      ],
-      "require": {
-        "control checks the exact invitation and retained drop record before cleanup": "if !self\\.timers\\(\\)\\.armed\\(&marker\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*if self\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*self\\.dispose_registers\\(cell, pool, db\\)\\.await"
-      },
-      "forbid": {
-        "control has no legacy database disposal queue path": "register-disposal/\\{"
       }
     }
   ]

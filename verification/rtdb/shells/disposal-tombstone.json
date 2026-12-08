@@ -90,10 +90,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/create.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "claiming a database checks its head before any storage evidence": "async\\s+fn\\s+unclaimed\\(\\&self,\\s*name:\\s*\\&str,\\s*db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+let\\s+Some\\(existing\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?\\s*\\{\\s*return\\s+Err\\(claim_refused\\(name,\\s*db,\\s*\\&existing\\.value\\)\\);\\s*\\}\\s*if\\s+self\\.storage\\.disposal\\.disposed\\(db\\)\\.await\\?"
+        "claiming a database checks its head before any storage evidence": "pub\\s+async\\s+fn\\s+require_unclaimed\\(\\&self,\\s*db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+name\\s*=\\s*db\\.to_string\\(\\);\\s*if\\s+let\\s+Some\\(existing\\)\\s*=\\s*self\\.observe\\(db\\)\\.await\\?\\s*\\{\\s*return\\s+Err\\(decide::claim_refused\\(&name,\\s*db,\\s*&existing\\.head\\.value\\)\\);\\s*\\}\\s*let\\s+storage\\s*=\\s*self\\.databases\\.storage\\(\\);\\s*if\\s+storage\\.disposed\\(db\\.0\\)\\.await\\?"
       }
     },
     {

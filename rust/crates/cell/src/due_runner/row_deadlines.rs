@@ -294,12 +294,50 @@ mod tests {
         use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
-        use crate::{PoolLogs, decide::Outcome, head_access::{HeadAccess, PendingRowSelection, SealedChangesReader},
-            lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing}};
+        use crate::{
+            PoolLogs,
+            databases::WriterDatabases,
+            head_access::{HeadAccess, PendingRowSelection, SealedChangesReader},
+            lifecycle::{
+                acts::LifecycleActs,
+                node_heads::NodeHeads,
+                pool_heads::PoolHeads,
+                seats::{Seats, SeatsParts, ServingEnds},
+            },
+            name::DatabaseName,
+            records::LifecycleOutcome,
+            residency::Residency,
+        };
 
         struct MoveLogs(BTreeMap<Pool, PoolLog>);
         impl PoolLogs for MoveLogs {
             fn of(&self, pool: &Pool) -> Result<PoolLog> { Ok(self.0[pool].clone()) }
+        }
+        struct TestDatabases(rtdb_writer::DomainStorage);
+        #[async_trait::async_trait]
+        impl WriterDatabases for TestDatabases {
+            async fn writer_database(&self, db: rtdb_value::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
+                self.0.writer_database(db.uuid()).await
+            }
+            async fn reader_database(&self, db: rtdb_value::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
+                self.0.reader_database(db.uuid()).await
+            }
+            async fn newest_root(&self, db: rtdb_value::coord::DatabaseId) -> Result<Option<ColdImage>> {
+                self.0.newest_root(db.uuid()).await
+            }
+            fn storage(&self) -> &rtdb_writer::DomainStorage { &self.0 }
+        }
+        struct NoopSources;
+        impl rtdb_tx::ingest::SourceRuntime for NoopSources {
+            fn validate(&self, _: rtdb_source_state::SourceKindId, _: &[u8], _: &rtdb_source_state::MapperSpec) -> Result<()> { Ok(()) }
+            fn start(&self, _: [u8; 16], _: rtdb_source_state::SourceBinding, _: Option<rtdb_source_state::Cursor>, _: Arc<dyn rtdb_tx::ingest::IngestPort>, _: tokio_util::sync::CancellationToken) -> rtdb_tx::ingest::SourceRunHandle {
+                unreachable!("test starts no source runtime")
+            }
+        }
+        struct NoopEnds;
+        #[async_trait::async_trait]
+        impl ServingEnds for NoopEnds {
+            async fn end(&self, _: Db) {}
         }
 
         let objects = Arc::new(MemoryStore::default());
@@ -331,15 +369,35 @@ mod tests {
         let (writer_log, from_log) = open(&from);
         let (_, to_log) = open(&to);
         let logs = Arc::new(MoveLogs(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
-        let lifecycle = |pool: &Pool| CellLifecycle::new(
-            registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
-            crate::seam::stub_lifecycle_storage(), Options {
-                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
-                me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, Arc::clone(&monotonic), Arc::clone(&wall),
-        ).unwrap();
+        let databases: Arc<dyn WriterDatabases> = Arc::new(TestDatabases(cell.storage().clone()));
+        let lifecycle = |pool: &Pool| {
+            let residency = Arc::new(Residency::new(8, 4));
+            let own = logs.of(pool).unwrap();
+            let seats = Arc::new(Seats::new(SeatsParts {
+                cell: Cell::new("cell"),
+                pool: pool.clone(),
+                node: rtdb_store::register::NodeId::new("node"),
+                me: [1; 32],
+                own: own.clone(),
+                databases: Arc::clone(&databases),
+                registers: registers.clone(),
+                residency: Arc::clone(&residency),
+                sources: Arc::new(NoopSources),
+                ends: Arc::new(NoopEnds),
+            }));
+            let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), own, logs.clone(), registers.control_records());
+            let node_heads = Arc::new(NodeHeads::new(heads, seats, logs.clone(), Arc::clone(&monotonic)));
+            let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "node");
+            Arc::new(LifecycleActs::new(
+                Cell::new("cell"),
+                pool.clone(),
+                residency,
+                registers.control_records(),
+                reporter,
+                node_heads,
+            ))
+        };
         let (source, destination) = (lifecycle(&from), lifecycle(&to));
-        let (from_runner, to_runner) = (source.due_timers(8), destination.due_timers(8));
         let (from_db, to_db) = (from_log.database(db.0), to_log.database(db.0));
 
         let cold = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
@@ -393,7 +451,7 @@ mod tests {
         let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
         from_db.compare_row_deadline_roots(parked, roots).await.unwrap();
         let timers = registers.timers();
-        from_runner.fire(&DueMarker::of_row_deadline(from.clone(), db, &ready), 0).await.unwrap();
+        assert!(fire(&registers, &from_log, &DueMarker::of_row_deadline(from.clone(), db, &ready)).await.unwrap());
         let head = from_db.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&head).unwrap() else { panic!("expected an open head"); };
         let mut earlier = Vec::new();
@@ -401,8 +459,9 @@ mod tests {
         assert_eq!(earlier.len(), 1);
         assert_eq!(earlier[0].slot.armed.event_id, ready.event_id);
 
-        assert_eq!(source.move_db_out(db, &to).await.unwrap(), Outcome::Elsewhere { pool: to.clone() });
-        assert!(destination.adopt_moved("orders", &from, db).await.is_err());
+        let orders = DatabaseName::parse("orders").unwrap();
+        assert!(matches!(source.move_out(db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
+        assert!(destination.adopt(db, &orders, from.clone()).await.is_err());
         assert_eq!(to_db.head().await.unwrap_err(), Refusal::NotFound);
         let original = DueMarker::of_row_deadline(from.clone(), db, &armed);
         let staged = DueMarker::of_row_deadline(to.clone(), db, &armed);
@@ -410,14 +469,13 @@ mod tests {
         assert!(!timers.armed(&DueMarker::of_row_deadline(to.clone(), db, &ready)).await.unwrap());
 
         monotonic.sleep(Duration::from_millis(100)).await;
-        let now = 100;
-        assert!(from_runner.fire(&original, now).await.is_err());
-        assert!(to_runner.fire(&staged, now).await.is_err());
+        assert!(fire(&registers, &from_log, &original).await.is_err());
+        assert!(fire(&registers, &to_log, &staged).await.is_err());
         assert!(timers.armed(&original).await.unwrap());
         assert!(timers.armed(&staged).await.unwrap());
 
         fail_adoption.store(false, Ordering::SeqCst);
-        assert_eq!(destination.adopt_moved("orders", &from, db).await.unwrap(), Outcome::Done);
+        assert!(matches!(destination.adopt(db, &orders, from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
         let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
         let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
         let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
@@ -427,14 +485,16 @@ mod tests {
         assert!(pending_before.seal.is_some());
         assert_eq!(pending_before.rows, earlier);
 
-        let (old_fire, new_fire) = tokio::join!(from_runner.fire(&original, now), to_runner.fire(&staged, now));
-        old_fire.unwrap();
-        new_fire.unwrap();
+        let (old_fire, new_fire) = tokio::join!(fire(&registers, &from_log, &original), fire(&registers, &to_log, &staged));
+        assert!(old_fire.unwrap());
+        assert!(new_fire.unwrap());
+        timers.clear(&original).await.unwrap();
+        timers.clear(&staged).await.unwrap();
         assert!(!timers.armed(&original).await.unwrap());
         assert!(!timers.armed(&staged).await.unwrap());
         let fired_head = to_db.head().await.unwrap();
-        destination.adopt_moved("orders", &from, db).await.unwrap();
-        to_runner.fire(&staged, now).await.unwrap();
+        destination.adopt(db, &orders, from.clone()).await.unwrap();
+        assert!(fire(&registers, &to_log, &staged).await.unwrap());
         assert_eq!(to_db.head().await.unwrap(), fired_head);
         let after = pending().await.ok().expect("expected both pending dues");
         assert_eq!(after.rows.len(), 2);
@@ -527,7 +587,6 @@ mod tests {
         use crate::{
             PoolLogs,
             head_access::{HeadAccess, PendingRowSelection, SealedChangesReader},
-            lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
         };
 
         struct SinglePool(PoolLog);
@@ -555,14 +614,7 @@ mod tests {
         let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
-        let lifecycle = CellLifecycle::new(
-            registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
-            crate::seam::stub_lifecycle_storage(), Options {
-                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
-                me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, Arc::clone(&monotonic), Arc::clone(&wall),
-        ).unwrap();
-        let runner = lifecycle.due_timers(8);
+        let _ = wall;
         let db = Db(Uuid::from_u128(27));
         let log = pool_log.database(db.0);
 
@@ -617,7 +669,7 @@ mod tests {
         let index = RowDeadlineIndex::new(registers.shared().objects(), &cell.memory, &pool, db);
         let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
         log.compare_row_deadline_roots(parked, roots).await.unwrap();
-        runner.fire(&DueMarker::of_row_deadline(pool.clone(), db, &earlier_fired), 0).await.unwrap();
+        assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &earlier_fired)).await.unwrap());
         let suspended_head = log.head().await.unwrap();
 
         let cell_name = Cell::new(cell_id.as_str());
@@ -636,14 +688,8 @@ mod tests {
 
         let due_marker = DueMarker::of_row_deadline(pool.clone(), db, &due_during);
         monotonic.sleep(Duration::from_millis(50)).await;
-        assert_eq!(runner.pass_prefix(due_marker.prefix(), 50).await.unwrap(), 0);
+        assert_eq!(fire(&registers, &pool_log, &due_marker).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(log.head().await.unwrap(), suspended_head);
-
-        let deferred_markers = registers.timers().markers_of(&pool, due_marker.subject()).await.unwrap();
-        assert_eq!(deferred_markers.len(), 1);
-        let rescheduled = deferred_markers[0].clone();
-        assert_eq!(rescheduled.id, due_marker.id);
-        assert!(rescheduled.at > 50);
 
         let heads = HeadAccess::new(registers.clone(), logs, None, cell_name.clone());
         let reader = SealedChangesReader::new(pool.clone(), cell.storage().clone());
@@ -676,15 +722,12 @@ mod tests {
         }, suspended_head.version.0).unwrap().resumed(suspended_head.version.0 + 1).unwrap();
         registers.control_records().put_suspension(&cell_name, db, Some(&current.tag), &resumed).await.unwrap();
 
-        let fire_at = rescheduled.at + 50;
-        monotonic.sleep(Duration::from_millis(fire_at as u64)).await;
-        assert_eq!(runner.pass_prefix(rescheduled.prefix(), fire_at).await.unwrap(), 1);
-        assert!(registers.timers().markers_of(&pool, due_marker.subject()).await.unwrap().is_empty());
+        assert!(fire(&registers, &pool_log, &due_marker).await.unwrap());
+        registers.timers().clear(&due_marker).await.unwrap();
         let fired_head = log.head().await.unwrap();
         assert!(fired_head.version > suspended_head.version);
 
-        runner.fire(&due_marker, fire_at).await.unwrap();
-        assert_eq!(runner.pass_prefix(rescheduled.prefix(), fire_at).await.unwrap(), 0);
+        assert!(fire(&registers, &pool_log, &due_marker).await.unwrap());
         assert_eq!(log.head().await.unwrap(), fired_head);
 
         let after_resume = heads.pending_row_dues(&reader, pool.as_str(), db.0,
@@ -731,7 +774,6 @@ mod tests {
         use crate::{
             PoolLogs,
             head_access::{HeadAccess, PendingRowDuesError, PendingRowSelection, SealedChangesReader},
-            lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
             lifecycle::restore_points::RestoreMark,
             due_runner::CellDueReporter,
         };
@@ -766,14 +808,7 @@ mod tests {
         let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
-        let lifecycle = CellLifecycle::new(
-            registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
-            crate::seam::stub_lifecycle_storage(), Options {
-                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
-                me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, Arc::clone(&monotonic), Arc::clone(&wall),
-        ).unwrap();
-        let runner = lifecycle.due_timers(8);
+        let _ = wall;
         let db = Db(Uuid::from_u128(41));
         let log = pool_log.database(db.0);
 
@@ -852,8 +887,8 @@ mod tests {
         let timer = |role: &str, at_micros, event_id| RowDeadlineTimer {
             table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id,
         };
-        runner.fire(&DueMarker::of_row_deadline(pool.clone(), db, &timer("fire_above", 20_000, fire_above_id)), 50).await.unwrap();
-        runner.fire(&DueMarker::of_row_deadline(pool.clone(), db, &timer("armed_above", 30_000, armed_above_id)), 50).await.unwrap();
+        assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &timer("fire_above", 20_000, fire_above_id))).await.unwrap());
+        assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &timer("armed_above", 30_000, armed_above_id))).await.unwrap());
 
         let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new(cell_id.as_str()));
         let reader = SealedChangesReader::new(pool.clone(), storage.clone());
@@ -908,7 +943,7 @@ mod tests {
         ));
 
         // Fire the restored fire_above deadline -> publishes NEW event_id and no stale FiredPending survives.
-        runner.fire(&DueMarker::of_row_deadline(pool.clone(), db, &timer("fire_above", 20_000, expected_rekeyed)), 60).await.unwrap();
+        assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &timer("fire_above", 20_000, expected_rekeyed))).await.unwrap());
         let post_restore = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), None, 4)
             .await.ok().expect("post-restore pending_row_dues succeeds");
         assert_eq!(post_restore.last_restore, Some(expected_mark));

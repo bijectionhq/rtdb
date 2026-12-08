@@ -17,6 +17,7 @@ pub mod transaction;
 pub mod visibility;
 
 mod adapter;
+pub use adapter::open_adapter_reader;
 mod read;
 #[cfg(test)]
 mod read_residency_tests;

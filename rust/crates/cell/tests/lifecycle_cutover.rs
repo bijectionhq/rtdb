@@ -255,8 +255,9 @@ impl HeadAuthority for FakeHeads {
     async fn await_quiet(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn moved_standing(&self, _db: Db, _from_pool: &Pool) -> Result<Standing> { Ok(Standing::default()) }
     async fn run_hygiene(&self, _db: Db) -> Result<()> { Ok(()) }
-    async fn roll(&self, _db: Db) -> Result<Rolled> { Ok(Rolled::Kept) }
+    async fn roll(&self, _db: Db, _reopening: rtdb_cell::lifecycle::seats::Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _db: Db) {}
+    async fn fence_for_move(&self, _db: Db) -> Result<bool> { Ok(true) }
 }
 
 struct DirectDispatcher {

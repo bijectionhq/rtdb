@@ -8,16 +8,17 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_cell::control::RETRY_KEY_REUSED;
 use rtdb_cell::decide::CLAIMED_ID_TAKEN;
+use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
 use rtdb_cell::records::LEDGER_CLASS;
-use rtdb_native_api::admin::v1 as admin;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-use rtdb_cell::lifecycle_directory::{Caller, CellLifecycle, Pool, serve::request_fingerprint};
 use rtdb_effects::WallClock;
+use rtdb_native_api::admin::v1 as admin;
+use rtdb_store::register::Pool;
 use rtdb_trust::{access::AccessVerb, trust_roots::AdmittedCapability};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use crate::protocol::{LifecycleBackend, Outcome as Reply, SuspensionRead, anomaly_refusal};
-use crate::protocol::proto::{self, Empty};
 use crate::protocol::proto::refusal::{NameTaken, Reason};
+use crate::protocol::proto::{self, Empty};
+use crate::protocol::{LifecycleBackend, Outcome as Reply, SuspensionRead, anomaly_refusal};
 
 pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Result<rtdb_format::census::CensusRegister> {
     use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
@@ -25,21 +26,31 @@ pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Re
 
     match declaration {
         Some(declaration) => {
-            let groups = declaration.groups.iter().map(|group| {
-                let invalid = |message: &str| Anomaly::incorrect("rtdb.census/register", message.to_owned());
-                let table = group.table.as_ref().ok_or_else(|| invalid("A census group must name a table"))?;
-                let selector = selector(group.selector.as_ref()).map_err(invalid)?;
-                Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
-            }).collect::<Result<_>>()?;
-            let counters = declaration.counters.iter().map(|counter| {
-                let table = counter.table.as_ref().ok_or_else(|| {
-                    Anomaly::incorrect("rtdb.census/register", "A census counter must name a table")
-                })?;
-                Ok(CensusCounter {
-                    name: counter.name.clone(), table: TableRef::new(&table.schema, &table.name),
-                    key: counter.key.to_vec(), field: counter.field.clone(),
+            let groups = declaration
+                .groups
+                .iter()
+                .map(|group| {
+                    let invalid = |message: &str| Anomaly::incorrect("rtdb.census/register", message.to_owned());
+                    let table = group.table.as_ref().ok_or_else(|| invalid("A census group must name a table"))?;
+                    let selector = selector(group.selector.as_ref()).map_err(invalid)?;
+                    Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
                 })
-            }).collect::<Result<_>>()?;
+                .collect::<Result<_>>()?;
+            let counters = declaration
+                .counters
+                .iter()
+                .map(|counter| {
+                    let table = counter.table.as_ref().ok_or_else(|| {
+                        Anomaly::incorrect("rtdb.census/register", "A census counter must name a table")
+                    })?;
+                    Ok(CensusCounter {
+                        name: counter.name.clone(),
+                        table: TableRef::new(&table.schema, &table.name),
+                        key: counter.key.to_vec(),
+                        field: counter.field.clone(),
+                    })
+                })
+                .collect::<Result<_>>()?;
             CensusRegister::with_counters(declaration.version, groups, counters)
         }
         None => Ok(CensusRegister::ungrouped()),
@@ -52,14 +63,19 @@ pub(crate) fn fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_his
     use rtdb_value::id::TableRef;
 
     let invalid = |message: &str| Anomaly::incorrect("rtdb/fork-range", message.to_owned());
-    let entries = entries.iter().map(|entry| {
-        let table = entry.table.as_ref().ok_or_else(|| invalid("A fork filter entry must name a table"))?;
-        let selector = selector(entry.selector.as_ref()).map_err(invalid)?;
-        let ids = entry.ids.as_ref()
-            .map(|ids| ForkIdRange::new(ids.start.to_vec(), ids.end.as_ref().map(|end| end.to_vec())))
-            .transpose()?;
-        ForkFilterEntry::new(TableRef::new(&table.schema, &table.name), selector, ids)
-    }).collect::<Result<Vec<_>>>()?;
+    let entries = entries
+        .iter()
+        .map(|entry| {
+            let table = entry.table.as_ref().ok_or_else(|| invalid("A fork filter entry must name a table"))?;
+            let selector = selector(entry.selector.as_ref()).map_err(invalid)?;
+            let ids = entry
+                .ids
+                .as_ref()
+                .map(|ids| ForkIdRange::new(ids.start.to_vec(), ids.end.as_ref().map(|end| end.to_vec())))
+                .transpose()?;
+            ForkFilterEntry::new(TableRef::new(&table.schema, &table.name), selector, ids)
+        })
+        .collect::<Result<Vec<_>>>()?;
     ForkFilter::new(entries)
 }
 
@@ -91,9 +107,22 @@ pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Resul
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Verb { Create, Drop, Fork, DiscardFork, Attach, Restore, BindSource, UnbindSource, SealTerminal, Suspend, ReadSuspension, Resume, DeleteDeployment }
+enum Verb {
+    Create,
+    Drop,
+    Fork,
+    DiscardFork,
+    Attach,
+    Restore,
+    BindSource,
+    UnbindSource,
+    SealTerminal,
+    Suspend,
+    ReadSuspension,
+    Resume,
+}
 
-/// One lifecycle request, as the retry record identifies it.
+/// One wire lifecycle request, mapped onto `LifecycleRequest`/`LifecycleRead` by [`LifecycleApi`].
 #[derive(Clone, Debug, PartialEq)]
 enum Request {
     Create(proto::CreateRequest),
@@ -110,7 +139,7 @@ enum Request {
     Resume(proto::ResumeRequest),
 }
 
-/// What a lifecycle request did.
+/// Rendered wire lifecycle reply.
 #[derive(Clone, Debug, PartialEq)]
 enum Done {
     Created(proto::Created),
@@ -122,7 +151,6 @@ enum Done {
     SourceUnbound(proto::SourceUnbound),
     TerminalSealed(proto::TerminalSealed),
     Suspended(proto::SuspensionReceipt),
-    /// A suspension read: the receipt or the placed scope as asked.
     SuspensionRead(SuspensionRead),
     Resumed(proto::ResumptionReceipt),
 }
@@ -144,63 +172,6 @@ impl Request {
             Self::Resume(_) => Verb::Resume,
         }
     }
-
-    fn retry_key(&self) -> &[u8] {
-        match self {
-            Self::Create(request) => &request.retry_key,
-            Self::Drop(request) => &request.retry_key,
-            Self::Fork(request) | Self::DiscardFork(request) => &request.retry_key,
-            Self::Attach(request) => &request.fork_retry_key,
-            Self::Restore(request) => &request.retry_key,
-            Self::BindSource(request) => &request.retry_key,
-            Self::UnbindSource(request) => &request.retry_key,
-            Self::SealTerminal(request) => &request.retry_key,
-            Self::Suspend(request) => &request.retry_key,
-            Self::ReadSuspension(_) => &[],
-            Self::Resume(request) => &request.retry_key,
-        }
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        match self {
-            Self::Create(request) => request.encode_to_vec(),
-            Self::Drop(request) => request.encode_to_vec(),
-            Self::Fork(request) | Self::DiscardFork(request) => request.encode_to_vec(),
-            Self::Attach(request) => request.encode_to_vec(),
-            Self::Restore(request) => request.encode_to_vec(),
-            Self::BindSource(request) => request.encode_to_vec(),
-            Self::UnbindSource(request) => request.encode_to_vec(),
-            Self::SealTerminal(request) => request.encode_to_vec(),
-            Self::Suspend(request) => request.encode_to_vec(),
-            Self::ReadSuspension(request) => request.encode_to_vec(),
-            Self::Resume(request) => request.encode_to_vec(),
-        }
-    }
-
-    fn digest(&self) -> String {
-        if let Self::DiscardFork(fork) = self { return Self::Fork(fork.clone()).digest(); }
-        let mut keyless = self.clone();
-        match &mut keyless {
-            Self::Create(request) => request.retry_key = Bytes::new(),
-            Self::Drop(request) => request.retry_key = Bytes::new(),
-            Self::Fork(request) | Self::DiscardFork(request) => {
-                request.retry_key = Bytes::new();
-                request.mode = proto::LifecycleMode::Order.into();
-            }
-            Self::Attach(request) => request.fork_retry_key = Bytes::new(),
-            Self::Restore(request) => request.retry_key = Bytes::new(),
-            Self::BindSource(request) => request.retry_key = Bytes::new(),
-            Self::UnbindSource(request) => request.retry_key = Bytes::new(),
-            Self::SealTerminal(request) => {
-                request.retry_key = Bytes::new();
-                request.mode = proto::LifecycleMode::Order.into();
-            }
-            Self::Suspend(request) => request.retry_key = Bytes::new(),
-            Self::ReadSuspension(_) => {}
-            Self::Resume(request) => request.retry_key = Bytes::new(),
-        }
-        request_fingerprint(&format!("{:?}", self.verb()), &keyless.encode())
-    }
 }
 
 /// What admitted a lifecycle caller.
@@ -220,8 +191,9 @@ impl LifecycleAuthority {
             Verb::Fork | Verb::DiscardFork | Verb::Attach => AccessVerb::Fork,
             Verb::Restore => AccessVerb::Restore,
             Verb::SealTerminal => AccessVerb::Split,
-            Verb::Drop | Verb::BindSource | Verb::UnbindSource | Verb::Suspend | Verb::ReadSuspension | Verb::Resume
-            | Verb::DeleteDeployment => return Err(Reason::Forbidden(Empty {})),
+            Verb::Drop | Verb::BindSource | Verb::UnbindSource | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
+                return Err(Reason::Forbidden(Empty {}));
+            }
         };
         match capability.admits_lifecycle(needed, wall.now()) {
             Ok(true) => Ok(()),
@@ -238,19 +210,18 @@ fn assigned_principal(capability: &AdmittedCapability) -> String {
 
 struct BoundLifecycle {
     api: Arc<LifecycleApi>,
-    caller: Caller,
-    principal: String,
+    caller: CallerScope,
     authority: LifecycleAuthority,
 }
 
 impl BoundLifecycle {
-    fn new(api: Arc<LifecycleApi>, caller: Caller, principal: String, authority: LifecycleAuthority) -> Self {
-        Self { api, caller, principal, authority }
+    fn new(api: Arc<LifecycleApi>, caller: CallerScope, authority: LifecycleAuthority) -> Self {
+        Self { api, caller, authority }
     }
 
     async fn run(&self, request: Request) -> Reply<Done> {
         self.authority.admit(request.verb())?;
-        self.api.dispatch(&self.caller, &self.principal, request).await
+        self.api.dispatch(&self.caller, request).await
     }
 }
 
@@ -341,7 +312,7 @@ impl LifecycleBackend for BoundLifecycle {
     }
 }
 
-/// Binds authenticated Flight callers to the lifecycle API of this node's pool.
+/// Binds authenticated Flight callers to the [`LifecycleDesk`] serving this node's pool.
 pub struct PoolLifecycle {
     api: Arc<LifecycleApi>,
     pool: Pool,
@@ -349,8 +320,8 @@ pub struct PoolLifecycle {
 }
 
 impl PoolLifecycle {
-    pub fn new(cell: Arc<CellLifecycle>, pool: Pool, wall: Arc<dyn WallClock>) -> Self {
-        Self { api: LifecycleApi::new(cell), pool, wall }
+    pub fn new(desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>) -> Self {
+        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall)), pool, wall }
     }
 }
 
@@ -362,25 +333,26 @@ impl std::fmt::Debug for PoolLifecycle {
 
 impl crate::AdapterLifecycleRoute for PoolLifecycle {
     fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
-        let caller = Caller::Pool(self.pool.clone());
         // An assigned chain admits only the lifecycle verbs its access does, whoever bears it.
         if let Some(capability) = principal.capability().filter(|capability| capability.access().is_some()) {
             if capability.pool().as_str() != self.pool.as_str() {
                 return None;
             }
-            let name = assigned_principal(capability);
+            let caller = CallerScope::Pool { principal: assigned_principal(capability), pool: self.pool.clone() };
             let authority = LifecycleAuthority::Assigned { capability: capability.clone(), wall: Arc::clone(&self.wall) };
-            return Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, name, authority)));
+            return Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, authority)));
         }
         let user = principal.user_id().filter(|user| !user.is_empty())?;
-        Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, user.to_owned(), LifecycleAuthority::Account)))
+        let caller = CallerScope::Pool { principal: user.to_owned(), pool: self.pool.clone() };
+        Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, LifecycleAuthority::Account)))
     }
 }
 
 #[async_trait::async_trait]
 impl rtdb_native_api::deployment::DeploymentLifecycle for PoolLifecycle {
     async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> Result<admin::Deployment> {
-        match self.api.create_deployment(&Caller::Pool(self.pool.clone()), &request).await {
+        let caller = CallerScope::Pool { principal: "deployment".into(), pool: self.pool.clone() };
+        match self.api.create_deployment(&caller, &request).await {
             Ok(Done::Created(created)) => deployment(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
@@ -388,7 +360,8 @@ impl rtdb_native_api::deployment::DeploymentLifecycle for PoolLifecycle {
     }
 
     async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> Result<admin::ErasureProof> {
-        match self.api.delete_deployment(&Caller::Pool(self.pool.clone()), &request).await {
+        let caller = CallerScope::Pool { principal: "deployment".into(), pool: self.pool.clone() };
+        match self.api.delete_deployment(&caller, &request).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.deployment, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
@@ -404,10 +377,13 @@ fn deployment(request: admin::CreateDeploymentRequest, created: proto::Created) 
     let scope = created.scope.ok_or_else(|| Anomaly::fault("rtdb.multi/create-scope", "The created deployment has no serving scope"))?;
     let reference = scope.r#ref.ok_or_else(|| Anomaly::fault("rtdb.multi/create-scope", "The created deployment has no scope reference"))?;
     Ok(admin::Deployment {
-        deployment: request.deployment, basis: None, database_id: created.database_id.to_vec(),
+        deployment: request.deployment,
+        basis: None,
+        database_id: created.database_id.to_vec(),
         scope: Some(admin::ServingScope {
             r#ref: Some(admin::ScopeRef { database_id: reference.database_id.to_vec(), writer_epoch: reference.writer_epoch }),
-            pool: scope.pool, cell: scope.cell,
+            pool: scope.pool,
+            cell: scope.cell,
         }),
     })
 }
@@ -434,14 +410,30 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
 
 /// The adapter refusal for an anomaly a lifecycle request raised.
 pub fn refusal(error: &Anomaly) -> Reason {
-    if error.code == RETRY_KEY_REUSED { return Reason::KeyConflict(Empty {}); }
-    // A node's refusal reaches the control process by its code alone.
+    if error.code == RETRY_KEY_REUSED || error.code == "rtdb.multi/receipt-conflict" {
+        return Reason::KeyConflict(Empty {});
+    }
     if error.code == "rtdb.multi/fork-evidence" {
         return Reason::InvalidRequest(Empty {});
     }
-    if error.code == CLAIMED_ID_TAKEN { return Reason::Forbidden(Empty {}); }
-    if error.code == LEDGER_CLASS { return Reason::LedgerClass(Empty {}); }
-    if let Some(reason) = anomaly_refusal(error) { return reason; }
+    if error.code == "rtdb.multi/fork-never-admitted" {
+        return Reason::ForkNeverAdmitted(Empty {});
+    }
+    if error.code == "rtdb.multi/fork-attach-selected" {
+        return Reason::ForkAttachSelected(Empty {});
+    }
+    if error.code == "rtdb.multi/fork-discard-selected" {
+        return Reason::ForkDiscardSelected(Empty {});
+    }
+    if error.code == CLAIMED_ID_TAKEN {
+        return Reason::Forbidden(Empty {});
+    }
+    if error.code == LEDGER_CLASS {
+        return Reason::LedgerClass(Empty {});
+    }
+    if let Some(reason) = anomaly_refusal(error) {
+        return reason;
+    }
     if error.code == "rtdb/name-taken" {
         let name = error.context.get("name").and_then(|name| name.as_str()).unwrap_or_default().to_owned();
         return Reason::NameTaken(NameTaken { name });
@@ -449,6 +441,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
     match error.category() {
         AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
         AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),
+        AnomalyCategory::NotFound => crate::protocol::gone(proto::refusal::GoneCause::Unspecified),
         _ => unavailable(),
     }
 }
@@ -461,32 +454,23 @@ fn fork_evidence<'a>(cut: Option<&'a proto::Cut>, evidence: Option<&proto::SealE
     let (genesis, seal) = seal_evidence::decode(evidence, None).map_err(|_| invalid())?;
     let seal = seal.ok_or_else(invalid)?;
     let verified = rtdb_log::writer_seal::VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
-    if !verified.holds(logkeeper_contract::Lsn(cut.position)) { return Err(invalid()); }
+    if !verified.holds(logkeeper_contract::Lsn(cut.position)) {
+        return Err(invalid());
+    }
     let bytes = rtdb_log::writer_seal::WriterSeal { genesis, seal: Some(seal) }.bytes().ok_or_else(invalid)?;
     Ok((cut, bytes))
 }
 
-pub fn unavailable() -> Reason { Reason::Unavailable(Empty {}) }
-
-#[cfg(test)]
-pub(super) fn placed_ref(scope: Option<&proto::ServingScope>) -> Option<&proto::ScopeRef> {
-    scope.filter(|scope| !scope.pool.is_empty() && !scope.cell.is_empty())
-        .and_then(|scope| scope.r#ref.as_ref())
-        .filter(|reference| reference.database_id.len() == 16)
+pub fn unavailable() -> Reason {
+    Reason::Unavailable(Empty {})
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_request_digest_ignores_the_retry_key_and_sees_every_field() {
-        let request = |key: u8, name: &str| Request::Create(proto::CreateRequest {
-            name: name.into(), retry_key: Bytes::from(vec![key; 16]), ..Default::default()
-        });
-        assert_eq!(request(1, "a").digest(), request(2, "a").digest());
-        assert_ne!(request(1, "a").digest(), request(1, "b").digest());
-    }
+pub(super) fn placed_ref(scope: Option<&proto::ServingScope>) -> Option<&proto::ScopeRef> {
+    scope
+        .filter(|scope| !scope.pool.is_empty() && !scope.cell.is_empty())
+        .and_then(|scope| scope.r#ref.as_ref())
+        .filter(|reference| reference.database_id.len() == 16)
 }
 
 pub fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
@@ -495,7 +479,6 @@ pub fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>
         .ok_or_else(|| Anomaly::fault("rtdb.multi/custody-seal", "A node's exact seal does not decode"))?;
     Ok(Some(crate::protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
 }
-
 
 pub fn suspension_receipt(
     suspension: rtdb_cell::head_access::SuspensionEvidence<'_>, pool: &str, cell: &str,
@@ -510,7 +493,9 @@ pub fn suspension_receipt(
     let database_id = Bytes::copy_from_slice(&suspension.database);
     Ok(proto::SuspensionReceipt {
         scope: Some(proto::ServingScope::placed(
-            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: suspension.writer_epoch }, pool, cell,
+            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: suspension.writer_epoch },
+            pool,
+            cell,
         )),
         retry_key: Bytes::copy_from_slice(suspension.retry_key),
         fence_cut: Some(proto::Cut { database_id, position: suspension.position, time_micros: suspension.time_micros }),
@@ -527,7 +512,9 @@ pub fn resumption_receipt(
     Ok(proto::ResumptionReceipt {
         suspension: Some(suspension_receipt(resume.suspension, pool, cell)?),
         successor: Some(proto::ServingScope::placed(
-            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: successor_epoch }, pool, cell,
+            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: successor_epoch },
+            pool,
+            cell,
         )),
         retry_key: Bytes::copy_from_slice(resume.retry_key),
         resumed_cut: Some(proto::Cut { database_id, position: resume.position, time_micros: resume.time_micros }),

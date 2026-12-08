@@ -2,15 +2,35 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/fork_discard.rs"
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "the unborn fence is the matching receipt of the retirement derived from the child, reserved feed key and discard order": "let\\s+retirement\\s*=\\s*unborn_retirement\\(\\&log\\.db,\\s*\\&named\\.feed_key,\\s*order\\)\\?;\\s*let\\s+result\\s*=\\s*log\\.heads\\.retire_unborn\\(retirement\\.clone\\(\\)\\)\\.await\\.map_err\\(write_error\\)\\?;\\s*let\\s+fence\\s*=\\s*match\\s+result\\s*\\{\\s*RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s*if\\s+receipt\\s*==\\s*retirement\\.receipt\\(\\)\\s*=>\\s*ForkDiscardFence::Unborn\\(receipt\\.bytes\\(\\)\\),\\s*RetireUnbornOutcome::RetiredUnborn\\(_\\)\\s*=>\\s*return\\s+Err\\(fork_conflict\\(\\)\\),",
-        "the unborn end is rebuilt from the order and checked against the stored receipt": "ForkDiscardFence::Unborn\\(bytes\\)\\s*=>\\s*\\{\\s*let\\s+receipt\\s*=\\s*UnbornFenceReceipt::decode\\(bytes\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+retirement\\s*=\\s*unborn_retirement\\(\\&log\\.db,\\s*feed_key,\\s*order\\)\\?;\\s*LogEnded::retired_unborn\\(\\&retirement,\\s*\\&receipt\\)\\.map_err\\(\\|_\\|\\s*fork_conflict\\(\\)\\)\\?\\s*\\}",
-        "the retirement names the child, its reserved feed key and the order's reservation and decision": "let\\s+feed_key\\s*=\\s*FeedKey::new\\(feed_key\\.to_vec\\(\\)\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*Ok\\(RetireUnborn\\s*\\{\\s*child:\\s*child\\.clone\\(\\),\\s*feed_key,\\s*reservation:\\s*order\\.reservation,\\s*decision:\\s*order\\.decision\\s*\\}\\)",
-        "the discard order is derived from the reservation's identity": "let\\s+reservation:\\s*\\[u8;\\s*32\\]\\s*=\\s*Sha256::new\\(\\)\\.chain_update\\(b\"rtdb/fork\\-reservation/v1\\\\0\"\\)\\.chain_update\\(identity\\)\\.finalize\\(\\)\\.into\\(\\);\\s*let\\s+decision\\s*=\\s*Sha256::new\\(\\)\\.chain_update\\(b\"rtdb/fork\\-discard/v1\\\\0\"\\)\\.chain_update\\(reservation\\)\\.finalize\\(\\)\\.into\\(\\);",
-        "a discard runs only for the order its record derives": "if\\s+owner\\.pool\\s*!=\\s*self\\.options\\.pool\\s*\\|\\|\\s*fork_discard_order\\(self\\.cell\\(\\),\\s*child,\\s*\\&named\\)\\?\\s*!=\\s*order\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}",
-        "the discarded fork's end is disposed after its edge closes": "self\\.storage\\.forks\\.close_fork_edge\\(source\\.parent,\\s*child\\)\\.await\\?;\\s*self\\.storage\\.disposal\\.dispose_fork\\(ended\\)\\.await"
+        "the unborn fence is the matching receipt of the retirement derived from the child, reserved feed key and discard order": "let\\s+retirement\\s*=\\s*RetireUnborn\\s*\\{\\s*child:\\s*log\\.db\\.clone\\(\\),\\s*feed_key,\\s*reservation:\\s*order\\.reservation,\\s*decision:\\s*order\\.decision\\s*\\};\\s*match\\s+log\\.heads\\.retire_unborn\\(retirement\\.clone\\(\\)\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?\\s*\\{\\s*RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+if\\s+receipt\\s*==\\s*retirement\\.receipt\\(\\)\\s*=>\\s*\\{\\s*Ok\\(RetireOutcome::Unborn\\(receipt\\.bytes\\(\\)\\)\\)\\s*\\}\\s*RetireUnbornOutcome::RetiredUnborn\\(_\\)\\s*=>\\s*Err\\(fork_conflict\\(\\)\\),",
+        "the retirement names the child, its reserved feed key and the order's reservation and decision": "if\\s+named\\.feed_key\\s*!=\\s*expected_feed_key\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}\\s*let\\s+feed_key\\s*=\\s*FeedKey::new\\(named\\.feed_key\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+log\\s*=\\s*self\\.log\\(child\\);\\s*let\\s+retirement\\s*=\\s*RetireUnborn\\s*\\{\\s*child:\\s*log\\.db\\.clone\\(\\),\\s*feed_key,\\s*reservation:\\s*order\\.reservation,\\s*decision:\\s*order\\.decision\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-api/src/lifecycle/hosted.rs"
+      ],
+      "require": {
+        "the discard order is derived from the reservation's identity": "let\\s+reservation:\\s*\\[u8;\\s*32\\]\\s*=\\s*Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/fork\\-reservation/v1\\\\0\"\\)[\\s\\S]*?let\\s+decision:\\s*\\[u8;\\s*32\\]\\s*=\\s*Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/fork\\-discard/v1\\\\0\"\\)\\s*\\.chain_update\\(reservation\\)\\s*\\.finalize\\(\\)\\s*\\.into\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+      ],
+      "require": {
+        "a discard runs only for the matching reservation feed key and source": "let\\s+expected_feed_key\\s*=\\s*rtdb_log::feed_key::at_birth\\(&target\\.feed_key,\\s*child\\.0\\);\\s*let\\s+expected_source\\s*=\\s*ForkSource\\s*\\{\\s*parent:\\s*target\\.parent,\\s*cut:\\s*target\\.cut\\s*\\};[\\s\\S]*?if\\s+recorded\\.as_ref\\(\\)\\.is_none_or\\(\\|record\\|\\s*\\{\\s*record\\.feed_key\\s*!=\\s*expected_feed_key\\s*\\|\\|\\s*record\\.fork_source\\s*!=\\s*Some\\(expected_source\\)\\s*\\}\\)\\s*\\{\\s*return\\s+Err\\(conflict\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "the discarded fork's edge closes before settling staging": "self\\.close_fork_edge\\(source\\.parent,\\s*child\\)\\.await\\?;\\s*\\}\\s*stages\\.settle\\(attempt,\\s*&observed\\)\\.await"
       }
     },
     {
