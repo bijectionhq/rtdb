@@ -15,10 +15,12 @@ Source, bound in `shells/placed-row-keys.json`:
   vacated place held it.
 - `resolve/src/resolver/mutation_encoding.rs` `stage_put` and `stage_moves` (`stageBatch`): for a table placed by a
   column, an update's put first stages, for each row whose new iid (`_iid`) differs from the iid it was read at
-  (`PREVIOUS_IID`), a delete at the old iid over the put's valid interval, then the puts; a put with no `PREVIOUS_IID`
-  column (an insert) or whose rows keep their iid stages only its puts, as before.
+  (the column at the put's typed `RowKind::Put { read_at }` field), a delete at the old iid over the put's valid
+  interval, then the puts; a put naming no `read_at` field (an insert) or whose rows keep their iid stages only its
+  puts, as before.
 - `resolve/src/resolver/transaction_sql/sql_argument_table.rs` `try_argument_table` sends such an update down the
-  row-by-row path, and `resolve/src/lower/mutation.rs` `canonical_put_from` keeps an update's read iid as `PREVIOUS_IID`.
+  row-by-row path, `resolve/src/lower/dml.rs` `update_put` keeps an update's read iid as its `read_at` field, and
+  `resolve/src/resolver/transaction_sql.rs` `execute_lowered` passes that field's column to `stage_put`.
 
 Ids, iids and valid intervals are opaque.
 -/
@@ -144,7 +146,7 @@ theorem a_put_at_a_new_iid_without_a_delete_is_refused [DecidableEq Iid] {old ne
 
 /-! ## Staging an update's moves -/
 
-/-- One row of an update's put page: the iid it was read at (`PREVIOUS_IID`, absent for an insert), the iid its new
+/-- One row of an update's put page: the iid it was read at (its `read_at` column, absent for an insert), the iid its new
 locality value keys it at (`_iid`), and its valid interval. -/
 structure PutRow (Iid V : Type) where
   previous : Option Iid

@@ -6,9 +6,10 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_query::PreparedQuery;
 use rtdb_value::error::Result;
 
-use super::transaction_sql::PlannedMutation;
+use super::transaction_sql::PlannedStatement;
+use crate::lower::dml::{Lowered, RowWrite};
 
-/// Mutations a resolver planned for earlier transactions, by statement text, so that a statement submitted again is
+/// Statements a resolver planned and lowered for earlier transactions, by statement text, so that one submitted again is
 /// neither planned nor optimized again. A transaction reuses one only while its prepare options match and its own
 /// catalog answers the planning's lookups the same, as an operation already does from one argument row to the next.
 ///
@@ -20,7 +21,7 @@ pub(crate) struct MutationPlans {
 }
 
 /// A kept plan, its lookups' charge, and when it was last used.
-struct Kept { planned: PlannedMutation, _lookups: Arc<MemoryReservation>, used: u64 }
+struct Kept { planned: PlannedStatement, _lookups: Arc<MemoryReservation>, used: u64 }
 
 #[derive(Default)]
 struct Plans {
@@ -39,7 +40,7 @@ impl MutationPlans {
 
     fn plans(&self) -> std::sync::MutexGuard<'_, Plans> { self.plans.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }
 
-    pub(super) fn get(&self, sql: &str) -> Option<PlannedMutation> {
+    pub(super) fn get(&self, sql: &str) -> Option<PlannedStatement> {
         let mut plans = self.plans();
         plans.clock += 1;
         let clock = plans.clock;
@@ -50,13 +51,13 @@ impl MutationPlans {
 
     /// Keeps `planned`, which still holds `retained_bytes` its planning reserved, with its input prepared; the least
     /// recently used plan makes way. A plan that holds memory or literal rows, or a statement too long to key, is not kept.
-    pub(super) fn remember(&self, sql: &str, planned: &PlannedMutation, retained_bytes: usize) {
-        if retained_bytes != 0 || sql.len() > Self::MAXIMUM_SQL_BYTES || !shareable(&planned.mutation) { return; }
+    pub(super) fn remember(&self, sql: &str, planned: &PlannedStatement, retained_bytes: usize) {
+        if retained_bytes != 0 || sql.len() > Self::MAXIMUM_SQL_BYTES || !shareable(&planned.lowered) { return; }
         // The prepared query's charge, twice its relation's bound, covers the source relation kept beside it.
         let kept = (|| {
-            let query = mutation_query(&planned.mutation, &self.memory)?;
+            let query = input_query(&planned.lowered, &self.memory)?;
             let lookups = self.memory.reserve(planned.lookups.retained_bytes()?)?;
-            rtdb_value::error::Result::Ok(Kept { planned: PlannedMutation { query, ..planned.clone() }, _lookups: lookups, used: 0 })
+            rtdb_value::error::Result::Ok(Kept { planned: PlannedStatement { query, ..planned.clone() }, _lookups: lookups, used: 0 })
         })();
         let Ok(mut kept) = kept else { return; };
         let evicted = {
@@ -80,25 +81,22 @@ impl MutationPlans {
 }
 
 /// Whether a plan may outlive its transaction: a put, patch, delete or erase whose input carries no literal pages.
-fn shareable(mutation: &crate::lower::mutation::Mutation) -> bool {
+fn shareable(lowered: &Lowered) -> bool {
     fn literal(relation: &rtdb_plan::Relation) -> bool {
         use rtdb_plan::RelationNode as N;
         matches!(relation.node(), N::LiteralPages { .. } | N::ArrowLiteralPages { .. })
             || relation.children().into_iter().any(|child| literal(child))
     }
-    match mutation {
-        crate::lower::mutation::Mutation::Put { input, .. } | crate::lower::mutation::Mutation::Patch { input, .. } | crate::lower::mutation::Mutation::Delete { input, .. }
-        | crate::lower::mutation::Mutation::Erase { input, .. } => !literal(input),
-        _ => false,
+    match lowered {
+        Lowered::Rows(RowWrite { input, .. }) => !literal(input),
+        Lowered::Assert { .. } | Lowered::Catalog(_) => false,
     }
 }
 
 /// The input of a put, patch, delete or erase, prepared for execution.
-fn mutation_query(mutation: &crate::lower::mutation::Mutation, memory: &Arc<MemoryBudget>) -> Result<Option<PreparedQuery>> {
-    match mutation {
-        crate::lower::mutation::Mutation::Put { input, .. } | crate::lower::mutation::Mutation::Patch { input, .. } | crate::lower::mutation::Mutation::Delete { input, .. }
-        | crate::lower::mutation::Mutation::Erase { input, .. } =>
-            PreparedQuery::new_in(Arc::clone(input), memory).map(Some),
-        _ => Ok(None),
+fn input_query(lowered: &Lowered, memory: &Arc<MemoryBudget>) -> Result<Option<PreparedQuery>> {
+    match lowered {
+        Lowered::Rows(RowWrite { input, .. }) => PreparedQuery::new_in(Arc::clone(input), memory).map(Some),
+        Lowered::Assert { .. } | Lowered::Catalog(_) => Ok(None),
     }
 }

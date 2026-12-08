@@ -11,6 +11,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, BusyKind, IncorrectKind, Kind
 use rtdb_tx::{SqlArguments, values::{BoundArgumentRow, plain_scalar_field}};
 
 use super::{TransactionSql, execute};
+use crate::lower::dml::{Lowered, RowKind, RowWrite};
 use crate::resolver::{
     check_table, mutation_encoding::{encode_argument_put, scalar_mutation_put_field}, overflow,
 };
@@ -45,8 +46,8 @@ impl TransactionSql<'_, '_> {
             && let Some((index, first)) = rows.next().transpose()?
         {
             let at_argument = |error: Anomaly| error.with_context("arg-idx", index.into());
-            let (mutation, query, context) = self.plan_sql_mutation(sql, Some(first), &mut planned).map_err(at_argument)?;
-            if let crate::lower::mutation::Mutation::Put { table, input } = &mutation
+            let (lowered, query, context) = self.plan_sql_statement(sql, Some(first), &mut planned).map_err(at_argument)?;
+            if let Lowered::Rows(RowWrite { table, input, kind: RowKind::Put { read_at } }) = &lowered
                 && table.database == self.reads.context.database
                 && input.parameter_count() == page.as_record_batch().num_columns()
                 && let Some(maximum) = row_local_max_column(input.as_ref())
@@ -56,6 +57,7 @@ impl TransactionSql<'_, '_> {
                     .try_argument_table(
                         &table.table,
                         input.as_ref(),
+                        read_at.is_some(),
                         argument_column,
                         Arc::clone(&context),
                         page,
@@ -70,7 +72,7 @@ impl TransactionSql<'_, '_> {
                     Err(error) => return Err(error.with_context("sql", sql.into())),
                 }
             }
-            self.execute_mutation(mutation, query, context, Some(first), None)
+            self.execute_lowered(lowered, query, context, Some(first), None)
                 .await
                 .map_err(|error| at_argument(error.with_context("sql", sql.into())))?;
         }
@@ -87,16 +89,15 @@ impl TransactionSql<'_, '_> {
         &mut self,
         table: &TableRef,
         input: &Relation,
+        update: bool,
         argument_column: ColumnId,
         context: Arc<QueryContext>,
         owned_page: &FundedBatch,
     ) -> Result<ArgumentTable> {
         check_table(table)?;
-        // An update that may move a row of a table placed by a column deletes it at its previous iid, which only the
-        // row-by-row path stages.
-        if self.writes.row_iids(table).locality_column().is_some()
-            && input.schema().fields().iter().any(|field| field.name == crate::lower::mutation::PREVIOUS_IID)
-        {
+        // An update that may move a row of a table placed by a column deletes it at the iid it was read at, which only
+        // the row-by-row path stages.
+        if self.writes.row_iids(table).locality_column().is_some() && update {
             return Ok(ArgumentTable::Unsupported);
         }
 

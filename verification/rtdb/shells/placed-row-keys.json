@@ -118,8 +118,16 @@
         "rust/crates/resolve/src/resolver/mutation_encoding.rs"
       ],
       "require": {
-        "a column-placed table's put stages its moves' deletes before its puts": "if\\s+rows\\.locality_column\\(\\)\\.is_some\\(\\)\\s+\\{\\s+stage_moves\\(buffer,\\s+table,\\s+page\\.as_record_batch\\(\\)\\)\\?;\\s+\\}\\s+stage_put_with_iids\\(buffer,\\s+table,\\s+&page,\\s+memory\\)",
-        "a row keyed at an iid other than the one it was read at is deleted there over its put's valid interval": "fn\\s+stage_moves\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+Ok\\(index\\)\\s+=\\s+batch\\.schema_ref\\(\\)\\.index_of\\(crate::lower::mutation::PREVIOUS_IID\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};[\\s\\S]*?let\\s+iid\\s+=\\s+previous\\.iid\\(row\\)\\?;\\s+if\\s+iid\\s+==\\s+iids\\.iid\\(row\\)\\?\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+valid_time\\s+=\\s+interval\\(from\\.time\\(row,\\s+system_from\\)\\?,\\s+to\\.time\\(row,\\s+Timestamp::MAX\\)\\?\\)\\?;\\s+buffer\\.append_to\\(table,\\s+StoredEvent\\s+\\{[^}]*?\\biid,\\s+system_from,\\s+valid_time,\\s+operation:\\s+StoredOperation::Delete,"
+        "a column-placed table's put stages its moves' deletes before its puts": "if\\s+rows\\.locality_column\\(\\)\\.is_some\\(\\)\\s+&&\\s+let\\s+Some\\(read_at\\)\\s+=\\s+read_at\\s+\\{\\s+stage_moves\\(buffer,\\s+table,\\s+page\\.as_record_batch\\(\\),\\s+read_at\\)\\?;\\s+\\}\\s+stage_put_with_iids\\(buffer,\\s+table,\\s+&page,\\s+memory\\)",
+        "a row keyed at an iid other than the one it was read at is deleted there over its put's valid interval": "fn\\s+stage_moves\\([^)]*read_at:\\s+usize\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+previous\\s+=\\s+OutputColumn::new\\(batch\\.schema_ref\\(\\)\\.field\\(read_at\\),\\s+batch\\.column\\(read_at\\)\\.as_ref\\(\\)\\)\\?;[\\s\\S]*?let\\s+iid\\s+=\\s+previous\\.iid\\(row\\)\\?;\\s+if\\s+iid\\s+==\\s+iids\\.iid\\(row\\)\\?\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+valid_time\\s+=\\s+interval\\(from\\.time\\(row,\\s+system_from\\)\\?,\\s+to\\.time\\(row,\\s+Timestamp::MAX\\)\\?\\)\\?;\\s+buffer\\.append_to\\(table,\\s+StoredEvent\\s+\\{[^}]*?\\biid,\\s+system_from,\\s+valid_time,\\s+operation:\\s+StoredOperation::Delete,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/resolve/src/resolver/transaction_sql.rs"
+      ],
+      "require": {
+        "an update's put stages its moves at the column of the field its rows were read at": "RowKind::Put\\s+\\{\\s+read_at\\s+\\}\\s+=>\\s+read_at\\.map\\(\\|read_at\\|\\s+input\\.schema\\(\\)\\.fields\\(\\)\\.iter\\(\\)\\.position\\(\\|field\\|\\s+field\\.id\\s+==\\s+read_at\\)[\\s\\S]*?mutation_encoding::stage_put\\(&mut\\s+self\\.writes\\.buffer,\\s+&table\\.table,\\s+&rows,\\s+&batch,\\s+read_at,\\s+memory\\)"
       }
     },
     {
@@ -127,15 +135,16 @@
         "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs"
       ],
       "require": {
-        "an update that may move a column-placed row takes the row-by-row path": "if\\s+self\\.writes\\.row_iids\\(table\\)\\.locality_column\\(\\)\\.is_some\\(\\)\\s+&&\\s+input\\.schema\\(\\)\\.fields\\(\\)\\.iter\\(\\)\\.any\\(\\|field\\|\\s+field\\.name\\s+==\\s+crate::lower::mutation::PREVIOUS_IID\\)\\s+\\{\\s+return\\s+Ok\\(ArgumentTable::Unsupported\\);\\s+\\}"
+        "an update that may move a column-placed row takes the row-by-row path": "if\\s+self\\.writes\\.row_iids\\(table\\)\\.locality_column\\(\\)\\.is_some\\(\\)\\s+&&\\s+update\\s+\\{\\s+return\\s+Ok\\(ArgumentTable::Unsupported\\);\\s+\\}",
+        "the batched path is told whether the put is an update's": "if\\s+let\\s+Lowered::Rows\\(RowWrite\\s+\\{\\s+table,\\s+input,\\s+kind:\\s+RowKind::Put\\s+\\{\\s+read_at\\s+\\}\\s+\\}\\)\\s+=\\s+&lowered[\\s\\S]*?\\.try_argument_table\\(\\s+&table\\.table,\\s+input\\.as_ref\\(\\),\\s+read_at\\.is_some\\(\\),"
       }
     },
     {
       "paths": [
-        "rust/crates/resolve/src/lower/mutation.rs"
+        "rust/crates/resolve/src/lower/dml.rs"
       ],
       "require": {
-        "an update's put keeps the iid each row was read at": "Mutation::Put\\s+\\{\\s+table,\\s+input:\\s+canonical_put_from\\(updated,\\s+true\\)\\?\\s+\\}[\\s\\S]*?fn\\s+canonical_put\\(input:\\s+Arc<Relation>\\)\\s+->\\s+Result<Arc<Relation>>\\s+\\{\\s+canonical_put_from\\(input,\\s+false\\)\\s+\\}[\\s\\S]*?if\\s+let\\s+Some\\(iid\\)\\s+=\\s+find\\(\\\"_iid\\\"\\)\\.filter\\(\\|_\\|\\s+previous\\)\\s+\\{\\s+columns\\.push\\(\\(PREVIOUS_IID,\\s+iid\\)\\);\\s+\\}"
+        "an update's put keeps the iid each row was read at": "let\\s+\\(input,\\s+read_at\\)\\s+=\\s+update_put\\(updated\\)\\?;\\s+rows\\(table,\\s+input,\\s+RowKind::Put\\s+\\{\\s+read_at\\s+\\}\\)[\\s\\S]*?fn\\s+put\\(input:\\s+Arc<Relation>\\)\\s+->\\s+Result<Arc<Relation>>\\s+\\{\\s+let\\s+\\(put,\\s+_\\)\\s+=\\s+put_columns\\(input,\\s+false\\)\\?;[\\s\\S]*?fn\\s+update_put\\(input:\\s+Arc<Relation>\\)\\s+->\\s+Result<\\(Arc<Relation>,\\s+Option<ColumnId>\\)>\\s+\\{\\s+put_columns\\(input,\\s+true\\)\\s+\\}[\\s\\S]*?let\\s+read_at\\s+=\\s+match\\s+find\\(\\\"_iid\\\"\\)\\.filter\\(\\|_\\|\\s+read_at\\)\\s+\\{\\s+Some\\(iid\\)\\s+=>\\s+\\{\\s+let\\s+field\\s+=\\s+allocator\\.field\\(\\\"read_at\\\",\\s+None,\\s+iid\\.data_type\\(\\)\\)\\?;\\s+let\\s+id\\s+=\\s+field\\.id;\\s+expressions\\.push\\(NamedExpr\\s+\\{\\s+field,\\s+expr:\\s+iid\\s+\\}\\);\\s+Some\\(id\\)"
       }
     },
     {

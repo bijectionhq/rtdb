@@ -12,26 +12,26 @@ use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval
 
 use super::{interval, time_value};
 
-/// Stages a SQL put's output in `table`, each row keyed as `rows` keys it (SHARD-v1 §7). An update moving a row of a
-/// table placed by a column to another place deletes it at its previous iid first ([`stage_moves`]).
+/// Stages a SQL put's output in `table`, each row keyed as `rows` keys it (SHARD-v1 §7). An update's put names, in
+/// `read_at`, the column holding the iid each row was read at: one moving a row of a table placed by a column to another
+/// place deletes it at the iid it was read at first ([`stage_moves`]).
 pub(super) fn stage_put(
-    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, page: &FundedBatch, memory: &Arc<MemoryBudget>,
+    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, page: &FundedBatch, read_at: Option<usize>,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let page = with_put_iids_funded(page, rows, memory)?;
-    if rows.locality_column().is_some() {
-        stage_moves(buffer, table, page.as_record_batch())?;
+    if rows.locality_column().is_some() && let Some(read_at) = read_at {
+        stage_moves(buffer, table, page.as_record_batch(), read_at)?;
     }
     stage_put_with_iids(buffer, table, &page, memory)
 }
 
 /// Deletes, over the valid time its put covers, each row an update's put moves: one whose iid, keyed by the locality
-/// value the update assigned it (`_iid`), is not the iid it was read at ([`crate::lower::mutation::PREVIOUS_IID`]). A row of a table
-/// placed by a column is keyed by its locality value as well as its `_id` (SHARD-v1 §7), so the moved row is a put at
-/// its new place and a delete at its old one, and the update leaves one row. A put that is no update, or moves nothing,
-/// stages no delete.
-fn stage_moves(buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, batch: &RecordBatch) -> Result<()> {
-    let Ok(index) = batch.schema_ref().index_of(crate::lower::mutation::PREVIOUS_IID) else { return Ok(()) };
-    let previous = OutputColumn::new(batch.schema_ref().field(index), batch.column(index).as_ref())?;
+/// value the update assigned it (`_iid`), is not the iid it was read at (column `read_at`). A row of a table placed by a
+/// column is keyed by its locality value as well as its `_id` (SHARD-v1 §7), so the moved row is a put at its new place
+/// and a delete at its old one, and the update leaves one row. A put that moves nothing stages no delete.
+fn stage_moves(buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, batch: &RecordBatch, read_at: usize) -> Result<()> {
+    let previous = OutputColumn::new(batch.schema_ref().field(read_at), batch.column(read_at).as_ref())?;
     let iids = mutation_column(batch, "_iid")?;
     let from = mutation_column(batch, "_valid_from")?;
     let to = mutation_column(batch, "_valid_to")?;

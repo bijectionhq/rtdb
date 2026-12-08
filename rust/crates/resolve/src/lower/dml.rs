@@ -1,42 +1,50 @@
-//! A bound `plan::Dml` or `plan::Ddl` lowered to the relational form its resolver executes (pass E §3.6).
+//! A bound `plan::Dml` lowered to the rows of one table its row effects stage, and a bound `plan::Ddl` taken as bound
+//! (pass E §3.6): `plan::Dml` and `plan::Ddl` are the one write vocabulary, so nothing restates them.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_plan::*;
-use {rtdb_value::{error::{Anomaly, Result}, id::Iid, logical::{LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
-/// The column of an update's put that holds the iid each row it rewrites was read at. A row of a table placed by a column
-/// is keyed by its locality value as well as its `_id` (SHARD-v1 §7), so an update assigning it another locality value
-/// puts it at another iid, and its writer deletes the row at this one.
-pub const PREVIOUS_IID: &str = "_previous_iid";
-
+/// A bound statement lowered toward its effects: the rows one row statement stages in one table, an assertion over a
+/// relation, or a catalog change as bound.
 #[derive(Clone, Debug)]
-pub enum Mutation {
-    /// `input` exposes `_valid_from`, `_valid_to` and a `doc` struct carrying `_id`; the writer derives each row's iid from its `_id`.
-    /// An update's also exposes [`PREVIOUS_IID`], the iid each row it rewrites had.
-    Put { table: QualifiedTable, input: Arc<Relation> },
-    /// `input` exposes a `doc` struct carrying `_id`, and the `_valid_from` and `_valid_to` every row patches over.
-    /// The writer derives each row's iid and merges the documents through `prepare_patch`.
-    Patch { table: QualifiedTable, input: Arc<Relation> },
-    Delete { table: QualifiedTable, input: Arc<Relation> },
-    Erase { table: QualifiedTable, input: Arc<Relation> },
+pub enum Lowered {
+    Rows(RowWrite),
     Assert { input: Arc<Relation>, message: Option<String> },
-    CreateTable { table: QualifiedTable, columns: Vec<(String, LogicalType)>, placement: rtdb_value::id::PlacementClass },
-    GrantRole { user: String, role: String, revoke: bool },
-    CreateSearchIndex { name: String, table: QualifiedTable, columns: Vec<String>, analyzer: rtdb_plan::Analyzer, history: bool, if_not_exists: bool },
-    DropSearchIndex { name: String },
-    CreateOrderedIndex { name: String, table: QualifiedTable, columns: Vec<String>, if_not_exists: bool },
-    DropOrderedIndex { name: String },
-    CreateVectorIndex { name: String, table: QualifiedTable, column: String, partition: Vec<String>, dimensions: i64, method: String, recall: f64, if_not_exists: bool },
-    DropVectorIndex { name: String },
+    Catalog(Ddl),
 }
 
-/// Lowers a transaction source under the caller's budget.
-pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &rtdb_sql::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Mutation> {
-    let prepared = rtdb_sql::prepare_in(sql, catalog, options, memory)?;
-    match prepared.statement {
+/// The rows a row statement stages in `table`, one per row `input` yields, each as a `kind` row effect.
+#[derive(Clone, Debug)]
+pub struct RowWrite {
+    pub table: QualifiedTable,
+    pub input: Arc<Relation>,
+    pub kind: RowKind,
+}
+
+/// The row effect each row of a [`RowWrite`] stages, and the shape its input has for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowKind {
+    /// `input` exposes `_valid_from`, `_valid_to` and a `doc` struct carrying `_id`; the resolver keys each row by its
+    /// `_id`. An update's put also exposes the field `read_at`, the iid each row it rewrites was read at: a row of a
+    /// table placed by a column is keyed by its locality value as well as its `_id` (SHARD-v1 §7), so an update
+    /// assigning it another locality value puts it at another iid, and the resolver deletes it at the one it left.
+    Put { read_at: Option<ColumnId> },
+    /// `input` exposes a `doc` struct carrying `_id`, and the `_valid_from` and `_valid_to` every row patches over; the
+    /// resolver merges each document into the row it patches through [`patch`].
+    Patch,
+    /// `input` exposes `_iid`, `_valid_from` and `_valid_to`.
+    Delete,
+    /// `input` exposes each distinct `_iid` once.
+    Erase,
+}
+
+/// Lowers a bound transaction statement: a row statement to its rows, a catalog statement as bound.
+pub fn statement(statement: Statement) -> Result<Lowered> {
+    match statement {
         Statement::Dml(dml) => lower_dml(dml),
-        Statement::Ddl(ddl) => Ok(lower_ddl(ddl)),
+        Statement::Ddl(ddl) => Ok(Lowered::Catalog(ddl)),
         _ => Err(Anomaly::incorrect("rtdb.sql/invalid-sql-tx-op", "Invalid SQL query sent as transaction operation")),
     }
 }
@@ -44,11 +52,12 @@ pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &rtdb_sql::Prepa
 fn instant_type() -> LogicalType { LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
 fn timestamp_literal(value: i64) -> Expr { Expr::Literal(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
 
-fn lower_dml(dml: Dml) -> Result<Mutation> {
+fn lower_dml(dml: Dml) -> Result<Lowered> {
+    let rows = |table, input, kind| Lowered::Rows(RowWrite { table, input, kind });
     Ok(match dml {
         Dml::Insert { table, input } => {
             if !input.schema().fields().iter().any(|field| field.name == "_id") { return Err(invalid("INSERT requires an _id column")); }
-            Mutation::Put { table, input: canonical_put(input)? }
+            rows(table, put(input)?, RowKind::Put { read_at: None })
         }
         Dml::Update { table, input, target_columns, assignments, .. } => {
             let mut allocator = allocator(&input)?;
@@ -75,14 +84,15 @@ fn lower_dml(dml: Dml) -> Result<Mutation> {
             let differs = differences.into_iter().reduce(|left, right| Expr::binary(BinaryOp::Or, left, right)).unwrap_or(Expr::Literal(Value::Bool(false)));
             let changed = Arc::new(evaluated.filter(differs)?);
             let updated = Arc::new(changed.project(expressions)?);
-            Mutation::Put { table, input: canonical_put_from(updated, true)? }
+            let (input, read_at) = update_put(updated)?;
+            rows(table, input, RowKind::Put { read_at })
         }
-        Dml::Delete { table, input, .. } => Mutation::Delete { table, input: select(input, &["_iid", "_valid_from", "_valid_to"])? },
+        Dml::Delete { table, input, .. } => rows(table, select(input, &["_iid", "_valid_from", "_valid_to"])?, RowKind::Delete),
         Dml::Erase { table, input } => {
             let input = select(input, &["_iid"])?;
-            Mutation::Erase { table, input: Arc::new(Relation::new(input.schema().clone(), RelationNode::Distinct { input })?) }
+            rows(table, Arc::new(Relation::new(input.schema().clone(), RelationNode::Distinct { input })?), RowKind::Erase)
         }
-        Dml::Assert { input, message } => Mutation::Assert { input, message },
+        Dml::Assert { input, message } => Lowered::Assert { input, message },
         Dml::Patch { table, input, valid_time } => {
             let mut binder = allocator(&input)?;
             if !input.schema().fields().iter().any(|field| field.name == "_id") { return Err(invalid("PATCH requires _id")); }
@@ -90,29 +100,15 @@ fn lower_dml(dml: Dml) -> Result<Mutation> {
             let doc = Expr::Struct(input.schema().fields().iter().map(|field| (field.name.clone(), field.expression())).collect());
             let expressions = [("doc", doc), ("_valid_from", instant_cast(from.to_expr(true))), ("_valid_to", instant_cast(to.to_expr(false)))].into_iter()
                 .map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
-            Mutation::Patch { table, input: Arc::new(input.project(expressions)?) }
+            rows(table, Arc::new(input.project(expressions)?), RowKind::Patch)
         }
     })
 }
 
-fn lower_ddl(ddl: Ddl) -> Mutation {
-    match ddl {
-        Ddl::CreateTable { table, columns, placement } => Mutation::CreateTable { table, columns, placement },
-        Ddl::GrantRole { user, role, revoke } => Mutation::GrantRole { user, role, revoke },
-        Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => Mutation::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists },
-        Ddl::DropSearchIndex { name } => Mutation::DropSearchIndex { name },
-        Ddl::CreateOrderedIndex { name, table, columns, if_not_exists } => Mutation::CreateOrderedIndex { name, table, columns, if_not_exists },
-        Ddl::DropOrderedIndex { name } => Mutation::DropOrderedIndex { name },
-        Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } =>
-            Mutation::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists },
-        Ddl::DropVectorIndex { name } => Mutation::DropVectorIndex { name },
-    }
-}
-
-/// The input exposes `_iid` and a non-null `doc` struct.
-/// A supplied IID set covers every row of that input.
-/// The put it lowers to carries no `_iid`: its writer derives each row's iid from the patched document's `_id`.
-pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, iids: Option<BTreeSet<Iid>>, catalog: &dyn Catalog) -> Result<Mutation> {
+/// The put a patch of `table` lowers to: each document of `input`, which exposes `_iid` and a non-null `doc` struct,
+/// merged into the row it patches over `valid_time`, gaps included. A supplied IID set covers every row of that input.
+/// The put carries no `_iid`: the resolver keys each row by the patched document's `_id`.
+pub fn patch(table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, iids: Option<BTreeSet<Iid>>, catalog: &dyn Catalog) -> Result<RowWrite> {
     let (from, to) = patch_endpoints(valid_time)?;
     let from_expr = from.to_expr(true);
     let to_expr = to.to_expr(false);
@@ -142,7 +138,7 @@ pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: Te
     let doc_args = vec![Expr::column(old_doc.id, old_doc.data_type.maybe()), new_doc];
     let doc = Expr::call(rtdb_plan::ScalarId::Patch, doc_args)?;
     let expressions = [("_valid_from", instant_cast(Expr::Coalesce(vec![old_from.expression(), from_expr]))), ("_valid_to", instant_cast(Expr::Coalesce(vec![old_to.expression(), to_expr]))), ("doc", doc)].into_iter().map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
-    Ok(Mutation::Put { table, input: Arc::new(joined.project(expressions)?) })
+    Ok(RowWrite { table, input: Arc::new(joined.project(expressions)?), kind: RowKind::Put { read_at: None } })
 }
 
 /// Builds typed [`PatchEndpoint`]s directly from the valid-time clause (Pass I §3.6, M23).
@@ -188,29 +184,42 @@ fn bind_patch_endpoint(expression: Expr, unbounded: i64) -> Result<PatchEndpoint
     }
 }
 
-fn canonical_put(input: Arc<Relation>) -> Result<Arc<Relation>> { canonical_put_from(input, false) }
+/// The put of `input`'s rows: their valid time, defaulted, and their document.
+fn put(input: Arc<Relation>) -> Result<Arc<Relation>> {
+    let (put, _) = put_columns(input, false)?;
+    Ok(put)
+}
 
-/// The put of `input`'s rows; where `previous`, it also keeps the `_iid` each row was read at as [`PREVIOUS_IID`].
-fn canonical_put_from(input: Arc<Relation>, previous: bool) -> Result<Arc<Relation>> {
+/// The put of an update's rows, which also keeps the `_iid` each row was read at as the field it names.
+fn update_put(input: Arc<Relation>) -> Result<(Arc<Relation>, Option<ColumnId>)> {
+    put_columns(input, true)
+}
+
+fn put_columns(input: Arc<Relation>, read_at: bool) -> Result<(Arc<Relation>, Option<ColumnId>)> {
     let mut allocator = allocator(&input)?;
     let find = |name: &str| input.schema().fields().iter().find(|field| field.name == name).map(Field::expression);
     let now = Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?;
     let from = instant_cast(Expr::Coalesce(vec![find("_valid_from").unwrap_or(Expr::Literal(Value::Null)), now]));
     let to = instant_cast(Expr::Coalesce(vec![find("_valid_to").unwrap_or(Expr::Literal(Value::Null)), timestamp_literal(i64::MAX)]));
     let fields = input.schema().fields().iter().filter(|field| !["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to"].contains(&field.name.as_str())).cloned().collect();
-    let mut columns = vec![("_valid_from", from), ("_valid_to", to), ("doc", Expr::RowCopy(fields))];
-    if let Some(iid) = find("_iid").filter(|_| previous) {
-        columns.push((PREVIOUS_IID, iid));
-    }
-    let expressions = columns.into_iter()
-        .map(|(name, expr)| Ok(NamedExpr { field: allocator.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
-    Ok(Arc::new(input.project(expressions)?))
+    let mut expressions = [("_valid_from", from), ("_valid_to", to), ("doc", Expr::RowCopy(fields))].into_iter()
+        .map(|(name, expr)| Ok(NamedExpr { field: allocator.field(name, None, expr.data_type())?, expr })).collect::<Result<Vec<_>>>()?;
+    let read_at = match find("_iid").filter(|_| read_at) {
+        Some(iid) => {
+            let field = allocator.field("read_at", None, iid.data_type())?;
+            let id = field.id;
+            expressions.push(NamedExpr { field, expr: iid });
+            Some(id)
+        }
+        None => None,
+    };
+    Ok((Arc::new(input.project(expressions)?), read_at))
 }
 
 fn instant_cast(expr: Expr) -> Expr { Expr::cast_target(expr, rtdb_plan::CastTarget::fixed(instant_type())) }
 fn select(input: Arc<Relation>, names: &[&str]) -> Result<Arc<Relation>> {
     let expressions = names.iter().map(|name| {
-        let field = input.schema().fields().iter().find(|field| field.name == *name).ok_or_else(|| invalid(format!("Mutation input has no {name}")))?;
+        let field = input.schema().fields().iter().find(|field| field.name == *name).ok_or_else(|| invalid(format!("A row statement's input has no {name}")))?;
         Ok(NamedExpr { field: field.clone().unqualified(), expr: field.expression() })
     }).collect::<Result<_>>()?;
     Ok(Arc::new(input.project(expressions)?))

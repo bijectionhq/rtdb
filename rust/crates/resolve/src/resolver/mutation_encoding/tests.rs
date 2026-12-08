@@ -658,9 +658,10 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
     for statement in statements {
         let context = || resolve.query_context(tx.reads.read(&tx.writes).unwrap(), system_time, "UTC", None).unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let (input, kind) = match crate::lower::mutation::prepare_tx_in(statement, &context().catalog, &Default::default(), &memory).unwrap() {
-            crate::lower::mutation::Mutation::Put { input, .. } => (input, MutationKind::Put),
-            crate::lower::mutation::Mutation::Delete { input, .. } => (input, MutationKind::Delete),
+        let bound = rtdb_sql::prepare_in(statement, &context().catalog, &Default::default(), &memory).unwrap().statement;
+        let (input, kind) = match crate::lower::dml::statement(bound).unwrap() {
+            crate::lower::dml::Lowered::Rows(crate::lower::dml::RowWrite { input, kind: crate::lower::dml::RowKind::Put { .. }, .. }) => (input, MutationKind::Put),
+            crate::lower::dml::Lowered::Rows(crate::lower::dml::RowWrite { input, kind: crate::lower::dml::RowKind::Delete, .. }) => (input, MutationKind::Delete),
             _ => panic!("{statement} is a put or a delete"),
         };
         let query = PreparedQuery::new_in(input, &memory).unwrap();

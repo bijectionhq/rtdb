@@ -7,6 +7,9 @@ use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx::{ArrowDocuments, values::BoundArgumentRow};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
+use crate::lower::dml::{self, Lowered, RowKind, RowWrite};
+use rtdb_plan::Ddl;
+
 use super::{
     check_table, interval,
     mutation_encoding::{self, Tombstone, mutation_column}, mutation_plans::MutationPlans,
@@ -19,11 +22,6 @@ fn assert_failed(message: String) -> Anomaly {
 }
 
 mod sql_argument_table;
-
-enum MutationKind {
-    Put,
-    Tombstone(Tombstone),
-}
 
 pub(super) struct TransactionSql<'t, 'a> {
     writes: &'t mut TransactionWrites<'a>,
@@ -44,15 +42,15 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         self.execute_sql_typed(sql, arguments.map(|values| BoundArgumentRow::Values { values, types: None }), &mut None).await
     }
 
-    /// `planned` carries one operation's mutation from each argument row to the next, which reuses it while the
-    /// transaction's catalog answers the planning's lookups the same.
-    async fn execute_sql_typed(&mut self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedMutation>) -> Result<()> {
-        let (mutation, query, context) = self.plan_sql_mutation(sql, arguments, planned)?;
-        self.execute_mutation(mutation, query, context, arguments, None).await.map_err(|error| error.with_context("sql", sql.into()))
+    /// `planned` carries one operation's lowered statement from each argument row to the next, which reuses it while
+    /// the transaction's catalog answers the planning's lookups the same.
+    async fn execute_sql_typed(&mut self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>) -> Result<()> {
+        let (lowered, query, context) = self.plan_sql_statement(sql, arguments, planned)?;
+        self.execute_lowered(lowered, query, context, arguments, None).await.map_err(|error| error.with_context("sql", sql.into()))
     }
 
-    fn plan_sql_mutation(&self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedMutation>)
-        -> Result<(crate::lower::mutation::Mutation, Option<PreparedQuery>, Arc<QueryContext>)> {
+    fn plan_sql_statement(&self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>)
+        -> Result<(Lowered, Option<PreparedQuery>, Arc<QueryContext>)> {
         self.reads.context.check_cancelled()?;
         // A statement whose plan reads no table can't see the transaction's own writes, so it skips extending the snapshot with them.
         let own = (!planned.as_ref().is_some_and(|planned| !planned.reads)).then_some(&*self.writes);
@@ -68,62 +66,84 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         let with_sql = |error: Anomaly| error.with_context("sql", sql.into());
         if planned.is_none() && let Some(plans) = &self.plans { *planned = plans.get(sql); }
         let reused = match planned.as_ref().filter(|planned| planned.options == options) {
-            Some(planned) if planned.lookups.replay(&context.catalog).map_err(with_sql)? => Some((planned.mutation.clone(), planned.query.clone())),
+            Some(planned) if planned.lookups.replay(&context.catalog).map_err(with_sql)? => Some((planned.lowered.clone(), planned.query.clone())),
             _ => None,
         };
-        let (mutation, query) = match reused {
+        let (lowered, query) = match reused {
             Some(reused) => reused,
             None => {
                 let recording = rtdb_plan::RecordingCatalog::new(&context.catalog);
                 // Planning into its own scope shows whether the plan retains any memory, which would keep it to this transaction.
                 let planning = context.memory.scope();
-                let mutation = crate::lower::mutation::prepare_tx_in(sql, &recording, &options, &planning).map_err(with_sql)?;
+                let lowered = rtdb_sql::prepare_in(sql, &recording, &options, &planning)
+                    .and_then(|prepared| dml::statement(prepared.statement)).map_err(with_sql)?;
                 let retained_bytes = planning.used_bytes();
-                *planned = recording.finish().map(|lookups| PlannedMutation { options, lookups, reads: reads_tables(&mutation), mutation: mutation.clone(), query: None });
+                *planned = recording.finish().map(|lookups| PlannedStatement { options, lookups, reads: reads_tables(&lowered), lowered: lowered.clone(), query: None });
                 if let (Some(plans), Some(planned)) = (&self.plans, planned.as_ref()) { plans.remember(sql, planned, retained_bytes); }
-                (mutation, None)
+                (lowered, None)
             }
         };
-        Ok((mutation, query, context))
+        Ok((lowered, query, context))
     }
 
-    /// `query` is `mutation`'s input already prepared, where its planning prepared one.
-    async fn execute_mutation(&mut self, mutation: crate::lower::mutation::Mutation, query: Option<PreparedQuery>, context: Arc<QueryContext>, arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>) -> Result<()> {
-        use crate::lower::mutation::Mutation;
-        if let Some(reads) = &self.reads.claim_reads
-            && !matches!(&mutation, Mutation::Put { .. } | Mutation::Patch { .. } | Mutation::Delete { .. }
-                | Mutation::Erase { .. } | Mutation::Assert { .. })
-        {
-            reads.record_database();
-        }
-        let (table, input, kind) = match mutation {
-            Mutation::Put { table, input } => (Some(table), input, MutationKind::Put),
-            Mutation::Patch { table, input } => {
-                if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
-                check_table(&table.table)?;
-                let cursor = match query {
-                    Some(query) => execute_prepared(&input, query, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
-                    None => execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
-                };
-                // The document patch prepares a put through this dispatcher.
-                return Box::pin(self.patch_sql_documents(&table.table, cursor)).await;
-            }
-            Mutation::Delete { table, input } => (Some(table), input, MutationKind::Tombstone(Tombstone::Delete)),
-            Mutation::Erase { table, input } => (Some(table), input, MutationKind::Tombstone(Tombstone::Erase)),
-            Mutation::Assert { input, message } => {
+    /// `query` is the lowered statement's input already prepared, where its planning prepared one.
+    async fn execute_lowered(&mut self, lowered: Lowered, query: Option<PreparedQuery>, context: Arc<QueryContext>, arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>) -> Result<()> {
+        let RowWrite { table, input, kind } = match lowered {
+            Lowered::Rows(rows) => rows,
+            Lowered::Assert { input, message } => {
                 let mut cursor = execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?;
                 while let Some(batch) = cursor.next_batch().await? {
                     if batch.num_rows() > 0 { return Ok(()); }
                 }
                 return Err(assert_failed(message.unwrap_or_else(|| "Assert failed".into())));
             }
-            Mutation::CreateTable { table, columns, placement } => {
+            Lowered::Catalog(ddl) => {
+                if let Some(reads) = &self.reads.claim_reads { reads.record_database(); }
+                return self.declare(ddl);
+            }
+        };
+        if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
+        check_table(&table.table)?;
+        let read_at = match kind {
+            RowKind::Put { read_at } => read_at.map(|read_at| input.schema().fields().iter().position(|field| field.id == read_at)
+                .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-schema", "An update's put has no field its rows were read at"))).transpose()?,
+            _ => None,
+        };
+        let mut cursor = match query {
+            Some(query) => execute_prepared(&input, query, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
+            None => execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
+        };
+        let memory = &self.reads.context.memory;
+        match kind {
+            // The document patch prepares a put through this dispatcher.
+            RowKind::Patch => Box::pin(self.patch_sql_documents(&table.table, cursor)).await,
+            RowKind::Put { .. } => {
+                while let Some(batch) = cursor.next_batch().await? {
+                    let rows = self.writes.row_iids(&table.table);
+                    mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, &batch, read_at, memory)?;
+                }
+                Ok(())
+            }
+            RowKind::Delete | RowKind::Erase => {
+                let tombstone = if kind == RowKind::Delete { Tombstone::Delete } else { Tombstone::Erase };
+                while let Some(batch) = cursor.next_batch().await? {
+                    mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, batch.as_record_batch(), tombstone, memory)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Stages a catalog statement in the transaction, which its later statements read.
+    fn declare(&mut self, ddl: Ddl) -> Result<()> {
+        match ddl {
+            Ddl::CreateTable { table, columns, placement } => {
                 let table = table.table;
                 self.writes.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
                 if !placement.is_home() { self.writes.buffer.declare_placement(table.clone(), placement)?; }
                 return self.writes.buffer.record_sql_declaration(&table, &columns);
             },
-            Mutation::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => {
+            Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A search index cannot cover another database's table")); }
                 if TableRef::retired_owned_schema(&table.table.schema) { check_table(&table.table)?; }
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
@@ -148,7 +168,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     spec,
                 });
             }
-            Mutation::DropSearchIndex { name } => {
+            Ddl::DropSearchIndex { name } => {
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
                 let kind = rtdb_format::derived::KindId::literal("search");
                 let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
@@ -159,7 +179,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 self.writes.buffer.drop_index(existing.table, name);
                 return Ok(());
             }
-            Mutation::CreateOrderedIndex { name, table, columns, if_not_exists } => {
+            Ddl::CreateOrderedIndex { name, table, columns, if_not_exists } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("An ordered index must cover a table in this database")); }
                 check_table(&table.table)?;
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
@@ -183,7 +203,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     spec,
                 });
             }
-            Mutation::DropOrderedIndex { name } => {
+            Ddl::DropOrderedIndex { name } => {
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
                 let kind = rtdb_format::derived::KindId::literal("ordered-index");
                 let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
@@ -194,7 +214,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 self.writes.buffer.drop_index(existing.table, name);
                 return Ok(());
             }
-            Mutation::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => {
+            Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A vector index must cover a table in this database")); }
                 check_table(&table.table)?;
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
@@ -224,7 +244,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     spec,
                 });
             }
-            Mutation::DropVectorIndex { name } => {
+            Ddl::DropVectorIndex { name } => {
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
                 let kind = rtdb_format::derived::KindId::literal("vector");
                 let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
@@ -235,7 +255,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 self.writes.buffer.drop_index(existing.table, name);
                 return Ok(());
             }
-            Mutation::GrantRole { user, role, revoke } => {
+            Ddl::GrantRole { user, role, revoke } => {
                 if self.reads.context.database != "xtdb" { return Err(Anomaly::incorrect("rtdb.resolve/role-membership-non-primary", "Role membership can only be managed on the primary 'xtdb' database.").with_context("db", self.reads.context.database.clone().into())); }
                 self.reads.context.authorization.check_role_membership(&self.reads.context.database, self.reads.options.user.as_deref())?;
                 use sha2::{Digest, Sha256};
@@ -249,27 +269,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 let operation = if revoke { StoredOperation::Delete } else { StoredOperation::Put(StructFields::from([("user".into(), Value::Utf8(user)), ("role".into(), Value::Utf8(role))])) };
                 return self.writes.buffer.append(TableRef::new("xt", "role_membership"), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.writes.tx_key().system_time, valid_time: interval(self.writes.tx_key().system_time, Timestamp::MAX)?, operation, recency: None });
             }
-        };
-        let table = table.ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-table", "Mutation has no target"))?;
-        if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
-        check_table(&table.table)?;
-        let mut cursor = match query {
-            Some(query) => execute_prepared(&input, query, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
-            None => execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
-        };
-        let memory = &self.reads.context.memory;
-        while let Some(batch) = cursor.next_batch().await? {
-            match kind {
-                MutationKind::Put => {
-                    let rows = self.writes.row_iids(&table.table);
-                    mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, &batch, memory)?
-                }
-                MutationKind::Tombstone(tombstone) => {
-                    mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, batch.as_record_batch(), tombstone, memory)?;
-                }
-            }
         }
-        Ok(())
     }
 
     /// Patches the documents a SQL PATCH's input yields over the valid time it evaluated, as a document patch does.
@@ -344,34 +344,33 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             to: Expr::Literal(time_value(valid.upper())),
         };
         let table = QualifiedTable { database: self.reads.context.database.clone(), table: table.clone() };
-        let mutation = crate::lower::mutation::prepare_patch(table, input, temporal, Some(iids), &context.catalog)?;
-        Box::pin(self.execute_mutation(mutation, None, context, arguments, None)).await
+        let put = dml::patch(table, input, temporal, Some(iids), &context.catalog)?;
+        Box::pin(self.execute_lowered(Lowered::Rows(put), None, context, arguments, None)).await
     }
 }
 
-/// A mutation planned for one argument row, and what its planning read from the catalog.
+/// A statement planned and lowered for one argument row, and what its planning read from the catalog.
 #[derive(Clone)]
-pub(super) struct PlannedMutation {
+pub(super) struct PlannedStatement {
     pub(super) options: rtdb_sql::PrepareOptions,
     pub(super) lookups: rtdb_plan::CatalogLookups,
     pub(super) reads: bool,
-    pub(super) mutation: crate::lower::mutation::Mutation,
+    pub(super) lowered: Lowered,
     pub(super) query: Option<PreparedQuery>,
 }
 
-/// Whether a mutation's input may read the transaction's own writes: anything but literal rows and the expressions over
-/// them may, and so may an expression that resolves a relation through the catalog.
-fn reads_tables(mutation: &crate::lower::mutation::Mutation) -> bool {
+/// Whether a lowered statement's input may read the transaction's own writes: anything but literal rows and the
+/// expressions over them may, and so may an expression that resolves a relation through the catalog.
+fn reads_tables(lowered: &Lowered) -> bool {
     fn reads(relation: &rtdb_plan::Relation) -> bool {
         use rtdb_plan::RelationNode as N;
         !matches!(relation.node(), N::Values { .. } | N::LiteralPages { .. } | N::ArrowLiteralPages { .. } | N::Project { .. } | N::Extend { .. } | N::Rename { .. } | N::Filter { .. })
             || relation.expressions().into_iter().any(|expr| expr.volatility() >= rtdb_lang::Volatility::Stable)
             || relation.children().into_iter().any(|child| reads(child))
     }
-    match mutation {
-        crate::lower::mutation::Mutation::Put { input, .. } | crate::lower::mutation::Mutation::Patch { input, .. } | crate::lower::mutation::Mutation::Delete { input, .. }
-        | crate::lower::mutation::Mutation::Erase { input, .. } => reads(input),
-        _ => true,
+    match lowered {
+        Lowered::Rows(RowWrite { input, .. }) => reads(input),
+        Lowered::Assert { .. } | Lowered::Catalog(_) => true,
     }
 }
 
