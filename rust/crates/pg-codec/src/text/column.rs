@@ -288,7 +288,7 @@ fn text_lengths<'a>(count: usize, cell: &mut impl FnMut(usize) -> Result<Option<
 }
 
 fn text_allocation_overflow() -> Anomaly {
-    Anomaly::fault("xtdb.postgres/protocol-error", "PostgreSQL Arrow batch allocation overflow")
+    Anomaly::fault("rtdb.pg-codec/protocol-error", "PostgreSQL Arrow batch allocation overflow")
 }
 
 fn column_scratch(count: usize, row_bytes: usize, payload: usize, payload_factor: usize) -> Result<usize> {

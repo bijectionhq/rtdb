@@ -109,7 +109,7 @@ fn certificate_bound(bytes: usize, certificate: &X509Ref) -> Result<usize> {
 }
 
 fn invalid(cause: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("xtdb.kafka/invalid-tls-config", cause.to_string())
+    Anomaly::incorrect("rtdb.tls/invalid-tls-config", cause.to_string())
 }
 
 unsafe fn retain_chain<'a>(context: *mut openssl_sys::X509_STORE_CTX, verified: impl IntoIterator<Item = &'a X509Ref>, charge: Arc<MemoryReservation>) -> Result<()> {

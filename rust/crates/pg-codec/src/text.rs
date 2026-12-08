@@ -70,7 +70,7 @@ fn read_value_array(element: u32, text: &str) -> Result<Value> {
 }
 
 fn unsupported_text_type(oid: u32) -> Anomaly {
-    Anomaly::unsupported("xtdb.postgres/unsupported-text-type", format!("Pinned PgType has no text reader for OID {oid}"))
+    Anomaly::unsupported("rtdb.pg-codec/unsupported-text-type", format!("Pinned PgType has no text reader for OID {oid}"))
 }
 
 fn parse_boolean(text: &str) -> Result<bool> { Ok(match text.trim().to_ascii_lowercase().as_str() { "tr" | "yes" | "tru" | "true" | "on" | "ye" | "t" | "y" | "1" => true, "f" | "fa" | "fal" | "fals" | "false" | "no" | "n" | "off" | "0" => false, _ => return Err(invalid("Invalid PostgreSQL boolean")) }) }
@@ -130,7 +130,7 @@ fn bytea_text_decode_accepts_postgres_forms_and_rejects_invalid_digits() {
         assert_eq!(rtdb_columnar::read_value(&field, array.as_ref(), 0).unwrap(), expected);
     }
     for text in [r"a\", r"\37", r"\400", r"\078", r"\q", r"\x+F", r"\x0 F", r"\x0"] {
-        assert_eq!(read_text(17, text).unwrap_err().code, "xtdb.postgres/invalid-column-value", "{text:?}");
+        assert_eq!(read_text(17, text).unwrap_err().code, "rtdb.pg-codec/invalid-column-value", "{text:?}");
     }
 }
 
@@ -275,7 +275,7 @@ fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> 
         "xt:duration" => read_text(11112, &string()?)?, "xt:interval" => read_text(1186, &string()?)?,
         "xt:keyword" => Value::Keyword(rtdb_value::id::Keyword::from_name(string()?)), "xt:uuid" => read_text(2950, &string()?)?,
         "xt:set" => { let Value::List(values) = read_set()? else { return Err(invalid("JSON-LD set requires an array")); }; Value::Set(unique(values.into_values())) },
-        _ => return Err(Anomaly::unsupported("xtdb.postgres/unsupported-json-ld-value", format!("JSON-LD {kind} cannot be imported as a native document value"))),
+        _ => return Err(Anomaly::unsupported("rtdb.pg-codec/unsupported-json-ld-value", format!("JSON-LD {kind} cannot be imported as a native document value"))),
     })
 }
 fn json_number(text: &str) -> Result<Value> {
@@ -296,4 +296,4 @@ pub(super) fn parse_uuid(text: &str) -> Result<[u8; 16]> {
     Ok(*uuid::Uuid::parse_str(text).map_err(invalid)?.as_bytes())
 }
 
-fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("xtdb.postgres/invalid-column-value", error.to_string()) }
+fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.pg-codec/invalid-column-value", error.to_string()) }
