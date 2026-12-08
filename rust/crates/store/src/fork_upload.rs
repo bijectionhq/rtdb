@@ -8,6 +8,15 @@ use uuid::Uuid;
 
 use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 
+/// How a store fences an in-flight fork-staging upload before drain can trust absence (Pass L §3.2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ForkUploadFence {
+    /// Local filesystem store: kernel lock keyed by `ForkUpload::id`.
+    LocalLock,
+    /// Cloud provider leaf: create-only `UploadIntent` object key in `ImmutableSpace`.
+    Intent(#[serde(with = "object_key")] ObjectKey),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkUpload {
     pub id: Uuid,
@@ -15,6 +24,7 @@ pub struct ForkUpload {
     pub key: ObjectKey,
     pub length: u64,
     pub digest: [u8; 32],
+    pub fence: ForkUploadFence,
 }
 
 mod object_key {

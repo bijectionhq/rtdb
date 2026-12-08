@@ -16,7 +16,7 @@ use crate::durability::{AppleSync, sync_parents, sync_publication_parents};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_store::{
     ObjectRead, Condition, PutOutcome, Tag, StoredObject, UploadStaging, read_expecting, wrong_size,
-    fork_upload::{ForkUpload, UploadOutcome, staging::WritingForkStaging},
+    fork_upload::{ForkUpload, ForkUploadFence, UploadOutcome, staging::WritingForkStaging},
 };
 use rtdb_store::ObjectStore as _;
 use rtdb_effects::{Monotonic, Tick};
@@ -422,7 +422,7 @@ impl LocalStore {
         &self, staging: &WritingForkStaging, key: &ObjectKey, digest: [u8; 32], length: u64,
         publish: impl FnOnce(File) -> F,
     ) -> Result<T> {
-        let upload = ForkUpload { id: uuid::Uuid::new_v4(), key: key.clone(), length, digest };
+        let upload = ForkUpload { id: uuid::Uuid::new_v4(), key: key.clone(), length, digest, fence: ForkUploadFence::LocalLock };
         let guard = self.fork_upload_lock(upload.id).await?;
         staging.admit(&upload).await.map_err(|error| Error::Remote { key: key.to_string(), message: error.to_string() })?;
         let published = publish(guard).await?;
@@ -607,6 +607,9 @@ impl rtdb_store::ObjectStore for LocalStore {
     }
 
     async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome> {
+        if !matches!(upload.fence, ForkUploadFence::LocalLock) {
+            return Err(Error::Closed(format!("LocalStore cannot settle non-local fork upload at {}", upload.key)));
+        }
         // The producer holds this kernel lock from before admission through its no-clobber publication.
         // With admission closed, acquiring it excludes delayed local work even across a process crash.
         let guard = self.fork_upload_lock(upload.id).await?;

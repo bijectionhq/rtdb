@@ -694,8 +694,13 @@ class ShellTests(unittest.TestCase):
             "if witnessed_lower > *deadline", ("", "if witnessed_lower >= *deadline",),
         )
         self.check_rejected_replacements(
+            shell, "the upload is recorded before the provider may receive its bytes",
+            "if let Err(error) = fork.admit(&upload).await {\n                units.abort(&token).await?;\n                return Err(Error::Remote { key: key.to_string(), message: error.to_string() });\n            }",
+            ("",),
+        )
+        self.check_rejected_replacements(
             shell, "the provider is fenced before absence can be used",
-            "if let Submission::Staged(token) = &intent.submission {\n        store.abort(token).await?;\n    }", ("",),
+            "if let Submission::Staged(token) = &intent.submission {\n        units.abort(token).await?;\n    }", ("",),
         )
         self.check_rejected_replacements(
             shell, "Azure must arm its block-list publication before sending it",

@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::{Condition, ObjectStore, PutOutcome, Tag, fork_upload::ForkUpload, register::{Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 
 async fn read_at(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<ForkStagingPhase>>> {
     match store.get_tagged(key).await? {
@@ -77,6 +77,10 @@ pub struct WritingForkStaging {
 }
 
 impl WritingForkStaging {
+    /// The reserved fork child database this staging attempt writes for.
+    pub fn child(&self) -> Db {
+        self.staging.child
+    }
 
     /// The provider reserves a fence before this CAS and sends no bytes until it succeeds.
     pub async fn admit(&self, upload: &ForkUpload) -> Result<()> {
@@ -109,13 +113,14 @@ impl WritingForkStaging {
 #[derive(Clone)]
 pub struct ForkStaging {
     store: RegisterStore,
+    child: Db,
     prefix: String,
 }
 
 impl ForkStaging {
     pub fn new(store: &RegisterStore, domain: &str, child: Db) -> Result<Self> {
         component("domain", domain)?;
-        Ok(Self { store: store.clone(), prefix: format!("placed-reclaim/{domain}/fork-staging/{child}/") })
+        Ok(Self { store: store.clone(), child, prefix: format!("placed-reclaim/{domain}/fork-staging/{child}/") })
     }
 
     fn key(&self, attempt: Uuid) -> String { format!("{}{}", self.prefix, attempt.simple()) }
@@ -261,7 +266,7 @@ mod tests {
         let writer = staging.start(prepared).await.unwrap();
         let physical = |id| ForkUpload {
             id: Uuid::from_u128(id), key: ObjectKey::new("collection/fork-test").unwrap(),
-            length: 1, digest: [0; 32],
+            length: 1, digest: [0; 32], fence: crate::fork_upload::ForkUploadFence::LocalLock,
         };
         writer.admit(&physical(3)).await.unwrap();
         assert!(staging.close_expired(attempt, 50).await.is_err());

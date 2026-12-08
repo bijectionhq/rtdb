@@ -11,12 +11,15 @@ use std::path::Path;
 
 use bytes::Bytes;
 use rtdb_blob::{
-    BlobStore, ImmutableSpace, ObjectKey, Published, ReadContext, StagePayload, UploadToken,
-    UnitSpace,
+    ImmutableSpace, ObjectKey, Published, ReadContext, StagePayload, UploadToken, UnitSpace,
     error::{Error, Result},
     file_sha256, sha256,
 };
 use rtdb_budget::kernel::KeyringId;
+use rtdb_store::{
+    UploadStaging,
+    fork_upload::{ForkUpload, ForkUploadFence, staging::WritingForkStaging},
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -175,7 +178,25 @@ pub async fn publish_staged_bytes(
     let digest = sha256(&bytes);
     let size = bytes.len() as u64;
     let token = units.stage(key, StagePayload::Bytes(bytes)).await?;
-    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token).await
+    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token, UploadStaging::Plain).await
+}
+
+/// Stages bytes under a reserved fork-staging attempt, recording both the [`UploadIntent`] and
+/// the [`ForkUpload`] fence before completing, then marking the upload resolved (Pass L §3.2).
+pub async fn publish_fork_staged_bytes(
+    units: &UnitSpace,
+    immutable: &ImmutableSpace,
+    database: Uuid,
+    origin: TagOrigin,
+    keyring: Option<KeyringId>,
+    key: &ObjectKey,
+    bytes: Bytes,
+    fork: &WritingForkStaging,
+) -> Result<(Published, ObjectKey)> {
+    let digest = sha256(&bytes);
+    let size = bytes.len() as u64;
+    let token = units.stage(key, StagePayload::Bytes(bytes)).await?;
+    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token, UploadStaging::Fork(fork)).await
 }
 
 /// Stages a file into `units` through the same durable intent-before-complete publication path.
@@ -193,9 +214,29 @@ pub async fn publish_staged_file(
         .await
         .map_err(|error| Error::Task(error.to_string()))??;
     let token = units.stage(key, StagePayload::File(source.to_path_buf())).await?;
-    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token).await
+    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token, UploadStaging::Plain).await
 }
 
+/// Stages a file under a reserved fork-staging attempt through the same durable intent-before-complete path.
+pub async fn publish_fork_staged_file(
+    units: &UnitSpace,
+    immutable: &ImmutableSpace,
+    database: Uuid,
+    origin: TagOrigin,
+    keyring: Option<KeyringId>,
+    key: &ObjectKey,
+    source: &Path,
+    fork: &WritingForkStaging,
+) -> Result<(Published, ObjectKey)> {
+    let path = source.to_path_buf();
+    let (digest, size) = tokio::task::spawn_blocking(move || file_sha256(&path))
+        .await
+        .map_err(|error| Error::Task(error.to_string()))??;
+    let token = units.stage(key, StagePayload::File(source.to_path_buf())).await?;
+    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token, UploadStaging::Fork(fork)).await
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn publish_staged_with_token(
     units: &UnitSpace,
     immutable: &ImmutableSpace,
@@ -206,6 +247,7 @@ async fn publish_staged_with_token(
     digest: [u8; 32],
     size: u64,
     token: UploadToken,
+    staging: UploadStaging<'_>,
 ) -> Result<(Published, ObjectKey)> {
     let intent = UploadIntent {
         database,
@@ -223,25 +265,48 @@ async fn publish_staged_with_token(
             return Err(error);
         }
     };
+    let fork_upload = match staging {
+        UploadStaging::Plain => None,
+        UploadStaging::Fork(fork) => {
+            let upload = ForkUpload {
+                id: Uuid::new_v4(),
+                key: key.clone(),
+                length: size,
+                digest,
+                fence: ForkUploadFence::Intent(intent_object.clone()),
+            };
+            if let Err(error) = fork.admit(&upload).await {
+                units.abort(&token).await?;
+                return Err(Error::Remote { key: key.to_string(), message: error.to_string() });
+            }
+            Some((fork, upload))
+        }
+    };
     let published = units.complete_staged(&token, digest, size).await?;
+    if let Some((fork, upload)) = fork_upload {
+        fork.resolved(&upload)
+            .await
+            .map_err(|error| Error::Remote { key: key.to_string(), message: error.to_string() })?;
+    }
     Ok((published, intent_object))
 }
 
-/// Passively settles `intent` against `store` (Pass L §3.2):
-/// 1. For [`Submission::Staged`], ALWAYS fences the upload token via `store.abort(token)` BEFORE
+/// Passively settles `intent` against `units` (Pass L §3.2):
+/// 1. For [`Submission::Staged`], ALWAYS fences the upload token via `units.abort(token)` BEFORE
 ///    absence can be observed or acted on.
-/// 2. Reads back / inspects the target object and compares both length and SHA-256 against
+/// 2. Reads back / inspects the target unit object and compares both length and SHA-256 against
 ///    `intent.size` and `intent.digest`.
-/// Stores nothing; pass D decides when to call this and removes the intent through its retirement handle.
+/// Stores nothing; pass D or fork-staging drain decides when to call this and removes the intent
+/// through its retirement handle.
 pub async fn settle_intent(
     intent: &UploadIntent,
-    store: &dyn BlobStore,
+    units: &UnitSpace,
     ctx: &ReadContext,
 ) -> Result<Settlement> {
     if let Submission::Staged(token) = &intent.submission {
-        store.abort(token).await?;
+        units.abort(token).await?;
     }
-    let meta = match store.head(&intent.key, ctx).await {
+    let meta = match units.head(&intent.key, ctx).await {
         Ok(meta) => meta,
         Err(Error::MissingObject(_)) => return Ok(Settlement::Abandoned),
         Err(error) => return Err(error),
@@ -252,7 +317,7 @@ pub async fn settle_intent(
     let actual_digest = match meta.sha256 {
         Some(digest) => digest,
         None => {
-            let bytes = store.read(&intent.key, None, ctx).await?;
+            let bytes = units.read(&intent.key, None, ctx).await?;
             if bytes.len() as u64 != intent.size {
                 return Ok(Settlement::Abandoned);
             }
@@ -269,7 +334,7 @@ pub async fn settle_intent(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+    use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore};
 
     #[tokio::test]
     async fn staged_publication_records_intent_before_completing_and_settles_exact_digest() {
@@ -299,11 +364,8 @@ mod tests {
         assert_eq!(decoded.origin, TagOrigin::Writer { epoch: WriterEpoch::new(3) });
         assert!(matches!(decoded.submission, Submission::Staged(_)));
 
-        // Settle against the full key in the underlying store.
-        let mut full_intent = decoded.clone();
-        full_intent.key = units.qualify(&key).unwrap();
         assert_eq!(
-            settle_intent(&full_intent, store.as_ref(), &ctx).await.unwrap(),
+            settle_intent(&decoded, &units, &ctx).await.unwrap(),
             Settlement::Written
         );
     }
@@ -320,14 +382,14 @@ mod tests {
             database: Uuid::from_u128(9),
             origin: TagOrigin::Job { issuer: Uuid::from_u128(11), attempt: JobAttempt::from_uuid(Uuid::from_u128(12)) },
             keyring: None,
-            key: units.qualify(&key).unwrap(),
+            key: key.clone(),
             digest: sha256(&payload),
             size: payload.len() as u64,
             submission: Submission::Staged(token.clone()),
         };
 
         assert_eq!(
-            settle_intent(&intent, store.as_ref(), &ReadContext::foreground()).await.unwrap(),
+            settle_intent(&intent, &units, &ReadContext::foreground()).await.unwrap(),
             Settlement::Abandoned
         );
         // Because settle_intent aborted the token first, completing it afterwards MUST fail.
@@ -337,8 +399,11 @@ mod tests {
     #[tokio::test]
     async fn settle_intent_reports_abandoned_when_existing_object_has_different_digest() {
         let store = MemoryBlobStore::without_native_sha256("ns-conflict");
-        let key = ObjectKey::new("units/tables/t/data/other.unit").unwrap();
-        store.create(&key, Bytes::from_static(b"different-bytes")).await.unwrap();
+        let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let key = ObjectKey::new("tables/t/data/other.unit").unwrap();
+        let full_key = ObjectKey::new(format!("units/{key}")).unwrap();
+        store.create(&full_key, Bytes::from_static(b"different-bytes")).await.unwrap();
         let intent = UploadIntent {
             database: Uuid::from_u128(1),
             origin: TagOrigin::Writer { epoch: WriterEpoch::GENESIS },
@@ -349,7 +414,7 @@ mod tests {
             submission: Submission::Direct,
         };
         assert_eq!(
-            settle_intent(&intent, store.as_ref(), &ReadContext::foreground()).await.unwrap(),
+            settle_intent(&intent, &units, &ReadContext::foreground()).await.unwrap(),
             Settlement::Abandoned
         );
     }

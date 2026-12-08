@@ -643,7 +643,7 @@ mod tests {
     async fn open_refuses_missing_directory_and_sweeps_stale_stages() {
         let dir = tempfile::tempdir().unwrap();
         let missing = FsConfig::new(dir.path().join("does-not-exist"));
-        let err = missing.open(IoRegion::new(), &StorageRoot::root()).await.unwrap_err();
+        let err = missing.open(IoRegion::new(), &StorageRoot::root()).await.err().unwrap();
         assert!(matches!(err, Error::ProbeRefused { .. }));
 
         let stale = dir.path().join(STAGE_DIR);

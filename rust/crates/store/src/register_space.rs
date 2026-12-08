@@ -152,7 +152,13 @@ mod tests {
         let attempt = Uuid::from_u128(2);
         let prepared = staging.prepare(attempt, 50).await.unwrap();
         let writer = staging.start(prepared).await.unwrap();
-        let upload = ForkUpload { id: Uuid::from_u128(3), key: ObjectKey::new("~objects/a/0").unwrap(), length: 1, digest: [0; 32] };
+        let upload = ForkUpload {
+            id: Uuid::from_u128(3),
+            key: ObjectKey::new("~objects/a/0").unwrap(),
+            length: 1,
+            digest: [0; 32],
+            fence: crate::fork_upload::ForkUploadFence::LocalLock,
+        };
         writer.admit(&upload).await.unwrap();
         assert!(staging.has_writers().await.unwrap(), "the open attempt is listed from the register space");
         writer.resolved(&upload).await.unwrap();

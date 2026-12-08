@@ -6873,6 +6873,8 @@
    "ForkStagingPhase::Finished",
    "ForkStagingPhase::Preparing",
    "ForkStagingPhase::Writing",
+   "ForkUploadFence::Intent",
+   "ForkUploadFence::LocalLock",
    "GeneratorRequest::chart",
    "GeneratorRequest::direct",
    "GeneratorRequest::inverse",
