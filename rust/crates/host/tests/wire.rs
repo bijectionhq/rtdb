@@ -75,7 +75,7 @@ async fn query_spans_follow_pgwire_application_name_across_entry_points() {
 
     let mut names = std::collections::BTreeMap::new();
     while let Some(span) = receiver.next().await {
-        if span.name == "xtdb.query" {
+        if span.name == "rtdb.query" {
             let attrs: std::collections::BTreeMap<_, _> = span.attributes().collect();
             if let (Some(text), Some(app)) = (attrs.get("query.text"), attrs.get("application.name")) {
                 names.insert((*text).to_owned(), (*app).to_owned());

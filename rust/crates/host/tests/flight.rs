@@ -102,7 +102,7 @@ async fn flight_sql_query_spans_follow_the_session_application_name() {
     tracer.close();
     let mut names = std::collections::BTreeMap::new();
     while let Some(span) = receiver.next().await {
-        if span.name == "xtdb.query" {
+        if span.name == "rtdb.query" {
             let attrs: std::collections::BTreeMap<_, _> = span.attributes().collect();
             if let Some(text) = attrs.get("query.text") {
                 names.insert((*text).to_owned(), attrs["application.name"].to_owned());

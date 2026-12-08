@@ -143,8 +143,8 @@ impl<'a> OpenTransaction<'a> {
 
     async fn apply(&mut self, operation: &TxOp) -> Result<()> {
         let span = match operation {
-            TxOp::Sql { sql, .. } => self.reads.context.transaction_span(self.reads.trace_parent, "xtdb.transaction.sql", &[("query.text", rtdb_observe::TraceValue::Text(sql))]),
-            TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. } => self.reads.context.transaction_span(self.reads.trace_parent, "xtdb.transaction.patch-docs", &[("db", rtdb_observe::TraceValue::Text(&self.reads.context.database)), ("schema", rtdb_observe::TraceValue::Text(&table.schema)), ("table", rtdb_observe::TraceValue::Text(&table.table))]),
+            TxOp::Sql { sql, .. } => self.reads.context.transaction_span(self.reads.trace_parent, "rtdb.transaction.sql", &[("query.text", rtdb_observe::TraceValue::Text(sql))]),
+            TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. } => self.reads.context.transaction_span(self.reads.trace_parent, "rtdb.transaction.patch-docs", &[("db", rtdb_observe::TraceValue::Text(&self.reads.context.database)), ("schema", rtdb_observe::TraceValue::Text(&table.schema)), ("table", rtdb_observe::TraceValue::Text(&table.table))]),
             _ => None,
         };
         let parent = self.reads.trace_parent;

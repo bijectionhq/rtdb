@@ -475,14 +475,14 @@ fn search(value: Option<Yaml>) -> Result<SearchSettings> {
 fn tracing(value: Option<Yaml>) -> Result<TracingSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "tracer")?;
     let result = TracingSettings { enabled: fields.boolean("enabled")?.unwrap_or(false), endpoint: fields.string("endpoint")?.unwrap_or_else(|| "http://localhost:4318/v1/traces".into()),
-        service_name: fields.string("serviceName")?.unwrap_or_else(|| "xtdb".into()), query_tracing: fields.boolean("queryTracing")?.unwrap_or(true), transaction_tracing: fields.boolean("transactionTracing")?.unwrap_or(true) };
+        service_name: fields.string("serviceName")?.unwrap_or_else(|| "rtdb".into()), query_tracing: fields.boolean("queryTracing")?.unwrap_or(true), transaction_tracing: fields.boolean("transactionTracing")?.unwrap_or(true) };
     fields.finish()?;
     Ok(result)
 }
 fn module(value: Yaml) -> Result<ModuleSettings> {
     let (tag, mut fields) = YamlFields::tagged(value, "module")?;
     let result = match tag.as_str() {
-        "!CloudWatch" => ModuleSettings::CloudWatch { namespace: fields.string("namespace")?.unwrap_or_else(|| "xtdb.metrics".into()) },
+        "!CloudWatch" => ModuleSettings::CloudWatch { namespace: fields.string("namespace")?.unwrap_or_else(|| "rtdb.metrics".into()) },
         "!AzureMonitor" => ModuleSettings::AzureMonitor { connection_string: Secret::new(fields.required_string("connectionString")?) },
         _ => return Err(invalid(format!("Unknown module configuration tag '{tag}'"))),
     };
@@ -550,3 +550,15 @@ fn duration_nanos(value: &str) -> Result<i128> {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.host/invalid-node-config", message) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn observability_defaults_use_rtdb_names() {
+        assert_eq!(tracing(None).unwrap().service_name, "rtdb");
+        let ModuleSettings::CloudWatch { namespace } = module(parse_yaml("!CloudWatch {}").unwrap()).unwrap() else { panic!("expected CloudWatch") };
+        assert_eq!(namespace, "rtdb.metrics");
+    }
+}

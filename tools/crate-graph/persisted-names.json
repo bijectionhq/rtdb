@@ -1639,6 +1639,7 @@
    "rtdb/trie-row-path",
    "rtdb/trie-size",
    "rtdb/trie-sort-allocation",
+   "rtdb/type",
    "rtdb/type-size",
    "rtdb/tzdb-unavailable",
    "rtdb/unadmitted-calendar-value",

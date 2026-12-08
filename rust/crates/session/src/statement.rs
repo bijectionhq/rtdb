@@ -1191,10 +1191,10 @@ mod shared_plan_tests {
         let paris = at("Europe/Paris");
         assert_eq!(first_value(&first, &paris).await, Value::I64(11));
         assert_eq!(take(), [
-            stage("bind", None), stage("plan", None), stage("rebind", Some("shared_replan")), ("xtdb.query".into(), None),
+            stage("bind", None), stage("plan", None), stage("rebind", Some("shared_replan")), ("rtdb.query".into(), None),
         ]);
         assert_eq!(first_value(&second, &paris).await, Value::I64(11));
-        assert_eq!(take(), [stage("rebind", Some("shared_hit")), ("xtdb.query".into(), None)]);
+        assert_eq!(take(), [stage("rebind", Some("shared_hit")), ("rtdb.query".into(), None)]);
     }
 
     #[test]

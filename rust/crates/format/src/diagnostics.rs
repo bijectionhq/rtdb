@@ -9,7 +9,7 @@ pub fn column_type_data(form: &TypeForm<'_>) -> Result<Value> { Ok(type_json(for
 
 /// Retains both the form and the vector type tag for diagnostics.
 pub fn vector_type_data(form: &TypeForm<'_>) -> Result<Value> {
-    Ok(serde_json::json!({"$transit/type": "tagged", "tag": "xtdb/type", "value": type_json(form)}))
+    Ok(serde_json::json!({"$transit/type": "tagged", "tag": "rtdb/type", "value": type_json(form)}))
 }
 
 fn type_json(form: &TypeForm<'_>) -> Value {
@@ -112,7 +112,7 @@ fn wrapped(value: &Value) -> Option<Wrapped<'_>> {
         ("map", 2) => Some(Wrapped::Map(representation.as_array()?)),
         ("tagged", 3) => match fields.get("tag")?.as_str()? {
             "set" => Some(Wrapped::Set(representation)),
-            "xtdb/type" => Some(Wrapped::VectorType(representation)),
+            "rtdb/type" => Some(Wrapped::VectorType(representation)),
             _ => None,
         },
         _ => None,
@@ -199,7 +199,7 @@ mod tests {
     fn invalid_and_unknown_legacy_wrappers_keep_their_diagnostic_data() {
         let legacy = serde_json::json!([
             {"$transit/type":"keyword","value":42},
-            {"$transit/type":"tagged","tag":"xtdb/type","value":null},
+            {"$transit/type":"tagged","tag":"rtdb/type","value":null},
             {"$transit/type":"tagged","tag":"further/type","value":true}
         ]);
         let error = Anomaly::incorrect("test/legacy", "legacy context").with_context("legacy", legacy.clone());
