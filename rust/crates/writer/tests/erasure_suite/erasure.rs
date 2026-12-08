@@ -2093,7 +2093,7 @@ async fn a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its
     cell.at(2_000);
     writer.transact(erase(2, 1)).await.unwrap_err();
     let marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-        rtdb_store::directory::Registers::new(cell.marks.clone()),
+        rtdb_store::directory::Registers::new(cell.marks_store()),
         "test".to_owned(),
         cell.lease.clone(),
     );

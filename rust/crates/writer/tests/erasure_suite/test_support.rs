@@ -132,36 +132,83 @@ pub const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
 
 const LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
 
-/// The directory's conditional store, whose puts fail while `failing` is set.
+/// The directory's conditional store as a decorator of its provider leaf: its writes fail while `failing` is set, and it
+/// counts the reads of masking marks and row-deadline suspensions.
 pub struct Marks {
-    inner: rtdb_store::memory::MemoryStore,
+    inner: Arc<dyn rtdb_blob::BlobStore>,
     pub failing: std::sync::atomic::AtomicBool,
     pub reads: std::sync::atomic::AtomicU64,
     pub suspension_reads: std::sync::atomic::AtomicU64,
 }
 
-#[async_trait::async_trait]
-impl rtdb_store::ObjectStore for Marks {
-    async fn get_tagged(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
-        if key.as_str().starts_with("masking-mark/") {
-            self.reads.fetch_add(1, Ordering::SeqCst);
-        }
-        if key.as_str().starts_with("suspension/") {
-            self.suspension_reads.fetch_add(1, Ordering::SeqCst);
-        }
-        self.inner.get_tagged(key).await
+impl Marks {
+    /// The marks over a memory leaf of their own, and the register space that reaches the leaf through them.
+    fn opened() -> (Arc<Self>, rtdb_blob::RegisterSpace) {
+        let leaf = MemoryBlobStore::new("marks");
+        let marks = Arc::new(Self {
+            inner: leaf.clone(), failing: Default::default(), reads: Default::default(), suspension_reads: Default::default(),
+        });
+        let (opened, _) = leaf.open_decorated(&StorageRoot::root(), |_| Arc::clone(&marks) as Arc<dyn rtdb_blob::BlobStore>)
+            .expect("a memory leaf opens at its root");
+        (marks, opened.registers)
     }
-    async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
+
+    fn write(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> {
         if self.failing.load(Ordering::SeqCst) {
             return Err(rtdb_blob::error::Error::Remote { key: key.to_string(), message: "The directory is unavailable".into() });
         }
-        self.inner.put_if(key, bytes, condition, staging).await
+        Ok(())
     }
-    async fn delete(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> { self.inner.delete(key).await }
-    async fn list(&self, prefix: Option<&rtdb_blob::key::ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
-    async fn head(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
-    async fn read_object(&self, key: &rtdb_blob::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
-    async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, file, staging).await }
+
+    fn observe(&self, key: &rtdb_blob::key::ObjectKey) {
+        let register = key.as_str().strip_prefix(rtdb_blob::REGISTER_SPACE_PREFIX).and_then(|key| key.strip_prefix('/')).unwrap_or(key.as_str());
+        if register.starts_with("masking-mark/") {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+        }
+        if register.starts_with("suspension/") {
+            self.suspension_reads.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_blob::BlobStore for Marks {
+    fn namespace(&self) -> &rtdb_blob::NamespaceId { self.inner.namespace() }
+    async fn create(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> {
+        self.write(key)?;
+        self.inner.create(key, bytes).await
+    }
+    async fn replace(&self, key: &rtdb_blob::key::ObjectKey, tag: &rtdb_blob::Tag, bytes: bytes::Bytes) -> rtdb_blob::error::Result<rtdb_blob::ReplaceOutcome> {
+        self.write(key)?;
+        self.inner.replace(key, tag, bytes).await
+    }
+    async fn delete_tagged(&self, key: &rtdb_blob::key::ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::error::Result<bool> { self.inner.delete_tagged(key, tag).await }
+    async fn read(&self, key: &rtdb_blob::key::ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<bytes::Bytes> {
+        self.inner.read(key, range, ctx).await
+    }
+    async fn head(&self, key: &rtdb_blob::key::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
+    async fn get_tagged(&self, key: &rtdb_blob::key::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_blob::Tag)>> {
+        self.observe(key);
+        self.inner.get_tagged(key, ctx).await
+    }
+    async fn list_page(
+        &self, prefix: Option<&rtdb_blob::key::ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &rtdb_blob::ReadContext,
+    ) -> rtdb_blob::error::Result<rtdb_blob::ListPage> {
+        self.inner.list_page(prefix, continuation, limit, ctx).await
+    }
+    async fn stage(&self, key: &rtdb_blob::key::ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_blob::error::Result<rtdb_blob::UploadToken> {
+        self.write(key)?;
+        self.inner.stage(key, payload).await
+    }
+    async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<()> { self.inner.abort(token).await }
+    async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+}
+
+/// Registers in a provider leaf of their own, in memory.
+fn memory_registers() -> Arc<dyn rtdb_store::ObjectStore> {
+    let (opened, _) = MemoryBlobStore::new("registers").open_with_retirement(&StorageRoot::root()).expect("a memory leaf opens at its root");
+    Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(opened.registers))
 }
 
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
@@ -182,6 +229,8 @@ pub struct Cell {
     pub jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     collection: Arc<TestCollection>,
     pub marks: Arc<Marks>,
+    /// The directory registers [`Self::marks`] decorates.
+    marks_space: rtdb_blob::RegisterSpace,
     /// The clock the cell's keyrings and masking marks are leased on.
     pub lease: Arc<ManualLeaseClock>,
 }
@@ -209,6 +258,11 @@ impl Cell {
                 .expect("an erase-ledger prefix is a unit key");
             self.reads.lists_of(&directory(&entries)) + self.reads.lists_of(&directory(&revocations))
         }).sum()
+    }
+
+    /// The directory registers, reached through [`Self::marks`].
+    pub fn marks_store(&self) -> Arc<dyn rtdb_store::ObjectStore> {
+        Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(self.marks_space.clone()))
     }
 
     /// The cell's store as a node reads it: its units opened under their keyrings.
@@ -320,14 +374,11 @@ impl Cell {
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
-        let marks = Arc::new(Marks {
-            inner: rtdb_store::memory::MemoryStore::default(), failing: Default::default(),
-            reads: Default::default(), suspension_reads: Default::default(),
-        });
+        let (marks, marks_space) = Marks::opened();
         let keys = Arc::new(LocalKeyService::default());
         let domain = StorageDomain::new("test").unwrap();
         let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-            rtdb_store::directory::Registers::new(marks.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
+            rtdb_store::directory::Registers::new(Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(marks_space.clone()))), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
         let collection = Arc::new(TestCollection::new(
             rtdb_erasure::ByReachability::retiring_objects(objects.clone()), objects, &units,
@@ -343,7 +394,7 @@ impl Cell {
             reclaim: collection.clone(),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks),
-                row_deadline_store: Some(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_store::memory::MemoryStore::default()))),
+                row_deadline_store: Some(rtdb_store::register::RegisterStore::new(memory_registers())),
                 ..PoolPorts::default()
             },
         });
@@ -354,7 +405,7 @@ impl Cell {
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));
-        Self { logs, store, domain: units, leaf, reads, time, keyrings, storage, jobs, collection, marks, lease }
+        Self { logs, store, domain: units, leaf, reads, time, keyrings, storage, jobs, collection, marks, marks_space, lease }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
