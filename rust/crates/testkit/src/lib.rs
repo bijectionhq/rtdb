@@ -11,6 +11,5 @@ pub mod log_cell;
 pub mod node;
 pub mod placed;
 pub mod shard;
-pub mod visible_rows;
 mod writer_cell;
 mod writer_cases;

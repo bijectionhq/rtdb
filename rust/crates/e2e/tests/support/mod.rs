@@ -12,6 +12,8 @@
 //! control process's acts), write through the serving driver `rtdb.v1.Transact` calls (SQL DML is refused on a multi
 //! database), and read through pgwire on the node that writes them.
 
+mod visible_rows;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -723,7 +725,7 @@ impl Node {
         let read = driver.query().admit(ReadSelector::linearizable(), self.server.node().now(), &CancellationToken::new()).await?;
         let capture = read.open(&[docs()], std::sync::Arc::clone(files.engine_files())).await?;
         let ids = ids.iter().copied().map(EntityId::Integer).collect::<Vec<_>>();
-        let (rows, total) = rtdb_testkit::visible_rows::visible_rows(capture.partitions().first().read(), read.cut(), files.engine_files(), &docs(), &ids).await?;
+        let (rows, total) = visible_rows::visible_rows(capture.partitions().first().read(), read.cut(), files.engine_files(), &docs(), &ids).await?;
         let rows = rows.into_iter().map(|(id, row)| match (id, row.get("v")) {
             (EntityId::Integer(id), Some(Value::Utf8(v))) => Ok((id, v.clone())),
             (id, _) => Err(Anomaly::fault("rtdb.e2e/row", format!("{id:?}: {row:?}"))),

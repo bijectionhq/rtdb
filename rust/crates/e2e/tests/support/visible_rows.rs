@@ -1,3 +1,5 @@
+//! The selected rows and total row count a test reads at one captured cut, over the production prefetch.
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::event::StoredOperation;

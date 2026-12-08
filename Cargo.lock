@@ -4622,7 +4622,6 @@ dependencies = [
  "rtdb-search",
  "rtdb-session",
  "rtdb-store",
- "rtdb-testkit",
  "rtdb-tx",
  "rtdb-unit-store",
  "rtdb-value",

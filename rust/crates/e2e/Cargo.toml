@@ -36,7 +36,6 @@ logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-session.workspace = true
-rtdb-testkit.workspace = true
 rtdb-tx.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
