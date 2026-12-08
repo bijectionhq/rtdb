@@ -79,6 +79,15 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
     assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(&EntityId::Binary(vec![0; 16]), Some([1; 32]), b"attempt"), None);
 }
 
+/// The canonical request of an ordinary transaction under `key`, which an admitted record must carry.
+fn request(key: &[u8]) -> CanonicalRequest {
+    GuardedWrite {
+        key: key.to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
+        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
+        anchor: Place::Home,
+    }.canonical_request().unwrap()
+}
+
 fn hex_bytes(hex: &str) -> Vec<u8> {
     (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap()).collect()
 }
@@ -317,7 +326,7 @@ fn a_retention_only_record_gates_no_grant_and_is_folded_on_shards() -> Result<()
         let sections = metadata.sections(Timestamp(0), &head.snapshot().addresses())?;
         let tx = ResolvedTransact {
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: Timestamp(30),
-            commit_ts: Timestamp(30), request: None, adapter_frame: None, receipt_elsewhere: false, appended: None,
+            commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, appended: None,
         };
         Ok(rtdb_log::segment_log::Entry {
             epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::Record::Beacon, fork: None,
