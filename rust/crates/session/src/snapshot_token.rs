@@ -10,7 +10,7 @@
 
 use base64::Engine as _;
 use rtdb_effects::Entropy;
-use rtdb_fold_persisted::read::{ReadPoint, ReadSelector};
+use rtdb_cell::database_handle::read_selector::{ReadPoint, ReadSelector};
 use rtdb_query::CommittedCapture;
 use rtdb_value::{
     coord::Cut as Basis,

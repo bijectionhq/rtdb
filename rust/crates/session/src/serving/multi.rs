@@ -19,7 +19,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
-    rtdb_fold_persisted::read::{ReadPoint, ReadSelector},
+    rtdb_cell::database_handle::read_selector::{ReadPoint, ReadSelector},
 
 };
 use tokio::time::Instant;

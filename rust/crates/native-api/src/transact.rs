@@ -4,7 +4,7 @@ use rtdb_columnar::{ArrowCell, ColumnReader};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound},
+    rtdb_tx::transact::{ValidTime, ValidTimeBound},
     rtdb_keys::claims::Claim,
     rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, Op, RankedIndexKind, Row, Transact, Version, When, Window}},
 };

@@ -3,7 +3,8 @@ use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::EraseBasis;
-use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, Read, ReadPoint, ReadSelector, temporal_basis_for_read};
+use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, Read, temporal_basis_for_read};
+use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use super::read_files::DatabaseFiles;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut}};

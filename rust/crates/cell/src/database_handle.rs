@@ -8,6 +8,7 @@ pub mod placement;
 pub mod read_capture;
 pub mod read_files;
 pub mod read_progress;
+pub mod read_selector;
 pub mod read_tokens;
 pub mod retained_batches;
 pub mod sharded_read;
@@ -27,7 +28,6 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_tx::{ingest::{SourceRunHandle, SourceRuntime}, transact::Receipt};
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result},
-    rtdb_fold_persisted::read::{ReadPoint, ReadSelector},
     rtdb_source_state::{Cursor, SourceBinding},
 };
 use rtdb_writer::{BindSourceRequest, JobDispatcher, JobPacing, Parked, Role, WriterHandle, start_source_ingest};
@@ -38,6 +38,7 @@ use self::{
     maintenance::DatabaseMaintenance,
     read_capture::CapturedHead,
     read_progress::{AppliedProgress, MirrorEvidence},
+    read_selector::{ReadPoint, ReadSelector},
     view_cache::FreshViewCoalescer,
 };
 

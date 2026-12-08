@@ -6,7 +6,7 @@ use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::LocalCatalog;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
-use rtdb_fold_persisted::read::ReadSelector;
+use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_observe::{CatalogMetrics, CatalogRows};
 use rtdb_plan::{Scan, VirtualRelation, VirtualRelationId};
 use rtdb_query::catalog_relation::{CatalogColumns, Cell, catalog_name_order, checked, scale};

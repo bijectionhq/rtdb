@@ -10,7 +10,7 @@ use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, logical::LogicalType, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound},
+    rtdb_tx::transact::{ValidTime, ValidTimeBound},
 };
 
 use rtdb_fold_persisted::meta::{IndexDefinition, RankedIndexDefinition, RankedIndexKind};

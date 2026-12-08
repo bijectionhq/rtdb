@@ -49,4 +49,3 @@ pub trait TableOids {
 
 pub mod scoped_hold;
 
-pub mod valid_time;

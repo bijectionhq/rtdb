@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::TableRef, coord::Version, coord::Cut as Basis};
-use rtdb_fold_persisted::read::{AdmittedRead, AdmittedShards, NonEmpty, ReadPoint, ReadSelector};
+use rtdb_fold_persisted::read::{AdmittedRead, AdmittedShards, NonEmpty};
+use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_value::coord::TimedCut as Cut;
 
 pub use rtdb_writer::shard::{FreshRead, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads};

@@ -1,7 +1,7 @@
 //! Staged read-capture values (Pass J §3.1): `AdmittedCut`, `Partition`, `NonEmpty`, and `DatabaseCapture`.
 //!
 //! Capture is staged in two values:
-//! 1. The cell resolves a [`ReadSelector`](super::ReadSelector) to an [`AdmittedCut`], pairing the admitted head
+//! 1. The cell resolves a session's `ReadSelector` to an [`AdmittedCut`], pairing the admitted head
 //!    and log cut with fold-core [`TemporalBasis`]; no partition exists before binding.
 //! 2. After binding and `ScanKeys`, the cell's `open` produces a principal-free [`DatabaseCapture`] holding
 //!    `NonEmpty<Partition { read, share }>`.

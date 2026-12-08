@@ -285,7 +285,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
         async fn admit_sql(
             &self,
-            at: rtdb_fold_persisted::read::ReadSelector,
+            at: rtdb_cell::database_handle::read_selector::ReadSelector,
             database: &str,
             sql: &str,
             now: Timestamp,
@@ -1986,7 +1986,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     let head = database
         .serving()
         .query()
-        .head(rtdb_fold_persisted::read::ReadSelector::latest(), running.node.now(), &cancellation)
+        .head(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
         .await
         .unwrap()
         .cut
@@ -2128,7 +2128,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     let head = database
         .serving()
         .query()
-        .head(rtdb_fold_persisted::read::ReadSelector::latest(), running.node.now(), &cancellation)
+        .head(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
         .await
         .unwrap()
         .cut

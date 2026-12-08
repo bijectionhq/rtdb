@@ -9,7 +9,8 @@ use {
     rtdb_keys::claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier},
     rtdb_format::SystemColumn,
 };
-pub use rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound};
+mod valid_time;
+pub use valid_time::{ValidTime, ValidTimeBound};
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 

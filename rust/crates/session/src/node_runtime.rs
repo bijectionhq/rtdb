@@ -10,7 +10,8 @@ use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryHost, ReadSettings};
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_fold_persisted::read::{AdmittedRead, ReadSelector};
+use rtdb_fold_persisted::read::AdmittedRead;
+use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 

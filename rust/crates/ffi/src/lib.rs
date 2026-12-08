@@ -1049,7 +1049,7 @@ unsafe extern "C" fn database_catalog_status(database: u64, out: *mut u64, error
                     let head = attached
                         .serving()
                         .query()
-                        .head(rtdb_fold_persisted::read::ReadSelector::latest(), node.now(), node.cancellation())
+                        .head(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), node.now(), node.cancellation())
                         .await?;
                     let read = head.head.read(head.cut, &[]).await?;
                     applied.push((name.clone(), read.tx_basis()));

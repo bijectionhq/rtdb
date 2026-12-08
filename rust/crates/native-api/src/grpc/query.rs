@@ -8,7 +8,7 @@ use prost::Message;
 use rtdb_auth::Right;
 use rtdb_cell::database_handle::{read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
 use rtdb_columnar::FundedBatch;
-use rtdb_fold_persisted::read::ReadSelector;
+use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
     Admitted, AdmittedQuery, ReaderScope, ResultCursor, StatementRead,

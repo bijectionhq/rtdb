@@ -4741,6 +4741,7 @@ dependencies = [
  "prost",
  "rtdb-auth",
  "rtdb-budget",
+ "rtdb-cell",
  "rtdb-columnar",
  "rtdb-effects",
  "rtdb-eval",

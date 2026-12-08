@@ -11,7 +11,8 @@ use rtdb_query_scan::ReaderScope;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
-    rtdb_fold_persisted::read::{AdmittedRead, ReadPoint, ReadSelector},
+    rtdb_fold_persisted::read::AdmittedRead,
+    rtdb_cell::database_handle::read_selector::{ReadPoint, ReadSelector},
 };
 
 use crate::{AdmittedQuery, feeds::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows}};

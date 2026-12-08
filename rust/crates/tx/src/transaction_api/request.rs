@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use {
     rtdb_value::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_fold_persisted::valid_time::ValidTime,
+    crate::transact::ValidTime,
     rtdb_keys::claims::Claim,
 };
 

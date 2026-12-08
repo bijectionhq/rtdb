@@ -56,7 +56,7 @@ use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact,
 use rtdb_session::{AdapterAttachment, feeds::AdapterReadEvidence};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_fold_persisted::read::ReadSelector,
+    rtdb_cell::database_handle::read_selector::ReadSelector,
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS,
 };
 use logkeeper::PortError;
