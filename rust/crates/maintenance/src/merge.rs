@@ -895,7 +895,7 @@ mod tests {
 
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
-            Arc::new(rtdb_store::memory::MemoryStore::default()),
+            rtdb_unit_store::memory::writer(),
             Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
@@ -949,7 +949,7 @@ mod tests {
 
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
-            Arc::new(rtdb_store::memory::MemoryStore::default()),
+            rtdb_unit_store::memory::writer(),
             Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
@@ -990,7 +990,7 @@ mod tests {
 
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
-            Arc::new(rtdb_store::memory::MemoryStore::default()),
+            rtdb_unit_store::memory::writer(),
             Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),

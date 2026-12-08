@@ -31,7 +31,7 @@ fn trie(key: &str, size: i64) -> CatalogTrie {
 }
 
 fn headed(value: PartitionValue) -> Arc<PartitionState> {
-    let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+    let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
     let catalog = BoundedCatalog::empty(DatabaseId([0; 32]), value.table_catalog().as_ref().clone(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
     let trie_catalog = Arc::clone(value.trie_catalog());
     let state = Arc::new(PartitionState::new(value));
@@ -84,7 +84,7 @@ async fn derived_lane_retires_uncovered_records_when_idle_and_leaves_a_repair_no
         .with_artefacts(&table(), [(live.clone(), stale)]);
     let tables = TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap();
     let state = headed(PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys()));
-    let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+    let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
     let publisher = Arc::new(RecordingPublisher::default());
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let repairs = Arc::new(DerivedRepairs::default());

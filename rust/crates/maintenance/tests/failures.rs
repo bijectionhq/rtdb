@@ -1,7 +1,6 @@
 use rtdb_store::ObjectStore as _;
-use rtdb_store::ObjectRead;
 use rtdb_value::ordered::StructFields;
-use std::{path::Path, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicUsize, Ordering}};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
@@ -14,11 +13,10 @@ use rtdb_fold_persisted::catalog::TrieCatalog;
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
-use rtdb_store::memory::MemoryStore;
-use rtdb_store::StoredObject;
-use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
+use rtdb_blob::{BlobStore, ReadContext, StorageRoot, UNIT_SPACE_PREFIX, error::Error as StorageError, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_unit_store::ObjectStore;
-use rtdb_unit_store::ReservedReads;
+use rtdb_unit_store::{StoredUnit, unit_name::UnitName, unit_store::{PlaintextTier, UnitStore}};
+use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value, coord::Version},
@@ -56,6 +54,12 @@ fn stored_object(name: ObjectName, bytes: &[u8]) -> publication::PhysicalObject 
         length: Some(bytes.len() as u64), version: None }
 }
 
+/// The descriptor of the unit `name` as its store recorded it: the digest of its stored bytes and its plaintext length.
+fn stored_unit(name: ObjectName, stored: StoredUnit) -> publication::PhysicalObject {
+    publication::PhysicalObject { sealed: None, name: Some(name.into()), sha256: Some(stored.sha256.to_vec()),
+        length: Some(stored.length), version: None }
+}
+
 fn flushed_catalog(store: &Arc<dyn ObjectStore>, tables: TableCatalog, file: publication::File) -> Arc<FixedCatalog> {
     let table_oid = tables.entry(&TableRef::new("public", "foo")).unwrap().oid;
     let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), tables, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
@@ -67,7 +71,7 @@ fn flushed_catalog(store: &Arc<dyn ObjectStore>, tables: TableCatalog, file: pub
 }
 
 fn one_flushed_job() -> Arc<FixedCatalog> {
-    let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+    let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
     let file = publication::File { data: Some(stored_object(input_name(1), &[1])),
         metadata: Some(stored_object(input_name(2), &[2])),
         trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()), ..Default::default() };
@@ -305,57 +309,59 @@ async fn publication_failure_is_observed_as_its_own_actual_anomaly() {
     assert!(events[0].operation.is_none()); assert!(events[0].object_key.is_none());
 }
 
-struct DenyUpload { inner: MemoryStore, local: bool, uploads: Mutex<Vec<ObjectKey>> }
-#[async_trait]
-impl rtdb_store::ObjectStore for DenyUpload {
-    async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> { self.inner.head(key).await }
-    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
-        match read {
-            ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
-            ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
-            read => self.inner.read_object(key, read).await,
-        }
-    }
-    async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
-        self.inner.get_tagged(key).await
-    }
-    async fn put_if(&self, key: &ObjectKey, value: Bytes, precondition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, value, precondition, staging).await }
-    async fn put_file(&self, key: &ObjectKey, source: &Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> {
-        self.inner.put_file(key, source, staging).await
-    }
-    async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> { self.inner.list(directory).await }
-    async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> { self.inner.delete(key).await }
-}
+/// A provider that, once armed, accepts the first unit upload and refuses every later one, as a provider denying a
+/// compaction's metadata upload after accepting its data; `local` refuses as a local disk does, naming a path.
+struct DenyUpload { local: bool, armed: AtomicBool, uploads: Mutex<Vec<ObjectKey>> }
 
-#[async_trait]
-impl ObjectStore for DenyUpload {
-    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-        let stored = rtdb_unit_store::StoredUnit { sha256: rtdb_store::sha256(&bytes), length: bytes.len() as u64, sealed: None };
-        self.put(name.key(), bytes).await?;
-        Ok(stored)
-    }
-    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-        let key = name.key();
-        self.uploads.lock().unwrap().push(key.clone());
-        if matches!(form, rtdb_columnar::page_layout::ObjectForm::Opaque) {
-            return Err(if self.local {
-                StorageError::Io { path: source.into(), source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "secret endpoint token").into() }
-            } else {
-                StorageError::PermissionDenied { key: key.to_string(), message: "secret endpoint token".into() }
-            });
-        }
-        let path = source.to_path_buf();
-        let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
-            .await
-            .map_err(|error| StorageError::Task(error.to_string()))??;
-        self.put_file(name.key(), source, rtdb_store::UploadStaging::Plain).await?;
-        Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
+impl DenyUpload {
+    fn upload(&self, stored: &ObjectKey) -> rtdb_blob::Result<()> {
+        let Some(key) = stored.as_str().strip_prefix(UNIT_SPACE_PREFIX).and_then(|key| key.strip_prefix('/')) else { return Ok(()) };
+        if !self.armed.load(Ordering::SeqCst) { return Ok(()) }
+        let key = ObjectKey::new(key)?;
+        let mut uploads = self.uploads.lock().unwrap();
+        uploads.push(key.clone());
+        if uploads.len() == 1 { return Ok(()) }
+        Err(if self.local {
+            StorageError::Io { path: key.as_str().into(), source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "secret endpoint token").into() }
+        } else {
+            StorageError::PermissionDenied { key: key.to_string(), message: "secret endpoint token".into() }
+        })
     }
 }
 
-#[async_trait::async_trait]
-impl ReservedReads for DenyUpload {
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_blob::error::Result<()> { self.inner.prefetch_sealed(key, expected).await }
+struct Denying { inner: Arc<dyn BlobStore>, deny: Arc<DenyUpload> }
+
+#[async_trait]
+impl BlobStore for Denying {
+    fn namespace(&self) -> &rtdb_blob::NamespaceId { self.inner.namespace() }
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> {
+        self.deny.upload(key)?;
+        self.inner.create(key, bytes).await
+    }
+    async fn replace(&self, key: &ObjectKey, tag: &rtdb_blob::Tag, bytes: Bytes) -> rtdb_blob::Result<rtdb_blob::ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::Result<bool> { self.inner.delete_tagged(key, tag).await }
+    async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> rtdb_blob::Result<Bytes> { self.inner.read(key, range, ctx).await }
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<Option<(Bytes, rtdb_blob::Tag)>> { self.inner.get_tagged(key, ctx).await }
+    async fn list_page(
+        &self, prefix: Option<&ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &ReadContext,
+    ) -> rtdb_blob::Result<rtdb_blob::ListPage> { self.inner.list_page(prefix, continuation, limit, ctx).await }
+    async fn stage(&self, key: &ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_blob::Result<rtdb_blob::UploadToken> {
+        self.deny.upload(key)?;
+        self.inner.stage(key, payload).await
+    }
+    async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<()> { self.inner.abort(token).await }
+    async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+}
+
+/// A writer of the sealed units of a memory leaf whose every upload passes `deny`.
+fn denying_units(deny: &Arc<DenyUpload>) -> Arc<UnitStore> {
+    let leaf = MemoryBlobStore::new("deny-upload");
+    let deny = Arc::clone(deny);
+    let (opened, _) = leaf.open_decorated(&StorageRoot::root(), |inner| Arc::new(Denying { inner, deny }) as Arc<dyn BlobStore>).unwrap();
+    let (units, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
+    rtdb_unit_store::memory::publisher(&units, rtdb_unit_store::memory::WRITER_LINEAGE)
 }
 
 #[tokio::test]
@@ -365,7 +371,8 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let table = TableRef::new("public", "foo");
         let input = TrieKey::l0(Version(1)).unwrap();
         let output = TrieKey::compacted(1, None, Vec::new(), [&input]).unwrap();
-        let store = Arc::new(DenyUpload { inner: MemoryStore::default(), local, uploads: Mutex::new(Vec::new()) });
+        let deny = Arc::new(DenyUpload { local, armed: AtomicBool::new(false), uploads: Mutex::new(Vec::new()) });
+        let store = denying_units(&deny);
         let rows = [StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(1))])), recency: None }];
         let data = build_event_batch(&rows, Some(StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))])), None).unwrap();
@@ -373,11 +380,13 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let data = Bytes::from(write_file(&data.schema(), &[data]).unwrap());
         let metadata = Bytes::from(metadata.write().unwrap());
-        let file = publication::File { data: Some(stored_object(input_name(1), &data)),
-            metadata: Some(stored_object(input_name(2), &metadata)),
+        let unit = |name: ObjectName| UnitName::new(ObjectKey::new(published_object_key(name).unwrap()).unwrap()).unwrap();
+        let data = store.put_unit(&unit(input_name(1)), ObjectForm::ArrowIpc, data).await.unwrap();
+        let metadata = store.put_unit(&unit(input_name(2)), ObjectForm::Opaque, metadata).await.unwrap();
+        let file = publication::File { data: Some(stored_unit(input_name(1), data)),
+            metadata: Some(stored_unit(input_name(2), metadata)),
             trie_key: Some(input.to_string()), ..Default::default() };
-        store.put(&ObjectKey::new(published_object_key(input_name(1)).unwrap()).unwrap(), data).await.unwrap();
-        store.put(&ObjectKey::new(published_object_key(input_name(2)).unwrap()).unwrap(), metadata).await.unwrap();
+        deny.armed.store(true, Ordering::SeqCst);
         let tables = TableCatalog::default().with_seeded_table(table.clone(), ["value".into()]).unwrap();
         let objects: Arc<dyn ObjectStore> = store.clone();
         let catalog = flushed_catalog(&objects, tables.clone(), file);
@@ -390,7 +399,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let cancel = CancellationToken::new(); let task = tokio::spawn(driver.with_observer(observer.clone()).run(cancel.clone()));
         let error = handle.compact_all().await.unwrap_err(); cancel.cancel(); task.await.unwrap().unwrap();
         assert_eq!(error.category(), AnomalyCategory::Forbidden); assert_eq!(error.code, "rtdb.storage/permission-denied");
-        let uploads = store.uploads.lock().unwrap().clone();
+        let uploads = deny.uploads.lock().unwrap().clone();
         let [data_key, metadata_key] = uploads.as_slice() else { panic!("expected one data and one metadata upload") };
         assert_eq!(error.context["key"], metadata_key.to_string()); assert_eq!(error.context["operation"], "put_file");
         assert_eq!(error.context.contains_key("path"), local);
