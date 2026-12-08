@@ -1194,11 +1194,12 @@ mod view_tests {
         let page_key = DecodedPageKey { kind: 7, object: key("a"), offset: 64, length: 512 };
         let loads = Arc::new(AtomicUsize::new(0));
         let (p1, p2) = (Arc::clone(&pool), Arc::clone(&pool));
+        let (p1_in, p2_in) = (Arc::clone(&p1), Arc::clone(&p2));
         let (k1, k2) = (page_key.clone(), page_key.clone());
         let (l1, l2) = (Arc::clone(&loads), Arc::clone(&loads));
         let (r1, r2) = tokio::join!(
             p1.get_or_load_page::<Decoded, (), _, _>(k1, move || {
-                let pool = Arc::clone(&p1);
+                let pool = Arc::clone(&p1_in);
                 let loads = l1;
                 async move {
                     loads.fetch_add(1, Ordering::SeqCst);
@@ -1207,7 +1208,7 @@ mod view_tests {
                 }
             }),
             p2.get_or_load_page::<Decoded, (), _, _>(k2, move || {
-                let pool = Arc::clone(&p2);
+                let pool = Arc::clone(&p2_in);
                 let loads = l2;
                 async move {
                     loads.fetch_add(1, Ordering::SeqCst);

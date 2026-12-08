@@ -579,7 +579,8 @@ impl UnitStore {
     /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
     /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
     async fn open_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Leased> {
-        if let Some(tiers) = self.tiers(key) {
+        let tiers = self.tiers(key);
+        if let Some(tiers) = tiers {
             if let Some(sealed) = tiers.local(key) {
                 match self.opened(key, &sealed, expected).await? {
                     Opened::Verified(plaintext) => return Ok(plaintext),
@@ -595,15 +596,16 @@ impl UnitStore {
                     _ => tracing::warn!(%key, "A zone peer's copy does not open to its expected digest; reading the provider"),
                 }
             }
-            let ctx = self.read_ctx.current();
-            match self.opened(key, &tiers.read_whole(key, &ctx).await?, expected).await? {
-                Opened::Verified(plaintext) => return Ok(plaintext),
-                Opened::Mismatched => tiers.forget(key),
-            }
         }
         let ctx = self.read_ctx.current();
-        match self.opened(key, &self.inner.read_object(key, ObjectRead::Whole, &ctx).await?, expected).await? {
-            Opened::Verified(plaintext) => Ok(plaintext),
+        let sealed = self.inner.read_object(key, ObjectRead::Whole, &ctx).await?;
+        match self.opened(key, &sealed, expected).await? {
+            Opened::Verified(plaintext) => {
+                if let Some(tiers) = tiers {
+                    tiers.keep(key, &sealed);
+                }
+                Ok(plaintext)
+            }
             Opened::Mismatched => Err(digest_mismatch(key)),
         }
     }
@@ -611,13 +613,18 @@ impl UnitStore {
     /// The tiered read [`ObjectRead::Sealed`] describes.
     async fn open_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Leased> {
         let matches = |sealed: &Bytes| sha256(sealed) == expected.sha256;
-        if let Some(tiers) = self.tiers(key) {
+        let tiers = self.tiers(key);
+        if let Some(tiers) = tiers {
             if let Some(sealed) = tiers.local(key) {
                 if matches(&sealed) { return self.open_leased(key, &sealed).await; }
                 tiers.forget(key);
             }
             if expected.length.is_some() {
                 self.prefetch_sealed(key, expected).await?;
+                if let Some(sealed) = tiers.local(key) {
+                    if matches(&sealed) { return self.open_leased(key, &sealed).await; }
+                    tiers.forget(key);
+                }
             } else if let Some(sealed) = tiers.peer(key).await {
                 if matches(&sealed) {
                     tiers.keep(key, &sealed);
@@ -625,14 +632,13 @@ impl UnitStore {
                 }
                 tracing::warn!(%key, "A zone peer's copy does not match its catalog digest; reading the provider");
             }
-            let ctx = self.read_ctx.current();
-            let sealed = tiers.read_whole(key, &ctx).await?;
-            if matches(&sealed) { return self.open_leased(key, &sealed).await; }
-            tiers.forget(key);
         }
         let ctx = self.read_ctx.current();
         let sealed = self.inner.read_object(key, ObjectRead::Whole, &ctx).await?;
         if !matches(&sealed) { return Err(digest_mismatch(key)); }
+        if let Some(tiers) = tiers {
+            tiers.keep(key, &sealed);
+        }
         self.open_leased(key, &sealed).await
     }
 
@@ -2072,18 +2078,18 @@ mod tests {
         let unsealed = ObjectKey::new("~objects/a/unsealed").unwrap();
         assert!(matches!(writer.put(&unsealed, Bytes::from_static(b"raw")).await, Err(Error::InvalidKey(_))));
         assert!(matches!(writer.put_file(&unsealed, staged.path(), UploadStaging::Plain).await, Err(Error::InvalidKey(_))));
-        assert!(matches!(store.put_file(&ObjectKey::new("roots/r").unwrap(), staged.path(), UploadStaging::Plain).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(store.put_file(&ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/r").unwrap(), staged.path(), UploadStaging::Plain).await, Err(Error::InvalidKey(_))));
         assert!(matches!(raw.read(&ObjectKey::new("data/test/units/~objects/a/unsealed").unwrap(), None, &ctx).await, Err(Error::MissingObject(_))));
 
         // Non-unit families route to their own disjoint spaces, never `units/`.
-        let tombstone = ObjectKey::new("disposed/db-1").unwrap();
-        store.put(&tombstone, Bytes::from_static(b"gone")).await.unwrap();
-        assert_eq!(spaces.immutable.read(&tombstone, None, &ctx).await.unwrap(), Bytes::from_static(b"gone"));
-        assert!(matches!(raw.read(&ObjectKey::new("data/test/units/disposed/db-1").unwrap(), None, &ctx).await, Err(Error::MissingObject(_))));
+        let root_obj = ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/0001").unwrap();
+        store.put(&root_obj, Bytes::from_static(b"gone")).await.unwrap();
+        assert_eq!(spaces.immutable.read(&root_obj, None, &ctx).await.unwrap(), Bytes::from_static(b"gone"));
+        assert!(matches!(raw.read(&ObjectKey::new("data/test/units/db/00000000-0000-0000-0000-000000000001/roots/0001").unwrap(), None, &ctx).await, Err(Error::MissingObject(_))));
 
-        let reg_key = ObjectKey::new("roots/db-1").unwrap();
+        let reg_key = ObjectKey::new("collection/roots/db-1").unwrap();
         store.put(&reg_key, Bytes::from_static(b"reg-v1")).await.unwrap();
         assert_eq!(spaces.registers.get_tagged(&reg_key, &ctx).await.unwrap().unwrap().0, Bytes::from_static(b"reg-v1"));
-        assert!(matches!(raw.read(&ObjectKey::new("data/test/units/roots/db-1").unwrap(), None, &ctx).await, Err(Error::MissingObject(_))));
+        assert!(matches!(raw.read(&ObjectKey::new("data/test/units/collection/roots/db-1").unwrap(), None, &ctx).await, Err(Error::MissingObject(_))));
     }
 }

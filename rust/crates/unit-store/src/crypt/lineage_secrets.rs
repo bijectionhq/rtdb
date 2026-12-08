@@ -329,6 +329,7 @@ mod tests {
     #[tokio::test]
     async fn a_database_is_born_into_one_family() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         assert_eq!(write_birth(store.as_ref(), CHILD, CHILD).await.unwrap_err().code, "rtdb/birth-record");

@@ -127,11 +127,22 @@ impl Domain {
         Node { _directory: directory, cache, tiers, units }
     }
 
+    fn publish(units: &UnitStore) -> Arc<dyn ObjectStore> {
+        struct NoTag;
+        #[async_trait]
+        impl rtdb_unit_store::collection::UploadTag for NoTag {
+            async fn tag(&self, _key: &ObjectKey, _ring: rtdb_budget::kernel::KeyringId) -> rtdb_blob::error::Result<()> {
+                Ok(())
+            }
+        }
+        units.clone().confined_to(LINEAGE).publication(Arc::new(NoTag)).1
+    }
+
     /// A catalog page written under a publication keyring, and the digest its parent records for it.
     async fn page(&self, node: &Node) -> (ObjectKey, Bytes, [u8; 32]) {
         let key = ObjectKey::new("catalog/aa/0000000000000001").unwrap();
         let body: Bytes = (0..3000u32).map(|byte| byte as u8).collect();
-        node.units.untagged_publication(LINEAGE).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+        Self::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
         let digest = sha256(&body);
         (key, body, digest)
     }
@@ -154,7 +165,7 @@ async fn a_second_read_of_a_data_file_is_served_by_the_local_cache_and_a_delete_
     let node = domain.node().await;
     let key = ObjectKey::new("~objects/a/0").unwrap();
     let body: Bytes = (0..5000u32).map(|byte| byte as u8).collect();
-    node.units.untagged_publication(LINEAGE).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+    Domain::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
 
     assert_eq!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap(), body);
     let first = domain.provider.reads();
@@ -173,7 +184,6 @@ async fn a_cold_node_reads_a_page_from_a_warm_peer() {
     let warm = domain.node().await;
     let (key, body, digest) = domain.page(&warm).await;
     assert_eq!(warm.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap(), body);
-    warm.cache.wait_for_writes().await;
 
     let cold = domain.node().await;
     domain.consult(&cold, Arc::new(InProcess(Arc::clone(&warm.cache))));
@@ -188,7 +198,7 @@ async fn a_cold_node_reads_a_page_from_a_warm_peer() {
 async fn data_file(domain: &Domain, node: &Node, length: u32) -> (ObjectKey, Bytes, ExpectedObject) {
     let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
     let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
-    let stored = node.units.untagged_publication(LINEAGE).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+    let stored = Domain::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
     let at_rest = domain.provider.inner.read_object(&key, ObjectRead::Whole).await.unwrap();
     let header = UnitHeader::parse(&key, &at_rest).unwrap();
     assert_eq!((stored.sha256, header.sealed_length()), (sha256(&at_rest), at_rest.len() as u64));
@@ -201,7 +211,6 @@ async fn a_cold_node_reads_a_whole_data_file_from_a_warm_peer_with_no_provider_r
     let warm = domain.node().await;
     let (key, body, sealed) = data_file(&domain, &warm, 6000).await;
     assert_eq!(warm.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
-    warm.cache.wait_for_writes().await;
 
     let cold = domain.node().await;
     domain.consult(&cold, Arc::new(InProcess(Arc::clone(&warm.cache))));
@@ -236,7 +245,6 @@ async fn a_twenty_mebibyte_data_file_comes_from_a_warm_peer_one_range_at_a_time_
     let (key, body, sealed) = data_file(&domain, &warm, 20 << 20).await;
     assert!(body.len() > MAX_PEER_RANGE_BYTES * 2);
     assert_eq!(warm.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
-    warm.cache.wait_for_writes().await;
 
     let cold = domain.node().await;
     // One range in flight, and a budget that holds one range and nothing more.
@@ -255,7 +263,6 @@ async fn a_derived_file_comes_from_a_warm_peer_and_its_ranges_are_read_with_no_p
     let warm = domain.node().await;
     let (key, body, sealed) = data_file(&domain, &warm, 12 << 20).await;
     assert_eq!(warm.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
-    warm.cache.wait_for_writes().await;
 
     let cold = domain.node().await;
     domain.consult(&cold, Arc::new(InProcess(Arc::clone(&warm.cache))));

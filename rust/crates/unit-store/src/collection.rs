@@ -1089,9 +1089,9 @@ mod tests {
             "collection/tombstone/11111111111111111111111111111111",
             "collection/retired/11111111111111111111111111111111/42-0102030405060708",
             "collection/claims/11111111111111111111111111111111/erase-pending/-/data",
-            "collection/claims/11111111111111111111111111111111/epoch.00000000000000000001/-/s3://bucket/obj",
             "collection/loss-released/11111111111111111111111111111111",
         ];
+        assert!(ObjectKey::new("collection/claims/11111111111111111111111111111111/epoch.00000000000000000001/-/s3://bucket/obj").is_err());
         for key in bad {
             let err = CollectionKey::parse(&ObjectKey::new(key).unwrap(), db).unwrap_err();
             assert_eq!(err.code, "rtdb/collection-key", "{key} must be refused");
@@ -1113,7 +1113,8 @@ mod tests {
 
         let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
         let bad = br#"{"format":99,"register":{"epoch":1,"live":[],"pending":[]}}"#;
-        store.put_if(&key, Bytes::from_static(bad), Condition::Unconditional, rtdb_store::UploadStaging::Plain).await.unwrap();
+        let (_, tag) = rtdb_store::ObjectStore::get_tagged(&store, &key).await.unwrap().unwrap();
+        rtdb_store::ObjectStore::put_if(&store, &key, Bytes::from_static(bad), Condition::Matches(tag), rtdb_store::UploadStaging::Plain).await.unwrap();
         let refused = records.read_root_register(db).await.unwrap_err();
         assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
     }
@@ -1181,7 +1182,7 @@ mod tests {
         assert_eq!(records.tombstones(db).await.unwrap().len(), 1);
 
         let bad = ObjectKey::new(format!("collection/tombstone/{}", db.simple())).unwrap();
-        store.put_if(&bad, Bytes::new(), Condition::Absent, rtdb_store::UploadStaging::Plain).await.unwrap();
+        rtdb_store::ObjectStore::put_if(&store, &bad, Bytes::new(), Condition::Absent, rtdb_store::UploadStaging::Plain).await.unwrap();
         assert_eq!(records.tombstones(db).await.unwrap_err().code, "rtdb/collection-key");
     }
 }

@@ -60,12 +60,11 @@ impl MemoryStore {
 
 fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Range<usize>> {
     if range.start > range.end || range.end > length {
-        return Err(Error::CorruptUnit {
+        return Err(Error::InvalidRange {
             key: key.to_string(),
-            reason: format!(
-                "byte range {}..{} exceeds object length {length}",
-                range.start, range.end
-            ),
+            start: range.start,
+            end: range.end,
+            length,
         });
     }
     let start = usize::try_from(range.start).map_err(|_| Error::CorruptUnit {

@@ -106,10 +106,20 @@ fn invalid_payload() -> Anomaly {
 mod tests {
     use super::*;
     use std::sync::Arc;
+    use logkeeper_contract::{
+        BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
+        PlainBatch, PoolId, Predecessor, SegmentGenesis, Signer, chain_base, plain_root,
+    };
+    use rtdb_budget::kernel::LineageId;
     use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
     use rtdb_log::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameOpening};
     use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth};
     use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp};
+
+    struct LiveKeyring<'a>(&'a Keyring);
+    impl SealingKeyring for LiveKeyring<'_> {
+        fn current(&self) -> Option<&Keyring> { Some(self.0) }
+    }
 
     fn timed_opening(payload: &RecordPayload, time: i64, coordinates: FrameCoordinates) -> FrameOpening {
         FrameOpening {
@@ -173,7 +183,7 @@ mod tests {
         let commit = header.commitment(&payload.leaf()).unwrap();
         let (seal, _) = coordinate(0);
         let name = record_object(database, sealed_at).unwrap();
-        let bytes = payload.seal(&keys, seal, &name).unwrap();
+        let bytes = payload.seal(&LiveKeyring(&keys), seal, &name).unwrap();
         assert!(RecordPayload::open(&keys, &name, &bytes, &header, &commit).unwrap().is_some());
         for (other_database, altered) in [
             (database, FrameAddress { version: Version(8), ..sealed_at }),
@@ -238,7 +248,7 @@ mod tests {
             let leaf = payload.leaf();
             let commit = header.commitment(&leaf).unwrap();
             let (seal, name) = coordinate(ordinal as u16);
-            let stored = payload.seal(&keys, seal, &name).unwrap();
+            let stored = payload.seal(&LiveKeyring(&keys), seal, &name).unwrap();
             assert!(!stored.windows(32).any(|window| window == payload.salt()));
             batch.push((seal, name, stored, header, commit, leaf));
         }
@@ -262,7 +272,7 @@ mod tests {
                 assert!(payload.is_none());
             } else {
                 let payload = payload.unwrap();
-                let stored = payload.seal(&successor, UnitSeal { keyring: [4; 16], ..seal }, &name).unwrap();
+                let stored = payload.seal(&LiveKeyring(&successor), UnitSeal { keyring: [4; 16], ..seal }, &name).unwrap();
                 let moved = RecordPayload::open(&successor, &name, &stored, &header, &commit).unwrap().unwrap();
                 assert_eq!(moved.salt(), payload.salt());
                 assert_eq!(moved.leaf(), leaf);
@@ -280,7 +290,7 @@ mod tests {
         let payload = RecordPayload::new(b"actual").unwrap();
         let header = timed_opening(&payload, 11, FrameCoordinates::default()).header;
         let (seal, name) = coordinate(0);
-        let bytes = payload.seal(&keys, seal, &name).unwrap();
+        let bytes = payload.seal(&LiveKeyring(&keys), seal, &name).unwrap();
         let wrong = header.commitment(&record_leaf(payload.salt(), b"claimed")).unwrap();
         assert_eq!(RecordPayload::open(&keys, &name, &bytes, &header, &wrong).err().unwrap().code, "rtdb.log/plain-commitment");
     }
@@ -309,7 +319,7 @@ mod tests {
         };
         let commit = frame_opening.commitment().unwrap();
         let (seal, name) = coordinate(0);
-        let sealed = payload.seal(&keys, seal, &name).unwrap();
+        let sealed = payload.seal(&LiveKeyring(&keys), seal, &name).unwrap();
 
         let salt_r = restored.salt;
         let salt_f = payload.fork_filter_salt();

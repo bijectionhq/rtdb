@@ -716,7 +716,7 @@ mod tests {
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(1),
             rtdb_effects::deterministic::FaultPlan::empty(),
-        );
+        ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         let wall = Arc::clone(det.effects().wall());
         det.block_on(async move {
@@ -743,7 +743,7 @@ mod tests {
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(2),
             rtdb_effects::deterministic::FaultPlan::empty(),
-        );
+        ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         let wall = Arc::new(ManualWall(AtomicI64::new(0)));
         let window = DeliveryDeadline::from_wire_nanos(
