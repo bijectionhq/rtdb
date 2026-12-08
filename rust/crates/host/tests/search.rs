@@ -236,7 +236,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
             };
             let result = placed.transact("xtdb", vec![operation]).await;
             if id == 0 { systems.push(result.system_time); }
-            // Two blocks a round make four full level-1 tries by the second, which compact into a level-2 partition group.
+            // Two blocks a round make four full level-1 tries by the second, which compact into level-2 tries, each with its own search file.
             if id == 74 && round < 3 {
                 placed.flush("xtdb").await;
             }
