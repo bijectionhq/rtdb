@@ -196,6 +196,19 @@ rule RestoreEntryRewindsSource {
         fold.source_rewound_at = marker
 }
 
+rule TransactionEntryLeadsWithItsMetadata {
+    -- A transaction's entry carries its metadata effects as their owners' sections ahead of its batch (Pass B §3.4), and its batch carries none.
+    -- The sections are, in order: one definitions section with the definitions it sets in its own order and the history floor of the head it was decided over; at most one scoped hold section; at most one source step section.
+    -- A definition takes effect at the transaction's start, so the head folds the definitions section ahead of the batch's rows.
+    -- The leader builds the sections from the staged write that resolved them, so a hold names its publication row by the oid and iid that write keyed it at.
+    -- A replay splices the sections back ahead of the batch's effects, stages the record under the carried floor, and refuses the entry when its staging builds other sections.
+    when: TransactionEntryFolded(fold, frame)
+    requires: frame.version.value > fold.head.version.value
+
+    ensures:
+        fold.head.version = frame.version
+}
+
 rule ShardRecordFoldsPlacement {
     -- SHARD-v1 stays whole: a frame's Place, Prepare, Stream or VersionLease record folds into the host placement register at the frame's version, and a refused record leaves the head standing.
     when: PlacementRecordFolded(fold, frame)

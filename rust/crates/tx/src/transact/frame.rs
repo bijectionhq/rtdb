@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use bytes::Bytes;
 use rtdb_fold_persisted::persisted::ReadKey;
 use rtdb_value::{
     coord::Version,
@@ -21,9 +20,9 @@ pub enum Decision {
     /// Non-terminal `not_before` refusal (`witnessed_lo < not_before`): writes nothing and
     /// receipts nothing; the caller retries under the same key after `retry_after`.
     NotYet { retry_after: std::time::Duration },
-    /// Append `record` at `position`, in position order. Reply with the receipt that
-    /// acknowledgement releases once `position` is durable.
-    Append { position: u64, record: Bytes },
+    /// Append `entry`, a transaction's metadata sections and batch, at `position`, in position order. Reply with the
+    /// receipt that acknowledgement releases once `position` is durable.
+    Append { position: u64, entry: rtdb_history::Entry },
     /// Prefetch these keys at the decision head and decide again.
     NeedReads(BTreeSet<ReadKey>),
 }

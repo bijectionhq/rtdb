@@ -63,7 +63,7 @@
         "rust/crates/writer/src/multi/shard/exact.rs"
       ],
       "require": {
-        "an exact image folds a global transaction's table-free effects at its version and the time it took": "fn\\s*fold_table_free_meta\\(state:\\s*&mut\\s*TransactState,\\s*version:\\s*Version,\\s*sections:\\s*&rtdb_history::Entry\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*super::writer::batch_of\\(sections\\)\\?\\s*else(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;(?:(?!\\n\\}\\n)[\\s\\S])*?state\\.fold_global\\(change\\.clone\\(\\),\\s*version\\.0,\\s*time\\)\\?;"
+        "an exact image folds a global transaction's table-free effects at its version and the time it took": "fn\\s*fold_table_free_meta\\(state:\\s*&mut\\s*TransactState,\\s*version:\\s*Version,\\s*sections:\\s*&rtdb_history::Entry\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*rtdb_tx::transact::TransactionRecord::from_entry\\(sections\\)\\?\\s*else(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;(?:(?!\\n\\}\\n)[\\s\\S])*?state\\.fold_global\\(change\\.clone\\(\\),\\s*version\\.0,\\s*time\\)\\?;"
       }
     },
     {
@@ -71,7 +71,7 @@
         "rust/crates/writer/src/multi/shard/writer.rs"
       ],
       "require": {
-        "a live shard writer folds a global transaction's table-free effects at its version and the time it took": "async\\s*fn\\s*apply_global\\(&mut\\s*self,\\s*global:\\s*&GlobalRecord\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*batch_of\\(&global\\.sections\\)\\?\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.pipeline\\.fold_global\\(change\\.clone\\(\\),\\s*global\\.version\\.0,\\s*time\\)\\?;"
+        "a live shard writer folds a global transaction's table-free effects at its version and the time it took": "async\\s*fn\\s*apply_global\\(&mut\\s*self,\\s*global:\\s*&GlobalRecord\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(&global\\.sections\\)\\?\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.pipeline\\.fold_global\\(change\\.clone\\(\\),\\s*global\\.version\\.0,\\s*time\\)\\?;"
       }
     }
   ]

@@ -22,6 +22,8 @@ mod codec;
 use codec::record_receipt;
 pub(crate) mod decide;
 pub mod encoding;
+mod entry;
+pub use entry::Metadata;
 pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 use rtdb_fold_core::temporal::time_map::receipts_table;
@@ -461,6 +463,11 @@ pub struct ResolvedTransact {
     /// (SHARD-v1 §9 step 2): set only by [`ResolvedTransact::retaining_places`]; false in every record a log holds.
     #[serde(skip)]
     receipt_elsewhere: bool,
+    /// The metadata sections of the entry this record was read from, which staging it again must build alike (Pass B
+    /// §3.4): set only by [`TransactionRecord::from_entry`]; absent from a record decided here or carried whole by a
+    /// cross-shard share.
+    #[serde(skip)]
+    appended: Option<Metadata>,
 }
 
 impl ResolvedTransact {
@@ -540,7 +547,9 @@ impl ResolvedTransact {
             }
         }
         let receipt_elsewhere = self.receipt_elsewhere || !owns(self.anchor());
-        Ok(Self { effects, receipt_elsewhere, ..self.clone() })
+        // Another stream stages what it retains over its own catalog, so the sections of the entry it was read from,
+        // keyed over the deciding stream's, do not bind it.
+        Ok(Self { effects, receipt_elsewhere, appended: None, ..self.clone() })
     }
 
     /// Marks whether this transaction's receipt row lies outside the applying shard:

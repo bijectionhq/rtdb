@@ -271,7 +271,7 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     let table = TableRef::new("public", "docs");
     let tx = |effects: Vec<Effect>| ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: None, adapter_frame: None, receipt_elsewhere: false,
+        commit_ts: Timestamp(30), request: None, adapter_frame: None, receipt_elsewhere: false, appended: None,
     };
     let paths = [
         Effect::Place { table: table.clone(), placement: rtdb_value::id::PlacementClass::default() },

@@ -10,7 +10,6 @@ use std::{
     sync::Arc,
 };
 
-use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
@@ -747,8 +746,7 @@ fn census_fence_advanced() -> Anomaly {
 }
 
 pub(super) fn record_min_commit_ts(entry: &Entry<Record>) -> Option<Timestamp> {
-    if let Some(batch) = entry.sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>().ok().flatten() {
-        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload).ok()?;
+    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections).ok().flatten() {
         return Some(tx.commit_ts());
     }
     match &entry.record {
@@ -1984,8 +1982,8 @@ impl Writes<'_> {
             }
             let logical = stream.version(Lsn(position))?.0;
             let sections = &state.entry_sections[offset];
-            if let Some(batch) = sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()? {
-                writer.pipeline.recover(logical, &batch.payload)?;
+            if let Some(record) = TransactionRecord::from_entry(sections)? {
+                writer.pipeline.recover_decoded(logical, record)?;
             } else {
                 if let Some(root) = sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()? {
                     writer.pipeline.compact_writer_history(root.0.writer_history_floor)?;
@@ -2406,7 +2404,7 @@ pub(super) fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision
     match decision {
         SpeculationDecision::Answer(receipt) => Ok(Decision::Answer(receipt)),
         SpeculationDecision::NotYet { retry_after } => Ok(Decision::NotYet { retry_after }),
-        SpeculationDecision::Append { position, record } => Ok(Decision::Append { position, record }),
+        SpeculationDecision::Append { position, entry } => Ok(Decision::Append { position, entry }),
         SpeculationDecision::NeedReads(keys) => Ok(Decision::NeedReads(keys)),
         SpeculationDecision::Publication(_) => Err(order_error("A transaction request produced a publication decision")),
     }
@@ -2419,7 +2417,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
         Decision::Answer(receipt) => Planned::Answer(receipt),
         Decision::NotYet { retry_after } => return Err(rtdb_tx::decide::window_pending(retry_after)),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
-        Decision::Append { position, record } => Planned::Append(Append {
+        Decision::Append { position, entry } => Planned::Append(Append {
             genesis: None,
             version: Version(position),
             at: stream.own_lsn(Version(position))?,
@@ -2429,7 +2427,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
                 epoch: writer_epoch.epoch,
                 record: Record::Beacon,
                 fork: None,
-                sections: tx_sections(record)?,
+                sections: entry,
                 witnessed: Vec::new(),
                 coordinates: Default::default(),
             },
@@ -2447,14 +2445,6 @@ fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
         || sections.section(<rtdb_history::admission::SchemaAdmitted as rtdb_format::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_format::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()
-}
-
-pub(super) fn tx_sections(payload: Bytes) -> Result<rtdb_history::Entry> {
-    let TransactionRecord::Tx(_) = TransactionRecord::decode(&payload)?;
-    rtdb_history::Entry::single(&rtdb_fold_persisted::sections::TxBatch {
-        payload: payload.to_vec(),
-        objects: Vec::new(),
-    })
 }
 
 pub(super) fn receipt_for(receipts: Vec<Receipt>, position: u64, key: &[u8]) -> Result<Receipt> {
@@ -2768,15 +2758,12 @@ mod waiting_tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, &VerifiedClaims::default()).await.unwrap()
         else { panic!("decide_one plans an append") };
-        let batch = sample.entry.sections
-            .decode_section::<rtdb_fold_persisted::sections::TxBatch>()
-            .unwrap()
-            .expect("expected TxBatch section");
+        assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_some());
         let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };
-        let record = Bytes::from(batch.payload);
         for offset in [0, 9] {
             let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
-            let Planned::Append(write) = plan(Decision::Append { position: 7 + offset, record: record.clone() }, epoch, stream).unwrap()
+            let decided = Decision::Append { position: 7 + offset, entry: sample.entry.sections.clone() };
+            let Planned::Append(write) = plan(decided, epoch, stream).unwrap()
             else { panic!("an append decision plans an append") };
             assert_eq!(write.version, Version(7 + offset));
             assert_eq!(write.at, Lsn(7), "at N = 1 the position is the stream's position of the version");

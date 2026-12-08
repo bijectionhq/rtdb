@@ -30,12 +30,16 @@ pub struct PreparedAppend {
     pub(super) record: TransactionRecord,
     /// The metadata once the record publishes.
     pub(super) meta: Arc<FoldMeta>,
+    /// The owner sections of the record's metadata effects, as its staged write built them.
+    pub(super) metadata: super::Metadata,
     pub(super) cut: Cut,
 }
 
 impl PreparedAppend {
     pub fn position(&self) -> u64 { self.position }
     pub fn record(&self) -> &TransactionRecord { &self.record }
+    /// The entry the record appends: its metadata sections as its staged write built them, then its batch.
+    pub fn entry(&self) -> Result<rtdb_history::Entry> { self.record.entry(&self.metadata) }
     pub fn into_record(self) -> TransactionRecord { self.record }
     pub fn meta(&self) -> &Arc<FoldMeta> { &self.meta }
     pub fn update_meta(&mut self, update: impl FnOnce(&Arc<FoldMeta>) -> Result<Arc<FoldMeta>>) -> Result<()> {
@@ -366,7 +370,13 @@ impl TransactState {
         let stored = StoredReceipt::of(receipt.clone(), tx);
         // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
         let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_namespace)?) };
-        let Staged { write, meta } = stage(&self.head, cut, tx.commit_ts, &effects, row, &self.memory, tx.adapter_frame.as_deref())?;
+        // A record read from an entry stages under the history floor its definitions were decided over, and must build
+        // the metadata sections that entry carries: the same definitions, hold address and source step.
+        let floor = tx.appended.as_ref().and_then(super::Metadata::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
+        let Staged { write, meta, metadata } = stage(&self.head, cut, tx.commit_ts, &effects, row, floor, &self.memory, tx.adapter_frame.as_deref())?;
+        if tx.appended.as_ref().is_some_and(|appended| *appended != metadata) {
+            return Err(Anomaly::fault("rtdb.tx/entry-metadata", "An entry's metadata sections differ from those staging its record builds"));
+        }
         let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
         self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
         let has_owed = owed.is_some();
@@ -502,9 +512,10 @@ pub(crate) fn prepare(
         super::decide::Decision::Append { position, tx, cut } => {
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
             let row = stored.row(tx.receipt_namespace)?;
-            let Staged { write, meta } = stage(head, cut, tx.commit_ts, &tx.effects, Some(row), memory, tx.adapter_frame.as_deref())?;
+            let floor = head.catalog().fold().read_floor();
+            let Staged { write, meta, metadata } = stage(head, cut, tx.commit_ts, &tx.effects, Some(row), floor, memory, tx.adapter_frame.as_deref())?;
             let record = TransactionRecord::Tx(tx);
-            Ok(Resolved::Decided(PreparedAppend { position, record, meta, cut }, write))
+            Ok(Resolved::Decided(PreparedAppend { position, record, meta, metadata, cut }, write))
         }
     }
 }

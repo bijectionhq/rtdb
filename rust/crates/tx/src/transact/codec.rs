@@ -62,10 +62,6 @@ impl TransactionRecord {
             _ => RECORD_VERSION,
         }
     }
-
-    pub fn is_adapter_record(bytes: &[u8]) -> bool {
-        bytes.first() == Some(&ADAPTER_RECORD_VERSION)
-    }
 }
 
 fn unknown_transaction_version() -> Anomaly {

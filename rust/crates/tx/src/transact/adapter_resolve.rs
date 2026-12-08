@@ -598,7 +598,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         tx: ResolvedTransact {
             fingerprint: *batch.fingerprint(), receipt, effects, receipt_namespace: None, admitted_at: now, commit_ts,
             request: Some(canonical_request),
-            adapter_frame: Some(frame), receipt_elsewhere: false,
+            adapter_frame: Some(frame), receipt_elsewhere: false, appended: None,
         },
         cut,
     })

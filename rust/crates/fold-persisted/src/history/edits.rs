@@ -1,0 +1,234 @@
+//! The metadata a transaction's entry sets beside its rows, as the owner sections the head folds ahead of its batch
+//! (Pass B §3.4): the table definitions it sets, then the scoped hold it takes or releases. The writer builds both from
+//! the staged write that resolved them, so a hold names its publication row by the oid and iid that write keyed it at.
+
+use prost::Message;
+use rtdb_format::schema::{Schema, SchemaId};
+use rtdb_value::{
+    error::Result,
+    id::{EntityId, Iid, TableRef},
+    timestamp::Timestamp,
+};
+
+use crate::{
+    meta::BranchTable,
+    proto,
+    schemas::{SCOPED_HOLD_EDIT_ID, SCOPED_HOLD_EDIT_NAME, TABLE_DEFINITIONS_ID, TABLE_DEFINITIONS_NAME},
+    scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand},
+};
+
+use super::{
+    Addresses,
+    snapshots::{basis, basis_entry, decode_branch_table, encode_branch_table, id16, id32, invalid, malformed, required},
+};
+
+/// The definitions one transaction sets, in its order, each folded at the entry's cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableDefinitions {
+    /// The history floor of the head the transaction was decided over, below which a full definition history evicts.
+    pub floor: Timestamp,
+    pub defines: Vec<(TableRef, BranchTable)>,
+}
+
+impl Schema for TableDefinitions {
+    const NAME: &'static str = TABLE_DEFINITIONS_NAME;
+    const ID: SchemaId = TABLE_DEFINITIONS_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::TableDefinitions {
+            floor: Some(self.floor.0),
+            defines: self.defines.iter().map(|(table, definition)| proto::TableDefine {
+                table_schema: Some(table.schema.clone()),
+                table_name: Some(table.table.clone()),
+                definition: Some(encode_branch_table(definition)),
+            }).collect(),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let section = proto::TableDefinitions::decode(bytes).map_err(malformed)?;
+        let defines = section.defines.into_iter().map(|define| Ok((
+            TableRef::new(required(define.table_schema, "a defined table's schema")?, required(define.table_name, "a defined table's name")?),
+            decode_branch_table(required(define.definition, "a table definition")?)?,
+        ))).collect::<Result<Vec<_>>>()?;
+        if defines.is_empty() {
+            return Err(invalid("A definitions section sets no definition"));
+        }
+        Ok(Self { floor: Timestamp(required(section.floor, "the definitions' history floor")?), defines })
+    }
+}
+
+/// The scoped hold one transaction takes or releases, observed at `observed_at` under the history floor `floor`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopedHoldEdit {
+    pub observed_at: Timestamp,
+    pub floor: Timestamp,
+    pub change: HoldChange,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HoldChange {
+    /// Takes `request`, whose publication row the staged write's catalog keyed at `address`.
+    Retain { request: HoldRequest, address: PublicationAddress },
+    Release { id: [u8; 16], owner: [u8; 32] },
+}
+
+impl ScopedHoldEdit {
+    /// The edit `command` makes, its publication row keyed over `addresses`, the catalog of the write that carries it;
+    /// a retain without one faults, as a control record names no row.
+    pub fn resolve(command: &ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>) -> Result<Self> {
+        let change = match command {
+            ScopedHoldCommand::Retain(request) => {
+                let addresses = addresses.ok_or_else(crate::meta::unaddressed)?;
+                let PublicationRow { table, id } = &request.publication;
+                HoldChange::Retain {
+                    request: request.clone(),
+                    address: PublicationAddress { table: addresses.oid(table)?, iid: addresses.iid(table, id) },
+                }
+            }
+            ScopedHoldCommand::Release { id, owner } => HoldChange::Release { id: *id, owner: *owner },
+        };
+        Ok(Self { observed_at, floor, change })
+    }
+
+    /// The command this edit carries out, its publication row as the request named it.
+    pub fn command(&self) -> ScopedHoldCommand {
+        match &self.change {
+            HoldChange::Retain { request, .. } => ScopedHoldCommand::Retain(request.clone()),
+            HoldChange::Release { id, owner } => ScopedHoldCommand::Release { id: *id, owner: *owner },
+        }
+    }
+
+    /// The hold a retain folds: its request with the publication row at its keyed address.
+    pub(crate) fn held(request: &HoldRequest, address: PublicationAddress) -> ScopedHold {
+        ScopedHold {
+            id: request.id, owner: request.owner, basis: request.basis, valid_at: request.valid_at,
+            expires_at: request.expires_at, publication: address, publication_written: request.publication_written,
+        }
+    }
+}
+
+impl Schema for ScopedHoldEdit {
+    const NAME: &'static str = SCOPED_HOLD_EDIT_NAME;
+    const ID: SchemaId = SCOPED_HOLD_EDIT_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        let command = match &self.change {
+            HoldChange::Retain { request, address } => proto::scoped_hold_edit::Command::Retain(proto::ScopedHoldRetain {
+                id: Some(request.id.to_vec()),
+                owner: Some(request.owner.to_vec()),
+                basis: Some(basis_entry(request.basis)),
+                valid_at: Some(request.valid_at.0),
+                expires_at: Some(request.expires_at.0),
+                row: Some(proto::HoldPublicationRow {
+                    table_schema: Some(request.publication.table.schema.clone()),
+                    table_name: Some(request.publication.table.table.clone()),
+                    id: Some(request.publication.id.handle_bytes()),
+                }),
+                address: Some(proto::PublicationAddressEntry { table: Some(address.table), iid: Some(address.iid.0.to_vec()) }),
+                publication_written: Some(basis_entry(request.publication_written)),
+            }),
+            HoldChange::Release { id, owner } => proto::scoped_hold_edit::Command::Release(proto::ScopedHoldRelease {
+                id: Some(id.to_vec()),
+                owner: Some(owner.to_vec()),
+            }),
+        };
+        Ok(proto::ScopedHoldEdit {
+            observed_at: Some(self.observed_at.0),
+            floor: Some(self.floor.0),
+            command: Some(command),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let section = proto::ScopedHoldEdit::decode(bytes).map_err(malformed)?;
+        let change = match required(section.command, "a scoped hold's command")? {
+            proto::scoped_hold_edit::Command::Retain(retain) => {
+                let row = required(retain.row, "a scoped hold's publication row")?;
+                let address = required(retain.address, "a scoped hold's publication address")?;
+                HoldChange::Retain {
+                    request: HoldRequest {
+                        id: id16(retain.id, "a scoped hold")?,
+                        owner: id32(retain.owner, "a scoped hold's owner")?,
+                        basis: basis(retain.basis)?,
+                        valid_at: Timestamp(required(retain.valid_at, "a scoped hold's valid time")?),
+                        expires_at: Timestamp(required(retain.expires_at, "a scoped hold's expiry")?),
+                        publication: PublicationRow {
+                            table: TableRef::new(
+                                required(row.table_schema, "a publication row's table schema")?,
+                                required(row.table_name, "a publication row's table name")?,
+                            ),
+                            id: EntityId::from_handle_bytes(&required(row.id, "a publication row's id")?)?,
+                        },
+                        publication_written: basis(retain.publication_written)?,
+                    },
+                    address: PublicationAddress {
+                        table: required(address.table, "a scoped hold's publication table")?,
+                        iid: Iid(id16(address.iid, "a scoped hold's publication row")?),
+                    },
+                }
+            }
+            proto::scoped_hold_edit::Command::Release(release) => HoldChange::Release {
+                id: id16(release.id, "a released scoped hold")?,
+                owner: id32(release.owner, "a released scoped hold's owner")?,
+            },
+        };
+        Ok(Self {
+            observed_at: Timestamp(required(section.observed_at, "a scoped hold's observation time")?),
+            floor: Timestamp(required(section.floor, "a scoped hold's history floor")?),
+            change,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_value::coord::Cut as Basis;
+
+    use super::*;
+
+    fn request() -> HoldRequest {
+        HoldRequest {
+            id: [1; 16], owner: [2; 32], basis: Basis::new([3; 16], 4), valid_at: Timestamp(5), expires_at: Timestamp(6),
+            publication: PublicationRow { table: TableRef::new("public", "docs"), id: EntityId::String("d1".into()) },
+            publication_written: Basis::new([3; 16], 2),
+        }
+    }
+
+    #[test]
+    fn a_definitions_section_round_trips_in_order_and_refuses_an_empty_or_unfloored_one() {
+        let section = TableDefinitions {
+            floor: Timestamp(7),
+            defines: vec![
+                (TableRef::new("public", "b"), BranchTable::default()),
+                (TableRef::new("public", "a"), BranchTable { erasable: true, ..BranchTable::default() }),
+            ],
+        };
+        assert_eq!(TableDefinitions::try_decode(&section.encode().unwrap()).unwrap(), section);
+        assert!(TableDefinitions::try_decode(&proto::TableDefinitions { floor: Some(7), defines: vec![] }.encode_to_vec()).is_err());
+        let unfloored = proto::TableDefinitions { floor: None, ..proto::TableDefinitions::decode(section.encode().unwrap().as_slice()).unwrap() };
+        assert!(TableDefinitions::try_decode(&unfloored.encode_to_vec()).is_err());
+    }
+
+    #[test]
+    fn a_hold_section_round_trips_its_request_and_keyed_address_and_refuses_a_missing_command() {
+        let retain = ScopedHoldEdit {
+            observed_at: Timestamp(10), floor: Timestamp(5),
+            change: HoldChange::Retain { request: request(), address: PublicationAddress { table: 9, iid: Iid([8; 16]) } },
+        };
+        assert_eq!(ScopedHoldEdit::try_decode(&retain.encode().unwrap()).unwrap(), retain);
+        assert_eq!(retain.command(), ScopedHoldCommand::Retain(request()));
+        let release = ScopedHoldEdit { observed_at: Timestamp(20), floor: Timestamp(50), change: HoldChange::Release { id: [1; 16], owner: [2; 32] } };
+        assert_eq!(ScopedHoldEdit::try_decode(&release.encode().unwrap()).unwrap(), release);
+        let bare = proto::ScopedHoldEdit { observed_at: Some(1), floor: Some(1), command: None };
+        assert!(ScopedHoldEdit::try_decode(&bare.encode_to_vec()).is_err());
+    }
+
+    #[test]
+    fn a_retain_without_the_carrying_write_s_catalog_faults() {
+        let refused = ScopedHoldEdit::resolve(&ScopedHoldCommand::Retain(request()), Timestamp(10), Timestamp(5), None).unwrap_err();
+        assert_eq!(refused.code, crate::meta::unaddressed().code);
+        let release = ScopedHoldCommand::Release { id: [1; 16], owner: [2; 32] };
+        assert_eq!(ScopedHoldEdit::resolve(&release, Timestamp(10), Timestamp(5), None).unwrap().command(), release);
+    }
+}

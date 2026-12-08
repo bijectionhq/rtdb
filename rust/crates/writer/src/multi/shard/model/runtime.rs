@@ -220,13 +220,12 @@ pub fn frame_record(
         }
     };
     // A transaction is a `TxBatch` section of its entry (Pass B), whatever its record.
-    let batch = sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()?;
-    let body = match (record, batch) {
+    let transaction = TransactionRecord::from_entry(sections)?;
+    let body = match (record, transaction) {
         (Record::Shard(ShardRecord::Place { places, shard: owner, epoch: owner_epoch }), _) => Body::Place {
             spans: places.iter().filter_map(span_of).collect(), owner: Owner { shard: *owner, epoch: *owner_epoch },
         },
-        (_, Some(batch)) => {
-            let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
+        (_, Some(TransactionRecord::Tx(tx))) => {
             match txn_of(tx.admission().0, txns) {
                 Some(txn) => Body::Tx { shard, epoch, home_epoch, time: tx.receipt().system_time.0, txn: txn.clone() },
                 None => Body::Marker { shard, epoch, home_epoch },

@@ -49,7 +49,7 @@ use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
 
-use super::super::writer::{FEATURES, tx_sections};
+use super::super::writer::FEATURES;
 use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
 mod adoption;
 mod cross;
@@ -667,11 +667,11 @@ impl ShardWriter {
                     super::super::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)
                 }).await;
             planned[index] = Some(match decided {
-                Ok(Decision::Append { position, record }) => {
+                Ok(Decision::Append { position, entry }) => {
                     if position != grant.version.0 {
                         return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));
                     }
-                    frames.push(ShardFrame::sections(grant.version, tx_sections(record)?));
+                    frames.push(ShardFrame::sections(grant.version, entry));
                     released.extend(grant.terminal);
                     Planned::Frame { version: grant.version, _admission: admission }
                 }
@@ -805,8 +805,8 @@ impl ShardWriter {
             }
             _ => {}
         }
-        // A global transaction is home's `TxBatch` section (Pass B).
-        if let Some(TransactionRecord::Tx(tx)) = batch_of(&global.sections)? {
+        // A global transaction is home's transaction entry: its metadata sections and its `TxBatch` (Pass B).
+        if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&global.sections)? {
             let time = tx.receipt().system_time;
             for effect in tx.effects() {
                 if let Effect::Meta(change) = effect
@@ -847,19 +847,13 @@ pub(super) fn stream_record(
     version: Version, record: &Record, sections: &rtdb_history::Entry, head: &HeadState, own: ShardId,
 ) -> Result<Option<(Version, TransactionRecord)>> {
     // A transaction is its entry's `TxBatch` section (Pass B), whatever its record.
-    if let Some(transaction) = batch_of(sections)? {
+    if let Some(transaction) = TransactionRecord::from_entry(sections)? {
         return Ok(Some((version, transaction)));
     }
     Ok(match record {
         Record::Shard(ShardRecord::Apply { slot, share }) => Some((Version(*slot), rtdb_tx::log_entry::share_for(share, head, own)?)),
         _ => None,
     })
-}
-
-/// The transaction an entry's sections carry: its `TxBatch` section (Pass B), `None` for an entry that holds none.
-pub(super) fn batch_of(sections: &rtdb_history::Entry) -> Result<Option<TransactionRecord>> {
-    sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()?
-        .map(|batch| TransactionRecord::decode(&batch.payload)).transpose()
 }
 
 /// Whether an entry's sections carry a transaction (a `TxBatch` section, Pass B).

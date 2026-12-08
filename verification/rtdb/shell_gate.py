@@ -1579,8 +1579,15 @@ class ShellTests(unittest.TestCase):
             ("a replay folds a global transaction's unaddressed metadata effects and its declared placements",
              "        self.transactions.fold_declared_placements(tx)?;\n", ""),
             ("a live shard applies a shipped transaction's unaddressed metadata effects and its declared placements",
-             "if let Some(TransactionRecord::Tx(tx)) = batch_of(&global.sections)? {",
+             "if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&global.sections)? {",
              "if let Some(TransactionRecord::Tx(tx)) = None::<TransactionRecord> {"),
+            ("a decided transaction's frame holds its transaction's entry alone",
+             "                sections: entry,\n", "                sections: rtdb_history::Entry::default(),\n"),
+            ("a transaction's entry is its metadata sections, then its TxBatch, and nothing else",
+             "        let mut sections = metadata.sections()?;\n", "        let mut sections = Vec::new();\n"),
+            ("a replay folds a global transaction's unaddressed metadata effects and its declared placements",
+             "let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else {\n                        return Err(invalid(\"A transaction batch decodes to no transaction\"));",
+             "let Some(TransactionRecord::Tx(tx)) = None::<TransactionRecord> else {\n                        return Err(invalid(\"A transaction batch decodes to no transaction\"));"),
             ("home's write that is not only puts and deletes may write a global record",
              "fn may_gate(request: &Transact) -> bool {\n    request.ops", "fn may_gate(request: &Transact) -> bool {\n    false && request.ops"),
             ("a transaction frame ships exactly when it gates shard grants",
@@ -2696,6 +2703,9 @@ class ShellTests(unittest.TestCase):
              "let _ = share;\n            false"),
             (commits, "let TransactionRecord::Tx(tx) = share_transaction(share)?;\n            tx_commits_beyond_erasure(&tx)",
              "let _ = share;\n            false"),
+            ("a transaction's batch masks by its effects, as an Apply's share does",
+             "Some(TransactionRecord::Tx(tx)) => tx.effects().iter().any(effect_masks),",
+             "Some(TransactionRecord::Tx(_)) => false,"),
             ("a shard writer folds an Apply's share at its slot",
              "Some((Version(*slot), rtdb_tx::log_entry::share_for(share, head, own)?))",
              "Some((version, rtdb_tx::log_entry::share_for(share, head, own)?))"),
@@ -5405,8 +5415,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
             "suspension", "the scan classifies resolved writes history windows and restores",
-            "if tx_commits_beyond_erasure(&tx) {\n                    return Ok(true);",
-            ("if false {\n                    return Ok(true);",),
+            "&& tx_commits_beyond_erasure(&tx)\n    {\n        return Ok(true);",
+            ("&& false\n    {\n        return Ok(true);",),
         )
 
     def test_a_suspended_database_held_for_erase_answers_suspended_never_not_here(self):

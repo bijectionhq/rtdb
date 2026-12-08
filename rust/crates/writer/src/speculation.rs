@@ -9,7 +9,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use bytes::Bytes;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{
     live::StagedWrite,
@@ -39,8 +38,8 @@ pub(crate) enum SpeculationDecision {
     Answer(Receipt),
     /// Non-terminal `not_before` refusal (`witnessed_lo < not_before`): writes nothing and receipts nothing.
     NotYet { retry_after: std::time::Duration },
-    /// Append `record` at `position`, in position order.
-    Append { position: u64, record: Bytes },
+    /// Append `entry` at `position`, in position order.
+    Append { position: u64, entry: rtdb_history::Entry },
     /// The trie-catalog decision for a [`Request::Publication`].
     Publication(PublicationDecision),
     /// Prefetch these keys at the decision head and decide again.
@@ -52,7 +51,7 @@ impl From<Decision> for SpeculationDecision {
         match decision {
             Decision::Answer(receipt) => Self::Answer(receipt),
             Decision::NotYet { retry_after } => Self::NotYet { retry_after },
-            Decision::Append { position, record } => Self::Append { position, record },
+            Decision::Append { position, entry } => Self::Append { position, entry },
             Decision::NeedReads(keys) => Self::NeedReads(keys),
         }
     }
@@ -342,14 +341,14 @@ impl SpeculativeHead {
         if write.retained_batch_bytes() > self.staging_room {
             return Err(rtdb_fold_persisted::catalog::WritePressure::UnpublishedBytes.into_anomaly());
         }
-        let bytes = prepared.record().encode()?;
+        let entry = prepared.entry()?;
         let cut = prepared.cut();
         let meta = Arc::clone(prepared.meta());
         let TransactionRecord::Tx(tx) = prepared.into_record();
         self.push_staged(cut.basis.position(), Arc::clone(&write), Arc::clone(&meta), cut);
         self.deciding.insert(identity.clone(), position);
         self.in_flight.push_back(InFlight { position, key: identity, tx, write, meta, cut });
-        Ok(Decision::Append { position, record: bytes })
+        Ok(Decision::Append { position, entry })
     }
 
     /// Folds every acknowledged decision through `through` into the durable state and returns
@@ -500,7 +499,7 @@ mod tests {
                 }
                 SpeculationDecision::Answer(receipt) => return Ok(Decision::Answer(receipt)),
                 SpeculationDecision::NotYet { retry_after } => return Ok(Decision::NotYet { retry_after }),
-                SpeculationDecision::Append { position, record } => return Ok(Decision::Append { position, record }),
+                SpeculationDecision::Append { position, entry } => return Ok(Decision::Append { position, entry }),
                 SpeculationDecision::Publication(_) => unreachable!("write never produces publication"),
             }
         }

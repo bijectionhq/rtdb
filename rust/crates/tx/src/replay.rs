@@ -883,8 +883,9 @@ impl Committed {
                     self.install_restore_census(version, restored)?;
                 }
                 <rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME => {
-                    let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
-                    let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
+                    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else {
+                        return Err(invalid("A transaction batch decodes to no transaction"));
+                    };
                     self.fold_global_effects(version, &tx)?;
                 }
                 _ => {}
@@ -1528,21 +1529,31 @@ impl Committed {
                         });
                     }
                 }
+                // A transaction: its batch with its metadata sections spliced back ahead of the batch's effects, which
+                // staging it again must build alike.
                 <rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME => {
-                    let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
-                    let record = TransactionRecord::decode(&batch.payload)?;
+                    let record = TransactionRecord::from_entry(&entry.sections)?.ok_or_else(|| invalid("A transaction batch decodes to no transaction"))?;
                     if !self.rooted(frame_version) {
                         receipt = self.transactions.apply(frame_version.0, record)?;
                     }
                 }
+                // A transaction's definitions and scoped hold, which fold with its batch.
+                <rtdb_fold_persisted::history::TableDefinitions as rtdb_format::schema::Schema>::NAME
+                | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_format::schema::Schema>::NAME => {
+                    if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_none() {
+                        return Err(invalid("A definitions or scoped hold section is carried only by a transaction"));
+                    }
+                }
                 // A restore's rewind of the source (Pass F X7-r), which the entry's `Restored` already folded through
-                // the head's restore; every other source change is still a transaction's effect.
+                // the head's restore; every other source step is a transaction's, which folds with its batch.
                 rtdb_source_state::SOURCE_SECTION_FAMILY => {
-                    let rtdb_source_state::SourceSection::Rewind = section.decode()? else {
-                        return Err(invalid("Only a restore carries a source section"));
+                    let carrier = match section.decode()? {
+                        rtdb_source_state::SourceSection::Rewind => <rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME,
+                        rtdb_source_state::SourceSection::ForkInherit => return Err(invalid("A fork's source inheritance is never a log section")),
+                        _ => <rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME,
                     };
-                    if entry.sections.section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME).is_none() {
-                        return Err(invalid("A source rewind is carried only by a restore"));
+                    if entry.sections.section(carrier).is_none() {
+                        return Err(invalid("A source rewind is carried only by a restore, and a source step only by a transaction"));
                     }
                 }
                 family => return Err(invalid(&format!("Unclaimed section family {family}"))),
@@ -1625,8 +1636,8 @@ pub fn stage_2_effect(record: &ShardRecord, version: Version) -> Result<FoldMeta
 /// What an adopted giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at
 /// its slot's, whose frame's version says whether a root holds it; nothing for any other record.
 fn adopted_frame(held: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<Option<(Version, Version, TransactionRecord)>> {
-    if let Some(batch) = sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()? {
-        return Ok(Some((held, held, TransactionRecord::decode(&batch.payload)?)));
+    if let Some(transaction) = TransactionRecord::from_entry(sections)? {
+        return Ok(Some((held, held, transaction)));
     }
     Ok(match record {
         Record::Shard(ShardRecord::Apply { slot, share }) => Some((held, Version(*slot), crate::log_entry::share_transaction(share)?)),

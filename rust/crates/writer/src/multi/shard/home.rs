@@ -303,7 +303,7 @@ impl HomeResume {
             return Ok(());
         }
         // A transaction is its entry's `TxBatch` section (Pass B); a cross-shard share is an `Apply`'s.
-        let tx = match (super::writer::batch_of(sections)?, record) {
+        let tx = match (rtdb_tx::transact::TransactionRecord::from_entry(sections)?, record) {
             (Some(rtdb_tx::transact::TransactionRecord::Tx(tx)), _) => Some(tx),
             (None, Record::Shard(ShardRecord::Apply { share, .. })) => match rtdb_tx::log_entry::share_transaction(share)? {
                 rtdb_tx::transact::TransactionRecord::Tx(tx) => Some(tx),

@@ -123,7 +123,7 @@ pub async fn fold_exact(
             continue;
         }
         // A transaction is its entry's `TxBatch` section (Pass B); any other sections are a global record's.
-        if let Some(transaction) = super::writer::batch_of(&frame.sections)? {
+        if let Some(transaction) = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections)? {
             state.apply(frame.version.0, transaction)?;
             continue;
         }
@@ -212,7 +212,7 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
 /// (definitions, custody), stamped at home's cut, the global record's `version` and the time the transaction took, and
 /// the placement classes it declares into the table catalog. An entry without a transaction folds nothing here.
 fn fold_table_free_meta(state: &mut TransactState, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
-    let Some(TransactionRecord::Tx(tx)) = super::writer::batch_of(sections)? else { return Ok(()) };
+    let Some(TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::from_entry(sections)? else { return Ok(()) };
     let time = tx.receipt().system_time;
     for effect in tx.effects() {
         if let Effect::Meta(change) = effect

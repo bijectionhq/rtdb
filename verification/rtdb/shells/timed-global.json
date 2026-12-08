@@ -23,7 +23,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a transaction gates shard grants only by an effect that masks, places or defines": "if\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\)\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}[\\s\\S]*?pub\\s*fn\\s*gates_shard_grants\\(entry:\\s*\\&Entry<Record>\\)\\s*\\->\\s*Result<bool>\\s*\\{\\s*if\\s*sections_masking\\(\\&entry\\.sections\\)\\?\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}[\\s\\S]*?if\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\|\\s*\\{\\s*effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Meta\\(FoldMetaEffect::Define\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\}\\)\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}"
+        "a transaction gates shard grants only by an effect that masks, places or defines": "Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=>\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\),[\\s\\S]*?pub\\s*fn\\s*gates_shard_grants\\(entry:\\s*\\&Entry<Record>\\)\\s*\\->\\s*Result<bool>\\s*\\{\\s*if\\s*sections_masking\\(\\&entry\\.sections\\)\\?\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}[\\s\\S]*?if\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(\\&entry\\.sections\\)\\?\\s*\\&\\&\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\|\\s*\\{\\s*effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Meta\\(FoldMetaEffect::Define\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\}\\)\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}"
       }
     },
     {
@@ -31,7 +31,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "a decided transaction's frame holds its TxBatch alone": "pub\\(super\\)\\s*fn\\s*tx_sections\\(payload:\\s*Bytes\\)\\s*\\->\\s*Result<rtdb_history::Entry>\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(_\\)\\s*=\\s*TransactionRecord::decode\\(\\&payload\\)\\?;\\s*rtdb_history::Entry::single\\(\\&rtdb_fold_persisted::sections::TxBatch\\s*\\{"
+        "a decided transaction's frame holds its transaction's entry alone": "Decision::Append\\s*\\{\\s*position,\\s*entry\\s*\\}\\s*=>\\s*Planned::Append\\(Append\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?record:\\s*Record::Beacon,\\s*fork:\\s*None,\\s*sections:\\s*entry,"
       }
     },
     {
@@ -39,7 +39,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay folds a global transaction's unaddressed metadata effects and its declared placements": "<rtdb_fold_persisted::sections::TxBatch\\s*as\\s*rtdb_format::schema::Schema>::NAME\\s*=>\\s*\\{\\s*let\\s*batch:\\s*rtdb_fold_persisted::sections::TxBatch\\s*=\\s*section\\.decode\\(\\)\\?;\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*TransactionRecord::decode\\(\\&batch\\.payload\\)\\?;\\s*self\\.fold_global_effects\\(version,\\s*\\&tx\\)\\?;\\s*\\}[\\s\\S]*?fn\\s*fold_global_effects\\(\\&mut\\s*self,\\s*version:\\s*Version,\\s*tx:\\s*\\&crate::transact::ResolvedTransact\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;\\s*for\\s*effect\\s*in\\s*tx\\.effects\\(\\)\\s*\\{\\s*if\\s*let\\s*Effect::Meta\\(change\\)\\s*=\\s*effect\\s*\\&\\&\\s*change\\.addressed_table\\(\\)\\.is_none\\(\\)\\s*\\{\\s*self\\.transactions\\.fold_global\\(change\\.clone\\(\\),\\s*version\\.0,\\s*time\\)\\?;\\s*\\}\\s*\\}\\s*self\\.transactions\\.fold_declared_placements\\(tx\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\}"
+        "a replay folds a global transaction's unaddressed metadata effects and its declared placements": "<rtdb_fold_persisted::sections::TxBatch\\s*as\\s*rtdb_format::schema::Schema>::NAME\\s*=>\\s*\\{\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(sections\\)\\?\\s*else\\s*\\{\\s*return\\s*Err\\(invalid\\(\\\"[^\\\"]*\\\"\\)\\);\\s*\\};\\s*self\\.fold_global_effects\\(version,\\s*\\&tx\\)\\?;\\s*\\}[\\s\\S]*?fn\\s*fold_global_effects\\(\\&mut\\s*self,\\s*version:\\s*Version,\\s*tx:\\s*\\&crate::transact::ResolvedTransact\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;\\s*for\\s*effect\\s*in\\s*tx\\.effects\\(\\)\\s*\\{\\s*if\\s*let\\s*Effect::Meta\\(change\\)\\s*=\\s*effect\\s*\\&\\&\\s*change\\.addressed_table\\(\\)\\.is_none\\(\\)\\s*\\{\\s*self\\.transactions\\.fold_global\\(change\\.clone\\(\\),\\s*version\\.0,\\s*time\\)\\?;\\s*\\}\\s*\\}\\s*self\\.transactions\\.fold_declared_placements\\(tx\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/writer/src/multi/shard/writer.rs"
       ],
       "require": {
-        "a live shard applies a shipped transaction's unaddressed metadata effects and its declared placements": "if\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*batch_of\\(\\&global\\.sections\\)\\?\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;\\s*for\\s*effect\\s*in\\s*tx\\.effects\\(\\)\\s*\\{\\s*if\\s*let\\s*Effect::Meta\\(change\\)\\s*=\\s*effect\\s*\\&\\&\\s*change\\.addressed_table\\(\\)\\.is_none\\(\\)\\s*\\{\\s*self\\.pipeline\\.fold_global\\(change\\.clone\\(\\),\\s*global\\.version\\.0,\\s*time\\)\\?;\\s*\\}\\s*\\}[\\s\\S]*?let\\s*placements\\s*=\\s*tx\\.declared_placements\\(\\);\\s*if\\s*!placements\\.is_empty\\(\\)\\s*\\{\\s*self\\.rebase\\(self\\.pipeline\\.durable\\(\\)\\.head\\(\\)\\.with_declared_placements\\(\\&placements\\)\\?\\)\\?;\\s*\\}",
+        "a live shard applies a shipped transaction's unaddressed metadata effects and its declared placements": "if\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(\\&global\\.sections\\)\\?\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;\\s*for\\s*effect\\s*in\\s*tx\\.effects\\(\\)\\s*\\{\\s*if\\s*let\\s*Effect::Meta\\(change\\)\\s*=\\s*effect\\s*\\&\\&\\s*change\\.addressed_table\\(\\)\\.is_none\\(\\)\\s*\\{\\s*self\\.pipeline\\.fold_global\\(change\\.clone\\(\\),\\s*global\\.version\\.0,\\s*time\\)\\?;\\s*\\}\\s*\\}[\\s\\S]*?let\\s*placements\\s*=\\s*tx\\.declared_placements\\(\\);\\s*if\\s*!placements\\.is_empty\\(\\)\\s*\\{\\s*self\\.rebase\\(self\\.pipeline\\.durable\\(\\)\\.head\\(\\)\\.with_declared_placements\\(\\&placements\\)\\?\\)\\?;\\s*\\}",
         "home's write that is not only puts and deletes may write a global record": "fn\\s*may_gate\\(request:\\s*\\&Transact\\)\\s*\\->\\s*bool\\s*\\{\\s*request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\.any\\(\\|op\\|\\s*!matches!\\(op,\\s*Op::Put\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Op::Delete\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Op::DeletePlaced\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\}"
       }
     },
@@ -60,6 +60,14 @@
         "home's own global ask is outstanding and armed at its version": "outstanding\\.insert\\(grant\\.version\\);[\\s\\S]*?if\\s*ask\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*for\\s*\\(grant,\\s*ask\\)\\s*in\\s*grants\\.iter\\(\\)\\.zip\\(\\&ask\\.asks\\)\\s*\\{\\s*if\\s*ask\\.global\\s*\\{[\\s\\S]*?state\\.armed\\.insert\\(grant\\.version\\);",
         "a frame of home's passes its outstanding holes out of the gate before settling its own": "fn\\s*passed\\(\\&mut\\s*self,\\s*shard:\\s*ShardId,\\s*version:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*self\\.outstanding\\.get_mut\\(\\&shard\\)\\s*else\\s*\\{\\s*return\\s*false\\s*\\};\\s*let\\s*above\\s*=\\s*outstanding\\.split_off\\(\\&Version\\(version\\.0\\.saturating_add\\(1\\)\\)\\);\\s*let\\s*holes\\s*=\\s*std::mem::replace\\(outstanding,\\s*above\\);\\s*shard\\s*==\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.settle_home\\(holes\\.into_iter\\(\\)\\.filter\\(\\|hole\\|\\s*\\*hole\\s*<\\s*version\\)\\)\\s*\\}[\\s\\S]*?resumed\\s*\\|=\\s*state\\.passed\\(shard,\\s*version\\);\\s*if\\s*shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*let\\s*armed\\s*=\\s*state\\.armed\\.contains\\(\\&version\\);\\s*resumed\\s*\\|=\\s*state\\.settle_home\\(\\[version\\]\\);",
         "a resumed home ships home's frames that ship, in version order": "home_frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);[\\s\\S]*?for\\s*\\(version,\\s*record,\\s*sections\\)\\s*in\\s*\\&home_frames\\s*\\{\\s*if\\s*ships_to_shards\\(record,\\s*sections\\)\\s*\\{\\s*resume\\.globals\\.push\\(GlobalRecord\\s*\\{\\s*version:\\s*\\*version,\\s*record:\\s*record\\.clone\\(\\),\\s*sections:\\s*sections\\.clone\\(\\)\\s*\\}\\);\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "a transaction's entry is its metadata sections, then its TxBatch, and nothing else": "let\\s*mut\\s*sections\\s*=\\s*metadata\\.sections\\(\\)\\?;\\s*sections\\.push\\(Framed::encode\\(&TxBatch\\s*\\{\\s*payload:\\s*Self::Tx\\(batch\\)\\.encode\\(\\)\\?\\.to_vec\\(\\),\\s*objects:\\s*Vec::new\\(\\)\\s*\\}\\)\\?\\.into_untyped\\(\\)\\);\\s*Entry::new\\(sections\\)"
       }
     }
   ]

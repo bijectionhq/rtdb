@@ -21,10 +21,9 @@ struct DeadlineEdits {
 
 impl DeadlineEdits {
     fn from_sections(sections: &rtdb_history::Entry) -> Result<Option<Self>> {
-        let Some(batch) = sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()? else { return Ok(None); };
-        if !TransactionRecord::is_adapter_record(&batch.payload) { return Ok(None); }
-        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)? else { return Err(invalid_frame()); };
-        let frame = SubmitFrame::decode(tx.adapter_frame().ok_or_else(invalid_frame)?)?;
+        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else { return Ok(None); };
+        let Some(frame) = tx.adapter_frame() else { return Ok(None); };
+        let frame = SubmitFrame::decode(frame)?;
         let BatchOutcome::Writes { branch, row_deadlines, .. } = frame.outcome() else { return Ok(None); };
         let deleted = tx.effects().iter().filter_map(|effect| match effect {
             Effect::Delete { table, id: EntityId::Binary(key), .. } =>

@@ -378,20 +378,24 @@ impl Effect {
     }
 }
 
-/// The staged write of one record and the metadata after it.
+/// The staged write of one record, the metadata after it, and the owner sections of its metadata effects.
 pub(crate) struct Staged {
     pub(crate) write: Arc<StagedWrite>,
     pub(crate) meta: Arc<FoldMeta>,
+    pub(crate) metadata: super::Metadata,
 }
 
 /// Stages `effects` and the receipt row at `cut` over `base`. Both the leader's resolve and a
-/// follower's apply call this, so they cannot disagree about what a record writes.
+/// follower's apply call this, so they cannot disagree about what a record writes. A definition evicts below `floor`:
+/// the leader passes its head's history floor, and a replay the floor the record's entry carries.
 ///
 /// Fold metadata names the rows an effect names by their table's oid. A table the record writes for the first time
 /// takes its oid from the whole staged write, the system tables staging adds included, so such a record is staged
 /// over an estimate first and again over the oids its write gives when the estimate missed.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
-    base: &HeadState, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
+    base: &HeadState, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, floor: Timestamp,
+    memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
 ) -> Result<Staged> {
     let catalog = base.snapshot().table_catalog();
     let addressed: BTreeSet<&TableRef> = effects.iter().filter_map(|effect| match effect {
@@ -400,15 +404,15 @@ pub(crate) fn stage(
     }).collect();
     let renewed = renewed_tables(&base.meta, effects);
     if renewed.is_empty() && addressed.iter().all(|table| catalog.entry(table).is_some()) {
-        return stage_over(base, catalog, cut, commit_ts, effects, receipt, memory, adapter_frame);
+        return stage_over(base, catalog, cut, commit_ts, effects, receipt, floor, memory, adapter_frame);
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
     let estimate = catalog.with_renewed_oids(&renewed)?
         .with_entries_for(effects.iter().filter_map(Effect::written_table).chain(addressed.iter().copied()).cloned())?;
-    let staged = stage_over(base, &estimate, cut, commit_ts, effects, receipt.clone(), memory, adapter_frame)?;
+    let staged = stage_over(base, &estimate, cut, commit_ts, effects, receipt.clone(), floor, memory, adapter_frame)?;
     let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
-    let restaged = stage_over(base, &written, cut, commit_ts, effects, receipt, memory, adapter_frame)?;
+    let restaged = stage_over(base, &written, cut, commit_ts, effects, receipt, floor, memory, adapter_frame)?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::fault("rtdb.tx/unstable-oids", "Restaging a record changed the tables its write registers"));
     }
@@ -417,7 +421,8 @@ pub(crate) fn stage(
 
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
-    base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
+    base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>,
+    floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
 ) -> Result<Staged> {
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
@@ -428,6 +433,7 @@ fn stage_over(
     let mut labels = Vec::new();
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
+    let mut metadata = super::Metadata::default();
     for effect in effects {
         match effect {
             // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
@@ -467,7 +473,8 @@ fn stage_over(
                     buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
                 }
                 system.observe(change);
-                meta = meta.apply_above(change.clone(), base.catalog().fold().read_floor(), &addresses)?;
+                metadata.observe(change, floor, &addresses)?;
+                meta = meta.apply_above(change.clone(), floor, &addresses)?;
             }
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
@@ -545,7 +552,7 @@ fn stage_over(
             }
         }
     }
-    Ok(Staged { write: Arc::new(write), meta: Arc::new(meta) })
+    Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), metadata })
 }
 
 /// The tables `effects` redeclare after their drop, each of which takes a fresh oid, so that what named the dropped

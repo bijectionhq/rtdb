@@ -184,7 +184,13 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
+    /// The decision's effects in the order its entry carries them: its metadata effects first, definitions leading
+    /// (Pass B §3.4), then its row effects in decision order, then the tallies they moved. A definition takes effect at
+    /// the transaction's start: a typed batch whose definition adds a column to a table it already put to is refused
+    /// `IncompatibleDefinition`, and a visibility declared after rows is refused here, so a put is staged under the
+    /// definition decision order gave it.
     pub(super) fn into_effects(mut self) -> Vec<Effect> {
+        super::entry::metadata_first(&mut self.effects);
         self.effects.extend(std::mem::take(&mut self.counts).into_iter().map(|(group, count)| Effect::CountGroup { group, count }));
         self.effects.extend(std::mem::take(&mut self.census_indexes).into_iter()
             .filter(|(_, rows)| !rows.is_empty())

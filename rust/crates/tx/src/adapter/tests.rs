@@ -343,3 +343,23 @@ fn a_column_added_after_a_put_to_its_table_in_the_same_batch_is_refused() {
     let ops = vec![put(b"a", "ada"), Op::Define(with_count(Some(Value::Int64(0))))];
     assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 1 });
 }
+
+#[test]
+fn a_batch_s_definitions_take_effect_at_its_start_so_a_put_then_define_of_one_table_is_refused_and_other_orders_are_unchanged() {
+    let mut noted = def();
+    noted.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    let ops = vec![put(b"a", "ada"), Op::Define(noted.clone())];
+    assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 1 });
+
+    let ops = vec![Op::Define(noted), put(b"a", "ada")];
+    let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(ops)) else { panic!("writes") };
+    assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { .. }, .. }, Write::Put { .. }]), "{writes:?}");
+
+    let other = TableDef { table: TableName::new("app", "ledger").unwrap(), ..def() };
+    let ops = vec![put(b"a", "ada"), Op::Define(other.clone())];
+    let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(ops)) else { panic!("writes") };
+    assert_eq!(writes, vec![
+        Write::Put { table: table(), row: row(b"a", "ada", &[]) },
+        Write::Define { def: other, lineage: Lineage::Fresh },
+    ]);
+}

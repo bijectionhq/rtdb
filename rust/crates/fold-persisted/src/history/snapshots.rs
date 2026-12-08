@@ -400,7 +400,7 @@ fn decode_defined(defined: proto::DefinedEntry) -> Result<Defined> {
     })
 }
 
-fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntry {
+pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntry {
     proto::BranchTableEntry {
         schema: Some(encode_table_schema(&table.schema)),
         indexes: table.indexes.iter().map(|(key, index)| proto::IndexDefinitionEntry {
@@ -459,7 +459,7 @@ fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntry {
     }
 }
 
-fn decode_branch_table(table: proto::BranchTableEntry) -> Result<BranchTable> {
+pub(super) fn decode_branch_table(table: proto::BranchTableEntry) -> Result<BranchTable> {
     let mut indexes = BTreeMap::new();
     for entry in table.indexes {
         let index = IndexDefinition {
@@ -795,30 +795,30 @@ fn unique<V>(map: &mut BTreeMap<String, V>, key: String, value: V, what: &str) -
     }
 }
 
-fn basis_entry(basis: Basis) -> proto::BasisEntry {
+pub(super) fn basis_entry(basis: Basis) -> proto::BasisEntry {
     proto::BasisEntry { database_id: Some(basis.database_id().to_vec()), version: Some(basis.position()) }
 }
 
-fn basis(entry: Option<proto::BasisEntry>) -> Result<Basis> {
+pub(super) fn basis(entry: Option<proto::BasisEntry>) -> Result<Basis> {
     let entry = required(entry, "a basis")?;
     Ok(Basis::new(id16(entry.database_id, "a basis")?, required(entry.version, "a basis version")?))
 }
 
-fn id16(bytes: Option<Vec<u8>>, what: &str) -> Result<[u8; 16]> {
+pub(super) fn id16(bytes: Option<Vec<u8>>, what: &str) -> Result<[u8; 16]> {
     bytes.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| invalid(format!("A register snapshot requires a 16-byte id for {what}")))
 }
 
-fn id32(bytes: Option<Vec<u8>>, what: &str) -> Result<[u8; 32]> {
+pub(super) fn id32(bytes: Option<Vec<u8>>, what: &str) -> Result<[u8; 32]> {
     bytes.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| invalid(format!("A register snapshot requires 32 bytes for {what}")))
 }
 
-fn required<T>(value: Option<T>, what: &str) -> Result<T> {
+pub(super) fn required<T>(value: Option<T>, what: &str) -> Result<T> {
     value.ok_or_else(|| invalid(format!("A register snapshot requires {what}")))
 }
 
-fn malformed(error: prost::DecodeError) -> Anomaly { invalid(error.to_string()) }
+pub(super) fn malformed(error: prost::DecodeError) -> Anomaly { invalid(error.to_string()) }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+pub(super) fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::incorrect("rtdb.fold/invalid-snapshot", message)
 }
 

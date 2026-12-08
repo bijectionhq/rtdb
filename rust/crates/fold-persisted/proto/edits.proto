@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+import "registers.proto";
+
+// The metadata a transaction's entry sets beside its rows, as the owner sections the head folds ahead of the batch
+// (Pass B §3.4): the definitions it sets, then the scoped hold it takes or releases.
+
+// One table's definition a transaction sets.
+message TableDefine {
+  optional string table_schema = 1;
+  optional string table_name = 2;
+  optional BranchTableEntry definition = 3;
+}
+
+// The definitions one transaction sets, in its order, each at the entry's cut.
+// `floor` is the history floor of the head the transaction was decided over: a full definition history evicts below it.
+message TableDefinitions {
+  optional sint64 floor = 1;
+  repeated TableDefine defines = 2;
+}
+
+// The publication row a scoped hold request names: its table and its row's id handle.
+message HoldPublicationRow {
+  optional string table_schema = 1;
+  optional string table_name = 2;
+  optional bytes id = 3;
+}
+
+// A scoped hold taken, with its publication row as the request named it and as the staged write's catalog keyed it.
+message ScopedHoldRetain {
+  optional bytes id = 1;
+  optional bytes owner = 2;
+  optional BasisEntry basis = 3;
+  optional sint64 valid_at = 4;
+  optional sint64 expires_at = 5;
+  optional HoldPublicationRow row = 6;
+  optional PublicationAddressEntry address = 7;
+  optional BasisEntry publication_written = 8;
+}
+
+// A scoped hold released.
+message ScopedHoldRelease {
+  optional bytes id = 1;
+  optional bytes owner = 2;
+}
+
+// The scoped hold one transaction takes or releases, observed at `observed_at` under the history floor `floor`.
+message ScopedHoldEdit {
+  optional sint64 observed_at = 1;
+  optional sint64 floor = 2;
+  oneof command {
+    ScopedHoldRetain retain = 3;
+    ScopedHoldRelease release = 4;
+  }
+}

@@ -111,7 +111,7 @@
         "rust/crates/fold-persisted/src/history/scoped_hold.rs"
       ],
       "require": {
-        "scoped holds expire at the observation and release by owner and id": "let\\s+expired\\s+=\\s+self\\.scoped\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+held\\.hold\\.expires_at\\s+<=\\s+observed_at\\)\\s+\\.map\\(\\|\\(\\&id,\\s+_\\)\\|\\s+id\\)\\.collect::<Vec<_>>\\(\\);\\s+for\\s+id\\s+in\\s+expired\\s+\\{\\s+self\\.scoped\\.remove\\(\\&id\\);\\s+\\}"
+        "scoped holds expire at the observation and release by owner and id": "let\\s+expired\\s+=\\s+self\\.scoped\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+held\\.hold\\.expires_at\\s+<=\\s+edit\\.observed_at\\)\\s+\\.map\\(\\|\\(\\&id,\\s+_\\)\\|\\s+id\\)\\.collect::<Vec<_>>\\(\\);\\s+for\\s+id\\s+in\\s+expired\\s+\\{\\s+self\\.scoped\\.remove\\(\\&id\\);\\s+\\}"
       }
     },
     {

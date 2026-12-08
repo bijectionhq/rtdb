@@ -467,4 +467,59 @@ mod tests {
         .unwrap_err();
         assert_eq!(conflict.code, "rtdb/idempotency-key");
     }
+
+    /// A transaction's definitions take effect at its start (Pass B §3.4): its entry carries them as one definitions
+    /// section ahead of its batch, a declaration made after a put of another table included, and the batch carries no
+    /// metadata effect; a replica splices them back and folds the definitions the leader folded.
+    #[tokio::test]
+    async fn a_transaction_s_entry_carries_its_definitions_ahead_of_its_batch_and_a_replica_folds_them_as_the_leader_did() {
+        use rtdb_format::schema::Schema;
+        use rtdb_fold_persisted::{history::TableDefinitions, meta::FoldMetaEffect, sections::TxBatch};
+        use crate::transact::{Declaration, Effect, TransactionRecord};
+
+        let (_store, buffers, memory, state) = setup();
+        let claims = NoClaims;
+        let docs = TableRef::new("public", "docs");
+        let other = TableRef::new("public", "other");
+        let mut write = put_doc(31, 7);
+        write.ops.insert(0, Op::Declare { table: docs.clone(), change: Declaration::Erasable });
+        write.ops.push(Op::Declare { table: other.clone(), change: Declaration::Erasable });
+        let request = Request::Write(Box::new(write));
+        let frame = Frame::at(Version(1)).granted(Ok(Timestamp(10))).with_commit_ts(Timestamp(10));
+        let Dispatched::Decided(prepared, _) =
+            decide_all(&state, &buffers, &memory, &request, DecisionContext::for_write(frame, Timestamp(10), WriteContext::new(&[], &claims, None)))
+                .await
+                .unwrap()
+        else {
+            panic!("the write appends");
+        };
+        let TransactionRecord::Tx(decided) = prepared.record();
+        let defined: Vec<TableRef> = decided.effects().iter().map_while(|effect| match effect {
+            Effect::Meta(FoldMetaEffect::Define { table, .. }) => Some(table.clone()),
+            _ => None,
+        }).collect();
+        assert_eq!(defined, [docs.clone(), other.clone()]);
+
+        let entry = prepared.entry().unwrap();
+        let families: Vec<&str> = entry.sections().iter().map(|section| section.family()).collect();
+        assert_eq!(families, [TableDefinitions::NAME, TxBatch::NAME]);
+        let batch: TxBatch = entry.decode_section().unwrap().unwrap();
+        let TransactionRecord::Tx(bare) = TransactionRecord::decode(&batch.payload).unwrap();
+        assert!(!bare.effects().iter().any(|effect| matches!(effect, Effect::Meta(_))));
+        let Some(TransactionRecord::Tx(replayed)) = TransactionRecord::from_entry(&entry).unwrap() else {
+            panic!("the entry holds a transaction");
+        };
+        assert_eq!(replayed.effects(), decided.effects());
+        let unsectioned = TransactionRecord::Tx(replayed.clone()).entry(&Default::default()).unwrap_err();
+        assert_eq!(unsectioned.code, "rtdb.tx/entry-metadata");
+
+        let mut leader = state.clone();
+        let mut replica = state;
+        leader.apply(1, prepared.into_record()).unwrap().unwrap();
+        replica.apply(1, TransactionRecord::Tx(replayed)).unwrap().unwrap();
+        for table in [&docs, &other] {
+            assert_eq!(replica.head().meta.table(table), leader.head().meta.table(table));
+            assert!(replica.head().meta.table(table).is_some_and(|definition| definition.erasable));
+        }
+    }
 }

@@ -4266,7 +4266,7 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
     spec.took(
         stream,
         grant,
-        &rtdb_tx::transact::frame::Decision::Append { position: grant.version.0, record: bytes::Bytes::new() },
+        &rtdb_tx::transact::frame::Decision::Append { position: grant.version.0, entry: rtdb_history::Entry::default() },
     ).unwrap();
     assert_eq!(spec.sequencer.last(), grant.version);
     assert_eq!(spec.next, Lsn(before_next.0 + 1));

@@ -267,6 +267,8 @@ rule DefineTypedTable {
     -- it was put with, null included, so a backfill never acts as an insert default.
     -- A define cannot add a column to a table its batch already put to, since every version a batch writes carries the
     -- batch's one position.
+    -- A batch's definitions take effect at its start: its entry carries them ahead of its rows (history
+    -- TransactionEntryLeadsWithItsMetadata), so a define and a put of another table keep their meaning in either order.
     -- Defining an undefined table starts a new generation.
     -- An ordered index an evolving definition adds misses the rows put before it, so it is kept but never sought.
     when: TypedTableDefined(table, fresh, position)

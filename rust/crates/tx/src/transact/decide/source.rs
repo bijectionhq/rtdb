@@ -84,6 +84,7 @@ pub(crate) fn decide_source(
         request: Some(request),
         adapter_frame: None,
         receipt_elsewhere: false,
+        appended: None,
     };
     Ok(Decision::Append { position, tx, cut })
 }

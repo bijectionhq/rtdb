@@ -488,12 +488,12 @@ impl ShardWriter {
         );
         let decided = resolve_across(&mut self.pipeline, &buffers, peers, request, admission,
             |pipeline, reads: &ReadSet| super::super::super::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)).await;
-        let record = match decided {
-            Ok(Decision::Append { position, record }) => {
+        let entry = match decided {
+            Ok(Decision::Append { position, entry }) => {
                 if position != grant.version.0 {
                     return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));
                 }
-                record
+                entry
             }
             Ok(Decision::Answer(receipt)) => return Ok(Decided::Answered(Ok(receipt))),
             Ok(Decision::NotYet { retry_after }) => {
@@ -504,7 +504,9 @@ impl ShardWriter {
             }
             Err(error) => return Ok(Decided::Answered(Err(error))),
         };
-        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record)?;
+        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry)? else {
+            return Err(Anomaly::fault("rtdb/transaction-order", "A decided append holds a transaction"));
+        };
         // A refused decision aborts (§6.3 step 4): its slot settles refused and every participant voids it, so no
         // share, not even its receipt row, lands. The refusal is the answer.
         if matches!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }) {

@@ -1039,7 +1039,7 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_slot_and_nothing_else_o
     let share = database.log.frames().into_iter().find_map(|(lsn, frame)| {
         let held = frame.version(lsn).ok()?;
         if held != at { return None; }
-        frame.sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>().ok().flatten().map(|batch| batch.payload)
+        rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).ok().flatten().map(|record| record.encode().unwrap().to_vec())
     }).unwrap();
     let apply = Record::Shard(ShardRecord::Apply { slot: 5, share });
     let (folds_at, record) = writer::stream_record(Version(9), &apply, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();

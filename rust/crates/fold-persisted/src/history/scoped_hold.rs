@@ -7,7 +7,7 @@ use rtdb_value::id::{EntityId, TableRef};
 
 use crate::meta::{FoldMeta, Visibility};
 
-use super::{Addresses, Retention};
+use super::{Addresses, HoldChange, Retention, ScopedHoldEdit};
 use rtdb_format::event::written_basis;
 
 const MAX_DATABASE_HOLDS: usize = 256;
@@ -123,21 +123,26 @@ impl Retention {
     pub(crate) fn apply_scoped(
         &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
     ) -> Result<()> {
-        let expired = self.scoped.iter().filter(|(_, held)| held.hold.expires_at <= observed_at)
+        self.hold_scoped(&ScopedHoldEdit::resolve(&command, observed_at, floor, addresses)?);
+        Ok(())
+    }
+
+    /// Folds a scoped hold section: the holds expired at its observation time go, then it takes or releases its hold.
+    pub(crate) fn hold_scoped(&mut self, edit: &ScopedHoldEdit) {
+        let expired = self.scoped.iter().filter(|(_, held)| held.hold.expires_at <= edit.observed_at)
             .map(|(&id, _)| id).collect::<Vec<_>>();
         for id in expired {
             self.scoped.remove(&id);
         }
-        match command {
-            ScopedHoldCommand::Retain(hold) => {
-                let hold = scoped_hold_address(&hold, addresses.ok_or_else(crate::meta::unaddressed)?)?;
-                self.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor });
+        match &edit.change {
+            HoldChange::Retain { request, address } => {
+                let hold = ScopedHoldEdit::held(request, *address);
+                self.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor: edit.floor });
             }
-            ScopedHoldCommand::Release { id, owner } => {
-                self.scoped.remove(&(owner, id));
+            HoldChange::Release { id, owner } => {
+                self.scoped.remove(&(*owner, *id));
             }
         }
-        Ok(())
     }
 }
 

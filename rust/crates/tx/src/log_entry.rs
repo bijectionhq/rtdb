@@ -150,8 +150,7 @@ impl RecordLog for SegmentLog {
 }
 
 fn sections_time(sections: &HistoryEntry) -> Result<ContinuingTime> {
-    if let Some(batch) = sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()? {
-        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
+    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? {
         return Ok(ContinuingTime::Committed(tx.receipt().system_time));
     }
     Ok(ContinuingTime::Untimed)
@@ -268,22 +267,17 @@ impl AppliedLogHead<'_> {
 
 /// Whether any section in `sections` masks older cuts.
 pub(crate) fn sections_masking(sections: &HistoryEntry) -> Result<bool> {
-    for section in sections.sections() {
-        match section.family() {
-            <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
-            | <rtdb_fold_persisted::sections::LineageMask as Schema>::NAME
-            | <rtdb_history::lineage::Restored as Schema>::NAME => return Ok(true),
-            <rtdb_fold_persisted::sections::TxBatch as Schema>::NAME => {
-                let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
-                let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
-                if tx.effects().iter().any(effect_masks) {
-                    return Ok(true);
-                }
-            }
-            _ => {}
-        }
+    if sections.sections().iter().any(|section| matches!(section.family(),
+        <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
+        | <rtdb_fold_persisted::sections::LineageMask as Schema>::NAME
+        | <rtdb_history::lineage::Restored as Schema>::NAME))
+    {
+        return Ok(true);
     }
-    Ok(false)
+    Ok(match TransactionRecord::from_entry(sections)? {
+        Some(TransactionRecord::Tx(tx)) => tx.effects().iter().any(effect_masks),
+        None => false,
+    })
 }
 
 /// Whether `record` can change what a cut below its own position reads: a row it erases (CONTRACT §5a).
@@ -453,20 +447,17 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
 
 /// Whether `entry` commits more than an erase: a transaction with any other effect, a history window or a restore.
 pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
-    for section in entry.sections.sections() {
-        match section.family() {
-            <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
-            | <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
-            | <rtdb_history::lineage::Restored as Schema>::NAME => return Ok(true),
-            <rtdb_fold_persisted::sections::TxBatch as Schema>::NAME => {
-                let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
-                let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
-                if tx_commits_beyond_erasure(&tx) {
-                    return Ok(true);
-                }
-            }
-            _ => {}
-        }
+    if entry.sections.sections().iter().any(|section| matches!(section.family(),
+        <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
+        | <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
+        | <rtdb_history::lineage::Restored as Schema>::NAME))
+    {
+        return Ok(true);
+    }
+    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections)?
+        && tx_commits_beyond_erasure(&tx)
+    {
+        return Ok(true);
     }
     Ok(match &entry.record {
         Record::Beacon => false,
@@ -488,20 +479,15 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     if sections_masking(&entry.sections)? {
         return Ok(true);
     }
-    for section in entry.sections.sections() {
-        match section.family() {
-            <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME => return Ok(true),
-            <rtdb_fold_persisted::sections::TxBatch as Schema>::NAME => {
-                let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
-                let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
-                if tx.effects().iter().any(|effect| {
-                    effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(FoldMetaEffect::Define { .. }))
-                }) {
-                    return Ok(true);
-                }
-            }
-            _ => {}
-        }
+    if entry.sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME).is_some() {
+        return Ok(true);
+    }
+    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections)?
+        && tx.effects().iter().any(|effect| {
+            effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(FoldMetaEffect::Define { .. }))
+        })
+    {
+        return Ok(true);
     }
     Ok(match &entry.record {
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,

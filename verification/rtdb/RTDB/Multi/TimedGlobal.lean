@@ -46,7 +46,9 @@ Production correspondence (`shells/timed-global.json`):
 - `rust/crates/tx/src/log_entry.rs`: `gates_shard_grants`, `sections_masking` (`gates`).
 - `rust/crates/tx/src/replay.rs`: `fold_global`'s `TxBatch` arm, `fold_global_effects` (`replayFolds`).
 - `rust/crates/writer/src/multi/shard/writer.rs`: `ShardWriter::apply_global`'s `TxBatch` arm (`liveApplies`),
-  `may_gate`, `tx_sections` is the frame's only section.
+  `may_gate`.
+- `rust/crates/writer/src/multi/writer.rs` `plan` and `rust/crates/tx/src/transact/entry.rs`
+  `TransactionRecord::entry`: the frame's sections are the transaction's metadata sections, then its `TxBatch`.
 - `rust/crates/writer/src/multi/shard/home.rs`: `Home::grant_for` arming (`arm`), `HomeState::{settle_home, passed}`,
   `Home::{append_group, release}` (`step`), `ships_to_shards`, `HomeResume::of_frames` (`resumeGlobals`).
 -/
@@ -80,7 +82,8 @@ def gatesEff : Eff → Bool
   | .masking => true
   | _ => false
 
-/-- `gates_shard_grants` on home's transaction frame. Its only section is the `TxBatch` (`tx_sections`) and its record
+/-- `gates_shard_grants` on home's transaction frame. Its sections are the transaction's metadata sections and its
+`TxBatch` (`TransactionRecord::entry`), which `from_entry` decodes back into the one effect list, and its record
 folds nothing, so it gates exactly when some effect masks, places or defines. -/
 def gates (effects : List Eff) : Bool := effects.any gatesEff
 
