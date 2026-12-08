@@ -1,27 +1,35 @@
 //! In-memory database fixtures for tests above the cell, so a session or protocol test builds a database without
 //! naming the store, the fold's heads or its partition state.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
+use rtdb_blob::key::ObjectKey;
 use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
-use rtdb_cell::database_handle::read_capture::CapturedHead;
+use rtdb_cell::database_handle::{read_capture::CapturedHead, read_files::DatabaseFiles};
+use rtdb_columnar::object_keys::published_object_key;
 use rtdb_fold_persisted::{
     HeadState, PartitionState,
-    catalog::PageCache,
-    history::{ShardPlacement, place_effect},
-    live::TransactionBuffer,
+    catalog::{BoundedCatalog, CatalogEvent, PageCache, TableCatalog},
+    history::{Restore, ShardPlacement, place_effect},
+    live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer},
     meta::FoldMeta,
     read::DatabaseCapture,
 };
-use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_format::{
+    event::{StoredEvent, StoredOperation},
+    log_record::shard::{PlaceRange, ShardId},
+    trie::TrieConfig,
+};
 use rtdb_query::DatabaseSnapshot;
-use rtdb_store::memory::MemoryStore;
+use rtdb_store::{ObjectStore as _, memory::MemoryStore};
 use rtdb_unit_store::{ObjectStore, cache::BufferPool};
 use rtdb_value::{
-    id::TableRef,
+    coord::{Cut as Basis, TimedCut as Cut, Version},
+    id::{EntityId, TableRef},
     ordered::StructFields,
-    position::TransactionKey,
+    position::{TransactionKey, TxId},
     time::Interval,
+    timestamp::Timestamp,
     value::Value,
 };
 
@@ -89,10 +97,79 @@ impl MemoryDatabase {
     }
 }
 
+/// A database at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those
+/// batches 5 and 6 wrote, each flush published at the two positions after it, with the later file's data object
+/// deleted from the store both share.
+pub struct FlushedDocs {
+    head: HeadState,
+    storage: DatabaseFiles,
+}
+
+impl FlushedDocs {
+    pub async fn without_the_later_file() -> Self {
+        let store = memory_store();
+        let memory = MemoryBudget::new(1 << 22);
+        let key = |tx: i64| TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx * 10) };
+        let put = |tx: i64| {
+            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(tx)),
+                system_from: Timestamp(tx * 10), valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(tx))])), recency: None };
+            let batch = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
+            BTreeMap::from([(docs(), TableWrite::new(StructFields::new(), Some(batch)))])
+        };
+        let frozen = |flushed: Option<TransactionKey>, txs: [i64; 2]| {
+            let mut live = LiveIndex::new(flushed, TrieConfig::default());
+            let mut previous = flushed;
+            for tx in txs {
+                live = live.apply(&StagedWrite::new(key(tx), previous, put(tx)).unwrap()).unwrap();
+                previous = Some(key(tx));
+            }
+            live.freeze(key(txs[1])).unwrap()
+        };
+        let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let stores = |_: &TableRef| Arc::clone(&store);
+        for (at, record) in (3..).zip(rtdb_writer::flush_cut::flush_cut(&frozen(None, [1, 2]), Version(2), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap()) {
+            catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();
+        }
+        let later = rtdb_writer::flush_cut::flush_cut(&frozen(Some(key(2)), [5, 6]), Version(6), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap();
+        let data = later.iter().find(|record| catalog.published_table(record).unwrap() == &docs()).unwrap().publication().outputs[0].name;
+        for (at, record) in (7..).zip(later) {
+            catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();
+        }
+        store.delete(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
+        let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();
+        let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(6)), TrieConfig::default()), rtdb_keys::memory::lineage_keys()).unwrap();
+        Self { head, storage: Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic())).into() }
+    }
+
+    /// The head at position 9.
+    pub fn head(&self) -> CapturedHead {
+        self.head.clone().into()
+    }
+
+    /// The head after a restore back to batch 2 (cap 20) by the record at 10, advanced to `folded` when the head has
+    /// folded that record.
+    pub fn restored(&self, folded: Option<Cut>) -> CapturedHead {
+        let restore = Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
+        let meta = self.head.meta.restored(restore).unwrap();
+        let meta = match folded {
+            Some(cut) => meta.advance(cut).unwrap(),
+            None => meta,
+        };
+        self.head.clone().with_meta(Arc::new(meta)).into()
+    }
+
+    pub fn storage(&self) -> &DatabaseFiles {
+        &self.storage
+    }
+}
+
+fn docs() -> TableRef {
+    TableRef::new("public", "docs")
+}
+
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{position::TxId, timestamp::Timestamp};
-
     use super::*;
 
     #[test]
