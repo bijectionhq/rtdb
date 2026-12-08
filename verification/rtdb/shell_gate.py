@@ -1775,6 +1775,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_admission_reserves_before_it_answers(self):
+        law = "admission reserves before it answers"
+        for suffix, original, replacement in (
+            (": the reservation is made in the admitting step",
+             "            let reserved = self.reserved.entry(shard).or_default();\n            *reserved = reserved.saturating_add(bytes);\n",
+             "            let _ = bytes;\n"),
+            (": the gate takes the reservation",
+             "self.lock().reserve_batch(batch.shard, batch_bytes(&batch))", "self.lock().admit_batch(batch.shard, batch_bytes(&batch))"),
+            (": a reservation is released once, on every path",
+             "self.ledger.lock().unwrap_or_else(|error| error.into_inner()).unreserve(self.shard, self.bytes);", "let _ = self.bytes;"),
+            (": counted frames convert the reservation, never add to it",
+             "        self.unreserve(shard, bytes);\n        self.frames.insert(last", "        self.frames.insert(last"),
+        ):
+            self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
+
     def test_a_shard_batch_never_exceeds_max_batch_bytes(self):
         for law, original, replacement in (
             ("a shard batch never exceeds MAX_BATCH_BYTES",
@@ -1789,9 +1804,9 @@ class ShellTests(unittest.TestCase):
     def test_a_batch_is_admitted_only_if_it_fits_in_2u(self):
         law = "a batch is admitted only if it fits: its own bytes count against 2U, unless nothing is above the trim point, or it is home's or the laggard's"
         for original, replacement in (
-            ("|| self.above().saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| true"),
-            ("|| self.above().saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| self.above() <= self.unpublished.saturating_mul(2)"),
-            ("|| self.above() == 0\n", "\n"),
+            ("|| held.saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| true"),
+            ("|| held.saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| self.above() <= self.unpublished.saturating_mul(2)"),
+            ("|| held == 0\n", "\n"),
         ):
             self.check_rejected_replacements("stage-one-trim", law, original, (replacement,))
 

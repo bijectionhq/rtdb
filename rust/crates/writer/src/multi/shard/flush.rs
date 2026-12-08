@@ -44,12 +44,16 @@ pub struct TrimLedger {
     frames: BTreeMap<Lsn, (ShardId, u64)>,
     /// The control frames home appended since the last flush round ended ([`Self::control_appended`]).
     control: u64,
+    /// The bytes of each shard's batch admitted and not yet appended or lost ([`Self::reserve_batch`]): admission
+    /// answers against the frames above the trim point and these, so batches admitted at once do not each see an
+    /// empty log.
+    reserved: BTreeMap<ShardId, u64>,
 }
 
 impl TrimLedger {
     /// The ledger of a log whose next append lands at `tail`, every shard's `U` being `unpublished`.
     pub fn new(unpublished: u64, tail: Lsn) -> Self {
-        Self { unpublished, tail, roots: BTreeMap::new(), frames: BTreeMap::new(), control: 0 }
+        Self { unpublished, tail, roots: BTreeMap::new(), frames: BTreeMap::new(), control: 0, reserved: BTreeMap::new() }
     }
 
     /// Records that `shard`'s newest root covers the log through `through`. A root never moves back.
@@ -64,8 +68,10 @@ impl TrimLedger {
     /// Records a batch of `shard` of `bytes` bytes whose frames lie at `first` through `last` of home's log, entered at
     /// `last`. A shard no root was recorded for replays from its batch's first frame, so it is rooted just below it:
     /// the batch's earlier frames are not covered, and trim never passes them before the shard flushes.
+    /// The batch's reservation ([`Self::reserve_batch`]) becomes the bytes counted: never both.
     pub fn appended_batch(&mut self, shard: ShardId, first: Lsn, last: Lsn, bytes: u64) {
         self.roots.entry(shard).or_insert(Lsn(first.0.saturating_sub(1)));
+        self.unreserve(shard, bytes);
         self.frames.insert(last, (shard, bytes));
         self.tail = self.tail.max(Lsn(last.0.saturating_add(1)));
     }
@@ -142,14 +148,40 @@ impl TrimLedger {
                 .with_context("shard", shard.0.into()));
         }
         self.admit(shard)?;
-        if shard == ShardId::HOME || self.laggard() == Some(shard) || self.above() == 0
-            || self.above().saturating_add(bytes) <= self.unpublished.saturating_mul(2)
+        let held = self.above().saturating_add(self.reserved_bytes());
+        if shard == ShardId::HOME || self.laggard() == Some(shard) || held == 0
+            || held.saturating_add(bytes) <= self.unpublished.saturating_mul(2)
         {
             return Ok(());
         }
         Err(WritePressure::UnpublishedBytes.into_anomaly_with(
             "the batch does not fit in the 2U that home's shared log may hold above the trim point; retry once the lagging shard's flush lands")
             .with_context("shard", shard.0.into()))
+    }
+
+    /// The bytes of the batches admitted and not yet appended or released.
+    pub fn reserved_bytes(&self) -> u64 { self.reserved.values().fold(0, |sum, bytes| sum.saturating_add(*bytes)) }
+
+    /// Admits a batch ([`Self::admit_batch`]) and reserves its bytes in the same step, under the ledger's lock: the
+    /// next batch admitted sees them, so admission reserves before it answers. The reservation ends when the batch's
+    /// frames are counted ([`Self::appended_batch`] converts it) or its [`Reservation`] is dropped, whatever the outcome.
+    pub fn reserve_batch(&mut self, shard: ShardId, bytes: u64) -> Result<()> {
+        self.admit_batch(shard, bytes)?;
+        if shard != ShardId::HOME {
+            let reserved = self.reserved.entry(shard).or_default();
+            *reserved = reserved.saturating_add(bytes);
+        }
+        Ok(())
+    }
+
+    /// Releases up to `bytes` of `shard`'s reservation: what the frames counted did not convert.
+    fn unreserve(&mut self, shard: ShardId, bytes: u64) {
+        if let Some(reserved) = self.reserved.get_mut(&shard) {
+            *reserved = reserved.saturating_sub(bytes);
+            if *reserved == 0 {
+                self.reserved.remove(&shard);
+            }
+        }
     }
 
     /// Records a control frame home appended ([`CONTROL_FRAMES_PER_ROUND`]): a frame of `shard` as [`Self::appended`]
@@ -188,6 +220,30 @@ pub struct TrimGate {
     ledger: Arc<Mutex<TrimLedger>>,
     /// Whether the port enters every frame it appends in the ledger itself ([`ShardPort::count_into`]).
     counted: bool,
+}
+
+/// A batch's reservation in the ledger, held from its admission to the outcome of its append: the frames counted
+/// convert the bytes ([`TrimLedger::appended_batch`]), and dropping it releases whatever remains, on a refusal, an error, a
+/// lost outcome and a dropped future alike, so a reservation is released once and never counted with its frames.
+struct Reservation {
+    ledger: Arc<Mutex<TrimLedger>>,
+    shard: ShardId,
+    bytes: u64,
+}
+
+impl Reservation {
+    /// The reservation `reserve_batch` made for a batch of `shard` of `bytes` bytes: none for home.
+    fn of(ledger: &Arc<Mutex<TrimLedger>>, shard: ShardId, bytes: u64) -> Self {
+        Self { ledger: Arc::clone(ledger), shard, bytes: if shard == ShardId::HOME { 0 } else { bytes } }
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if self.bytes > 0 {
+            self.ledger.lock().unwrap_or_else(|error| error.into_inner()).unreserve(self.shard, self.bytes);
+        }
+    }
 }
 
 /// The control frames home appends in one flush round beyond what admission bounds: the root group (a `Publish` per
@@ -275,13 +331,14 @@ impl ShardPort for TrimGate {
         if batch.frames.is_empty() {
             return self.port.submit(batch).await;
         }
-        if let Err(error) = self.lock().admit_batch(batch.shard, batch_bytes(&batch)) {
+        if let Err(error) = self.lock().reserve_batch(batch.shard, batch_bytes(&batch)) {
             let mut released = batch.released.clone();
             released.extend(batch.frames.iter().map(|frame| frame.version));
             let release = FrameBatch { frames: Vec::new(), released, ..batch };
             self.port.submit(release).await?;
             return Err(error);
         }
+        let _reservation = Reservation::of(&self.ledger, batch.shard, batch_bytes(&batch));
         let shard = batch.shard;
         let count = batch.frames.len() as u64;
         let bytes = batch.frames.iter().map(|frame| {
@@ -452,6 +509,43 @@ mod tests {
         ledger.rooted(ShardId::HOME, Lsn(2));
         ledger.trim();
         assert!(ledger.admit_batch(TWO, 100).is_ok(), "once the log is trimmed the largest batch is retried and admitted");
+    }
+
+    /// Shards admitted before any appends do not each see an empty log: each admission reserves its bytes, so the
+    /// next one answers against them, and the overshoot at most two batches.
+    #[test]
+    fn shards_admitted_at_once_see_each_other_s_reservations() {
+        let mut ledger = TrimLedger::new(100, Lsn(1));
+        let shards = [ONE, TWO, ShardId(3), ShardId(4), ShardId(5)];
+        for shard in shards {
+            ledger.rooted(shard, Lsn(0));
+        }
+        let admitted = shards.iter().filter(|shard| ledger.reserve_batch(**shard, 100).is_ok()).count() as u64;
+        assert_eq!(admitted, 2, "the third batch finds the first two reserved");
+        assert_eq!(ledger.reserved_bytes(), 200);
+        assert!(ledger.reserved_bytes() <= 2 * 100 + 2 * ledger.max_batch_bytes());
+        assert_eq!(ledger.reserve_batch(ShardId(3), 100).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES);
+    }
+
+    /// A reservation is released once, whatever the outcome, and counted frames convert it instead of adding to it.
+    #[test]
+    fn a_reservation_is_released_on_a_lost_outcome_and_converted_by_counted_frames() {
+        let ledger = Arc::new(Mutex::new(TrimLedger::new(100, Lsn(1))));
+        ledger.lock().unwrap().rooted(ONE, Lsn(0));
+        ledger.lock().unwrap().reserve_batch(ONE, 80).unwrap();
+        let lost = Reservation::of(&ledger, ONE, 80);
+        assert_eq!(ledger.lock().unwrap().reserved_bytes(), 80);
+        drop(lost);
+        assert_eq!(ledger.lock().unwrap().reserved_bytes(), 0, "a lost outcome releases the reservation");
+
+        ledger.lock().unwrap().reserve_batch(ONE, 80).unwrap();
+        let landed = Reservation::of(&ledger, ONE, 80);
+        ledger.lock().unwrap().appended_batch(ONE, Lsn(1), Lsn(2), 80);
+        assert_eq!(ledger.lock().unwrap().reserved_bytes(), 0, "the counted frames converted the reservation");
+        assert_eq!(ledger.lock().unwrap().above(), 80, "and the bytes are counted once");
+        drop(landed);
+        assert_eq!(ledger.lock().unwrap().above(), 80, "releasing the converted reservation changes nothing");
+        assert_eq!(ledger.lock().unwrap().reserved_bytes(), 0);
     }
 
     #[test]
