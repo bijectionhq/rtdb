@@ -9,7 +9,7 @@ use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
-use rtdb_testkit::placed::TestCell;
+use crate::fixtures::placed::TestCell;
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -62,9 +62,9 @@ impl Running {
 
         let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();
-        let mut services = NodeServices { clock: node_clock, ..rtdb_testkit::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
+        let mut services = NodeServices { clock: node_clock, ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         configure(&mut services);
-        let (node, driver) = rtdb_testkit::node::open(NodeOptions::default(), services).await.unwrap();
+        let (node, driver) = crate::fixtures::node::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };

@@ -130,11 +130,11 @@ rtdb-native-api.workspace = true
 rtdb-outbound.workspace = true
 rtdb-pg-codec.workspace = true
 rtdb-query-scan.workspace = true
+rtdb-reclaim = { path = "../reclaim" }
 rtdb-source.workspace = true
 rtdb-source-postgres.workspace = true
 rtdb-sql.workspace = true
 rtdb-store.workspace = true
-rtdb-testkit.workspace = true
 rtdb-text.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire.workspace = true

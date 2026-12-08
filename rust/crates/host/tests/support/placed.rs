@@ -24,7 +24,10 @@ use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
-use rtdb_testkit::placed::TestCell;
+#[path = "../fixtures/mod.rs"]
+mod fixtures;
+
+use fixtures::placed::TestCell;
 use rtdb_store::memory::MemoryStore;
 use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime, Window};
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};

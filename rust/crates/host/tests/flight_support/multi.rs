@@ -18,7 +18,7 @@ use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
-use rtdb_testkit::placed::TestCell;
+use crate::fixtures::placed::TestCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::lineage::TableIids};
 use sha2::{Digest, Sha256};
@@ -105,8 +105,8 @@ impl Running {
         let node_clock: Arc<dyn WallClock> = ticks.clone();
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), Arc::new(NoHttp)).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
-            ..rtdb_testkit::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
-        let (node, driver) = rtdb_testkit::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
+            ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
+        let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
         let config = FlightConfig { address: "127.0.0.1:0".parse().unwrap(), ..setup.config.clone() };
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
         let (server, driver) = ServerDriver::bind_with_clock(config, node.clone(), auth, clock.clone()).await.unwrap(); let server_task = tokio::spawn(driver.run());

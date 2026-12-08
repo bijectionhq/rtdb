@@ -3,11 +3,7 @@
 //! Databases are born `Cold`, a writer is woken or failed over by a seal of its own key, and a reader opens from the
 //! root the head names, or from the newest root object and the segments above it while the database is awake.
 
-/// Defines the fixture against the caller’s writer types, including crate-local types in unit tests.
-#[macro_export]
-macro_rules! log_cell_fixture {
-    () => {
-        use rtdb_log::{checked_head, log_anomaly, no_writer, write_anomaly};
+use rtdb_log::{checked_head, log_anomaly, no_writer, write_anomaly};
 
         use std::{
             sync::{Arc, Mutex},
@@ -306,7 +302,3 @@ macro_rules! log_cell_fixture {
                 self.storage.reader_at_head(log, head, self.store.as_ref(), opening).await
             }
         }
-    };
-}
-
-log_cell_fixture!();

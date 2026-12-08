@@ -17,7 +17,7 @@ use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;
 use uuid::Uuid;
 
-use crate::placed::TestCell;
+use super::placed::TestCell;
 
 /// The birth image of an empty database under `register`, with the default history window.
 pub fn empty_birth(register: CensusRegister) -> ColdImage {

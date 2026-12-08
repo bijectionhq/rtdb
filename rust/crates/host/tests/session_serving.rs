@@ -1,3 +1,5 @@
+mod fixtures;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,7 +28,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, value::Value};
 use uuid::Uuid;
 
-use rtdb_testkit::placed::TestCell;
+use fixtures::placed::TestCell;
 
 fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
     Transact {
@@ -117,8 +119,8 @@ async fn a_scratch_database_refuses_to_run_jobs() {
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let scratch = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
-    let dispatcher = Arc::new(rtdb_testkit::jobs::without_workers(cell.storage()));
-    assert_eq!(scratch.handle().run_jobs(dispatcher, rtdb_testkit::jobs::pacing(), Default::default()).await.unwrap_err().code, "rtdb/no-writer");
+    let dispatcher = Arc::new(fixtures::jobs::without_workers(cell.storage()));
+    assert_eq!(scratch.handle().run_jobs(dispatcher, fixtures::jobs::pacing(), Default::default()).await.unwrap_err().code, "rtdb/no-writer");
 }
 
 #[tokio::test]
@@ -331,7 +333,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     let cancel = CancellationToken::new();
     let mut declared = write(1, "declaration", None);
     declared.ops = vec![Op::Declare {
-        table: TableRef::new("public", "notes"), change: rtdb_testkit::fold::label_visibility("label"),
+        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
     }];
     assert_eq!(driver.write().transact(declared.into(), &cancel).await.unwrap().outcome, Outcome::Then);
     let labelled = |key, label, id| {
@@ -619,7 +621,7 @@ async fn notes_tainted(writer: &Attachment) -> bool {
 
 /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.
 async fn rewrite_erasures(cell: &TestCell, id: Uuid, writer: &Attachment) {
-    let dispatcher = rtdb_testkit::jobs::without_workers(cell.storage());
+    let dispatcher = fixtures::jobs::without_workers(cell.storage());
     let maintenance = writer.maintenance();
     maintenance.retained_root(None).await.unwrap();
     let root = maintenance.job_root().await.unwrap();
@@ -681,7 +683,7 @@ async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_ho
     let notes = [TableRef::new("public", "notes")];
     let below = rtdb_cell::database_handle::read_capture::exact(&head, &writer.storage, written).await.unwrap();
     head.read(below, &notes).await.unwrap();
-    let unread = rtdb_testkit::lineage::without_lineage_erasures(writer.maintenance().applied_head().await.unwrap());
+    let unread = fixtures::lineage::without_lineage_erasures(writer.maintenance().applied_head().await.unwrap());
     assert_eq!(unread.read(below, &notes).await.unwrap_err().code, "rtdb/erased-since-basis");
     unread.read(unread.cut(), &notes).await.unwrap();
 }
@@ -699,7 +701,7 @@ async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_b
     writer.query().check_erased_since(&basis, &cancellation).await.unwrap();
 
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
-    let deadline = rtdb_testkit::lineage::erase_deadline(t_e);
+    let deadline = fixtures::lineage::erase_deadline(t_e);
     cell.set_keeper_interval(deadline.0, deadline.0 + 1);
     writer.query().check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
     cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
@@ -723,10 +725,10 @@ async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_t
     let opened = writer.query().write_read(&cancellation).await.unwrap();
     let predecessor = opened.tx_basis().unwrap();
     let own = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
-    let basis = InflightBasis::of(&rtdb_testkit::fold::with_own_writes(opened.engine_read(), own, &cell.memory));
+    let basis = InflightBasis::of(&fixtures::fold::with_own_writes(opened.engine_read(), own, &cell.memory));
 
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
-    let deadline = rtdb_testkit::lineage::erase_deadline(t_e);
+    let deadline = fixtures::lineage::erase_deadline(t_e);
     cell.set_keeper_interval(deadline.0, deadline.0 + 1);
     writer.query().check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
     cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
@@ -746,9 +748,9 @@ async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_rais
     let basis = InflightBasis::of(&streaming);
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
 
-    let raised = cell.with_erase_inflight(rtdb_testkit::lineage::widest_erase_inflight());
+    let raised = cell.with_erase_inflight(fixtures::lineage::widest_erase_inflight());
     let failed_over = Attachment::new(DatabaseHandle::open(raised.writer(id, 2).await), Arc::clone(&cell.memory));
-    let recorded = rtdb_testkit::lineage::erase_deadline(t_e);
+    let recorded = fixtures::lineage::erase_deadline(t_e);
     cell.set_keeper_interval(recorded.0, recorded.0 + 1);
     failed_over.query().check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
     cell.set_keeper_interval(recorded.0 + 1, recorded.0 + 2);
@@ -796,7 +798,7 @@ async fn a_fork_childs_read_from_before_its_parents_erase_reads_the_row_absent()
     parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
     parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
-    rtdb_testkit::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
+    fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
     clock.store(20, Ordering::Relaxed);
     let own = child.write().transact(note(3, 3, "own").into(), &cancellation).await.unwrap().basis;
@@ -829,7 +831,7 @@ async fn a_fork_childs_change_page_shows_no_image_of_a_row_its_parent_erased_aft
     parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
     let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
     parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
-    rtdb_testkit::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
+    fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
     clock.store(20, Ordering::Relaxed);
     child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap();
@@ -851,7 +853,7 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
     parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
     let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
     parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
-    rtdb_testkit::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
+    fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
     clock.store(20, Ordering::Relaxed);
     let written = child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap().basis;
@@ -884,7 +886,7 @@ async fn a_child_whose_key_leases_end_before_its_mark_lease()
     parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
     parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
-    rtdb_testkit::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
+    fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
     child.write().transact(note(4, 3, "own").into(), &cancellation).await.unwrap();
     let view = child.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
@@ -946,7 +948,7 @@ async fn scanned_titles(view: HeldRead, cell: &TestCell) -> Result<Vec<Value>> {
 
 #[tokio::test]
 async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
-    let raw = rtdb_testkit::fold::memory_store();
+    let raw = fixtures::fold::memory_store();
     let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
@@ -957,10 +959,10 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
     writer.maintenance().retained_root(None).await.unwrap();
     writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
     let mut stale = Some(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap());
-    let superseded = rtdb_testkit::fold::stored_objects(&raw).await;
+    let superseded = fixtures::fold::stored_objects(&raw).await;
 
     rewrite_erasures(&cell, id, &writer).await;
-    rtdb_testkit::fold::delete_objects(&raw, &superseded).await;
+    fixtures::fold::delete_objects(&raw, &superseded).await;
     let mut attempts = 0;
     let read = rtdb_session::restart::on_newest_root(|| {
         attempts += 1;
@@ -990,7 +992,7 @@ async fn both_heads_give_a_scoped_read_the_same_label_filter() {
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let declared = single(1, Op::Declare {
-        table: TableRef::new("public", "notes"), change: rtdb_testkit::fold::label_visibility("label"),
+        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
     });
     assert_eq!(writer.write().transact(declared.into(), &cancel).await.unwrap().outcome, Outcome::Then);
     let mut labelled = write(2, "row", None);
@@ -1564,7 +1566,7 @@ async fn adapter_read_reports_genesis_census_register_identity() {
         CensusGroup { name: "data".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"d".to_vec()) },
         CensusGroup { name: "search".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"s".to_vec()) },
     ]).unwrap();
-    let birth = rtdb_testkit::lineage::empty_birth(register.clone());
+    let birth = fixtures::lineage::empty_birth(register.clone());
     cell.logs().bear(id, &birth).await.unwrap();
 
     let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
@@ -1590,7 +1592,7 @@ async fn adapter_read_tracks_census_register_identity_across_edits_and_historica
     let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
     let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
     let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }]).unwrap();
-    let birth = rtdb_testkit::lineage::empty_birth(r1.clone());
+    let birth = fixtures::lineage::empty_birth(r1.clone());
     cell.logs().bear(id, &birth).await.unwrap();
 
     let mut writer = cell.writer(id, 1).await;
@@ -1646,7 +1648,7 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
 
     let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
     let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
-    let birth = rtdb_testkit::lineage::empty_birth(r1.clone());
+    let birth = fixtures::lineage::empty_birth(r1.clone());
     cell.logs().bear(parent_id, &birth).await.unwrap();
 
     let mut parent = cell.writer(parent_id, 1).await;
@@ -1661,13 +1663,13 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
     let cancel = CancellationToken::new();
 
     // Native fork at the pre-edit cut inherits R1.
-    rtdb_testkit::lineage::adopt_native_fork(&cell, &parent_reader, native_before_edit, Some(cut1.basis.position())).await;
+    fixtures::lineage::adopt_native_fork(&cell, &parent_reader, native_before_edit, Some(cut1.basis.position())).await;
     let reader = Attachment::new(DatabaseHandle::open(cell.reader(native_before_edit).await), Arc::clone(&cell.memory));
     let (read, _) = reader.adapter_read(vec![], None, rtdb_session::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
     assert_eq!((read.register.version(), read.register.digest()), (r1.version(), r1.digest()));
 
     // Native fork at head inherits R2 and keeps R1 at the inherited pre-edit cut.
-    rtdb_testkit::lineage::adopt_native_fork(&cell, &parent_reader, native_at_head, None).await;
+    fixtures::lineage::adopt_native_fork(&cell, &parent_reader, native_at_head, None).await;
     let reader = Attachment::new(DatabaseHandle::open(cell.reader(native_at_head).await), Arc::clone(&cell.memory));
     let (head_read, _) = reader.adapter_read(vec![], None, rtdb_session::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
     assert_eq!((head_read.register.version(), head_read.register.digest()), (r2.version(), r2.digest()));
@@ -1681,7 +1683,7 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
         (filtered_after_edit, cut2, &r2),
     ] {
         let at = rtdb_value::coord::TimedCut { basis: cut.basis, system_time: cut.system_time };
-        rtdb_testkit::lineage::adopt_filtered_fork(&cell, &parent_reader, child, at, &filter).await;
+        fixtures::lineage::adopt_filtered_fork(&cell, &parent_reader, child, at, &filter).await;
         let reader = Attachment::new(DatabaseHandle::open(cell.reader(child).await), Arc::clone(&cell.memory));
         let (read, _) = reader.adapter_read(vec![], None, rtdb_session::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert_eq!((read.register.version(), read.register.digest()), (expected.version(), expected.digest()));
@@ -1701,7 +1703,7 @@ async fn adapter_read_preserves_census_register_identity_across_restores() {
     let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
     let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
     let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }]).unwrap();
-    let birth = rtdb_testkit::lineage::empty_birth(r1.clone());
+    let birth = fixtures::lineage::empty_birth(r1.clone());
     cell.logs().bear(id, &birth).await.unwrap();
 
     let mut writer = cell.writer(id, 1).await;

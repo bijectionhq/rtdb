@@ -44,11 +44,7 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-cli', 'rtdb-host', 'normal'))
         self.assertTrue(ideal.permits('rtdb-host', 'rtdb-source-kafka', 'normal'))
         self.assertTrue(ideal.permits('rtdb-acceptance', 'rtdb-host', 'dev'))
-        self.assertTrue(ideal.permits('rtdb-query', 'rtdb-testkit', 'dev'))
-        self.assertFalse(ideal.permits('rtdb-query', 'rtdb-testkit', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-host', 'rtdb-testkit', 'build'))
         self.assertFalse(ideal.permits('rtdb-pgwire', 'rtdb-host', 'dev'))
-        self.assertFalse(ideal.permits('rtdb-testkit', 'rtdb-host', 'normal'))
         self.assertFalse(ideal.permits('rtdb-source-kafka', 'rtdb-s3', 'normal'))
         self.assertFalse(ideal.permits('rtdb-reclaim', 'rtdb-store-fs', 'dev'))
 
@@ -153,7 +149,6 @@ class Architecture(unittest.TestCase):
             ('rtdb-session', 'rtdb-writer'),
             ('rtdb-source-kafka', 'rtdb-query'),
             ('rtdb-source-postgres', 'rtdb-query'),
-            ('rtdb-testkit', 'rtdb-metrics'),
         })
         for src, dst in ideal.FORBIDDEN:
             for kind in (None, 'build', 'dev'):
@@ -177,8 +172,6 @@ class Architecture(unittest.TestCase):
                         'the layer rules alone admit a Flight test on the store; the forbidden edge is what refuses it')
         self.assertTrue(ideal.permits('rtdb-session', 'rtdb-writer', 'dev'),
                         'the layer rules alone admit a session test on the writer; the forbidden edge is what refuses it')
-        self.assertTrue(ideal.permits('rtdb-testkit', 'rtdb-metrics', 'normal'),
-                        'the root rules alone admit test support on the metrics root; the forbidden edge is what refuses it')
 
     def test_an_allowlist_entry_cannot_exempt_a_forbidden_edge(self):
         packages = {name: {'dependencies': []} for name in ideal.MAP}

@@ -394,7 +394,7 @@ async fn adapter_submit_uses_one_authenticated_writer_binding() {
 
 struct PoolRoute {
     writer: rtdb_flight_sql::ServerHandle,
-    readers: Arc<rtdb_testkit::placed::TestCell>,
+    readers: Arc<crate::fixtures::placed::TestCell>,
 }
 
 impl std::fmt::Debug for PoolRoute {
@@ -749,9 +749,9 @@ mod writer_scope {
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
     use rtdb_cell::registers::{Registers};
-    use rtdb_testkit::placed::TestCell;
+    use crate::fixtures::placed::TestCell;
     use rtdb_value::timestamp::Timestamp;
-    use rtdb_testkit::suspension;
+    use crate::fixtures::suspension;
     use tokio::sync::Notify;
     use uuid::Uuid;
 
@@ -942,7 +942,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn writer_epoch_mismatch_refuses_typed_reads_retained_reads_and_typed_changes() {
-        let registers = rtdb_testkit::cell::registers();
+        let registers = crate::fixtures::cell::registers();
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (running, epoch, writer) = start(Arc::new(NodeRead), &cell, &registers).await;
         define(&writer).await;
@@ -966,7 +966,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_read_delayed_past_writer_retirement_returns_gone_without_a_page() {
-        let registers = rtdb_testkit::cell::registers();
+        let registers = crate::fixtures::cell::registers();
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -1010,7 +1010,7 @@ mod writer_scope {
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
-            let registers = rtdb_testkit::cell::registers();
+            let registers = crate::fixtures::cell::registers();
             let cell = TestCell::new(Arc::new(|| Timestamp(10)));
             let delay = Arc::new(DelayedRead::default());
             let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -1042,7 +1042,7 @@ mod writer_scope {
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
-            let registers = rtdb_testkit::cell::registers();
+            let registers = crate::fixtures::cell::registers();
             let cell = TestCell::new(Arc::new(|| Timestamp(10)));
             let delay = Arc::new(DelayedGrant::default());
             let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -1067,7 +1067,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_suspend_during_a_scoped_read_refuses_delivery_on_the_same_segment() {
-        let registers = rtdb_testkit::cell::registers();
+        let registers = crate::fixtures::cell::registers();
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -1087,7 +1087,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_suspend_during_a_scoped_typed_change_poll_delivers_no_page() {
-        let registers = rtdb_testkit::cell::registers();
+        let registers = crate::fixtures::cell::registers();
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedChanges::default());
         let (running, epoch, writer) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
@@ -1112,7 +1112,7 @@ mod writer_scope {
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
-            let registers = rtdb_testkit::cell::registers();
+            let registers = crate::fixtures::cell::registers();
             let cell = TestCell::new(Arc::new(|| Timestamp(10)));
             let delay = Arc::new(DelayedChanges::default());
             let (running, epoch, writer) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
@@ -1137,7 +1137,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_scoped_typed_change_page_valid_at_its_final_scope_check_is_delivered() {
-        let registers = rtdb_testkit::cell::registers();
+        let registers = crate::fixtures::cell::registers();
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedChanges::default());
         let (running, epoch, _) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
@@ -1165,7 +1165,7 @@ mod erase {
     use rtdb_session::node_runtime::NodeOptions;
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
-    use rtdb_testkit::placed::TestCell;
+    use crate::fixtures::placed::TestCell;
     use rtdb_tx::typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
@@ -1311,7 +1311,7 @@ mod erase {
         for at in [Some(written), Some(erased_at), None] {
             assert_eq!(count(&mut client, at).await, 1, "only the kept unit's row reads at {at:?}");
         }
-        let recorded = rtdb_testkit::suspension::erase_ledger_entry(&cell, "test", DATABASE, erased_at).await;
+        let recorded = crate::fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, erased_at).await;
         match status(&mut client, &erasure).await {
             erase_status_reply::Outcome::Pending(pending) => {
                 assert_eq!(pending.erased.map(|cut| (cut.position, cut.time_micros)), Some((erased_at, Some(recorded.t_e.0))));
@@ -1369,7 +1369,7 @@ mod erase {
             ).await.unwrap();
             receipt.basis.position()
         };
-        let suspended_writer = rtdb_testkit::suspension::suspended(&cell, DATABASE, 1, fence).await;
+        let suspended_writer = crate::fixtures::suspension::suspended(&cell, DATABASE, 1, fence).await;
         let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(suspended_writer), Arc::clone(&cell.memory)));
         let epoch = serving.local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();

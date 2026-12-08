@@ -17,7 +17,7 @@ use rtdb_store::{
 use rtdb_writer::{Narrowing, SeatGrant, WriterAdmission, WriterHandle};
 use uuid::Uuid;
 
-use crate::placed::TestCell;
+use super::placed::TestCell;
 
 /// Node `node`'s writer of `database`, seated as the successor that retires every epoch through `retired_through`.
 pub async fn successor(cell: &TestCell, database: Uuid, node: u8, retired_through: u64) -> WriterHandle {

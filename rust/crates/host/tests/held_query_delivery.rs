@@ -1,9 +1,11 @@
+mod fixtures;
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_cell::LocalAttachment;
 use rtdb_session::node_runtime::{Database, Node, NodeOptions};
 use rtdb_session::serving::{HeldQueryDelivery, Attachment};
-use rtdb_testkit::placed::TestCell;
+use fixtures::placed::TestCell;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 

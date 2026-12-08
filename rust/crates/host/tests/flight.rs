@@ -13,6 +13,8 @@ use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
 
+mod fixtures;
+
 #[path = "flight/adapter.rs"]
 mod adapter;
 

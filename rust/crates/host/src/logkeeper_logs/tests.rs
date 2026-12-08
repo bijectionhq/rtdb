@@ -5,7 +5,16 @@ use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, 
 use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_store::memory::MemoryStore;
 use rtdb_log::CellLimits;
-use rtdb_testkit::cell::wake_as;
+
+async fn wake_as(
+    log: &rtdb_log::DatabaseLog,
+    expected: logkeeper_contract::HeadVersion,
+) -> (logkeeper_contract::Versioned<Head>, Box<dyn logkeeper_contract::Writer>) {
+    match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.unwrap() {
+        logkeeper_contract::Sealed::Hot { head, writer } => (head, writer),
+        logkeeper_contract::Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
+    }
+}
 
 use super::*;
 use logkeeper_contract::PoolId;
@@ -218,10 +227,13 @@ async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
     use rtdb_cell::pool_feed::{IncompleteHistory, PoolFeedVerifier};
     use logkeeper_contract::Predecessor;
 
-    use rtdb_testkit::cell::{FakeStorage, SharedLog};
-
-    let pool = Pool::new("pool");
-    let log = SharedLog::default().as_writer([1; 32]).pool_log(&pool, &FakeStorage::default());
+    let world = logkeeper_testkit::MemoryLog::world(Duration::from_millis(100));
+    let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+    let scope = logkeeper_contract::Scope { cell: CellId::new("c").unwrap(), pool: PoolId::new("pool").unwrap() };
+    let handle = Arc::new(logkeeper_testkit::MemoryLog::handle(
+        &world, [1; 32], LogNode(1), scope.cell.clone(), scope.pool.clone(), Arc::new(logkeeper_contract::NoRoots),
+    ));
+    let log = rtdb_log::PoolLog::new(handle, verifier, CellLimits::TEST_DEFAULT, scope);
     let verifier = PoolFeedVerifier::new(log.clone());
     let db = log.database(uuid::Uuid::from_u128(1));
     let created = db.heads.birth(&db.db, logkeeper_contract::Birth::empty(db.db.db, Bytes::from_static(b"empty"))).await.unwrap();

@@ -236,7 +236,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-acceptance`, `rtdb-cloud-identity`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-source-import`, `rtdb-testkit`, `rtdb-xtdb-import`.
+**Crates.** `rtdb-acceptance`, `rtdb-cloud-identity`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-source-import`, `rtdb-xtdb-import`.
 
 **Owns.** Roots wire parts together and own no library logic.
 
@@ -250,26 +250,23 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-metrics` installs concrete observers and exposes their measurements to process exporters.
 - `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
 - `rtdb-source-import` is the offline compatibility tool translating legacy Java properties, JAAS, keystores (into typed DER credentials and PEM files via `rtdb-source-import keystore`), Connect converters/SMTs, and `SimpleDateFormat` patterns into typed RTDB source bindings and credentials.
-- `rtdb-testkit` assembles shared fixtures for storage, logs and placed databases.
 - `rtdb-xtdb-import` is the client-to-client migration tool reading XTDB history over pgwire, replaying grouped batches into RTDB at explicit system times, and verifying full target history against replayed source rows.
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
-A library may name test support through dev-dependencies only.
-The only incoming edges to other Roots are the exceptions below.
+The only incoming edges to Roots are the exceptions below.
 
-**Allowed dependencies.** Process roots and test support can assemble parts from every lower layer, including concrete provider and ingestion leaves.
+**Allowed dependencies.** Process roots can assemble parts from every lower layer, including concrete provider and ingestion leaves.
 `rtdb-metrics` uses Foundation to implement observation ports.
 
 - `rtdb-cli` and `rtdb-ffi` may use `rtdb-deploy` to decode the configuration document and open a deployment's providers.
 - `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
 - `rtdb-deploy` may use `rtdb-cloud-identity` to wire cloud credential ports into provider leaves.
-- Roots other than `rtdb-testkit` may use `rtdb-metrics` to install or inspect the concrete observation implementation; `rtdb-testkit` records spans through its own recorder at the `rtdb-observe` port (see [Forbidden edges](#forbidden-edges)).
+- Roots may use `rtdb-metrics` to install or inspect the concrete observation implementation.
 - The `rtdb-acceptance` test harness may use other Roots through dev-dependencies to exercise real assembly.
 
 ## Upward test dependencies
 
-Workspace tests may depend on `rtdb-testkit` through dev-dependencies for shared fixtures.
-No other upward test dependency exists.
+No upward test dependency exists.
 
 ## Forbidden edges
 
@@ -288,7 +285,6 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-session` | `rtdb-fold-persisted` | Session reaches databases only through cell handles and ports. |
 | `rtdb-session` | `rtdb-store` | Session reaches stored objects only through the cell. |
 | `rtdb-session` | `rtdb-writer` | Session reaches databases only through cell handles and ports. |
-| `rtdb-testkit` | `rtdb-metrics` | Test support records spans at the rtdb-observe ports, never through the metrics exporter. |
 | `rtdb-source-kafka` | `rtdb-query` | A source adapter never executes queries. |
 | `rtdb-source-postgres` | `rtdb-query` | A source adapter never executes queries. |
 

@@ -1,3 +1,4 @@
+mod fixtures;
 use rtdb_trust::rights::{Right, RightSet};
 #[path = "wire_support/mod.rs"]
 mod support;

@@ -1,5 +1,7 @@
 #![cfg(feature = "hosted")]
 
+mod fixtures;
+
 use rtdb_trust::rights::{Right, RightSet};
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
@@ -35,7 +37,7 @@ use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, writer_seal::Verified
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{register::{Cell, Db, Pool}, directory::registers::terminal::{ScopedTerminalRecord, TerminalDecision, TerminalRecord}};
 use rtdb_store::memory::MemoryStore;
-use rtdb_testkit::{
+use fixtures::{
     log_cell::LogCell,
     placed::TestCell,
 };

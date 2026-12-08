@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_keys::memory::LocalKeyService;
 use rtdb_keys::memory::ManualLeaseClock;
-use crate::log_cell::LogCell;
+use super::log_cell::LogCell;
 use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 use rtdb_erasure::{ByReachability, Collector};
 

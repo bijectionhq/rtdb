@@ -26,14 +26,14 @@ BANDS = {
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api cell-api data-api flight-sql native-api pgwire xtdb-wire',
-    'Roots': 'acceptance cloud-identity deploy ffi host identity-issuer metrics cli source-import testkit xtdb-import',
+    'Roots': 'acceptance cloud-identity deploy ffi host identity-issuer metrics cli source-import xtdb-import',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
 
 INGEST_ADAPTERS = set()
 BACKENDS = {'azure', 'gcs', 's3', 'store-fs'} | INGEST_ADAPTERS
-TEST_SUPPORT = {'testkit'}
+TEST_SUPPORT = set()
 TEST_ROOTS = {'acceptance'}
 UPWARD_TEST_USES = set()
 PLUGINS = {'ordered-index', 'search', 'spatial', 'vector'}
@@ -109,7 +109,6 @@ FORBIDDEN = {
     ('rtdb-session', 'rtdb-fold-persisted'): 'Session reaches databases only through cell handles and ports.',
     ('rtdb-session', 'rtdb-store'): 'Session reaches stored objects only through the cell.',
     ('rtdb-session', 'rtdb-writer'): 'Session reaches databases only through cell handles and ports.',
-    ('rtdb-testkit', 'rtdb-metrics'): 'Test support records spans at the rtdb-observe ports, never through the metrics exporter.',
     ('rtdb-source-kafka', 'rtdb-query'): 'A source adapter never executes queries.',
     ('rtdb-source-postgres', 'rtdb-query'): 'A source adapter never executes queries.',
 }
