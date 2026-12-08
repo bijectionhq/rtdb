@@ -135,11 +135,9 @@ impl ExpressionExecution {
         expr: &Expr,
         schema: &Schema,
         batch: &ColumnBatch,
-    ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-        let Ok(program) = Program::bind_builtin(expr, schema) else {
-            return Ok(None);
-        };
-        self.eval_program_column(&program, batch).map(Some)
+    ) -> Result<(Column, Arc<MemoryReservation>)> {
+        let program = Program::bind_builtin(expr, schema)?;
+        self.eval_program_column(&program, batch)
     }
 
     pub fn scope(&self) -> Result<rtdb_budget::allocation::AllocationScope> {

@@ -604,9 +604,7 @@ fn project_bound_columns(
         if let Expr::Column { id, .. } = expr {
             return Ok(schema.position(*id).and_then(|pos| input.get(pos)).map(Column::duplicate));
         }
-        let Ok(program) = rtdb_eval::Program::bind_builtin(expr, schema) else {
-            return Ok(None);
-        };
+        let program = rtdb_eval::Program::bind_builtin(expr, schema)?;
         let batch = ColumnBatch::settled(
             input.iter().map(Column::duplicate).collect(),
             1,

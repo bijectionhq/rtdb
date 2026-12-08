@@ -10,7 +10,7 @@ use rtdb_plan::{BinaryOp, Expr, JoinKind};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use {
-    crate::expressions::ArrowPredicate,
+    crate::expressions::{ArrowPredicate, ArrowPredicateAdmission},
     rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, expression_value, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, periods, poll_nested_batch},
 };
 use crate::expression_execution::ExpressionExecution;
@@ -652,8 +652,8 @@ impl Spec {
             self.probe_arrow_keys(table, &probe, hashed.as_ref(), &mut matches)?;
         } else if let Some(predicates) = self.residual.as_ref().filter(|predicates| residual.is_some()
             && (self.projected == [false, false] || predicates.schema.fields().iter().all(|field| date_free(&field.data_type))))
-            && let Some(kernel) = ArrowPredicate::bind(&predicates.expression, &predicates.schema, context.memory())
-            && matches!(self.probe_residual_columns(table, &probe, hashed.as_ref(), predicates, &kernel, &mut matches), Ok(true))
+            && let ArrowPredicateAdmission::Bound(kernel) = ArrowPredicate::bind(&predicates.expression, &predicates.schema, context.memory())?
+            && self.probe_residual_columns(table, &probe, hashed.as_ref(), predicates, &kernel, &mut matches).is_ok()
         {
         } else {
             // A speculative pass can reach a later pair's error before an earlier pair's error.
@@ -686,7 +686,7 @@ impl Spec {
     fn probe_residual_columns(
         &self, table: &Table, probe: &ColumnBatch, hashed: Option<&HashedProbe<'_>>, residual: &Residual,
         kernel: &ArrowPredicate<'_>, matches: &mut InnerMatches,
-    ) -> Result<bool> {
+    ) -> Result<()> {
         const PAIRS_PER_PASS: usize = 1 << 16;
         let context = self.work.as_ref();
         let memory = context.memory();
@@ -710,19 +710,17 @@ impl Spec {
             }
             drop(probe_key);
             if candidates.rows.len() >= PAIRS_PER_PASS || row + 1 == probe.len {
-                if !self.residual_pass(table, probe, residual, kernel, &candidates.rows, first_row..row + 1, matches)? {
-                    return Ok(false);
-                }
+                self.residual_pass(table, probe, residual, kernel, &candidates.rows, first_row..row + 1, matches)?;
                 candidates = JoinPositions::new();
                 first_row = row + 1;
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
     fn residual_pass(&self, table: &Table, probe: &ColumnBatch, residual: &Residual, kernel: &ArrowPredicate<'_>,
-        candidates: &[ResidualCandidate], rows: Range<usize>, matches: &mut InnerMatches) -> Result<bool> {
+        candidates: &[ResidualCandidate], rows: Range<usize>, matches: &mut InnerMatches) -> Result<()> {
         let memory = self.work.memory();
         let (truths, _truths) = if candidates.is_empty() {
             (Vec::new(), None)
@@ -743,7 +741,7 @@ impl Spec {
                 columns.push(column);
             }
             let pairs_batch = ColumnBatch::settled(columns, candidates.len(), reservation)?;
-            let Some((truths, charge)) = kernel.truth(&pairs_batch, &self.execution)? else { return Ok(false); };
+            let (truths, charge) = kernel.truth(&pairs_batch, &self.execution)?;
             (truths, Some(charge))
         };
         let mut kept = candidates.iter().zip(truths).filter_map(|(candidate, truth)| {
@@ -755,7 +753,7 @@ impl Spec {
             }
             matches.end_row(row, memory)?;
         }
-        Ok(true)
+        Ok(())
     }
 
     async fn probe_membership(&self, table: &Table, probe: ColumnBatch, residual: Option<&PreparedResidual<'_>>) -> Result<Option<ColumnBatch>> {

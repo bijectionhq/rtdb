@@ -1050,6 +1050,32 @@ async fn empty_semantic_pages_prepare_filters_and_absent_input_preserves_global_
     assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
 }
 
+fn dangling_escape_like() -> Expr {
+    Expr::Like {
+        expr: Box::new(Expr::Literal(Value::Utf8("a".into()))),
+        pattern: Box::new(Expr::Literal(Value::Utf8("a\\".into()))),
+        escape: Some('\\'), case_insensitive: false, negated: false,
+    }
+}
+
+#[tokio::test]
+async fn an_aggregate_filter_that_does_not_bind_fails_the_build_even_over_absent_input() {
+    for groups in [vec![], vec![NamedExpr { field: field(2, LogicalType::Scalar(ScalarType::I64)), expr: schema().fields()[0].expression() }]] {
+        let execution = execution(1);
+        let baseline = execution.context.memory.used_bytes();
+        let schema = schema();
+        let aggregates = vec![count(3, Some(dangling_escape_like()))];
+        let input = Arc::new(Relation::new(schema.clone(), RelationNode::Values { rows: vec![] }).unwrap());
+        let output = Schema::new(groups.iter().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect()).unwrap();
+        let relation = Relation::new(output, RelationNode::Aggregate { input, groups: groups.clone(), aggregates: aggregates.clone() }).unwrap();
+        let runtime = EmittedRelation::derive(Arc::new(relation), &[], &execution.context.memory).unwrap();
+        let error = AggregateCursor::from_batches(Box::new(Batches(None)), false, schema, groups, aggregates, runtime, execution.clone())
+            .err().expect("a filter that does not bind is an error, never a per-row fallback");
+        assert_eq!(error.code, "rtdb.lang/invalid-escape-sequence");
+        assert_eq!(execution.context.memory.used_bytes(), baseline);
+    }
+}
+
 #[tokio::test]
 async fn grouping_full_hash_avoids_unreachable_cross_unit_equality() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();

@@ -184,25 +184,38 @@ pub struct ArrowPredicate<'a> {
     _reservation: Arc<MemoryReservation>,
 }
 
+/// How a column-wise predicate was admitted.
+pub enum ArrowPredicateAdmission<'a> {
+    Bound(ArrowPredicate<'a>),
+    /// The query budget cannot hold the bound program now; the caller evaluates the predicate row by row.
+    OverBudget,
+}
+
 impl<'a> ArrowPredicate<'a> {
+    /// Binds `expression` over `schema` under a reservation from `memory`.
+    /// A bind error, or a program that outgrows its allocation bound, is an error; only a budget refusal declines.
     pub fn bind(
         expression: &'a rtdb_plan::Expr,
         schema: &'a rtdb_plan::Schema,
         memory: &Arc<MemoryBudget>,
-    ) -> Option<Self> {
-        let bytes = rtdb_plan::expression_allocation_bound(expression)
-            .ok()?
-            .checked_mul(4)?
-            .checked_add(256)?;
-        let mut reservation = memory.try_reserve(bytes)?;
-        let program = Program::bind_builtin(expression, schema).ok()?;
-        let retained = program.retained_bytes().ok()?.checked_add(256)?;
-        Arc::get_mut(&mut reservation)?.shrink_to(retained).ok()?;
-        Some(Self {
+    ) -> Result<ArrowPredicateAdmission<'a>> {
+        let bytes = rtdb_plan::expression_allocation_bound(expression)?
+            .checked_mul(4)
+            .and_then(|bytes| bytes.checked_add(256))
+            .ok_or_else(size_error)?;
+        let Some(mut reservation) = memory.try_reserve(bytes) else {
+            return Ok(ArrowPredicateAdmission::OverBudget);
+        };
+        let program = Program::bind_builtin(expression, schema)?;
+        let retained = program.retained_bytes()?.checked_add(256).ok_or_else(size_error)?;
+        Arc::get_mut(&mut reservation)
+            .expect("A fresh predicate reservation has one owner")
+            .shrink_to(retained)?;
+        Ok(ArrowPredicateAdmission::Bound(Self {
             _marker: PhantomData,
             program,
             _reservation: reservation,
-        })
+        }))
     }
 
     /// Three-valued SQL truth for every row in `batch`.
@@ -210,7 +223,7 @@ impl<'a> ArrowPredicate<'a> {
         &self,
         batch: &ColumnBatch,
         execution: &ExpressionExecution,
-    ) -> Result<Option<(Vec<Option<bool>>, Arc<MemoryReservation>)>> {
+    ) -> Result<(Vec<Option<bool>>, Arc<MemoryReservation>)> {
         execution.context.check_cancelled()?;
         let reservation = execution.context.memory().reserve(
             batch
@@ -220,7 +233,7 @@ impl<'a> ArrowPredicate<'a> {
                 .ok_or_else(size_error)?,
         )?;
         let truths = execution.eval_program_truth(&self.program, batch)?;
-        Ok(Some((truths, reservation)))
+        Ok((truths, reservation))
     }
 }
 
@@ -474,19 +487,6 @@ pub fn project_group_keys(
     Ok((Box::new(input), output, groups))
 }
 
-pub fn aggregate_selection(
-    execution: &ExpressionExecution,
-    batch: &ColumnBatch,
-    filter: &Expr,
-    schema: &rtdb_plan::Schema,
-    _scope: &rtdb_budget::allocation::AllocationScope,
-) -> Result<Option<PredicateSelection>> {
-    let Ok(program) = Program::bind_builtin(filter, schema) else {
-        return Ok(None);
-    };
-    execution.eval_program_selection(&program, batch).map(Some)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -585,10 +585,44 @@ mod tests {
             (Expr::binary(BinaryOp::Eq, column.clone(), five.clone()), [Some(false), None, Some(true), Some(false)]),
             (Expr::binary(BinaryOp::NotEq, five, column), [Some(true), None, Some(false), Some(true)]),
         ] {
-            let bound = ArrowPredicate::bind(&predicate, &schema, &memory).unwrap();
-            let (truths, _charge) = bound.truth(&batch, &execution).unwrap().unwrap();
+            let ArrowPredicateAdmission::Bound(bound) = ArrowPredicate::bind(&predicate, &schema, &memory).unwrap() else {
+                panic!("an ample budget binds {predicate:?}");
+            };
+            let (truths, _charge) = bound.truth(&batch, &execution).unwrap();
             assert_eq!(truths, expected, "{predicate:?}");
         }
+    }
+
+    #[test]
+    fn a_column_predicate_that_does_not_bind_is_an_error_and_only_a_budget_refusal_declines() {
+        let ty = LogicalType::Scalar(ScalarType::Utf8);
+        let schema = Schema::new(vec![Field {
+            id: ColumnId(0),
+            name: "s".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: ty,
+        }])
+        .unwrap();
+        let like = |pattern: &str| Expr::Like {
+            expr: Box::new(schema.fields()[0].expression()),
+            pattern: Box::new(Expr::Literal(Value::Utf8(pattern.into()))),
+            escape: Some('\\'),
+            case_insensitive: false,
+            negated: false,
+        };
+
+        let ample = MemoryBudget::new(1 << 20);
+        let dangling = like("a\\");
+        let error = ArrowPredicate::bind(&dangling, &schema, &ample).err().expect("a dangling escape does not bind");
+        assert_eq!(error.code, "rtdb.lang/invalid-escape-sequence");
+        assert_eq!(ample.used_bytes(), 0);
+
+        let valid = like("a%");
+        assert!(matches!(ArrowPredicate::bind(&valid, &schema, &ample).unwrap(), ArrowPredicateAdmission::Bound(_)));
+        let exhausted = MemoryBudget::new(0);
+        assert!(matches!(ArrowPredicate::bind(&valid, &schema, &exhausted).unwrap(), ArrowPredicateAdmission::OverBudget));
     }
 
     #[test]

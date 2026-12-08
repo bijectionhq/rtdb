@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_eval::{ExpressionRow, Program}};
+use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_eval::Program};
 use rtdb_plan::{EmissionMode, Expr, Relation, RelationNode, Schema, SortExpr};
 use rtdb_columnar::{BatchWork, ColumnBatch, PredicateSelection};
 use rtdb_eval::parameters::BoundParameters;
-use crate::{expression_execution::{ExpressionContext, ExpressionExecution, OuterRows}, expressions::{BatchRow, aggregate_selection}, spill::{SpillFile, SpillReader, SpillRegion, SpillWriter}};
+use crate::{expression_execution::{ExpressionContext, ExpressionExecution, OuterRows}, expressions::admitted_predicate_selection, spill::{SpillFile, SpillReader, SpillRegion, SpillWriter}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, logical::LogicalType, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
@@ -100,18 +100,11 @@ impl AggregateWork for TestExecution {
             memory_bytes: options.sort_memory_bytes, top_k_rows: 12_800 }
     }
     fn sort_work(&self) -> Arc<dyn SortWork> { Arc::new(self.clone()) }
-    fn prepare_expression(&self, expression: &Expr, schema: &Schema, scope: &EvaluationScope) -> Result<Program> {
-        self.expressions.prepare_expression(expression, schema, scope)
-    }
-    fn select_predicate(&self, batch: &ColumnBatch, predicate: &Expr, schema: &Schema, scope: &EvaluationScope) -> Result<Option<PredicateSelection>> {
-        aggregate_selection(&self.expressions, batch, predicate, schema, scope)
+    fn filter_selection(&self, batch: &ColumnBatch, filter: &Program) -> Result<PredicateSelection> {
+        admitted_predicate_selection(batch, &self.expressions, filter)
     }
     async fn evaluate_constant(&self, scope: &EvaluationScope, expression: &Expr) -> Result<Value> {
         self.expressions.evaluate(scope, expression, &Schema::default(), &[]).await
-    }
-    async fn evaluate_filter_row(&self, scope: &EvaluationScope, invocation: &Program, batch: &ColumnBatch, row: usize) -> Result<Value> {
-        let input = BatchRow { batch, row, admit_dates: false };
-        self.expressions.evaluate_invocation_row(scope, invocation, ExpressionRow::Borrowed(&input)).await
     }
 }
 impl SortWork for TestExecution {

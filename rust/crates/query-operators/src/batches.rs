@@ -211,16 +211,12 @@ impl BatchCursor for BatchUnnest {
             let output = if let Some(position) = self.position {
                 crate::unnest::expand_list(&batch, position, ordinality, self.outer, context.as_ref())?
             } else {
-                let constructed = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution).await? {
-                    Some(column) => Some(column),
+                let (column, owner) = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution).await? {
+                    Some(column) => column,
                     None => self.execution.eval_expr_column(&self.expr, &self.schema, &batch)?,
                 };
-                if let Some((column, owner)) = constructed {
-                    let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
-                    Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::fault("rtdb.query/list-result", "An Arrow list constructor produced an unreadable list"))?)
-                } else {
-                    None
-                }
+                let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
+                Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::fault("rtdb.query/list-result", "An Arrow list constructor produced an unreadable list"))?)
             };
             if let Some(output) = output {
                 if output.len != 0 { return Ok(Some(output)); }

@@ -100,22 +100,12 @@ impl rtdb_query_operators::aggregate::AggregateWork for Execution {
 
     fn sort_work(&self) -> Arc<dyn SortWork> { SortRuntime::new(self.clone()) }
 
-    fn prepare_expression(&self, expression: &rtdb_plan::Expr, schema: &Schema, scope: &rtdb_budget::allocation::AllocationScope)
-        -> Result<rtdb_eval::Program> { self.prepare_expression(expression, schema, scope) }
-
-    fn select_predicate(&self, batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &Schema, scope: &rtdb_budget::allocation::AllocationScope)
-        -> Result<Option<rtdb_columnar::PredicateSelection>> {
-        rtdb_query_operators::expressions::aggregate_selection(&self.expressions(), batch, predicate, schema, scope)
+    fn filter_selection(&self, batch: &ColumnBatch, filter: &rtdb_eval::Program) -> Result<rtdb_columnar::PredicateSelection> {
+        rtdb_query_operators::expressions::admitted_predicate_selection(batch, &self.expressions(), filter)
     }
 
     async fn evaluate_constant(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr) -> Result<rtdb_value::value::Value> {
         self.evaluate(scope, expression, &Schema::default(), &[]).await
-    }
-
-    async fn evaluate_filter_row(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program,
-        batch: &ColumnBatch, row: usize) -> Result<rtdb_value::value::Value> {
-        let input = rtdb_query_operators::expressions::BatchRow { batch, row, admit_dates: false };
-        self.evaluate_invocation_row(scope, invocation, rtdb_eval::ExpressionRow::Borrowed(&input)).await
     }
 }
 

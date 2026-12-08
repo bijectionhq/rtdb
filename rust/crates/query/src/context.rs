@@ -1089,12 +1089,6 @@ impl Execution {
     pub async fn evaluate_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program, row: &[Value]) -> Result<Value> {
         self.expressions().evaluate_invocation(scope, invocation, row).await
     }
-    pub async fn evaluate_invocation_row(
-        &self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program,
-        row: rtdb_eval::ExpressionRow<'_>,
-    ) -> Result<Value> {
-        self.expressions().evaluate_invocation_row(scope, invocation, row).await
-    }
     pub async fn evaluate_list_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program, row: rtdb_eval::ExpressionRow<'_>) -> Result<Vec<Value>> {
         self.expressions().evaluate_list_invocation(scope, invocation, row).await
     }

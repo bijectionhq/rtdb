@@ -2,7 +2,7 @@ use std::{collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_lang::{is_true, sql_eq_in_timezone};
+use rtdb_lang::sql_eq_in_timezone;
 use rtdb_value::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
@@ -33,12 +33,9 @@ pub trait AggregateWork: KeyWork + Send + Clone + 'static {
     fn parameter(&self, index: usize) -> Result<Option<&Value>>;
     fn sort_options(&self) -> SortOptions;
     fn sort_work(&self) -> Arc<dyn SortWork>;
-    fn prepare_expression(&self, expression: &rtdb_plan::Expr, schema: &Schema, scope: &rtdb_budget::allocation::AllocationScope) -> Result<rtdb_eval::Program>;
-    fn select_predicate(&self, batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &Schema,
-        scope: &rtdb_budget::allocation::AllocationScope) -> Result<Option<PredicateSelection>>;
+    /// The rows of `batch` an aggregate's bound `FILTER` program selects.
+    fn filter_selection(&self, batch: &ColumnBatch, filter: &rtdb_eval::Program) -> Result<PredicateSelection>;
     async fn evaluate_constant(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr) -> Result<Value>;
-    async fn evaluate_filter_row(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_eval::Program,
-        batch: &ColumnBatch, row: usize) -> Result<Value>;
 
     fn scope(&self) -> Result<rtdb_budget::allocation::AllocationScope> { rtdb_budget::allocation::AllocationScope::new(self.memory()) }
 }
@@ -47,6 +44,8 @@ struct AggregateInput { batches: rtdb_columnar::BoxBatchCursor, projected: bool 
 
 pub struct AggregateCursor<W: AggregateWork> {
     input: Option<AggregateInput>, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>,
+    /// Each aggregate's `FILTER`, bound once when the operator is built; a bind error fails the build.
+    filters: Vec<Option<rtdb_eval::Program>>,
     runtime: Arc<dyn AggregateSchema>, execution: W,
 }
 
@@ -77,7 +76,10 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 }
             }
         }
-        Ok(Self { input: Some(input), schema, groups, aggregates, runtime, execution })
+        let filters = aggregates.iter()
+            .map(|aggregate| aggregate.filter.as_ref().map(|filter| rtdb_eval::Program::bind_builtin(filter, &schema)).transpose())
+            .collect::<Result<_>>()?;
+        Ok(Self { input: Some(input), schema, groups, aggregates, filters, runtime, execution })
     }
     fn positions(schema: &Schema, groups: &[NamedExpr], aggregates: &[AggregateExpr]) -> Option<Vec<usize>> {
         let mut positions = Vec::new();
@@ -111,8 +113,8 @@ impl<W: AggregateWork> AggregateCursor<W> {
             let positions = positions.as_ref().ok_or_else(|| invalid("aggregate-input", "A batch input reached an aggregate that reads whole rows"))?;
             let rows = Rows::columns(&batch, positions, projected, &self.execution)?;
             self.execution.check_cancelled()?;
-            for ((column, aggregate), types) in columns.iter_mut().zip(&self.aggregates).zip(self.runtime.aggregates()?) {
-                column.aggregate(rows, mapping, 1, aggregate, types, &self.schema, &self.execution).await?;
+            for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
+                column.aggregate(rows, mapping, 1, aggregate, filter.as_ref(), types, &self.schema, &self.execution).await?;
             }
         }
         Ok((columns, reservation))
@@ -153,8 +155,8 @@ impl<W: AggregateWork> AggregateCursor<W> {
             })?;
             let mapping = GroupMapping::Grouped(&mapping);
             let rows = Rows::columns(&batch, arguments, projected, context)?;
-            for ((column, aggregate), types) in columns.iter_mut().zip(&self.aggregates).zip(self.runtime.aggregates()?) {
-                column.aggregate(rows, mapping, index.len(), aggregate, types, &self.schema, &self.execution).await?;
+            for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
+                column.aggregate(rows, mapping, index.len(), aggregate, filter.as_ref(), types, &self.schema, &self.execution).await?;
             }
         }
         drop(batches);
@@ -357,20 +359,13 @@ impl AggregateColumn {
         let distinct = if aggregate.distinct && !matches!(aggregate.function,AggregateFunction::Min | AggregateFunction::Max) { Some(DistinctSeen::FirstBatch) } else { None };
         Ok(Self { accumulation,distinct })
     }
-    async fn aggregate(&mut self,input: Rows<'_>,mapping: GroupMapping<'_>,group_count: usize,aggregate: &AggregateExpr,types: &AggregateTypes,schema: &Schema,execution: &impl AggregateWork) -> Result<()> {
+    #[allow(clippy::too_many_arguments)]
+    async fn aggregate(&mut self,input: Rows<'_>,mapping: GroupMapping<'_>,group_count: usize,aggregate: &AggregateExpr,filter: Option<&rtdb_eval::Program>,types: &AggregateTypes,schema: &Schema,execution: &impl AggregateWork) -> Result<()> {
         let scope = execution.scope()?;
         let mut mask = AggregateMask::All;
-        if let Some(filter) = &aggregate.filter {
+        if let Some(filter) = filter {
             execution.check_cancelled()?;
-            if let Some(selection) = execution.select_predicate(input.batch, filter, schema, &scope)? {
-                mask = AggregateMask::Bitmap(selection);
-            } else {
-                let invocation = execution.prepare_expression(filter, schema, &scope)?;
-                for (row, selected) in mask.flags(input.len(), &scope)?.iter_mut().enumerate() {
-                    let row_scope = execution.scope()?;
-                    *selected = is_true(&execution.evaluate_filter_row(&row_scope, &invocation, input.batch, row).await?)?;
-                }
-            }
+            mask = AggregateMask::Bitmap(execution.filter_selection(input.batch, filter)?);
         }
         let argument = aggregate.argument.as_ref().map(|argument|argument_position(argument,schema)).transpose()?;
         if let Some(seen) = &mut self.distinct {

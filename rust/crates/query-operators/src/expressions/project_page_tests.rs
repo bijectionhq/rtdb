@@ -506,7 +506,7 @@ async fn arrow_wave4_selected_checked_arithmetic_reports_overflow() {
         ColumnBatch::settled(vec![column], len, context.memory().reserve(4096).unwrap()).unwrap()
     };
     let selected = batch(vec![(1, 0), (0, 0), (0, 1)]);
-    let (result, _owner) = execution.eval_expr_column(&expression, &schema, &selected).unwrap().unwrap();
+    let (result, _owner) = execution.eval_expr_column(&expression, &schema, &selected).unwrap();
     let expected = [Value::Null, Value::I64(42), Value::Null];
     assert_eq!((0..selected.len).map(|row| result.value(row).unwrap()).collect::<Vec<_>>(), expected);
     let selected = batch(vec![(0, 1), (0, 2), (0, 0)]);
