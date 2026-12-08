@@ -19,7 +19,7 @@ use super::{
     patch::read_metadata_patch,
     plan::{ErasePlan, Erased, Member, in_subtree},
 };
-use crate::ErasureStorage as DomainStorage;
+use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords, audited_name};
 #[cfg(any(test, feature = "test-support"))]
 use super::plan::family;
@@ -170,11 +170,11 @@ fn value_bearing(file: &publication::File) -> bool {
 }
 
 pub struct ErasureAudit<'a> {
-    storage: &'a DomainStorage,
+    storage: &'a ErasureStorage,
 }
 
 impl<'a> ErasureAudit<'a> {
-    pub fn over(storage: &'a DomainStorage) -> Self {
+    pub fn over(storage: &'a ErasureStorage) -> Self {
         Self { storage }
     }
 

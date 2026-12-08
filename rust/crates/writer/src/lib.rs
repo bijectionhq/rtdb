@@ -3,14 +3,14 @@
 mod acknowledged;
 pub mod due;
 pub mod flush_cut;
-pub mod domain;
+pub mod opener;
 mod multi;
 mod source_ingest;
 pub(crate) mod speculation;
 pub use source_ingest::start_source_ingest;
 pub use multi::BindSourceRequest;
 
-pub use domain::{CensusFenceReader, Collection, DomainId, DomainOptions, DomainStorage, TerminalRetentionReader};
+pub use opener::{CensusFenceReader, DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts};
 pub use multi::{
     Drained, EquivocationReport, FollowerSeed, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,
 };

@@ -90,8 +90,8 @@ rtdb-host	rust/crates/host/src/config/bounded.rs	struct EnvironmentValue	Parses 
 rtdb-host	rust/crates/host/src/config/bounded.rs	struct ParsedConfiguration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/bounded.rs	struct ParsedYamlDocument	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/bounded.rs	trait ConfigurationEnvironment	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/domain_storage.rs	struct DomainStorageSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/domain_storage.rs	struct PlaintextCacheSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/domain.rs	struct DomainSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/domain.rs	struct PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/hosted.rs	const HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	const APPLE_SYNC_SETTING	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	const QUERY_SPILL_LIMIT_SETTING	Parses or carries typed host startup configuration.
@@ -126,8 +126,8 @@ rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::ConfigurationEnvironme
 rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::EnvironmentValue	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::ParsedConfiguration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::ParsedYamlDocument	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use domain_storage::DomainStorageSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use domain_storage::PlaintextCacheSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/mod.rs	use domain::DomainSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/mod.rs	use domain::PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use hosted::HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use remotes::RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_engine	Parses or carries typed host startup configuration.
@@ -233,7 +233,9 @@ rtdb-host	rust/crates/host/src/node_assembly.rs	fn open	Installs the session, li
 rtdb-host	rust/crates/host/src/node_assembly.rs	fn open_with_memory	Installs the session, listeners, and derived artefact providers.
 rtdb-host	rust/crates/host/src/process.rs	const DRAIN_WITHIN	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	const KEY_RETIREMENT_ROLE	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	fn domain_storage	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/host/src/process.rs	fn node_domain	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/host/src/process.rs	struct NodeDomain	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/host/src/process.rs	struct PoolSeat	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process_runtime.rs	const WORKER_STACK_BYTES	Supplies the worker stack setting.
 rtdb-host	rust/crates/host/src/prometheus.rs	fn render	Renders registered host metrics for the exporter.
 rtdb-host	rust/crates/host/src/providers.rs	enum Certification	Assembles a process from its role's spec and its providers (Pass O).

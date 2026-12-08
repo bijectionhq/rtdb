@@ -34,7 +34,7 @@ impl Seats {
         }
         if !evidence.is_split() {
             let successor = Db(evidence.successor);
-            let buffers = self.databases.storage().buffers();
+            let buffers = self.databases.opener().buffers();
             let birth = rtdb_unit_store::crypt::lineage::child_birth(
                 buffers.object_store().as_ref(),
                 db.0,
@@ -58,7 +58,7 @@ impl Seats {
             (db, TerminalCut { position: evidence.cut_position, time_micros: evidence.cut_time_micros }),
             |source| (source.database, source.cut),
         );
-        let buffers = self.databases.storage().buffers();
+        let buffers = self.databases.opener().buffers();
 
         for (child, filter_digest) in &evidence.split_children {
             let not_reserved = || {

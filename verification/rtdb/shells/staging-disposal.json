@@ -13,7 +13,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "due recovery closes admission on a signed lower bound before draining": "let\\s+time\\s*=\\s*KeeperTime::new\\(&log\\)\\.witness\\(fresh_nonce\\(\\)\\)\\.await\\?;\\s*stages\\.close_expired\\(attempt,\\s*time\\.lower\\(\\)\\.0\\.div_euclid\\(1_000\\)\\)\\.await\\?;[\\s\\S]*?stages\\.drain\\(attempt,\\s*storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.await\\?;"
+        "due recovery closes admission on a signed lower bound before draining": "let\\s+time\\s*=\\s*KeeperTime::new\\(&log\\)\\.witness\\(fresh_nonce\\(\\)\\)\\.await\\?;\\s*stages\\.close_expired\\(attempt,\\s*time\\.lower\\(\\)\\.0\\.div_euclid\\(1_000\\)\\)\\.await\\?;[\\s\\S]*?stages\\.drain\\(attempt,\\s*self\\.databases\\.opener\\(\\)\\.store\\(\\)\\.as_ref\\(\\)\\)\\.await\\?;"
       }
     },
     {

@@ -379,10 +379,10 @@ impl Agent {
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
-        let workers = databases.workers().unwrap_or_else(|| MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(&databases.storage().options().wall)));
+        let workers = databases.workers().unwrap_or_else(|| MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(&databases.opener().settings().wall)));
         let membership = Arc::clone(workers.membership());
         let jobs = Arc::new(JobDispatcher::new(
-            Arc::clone(databases.storage().jobs()),
+            Arc::clone(databases.jobs()),
             workers,
             worker_client_tls(&identity)?,
         ));
@@ -392,7 +392,7 @@ impl Agent {
         let disposal = Arc::new(DisposalRunner::new(
             Arc::clone(&wall), cell_id.clone(), pool.clone(), registers.clone(), log.clone(), databases.clone(),
         ));
-        let domain = Domain::new(databases.storage().domain().as_str());
+        let domain = Domain::new(databases.opener().domain_name());
         let presence = Arc::new(NodePresence::new(Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options));
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
         // registry adds none of its own.

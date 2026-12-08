@@ -81,10 +81,10 @@ impl HeadAccess {
         let opened = if terminal {
             let hold = self.confirm_sealed_hold(reader, pool, database).await?;
             if hold.head != observed.head { return Err(changed().into()); }
-            reader.storage.sealed_reader_at_head(log.clone(), hold.head).await?
+            reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?
         } else {
-            let buffers = reader.storage.buffers();
-            reader.storage.reader_at_head(log.clone(), observed.head.clone(), buffers.object_store().as_ref(), None).await?
+            let buffers = reader.opener.buffers();
+            reader.opener.reader_at_head(log.clone(), observed.head.clone(), buffers.object_store().as_ref(), None).await?
         };
         Ok(Some(RowDeadlineRead { log, observed, handle: DatabaseHandle::open(opened), terminal, roots }))
     }
@@ -93,7 +93,7 @@ impl HeadAccess {
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid, key: FiredPosition,
     ) -> std::result::Result<Option<(u64, FiredRow)>, SealedChangesError> {
         let Some(read) = self.row_deadline_read(reader, pool, database, false).await? else { return Ok(None); };
-        let memory = &reader.storage.options().memory;
+        let memory = &reader.opener.settings().memory;
         let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, Db(database));
         let Some(row) = index.fired_at(read.roots.fired, key).await? else { return Ok(None); };
         let head = read.handle.current_head().await?;
@@ -115,7 +115,7 @@ impl HeadAccess {
         let head = read.handle.current_head().await?;
         if head.cut().basis.position() != cut { return Err(changed().into()); }
         let files = read.handle.files();
-        let memory = &reader.storage.options().memory;
+        let memory = &reader.opener.settings().memory;
         let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, Db(database));
         let mut pending = BTreeMap::new();
         for row in selected {
@@ -167,7 +167,7 @@ impl HeadAccess {
                 return Err(PendingRowDuesError::CursorExpired { last_restore });
             }
         }
-        let memory = &reader.storage.options().memory;
+        let memory = &reader.opener.settings().memory;
         let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, Db(database));
         let start_after = resume.map(|resume| resume.after);
         let mut fired_after = start_after;

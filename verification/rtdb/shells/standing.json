@@ -31,7 +31,7 @@
         "rust/crates/writer/src/multi/admission.rs",
         "rust/crates/writer/src/multi/suspension.rs",
         "rust/crates/writer/src/multi/adapter_submit.rs",
-        "rust/crates/writer/src/domain.rs"
+        "rust/crates/writer/src/opener.rs"
       ],
       "forbid": {
         "the writer performs no control-register I/O": "\\b(quarantines|suspensions|terminals|directory_registers)\\s*\\(|registers::quarantine"

@@ -20,6 +20,7 @@ use super::{
 };
 use crate::agent::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
+use rtdb_writer::reclaim::DomainReclaim as _;
 use crate::decide::{Outcome, Place};
 use crate::due::{AppDue, DuePurpose, PendingRelease, RowDeadlineDue};
 use crate::due_queue::SegmentSubject;
@@ -165,11 +166,11 @@ impl NodePoolDueWork {
 impl PoolDueWork for NodePoolDueWork {
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
-        self.databases.storage().run_erasures(&time, db.0).await
+        self.databases.collection().run_erasures(self.databases.opener(), &time, db.0).await
     }
 
     async fn collect(&self, db: Db) -> Result<()> {
-        self.databases.storage().collect_parked(&self.log, db.0).await
+        self.databases.collection().collect_parked(self.databases.opener(), &self.log, db.0).await
     }
 
     async fn dispose(&self, ended: LogEnded) -> Result<Option<Millis>> {
@@ -188,12 +189,11 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
-        self.databases.storage().close_fork_edge(&self.log.database(parent.0), child.0).await
+        self.databases.collection().close_fork_edge(self.databases.opener(), &self.log.database(parent.0), child.0).await
     }
 
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<()> {
-        let storage = self.databases.storage();
-        let stages = storage.fork_staging(child)?;
+        let stages = self.databases.collection().fork_staging(child)?;
         let Some(mut observed) = stages.observe(attempt).await? else {
             return Ok(());
         };
@@ -206,7 +206,7 @@ impl PoolDueWork for NodePoolDueWork {
             stages.close_expired(attempt, time.lower().0.div_euclid(1_000)).await?;
         }
         if !matches!(observed.value, ForkStagingPhase::Finished) {
-            stages.drain(attempt, storage.store().as_ref()).await?;
+            stages.drain(attempt, self.databases.opener().store().as_ref()).await?;
             let Some(settled) = stages.observe(attempt).await? else {
                 return Ok(());
             };

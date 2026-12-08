@@ -1820,22 +1820,12 @@ mod tests {
 
         struct NoopCollection;
         #[async_trait::async_trait]
-        impl rtdb_writer::Collection for NoopCollection {
-            async fn dispose(
-                &self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::PoolLog, _: rtdb_store::directory::log_ended::LogEnded,
-            ) -> Result<rtdb_writer::domain::DisposalStep> {
-                Ok(rtdb_writer::domain::DisposalStep::Gone)
-            }
-            async fn collect_parked(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::PoolLog, _: uuid::Uuid) -> Result<()> { Ok(()) }
-            async fn close_fork_edge(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::DatabaseLog, _: uuid::Uuid) -> Result<()> { Ok(()) }
-            async fn audit(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::KeeperTime, _: uuid::Uuid) -> Result<()> { Ok(()) }
-            async fn page_unfinished_drop(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::KeeperTime, _: uuid::Uuid, _: Option<rtdb_value::timestamp::Timestamp>) {}
-            async fn page_unread_suspension(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::KeeperTime, _: uuid::Uuid, _: u64, _: rtdb_value::timestamp::Timestamp) {}
+        impl rtdb_writer::reclaim::DomainReclaim for NoopCollection {
             async fn collect(
-                &self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::DatabaseLog,
+                &self, _: &rtdb_writer::DatabaseOpener, _: &rtdb_log::DatabaseLog,
                 _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
             ) -> Result<()> { Ok(()) }
-            async fn run_erasures(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::KeeperTime, _: uuid::Uuid) -> Result<()> { Ok(()) }
+            async fn run_erasures(&self, _: &rtdb_writer::DatabaseOpener, _: &rtdb_log::KeeperTime, _: uuid::Uuid) -> Result<()> { Ok(()) }
         }
         impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {
             fn followed_successors(
@@ -1887,9 +1877,8 @@ mod tests {
         };
         let (node, driver) = rtdb_session::node_runtime::Node::open_with_memory(node_options, services, node_memory, assembly).await.unwrap();
 
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
         let cell_memory = MemoryBudget::new(64 << 20);
-        let domain_options = rtdb_writer::DomainOptions {
+        let settings = rtdb_writer::DatabaseSettings {
             monotonic: rtdb_effects::system::monotonic(),
             wall: rtdb_effects::system::wall(),
             limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
@@ -1898,24 +1887,36 @@ mod tests {
             cache_bytes: 1 << 20,
             memory: Arc::clone(&cell_memory),
             buffer_bytes: 1 << 20,
-            disposal_pace: Duration::from_secs(5 * 60),
-            derived_kinds: Default::default(),
-            read_cache: None,
-            plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
             lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
             erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
-            erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
         let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).await.expect("a key home in memory opens");
-        let keys = Arc::new(rtdb_keys::memory::LocalKeyService::default());
-        let storage = rtdb_writer::DomainStorage::new(
-            rtdb_unit_store::crypt::StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, domain_options,
-            Arc::new(NoopCollection),
-        ).unwrap().with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
+        let (opened, _retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
+            .open_with_retirement(&rtdb_blob::StorageRoot::root())
+            .expect("a memory leaf opens at its root");
+        let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
+            opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,
+        ).expect("a unit store opens over the leaf");
+        let domain = rtdb_unit_store::crypt::StorageDomain::new("test").unwrap();
+        let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
+            rtdb_store::directory::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default())),
+            domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
+        );
+        let storage = rtdb_writer::DatabaseOpener::new(rtdb_writer::OpenerParts {
+            domain,
+            units,
+            keys: Arc::new(rtdb_keys::memory::LocalKeyService::default()),
+            settings,
+            parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+            incidents: Arc::default(),
+            reclaim: Arc::new(NoopCollection),
+            ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..Default::default() },
+        });
+        let store = Arc::clone(storage.store());
         let world = logkeeper_testkit::MemoryLog::world(Duration::from_millis(100));
         {
             let mut guard = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

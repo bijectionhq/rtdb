@@ -120,7 +120,7 @@ async fn a_scratch_database_refuses_to_run_jobs() {
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let scratch = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
-    let dispatcher = Arc::new(fixtures::jobs::without_workers(cell.storage()));
+    let dispatcher = Arc::new(fixtures::jobs::without_workers(cell.jobs()));
     assert_eq!(scratch.handle().run_jobs(dispatcher, fixtures::jobs::pacing(), Default::default()).await.unwrap_err().code, "rtdb/no-writer");
 }
 
@@ -622,11 +622,11 @@ async fn notes_tainted(writer: &Attachment) -> bool {
 
 /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.
 async fn rewrite_erasures(cell: &PlacedCell, id: Uuid, writer: &Attachment) {
-    let dispatcher = fixtures::jobs::without_workers(cell.storage());
+    let dispatcher = fixtures::jobs::without_workers(cell.jobs());
     let maintenance = writer.maintenance();
     maintenance.retained_root(None).await.unwrap();
     let root = maintenance.job_root().await.unwrap();
-    for request in cell.storage().jobs().compaction_requests(id, root).await.unwrap() {
+    for request in cell.jobs().compaction_requests(id, root).await.unwrap() {
         if let Some(reply @ rtdb_maintenance::jobs::JobReply::Built(_)) = dispatcher.dispatch(request.clone()).await.unwrap() {
             maintenance.accept_job(request, reply).await.unwrap();
         }

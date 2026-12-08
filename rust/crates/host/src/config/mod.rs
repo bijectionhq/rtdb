@@ -4,7 +4,7 @@ mod node;
 mod bounded;
 mod hosted;
 #[cfg(feature = "multi")]
-mod domain_storage;
+mod domain;
 #[cfg(feature = "multi")]
 mod egress;
 
@@ -18,7 +18,7 @@ pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguratio
 #[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]
-pub use domain_storage::{DomainStorageSettings, PlaintextCacheSettings};
+pub use domain::{DomainSettings, PlaintextCacheSettings};
 
 #[derive(Clone, Debug)]
 pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<PemIdentitySettings> }
@@ -133,7 +133,7 @@ pub struct NodeConfiguration {
     #[cfg(feature = "multi")]
     pub apple_sync: rtdb_store_fs::AppleSync,
     #[cfg(feature = "multi")]
-    pub domain_storage: DomainStorageSettings,
+    pub domain_storage: DomainSettings,
     /// The destinations this node's sources may reach (`egress`); an absent section denies every one.
     #[cfg(feature = "multi")]
     pub egress: rtdb_outbound::EgressPolicy,
@@ -231,7 +231,7 @@ impl NodeConfiguration {
             kafka: erasure_flag(&mut fields, "defaultKafkaErasure", "RTDB_DEFAULT_KAFKA_ERASURE", environment)?,
         };
         #[cfg(feature = "multi")]
-        let domain_storage = fields.take_nullable("domainStorage").map(DomainStorageSettings::decode).transpose()?.unwrap_or_default();
+        let domain_storage = fields.take_nullable("domainStorage").map(DomainSettings::decode).transpose()?.unwrap_or_default();
         #[cfg(feature = "multi")]
         let egress = egress::decode(fields.take_nullable("egress"))?;
         #[cfg(feature = "multi")]

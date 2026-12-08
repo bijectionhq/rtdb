@@ -25,7 +25,10 @@ use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, SpillConfig};
 use rtdb_erasure::ByReachability;
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
-use rtdb_writer::{DomainOptions, DomainStorage, domain::PlacedDomainInputs};
+use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts};
+use rtdb_cell::{CollectionParts, DomainCollection};
+use rtdb_maintenance::jobs::DomainJobs;
+use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_keys::lineage::LineageSecrets};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -50,58 +53,121 @@ pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 /// The process's `Keys` arm does not match its role (cross-pass X13-p).
 pub const KEY_RETIREMENT_ROLE: &str = "rtdb.host/key-retirement-role";
 
+/// A node's place in its pool, which its storage domain's databases report to and read from: the pool's registers,
+/// the pool, the node, and the cell whose terminal decisions retain roots.
+pub struct PoolSeat<'a> {
+    pub registers: &'a Registers,
+    pub pool: &'a rtdb_store::register::Pool,
+    pub node: &'a rtdb_store::register::NodeId,
+    pub cell: rtdb_store::register::Cell,
+}
+
+/// A node's storage domain, assembled over its provider: the writer's opener of its databases, the cell's collection
+/// of its objects, and its job planning.
+pub struct NodeDomain {
+    pub opener: DatabaseOpener,
+    pub collection: Arc<DomainCollection>,
+    pub jobs: Arc<DomainJobs>,
+}
+
 /// The storage domain over `media`, with `configuration`'s `domainStorage` engine settings, for a node (which disposes
 /// of its databases' key series and therefore requires `Keys::Retiring`). Its databases charge their memory to a scope
-/// of the process's `memory`. With `cache`, the node's disk cache, its immutable objects are read from that cache, then
-/// from the zone peer the cache consults, then from storage. Each database derives its iids from its fork family's
-/// lineage secret, from the domain's key home; its log records are sealed by Logkeeper's client under each segment's
-/// own key `K_S`.
-pub fn domain_storage(
+/// of the process's `memory`, report to and read from the pool `seat` names, and remember fork parents' roots in
+/// `parent_roots`. With `cache`, the node's disk cache, its immutable objects are read from that cache, then from the
+/// zone peer the cache consults, then from storage. Each database derives its iids from its fork family's lineage
+/// secret, from the domain's key home; its log records are sealed by Logkeeper's client under each segment's own key
+/// `K_S`.
+#[expect(clippy::too_many_arguments, reason = "the domain's media, caches, pool seat and repair mailbox are each the caller's")]
+pub fn node_domain(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
-    repairs: Arc<rtdb_fold_persisted::derived::DerivedRepairs>,
-) -> Result<DomainStorage> {
+    repairs: Arc<rtdb_fold_persisted::derived::DerivedRepairs>, seat: PoolSeat<'_>,
+    parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+) -> Result<NodeDomain> {
     let StorageMedia { domain, objects, keys, keyrings } = media;
     let Keys::Retiring(retirement) = keys else {
         return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A process over a storage domain disposes of its key series and needs the key retirement"));
     };
-    let (units, registers, object_retirement, options) = open_domain_parts(configuration, objects, keyrings, memory, cache, effects, true, repairs)?;
+    let OpenedObjects { opened, retirement: objects_retirement } = objects;
+    let Some(objects_retirement) = objects_retirement else {
+        return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A node over a storage domain needs the provider's retirement handle"));
+    };
     let keys = Arc::clone(retirement.service());
-    DomainStorage::from_units(domain, units, registers, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement, object_retirement))))
+    let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
+    let reach = ByReachability::new(retirement, rtdb_unit_store::retirement::ObjectRetirement::Provider(objects_retirement));
+    let incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents> = Arc::default();
+    let collection = Arc::new(DomainCollection::new(reach, CollectionParts {
+        domain: domain.clone(),
+        units: opened.units.clone(),
+        keys: Arc::clone(&keys),
+        options: rtdb_cell::erasure_options(
+            &opened.settings, configuration.domain_storage.collection_interval, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+        ),
+        registers: opened.registers,
+        incidents: Arc::clone(&incidents),
+        terminals: Some(rtdb_cell::databases::terminal_retention(seat.registers, seat.cell)),
+    }));
+    let ports = rtdb_cell::databases::pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
+    let opener = DatabaseOpener::new(OpenerParts {
+        domain: domain.clone(),
+        units: opened.units.clone(),
+        keys,
+        settings: opened.settings.clone(),
+        parent_roots,
+        incidents,
+        reclaim: collection.clone(),
+        ports,
+    });
+    let jobs = Arc::new(DomainJobs::new(
+        domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
+        collection.clone(), crate::node_assembly::default_derived_kinds(repairs)?, Arc::clone(&opened.settings.memory),
+        opened.settings.erase_ledger_bytes,
+    ));
+    Ok(NodeDomain { opener, collection, jobs })
 }
 
-/// The storage domain over `media`, for a compaction worker (which never disposes and therefore requires
-/// `Keys::Shared` and no provider retirement handle; Pass O §3.1, X13-p).
-pub(crate) fn worker_domain_storage(
+/// The job planning and building of the storage domain over `media`, for a compaction worker (which never disposes and
+/// therefore requires `Keys::Shared` and no provider retirement handle; Pass O §3.1, X13-p). A worker opens no database
+/// and collects nothing: it builds the jobs a writer dispatches to it.
+pub(crate) fn worker_jobs(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
-) -> Result<DomainStorage> {
+) -> Result<Arc<DomainJobs>> {
     let StorageMedia { domain, objects, keys, keyrings } = media;
-    let Keys::Shared(keys) = keys else {
+    let Keys::Shared(_) = keys else {
         return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A worker never disposes of key series and takes only a shared key service"));
     };
+    let OpenedObjects { opened, retirement } = objects;
+    if retirement.is_some() {
+        return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A worker never deletes objects and takes no provider retirement handle"));
+    }
+    let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
+    let page_cache = rtdb_writer::page_cache(opened.settings.cache_bytes, &opened.settings.memory);
     // A worker serves no reads, so nothing posts to its repair mailbox; a repair reaches it on the job request.
-    let (units, registers, _object_retirement, options) =
-        open_domain_parts(configuration, objects, keyrings, memory, cache, effects, false, Arc::default())?;
-    DomainStorage::from_units(domain, units, registers, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::without_retirement())))
+    Ok(Arc::new(DomainJobs::new(
+        domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
+        Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(Arc::default())?,
+        Arc::clone(&opened.settings.memory), opened.settings.erase_ledger_bytes,
+    )))
 }
 
-#[expect(clippy::too_many_arguments, reason = "the domain's media, keys, caches and repair mailbox are each the caller's")]
-fn open_domain_parts(
+/// A storage domain's units opened at its provider leaf, its reclaim registers in the provider's `RegisterSpace` (Pass L
+/// §3.1), never the unit store, which refuses a key outside its families, and the settings its databases open with.
+struct OpenedDomain {
+    units: UnitStore,
+    registers: rtdb_store::directory::Registers,
+    settings: DatabaseSettings,
+}
+
+fn open_domain(
     configuration: &NodeConfiguration,
-    objects: OpenedObjects,
+    domain: &rtdb_unit_store::crypt::StorageDomain,
+    opened: rtdb_blob::OpenedProvider,
     keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
     memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>,
     effects: &rtdb_effects::Effects,
-    expects_retirement: bool,
-    repairs: Arc<rtdb_fold_persisted::derived::DerivedRepairs>,
-) -> Result<(
-    rtdb_unit_store::unit_store::UnitStore,
-    Arc<dyn rtdb_store::ObjectStore>,
-    rtdb_unit_store::retirement::ObjectRetirement,
-    DomainOptions,
-)> {
+) -> Result<OpenedDomain> {
     let settings = &configuration.domain_storage;
     let plaintext_tier = match &settings.plaintext_cache {
         None => PlaintextTier::Off,
@@ -114,38 +180,24 @@ fn open_domain_parts(
             memory.scope(),
         ),
     };
-    // The domain's reclaim registers and fork staging live in the provider's `RegisterSpace` (Pass L §3.1),
-    // never the unit store, which refuses a key outside its families.
-    let OpenedObjects { opened, retirement } = objects;
-    let object_retirement = match (expects_retirement, retirement) {
-        (true, Some(retirement)) => rtdb_unit_store::retirement::ObjectRetirement::Provider(retirement),
-        (false, None) => rtdb_unit_store::retirement::ObjectRetirement::Store,
-        (true, None) => {
-            return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A node over a storage domain needs the provider's retirement handle"));
+    let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), plaintext_tier)?;
+    let units = match cache {
+        Some(cache) => {
+            let namespace = rtdb_blob::key::ObjectKey::new(format!("domain/{}", domain.as_str()))?;
+            units.with_disk_cache(Arc::clone(cache), namespace)
         }
-        (false, Some(_)) => {
-            return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A worker never deletes objects and takes no provider retirement handle"));
-        }
+        None => units,
     };
-    let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, Arc::clone(&keyrings), plaintext_tier.clone())?;
-    let registers: Arc<dyn rtdb_store::ObjectStore> =
-        Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers));
+    let registers = rtdb_store::directory::Registers::new(Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers)));
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(
         Arc::new(units.clone()),
         Arc::clone(keyrings.lineages()),
     ));
-    let options = DomainOptions::placed(PlacedDomainInputs {
-        monotonic: Arc::clone(effects.monotonic()),
-        wall: Arc::clone(effects.wall()),
-        memory: memory.scope(),
-        disposal_pace: settings.collection_interval,
-        derived_kinds: crate::node_assembly::default_derived_kinds(repairs)?,
-        read_cache: cache.cloned(),
-        plaintext_tier,
-        lineage_secrets,
-        erase_inflight: EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
-    });
-    Ok((units, registers, object_retirement, options))
+    let settings = DatabaseSettings::placed(
+        Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), memory.scope(), lineage_secrets,
+        EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
+    );
+    Ok(OpenedDomain { units, registers, settings })
 }
 
 struct NodeSettings {
@@ -331,8 +383,16 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let opened = async {
         let own_log = settings.logs.pools.of(&pool)?;
         let DomainMedia { storage, due_keys, credentials: _ } = domain;
-        let storage = domain_storage(
+        let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
+        let parent_roots = settings.logs.parent_roots.clone()
+            .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()));
+        let NodeDomain { opener, collection, jobs } = node_domain(
             &storage_configuration, storage, &settings.memory, server.disk_cache(), &effects, Arc::clone(server.derived_repairs()),
+            PoolSeat {
+                registers: &settings.registers, pool: &pool, node: &node_id,
+                cell: rtdb_store::register::Cell::new(own_log.scope.cell.as_str()),
+            },
+            parent_roots,
         )?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
@@ -342,15 +402,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.heads.attach_remote_footprint_roots(rtdb_cell::grant_roots::RemoteFootprintRoots::new(
             settings.registers.clone(), control_dialer, Arc::clone(effects.wall()),
         ));
-        settings.heads.attach_seal_history(rtdb_cell::seal_history::SealHistory::new(storage.buffers().object_store().clone(), storage.domain_name().into()));
-        settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(storage.clone()));
-        settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), storage.clone()));
-        let databases = rtdb_cell::databases::writer_databases(
-            storage, &settings.identity, &settings.registers, &pool,
-            settings.logs.parent_roots.clone(), own_log, Arc::clone(&membership),
-        );
+        settings.heads.attach_seal_history(rtdb_cell::seal_history::SealHistory::new(opener.buffers().object_store().clone(), opener.domain_name().into()));
+        settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(opener.clone()));
+        settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));
+        let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, &pool, Arc::clone(&membership));
         settings.heads.attach_sealed_changes_reader(rtdb_cell::head_access::SealedChangesReader::new(
-            pool.clone(), databases.storage().clone(),
+            pool.clone(), databases.opener().clone(),
         ));
         Ok::<_, Anomaly>((databases, roots, rotations))
     }.await;

@@ -244,6 +244,17 @@ impl ByReachability {
     }
 }
 
+/// The successors the domain's erase jobs recorded, which a worker's jobs and every database's heads read files through.
+impl rtdb_maintenance::jobs::SuccessorSource for ByReachability {
+    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
+        ByReachability::followed_successors(self, store, units, database)
+    }
+
+    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+        ByReachability::successors_through(self, store, units, database, chain)
+    }
+}
+
 fn report(domain: &str, db: uuid::Uuid, audit: &Audit) {
     tracing::info!(domain, database = %db, members = audit.members.len(),
         retirements = audit.retirements.values().sum::<usize>(), retiring_databases = audit.retirements.len(),

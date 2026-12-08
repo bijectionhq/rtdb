@@ -152,7 +152,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/config/domain_storage.rs"
+        "rust/crates/host/src/config/domain.rs"
       ],
       "require": {
         "cell configuration validates against the rewrite bound": "rtdb_fold_core::erasure::EraseInflight::new\\(erase_inflight,\\s+rtdb_fold_core::erasure::ERASE_REWRITE_BOUND\\)"

@@ -4,7 +4,7 @@ use logkeeper_contract::Head;
 use rtdb_log::{KeeperTime, PoolLog, Verdict, WitnessedDeadline, log_error};
 use rtdb_store::{register::{Cell, Db, Domain, Millis, Pool}, directory::log_ended::LogEnded};
 use {rtdb_effects::WallClock, rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp}};
-use rtdb_writer::domain::DisposalStep;
+use rtdb_erasure::DisposalStep;
 
 use crate::{databases::WriterDatabases, due_queue::{DueKind, DueMarker}, registers::Registers};
 
@@ -26,10 +26,10 @@ impl DisposalRunner {
     }
 
     pub(super) async fn audit(&self, db: DatabaseId) {
-        let storage = self.databases.storage();
-        let domain = Domain::new(storage.domain().as_str());
+        let opener = self.databases.opener();
+        let domain = Domain::new(opener.domain_name());
         let time = KeeperTime::new(&self.log.database(db.uuid()));
-        if let Err(error) = storage.audit_collection(&time, db.uuid()).await {
+        if let Err(error) = self.databases.collection().audit(opener, &time, db.uuid()).await {
             tracing::warn!(domain = domain.as_str(), database = %db.uuid(), code = %error.code, "A collection audit failed");
         }
     }
@@ -50,11 +50,11 @@ impl DisposalRunner {
             return step;
         }
         let now = crate::wall_millis(self.wall.as_ref());
-        let storage = self.databases.storage();
-        if storage.disposed(ended.db()).await? {
+        let opener = self.databases.opener();
+        if opener.disposed(ended.db()).await? {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
-        let domain = Domain::new(storage.domain().as_str());
+        let domain = Domain::new(opener.domain_name());
         forget_disposed_registers(&self.registers, &self.cell, &self.pool, &domain, db).await?;
         let time = KeeperTime::new(&self.log.database(ended.db()));
         collect_drop_record(&self.registers, &self.pool, db, now, &time).await
@@ -63,22 +63,22 @@ impl DisposalRunner {
     /// Pages `db`'s unfinished disposal against the deadline its drop act recorded in this pool, or unconditionally where
     /// that record cannot be read.
     async fn page_unfinished_drop(&self, db: uuid::Uuid) {
-        let storage = self.databases.storage();
+        let (opener, collection) = (self.databases.opener(), self.databases.collection());
         let time = KeeperTime::new(&self.log.database(db));
         match self.registers.control_records().dropped(&self.pool, Db(db)).await {
             Ok(Some(record)) => {
-                storage.page_unfinished_drop(&time, db, Some(Timestamp(record.unreadable_by_micros))).await;
+                collection.page_unfinished_drop(opener, &time, db, Some(Timestamp(record.unreadable_by_micros))).await;
             }
             Ok(None) => tracing::warn!(%db, "A disposal runs for a database whose drop records no deadline in this pool"),
             Err(error) => {
                 tracing::warn!(%db, code = %error.code, "A drop's deadline is unread; the unfinished disposal pages");
-                storage.page_unfinished_drop(&time, db, None).await;
+                collection.page_unfinished_drop(opener, &time, db, None).await;
             }
         }
     }
 
     async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
-        let step = self.databases.storage().dispose(&self.log, ended).await?;
+        let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended).await?;
         let now = crate::wall_millis(self.wall.as_ref());
         let next = disposal_retry(step, now);
         // A whole-database destroy can lift the hold before the expiry in the terminal register.

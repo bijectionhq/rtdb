@@ -301,7 +301,7 @@ impl Seats {
         // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over
         // it, and the parking node, which alone cached them, may be gone.
         if let Head::Cold(..) = &current.head.value {
-            self.databases.storage().parent_roots().remember(log.db.clone(), &current.head.value, self.own.verifier.as_ref());
+            self.databases.opener().parent_roots().remember(log.db.clone(), &current.head.value, self.own.verifier.as_ref());
         }
         let loss_birth = match &current.head.value {
             Head::Cold(image) => loss_birth(db, image)?,
@@ -430,7 +430,7 @@ impl Seats {
                 tail: Vec::new(),
             },
             Head::Hot { .. } => {
-                let buffers = self.databases.storage().buffers();
+                let buffers = self.databases.opener().buffers();
                 Won::failover(log, writer, buffers.object_store().as_ref(), won).await?
             }
             Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/open", "An ended head has no writer to open")),
@@ -489,7 +489,7 @@ impl Seats {
         // No capability to reseal with (an adapter handoff took it, or an earlier withdrawal): the head stays
         // `Hot{me}` with no writer here, which the next wake seals onward.
         let Some(withdrawn) = withdrawn? else { return Ok(Rolled::Released) };
-        let buffers = self.databases.storage().buffers();
+        let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();
         let won = match withdrawn.reseal(store.as_ref()).await {
             Ok(won) => won,
@@ -844,7 +844,7 @@ impl Seats {
     }
 
     async fn kept_fork_seal(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
-        let storage = self.databases.storage();
+        let storage = self.databases.opener();
         let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, at).await?;
         Ok(kept.map(|(_, seal)| seal))
     }
@@ -853,7 +853,7 @@ impl Seats {
         use rtdb_log::scoped_head::BirthOrigin;
         use rtdb_unit_store::crypt::lineage::{Birth, lineage};
 
-        let buffers = self.databases.storage().buffers();
+        let buffers = self.databases.opener().buffers();
         let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;
         Ok(manifest.born_of.map(|parent| match parent.birth {
             Birth::Fork { .. } => BirthOrigin::Fork(parent.database),
@@ -935,7 +935,7 @@ impl Seats {
 
     /// What survives `db`: its newest checkpoint, else its birth basis (Logkeeper's ruling 5).
     async fn durable(&self, db: Db) -> Result<Option<(DurablePoint, Bytes)>> {
-        let buffers = self.databases.storage().buffers();
+        let buffers = self.databases.opener().buffers();
         rtdb_fold_persisted::placed_roots::durable_point(buffers.object_store().as_ref(), db.0).await
     }
 
@@ -949,7 +949,7 @@ impl Seats {
         if let Some(existing) = self.observe(db).await? {
             return Err(decide::claim_refused(&name, db, &existing.head.value));
         }
-        let storage = self.databases.storage();
+        let storage = self.databases.opener();
         if storage.disposed(db.0).await? {
             return Err(Anomaly::new(AnomalyCategory::Conflict, decide::PLANNED_ENDED, format!("{name} is disposed")));
         }
@@ -973,7 +973,7 @@ impl Seats {
             BirthPlan::Created { window, census } => {
                 let cold = RootImage::empty_birth(*window, census.clone())?;
                 // Before the head: a failover finds the birth window only in this object.
-                let buffers = self.databases.storage().buffers();
+                let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::placed_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;
                 (cold.root, RootBasis::Empty)
             }
@@ -1047,7 +1047,7 @@ impl Seats {
 
     /// Writes `child`'s birth root object. A retry that finds the object a fork of `parent` published answers it.
     async fn publish_birth_root(&self, parent: Db, child: Db, cold: RootImage) -> Result<(Bytes, RootBasis)> {
-        let storage = self.databases.storage();
+        let storage = self.databases.opener();
         let buffers = storage.buffers();
         let store = buffers.object_store();
         match rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child.0, &cold).await {
@@ -1080,8 +1080,8 @@ impl Seats {
     ) -> Result<T> {
         let attempt = uuid::Uuid::new_v4();
         let token = attempt.simple().to_string();
-        let stages = self.databases.storage().fork_staging(child)?;
-        let wall = self.databases.storage().options().wall.now().as_millis().max(0);
+        let stages = self.databases.collection().fork_staging(child)?;
+        let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
         let mut due = DueMarker::of_db(self.pool.clone(), wall.saturating_add(super::millis(STAGING_BOUND)), DueKind::ForkStaging, child);
         due.id = format!("{child}.{token}");
         let preparing = stages.prepare(attempt, due.at).await?;
@@ -1117,7 +1117,7 @@ impl Seats {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(checkpoint, successor.0, birth_time).await?
             }
             DurablePoint::Fork { .. } | DurablePoint::Empty => {
-                let buffers = self.databases.storage().buffers();
+                let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, birth_time).await?
             }
         };
@@ -1125,7 +1125,7 @@ impl Seats {
             && let ColdRoot::Fork(fork) = cold.decode()?
             && let Some(image) = fork.checkpoint_image(parent)?
         {
-            self.databases.storage().parent_roots().remember_object(parent.db.clone(), &image);
+            self.databases.opener().parent_roots().remember_object(parent.db.clone(), &image);
         }
         Ok((cold.root, basis))
     }
@@ -1231,7 +1231,7 @@ impl Seats {
             }
             Place::Here | Place::Parked { .. } => {}
         }
-        let storage = self.databases.storage();
+        let storage = self.databases.opener();
         let buffers = storage.buffers();
         let database = storage.reader_at_head(log.clone(), head, buffers.object_store().as_ref(), None).await?;
         Ok((epoch, database.resolve_restore_time(&log, Timestamp(as_of_micros)).await?))

@@ -189,7 +189,7 @@ fn a_domain_storage_section_names_the_collection_and_job_cadence_and_no_medium()
     assert_eq!(settings.job_interval, Duration::from_secs(10));
 
     let defaults = decode("server: null").unwrap().domain_storage;
-    assert_eq!(defaults, rtdb_host::config::DomainStorageSettings::default(), "an absent section takes every default");
+    assert_eq!(defaults, rtdb_host::config::DomainSettings::default(), "an absent section takes every default");
     assert_eq!(defaults.collection_interval, Duration::from_secs(10 * 60));
     assert_eq!(defaults.job_interval, Duration::from_secs(30));
     assert!(decode(&DOMAIN_STORAGE.replace("  jobInterval: PT10S\n", "  jobInterval: PT10S\n  retiredGenerationGrace: P2D\n")).is_err(),
@@ -519,7 +519,17 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
         keyrings: rtdb_keys::memory::boot_clock_keyrings(),
     };
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
-    let refused = rtdb_host::process::domain_storage(&configuration, media, &memory, None, &rtdb_effects::system::effects(), Default::default()).err().unwrap();
+    let registers = rtdb_cell::registers::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default()));
+    let seat = rtdb_host::process::PoolSeat {
+        registers: &registers,
+        pool: &rtdb_store::register::Pool::new("pool-a"),
+        node: &rtdb_store::register::NodeId::new("node"),
+        cell: rtdb_store::register::Cell::new("cell"),
+    };
+    let roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
+    let refused = rtdb_host::process::node_domain(
+        &configuration, media, &memory, None, &rtdb_effects::system::effects(), Default::default(), seat, roots,
+    ).err().unwrap();
     assert_eq!(refused.code, rtdb_host::process::KEY_RETIREMENT_ROLE);
 }
 

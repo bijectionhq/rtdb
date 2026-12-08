@@ -93,7 +93,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "claiming a database checks its head before any storage evidence": "pub\\s+async\\s+fn\\s+require_unclaimed\\(\\&self,\\s*db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+name\\s*=\\s*db\\.to_string\\(\\);\\s*if\\s+let\\s+Some\\(existing\\)\\s*=\\s*self\\.observe\\(db\\)\\.await\\?\\s*\\{\\s*return\\s+Err\\(decide::claim_refused\\(&name,\\s*db,\\s*&existing\\.head\\.value\\)\\);\\s*\\}\\s*let\\s+storage\\s*=\\s*self\\.databases\\.storage\\(\\);\\s*if\\s+storage\\.disposed\\(db\\.0\\)\\.await\\?"
+        "claiming a database checks its head before any storage evidence": "pub\\s+async\\s+fn\\s+require_unclaimed\\(\\&self,\\s*db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+name\\s*=\\s*db\\.to_string\\(\\);\\s*if\\s+let\\s+Some\\(existing\\)\\s*=\\s*self\\.observe\\(db\\)\\.await\\?\\s*\\{\\s*return\\s+Err\\(decide::claim_refused\\(&name,\\s*db,\\s*&existing\\.head\\.value\\)\\);\\s*\\}\\s*let\\s+storage\\s*=\\s*self\\.databases\\.opener\\(\\);\\s*if\\s+storage\\.disposed\\(db\\.0\\)\\.await\\?"
       }
     },
     {
@@ -109,7 +109,7 @@
         "rust/crates/cell/src/agent/disposal.rs"
       ],
       "require": {
-        "a still marked disposal leaves its timer armed": "let\\s+step\\s*=\\s*self\\.dispose_step\\(ended\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s*\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}\\s*let\\s+now\\s*=\\s*crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let\\s+storage\\s*=\\s*self\\.databases\\.storage\\(\\);\\s*if\\s+storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(now\\s*\\+\\s*DISPOSAL_RETRY_MS\\)\\);\\s*\\}"
+        "a still marked disposal leaves its timer armed": "let\\s+step\\s*=\\s*self\\.dispose_step\\(ended\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s*\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}\\s*let\\s+now\\s*=\\s*crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let\\s+opener\\s*=\\s*self\\.databases\\.opener\\(\\);\\s*if\\s+opener\\.disposed\\(ended\\.db\\(\\)\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(now\\s*\\+\\s*DISPOSAL_RETRY_MS\\)\\);\\s*\\}"
       }
     },
     {

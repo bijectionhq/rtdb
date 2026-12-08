@@ -331,7 +331,7 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
 
     let cell = Cell::new();
     let fence = Arc::new(TestCensusFence::default());
-    let shared_logs = cell.logs.with_storage(cell.storage.clone().with_census_fence_reader(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>));
+    let shared_logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>)));
     shared_logs.create(DATABASE).await.unwrap();
     shared_logs.set_time(10_000);
     let mut writer = shared_logs.writer(DATABASE, 1).await.unwrap();

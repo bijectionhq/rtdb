@@ -48,7 +48,7 @@ pub mod due;
 pub mod due_queue;
 pub mod due_runner;
 mod erasure_bridge;
-pub use erasure_bridge::{DomainCollection, erasure_storage};
+pub use erasure_bridge::{CollectionParts, DomainCollection, TerminalRetentionReader, erasure_options};
 pub(crate) mod fresh;
 pub mod head_access;
 pub mod head_evidence;

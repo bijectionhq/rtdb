@@ -1,121 +1,180 @@
-//! Bridge between `rtdb-writer`'s [`DomainStorage`]/[`Collection`] port and `rtdb-erasure`'s
-//! writer-independent [`ErasureStorage`]/[`ByReachability`] executors.
+//! The storage domain's collection side: `rtdb-erasure`'s writer-independent [`ByReachability`] executor over the
+//! domain's units and reclaim registers, serving `rtdb-writer`'s [`DomainReclaim`] port and the cell's disposal,
+//! parked collection, fork-edge closing and erase timers.
 
 use std::sync::Arc;
 
 use logkeeper_contract::{Head, Versioned};
-use rtdb_erasure::{ByReachability, DisposalStep as ErasureDisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
+use rtdb_erasure::{ByReachability, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 use rtdb_fold_persisted::catalog::{Successors, roots::FollowedSuccessors};
-use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, restorable_floor::RestorableFloor};
-use rtdb_store::directory::log_ended::LogEnded;
-use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
+use rtdb_maintenance::jobs::SuccessorSource;
+use rtdb_observe::reclaim::ReclaimIncidents;
+use rtdb_store::{directory::{Registers, log_ended::LogEnded}, fork_upload::staging::ForkStaging, register::Db};
+use rtdb_unit_store::{
+    ObjectStore,
+    crypt::{KeyService, StorageDomain, lineage_secrets::KeyHomeLineageSecrets},
+    unit_store::UnitStore,
+};
 use rtdb_value::{error::Result, timestamp::Timestamp};
-use rtdb_writer::{Collection, DomainStorage, domain::DisposalStep};
+use rtdb_writer::{DatabaseOpener, DatabaseSettings, reclaim::DomainReclaim};
 use uuid::Uuid;
 
-struct WriterParkedFloor(DomainStorage);
-
+/// Passive port answering whether a database's terminal decision retains its root through `through`.
 #[async_trait::async_trait]
-impl ParkedFloorReader for WriterParkedFloor {
-    async fn retention_floor(
-        &self,
-        log: &DatabaseLog,
-        head: &Versioned<Head>,
-        witnessed: Timestamp,
-    ) -> Result<RestorableFloor> {
-        let database = self.0.reader_at_head(log.clone(), head.clone(), self.0.store().as_ref(), None).await?;
-        database.retention_floor(Some(witnessed)).await
-    }
+pub trait TerminalRetentionReader: Send + Sync {
+    async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool>;
+}
 
-    async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {
-        self.0.retains_terminal_root(database, through).await
+/// What a domain's collection is built from: each field is the assembly's.
+pub struct CollectionParts {
+    pub domain: StorageDomain,
+    /// The domain's units as stored, the same the domain's opener reads.
+    pub units: UnitStore,
+    /// The domain's key service, whose series disposal destroys through the executor's retirement.
+    pub keys: Arc<dyn KeyService>,
+    pub options: ErasureOptions,
+    /// The domain's reclaim registers and fork staging, in the provider's register space.
+    pub registers: Registers,
+    /// The node's reclaim incident counters, the same its opener's databases count on.
+    pub incidents: Arc<ReclaimIncidents>,
+    /// Whether a terminal decision retains a database's root; `None` retains none.
+    pub terminals: Option<Arc<dyn TerminalRetentionReader>>,
+}
+
+/// Passive: the storage domain's collection and erase passes, as the cell's timers and agents ask for them and as the
+/// domain's writers ask through [`DomainReclaim`].
+pub struct DomainCollection {
+    reach: ByReachability,
+    domain: StorageDomain,
+    units: UnitStore,
+    store: Arc<dyn ObjectStore>,
+    keys: Arc<dyn KeyService>,
+    options: ErasureOptions,
+    /// Each database's fork family, through the birth records the units hold, for its custody group keys.
+    families: KeyHomeLineageSecrets,
+    registers: Registers,
+    incidents: Arc<ReclaimIncidents>,
+    terminals: Option<Arc<dyn TerminalRetentionReader>>,
+}
+
+/// The erase and collection settings of a domain whose databases are opened with `settings`.
+pub fn erasure_options(
+    settings: &DatabaseSettings, disposal_pace: std::time::Duration, erase_audit_pages: usize,
+) -> ErasureOptions {
+    ErasureOptions {
+        cache_bytes: settings.cache_bytes,
+        memory: Arc::clone(&settings.memory),
+        buffer_bytes: settings.buffer_bytes,
+        monotonic: Arc::clone(&settings.monotonic),
+        wall: Arc::clone(&settings.wall),
+        disposal_pace,
+        lineage_secrets: Arc::clone(&settings.lineage_secrets),
+        erase_ledger_bytes: settings.erase_ledger_bytes,
+        erase_audit_pages,
     }
 }
 
-/// Projects `rtdb-writer`'s [`DomainStorage`] onto `rtdb-erasure`'s passive [`ErasureStorage`].
-pub fn erasure_storage(storage: &DomainStorage) -> ErasureStorage {
-    let options = storage.options();
-    ErasureStorage::new(
-        storage.domain(),
-        Arc::clone(storage.store()),
-        Arc::clone(storage.keys()),
-        ErasureOptions {
-            cache_bytes: options.cache_bytes,
-            memory: Arc::clone(&options.memory),
-            buffer_bytes: options.buffer_bytes,
-            monotonic: Arc::clone(&options.monotonic),
-            wall: Arc::clone(&options.wall),
-            disposal_pace: options.disposal_pace,
-            lineage_secrets: Arc::clone(&options.lineage_secrets),
-            erase_ledger_bytes: options.erase_ledger_bytes,
-            erase_audit_pages: options.erase_audit_pages,
-        },
-        storage.families().clone(),
-        storage.units().clone(),
-        storage.reclaim_registers().clone(),
-        Arc::clone(storage.incidents()),
-        Arc::new(WriterParkedFloor(storage.clone())),
-    )
+impl DomainCollection {
+    pub fn new(reach: ByReachability, parts: CollectionParts) -> Self {
+        let CollectionParts { domain, units, keys, options, registers, incidents, terminals } = parts;
+        let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
+        let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(units.keys().lineages()));
+        Self { reach, domain, units, store, keys, options, families, registers, incidents, terminals }
+    }
+
+    /// The domain's passes as `rtdb-erasure` runs them, reading a parked database's floor through `opener`.
+    pub fn erasure(&self, opener: &DatabaseOpener) -> ErasureStorage {
+        ErasureStorage::new(
+            self.domain.clone(),
+            Arc::clone(&self.store),
+            Arc::clone(&self.keys),
+            self.options.clone(),
+            self.families.clone(),
+            self.units.clone(),
+            self.registers.clone(),
+            Arc::clone(&self.incidents),
+            Arc::new(OpenedParkedFloor { opener: opener.clone(), terminals: self.terminals.clone() }),
+        )
+    }
+
+    pub fn families(&self) -> &KeyHomeLineageSecrets {
+        &self.families
+    }
+
+    pub fn reclaim_registers(&self) -> &Registers {
+        &self.registers
+    }
+
+    pub fn options(&self) -> &ErasureOptions {
+        &self.options
+    }
+
+    pub fn fork_staging(&self, database: Db) -> Result<ForkStaging> {
+        ForkStaging::new(self.registers.objects(), self.domain.as_str(), database)
+    }
+
+    pub async fn dispose(&self, opener: &DatabaseOpener, pool: &PoolLog, ended: LogEnded) -> Result<DisposalStep> {
+        self.reach.dispose(&self.erasure(opener), pool, ended).await
+    }
+
+    pub async fn collect_parked(&self, opener: &DatabaseOpener, pool: &PoolLog, db: Uuid) -> Result<()> {
+        self.reach.collect_parked(&self.erasure(opener), pool, db).await
+    }
+
+    pub async fn close_fork_edge(&self, opener: &DatabaseOpener, parent: &DatabaseLog, child: Uuid) -> Result<()> {
+        self.reach.close_fork_edge(&self.erasure(opener), parent, child).await
+    }
+
+    pub async fn audit(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid) -> Result<()> {
+        self.reach.audit(&self.erasure(opener), time, db).await
+    }
+
+    pub async fn page_unfinished_drop(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
+        self.reach.page_unfinished_drop(&self.erasure(opener), time, db, deadline).await;
+    }
+
+    pub async fn page_unread_suspension(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
+        self.reach.page_unread_suspension(&self.erasure(opener), time, db, end, erase_by).await;
+    }
 }
 
-/// Adapts `rtdb-erasure`'s writer-independent [`ByReachability`] executor to `rtdb-writer`'s
-/// [`Collection`] port at the cell/host boundary.
-pub struct DomainCollection(pub ByReachability);
-
 #[async_trait::async_trait]
-impl Collection for DomainCollection {
-    async fn dispose(&self, storage: &DomainStorage, pool: &PoolLog, ended: LogEnded) -> Result<DisposalStep> {
-        let erasure = erasure_storage(storage);
-        Ok(match self.0.dispose(&erasure, pool, ended).await? {
-            ErasureDisposalStep::Gone => DisposalStep::Gone,
-            ErasureDisposalStep::Deferred => DisposalStep::Deferred,
-            ErasureDisposalStep::Remaining { until } => DisposalStep::Remaining { until },
-        })
+impl DomainReclaim for DomainCollection {
+    async fn collect(&self, opener: &DatabaseOpener, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
+        self.reach.collect(&self.erasure(opener), log, head).await
     }
 
-    async fn collect_parked(&self, storage: &DomainStorage, pool: &PoolLog, db: Uuid) -> Result<()> {
-        let erasure = erasure_storage(storage);
-        self.0.collect_parked(&erasure, pool, db).await
-    }
-
-    async fn close_fork_edge(&self, storage: &DomainStorage, parent: &DatabaseLog, child: Uuid) -> Result<()> {
-        let erasure = erasure_storage(storage);
-        self.0.close_fork_edge(&erasure, parent, child).await
-    }
-
-    async fn audit(&self, storage: &DomainStorage, time: &KeeperTime, db: Uuid) -> Result<()> {
-        let erasure = erasure_storage(storage);
-        self.0.audit(&erasure, time, db).await
-    }
-
-    async fn page_unfinished_drop(&self, storage: &DomainStorage, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
-        let erasure = erasure_storage(storage);
-        self.0.page_unfinished_drop(&erasure, time, db, deadline).await;
-    }
-
-    async fn page_unread_suspension(&self, storage: &DomainStorage, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
-        let erasure = erasure_storage(storage);
-        self.0.page_unread_suspension(&erasure, time, db, end, erase_by).await;
-    }
-
-    async fn collect(&self, storage: &DomainStorage, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
-        let erasure = erasure_storage(storage);
-        self.0.collect(&erasure, log, head).await
-    }
-
-    async fn run_erasures(&self, storage: &DomainStorage, time: &KeeperTime, issuer: Uuid) -> Result<()> {
-        let erasure = erasure_storage(storage);
-        self.0.run_erasures(&erasure, time, issuer).await
+    async fn run_erasures(&self, opener: &DatabaseOpener, time: &KeeperTime, issuer: Uuid) -> Result<()> {
+        self.reach.run_erasures(&self.erasure(opener), time, issuer).await
     }
 }
 
 impl SuccessorSource for DomainCollection {
     fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
-        self.0.followed_successors(store, units, database)
+        self.reach.followed_successors(store, units, database)
     }
 
     fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
-        self.0.successors_through(store, units, database, chain)
+        self.reach.successors_through(store, units, database, chain)
+    }
+}
+
+/// A parked database's floor, read by opening it at its head through the domain's opener.
+struct OpenedParkedFloor {
+    opener: DatabaseOpener,
+    terminals: Option<Arc<dyn TerminalRetentionReader>>,
+}
+
+#[async_trait::async_trait]
+impl ParkedFloorReader for OpenedParkedFloor {
+    async fn retention_floor(&self, log: &DatabaseLog, head: &Versioned<Head>, witnessed: Timestamp) -> Result<RestorableFloor> {
+        let database = self.opener.reader_at_head(log.clone(), head.clone(), self.opener.store().as_ref(), None).await?;
+        database.retention_floor(Some(witnessed)).await
+    }
+
+    async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {
+        let Some(terminals) = self.terminals.as_ref() else { return Ok(false) };
+        terminals.retains_terminal_root(database, through).await
     }
 }

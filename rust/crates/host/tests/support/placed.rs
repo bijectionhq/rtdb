@@ -12,7 +12,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_maintenance::jobs::{JobDispatcher, WorkerDirectory};
-use rtdb_writer::DomainId;
+use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_value::names::NodeId;
 use rtdb_fold_persisted::HeadState;
 
@@ -87,7 +87,7 @@ struct InProcess;
 
 #[async_trait]
 impl WorkerDirectory for InProcess {
-    async fn workers(&self, _: &DomainId) -> Result<Vec<(NodeId, SocketAddr)>> {
+    async fn workers(&self, _: &StorageDomain) -> Result<Vec<(NodeId, SocketAddr)>> {
         Ok(Vec::new())
     }
 }
@@ -159,7 +159,7 @@ impl Placed {
             .with_safe_default_protocol_versions().unwrap()
             .with_root_certificates(rustls::RootCertStore::empty())
             .with_no_client_auth();
-        let jobs = JobDispatcher::new(Arc::clone(cell.storage().jobs()), Arc::new(InProcess), Arc::new(tls));
+        let jobs = JobDispatcher::new(Arc::clone(cell.jobs()), Arc::new(InProcess), Arc::new(tls));
         Self {
             node, cell, clock, jobs, driver: tokio::spawn(driver.run()),
             attached: Mutex::default(), epochs: AtomicI64::new(1), keys: AtomicI64::new(1),
@@ -273,8 +273,8 @@ impl Placed {
         let cancellation = CancellationToken::new();
         loop {
             let Some(root) = serving.maintenance().job_root().await else { return };
-            let mut requests = self.cell.storage().jobs().compaction_requests(db_id, root).await.unwrap();
-            requests.extend(self.cell.storage().jobs().artefact_requests(db_id, root, &cancellation).await.unwrap());
+            let mut requests = self.cell.jobs().compaction_requests(db_id, root).await.unwrap();
+            requests.extend(self.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap());
             let mut applied = false;
             for request in requests {
                 if let Some(reply @ JobReply::Built(_)) = self.jobs.dispatch(request.clone()).await.unwrap() {

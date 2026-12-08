@@ -21,7 +21,7 @@ use super::{
     patch::{FileView, Patcher, WrittenPatch},
     plan::{ErasePlan, Erased, Member, RootPages, in_subtree},
 };
-use crate::ErasureStorage as DomainStorage;
+use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
 /// How many times a pass rebuilds an erase whose keyring swap another erase's successor refused, before it leaves the
@@ -47,12 +47,12 @@ impl PublishedPatches {
 }
 
 pub(super) struct EraseSwap<'a> {
-    storage: &'a DomainStorage,
+    storage: &'a ErasureStorage,
     time: &'a KeeperTime,
 }
 
 impl<'a> EraseSwap<'a> {
-    pub(super) fn over(storage: &'a DomainStorage, time: &'a KeeperTime) -> Self {
+    pub(super) fn over(storage: &'a ErasureStorage, time: &'a KeeperTime) -> Self {
         Self { storage, time }
     }
 

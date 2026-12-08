@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{ErasureIncident, corrupt, sealed_object, swap::successors_over, unsealed};
-use crate::ErasureStorage as DomainStorage;
+use crate::ErasureStorage;
 use rtdb_fold_persisted::ledger::erase_ledger;
 
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
@@ -150,11 +150,11 @@ pub(super) struct WrittenPatch {
 }
 
 pub(super) struct Patcher<'a> {
-    storage: &'a DomainStorage,
+    storage: &'a ErasureStorage,
 }
 
 impl<'a> Patcher<'a> {
-    pub(super) fn over(storage: &'a DomainStorage) -> Self {
+    pub(super) fn over(storage: &'a ErasureStorage) -> Self {
         Self { storage }
     }
 

@@ -42,6 +42,7 @@ memmap2.workspace = true
 [dev-dependencies]
 logkeeper-contract.workspace = true
 logkeeper-testkit.workspace = true
+rtdb-blob.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true

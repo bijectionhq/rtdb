@@ -22,7 +22,7 @@ use tokio::net::TcpListener;
 
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
-use crate::process::{PeerCache, join, worker_domain_storage};
+use crate::process::{PeerCache, join, worker_jobs};
 use crate::providers::WorkerProviders;
 use crate::spec::WorkerSections;
 
@@ -47,8 +47,8 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         )?),
         None => None,
     };
-    let domain_storage = match worker_domain_storage(&configuration, storage, &memory, disk.as_ref(), &effects) {
-        Ok(storage) => storage,
+    let jobs = match worker_jobs(&configuration, storage, &memory, disk.as_ref(), &effects) {
+        Ok(jobs) => jobs,
         Err(error) => {
             if let Some(disk) = disk {
                 disk.close_and_wait().await;
@@ -56,7 +56,6 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             return Err(error);
         }
     };
-    let jobs = Arc::clone(domain_storage.jobs());
     let listener = match TcpListener::bind(listen).await.map_err(io) {
         Ok(listener) => listener,
         Err(error) => {

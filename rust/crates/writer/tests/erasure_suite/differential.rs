@@ -8,11 +8,10 @@ use std::time::Duration;
 
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_keys::memory::LocalKeyService;
-use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
+use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::HeadState;
 use rtdb_fold_persisted::persisted::visit_full_trie_events;
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use {rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_budget::memory::MemoryBudget};
@@ -64,10 +63,9 @@ const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 
 #[tokio::test]
 async fn the_same_workload_answers_the_same_before_and_after_reopen() {
-    let store = Arc::new(MemoryStore::default());
     let time = Arc::new(AtomicI64::new(10));
     let memory = MemoryBudget::new(64 << 20);
-    let options = DomainOptions {
+    let settings = DatabaseSettings {
         monotonic: rtdb_effects::system::monotonic(),
         wall: rtdb_effects::manual::SharedWall::over(Arc::clone(&time)),
         limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
@@ -76,24 +74,42 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         cache_bytes: 1 << 20,
         memory: Arc::clone(&memory),
         buffer_bytes: 1 << 20,
-        disposal_pace: Duration::from_secs(60),
-        derived_kinds: Default::default(),
-        read_cache: None,
-        plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
         lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
         erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
-        erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
         adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
     };
+    let (opened, object_retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
+        .open_with_retirement(&rtdb_blob::StorageRoot::root())
+        .expect("a memory leaf opens at its root");
+    let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
+        opened, rtdb_keys::memory::boot_clock_keyrings(), rtdb_unit_store::unit_store::PlaintextTier::Off,
+    ).expect("a unit store opens over the leaf");
     let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_reclaim::CondemnedSeries>();
-    let storage = DomainStorage::new(
-        StorageDomain::new("test").unwrap(), store.clone(), keys, rtdb_keys::memory::boot_clock_keyrings(), options,
-        Arc::new(TestCollection(ByReachability::new(retirement, rtdb_unit_store::retirement::ObjectRetirement::Store))),
-    ).unwrap();
+    let domain = StorageDomain::new("test").unwrap();
+    let collection = Arc::new(TestCollection::new(
+        ByReachability::new(retirement, rtdb_unit_store::retirement::ObjectRetirement::Provider(Arc::new(object_retirement))),
+        &units,
+        rtdb_store::directory::Registers::new(Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers))),
+    ));
+    let storage = DatabaseOpener::new(OpenerParts {
+        domain: domain.clone(),
+        units: units.clone(),
+        keys,
+        settings: settings.clone(),
+        parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+        incidents: Arc::default(),
+        reclaim: collection.clone(),
+        ports: PoolPorts::default(),
+    });
+    let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
+        domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection,
+        Default::default(), Arc::clone(&memory), settings.erase_ledger_bytes,
+    ));
     let buffers = storage.buffers();
-    let logs = CellLogs::new(storage.clone(), store.clone());
+    let store = Arc::clone(storage.store());
+    let logs = CellLogs::new(storage, jobs, store);
     logs.create(DATABASE).await.unwrap();
     let writer: WriterHandle = logs.writer(DATABASE, 1).await.unwrap();
 

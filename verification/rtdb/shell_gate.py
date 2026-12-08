@@ -651,7 +651,7 @@ class ShellTests(unittest.TestCase):
     def test_disposal_pages_when_the_drop_register_is_unreadable(self):
         self.check_rejected_replacements(
             "drop-deadline", "a failed drop-register read pages with an unknown deadline",
-            "storage.page_unfinished_drop(&time, db, None).await;", ("",),
+            "collection.page_unfinished_drop(opener, &time, db, None).await;", ("",),
         )
         unreadable = "None => true,"
         self.check_rejected_replacements(
@@ -895,7 +895,7 @@ class ShellTests(unittest.TestCase):
             ("rust/crates/writer/src/multi/quarantine.rs", "\n// test: registers.quarantines()\n"),
             ("rust/crates/writer/src/multi/suspension.rs", "\n// test: registers.suspensions()\n"),
             ("rust/crates/writer/src/multi/adapter_submit.rs", "\n// test: domain_storage.directory_registers()\n"),
-            ("rust/crates/writer/src/domain.rs", "\n// test: registers.terminals()\n"),
+            ("rust/crates/writer/src/opener.rs", "\n// test: registers.terminals()\n"),
         ):
             with self.subTest(path=target_rel):
                 with tempfile.TemporaryDirectory() as directory:
@@ -1239,7 +1239,7 @@ class ShellTests(unittest.TestCase):
             ("only the observed immutable tombstone version is deleted",
              "delete_missing_ok(self.store, &tombstone.key).await", "Ok(())"),
             ("a still marked disposal leaves its timer armed",
-             "if storage.disposed(ended.db()).await? {", "if false {"),
+             "if opener.disposed(ended.db()).await? {", "if false {"),
         ):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
 
@@ -4715,6 +4715,10 @@ class ShellTests(unittest.TestCase):
             ("archive retirement uses only the confirmed annex",
              "let floor = head.map(RestorableFloor::from_head).transpose().map_err(rtdb_log::log_error)?\n            .map_or(0, |floor| floor.position);",
              "let floor = head.map_or(0, |head| head.value.recorded().0);"),
+            ("the writer passes the same log and head into reclamation", "self.reclaim.collect(self, log, head).await",
+             "self.reclaim.collect(self, log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
+            ("the cell collection bridge forwards the same log and head", "self.reach.collect(&self.erasure(opener), log, head).await",
+             "self.reach.collect(&self.erasure(opener), log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
             ("a retry reads the original receipt position", "self.original_cut_seal(receipt.basis.position()).await?",
              "self.original_cut_seal(receipt.basis.position() + 1).await?"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
@@ -6577,8 +6581,8 @@ class ShellTests(unittest.TestCase):
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;",
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Covering)?;"),
             ("production node attaches sealed changes reader from the configured writer storage",
-             "pool.clone(), databases.storage().clone(),",
-             "pool.clone(), storage.clone(),"),
+             "pool.clone(), databases.opener().clone(),",
+             "pool.clone(), opener.clone(),"),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 

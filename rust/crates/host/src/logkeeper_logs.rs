@@ -48,7 +48,7 @@ pub(crate) struct LogkeeperLogs {
     limits: CellLimits,
     verifier: Arc<dyn IdentityVerifier>,
     /// Every pool log's `RootFetch`: the domain's root objects once its opened databases give it their store
-    /// (`DomainStorage::with_parent_roots`), and a database's current head for a root not yet written as an object.
+    /// (`rtdb_writer::OpenerParts::parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
     #[cfg(test)]
     hint_registers: RegisterStore,

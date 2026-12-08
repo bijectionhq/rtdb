@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
-use rtdb_writer::{DomainStorage, WriterHandle};
+use rtdb_writer::{DatabaseOpener, WriterHandle};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;
@@ -32,20 +32,22 @@ const QUIET: Duration = Duration::from_millis(100);
 pub struct CellLogs {
     keepers: KeeperCell,
     limits: CellLimits,
-    storage: DomainStorage,
+    storage: DatabaseOpener,
+    jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     store: Arc<dyn ObjectStore>,
 }
 
 impl CellLogs {
-    /// `store` is the store `storage` was opened over, which holds every database's root objects. The register fetches
-    /// the roots its checkpoints name from `storage`'s root objects, as a node's log does.
-    pub fn new(storage: DomainStorage, store: Arc<dyn ObjectStore>) -> Self {
+    /// `store` is the store `storage` was opened over, which holds every database's root objects, and `jobs` plans and
+    /// builds the domain's compactions. The register fetches the roots its checkpoints name from `storage`'s root
+    /// objects, as a node's log does.
+    pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<dyn ObjectStore>) -> Self {
         let keepers = KeeperCell::new(QUIET).expect("in-process keepers start");
-        Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, store }
+        Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, jobs, store }
     }
 
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
-    pub fn with_storage(&self, storage: DomainStorage) -> Self {
+    pub fn with_storage(&self, storage: DatabaseOpener) -> Self {
         Self { storage, ..self.clone() }
     }
 
@@ -69,8 +71,13 @@ impl CellLogs {
         self.keepers.replace_keepers(micros);
     }
 
-    pub fn storage(&self) -> &DomainStorage {
+    pub fn storage(&self) -> &DatabaseOpener {
         &self.storage
+    }
+
+    /// The domain's job planning and building, which a writer's job loop dispatches.
+    pub fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {
+        &self.jobs
     }
 
     pub fn key(node: u8) -> KeyDigest {
@@ -192,9 +199,9 @@ impl CellLogs {
     pub async fn compact_all(&self, db_id: Uuid, writer: &WriterHandle) -> Result<()> {
         use rtdb_maintenance::jobs::{JobBuilder, JobReply};
         let Some(root) = writer.job_root().await else { return Ok(()) };
-        let worker = self.storage.jobs();
+        let worker = &self.jobs;
         let cancellation = tokio_util::sync::CancellationToken::new();
-        for request in self.storage.jobs().compaction_requests(db_id, root).await? {
+        for request in self.jobs.compaction_requests(db_id, root).await? {
             if let Some(built) = worker.build(&request, &cancellation).await? {
                 writer.accept_job(request, JobReply::Built(built)).await?;
             }

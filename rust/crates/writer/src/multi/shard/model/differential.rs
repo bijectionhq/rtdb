@@ -239,22 +239,12 @@ impl rtdb_fold_persisted::catalog::roots::FollowedSuccessors for NoneFollowed {
 struct NoopCollection;
 
 #[async_trait::async_trait]
-impl crate::domain::Collection for NoopCollection {
-    async fn dispose(
-        &self, _: &crate::DomainStorage, _: &rtdb_log::PoolLog, _: rtdb_store::directory::log_ended::LogEnded,
-    ) -> Result<crate::domain::DisposalStep> {
-        Ok(crate::domain::DisposalStep::Gone)
-    }
-    async fn collect_parked(&self, _: &crate::DomainStorage, _: &rtdb_log::PoolLog, _: Uuid) -> Result<()> { Ok(()) }
-    async fn close_fork_edge(&self, _: &crate::DomainStorage, _: &rtdb_log::DatabaseLog, _: Uuid) -> Result<()> { Ok(()) }
-    async fn audit(&self, _: &crate::DomainStorage, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
-    async fn page_unfinished_drop(&self, _: &crate::DomainStorage, _: &rtdb_log::KeeperTime, _: Uuid, _: Option<Timestamp>) {}
-    async fn page_unread_suspension(&self, _: &crate::DomainStorage, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: Timestamp) {}
+impl crate::reclaim::DomainReclaim for NoopCollection {
     async fn collect(
-        &self, _: &crate::DomainStorage, _: &rtdb_log::DatabaseLog,
+        &self, _: &crate::DatabaseOpener, _: &rtdb_log::DatabaseLog,
         _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> { Ok(()) }
-    async fn run_erasures(&self, _: &crate::DomainStorage, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
+    async fn run_erasures(&self, _: &crate::DatabaseOpener, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {
@@ -277,9 +267,8 @@ struct DifferentialCell {
 
 impl DifferentialCell {
     async fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-        let options = crate::DomainOptions {
+        let settings = crate::DatabaseSettings {
             monotonic: rtdb_effects::system::monotonic(),
             wall: Arc::new(ClosureWall(clock)),
             limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
@@ -288,25 +277,41 @@ impl DifferentialCell {
             cache_bytes: 1 << 20,
             memory,
             buffer_bytes: 1 << 20,
-            disposal_pace: std::time::Duration::from_secs(5 * 60),
-            derived_kinds: Default::default(),
-            read_cache: None,
-            plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
             lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
-            erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
         let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).await.expect("a key home in memory opens");
-        let keys = Arc::new(rtdb_keys::memory::LocalKeyService::default());
-        let storage = crate::DomainStorage::new(
-            rtdb_unit_store::crypt::StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, options,
-            Arc::new(NoopCollection),
-        ).unwrap().with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
-        let logs = crate::cell_logs::CellLogs::new(storage, store).with_limits(CELL_LIMITS);
+        let (opened, _retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
+            .open_with_retirement(&rtdb_blob::StorageRoot::root())
+            .expect("a memory leaf opens at its root");
+        let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
+            opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,
+        ).expect("a unit store opens over the leaf");
+        let domain = rtdb_unit_store::crypt::StorageDomain::new("test").unwrap();
+        let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
+            rtdb_store::directory::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default())),
+            domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
+        );
+        let storage = crate::DatabaseOpener::new(crate::OpenerParts {
+            domain: domain.clone(),
+            units: units.clone(),
+            keys: Arc::new(rtdb_keys::memory::LocalKeyService::default()),
+            settings: settings.clone(),
+            parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+            incidents: Arc::default(),
+            reclaim: Arc::new(NoopCollection),
+            ports: crate::PoolPorts { masking_marks: Some(masking_marks), ..crate::PoolPorts::default() },
+        });
+        let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
+            domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), Arc::new(NoopCollection),
+            Default::default(), Arc::clone(&settings.memory), settings.erase_ledger_bytes,
+        ));
+        let store = Arc::clone(storage.store());
+        let logs = crate::cell_logs::CellLogs::new(storage, jobs, store).with_limits(CELL_LIMITS);
         logs.set_keeper_interval(0, 1);
         Self { logs, _lease: lease }
     }
@@ -315,7 +320,7 @@ impl DifferentialCell {
         &self.logs
     }
 
-    fn storage(&self) -> &crate::DomainStorage {
+    fn storage(&self) -> &crate::DatabaseOpener {
         self.logs.storage()
     }
 

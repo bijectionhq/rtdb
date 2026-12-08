@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{ErasureIncident, LineageSuccessors, data_key};
-use crate::ErasureStorage as DomainStorage;
+use crate::ErasureStorage;
 use super::super::collection;
 
 /// One database of the domain the erase job may reach: its newest root, and its lineage chain nearest first.
@@ -142,11 +142,11 @@ pub(super) fn in_subtree(family: &BTreeSet<Uuid>, member: &Member) -> bool {
 }
 
 pub struct ErasePlan<'a> {
-    storage: &'a DomainStorage,
+    storage: &'a ErasureStorage,
 }
 
 impl<'a> ErasePlan<'a> {
-    pub fn over(storage: &'a DomainStorage) -> Self {
+    pub fn over(storage: &'a ErasureStorage) -> Self {
         Self { storage }
     }
 

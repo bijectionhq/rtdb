@@ -49,9 +49,9 @@ pub async fn open_adapter_reader(
     rtdb_log::checked_head(&log, &head.value)?;
     let control = rtdb_log::DatabaseLog::control_annex(&head).map_err(log_error)?;
     crate::standing::Standing::decode(&control)?.require_unquarantined(db)?;
-    let storage = databases.storage();
-    let buffers = storage.buffers();
-    let database = storage.reader_at_head(log, head, buffers.object_store().as_ref(), None).await?;
+    let opener = databases.opener();
+    let buffers = opener.buffers();
+    let database = opener.reader_at_head(log, head, buffers.object_store().as_ref(), None).await?;
     Ok(DatabaseHandle::open_with_reader(database, Some(ReaderScope { seats: Arc::clone(seats), db })))
 }
 

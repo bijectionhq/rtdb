@@ -8,7 +8,7 @@ use crate::registers::Registers;
 use rtdb_store::directory::registers::terminal::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::lineage::ForkFilterOpening;
-use rtdb_writer::DomainStorage;
+use rtdb_writer::DatabaseOpener;
 use uuid::Uuid;
 
 use crate::PoolLogs;
@@ -37,23 +37,23 @@ pub struct HeadAccess {
 
 pub struct ForkFilterReader {
     pool: Pool,
-    storage: DomainStorage,
+    opener: DatabaseOpener,
 }
 
 impl ForkFilterReader {
-    pub fn new(pool: Pool, storage: DomainStorage) -> Self {
-        Self { pool, storage }
+    pub fn new(pool: Pool, opener: DatabaseOpener) -> Self {
+        Self { pool, opener }
     }
 }
 
 pub struct SealedChangesReader {
     pool: Pool,
-    storage: DomainStorage,
+    opener: DatabaseOpener,
 }
 
 impl SealedChangesReader {
-    pub fn new(pool: Pool, storage: DomainStorage) -> Self {
-        Self { pool, storage }
+    pub fn new(pool: Pool, opener: DatabaseOpener) -> Self {
+        Self { pool, opener }
     }
 }
 
@@ -202,7 +202,7 @@ impl HeadAccess {
         }
         let db = Db(database);
         self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
-        if reader.storage.disposed(database).await? {
+        if reader.opener.disposed(database).await? {
             return Err(SealedChangesError::Disposed);
         }
         let log = self.logs.of(&reader.pool)?.database(database);
@@ -241,7 +241,7 @@ impl HeadAccess {
         if now.lower() >= retain_until {
             return Err(SealedChangesError::HoldExpired);
         }
-        if reader.storage.disposed(database).await? {
+        if reader.opener.disposed(database).await? {
             return Err(SealedChangesError::Disposed);
         }
         let pinned_floor = RestorableFloor::from_head(&head).map_err(keeper_refusal)?;
@@ -255,7 +255,7 @@ impl HeadAccess {
     ) -> std::result::Result<SealedDatabase, SealedChangesError> {
         let hold = self.confirm_sealed_hold(reader, pool, database).await?;
         let log = self.logs.of(&reader.pool)?.database(database);
-        let opened = reader.storage.sealed_reader_at_head(log.clone(), hold.head).await?;
+        let opened = reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?;
         let handle = DatabaseHandle::open(opened);
         let head = handle.current_head().await?;
         Ok(SealedDatabase {
@@ -281,7 +281,7 @@ impl HeadAccess {
         let db = Db(database);
         self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
         let pool = self.logs.of(&reader.pool)?;
-        let opening = reader.storage.record_keys().open_fork_filter(&pool.database(database)).await?;
+        let opening = reader.opener.record_keys().open_fork_filter(&pool.database(database)).await?;
         let current = head_evidence::observe(&pool, db).await?;
         if let Some(epoch) = writer_epoch {
             if matches!(current.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }

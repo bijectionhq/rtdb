@@ -5203,6 +5203,7 @@ dependencies = [
  "prost",
  "prost-types",
  "rtdb-auth",
+ "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell",
  "rtdb-columnar",

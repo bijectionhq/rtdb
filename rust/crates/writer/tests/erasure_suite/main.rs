@@ -12,7 +12,7 @@ use rtdb_erasure::{Collector, Reclamation};
 mod cases;
 mod cell_logs;
 mod test_support;
-pub(crate) use test_support::{Cell, erasure_storage};
+pub(crate) use test_support::Cell;
 use test_support::{CHILD, DATABASE, OTHER, SIBLING, collect_all};
 
 cases::writer_case_helpers!();

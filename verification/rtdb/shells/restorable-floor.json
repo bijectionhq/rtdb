@@ -21,10 +21,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/domain.rs"
+        "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "the writer passes the same log and head into reclamation": "self\\.collection\\.collect\\(self, log, head\\)\\.await"
+        "the writer passes the same log and head into reclamation": "async\\s+fn\\s+collect\\(\\s+&self,\\s+log:\\s+&rtdb_log::DatabaseLog,\\s+head:\\s+&logkeeper_contract::Versioned<logkeeper_contract::Head>,\\s+\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.reclaim\\.collect\\(self,\\s+log,\\s+head\\)\\.await\\s+\\}"
       }
     },
     {
@@ -44,7 +44,7 @@
         "rust/crates/cell/src/erasure_bridge.rs"
       ],
       "require": {
-        "the cell collection bridge forwards the same log and head": "async\\s+fn\\s+collect\\(&self,\\s+storage:\\s+&DomainStorage,\\s+log:\\s+&DatabaseLog,\\s+head:\\s+&Versioned<Head>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+erasure\\s+=\\s+erasure_storage\\(storage\\);\\s+self\\.0\\.collect\\(&erasure,\\s+log,\\s+head\\)\\.await\\s+\\}"
+        "the cell collection bridge forwards the same log and head": "async\\s+fn\\s+collect\\(&self,\\s+opener:\\s+&DatabaseOpener,\\s+log:\\s+&DatabaseLog,\\s+head:\\s+&Versioned<Head>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.reach\\.collect\\(&self\\.erasure\\(opener\\),\\s+log,\\s+head\\)\\.await\\s+\\}"
       }
     },
     {

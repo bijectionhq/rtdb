@@ -313,19 +313,30 @@ mod tests {
         impl PoolLogs for MoveLogs {
             fn of(&self, pool: &Pool) -> Result<PoolLog> { Ok(self.0[pool].clone()) }
         }
-        struct TestDatabases(rtdb_writer::DomainStorage);
+        struct TestDatabases {
+            opener: rtdb_writer::DatabaseOpener,
+            collection: Arc<crate::DomainCollection>,
+            jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+        }
+        impl TestDatabases {
+            fn of(cell: &crate::test_support::placed_cell::PlacedCell) -> Self {
+                Self { opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()) }
+            }
+        }
         #[async_trait::async_trait]
         impl WriterDatabases for TestDatabases {
             async fn writer_database(&self, db: rtdb_value::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
-                self.0.writer_database(db.uuid()).await
+                self.opener.writer_database(db.uuid()).await
             }
             async fn reader_database(&self, db: rtdb_value::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
-                self.0.reader_database(db.uuid()).await
+                self.opener.reader_database(db.uuid()).await
             }
             async fn newest_root(&self, db: rtdb_value::coord::DatabaseId) -> Result<Option<ColdImage>> {
-                self.0.newest_root(db.uuid()).await
+                self.opener.newest_root(db.uuid()).await
             }
-            fn storage(&self) -> &rtdb_writer::DomainStorage { &self.0 }
+            fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
+            fn collection(&self) -> &crate::DomainCollection { &self.collection }
+            fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
         }
         struct NoopSources;
         impl rtdb_tx::ingest::SourceRuntime for NoopSources {
@@ -369,7 +380,7 @@ mod tests {
         let (writer_log, from_log) = open(&from);
         let (_, to_log) = open(&to);
         let logs = Arc::new(MoveLogs(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
-        let databases: Arc<dyn WriterDatabases> = Arc::new(TestDatabases(cell.storage().clone()));
+        let databases: Arc<dyn WriterDatabases> = Arc::new(TestDatabases::of(&cell));
         let lifecycle = |pool: &Pool| {
             let residency = Arc::new(Residency::new(8, 4));
             let own = logs.of(pool).unwrap();
@@ -806,10 +817,11 @@ mod tests {
         let db = Db(Uuid::from_u128(41));
         let log = pool_log.database(db.0);
 
-        let storage = cell.storage().clone()
-            .with_due_reporter(CellDueReporter::new(registers.clone(), pool.clone(), "test"))
-            .with_row_deadline_store(registers.shared().objects().clone())
-            .with_census_fence_reader(Arc::new(registers.control_records()));
+        let storage = cell.storage().reattached(|ports| {
+            ports.due_reporter = Some(CellDueReporter::new(registers.clone(), pool.clone(), "test"));
+            ports.row_deadline_store = Some(registers.shared().objects().clone());
+            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+        });
         let writer_logs = cell.logs().with_storage(storage.clone());
 
         let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();

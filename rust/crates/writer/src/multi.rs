@@ -71,7 +71,7 @@ pub const DEFAULT_ERASE_BACKLOG: usize = 64;
 pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
 
 /// The data and search-run pages one erase job pass reads for its audit in a deployment that names none
-/// (`DomainOptions::erase_audit_pages`).
+/// (`rtdb_erasure::ErasureOptions::erase_audit_pages`).
 pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct MultiOptions {
@@ -119,7 +119,7 @@ pub struct MultiOptions {
     /// `None` leaves them listing the ledgers on every read.
     pub masking_marks: Option<rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks>,
     /// The database's census read fence, which the writer honours when attached.
-    pub census_fence_reader: Option<Arc<dyn crate::domain::CensusFenceReader>>,
+    pub census_fence_reader: Option<Arc<dyn crate::opener::CensusFenceReader>>,
     /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
     pub row_deadline_store: Option<rtdb_store::register::RegisterStore>,
     /// The node's reclaim incident counters.

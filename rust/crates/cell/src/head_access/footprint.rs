@@ -34,10 +34,10 @@ pub struct RetainedFootprint {
 }
 
 /// Read-only access to the durable objects a head names.
-pub struct FootprintInventory(pub(super) DomainStorage);
+pub struct FootprintInventory(pub(super) DatabaseOpener);
 
 impl FootprintInventory {
-    pub fn new(storage: DomainStorage) -> Self { Self(storage) }
+    pub fn new(opener: DatabaseOpener) -> Self { Self(opener) }
 
     async fn measure(&self, database: Uuid, image: &ColdImage) -> Result<Option<FootprintBound>> {
         let store = self.0.store();

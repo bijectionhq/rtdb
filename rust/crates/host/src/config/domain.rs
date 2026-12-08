@@ -8,7 +8,7 @@ use super::{duration, invalid};
 /// `domainStorage`: how a process runs its storage domain's databases. Which domain, and the media its objects and
 /// keys live on, are the deployment's (`rtdb-deploy`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DomainStorageSettings {
+pub struct DomainSettings {
     /// The collector's cadence, which also paces passes over a disposal still in progress; the server itself runs no
     /// collection loop.
     pub collection_interval: Duration,
@@ -20,7 +20,7 @@ pub struct DomainStorageSettings {
     pub plaintext_cache: Option<PlaintextCacheSettings>,
 }
 
-impl Default for DomainStorageSettings {
+impl Default for DomainSettings {
     fn default() -> Self {
         Self {
             collection_interval: Duration::from_secs(COLLECTION_INTERVAL_SECS),
@@ -46,7 +46,7 @@ pub struct PlaintextCacheSettings {
     pub swap_encrypted: bool,
 }
 
-impl DomainStorageSettings {
+impl DomainSettings {
     pub(super) fn decode(value: Yaml) -> Result<Self> {
         let mut fields = YamlFields::new(value, "domainStorage")?;
         let collection_interval = duration(&mut fields, "collectionInterval", COLLECTION_INTERVAL_SECS)?;

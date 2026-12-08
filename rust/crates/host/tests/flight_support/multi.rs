@@ -173,7 +173,7 @@ impl Running {
 
     /// Runs every compaction `name`'s root offers, as its job loop would.
     pub async fn compact(&self, name: &str) {
-        self.serving(name).maintenance().compact_once(self.cell.storage()).await.unwrap();
+        self.serving(name).maintenance().compact_once(self.cell.jobs()).await.unwrap();
     }
 
     /// Stops the listener and the node and opens both again over the same cell, each database reopened by a writer on

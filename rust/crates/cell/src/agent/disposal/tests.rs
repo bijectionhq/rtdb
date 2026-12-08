@@ -8,21 +8,33 @@ use rtdb_store::directory::registers::terminal::TerminalRegisters;
 use rtdb_store::memory::MemoryStore;
 use crate::test_support::{cell_logs::CellLogs, placed_cell::PlacedCell};
 use rtdb_unit_store::crypt::lineage;
-use rtdb_writer::{DomainStorage, WriterHandle};
+use rtdb_writer::{DatabaseOpener, WriterHandle};
 use uuid::Uuid;
 
 use super::*;
 use crate::records::NameRecord;
 use crate::due_queue::DueMarker;
 
-struct TestDatabases(DomainStorage);
+struct TestDatabases {
+    opener: DatabaseOpener,
+    collection: Arc<crate::DomainCollection>,
+    jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+}
+
+impl TestDatabases {
+    fn of(cell: &PlacedCell) -> Self {
+        Self { opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()) }
+    }
+}
 
 #[async_trait::async_trait]
 impl WriterDatabases for TestDatabases {
-    async fn writer_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.0.writer_database(db.uuid()).await }
-    async fn reader_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.0.reader_database(db.uuid()).await }
-    async fn newest_root(&self, db: DatabaseId) -> Result<Option<ColdImage>> { self.0.newest_root(db.uuid()).await }
-    fn storage(&self) -> &DomainStorage { &self.0 }
+    async fn writer_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.writer_database(db.uuid()).await }
+    async fn reader_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.reader_database(db.uuid()).await }
+    async fn newest_root(&self, db: DatabaseId) -> Result<Option<ColdImage>> { self.opener.newest_root(db.uuid()).await }
+    fn opener(&self) -> &DatabaseOpener { &self.opener }
+    fn collection(&self) -> &crate::DomainCollection { &self.collection }
+    fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
 }
 
 async fn keys(store: &MemoryStore) -> BTreeSet<String> {
@@ -31,7 +43,6 @@ async fn keys(store: &MemoryStore) -> BTreeSet<String> {
 
 #[tokio::test]
 async fn disposal_drains_each_database_register_after_the_last_reader_releases() {
-    let cell_fixture = PlacedCell::new(Arc::new(|| Timestamp(0)));
     let scope = CellLogs::scope();
     let cell = Cell::new(scope.cell.as_str());
     let pool = Pool::new(scope.pool.as_str());
@@ -39,11 +50,12 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let store = Arc::new(MemoryStore::default());
     let registers = Registers::new(store.clone());
     let shared = registers.shared();
+    let cell_fixture = PlacedCell::reclaiming_in(Arc::new(|| Timestamp(0)), shared.clone());
     let objects = shared.objects();
     let fixture_logs = cell_fixture.logs();
     let log = PoolLog::new(Arc::new(fixture_logs.handle(1)), fixture_logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope);
-    let storage = cell_fixture.storage().clone().with_reclaim_registers(shared.clone());
-    let domain = storage.domain().as_str().to_owned();
+    let storage = cell_fixture.storage().clone();
+    let domain = storage.domain_name().to_owned();
     let db = Db(Uuid::from_u128(1));
     let child = Uuid::from_u128(2);
     let neighbour = Db(Uuid::from_u128(3));
@@ -87,7 +99,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
     fixture_logs.set_time(crate::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
     let ended = fixture_logs.end(db.0).await.unwrap();
-    let runner = DisposalRunner::new(rtdb_effects::system::wall(), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases(storage.clone())));
+    let runner = DisposalRunner::new(rtdb_effects::system::wall(), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases::of(&cell_fixture)));
     assert!(runner.dispose_until(ended).await.unwrap().is_some());
     let mut before = keys(&store).await;
     assert!(before.contains(&current_route));

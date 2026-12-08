@@ -83,7 +83,7 @@ impl Seats {
             && let Some((root, basis)) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros).await?
         {
             self.adopt_fork_head(child, root, basis).await?;
-            if let Err(error) = self.databases.storage().close_fork_edge(&self.log(parent), child.0).await {
+            if let Err(error) = self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await {
                 tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code, "A settled fork's edge stays open until its timer");
             }
             let adopted = self.observe(child).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
@@ -151,7 +151,7 @@ impl Seats {
 
         let expiry = DueMarker::of_db(self.pool.clone(), fork.expires_at, DueKind::Fork, child);
         self.registers.timers().arm_named(&expiry, self.node.as_str(), None).await?;
-        let wall = self.databases.storage().options().wall.now().as_millis().max(0);
+        let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
         let edge = DueMarker::of_db(
             self.pool.clone(),
             wall.saturating_add(crate::lifecycle::millis(FORK_EDGE_BOUND)),
@@ -200,7 +200,7 @@ impl Seats {
             .await?;
 
         self.adopt_fork_head(child, root, basis).await?;
-        if self.databases.storage().close_fork_edge(&self.log(parent), child.0).await.is_ok() {
+        if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_ok() {
             let _ = self.registers.timers().clear(&edge).await;
         }
         let adopted = self.observe(child).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
@@ -273,7 +273,7 @@ impl Seats {
                     && fork.filtered.is_none(),
             );
         }
-        let buffers = self.databases.storage().buffers();
+        let buffers = self.databases.opener().buffers();
         Ok(matches!(
             rtdb_unit_store::crypt::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await?,
             rtdb_unit_store::crypt::lineage::ChildBirth::Forked { at, as_of }
@@ -289,7 +289,7 @@ impl Seats {
         position: u64,
         time_micros: i64,
     ) -> Result<Option<(Bytes, RootBasis)>> {
-        let storage = self.databases.storage();
+        let storage = self.databases.opener();
         let buffers = storage.buffers();
         let Some(cold) = rtdb_fold_persisted::placed_roots::birth_object(buffers.object_store().as_ref(), child.0).await? else {
             return Ok(None);
@@ -321,7 +321,7 @@ impl Seats {
         selection: Option<&(ForkFilter, u64, i64)>,
         staging: Option<WritingForkStaging>,
     ) -> Result<(Bytes, RootBasis)> {
-        let storage = self.databases.storage();
+        let storage = self.databases.opener();
         let buffers = storage.buffers();
         let objects: Arc<dyn rtdb_unit_store::ObjectStore> = match staging {
             Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(buffers.object_store()), staging),

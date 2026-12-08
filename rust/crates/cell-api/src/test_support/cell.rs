@@ -49,7 +49,7 @@ use rtdb_tx::ingest::{
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
+use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 use tokio_util::sync::CancellationToken;
 
 fn pool_id(pool: &Pool) -> Result<PoolId> {
@@ -64,8 +64,8 @@ pub fn key(n: u8) -> KeyDigest {
 // -------------------------------------------------------------------------------------------------
 // Storage fixture & root fetch
 
-/// The root objects tests install directly via `Hooked`, falling back to `DomainStorage::parent_roots`
-/// once a `Node` has opened a real `DomainStorage` over this fixture.
+/// The root objects tests install directly via `Hooked`, falling back to `DatabaseOpener::parent_roots`
+/// once a `Node` has opened the fixture's storage domain.
 #[derive(Default)]
 struct FakeRoots {
     installed: Mutex<HashMap<(DbRef, Digest32), FetchedRoot>>,
@@ -108,88 +108,131 @@ impl RootFetch for FakeRoots {
     }
 }
 
-/// Shared in-memory object store, root fetch, and lazily opened `DomainStorage` for cell tests.
+/// Shared root fetch, and a lazily opened storage domain at a memory provider leaf, for cell tests.
 #[derive(Default)]
 pub struct FakeStorage {
-    objects: Arc<MemoryStore>,
     roots: Arc<FakeRoots>,
-    domain: OnceLock<DomainStorage>,
+    domain: OnceLock<Arc<TestDatabases>>,
 }
 
 impl FakeStorage {
-    pub fn objects(&self) -> &Arc<MemoryStore> {
-        &self.objects
-    }
-
-    pub fn domain_storage(&self) -> &DomainStorage {
-        self.domain.get_or_init(|| {
-            let store: Arc<dyn rtdb_unit_store::ObjectStore> = self.objects.clone();
+    /// The storage domain's databases: an opener and collection over a [`MemoryBlobStore`] leaf opened through
+    /// [`UnitStore::open_provider`], opened at the first call.
+    fn databases(&self) -> Arc<TestDatabases> {
+        Arc::clone(self.domain.get_or_init(|| {
             let memory = MemoryBudget::new(64 << 20);
             let effects = rtdb_effects::system::effects();
-            let options = DomainOptions {
+            let settings = DatabaseSettings {
                 monotonic: Arc::clone(effects.monotonic()),
                 wall: Arc::clone(effects.wall()),
                 limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
                 fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
                 flush_max_age: Duration::from_secs(60),
                 cache_bytes: 1 << 20,
-                memory,
+                memory: Arc::clone(&memory),
                 buffer_bytes: 1 << 20,
-                disposal_pace: Duration::from_secs(5 * 60),
-                derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(Vec::new()).unwrap(),
-                read_cache: None,
-                plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
                 lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
                 erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
                 erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
-                erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
                 adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
                 erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             };
             let lease = Arc::new(ManualLeaseClock::default());
             let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease))
                 .expect("in-memory keyrings open");
-            let (keys, retirement) =
-                LocalKeyService::default().with_retirement::<rtdb_reclaim::CondemnedSeries>();
-            let storage = DomainStorage::new(
-                StorageDomain::new("test").unwrap(),
-                store,
-                keys,
-                keyrings,
-                options,
-                Arc::new(rtdb_cell::DomainCollection(ByReachability::new(
-                    retirement,
-                    rtdb_unit_store::retirement::ObjectRetirement::Store,
-                ))),
+            let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
+                .open_with_retirement(&rtdb_blob::StorageRoot::root())
+                .expect("a memory leaf opens at its root");
+            let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
+                opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,
             )
-            .unwrap()
-            .with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(
-                MemoryStore::default(),
-            )));
-            let _ = self.roots.parent.set(storage.parent_roots());
-            storage
-        })
+            .expect("a unit store opens over the leaf");
+            let (keys, key_retirement) =
+                LocalKeyService::default().with_retirement::<rtdb_reclaim::CondemnedSeries>();
+            let domain = StorageDomain::new("test").unwrap();
+            let incidents: Arc<_> = Arc::default();
+            let collection = Arc::new(rtdb_cell::DomainCollection::new(
+                ByReachability::new(
+                    key_retirement,
+                    rtdb_unit_store::retirement::ObjectRetirement::Provider(Arc::new(retirement)),
+                ),
+                rtdb_cell::CollectionParts {
+                    domain: domain.clone(),
+                    units: units.clone(),
+                    keys: Arc::clone(&keys),
+                    options: rtdb_cell::erasure_options(
+                        &settings,
+                        Duration::from_secs(5 * 60),
+                        rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+                    ),
+                    registers: rtdb_store::directory::Registers::new(Arc::new(
+                        rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers),
+                    )),
+                    incidents: Arc::clone(&incidents),
+                    terminals: None,
+                },
+            ));
+            let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
+                rtdb_store::directory::Registers::new(Arc::new(MemoryStore::default())),
+                domain.as_str().to_owned(),
+                Arc::clone(units.keys().clock()),
+            );
+            let opener = DatabaseOpener::new(OpenerParts {
+                domain: domain.clone(),
+                units: units.clone(),
+                keys,
+                settings: settings.clone(),
+                parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+                incidents,
+                reclaim: collection.clone(),
+                ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::default() },
+            });
+            let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
+                domain,
+                units,
+                Arc::clone(opener.page_cache()),
+                Arc::clone(&settings.lineage_secrets),
+                collection.clone(),
+                rtdb_fold_persisted::derived::DerivedKinds::new(Vec::new()).unwrap(),
+                memory,
+                settings.erase_ledger_bytes,
+            ));
+            let _ = self.roots.parent.set(opener.parent_roots());
+            Arc::new(TestDatabases { opener, collection, jobs })
+        }))
     }
 }
 
-struct TestDatabases(DomainStorage);
+struct TestDatabases {
+    opener: DatabaseOpener,
+    collection: Arc<rtdb_cell::DomainCollection>,
+    jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+}
 
 #[async_trait]
 impl WriterDatabases for TestDatabases {
     async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle> {
-        self.0.writer_database(db_id.uuid()).await
+        self.opener.writer_database(db_id.uuid()).await
     }
 
     async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle> {
-        self.0.reader_database(db_id.uuid()).await
+        self.opener.reader_database(db_id.uuid()).await
     }
 
     async fn newest_root(&self, db_id: DatabaseId) -> Result<Option<ColdImage>> {
-        self.0.newest_root(db_id.uuid()).await
+        self.opener.newest_root(db_id.uuid()).await
     }
 
-    fn storage(&self) -> &DomainStorage {
-        &self.0
+    fn opener(&self) -> &DatabaseOpener {
+        &self.opener
+    }
+
+    fn collection(&self) -> &rtdb_cell::DomainCollection {
+        &self.collection
+    }
+
+    fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {
+        &self.jobs
     }
 
     fn workers(&self) -> Option<Arc<MemberWorkers>> {
@@ -641,7 +684,7 @@ pub fn node(
     name: &str,
     me: KeyDigest,
 ) -> Node {
-    let domain = storage.domain_storage().clone();
+    let databases: Arc<dyn WriterDatabases> = storage.databases();
     let logs: Vec<(Pool, (PoolLog, Arc<MemoryLog>))> = logs
         .into_iter()
         .map(|(pool, log)| {
@@ -657,7 +700,6 @@ pub fn node(
     let cell = Cell::new("c");
     let node_id = NodeId::new(name);
     let effects = rtdb_effects::system::effects();
-    let databases: Arc<dyn WriterDatabases> = Arc::new(TestDatabases(domain));
     let tenancies = Arc::new(Residency::new(usize::MAX, usize::MAX));
     let seats = Arc::new(Seats::new(SeatsParts {
         cell: cell.clone(),

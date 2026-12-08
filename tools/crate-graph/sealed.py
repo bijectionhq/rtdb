@@ -99,7 +99,7 @@ def selftest():
         (
             'writer open_units call with turbofish',
             'rtdb-writer',
-            'crates/writer/src/domain.rs',
+            'crates/writer/src/opener.rs',
             'pub fn leak(opened: OpenedProvider) { let _ = opened.open_units::<_, ()>(|u, _, _| Ok(u)); }\n',
         ),
         (
@@ -111,7 +111,7 @@ def selftest():
         (
             'writer units.publish_file outside storage',
             'rtdb-writer',
-            'crates/writer/src/domain.rs',
+            'crates/writer/src/opener.rs',
             'pub async fn raw_file(self) { let _ = self.units.publish_file(&k, path).await; }\n',
         ),
         (

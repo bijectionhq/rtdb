@@ -415,19 +415,30 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         fn of(&self, pool: &Pool) -> Result<PoolLog> { Ok(self.0[pool].clone()) }
     }
 
-    struct TestDatabases(rtdb_writer::DomainStorage);
+    struct TestDatabases {
+        opener: rtdb_writer::DatabaseOpener,
+        collection: Arc<crate::DomainCollection>,
+        jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+    }
+    impl TestDatabases {
+        fn of(cell: &crate::test_support::placed_cell::PlacedCell) -> Self {
+            Self { opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()) }
+        }
+    }
     #[async_trait::async_trait]
     impl WriterDatabases for TestDatabases {
         async fn writer_database(&self, db: rtdb_value::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
-            self.0.writer_database(db.uuid()).await
+            self.opener.writer_database(db.uuid()).await
         }
         async fn reader_database(&self, db: rtdb_value::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
-            self.0.reader_database(db.uuid()).await
+            self.opener.reader_database(db.uuid()).await
         }
         async fn newest_root(&self, db: rtdb_value::coord::DatabaseId) -> Result<Option<ColdImage>> {
-            self.0.newest_root(db.uuid()).await
+            self.opener.newest_root(db.uuid()).await
         }
-        fn storage(&self) -> &rtdb_writer::DomainStorage { &self.0 }
+        fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
+        fn collection(&self) -> &crate::DomainCollection { &self.collection }
+        fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
     }
 
     struct NoopSources;
@@ -466,7 +477,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let (writer_log, from_log) = open(&from);
     let (_, to_log) = open(&to);
     let logs = Arc::new(MovePools(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
-    let databases: Arc<dyn WriterDatabases> = Arc::new(TestDatabases(cell.storage().clone()));
+    let databases: Arc<dyn WriterDatabases> = Arc::new(TestDatabases::of(&cell));
     let lifecycle = |pool: &Pool| {
         let residency = Arc::new(Residency::new(8, 4));
         let own = logs.of(pool).unwrap();
@@ -697,9 +708,10 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let shared_logs = fixture.cell.logs().with_storage(
-        fixture.cell.storage().clone()
-            .with_row_deadline_store(fixture.access.registers.shared().objects().clone())
-            .with_census_fence_reader(Arc::new(fixture.access.registers.control_records())),
+        fixture.cell.storage().reattached(|ports| {
+            ports.row_deadline_store = Some(fixture.access.registers.shared().objects().clone());
+            ports.census_fence_reader = Some(Arc::new(fixture.access.registers.control_records()));
+        }),
     );
 
     // 1. Initial write at keeper time 10_000 and park.

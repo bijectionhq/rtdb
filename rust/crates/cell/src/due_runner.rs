@@ -759,7 +759,7 @@ impl DueReporter for DueRunner {
     }
 }
 
-/// Cell-side [`DueReporter`] installed on a node's `DomainStorage` (`cell::databases::writer_storage`).
+/// Cell-side [`DueReporter`] in a node's writer ports (`cell::databases::pool_ports`).
 ///
 /// Writes authoritative Pass C `due-report` / `source-watch` records into [`ControlRecords`], arms
 /// the pool's due queue markers for `DueRunner` pickup, and arms/reconciles Amendment 7 row deadlines.

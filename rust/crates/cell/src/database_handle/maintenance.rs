@@ -5,7 +5,7 @@ use rtdb_fold_persisted::{HeadState, history::HeldPin, catalog::Decision};
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, JobRoot};
 use rtdb_writer::due::{Disposition, DueSet, ReportPosition};
 use rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp};
-use rtdb_writer::{DomainStorage, Drained, Narrowing, Restored};
+use rtdb_writer::{Drained, Narrowing, Restored};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -69,9 +69,8 @@ impl DatabaseMaintenance<'_> {
         self.0.writes.accept_job(request, reply).await
     }
 
-    pub async fn compact_once(&self, storage: &DomainStorage) -> Result<()> {
+    pub async fn compact_once(&self, worker: &rtdb_maintenance::jobs::DomainJobs) -> Result<()> {
         let Some(root) = self.job_root().await else { return Ok(()) };
-        let worker = storage.jobs();
         let cancellation = CancellationToken::new();
         let db_id = Uuid::from_bytes(self.0.database_id());
         for request in worker.compaction_requests(db_id, root).await? {

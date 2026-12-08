@@ -15,7 +15,7 @@ Source, bound in `shells/frame-address.json`:
   `record_object(self.database, address)` of the address they are given. The name is the unit's associated data.
 - `writer/src/record_protection.rs`: `LogRecordProtection::seal` takes `coordinates.address(at)` and builds the
   header with those `coordinates`; `open_payload` and `puncture` take `opening.header.address(at)`.
-- `writer/src/domain.rs`: a fork's filter is staged and opened at `FrameAddress::birth(at)`; `tx/src/log_entry.rs`
+- `writer/src/opener.rs`: a fork's filter is staged and opened at `FrameAddress::birth(at)`; `tx/src/log_entry.rs`
   seals the genesis frame under `stream.require_aligned()` coordinates.
 
 The fixed-width hex formatting of `record_object` is bound in the shell; here a name is its fields. The 64-bit upper

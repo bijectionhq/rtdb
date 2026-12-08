@@ -554,7 +554,7 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     let files = ObjectKey::new(format!("~objects/{}", db.0.simple())).unwrap();
     let roots = ObjectKey::new(format!("db/{}", db.0)).unwrap();
     assert!(!cell.objects().list(Some(&files)).await.unwrap().is_empty(), "D's root holds files of its own");
-    let erasure = rtdb_cell::erasure_storage(node.storage());
+    let erasure = node.collection().erasure(node.storage());
     let collector = Reclamation::over(&erasure, rtdb_log::KeeperTime::new(&node.log().database(db.0)));
     let mut collected = false;
     for round in 0..60 {
@@ -616,7 +616,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     node.erase(parent, &[1]).await.unwrap();
     let erased = cut().await;
 
-    let outcomes = Collector::over(&rtdb_cell::erasure_storage(node.storage()), rtdb_log::KeeperTime::new(&node.log().database(parent.0))).run_erasures(parent.0).await.unwrap();
+    let outcomes = Collector::over(&node.collection().erasure(node.storage()), rtdb_log::KeeperTime::new(&node.log().database(parent.0))).run_erasures(parent.0).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.reached.contains(&parent.0) && outcome.reached.contains(&child.0), "{outcome:?}");
     assert!(outcome.punctured > 0, "{outcome:?}");
@@ -677,7 +677,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     assert!(searched, "the writer's jobs build a search file within 30s");
     let (child, _) = node.fork(parent, "zebranamechild", None, None).await.unwrap();
     node.erase(parent, &[1]).await.unwrap();
-    let outcomes = Collector::over(&rtdb_cell::erasure_storage(node.storage()), rtdb_log::KeeperTime::new(&node.log().database(parent.0))).run_erasures(parent.0).await.unwrap();
+    let outcomes = Collector::over(&node.collection().erasure(node.storage()), rtdb_log::KeeperTime::new(&node.log().database(parent.0))).run_erasures(parent.0).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.reached.contains(&child.0) && outcome.punctured > 0, "{outcome:?}");
 
