@@ -895,6 +895,10 @@ impl ReservedReads for UnitStore {
         if let Some(tiers) = self.tiers(key) { tiers.forget(key); }
         Ok(())
     }
+
+    /// A unit read through this node's disk cache keeps the sealed pages a scan reads, so reading a range again is
+    /// served by the cache, not the provider; every other key is read from the provider each time.
+    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.tiers(key).is_some() }
 }
 
 /// The page of `header` that holds byte `offset` of its plaintext.

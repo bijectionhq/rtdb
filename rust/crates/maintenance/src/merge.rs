@@ -1330,6 +1330,14 @@ mod tests {
         Ok(())
     }
 
+    /// A store of the sealed units of a memory leaf read through `cache`, holding `bytes` published as the unit `key`.
+    async fn disk_cached_unit(cache: &Arc<rtdb_read_tiers::DiskCache>, key: &ObjectKey, bytes: Bytes) -> Result<Arc<dyn ObjectStore>> {
+        let units = rtdb_unit_store::memory::units().with_disk_cache(Arc::clone(cache), ObjectKey::new("db")?);
+        rtdb_unit_store::memory::publisher(&units, rtdb_budget::kernel::LineageId([4; 16]))
+            .put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone())?, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await?;
+        Ok(Arc::new(units))
+    }
+
     #[tokio::test]
     async fn cached_compaction_pages_retain_one_funded_window_after_refill() -> Result<()> {
         use arrow_array::{ArrayRef, RecordBatch, StringArray};
@@ -1345,14 +1353,10 @@ mod tests {
         let bytes = Bytes::from(writer.into_inner().map_err(crate::invalid)?);
         let size = bytes.len() as u64;
         let tail_bytes = (size - INPUT_WINDOW_BYTES) as usize;
-        let key = ObjectKey::new("data.arrow")?;
-        let remote = Arc::new(rtdb_store::memory::MemoryStore::default());
-        remote.put(&key, bytes).await?;
+        let key = ObjectKey::new("~objects/merge/data.arrow")?;
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), rtdb_effects::system::monotonic())?;
-        let store = rtdb_unit_store::unit_store::cached_store(
-            rtdb_unit_store::unit_store::read_tiers_for(Arc::clone(&cache), ObjectKey::new("db")?, remote),
-        );
+        let store = disk_cached_unit(&cache, &key, bytes).await?;
         let memory = MemoryBudget::new(32 << 20);
         let window_bytes = INPUT_WINDOW_BYTES as usize;
         let retained = primary_data_budget(&memory);
@@ -1406,14 +1410,10 @@ mod tests {
         };
         let page = build_event_batch(&[event], Some(fields), None)?;
         let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
-        let key = ObjectKey::new("data.arrow")?;
-        let remote = Arc::new(rtdb_store::memory::MemoryStore::default());
-        remote.put(&key, bytes.clone()).await.unwrap();
+        let key = ObjectKey::new("~objects/merge/data.arrow")?;
         let directory = tempfile::tempdir().unwrap();
         let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic()).unwrap();
-        let store = rtdb_unit_store::unit_store::cached_store(
-            rtdb_unit_store::unit_store::read_tiers_for(Arc::clone(&cache), ObjectKey::new("db")?, remote),
-        );
+        let store = disk_cached_unit(&cache, &key, bytes.clone()).await?;
         assert!(store.keeps_scan_ranges(&key));
         let memory = MemoryBudget::new(64 << 20);
         let retained = primary_data_budget(&memory);

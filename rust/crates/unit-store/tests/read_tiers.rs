@@ -345,3 +345,14 @@ async fn a_punctured_objects_cached_copy_does_not_open() {
     assert!(matches!(erased, Error::KeyPunctured { .. }), "{erased:?}");
     assert!(matches!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap_err(), Error::KeyPunctured { .. }));
 }
+
+#[tokio::test]
+async fn a_unit_read_through_the_disk_cache_keeps_its_scan_ranges_and_one_read_from_the_provider_does_not() {
+    let domain = Domain::new().await;
+    let node = domain.node().await;
+    let (key, _, _) = domain.page(&node).await;
+    assert!(node.units.keeps_scan_ranges(&key));
+    let (uncached, _) = UnitStore::open_provider(domain.provider.open(), Arc::clone(&domain.keys), PlaintextTier::Off).unwrap();
+    assert!(!uncached.keeps_scan_ranges(&key));
+    assert!(!node.units.keeps_scan_ranges(&ObjectKey::new("db/aa/roots/0").unwrap()), "a plain object is never cached");
+}
