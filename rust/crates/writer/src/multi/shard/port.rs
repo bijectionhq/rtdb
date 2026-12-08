@@ -30,6 +30,12 @@ pub const SHARD_LATE: &str = "rtdb.shard/late";
 /// routed again. Its context names the placement map's version and the shard that owns the row's place.
 pub const SHARD_MISROUTED: &str = "rtdb.shard/misrouted";
 
+/// The code of the definite refusal home gives a home-only write (a definition, custody change or other operation only
+/// home runs) whose anchor lies at a place another shard owns: home runs it, yet routed by its anchor it would bounce
+/// home, owner, home without end. It is refused at home, without a reroute. Its context names the placement map's
+/// version and the shard that owns the anchor's place.
+pub const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: &str = "rtdb.shard/home-only-anchor-elsewhere";
+
 pub(super) fn stale(message: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, SHARD_STALE, message.to_owned())
 }
@@ -42,6 +48,13 @@ pub(super) fn moved(placement: u64, owner: ShardId) -> Anomaly {
 
 pub(super) fn misrouted(placement: u64, owner: ShardId) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, SHARD_MISROUTED, "A row of the request lies at a place another shard owns")
+        .with_context("placement", placement.into())
+        .with_context("shard", owner.0.into())
+}
+
+pub(super) fn home_only_anchor_elsewhere(placement: u64, owner: ShardId) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE,
+        "A write only home runs is anchored at a place another shard owns")
         .with_context("placement", placement.into())
         .with_context("shard", owner.0.into())
 }
@@ -61,6 +74,7 @@ pub fn is_definite(error: &Anomaly) -> bool {
         || error.code == rtdb_fold_persisted::catalog::OVERLOADED_UNPUBLISHED_BYTES
         || error.code == SHARD_LATE
         || error.code == SHARD_BATCH_TOO_LARGE
+        || error.code == SHARD_HOME_ONLY_ANCHOR_ELSEWHERE
 }
 
 /// One arrived transaction's ask (SHARD-v1 §3 step 2).

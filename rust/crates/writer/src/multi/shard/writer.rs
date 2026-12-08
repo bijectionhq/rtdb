@@ -63,7 +63,7 @@ use entry::{Kind, Ready};
 use super::read::{ShardProgress, ShardReader};
 use super::port::{
     AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,
-    misrouted, moved, stale,
+    home_only_anchor_elsewhere, misrouted, moved, stale,
 };
 
 /// The most transactions one batch decides: the pipeline's speculative suffix.
@@ -724,6 +724,10 @@ impl ShardWriter {
     /// trusted for the rows: a row at a place another shard owns is refused [`SHARD_MISROUTED`](super::SHARD_MISROUTED).
     fn route(&self, request: &Transact) -> Result<()> {
         let placement = self.head().meta.shard_placement();
+        // Home runs a home-only write, so a `Moved` to its anchor's owner would come straight back: refused definitely.
+        if self.shard == ShardId::HOME && home_only(request) && placement.owner(request.anchor).shard != ShardId::HOME {
+            return Err(home_only_anchor_elsewhere(placement.version(), placement.owner(request.anchor).shard));
+        }
         let owner = placement.owner(request.anchor);
         if owner.shard != self.shard {
             return Err(moved(placement.version(), owner.shard));

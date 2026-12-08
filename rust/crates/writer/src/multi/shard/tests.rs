@@ -390,6 +390,25 @@ async fn work_for_a_place_another_shard_owns_is_moved() {
 }
 
 #[tokio::test]
+async fn a_home_only_write_anchored_at_another_shard_s_place_is_refused_definitely_at_home() {
+    use rtdb_tx::transact::Declaration;
+    use rtdb_value::id::PlacementClass;
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let declare = Transact {
+        ops: vec![Op::Declare { table: TableRef::new("public", "orders"), change: Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        ..delete(b"declare", ONE)
+    };
+    let refused = home.transact(&[declare]).await;
+    let error = refused[0].as_ref().unwrap_err();
+    assert_eq!(error.code, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, "first attempt: not Moved, which would bounce home, owner, home");
+    assert!(is_definite(error), "it is admitted nowhere, now or later");
+    assert_eq!(error.context.get("shard"), Some(&1u32.into()));
+}
+
+#[tokio::test]
 async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anchor() {
     use rtdb_tx::transact::{Declaration, Row};
     use rtdb_value::id::PlacementClass;

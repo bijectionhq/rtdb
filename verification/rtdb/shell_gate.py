@@ -1676,6 +1676,8 @@ class ShellTests(unittest.TestCase):
              "Err(_) => return Err(error),", "Err(_) => { self.release_granted(); return Err(error) }"),
             ("only a stale, overloaded or late refusal is definite",
              "    is_stale(error)\n        || error.code", "    true\n        || error.code"),
+            ("only a stale, overloaded or late refusal is definite",
+             "        || error.code == SHARD_HOME_ONLY_ANCHOR_ELSEWHERE\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1685,6 +1687,9 @@ class ShellTests(unittest.TestCase):
         window = "a write is decided at its grant, its window judged on the witnessed lower bound where it names a not_before and its floor raised to it otherwise"
         cross = "a timed write or one doing anything but row work is refused across shards"
         for law, original, replacement in (
+            ("a home-only write anchored at another shard's place is refused definitely at home, without a reroute",
+             "return Err(home_only_anchor_elsewhere(placement.version(), placement.owner(request.anchor).shard));",
+             "return Err(moved(placement.version(), placement.owner(request.anchor).shard));"),
             (window, "let floor = floor.max(grant.witnessed_lo);\n            // A write with", "let floor = floor;\n            // A write with"),
             (window, "let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
              "let window_now = floor;"),
