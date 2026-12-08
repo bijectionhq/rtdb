@@ -4715,6 +4715,40 @@ class ShellTests(unittest.TestCase):
             ("if false {\n                    return Ok(true);",),
         )
 
+    def test_a_suspended_submit_exchange_wakes_for_erasure_only_on_an_erase_only_first_submit(self):
+        law = "a suspended submit exchange wakes for erasure only on an erase-only first submit"
+        for original, replacement in (
+            # A write submit wakes a suspended database: every first submit retries for erasure;
+            ("first_submit.filter(|frame| rtdb_cell_api::protocol::submit_frame_erases_only(frame)).map(|_| WriterPurpose::Erasure)",
+             "first_submit.map(|_| WriterPurpose::Erasure)"),
+            # or every submit exchange wakes for erasure from the start.
+            ("WriteRoute::Erase(_) if unbound.writer_epoch.is_none() => WriterPurpose::Erasure,",
+             "WriteRoute::Erase(_) | WriteRoute::Submit(_) if unbound.writer_epoch.is_none() => WriterPurpose::Erasure,"),
+            # The defect: the refusal stands even for an erase-only submit.
+            ("Some(purpose) => ingress.writer(call.database_name(), &unbound.principal, call.origin(), purpose).await,",
+             "Some(_) => Err(error),"),
+            # A call bound to a writer epoch, which a suspension admits no more, would wake for erasure.
+            ("&& matches!(route, WriteRoute::Submit(_)) && unbound.writer_epoch.is_none() =>",
+             "&& matches!(route, WriteRoute::Submit(_)) =>"),
+            # The submit read ahead is lost on either path.
+            ("let prefix = std::iter::once(first).chain(peeked).collect();", "let prefix = vec![first];"),
+            ("let requests = retain_requests(peeked, requests);", "let requests = retain_requests(None, requests);"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+        law = "a submit frame erases only when every mutation of either branch erases"
+        for original, replacement in (
+            # Any submit containing an erase, a write beside it included, would wake for erasure;
+            (".chain(on_false).all(erases)", ".chain(on_false).any(erases)"),
+            # the alternative's mutations unread;
+            (".chain(on_false).all(erases)", ".all(erases)"),
+            # an adding condition, or an empty submit, taken for erasure;
+            ("!adds && !request.mutations.is_empty() && ", "!request.mutations.is_empty() && "),
+            ("!adds && !request.mutations.is_empty() && ", "!adds && "),
+            # an undecodable frame taken for erasure.
+            ("else { return false };\n    let erases", "else { return true };\n    let erases"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (
             ("suspension", "reads check the writer scope after capturing each chunk",

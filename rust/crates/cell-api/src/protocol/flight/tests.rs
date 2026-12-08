@@ -3035,3 +3035,33 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
     };
     assert_eq!(returned.last_restore, Some(marker));
 }
+
+/// Pool ingress wakes a parked suspended database for erasure only on a submit that asks nothing else; every other
+/// frame, a mixed or undecodable one included, asks more.
+#[test]
+fn a_submit_frame_erases_only_iff_every_mutation_of_either_branch_erases_and_its_condition_adds_nothing() {
+    let erase = || proto::Mutation {
+        op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
+            units: vec![Bytes::from_static(b"subject")], permit_digest: Bytes::from_static(&[7; 32]), hold: None,
+        })),
+    };
+    let delete = || proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId::default())) };
+    let asks = |mutations: Vec<proto::Mutation>, alternative: Option<proto::Alternative>| {
+        submit_frame_erases_only(&frame(proto::SubmitRequest { mutations, alternative, ..submit(1) }, Rows::empty()).unwrap())
+    };
+    assert!(asks(vec![erase()], None), "an erase-only submit");
+    assert!(asks(vec![erase(), erase()], None), "several erases");
+    assert!(!asks(vec![erase(), delete()], None), "an erase beside a delete");
+    assert!(!asks(vec![items_put(0)], None), "a put");
+    assert!(!asks(Vec::new(), None), "no mutation");
+    let guarded = |on_false| Some(proto::Alternative {
+        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup::default())), on_false,
+    });
+    assert!(asks(vec![erase()], guarded(vec![erase()])), "both branches erase");
+    assert!(!asks(vec![erase()], guarded(vec![delete()])), "the alternative deletes");
+    let adds = Some(proto::Alternative {
+        condition: Some(proto::alternative::Condition::Adds(proto::BoundedAddGroup::default())), on_false: vec![erase()],
+    });
+    assert!(!asks(vec![erase()], adds), "a condition that adds");
+    assert!(!submit_frame_erases_only(&schema("rtdb.data.v1.submit")), "a frame that is no submit");
+}

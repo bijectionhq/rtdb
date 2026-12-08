@@ -561,6 +561,13 @@ where
     call.authorize_tables(&reads, &writes)
 }
 
+/// The purpose a submit exchange refused `rtdb/suspended` at its Serving wake retries its writer with: erasure iff its
+/// first submit asks only erasure ([`rtdb_cell_api::protocol::submit_frame_erases_only`]), and otherwise none, so the
+/// refusal stands: a suspended database is woken for an erasure and never for a write.
+fn suspended_submit_purpose(first_submit: Option<&FlightData>) -> Option<WriterPurpose> {
+    first_submit.filter(|frame| rtdb_cell_api::protocol::submit_frame_erases_only(frame)).map(|_| WriterPurpose::Erasure)
+}
+
 /// The grant a granted submit carries to its writer decision. A capability carries erase rights iff it grants
 /// [`Right::Write`], the right that admits the adapter's erasure verbs; a workload grant carries none, since it never
 /// admits an erase by unit ([`authorize_submit_tables`]). A suspended database admits a granted erase-only submit only
@@ -1136,8 +1143,10 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             writer_epoch,
         };
         let memory = call.memory().clone();
-        let retain_requests = |requests: Streaming<FlightData>| -> Output<FlightData> {
-            Box::pin(requests.map(move |frame| {
+        // A request frame read ahead of the route (a submit exchange's first submit, see `suspended_submit_purpose`)
+        // goes back in front of the rest.
+        let retain_requests = |peeked: Option<FlightData>, requests: Streaming<FlightData>| -> Output<FlightData> {
+            Box::pin(futures::stream::iter(peeked.map(Ok)).chain(requests).map(move |frame| {
                 let frame = frame.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
                 retain_frame(frame, &memory, 32)
             }))
@@ -1150,29 +1159,51 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     None => ReadAttachment::Catalog(call.attachment().map_err(pre)?),
                 };
                 let admitted = unbound.bind(database, needed).map_err(|error| call.error(pre_anomaly(error)))?;
-                let requests = retain_requests(requests);
+                let requests = retain_requests(None, requests);
                 match route {
                     ReadRoute::Read(route) => self.adapter_read_exchange(call, route, admitted, first, requests).await,
                     ReadRoute::Changes(route) => self.adapter_changes_exchange(call, route, admitted, first, requests).await,
                 }
             }
             RegisteredRoute::Write(route) => {
+                let mut peeked = None;
                 let (database, hold) = if let Some(ingress) = &self.ingress {
                     let purpose = match route {
                         WriteRoute::Erase(_) if unbound.writer_epoch.is_none() => WriterPurpose::Erasure,
                         _ => WriterPurpose::Serving,
                     };
-                    match ingress.writer(call.database_name(), &unbound.principal, call.origin(), purpose).await
-                        .map_err(|error| call.error(pre_anomaly(error)))?
-                    {
+                    let target = match ingress.writer(call.database_name(), &unbound.principal, call.origin(), purpose).await {
+                        // A parked suspended database refuses a Serving wake. A submit exchange under the database's own
+                        // authority whose first submit asks only erasure wakes it for erasure instead: a suspension never
+                        // blocks the right to erasure. Its writer admits each submit by its own kind, so a later write is
+                        // still refused; a first submit that asks more keeps the refusal, and nothing wakes for a write.
+                        Err(error) if error.code == rtdb_value::error::SUSPENDED
+                            && matches!(route, WriteRoute::Submit(_)) && unbound.writer_epoch.is_none() =>
+                        {
+                            peeked = call.cancellation().run_until_cancelled(requests.message()).await
+                                .ok_or_else(|| call.error(cancelled_status(RefusalEffect::NotApplied)))?
+                                .map_err(|error| call.error(pre(error)))?;
+                            match suspended_submit_purpose(peeked.as_ref()) {
+                                Some(purpose) => ingress.writer(call.database_name(), &unbound.principal, call.origin(), purpose).await,
+                                None => Err(error),
+                            }
+                        }
+                        target => target,
+                    };
+                    match target.map_err(|error| call.error(pre_anomaly(error)))? {
                         WriterTarget::Local { catalog, hold } => (call.attachment_named(&catalog).map_err(pre)?, Some(hold)),
-                        WriterTarget::Peer(peer) => return relay_exchange(call, peer, metadata, vec![first], requests).await,
+                        WriterTarget::Peer(peer) => {
+                            let peeked = peeked.map(|frame| retain_frame(frame, call.memory(), 32)).transpose()
+                                .map_err(|error| call.error(error))?;
+                            let prefix = std::iter::once(first).chain(peeked).collect();
+                            return relay_exchange(call, peer, metadata, prefix, requests).await;
+                        }
                     }
                 } else {
                     (call.attachment().map_err(pre)?, None)
                 };
                 let admitted = unbound.bind(database, needed).map_err(|error| call.error(pre_anomaly(error)))?;
-                let requests = retain_requests(requests);
+                let requests = retain_requests(peeked, requests);
                 let response = match route {
                     WriteRoute::Submit(route) => self.adapter_submit_exchange(call, route, admitted, first, requests).await,
                     WriteRoute::Erase(route) => self.adapter_erase_exchange(call, route, admitted, first, requests).await,
@@ -1787,6 +1818,23 @@ mod tests {
             }],
             ..Default::default()
         }
+    }
+
+    /// Pool ingress retries a submit exchange refused `rtdb/suspended` with an erasure wake only when its first submit
+    /// asks only erasure; a write, a mixed submit, a missing submit or a frame that is no submit keeps the refusal.
+    #[test]
+    fn a_suspended_submit_exchange_wakes_for_erasure_only_on_an_erase_only_first_submit() {
+        let encoded = |request: &SubmitRequest| rtdb_adapter_api::codec::encode_frame(
+            request, &rtdb_adapter_api::codec::Rows::empty(), &Default::default(),
+        ).unwrap();
+        assert_eq!(suspended_submit_purpose(Some(&encoded(&erase()))), Some(WriterPurpose::Erasure));
+        let mut mixed = erase();
+        mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId::default())) });
+        assert_eq!(suspended_submit_purpose(Some(&encoded(&mixed))), None, "an erase beside a delete is a write");
+        let write = SubmitRequest { mutations: vec![mixed.mutations[1].clone()], ..erase() };
+        assert_eq!(suspended_submit_purpose(Some(&encoded(&write))), None, "a write never wakes a suspended database");
+        assert_eq!(suspended_submit_purpose(None), None, "an exchange that sends no submit");
+        assert_eq!(suspended_submit_purpose(Some(&FlightData::default())), None, "a frame that is no submit");
     }
 
     #[tokio::test]
