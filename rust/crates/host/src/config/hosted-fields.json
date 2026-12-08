@@ -45,9 +45,6 @@
   "query": {"spillLimitBytes": true},
   "readOnlyDatabases": true,
   "remotes": {"*": {"$tags": {
-    "!Kafka": {
-      "bootstrapServers": true, "propertiesMap": {"*": true}, "propertiesFile": true, "schemaRegistryUrl": true
-    },
     "!S3": {"accessKey": true, "secretKey": true},
     "!AzureBlob": {"connectionString": true, "storageAccountKey": true}
   }}},

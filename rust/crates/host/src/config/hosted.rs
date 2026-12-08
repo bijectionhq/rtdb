@@ -80,7 +80,7 @@ mod tests {
             "query: {spillLimitBytes: 123}",
             "compactor: {threads: 2}",
             "authn: !UserList {users: {principal: !BCrypt fixture}}",
-            "remotes: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
+            "remotes: {source: !S3 {accessKey: access, secretKey: secret}}",
             "domainStorage: {bucket: !Env BUCKET, domain: pool, keyService: {primaryBucket: keys, replicaBucket: replica, kmsKeyArn: arn, replicaKmsKeyArn: arn}}",
         ] {
             check(&parse_yaml(yaml).unwrap()).unwrap();
@@ -89,7 +89,8 @@ mod tests {
             "query: {spillLimitByte: 123}",
             "compactor: {automatic: false}",
             "authn: !UserList {user: {principal: !BCrypt fixture}}",
-            "remotes: {source: !Kafka {propertiesTypo: {security.protocol: SSL}}}",
+            "remotes: {source: !S3 {accessKey: access, secretTypo: secret}}",
+            "remotes: {source: !Kafka {bootstrapServers: broker}}",
             "remotes: {source: !Postgres {hostname: source, database: source, username: user, password: fixture}}",
             "logClusters: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
             "log: !Local {path: /log}",

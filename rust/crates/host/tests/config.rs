@@ -22,7 +22,6 @@ authn: !ManagedWorkloadOidc
 #[test]
 fn cluster_default_image_config_funds_the_required_remote_disk_cache() {
     let environment = |name: &str| match name {
-        "RTDB_KAFKA_BOOTSTRAP" => Some("kafka.internal:9092".into()),
         "RTDB_KAFKA_TOPIC" => Some("rtdb".into()),
         "RTDB_BUCKET" => Some("rtdb-test-objects".into()),
         "AWS_REGION" => Some("eu-north-1".into()),
@@ -141,13 +140,13 @@ fn nonpositive_compactor_threads_disable_the_compactor() {
 
 #[test]
 fn startup_environment_resolves_inside_provider_properties_and_numeric_fields() {
-    let environment = |name: &str| match name { "BROKERS" => Some("kafka:9092".into()), "PORT" => Some("8081".into()), "RTDB_PASSWORD" => Some("secret".into()), "RTDB_SKIP_TXS" => Some("9, 2".into()), _ => None };
-    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  kafka: !Kafka\n    bootstrapServers: !Env BROKERS\n    propertiesMap:\n      sasl.jaas.config: 'secret-config'\nhealthz:\n  port: !Env PORT\nserver: null\nflightSql: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
+    let environment = |name: &str| match name { "ACCESS_KEY" => Some("access".into()), "PORT" => Some("8081".into()), "RTDB_PASSWORD" => Some("secret".into()), "RTDB_SKIP_TXS" => Some("9, 2".into()), _ => None };
+    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  objects: !S3\n    accessKey: !Env ACCESS_KEY\n    secretKey: 'secret-config'\nhealthz:\n  port: !Env PORT\nserver: null\nflightSql: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
     assert!(config.server.is_none());
     assert!(config.flight_sql.is_none());
     assert_eq!(config.health.as_ref().unwrap().port, 8081);
     assert_eq!(config.indexer.skip_transactions.iter().map(|position| position.0).collect::<Vec<_>>(), vec![2, 9]);
-    assert!(matches!(config.remotes.get("kafka"), Some(RemoteConfig::Kafka { bootstrap_servers, .. }) if bootstrap_servers == "kafka:9092"));
+    assert!(matches!(config.remotes.get("objects"), Some(RemoteConfig::S3 { access_key, .. }) if access_key.expose() == "access"));
     assert!(!format!("{config:?}").contains("secret"));
     assert!(!format!("{:?}", config.remotes).contains("secret-config"));
     let AuthConfig::SingleRootUser { password: Some(password) } = config.auth else { panic!() };
@@ -365,12 +364,18 @@ fn oidc_accepts_optional_audience_and_refuses_workload_grants() {
 
 #[test]
 fn startup_rejects_remote_alias_collisions_and_unknown_fields() {
-    let config = "logClusters:\n  shared: !Kafka {bootstrapServers: 'localhost:9092'}\nremotes:\n  shared: !S3 {accessKey: access, secretKey: secret}";
+    let config = "logClusters:\n  shared: !AzureBlob {connectionString: secret}\nremotes:\n  shared: !S3 {accessKey: access, secretKey: secret}";
     assert_eq!(decode(config).unwrap_err().code, "xtdb/duplicate-remote-alias");
     assert!(decode("indexer: {logLmit: 5}").is_err());
     assert!(decode("server: {port: 65536}").is_err());
     assert!(decode("memoryCache: {maxSizeRatio: 1.1}").is_err());
     assert!(decode("remotes: {azure: !AzureBlob {connectionString: secret, typo: true}}").is_err());
+}
+
+#[test]
+fn startup_rejects_a_kafka_remote() {
+    let error = decode("remotes: {source: !Kafka {bootstrapServers: 'broker:9092', propertiesMap: {security.protocol: SSL}}}").unwrap_err();
+    assert_eq!(error.message.as_deref(), Some("Unknown remote configuration tag '!Kafka'"));
 }
 
 #[test]
