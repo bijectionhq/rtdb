@@ -853,7 +853,8 @@ impl Committed {
     /// Folds what home's global record at `version` changes for another shard (V6): a `Place` into its placement map,
     /// a transaction's metadata effects that address no table (definitions, custody) at the time home's record took
     /// and the placement classes it declares, and a `Restored` into the shard's own restore ([`HeadState::restored_shard`]), as its live writer applies them.
-    /// Home's rows, and its catalog and retention records, are home's. An erase-ledger record or another masking record
+    /// Home's rows are home's; a retention-only transaction folds here too, as home ships it to every shard without
+    /// its gating a grant ([`crate::log_entry::folds_on_shards`]). An erase-ledger record or another masking record
     /// is an ordering point only, until the erasure of shards is built. A timed global transaction is one record: it folds at
     /// its own version, as home ships it to a live shard; there is no `Settle` or `Refuse` of it.
     fn fold_global(&mut self, version: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {

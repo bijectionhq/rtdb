@@ -496,6 +496,17 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     })
 }
 
+/// Whether a shard's replay of home's log folds `entry`'s transaction, which home must therefore ship to every shard
+/// (SHARD-v1 V6, §7): a metadata effect that addresses no table (a released hold, a source step, a definition) or a
+/// placement class it declares, as `Committed::fold_global` and a live shard's `apply_global` fold
+/// them. A record that only retention changes shipped is global but gates no grant ([`gates_shard_grants`]); the live
+/// shard and its replay fold the same records.
+pub fn folds_on_shards(entry: &Entry<Record>) -> Result<bool> {
+    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections)? else { return Ok(false) };
+    Ok(tx.effects().iter().any(|effect| matches!(effect, Effect::Meta(change) if change.addressed_table().is_none()))
+        || !tx.declared_placements().is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::sections::BATCH_SEAL_BYTES;

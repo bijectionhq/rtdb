@@ -419,9 +419,10 @@ pub(super) fn restored_cap(sections: &rtdb_history::Entry) -> Result<Option<Time
 }
 
 /// Whether home's record `record` / `sections` is one every shard folds (V6): a record that gates other shards' grants
-/// ([`rtdb_tx::log_entry::gates_shard_grants`]), or one of stage 2's `Prepare`, `Stream` and `VersionLease`, which
-/// every replay of home's log folds into the placement map, whatever its scope (SHARD-v1 §9, V7), so a writer's root
-/// names the map a replay of it rebuilds.
+/// ([`rtdb_tx::log_entry::gates_shard_grants`]), a transaction a shard's replay folds without its gating a grant, such
+/// as a retention-only one ([`rtdb_tx::log_entry::folds_on_shards`]), so a live shard folds exactly what its replay
+/// folds, or one of stage 2's `Prepare`, `Stream` and `VersionLease`, which every replay of home's log folds into the
+/// placement map, whatever its scope (SHARD-v1 §9, V7), so a writer's root names the map a replay of it rebuilds.
 pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -> bool {
     if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) {
         return true;
@@ -434,7 +435,7 @@ pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
         witnessed: Vec::new(),
         coordinates: FrameCoordinates::default(),
     };
-    rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true)
+    rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
 }
 
 impl Home {
