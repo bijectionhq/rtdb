@@ -104,10 +104,14 @@ async fn a_split_into_stage_2_adopts_the_giver_s_tail_into_the_receiver_s_own_lo
 }
 
 /// §8 "Root of roots" and "Trim, stage 2": an own-log shard's last frame names a position of its own log, which its
-/// next root's `through` takes; its own trim gate asks its flush once its own frames above its root exceed `U`, and
-/// is satisfied by the root, whatever home's log holds.
+/// next root's `through` takes, whatever home's log holds. (The own gate asking its flush past `U` is tested at the
+/// ledger, in `flush.rs`.)
 #[tokio::test]
 async fn an_own_log_shard_s_root_and_trim_are_its_own_log_s() {
+    // This test is about an own log's positions, its root's `through` and its trim, not about admission: `U` is far above
+    // the eight frames written, so the gate admits every write (a gate past 2U refuses all but the laggard's one batch of
+    // a round, and no round ends here). The gate's own `U` is tested in `flush.rs` and `topology.rs`.
+    const OWN_LOG_U: u64 = 1 << 20;
     for shards in [2u32, 4] {
         let memory = Arc::new(MemoryShardDatabases::new());
         let databases = Arc::clone(&memory) as Arc<dyn ShardDatabases>;
@@ -118,24 +122,18 @@ async fn an_own_log_shard_s_root_and_trim_are_its_own_log_s() {
         };
         let shard = if shards == 2 { ShardId(1) } else { ShardId(shards - 1) };
         let anchor = Place::At([0x40 * u8::try_from(shard.0).unwrap() + 0x10, 0, 0, 0]);
-        let gate = Arc::new(TrimGate::new(Arc::clone(&port) as Arc<dyn ShardPort>, TrimLedger::new(64, rtdb_value::coord::Lsn(1))));
+        let gate = Arc::new(TrimGate::new(Arc::clone(&port) as Arc<dyn ShardPort>, TrimLedger::new(OWN_LOG_U, rtdb_value::coord::Lsn(1))));
         let mut writer = database.writer_on(shard, 1, Arc::clone(&gate) as Arc<dyn ShardPort>).await;
         let mut last = 0;
         for key in 0..8u8 {
-            // Past 2U of its own frames above its root the shard's gate is closed to all but its one unchecked batch of the
-            // round, and no round ends here: a refused write lands no frame, so only a landed one is the last.
-            let receipt = writer.transact(&[delete(&[key; 16], anchor)]).await.remove(0);
-            if receipt.is_ok() {
-                last = version(&receipt);
-            }
+            last = version(&writer.transact(&[delete(&[key; 16], anchor)]).await[0]);
         }
-        assert!(last > 0, "the shard landed frames");
         let (frame_version, frame_lsn) = writer.last_frame().expect("the shard noted its last frame");
         assert_eq!(frame_version, Version(last));
         let held = memory.frames(port.database()).unwrap();
         assert!(held.iter().any(|(lsn, frame)| *lsn == frame_lsn && frame.version(*lsn).unwrap() == frame_version),
             "the last frame's position is its own log's, where a root's `through` resumes its replay (N = {shards})");
-        assert_eq!(gate.must_flush(), vec![shard], "past U of its own frames above its root, the shard flushes");
+        assert!(gate.must_flush().is_empty(), "far under U of its own frames above its root, the shard flushes nothing");
 
         // A root through the last frame, as `Sharded`'s flush records it in the shard's own gate.
         gate.rooted_at(shard, rtdb_value::coord::Lsn(frame_lsn.0));
