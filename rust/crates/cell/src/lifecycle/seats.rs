@@ -982,6 +982,51 @@ impl Seats {
         }
     }
 
+    /// The signed birth `child`'s head carries, once it has one.
+    pub async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
+        let Some(observed) = self.observe(child).await? else { return Ok(None) };
+        self.log(child).fork_birth_evidence(&observed.head.value).await?.map(|birth| birth.encode()).transpose()
+    }
+
+    /// The keepers' witnessed time, checked against this cell: a fork's evidence expires by it.
+    pub async fn fork_time(&self) -> Result<(i64, i64)> {
+        let nonce = crate::timers::fresh_nonce();
+        let witness = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
+        let time = witness.check(&self.own.scope.cell, &nonce, self.own.verifier.as_ref()).map_err(|error| {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
+                format!("The keepers' time witness for fork expiry does not check ({error}); retry"))
+        })?;
+        Ok((time.lo, time.hi))
+    }
+
+    /// The exact cut `db` restores to as of `as_of_micros`, read from a restore's pending basis if one stands,
+    /// else from the head, with that head's writer epoch. Only a head this node may seal answers: an ended one
+    /// has nothing to restore, and one another node writes is its writer's to restore.
+    pub async fn resolve_restore_time(&self, db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
+        let log = self.log(db);
+        let pending = match &log.scoped_heads {
+            Some(registers) => registers.restore_time_basis(&log.db).await.map_err(log_error)?,
+            None => None,
+        };
+        let (head, epoch) = match pending {
+            Some(basis) => basis,
+            None => log.head_with_epoch().await.map_err(log_error)?,
+        };
+        rtdb_log::checked_head(&log, &head.value)?;
+        match decide::place(&head, self.me) {
+            Place::Ended { .. } => return Err(ended(db)),
+            Place::Writer(_) => {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD,
+                    format!("{db}: another node writes it; its writer resolves its restore time")));
+            }
+            Place::Here | Place::Parked { .. } => {}
+        }
+        let storage = self.databases.storage();
+        let buffers = storage.buffers();
+        let database = storage.reader_at_head(log.clone(), head, buffers.object_store().as_ref(), None).await?;
+        Ok((epoch, database.resolve_restore_time(&log, Timestamp(as_of_micros)).await?))
+    }
+
     /// Records the writer's own `UnbindSource` under `retry_key` on the writer this node holds.
     pub async fn unbind_source(&self, db: Db, retry_key: Vec<u8>) -> Result<()> {
         self.writer_for(db)?.unbind_source(retry_key).await

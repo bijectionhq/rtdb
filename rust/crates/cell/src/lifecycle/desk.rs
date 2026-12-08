@@ -8,7 +8,8 @@
 //! - pass M access authorization via [`AccessAuthorizer`],
 //! - durable idempotent typed receipts ([`LifecycleOutcome`]) keyed by [`ReceiptKey`] with skew
 //!   bound and per-pool `expired_through` watermark,
-//! - dispatching typed [`LifecycleAct`] to the holding node via [`ActDispatcher`].
+//! - dispatching typed [`LifecycleAct`] to the holding node via [`ActDispatcher`], and answering
+//!   typed [`LifecycleRead`]s there with no receipt.
 //!
 //! It NEVER reads or seals a database head.
 
@@ -78,6 +79,8 @@ pub enum LifecycleVerb {
     EditCensusRegister,
     BindSource,
     UnbindSource,
+    /// Any [`LifecycleRead`]: it changes nothing, so it carries no receipt.
+    Read,
 }
 
 /// Passive authorization port answered by Pass M (no control-plane copy of tenant access, T7).
@@ -463,10 +466,58 @@ pub enum LifecycleAct {
     UnbindSource { name: DatabaseName, db: Db, retry_key: Vec<u8> },
 }
 
+/// A lifecycle read the holding node answers from the committed head or its writer (Pass C §3.2:
+/// the desk keeps receipts only for acts, so a read changes nothing and is answered fresh).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LifecycleRead {
+    /// The committed head's version, position and writer epoch, and the `Standing` it carries: a
+    /// suspension's state, and the scope a client serves under.
+    Head { db: Db },
+    /// The readable floor and restorable range.
+    RestorePoints { db: Db },
+    /// The signed birth a fork child's head carries, once it has one.
+    ForkBirth { child: Db },
+    /// The keepers' witnessed time, which a fork's evidence expires by.
+    ForkTime,
+    /// The exact cut `db` restores to as of `as_of_micros`, and the writer epoch of the head it read.
+    RestoreTime { db: Db, as_of_micros: i64 },
+}
+
+/// The committed head of a database as a [`LifecycleRead::Head`] answers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeadView {
+    pub version: u64,
+    pub position: u64,
+    pub writer_epoch: u64,
+    pub standing: crate::standing::Standing,
+}
+
+/// What a [`LifecycleRead`] answers, variant for variant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LifecycleReadAnswer {
+    /// `None` before the database's birth.
+    Head(Option<HeadView>),
+    RestorePoints(super::restore_points::RestorePoints),
+    /// `None` until the child's head carries a signed birth.
+    ForkBirth(Option<Vec<u8>>),
+    ForkTime { lo_micros: i64, hi_micros: i64 },
+    RestoreTime { writer_epoch: u64, cut: rtdb_store::directory::registers::terminal::TerminalCut },
+}
+
+/// A read admitted by [`LifecycleDesk::read`]: `read` of the database `name` names in `pool`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LifecycleReadRequest {
+    pub name: DatabaseName,
+    pub pool: Pool,
+    pub read: LifecycleRead,
+}
+
 /// Passive dispatch port to the pool node hosting `LifecycleActs`.
 #[async_trait]
 pub trait ActDispatcher: Send + Sync {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome>;
+    /// Answers `read` on the node holding `pool`.
+    async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer>;
 }
 
 /// Passive lifecycle admission desk hosted by the control process (Pass C §3.2).
@@ -742,6 +793,27 @@ impl LifecycleDesk {
 }
 
 impl LifecycleDesk {
+    /// Answers `request` under `caller`: the same pool scope and access question as an act, with
+    /// no receipt, since a read changes nothing.
+    pub async fn read(&self, caller: &CallerScope, request: LifecycleReadRequest) -> Result<LifecycleReadAnswer> {
+        let LifecycleReadRequest { name, pool, read } = request;
+        if !caller.admits_pool(&pool) {
+            return Err(Anomaly::new(
+                AnomalyCategory::Forbidden,
+                "rtdb.auth/pool-scope",
+                format!("Caller is not authorized to read pool {pool}"),
+            ));
+        }
+        if !self.authorizer.admits(caller.principal(), &name, LifecycleVerb::Read).await? {
+            return Err(Anomaly::new(
+                AnomalyCategory::Forbidden,
+                "rtdb.auth/access-denied",
+                "Caller is not authorized to read this database's lifecycle",
+            ));
+        }
+        self.dispatcher.read(&pool, read).await
+    }
+
     /// Sends `act` to the node holding `pool`. A pool move is three acts and a route write: the
     /// source seals `End{Moved}`, the destination adopts it and binds the name, the route moves
     /// to the destination, and only then does the source's name say `Moved`, so a reader the old
@@ -794,6 +866,9 @@ mod tests {
     struct CountingDispatcher(AtomicUsize);
     #[async_trait]
     impl ActDispatcher for CountingDispatcher {
+        async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+            panic!("unexpected read {read:?}")
+        }
         async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
             self.0.fetch_add(1, Ordering::SeqCst);
             match act {
@@ -901,6 +976,9 @@ mod tests {
 
         #[async_trait]
         impl ActDispatcher for RacingDispatcher {
+            async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+                panic!("unexpected read {read:?}")
+            }
             async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
                 let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
                 // Wait so both concurrent retries dispatch before either finishes the receipt.
@@ -1065,6 +1143,9 @@ mod tests {
         struct MoveDispatcher(parking_lot::Mutex<Vec<(Pool, LifecycleAct)>>, ControlRecords);
         #[async_trait]
         impl ActDispatcher for MoveDispatcher {
+            async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+                panic!("unexpected read {read:?}")
+            }
             async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
                 self.0.lock().push((pool.clone(), act.clone()));
                 match act {
@@ -1236,9 +1317,48 @@ mod tests {
         assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
     }
 
+    struct ReadDispatcher(parking_lot::Mutex<Vec<(Pool, LifecycleRead)>>);
+    #[async_trait]
+    impl ActDispatcher for ReadDispatcher {
+        async fn dispatch(&self, _pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+            panic!("a read dispatches no act {act:?}")
+        }
+        async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+            self.0.lock().push((pool.clone(), read));
+            Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1, hi_micros: 2 })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_read_is_scoped_and_authorized_like_an_act_and_dispatched_without_a_receipt() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        let dispatcher = Arc::new(ReadDispatcher(parking_lot::Mutex::new(Vec::new())));
+        let request = LifecycleReadRequest {
+            name: DatabaseName::parse("orders").unwrap(),
+            pool: Pool::new("p1"),
+            read: LifecycleRead::ForkTime,
+        };
+        let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
+
+        let elsewhere = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p2") };
+        assert_eq!(desk.read(&elsewhere, request.clone()).await.unwrap_err().code, "rtdb.auth/pool-scope");
+        let denied = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(DenyAll), dispatcher.clone());
+        let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+        assert_eq!(denied.read(&caller, request.clone()).await.unwrap_err().code, "rtdb.auth/access-denied");
+        assert!(dispatcher.0.lock().is_empty(), "a refused read reaches no node");
+
+        let answer = desk.read(&caller, request).await.unwrap();
+        assert_eq!(answer, LifecycleReadAnswer::ForkTime { lo_micros: 1, hi_micros: 2 });
+        assert_eq!(*dispatcher.0.lock(), vec![(Pool::new("p1"), LifecycleRead::ForkTime)]);
+    }
+
     struct BindingDispatcher(parking_lot::Mutex<Vec<LifecycleAct>>);
     #[async_trait]
     impl ActDispatcher for BindingDispatcher {
+        async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+            panic!("unexpected read {read:?}")
+        }
         async fn dispatch(&self, _pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
             self.0.lock().push(act.clone());
             match act {

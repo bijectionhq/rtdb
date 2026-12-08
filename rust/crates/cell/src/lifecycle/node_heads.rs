@@ -16,7 +16,9 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_format::census::CensusRegister;
 
 use super::acts::{BindSource, BirthPlan, Born, HeadAuthority, SealOp, SealOutcome, WriterSeat};
+use super::desk::HeadView;
 use super::restore_points::RestorePoints;
+use rtdb_store::directory::registers::terminal::TerminalCut;
 use super::pool_heads::PoolHeads;
 use super::seats::{Rolled, Seats};
 use crate::PoolLogs;
@@ -152,6 +154,27 @@ impl HeadAuthority for NodeHeads {
 
     async fn restore_points(&self, db: Db) -> Result<RestorePoints> {
         self.seats.restore_points(db).await
+    }
+
+    async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
+        Ok(self.heads.read(db).await?.map(|committed| HeadView {
+            version: committed.version(),
+            position: committed.position(),
+            writer_epoch: committed.writer_epoch,
+            standing: committed.standing,
+        }))
+    }
+
+    async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
+        self.seats.fork_birth(child).await
+    }
+
+    async fn fork_time(&self) -> Result<(i64, i64)> {
+        self.seats.fork_time().await
+    }
+
+    async fn resolve_restore_time(&self, db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
+        self.seats.resolve_restore_time(db, as_of_micros).await
     }
 
     async fn verify_quarantine_bound(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64> {

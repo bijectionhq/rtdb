@@ -28,6 +28,8 @@ use crate::records::{
     TerminalSealEvidenceRecord,
 };
 use crate::decide::{LossEvidence, Place};
+use crate::lifecycle::desk::HeadView;
+use rtdb_store::directory::registers::terminal::TerminalCut;
 use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::seats::Rolled;
 use crate::lifecycle::source_declaration::SourceDeclaration;
@@ -220,6 +222,15 @@ pub trait HeadAuthority: Send + Sync {
     async fn unbind_source(&self, db: Db, retry_key: Vec<u8>) -> Result<()>;
     /// The readable floor and restorable range, read on the writer this node holds of `db`.
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
+    /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
+    async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
+    /// The signed birth `child`'s head carries, once it has one.
+    async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>>;
+    /// The keepers' witnessed time, checked, as its lower and upper bounds in micros.
+    async fn fork_time(&self) -> Result<(i64, i64)>;
+    /// The exact cut `db` restores to as of `as_of_micros`, from a head this node may seal (a restore's
+    /// pending basis first), with that head's writer epoch.
+    async fn resolve_restore_time(&self, db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)>;
     /// The position through which the keepers' recovery reseals the held batch `seal` that `evidence` records
     /// for `db`'s quarantined segment.
     async fn verify_quarantine_bound(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64>;
@@ -249,6 +260,7 @@ pub trait HeadAuthority: Send + Sync {
 /// Passive executor running pure `decide` / [`SealPlan`] plans under each database's single
 /// [`Tenancy`] turn inside [`Residency`] (Pass C §1.3, §3.2).
 mod on_writer;
+mod reads;
 mod verbs;
 mod wake;
 
@@ -560,6 +572,7 @@ mod tests {
         carried: Mutex<Standing>,
         place: Mutex<Option<Place>>,
         verified_bound: Mutex<Option<u64>>,
+        writer_epoch_seen: Mutex<u64>,
         successor_outside_bound: Mutex<bool>,
     }
 
@@ -737,6 +750,24 @@ mod tests {
             }
             self.events.lock().push(format!("install-successor:@{verified_through}"));
             Ok(())
+        }
+
+        async fn head_view(&self, _db: Db) -> Result<Option<HeadView>> {
+            let (version, position, standing) = self.standing.lock().clone();
+            Ok(Some(HeadView { version, position, writer_epoch: *self.writer_epoch_seen.lock(), standing }))
+        }
+
+        async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
+            Ok(self.births.lock().iter().any(|(born, _)| *born == child).then(|| child.0.as_bytes().to_vec()))
+        }
+
+        async fn fork_time(&self) -> Result<(i64, i64)> {
+            Ok((100, 200))
+        }
+
+        async fn resolve_restore_time(&self, _db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
+            self.events.lock().push(format!("restore-time:{as_of_micros}"));
+            Ok((*self.writer_epoch_seen.lock(), TerminalCut { position: 7, time_micros: Some(as_of_micros) }))
         }
 
         async fn retire_unborn(&self, child: Db, _order: ForkDiscard) -> Result<Vec<u8>> {
@@ -1554,6 +1585,33 @@ mod tests {
         let sealed = acts.handoff(db, Handed { version: 4, last_writer }).await.unwrap();
         assert_eq!(sealed, crate::decide::Outcome::Writing { db });
         assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
+    }
+
+    #[tokio::test]
+    async fn reads_answer_from_the_committed_head_and_a_suspended_database_resolves_no_restore_time() {
+        use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
+        let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(110));
+        *trace.writer_epoch_seen.lock() = 3;
+
+        let LifecycleReadAnswer::Head(Some(view)) = acts.read(LifecycleRead::Head { db }).await.unwrap() else {
+            panic!("a born database answers its head");
+        };
+        assert_eq!((view.version, view.position, view.writer_epoch, view.standing), (4, 10, 3, Standing::default()));
+        assert_eq!(acts.read(LifecycleRead::ForkTime).await.unwrap(), LifecycleReadAnswer::ForkTime { lo_micros: 100, hi_micros: 200 });
+        assert_eq!(acts.read(LifecycleRead::ForkBirth { child: db }).await.unwrap(), LifecycleReadAnswer::ForkBirth(None));
+        assert_eq!(
+            acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap(),
+            LifecycleReadAnswer::RestoreTime { writer_epoch: 3, cut: TerminalCut { position: 7, time_micros: Some(55) } }
+        );
+        assert_eq!(*trace.events.lock(), vec!["restore-time:55"], "a read seals and reports nothing");
+
+        let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"read".to_vec() };
+        acts.suspend(db, id, DueSet::empty()).await.unwrap();
+        trace.events.lock().clear();
+        let refused = acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
+        assert!(trace.events.lock().is_empty());
     }
 
     #[tokio::test]
