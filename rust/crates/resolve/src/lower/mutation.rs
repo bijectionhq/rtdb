@@ -1,3 +1,4 @@
+//! A bound `plan::Dml` or `plan::Ddl` lowered to the relational form its resolver executes (pass E §3.6).
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -31,8 +32,8 @@ pub enum Mutation {
 }
 
 /// Lowers a transaction source under the caller's budget.
-pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Mutation> {
-    let prepared = crate::prepare_in(sql, catalog, options, memory)?;
+pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &rtdb_sql::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Mutation> {
+    let prepared = rtdb_sql::prepare_in(sql, catalog, options, memory)?;
     match prepared.statement {
         Statement::Dml(dml) => lower_dml(dml),
         Statement::Ddl(ddl) => Ok(lower_ddl(ddl)),
@@ -40,8 +41,8 @@ pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareO
     }
 }
 
-pub(crate) fn instant_type() -> LogicalType { LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
-pub(crate) fn timestamp_literal(value: i64) -> Expr { Expr::Literal(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
+fn instant_type() -> LogicalType { LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
+fn timestamp_literal(value: i64) -> Expr { Expr::Literal(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
 
 fn lower_dml(dml: Dml) -> Result<Mutation> {
     Ok(match dml {

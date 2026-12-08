@@ -18,7 +18,7 @@ Source, bound in `shells/placed-row-keys.json`:
   (`PREVIOUS_IID`), a delete at the old iid over the put's valid interval, then the puts; a put with no `PREVIOUS_IID`
   column (an insert) or whose rows keep their iid stages only its puts, as before.
 - `resolve/src/resolver/transaction_sql/sql_argument_table.rs` `try_argument_table` sends such an update down the
-  row-by-row path, and `sql/src/mutation.rs` `canonical_put_from` keeps an update's read iid as `PREVIOUS_IID`.
+  row-by-row path, and `resolve/src/lower/mutation.rs` `canonical_put_from` keeps an update's read iid as `PREVIOUS_IID`.
 
 Ids, iids and valid intervals are opaque.
 -/

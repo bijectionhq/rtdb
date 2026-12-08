@@ -70,7 +70,7 @@ fn valid_insert_returning_preserves_the_values_planning_error() {
 fn update_scalar_subqueries_remain_valid_with_returning() {
     let sql = "UPDATE docs SET foo = (SELECT 'toto') WHERE _id = 1 RETURNING \"select\"";
     assert!(parse(sql).is_ok());
-    assert!(rtdb_sql::prepare_tx_in(sql, &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
+    assert!(prepare(sql, &Fixture, &PrepareOptions::default()).is_ok());
 }
 
 #[test]

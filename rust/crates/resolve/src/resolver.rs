@@ -269,8 +269,8 @@ mod tests {
         let source = format!("ASSERT TRUE /*{}*/", "x".repeat(4096));
         let probe = MemoryBudget::new(1 << 20);
         let context = resolve.query_context(tx.reads.read(&tx.writes).unwrap(), tx.writes.tx_key().system_time, "UTC", None).unwrap();
-        let raw = rtdb_sql::prepare_tx_in(&source, &context.catalog, &Default::default(), &probe).unwrap();
-        let rtdb_sql::Mutation::Assert { input, .. } = raw else { panic!("expected ASSERT relation"); };
+        let raw = crate::lower::mutation::prepare_tx_in(&source, &context.catalog, &Default::default(), &probe).unwrap();
+        let crate::lower::mutation::Mutation::Assert { input, .. } = raw else { panic!("expected ASSERT relation"); };
         assert_eq!(probe.used_bytes(), 0);
         let query = PreparedQuery::new_in(input, &probe).unwrap();
         let plan_bytes = probe.used_bytes();

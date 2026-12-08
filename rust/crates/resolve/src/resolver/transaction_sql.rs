@@ -52,7 +52,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 
     fn plan_sql_mutation(&self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedMutation>)
-        -> Result<(rtdb_sql::Mutation, Option<PreparedQuery>, Arc<QueryContext>)> {
+        -> Result<(crate::lower::mutation::Mutation, Option<PreparedQuery>, Arc<QueryContext>)> {
         self.reads.context.check_cancelled()?;
         // A statement whose plan reads no table can't see the transaction's own writes, so it skips extending the snapshot with them.
         let own = (!planned.as_ref().is_some_and(|planned| !planned.reads)).then_some(&*self.writes);
@@ -77,7 +77,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 let recording = rtdb_plan::RecordingCatalog::new(&context.catalog);
                 // Planning into its own scope shows whether the plan retains any memory, which would keep it to this transaction.
                 let planning = context.memory.scope();
-                let mutation = rtdb_sql::prepare_tx_in(sql, &recording, &options, &planning).map_err(with_sql)?;
+                let mutation = crate::lower::mutation::prepare_tx_in(sql, &recording, &options, &planning).map_err(with_sql)?;
                 let retained_bytes = planning.used_bytes();
                 *planned = recording.finish().map(|lookups| PlannedMutation { options, lookups, reads: reads_tables(&mutation), mutation: mutation.clone(), query: None });
                 if let (Some(plans), Some(planned)) = (&self.plans, planned.as_ref()) { plans.remember(sql, planned, retained_bytes); }
@@ -88,8 +88,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 
     /// `query` is `mutation`'s input already prepared, where its planning prepared one.
-    async fn execute_mutation(&mut self, mutation: rtdb_sql::Mutation, query: Option<PreparedQuery>, context: Arc<QueryContext>, arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>) -> Result<()> {
-        use rtdb_sql::Mutation;
+    async fn execute_mutation(&mut self, mutation: crate::lower::mutation::Mutation, query: Option<PreparedQuery>, context: Arc<QueryContext>, arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>) -> Result<()> {
+        use crate::lower::mutation::Mutation;
         if let Some(reads) = &self.reads.claim_reads
             && !matches!(&mutation, Mutation::Put { .. } | Mutation::Patch { .. } | Mutation::Delete { .. }
                 | Mutation::Erase { .. } | Mutation::Assert { .. })
@@ -344,7 +344,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             to: Expr::Literal(time_value(valid.upper())),
         };
         let table = QualifiedTable { database: self.reads.context.database.clone(), table: table.clone() };
-        let mutation = rtdb_sql::prepare_patch(table, input, temporal, Some(iids), &context.catalog)?;
+        let mutation = crate::lower::mutation::prepare_patch(table, input, temporal, Some(iids), &context.catalog)?;
         Box::pin(self.execute_mutation(mutation, None, context, arguments, None)).await
     }
 }
@@ -355,13 +355,13 @@ pub(super) struct PlannedMutation {
     pub(super) options: rtdb_sql::PrepareOptions,
     pub(super) lookups: rtdb_plan::CatalogLookups,
     pub(super) reads: bool,
-    pub(super) mutation: rtdb_sql::Mutation,
+    pub(super) mutation: crate::lower::mutation::Mutation,
     pub(super) query: Option<PreparedQuery>,
 }
 
 /// Whether a mutation's input may read the transaction's own writes: anything but literal rows and the expressions over
 /// them may, and so may an expression that resolves a relation through the catalog.
-fn reads_tables(mutation: &rtdb_sql::Mutation) -> bool {
+fn reads_tables(mutation: &crate::lower::mutation::Mutation) -> bool {
     fn reads(relation: &rtdb_plan::Relation) -> bool {
         use rtdb_plan::RelationNode as N;
         !matches!(relation.node(), N::Values { .. } | N::LiteralPages { .. } | N::ArrowLiteralPages { .. } | N::Project { .. } | N::Extend { .. } | N::Rename { .. } | N::Filter { .. })
@@ -369,8 +369,8 @@ fn reads_tables(mutation: &rtdb_sql::Mutation) -> bool {
             || relation.children().into_iter().any(|child| reads(child))
     }
     match mutation {
-        rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. } | rtdb_sql::Mutation::Delete { input, .. }
-        | rtdb_sql::Mutation::Erase { input, .. } => reads(input),
+        crate::lower::mutation::Mutation::Put { input, .. } | crate::lower::mutation::Mutation::Patch { input, .. } | crate::lower::mutation::Mutation::Delete { input, .. }
+        | crate::lower::mutation::Mutation::Erase { input, .. } => reads(input),
         _ => true,
     }
 }

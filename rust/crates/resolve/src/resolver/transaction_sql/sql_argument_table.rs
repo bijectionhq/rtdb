@@ -46,7 +46,7 @@ impl TransactionSql<'_, '_> {
         {
             let at_argument = |error: Anomaly| error.with_context("arg-idx", index.into());
             let (mutation, query, context) = self.plan_sql_mutation(sql, Some(first), &mut planned).map_err(at_argument)?;
-            if let rtdb_sql::Mutation::Put { table, input } = &mutation
+            if let crate::lower::mutation::Mutation::Put { table, input } = &mutation
                 && table.database == self.reads.context.database
                 && input.parameter_count() == page.as_record_batch().num_columns()
                 && let Some(maximum) = row_local_max_column(input.as_ref())
@@ -95,7 +95,7 @@ impl TransactionSql<'_, '_> {
         // An update that may move a row of a table placed by a column deletes it at its previous iid, which only the
         // row-by-row path stages.
         if self.writes.row_iids(table).locality_column().is_some()
-            && input.schema().fields().iter().any(|field| field.name == rtdb_sql::PREVIOUS_IID)
+            && input.schema().fields().iter().any(|field| field.name == crate::lower::mutation::PREVIOUS_IID)
         {
             return Ok(ArgumentTable::Unsupported);
         }

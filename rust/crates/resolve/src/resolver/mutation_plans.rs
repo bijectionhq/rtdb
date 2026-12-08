@@ -80,24 +80,24 @@ impl MutationPlans {
 }
 
 /// Whether a plan may outlive its transaction: a put, patch, delete or erase whose input carries no literal pages.
-fn shareable(mutation: &rtdb_sql::Mutation) -> bool {
+fn shareable(mutation: &crate::lower::mutation::Mutation) -> bool {
     fn literal(relation: &rtdb_plan::Relation) -> bool {
         use rtdb_plan::RelationNode as N;
         matches!(relation.node(), N::LiteralPages { .. } | N::ArrowLiteralPages { .. })
             || relation.children().into_iter().any(|child| literal(child))
     }
     match mutation {
-        rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. } | rtdb_sql::Mutation::Delete { input, .. }
-        | rtdb_sql::Mutation::Erase { input, .. } => !literal(input),
+        crate::lower::mutation::Mutation::Put { input, .. } | crate::lower::mutation::Mutation::Patch { input, .. } | crate::lower::mutation::Mutation::Delete { input, .. }
+        | crate::lower::mutation::Mutation::Erase { input, .. } => !literal(input),
         _ => false,
     }
 }
 
 /// The input of a put, patch, delete or erase, prepared for execution.
-fn mutation_query(mutation: &rtdb_sql::Mutation, memory: &Arc<MemoryBudget>) -> Result<Option<PreparedQuery>> {
+fn mutation_query(mutation: &crate::lower::mutation::Mutation, memory: &Arc<MemoryBudget>) -> Result<Option<PreparedQuery>> {
     match mutation {
-        rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. } | rtdb_sql::Mutation::Delete { input, .. }
-        | rtdb_sql::Mutation::Erase { input, .. } =>
+        crate::lower::mutation::Mutation::Put { input, .. } | crate::lower::mutation::Mutation::Patch { input, .. } | crate::lower::mutation::Mutation::Delete { input, .. }
+        | crate::lower::mutation::Mutation::Erase { input, .. } =>
             PreparedQuery::new_in(Arc::clone(input), memory).map(Some),
         _ => Ok(None),
     }

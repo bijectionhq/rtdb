@@ -3,7 +3,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 fn lower(period: &Expr) -> Result<Expr> { Expr::call(F::Lower, vec![period.clone()]) }
 fn upper(period: &Expr) -> Result<Expr> {
-    Ok(Expr::Coalesce(vec![Expr::call(F::Upper, vec![period.clone()])?, crate::mutation::timestamp_literal(i64::MAX)]))
+    Ok(Expr::Coalesce(vec![Expr::call(F::Upper, vec![period.clone()])?, timestamp_literal(i64::MAX)]))
 }
 
 pub(crate) fn predicate(name: &str, left: Expr, right: Expr) -> Result<Expr> {
@@ -37,4 +37,8 @@ pub(crate) fn overlaps(periods: Vec<Expr>) -> Result<Expr> {
     let lower = periods.iter().map(lower).collect::<Result<Vec<_>>>()?;
     let upper = periods.iter().map(upper).collect::<Result<Vec<_>>>()?;
     Ok(Expr::binary(B::Lt, Expr::call(F::Greatest, lower)?, Expr::call(F::Least, upper)?))
+}
+
+fn timestamp_literal(value: i64) -> Expr {
+    Expr::Literal(rtdb_value::value::Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) })
 }

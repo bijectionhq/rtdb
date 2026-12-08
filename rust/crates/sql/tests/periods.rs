@@ -8,7 +8,7 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Expr, Relation, RelationNode, Schema, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{Mutation, PrepareOptions};
+use rtdb_sql::PrepareOptions;
 use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
@@ -312,19 +312,6 @@ async fn infix_period_predicates_keep_pinned_endpoint_comparisons() {
     assert!(query(&format!("SELECT LEADS({left},{right}) AS bad")).await.is_err());
 }
 
-#[tokio::test]
-async fn dml_period_names_keep_physical_null_scan_and_never_become_document_fields() {
-    let context = context();
-    let mutation = prepare_tx("UPDATE foo SET v=LOWER(_valid_time)", &context.catalog, &PrepareOptions::default()).unwrap();
-    let Mutation::Put { input, .. } = mutation else { panic!("Expected put") };
-    let rows = collect(input, Arc::clone(&context)).await.unwrap().1;
-    let V::Struct(doc) = &rows[0][2] else { panic!("Expected document") };
-    assert_eq!(doc, &BTreeMap::from([("_id".into(), V::I64(1)), ("v".into(), V::Null)]));
-    assert!(prepare_tx("ERASE FROM foo WHERE _valid_time IS NULL", &context.catalog, &PrepareOptions::default()).is_err());
-    let Mutation::Delete { input, .. } = prepare_tx("DELETE FROM foo WHERE _valid_time IS NULL", &context.catalog, &PrepareOptions::default()).unwrap() else { panic!("Expected delete") };
-    assert_eq!(collect(input, context).await.unwrap().1.len(), 1);
-}
-
 #[test]
 fn untouched_queries_do_not_construct_unused_periods_and_predicate_errors_keep_spans() {
     let context = context();
@@ -344,8 +331,4 @@ fn untouched_queries_do_not_construct_unused_periods_and_predicate_errors_keep_s
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
-}
-
-fn prepare_tx(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_sql::Mutation> {
-    rtdb_sql::prepare_tx_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

@@ -119,7 +119,7 @@
       ],
       "require": {
         "a column-placed table's put stages its moves' deletes before its puts": "if\\s+rows\\.locality_column\\(\\)\\.is_some\\(\\)\\s+\\{\\s+stage_moves\\(buffer,\\s+table,\\s+page\\.as_record_batch\\(\\)\\)\\?;\\s+\\}\\s+stage_put_with_iids\\(buffer,\\s+table,\\s+&page,\\s+memory\\)",
-        "a row keyed at an iid other than the one it was read at is deleted there over its put's valid interval": "fn\\s+stage_moves\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+Ok\\(index\\)\\s+=\\s+batch\\.schema_ref\\(\\)\\.index_of\\(rtdb_sql::PREVIOUS_IID\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};[\\s\\S]*?let\\s+iid\\s+=\\s+previous\\.iid\\(row\\)\\?;\\s+if\\s+iid\\s+==\\s+iids\\.iid\\(row\\)\\?\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+valid_time\\s+=\\s+interval\\(from\\.time\\(row,\\s+system_from\\)\\?,\\s+to\\.time\\(row,\\s+Timestamp::MAX\\)\\?\\)\\?;\\s+buffer\\.append_to\\(table,\\s+StoredEvent\\s+\\{[^}]*?\\biid,\\s+system_from,\\s+valid_time,\\s+operation:\\s+StoredOperation::Delete,"
+        "a row keyed at an iid other than the one it was read at is deleted there over its put's valid interval": "fn\\s+stage_moves\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+Ok\\(index\\)\\s+=\\s+batch\\.schema_ref\\(\\)\\.index_of\\(crate::lower::mutation::PREVIOUS_IID\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};[\\s\\S]*?let\\s+iid\\s+=\\s+previous\\.iid\\(row\\)\\?;\\s+if\\s+iid\\s+==\\s+iids\\.iid\\(row\\)\\?\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+valid_time\\s+=\\s+interval\\(from\\.time\\(row,\\s+system_from\\)\\?,\\s+to\\.time\\(row,\\s+Timestamp::MAX\\)\\?\\)\\?;\\s+buffer\\.append_to\\(table,\\s+StoredEvent\\s+\\{[^}]*?\\biid,\\s+system_from,\\s+valid_time,\\s+operation:\\s+StoredOperation::Delete,"
       }
     },
     {
@@ -127,12 +127,12 @@
         "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs"
       ],
       "require": {
-        "an update that may move a column-placed row takes the row-by-row path": "if\\s+self\\.writes\\.row_iids\\(table\\)\\.locality_column\\(\\)\\.is_some\\(\\)\\s+&&\\s+input\\.schema\\(\\)\\.fields\\(\\)\\.iter\\(\\)\\.any\\(\\|field\\|\\s+field\\.name\\s+==\\s+rtdb_sql::PREVIOUS_IID\\)\\s+\\{\\s+return\\s+Ok\\(ArgumentTable::Unsupported\\);\\s+\\}"
+        "an update that may move a column-placed row takes the row-by-row path": "if\\s+self\\.writes\\.row_iids\\(table\\)\\.locality_column\\(\\)\\.is_some\\(\\)\\s+&&\\s+input\\.schema\\(\\)\\.fields\\(\\)\\.iter\\(\\)\\.any\\(\\|field\\|\\s+field\\.name\\s+==\\s+crate::lower::mutation::PREVIOUS_IID\\)\\s+\\{\\s+return\\s+Ok\\(ArgumentTable::Unsupported\\);\\s+\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/sql/src/mutation.rs"
+        "rust/crates/resolve/src/lower/mutation.rs"
       ],
       "require": {
         "an update's put keeps the iid each row was read at": "Mutation::Put\\s+\\{\\s+table,\\s+input:\\s+canonical_put_from\\(updated,\\s+true\\)\\?\\s+\\}[\\s\\S]*?fn\\s+canonical_put\\(input:\\s+Arc<Relation>\\)\\s+->\\s+Result<Arc<Relation>>\\s+\\{\\s+canonical_put_from\\(input,\\s+false\\)\\s+\\}[\\s\\S]*?if\\s+let\\s+Some\\(iid\\)\\s+=\\s+find\\(\\\"_iid\\\"\\)\\.filter\\(\\|_\\|\\s+previous\\)\\s+\\{\\s+columns\\.push\\(\\(PREVIOUS_IID,\\s+iid\\)\\);\\s+\\}"
