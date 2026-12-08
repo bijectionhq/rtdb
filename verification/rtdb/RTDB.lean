@@ -60,6 +60,7 @@ import RTDB.Multi.AdoptedReplay
 import RTDB.Multi.ReplicaRestore
 import RTDB.Multi.ShardCatalogs
 import RTDB.Multi.ShardRuntime
+import RTDB.Multi.ShardLanes
 import RTDB.Multi.MultiplexedReplay
 import RTDB.Multi.RootChain
 import RTDB.Multi.ReaderEpoch

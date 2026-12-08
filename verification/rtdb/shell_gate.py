@@ -2182,6 +2182,42 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_shard_writers_run_as_their_own_tasks_behind_a_routing_pipeline(self):
+        shell = "shard-lanes"
+        law0 = 'a lane checks its stop first, at the top of each iteration, between two batches'
+        law1 = 'a lane rests by asking its task to stop and awaiting it, which hands back the writer and the queue'
+        law2 = 'dispatch never waits: an unbounded send, a request no queue takes answered Moved'
+        law3 = "each shard's queue is unbounded"
+        law4 = "every request of a batch gets its writer's answer or is routed again"
+        law5 = "rest takes back each lane's writer and queue"
+        law6 = "resume gives each writer's queue to its next lane"
+        law7 = 'resume routes again the requests of a shard that runs no writer'
+        law8 = 'a reply dropped unanswered is a fault, not a silent success'
+        law9 = 'each turn of run resumes the lanes while a runtime runs'
+        for law, original, replacement in (
+            (law0, '            () = stop.cancelled() => break,\n',
+             ''),
+            (law1, '        self.stop.cancel();\n        self.task.await',
+             '        self.task.abort();\n        self.task.await'),
+            (law2, '            None => Some(job),',
+             '            None => None,'),
+            (law3, 'let (sender, queue) = mpsc::unbounded_channel();',
+             'let (sender, queue) = mpsc::channel(1);'),
+            (law4, 'requests.into_iter().zip(waiting).zip(replies)',
+             'requests.into_iter().zip(waiting).zip(replies).take(1)'),
+            (law5, '                    self.queues.insert(shard, queue);',
+             '                    drop(queue);'),
+            (law6, 'let queue = self.queues.remove(&shard).unwrap_or_else(|| self.routes.open(shard));',
+             'let queue = self.routes.open(shard);'),
+            (law7, '            while let Ok(job) = queue.try_recv() {\n                self.routes.dispatch(job);',
+             '            while let Ok(job) = queue.try_recv() {\n                drop(job);'),
+            (law8, 'Err(Anomaly::fault("rtdb/transaction-order", "A shard writer answers every request"))',
+             'Ok(Receipt::default())'),
+            (law9, '                sharded.resume();\n',
+             ''),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_park_hand_back_resumes_today_s_writer_as_stream_zero_at_the_last_frame_s_offset(self):
         shell = "multi-replay"
         hand_back = ("a home-scope multiplexed replay hands back the aligned map at the highest version any stream holds, "
