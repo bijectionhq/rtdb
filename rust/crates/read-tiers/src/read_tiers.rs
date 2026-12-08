@@ -6,13 +6,12 @@
 use std::{ops::Range, path::Path, sync::Arc};
 
 use bytes::Bytes;
-use futures::{StreamExt, stream::BoxStream};
 use rtdb_blob::{
     error::{Error, Result},
     io_region::{IoRegion, ReadContext},
     key::ObjectKey,
     object::BlobMeta,
-    read_reservation::{ReadReservation, RetainedBytes, ScanRange, ScanRead},
+    read_reservation::{ReadReservation, RetainedBytes},
     store::BlobStore,
 };
 use sha2::{Digest, Sha256};
@@ -211,43 +210,5 @@ impl ReadTiers {
         self.cache.record_miss(bytes.len() as u64);
         self.keep(key, &bytes);
         reservation.finish(bytes)
-    }
-
-    /// Concrete reserved-read method for streaming scan ranges, checking any published frame digest.
-    pub fn read_reserved_scan_ranges(
-        self: Arc<Self>,
-        read: ScanRead,
-        ctx: ReadContext,
-    ) -> BoxStream<'static, Result<RetainedBytes>> {
-        futures::stream::iter(read.ranges)
-            .then(move |ScanRange { range, reservation, digest }| {
-                let tiers = Arc::clone(&self);
-                let key = read.key.clone();
-                let length = read.length;
-                let ctx = ctx.clone();
-                async move {
-                    if range.start > range.end || range.end > length {
-                        return Err(Error::InvalidRange {
-                            key: key.to_string(),
-                            start: range.start,
-                            end: range.end,
-                            length,
-                        });
-                    }
-                    let retained =
-                        tiers.read_reserved_range(&key, range.clone(), reservation, &ctx).await?;
-                    if let Some(expected) = digest
-                        && rtdb_blob::object::sha256(retained.as_slice()) != expected
-                    {
-                        tiers.forget(&key);
-                        return Err(Error::CorruptUnit {
-                            key: key.to_string(),
-                            reason: "scan range differs from its published digest".into(),
-                        });
-                    }
-                    Ok(retained)
-                }
-            })
-            .boxed()
     }
 }

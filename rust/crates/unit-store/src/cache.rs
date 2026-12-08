@@ -1,9 +1,8 @@
 use crate::unit_store::UnitStore;
-use crate::object_store::reserve_read;
 use rtdb_store::ObjectRead;
 use rtdb_store::FrameRange;
-use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-use crate::object_store::{ReadReservation, RetainedBytes, ScanRange, ScanRead};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result, read_reservation::{ReadReservation, RetainedBytes, reserve_read}};
+use crate::object_store::{ScanRange, ScanRead};
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::Monotonic;
@@ -244,7 +243,7 @@ impl BufferPool {
             let reservation = reserve_read(bytes, allocation, |bytes| self.reserve(bytes).or_else(|_| reserve_from(fallback, bytes)))?;
             Ok(ScanRange { range, reservation, digest })
         }).collect::<Result<Vec<_>>>()?;
-        let read = ScanRead { key: key.clone(), length, ranges, query_memory: Some(Arc::clone(fallback)) };
+        let read = ScanRead { key: key.clone(), length, ranges };
         let budget = Arc::clone(&self.budget);
         Ok(Arc::clone(&self.store).get_reserved_scan_ranges(read).map(move |result| {
             budget.missed();
@@ -389,7 +388,7 @@ mod pool_tests {
 
     #[tokio::test]
     async fn reserved_reads_reject_a_different_range_length() {
-        use crate::ReadReservation;
+        use rtdb_blob::read_reservation::ReadReservation;
         let store = crate::memory::writer();
         let key = unit(&store, "object", b"abc").await;
         assert!(store.get_reserved_range(&key, 0..3, ReadReservation::new(2, ())).await.is_err());

@@ -1,12 +1,11 @@
 use std::{ops::Range, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::MemoryReservation;
 
 use crate::{
     error::{Error, Result},
     io_region::ReadContext,
-    key::ObjectKey,
 };
 
 /// The retained and temporary buffers of an object read, excluding provider transport metadata.
@@ -26,89 +25,26 @@ pub fn reserve_read(
     Ok(ReadReservation::funded(length, retained, scratch))
 }
 
+/// The memory charge one object read is admitted under; the returned bytes keep it until they drop.
 pub struct ReadReservation {
     length: usize,
     retention: Arc<dyn Send + Sync>,
-    retained_bytes: usize,
-    scratch: Option<(usize, Arc<MemoryReservation>)>,
-}
-
-pub struct ScanRange {
-    pub range: Range<u64>,
-    pub reservation: ReadReservation,
-    pub digest: Option<[u8; 32]>,
-}
-
-pub struct ScanRead {
-    pub key: ObjectKey,
-    pub length: u64,
-    pub ranges: Vec<ScanRange>,
-    pub query_memory: Option<Arc<MemoryBudget>>,
+    scratch: Option<Arc<MemoryReservation>>,
 }
 
 impl ReadReservation {
+    /// `retention` must hold the memory charge for `length` bytes until it is dropped.
     pub fn new<T: Send + Sync + 'static>(length: usize, retention: T) -> Self {
-        Self { length, retention: Arc::new(retention), retained_bytes: 0, scratch: None }
+        Self { length, retention: Arc::new(retention), scratch: None }
     }
 
+    /// Holds separate budget reservations for the returned bytes and temporary buffers.
     pub fn funded(
         length: usize,
         retained: Arc<MemoryReservation>,
         scratch: Option<Arc<MemoryReservation>>,
     ) -> Self {
-        let retained_bytes = retained.bytes();
-        let scratch = scratch.map(|charge| (charge.bytes(), charge));
-        Self { length, retention: retained, retained_bytes, scratch }
-    }
-
-    pub fn covers(&self, allocation: &ObjectReadAllocation) -> bool {
-        self.retained_bytes >= allocation.retained_bytes
-            && self.scratch.as_ref().map_or(0, |(bytes, _)| *bytes) >= allocation.scratch_bytes
-    }
-
-    pub fn scratch_read(&self, length: usize, allocation: ObjectReadAllocation) -> Result<Self> {
-        let required = allocation
-            .retained_bytes
-            .checked_add(allocation.scratch_bytes)
-            .filter(|_| allocation.retained_bytes >= length);
-        let (_, charge) = self
-            .scratch
-            .as_ref()
-            .filter(|(bytes, _)| required.is_some_and(|required| required <= *bytes))
-            .ok_or_else(|| Error::Closed("Nested read exceeds its scratch reservation".into()))?;
-        let scratch =
-            (allocation.scratch_bytes > 0).then(|| (allocation.scratch_bytes, Arc::clone(charge)));
-        Ok(Self {
-            length,
-            retention: Arc::clone(charge) as Arc<dyn Send + Sync>,
-            retained_bytes: allocation.retained_bytes,
-            scratch,
-        })
-    }
-
-    pub fn try_fund_additional_read(
-        &self,
-        length: usize,
-        allocation: ObjectReadAllocation,
-    ) -> Option<Self> {
-        if allocation.retained_bytes < length {
-            return None;
-        }
-        let (_, prior) = self.scratch.as_ref()?;
-        let budget = prior.budget();
-        let retained = budget.try_reserve(allocation.retained_bytes)?;
-        let scratch = budget.try_reserve(allocation.scratch_bytes)?;
-        Some(Self::funded(length, retained, Some(scratch)))
-    }
-
-    pub fn take_scratch_read(
-        &mut self,
-        length: usize,
-        allocation: ObjectReadAllocation,
-    ) -> Result<Self> {
-        let read = self.scratch_read(length, allocation)?;
-        self.scratch.take();
-        Ok(read)
+        Self { length, retention: retained, scratch }
     }
 
     pub fn length(&self) -> usize {
@@ -128,19 +64,13 @@ impl ReadReservation {
     /// admitted with the returned context keep the allocation alive until drain.
     pub fn read_context(&self, ctx: &ReadContext) -> ReadContext {
         let owner: Arc<dyn Send + Sync> = match &self.scratch {
-            Some((_, scratch)) => Arc::new((Arc::clone(&self.retention), Arc::clone(scratch))),
+            Some(scratch) => Arc::new((Arc::clone(&self.retention), Arc::clone(scratch))),
             None => Arc::clone(&self.retention),
         };
         ctx.clone().with_retained_owner(owner)
     }
 
-    pub fn retain_part(&self, bytes: Bytes) -> Result<RetainedBytes> {
-        if bytes.len() > self.length {
-            return Err(Error::Task("reserved read returned more bytes than admitted".into()));
-        }
-        Ok(RetainedBytes { bytes, _retention: Arc::clone(&self.retention) })
-    }
-
+    /// Transfers the charge to the completed allocation; mismatched byte counts are rejected.
     pub fn finish(self, bytes: Bytes) -> Result<RetainedBytes> {
         if bytes.len() != self.length {
             return Err(Error::Task(
@@ -151,7 +81,8 @@ impl ReadReservation {
     }
 }
 
-/// Read bytes paired with the budget reservation keeping their memory admitted.
+/// Read bytes paired with the budget reservation keeping their memory admitted; a clone keeps the charge while
+/// either lives.
 #[derive(Clone)]
 pub struct RetainedBytes {
     bytes: Bytes,
@@ -159,14 +90,6 @@ pub struct RetainedBytes {
 }
 
 impl RetainedBytes {
-    pub fn from_reserved(bytes: Bytes, retention: Arc<dyn Send + Sync>) -> Self {
-        Self { bytes, _retention: retention }
-    }
-
-    pub fn bytes(&self) -> &Bytes {
-        &self.bytes
-    }
-
     pub fn as_slice(&self) -> &[u8] {
         &self.bytes
     }
@@ -179,19 +102,14 @@ impl RetainedBytes {
         self.bytes.is_empty()
     }
 
+    /// Part of the bytes, keeping the charge of all of them.
     pub fn slice(&self, range: Range<usize>) -> Self {
         Self { bytes: self.bytes.slice(range), _retention: Arc::clone(&self._retention) }
     }
-
-    pub fn into_bytes(self) -> Bytes {
-        self.bytes
-    }
 }
 
-impl std::ops::Deref for RetainedBytes {
-    type Target = [u8];
-
-    fn deref(&self) -> &Self::Target {
+impl AsRef<[u8]> for RetainedBytes {
+    fn as_ref(&self) -> &[u8] {
         &self.bytes
     }
 }

@@ -1,7 +1,6 @@
-use std::{ops::Range, sync::Arc};
+use std::ops::Range;
 
-use bytes::Bytes;
-use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, error::Result, key::ObjectKey, read_reservation::ReadReservation};
 
 /// What a unit write stored: the SHA-256 digest of the bytes stored, the plaintext length readers address, and the
 /// publication keyring object those bytes are sealed as, which is `None` for a store that does not seal.
@@ -19,142 +18,18 @@ pub struct SealedPages {
     pub pages: u32,
 }
 
-/// The retained and temporary buffers of an object read, excluding provider transport metadata.
-pub struct ObjectReadAllocation {
-    pub retained_bytes: usize,
-    pub scratch_bytes: usize,
-}
-
-pub(crate) fn reserve_read(length: usize, allocation: ObjectReadAllocation, reserve: impl Fn(usize) -> Result<Arc<rtdb_budget::memory::MemoryReservation>>) -> Result<ReadReservation> {
-    let retained = reserve(allocation.retained_bytes)?;
-    let scratch = (allocation.scratch_bytes > 0).then(|| reserve(allocation.scratch_bytes)).transpose()?;
-    Ok(ReadReservation::funded(length, retained, scratch))
-}
-
-pub struct ReadReservation {
-    length: usize,
-    retention: Arc<dyn Send + Sync>,
-    retained_bytes: usize,
-    scratch: Option<(usize, Arc<rtdb_budget::memory::MemoryReservation>)>,
-}
-
+/// One range of a unit scan, with the reservation its bytes are read under and the frame digest it was published with.
 pub struct ScanRange {
     pub range: Range<u64>,
     pub reservation: ReadReservation,
     pub digest: Option<[u8; 32]>,
 }
 
+/// The ranges of one unit a scan reads, in order.
 pub struct ScanRead {
     pub key: ObjectKey,
     pub length: u64,
     pub ranges: Vec<ScanRange>,
-    pub query_memory: Option<Arc<rtdb_budget::memory::MemoryBudget>>,
-}
-
-impl ReadReservation {
-    /// `retention` must hold the memory charge for `length` bytes until it is dropped.
-    pub fn new<T: Send + Sync + 'static>(length: usize, retention: T) -> Self {
-        Self { length, retention: Arc::new(retention), retained_bytes: 0, scratch: None }
-    }
-
-    /// Holds separate budget reservations for the returned bytes and temporary buffers.
-    pub fn funded(length: usize, retained: Arc<rtdb_budget::memory::MemoryReservation>, scratch: Option<Arc<rtdb_budget::memory::MemoryReservation>>) -> Self {
-        let retained_bytes = retained.bytes();
-        let scratch = scratch.map(|charge| (charge.bytes(), charge));
-        Self { length, retention: retained, retained_bytes, scratch }
-    }
-
-    pub fn covers(&self, allocation: &ObjectReadAllocation) -> bool {
-        self.retained_bytes >= allocation.retained_bytes
-            && self.scratch.as_ref().map_or(0, |(bytes, _)| *bytes) >= allocation.scratch_bytes
-    }
-
-    /// Funds a nested read by sharing this scratch charge.
-    /// Its bytes and any provider work must finish before the same capacity funds another read.
-    pub(crate) fn scratch_read(&self, length: usize, allocation: ObjectReadAllocation) -> Result<Self> {
-        let required = allocation.retained_bytes.checked_add(allocation.scratch_bytes)
-            .filter(|_| allocation.retained_bytes >= length);
-        let (_, charge) = self.scratch.as_ref().filter(|(bytes, _)| required.is_some_and(|required| required <= *bytes))
-            .ok_or_else(|| Error::Closed("Nested read exceeds its scratch reservation".into()))?;
-        let scratch = (allocation.scratch_bytes > 0).then(|| (allocation.scratch_bytes, Arc::clone(charge)));
-        Ok(Self { length, retention: Arc::clone(charge) as Arc<dyn Send + Sync>, retained_bytes: allocation.retained_bytes, scratch })
-    }
-
-    /// Admits an independent nested read in the same budget as this read's scratch.
-    pub(crate) fn try_fund_additional_read(&self, length: usize, allocation: ObjectReadAllocation) -> Option<Self> {
-        if allocation.retained_bytes < length { return None; }
-        let (_, prior) = self.scratch.as_ref()?;
-        let budget = prior.budget();
-        let retained = budget.try_reserve(allocation.retained_bytes)?;
-        let scratch = budget.try_reserve(allocation.scratch_bytes)?;
-        Some(Self::funded(length, retained, Some(scratch)))
-    }
-
-    /// Transfers scratch capacity to a nested read whose bytes are temporary to this read.
-    pub(crate) fn take_scratch_read(&mut self, length: usize, allocation: ObjectReadAllocation) -> Result<Self> {
-        let read = self.scratch_read(length, allocation)?;
-        self.scratch.take();
-        Ok(read)
-    }
-
-    pub fn length(&self) -> usize { self.length }
-
-    pub fn check_range(&self, range: &Range<u64>) -> Result<()> {
-        if range.end.checked_sub(range.start) != Some(self.length as u64) {
-            return Err(Error::Task("reserved read range does not match its allocation reservation".into()));
-        }
-        Ok(())
-    }
-
-    /// Attaches this reservation's retained and scratch charges to `ctx` so provider tasks
-    /// admitted with the returned context keep the allocation alive until drain.
-    pub fn read_context(&self, ctx: &crate::ReadContext) -> crate::ReadContext {
-        let owner: Arc<dyn Send + Sync> = match &self.scratch {
-            Some((_, scratch)) => Arc::new((Arc::clone(&self.retention), Arc::clone(scratch))),
-            None => Arc::clone(&self.retention),
-        };
-        ctx.clone().with_retained_owner(owner)
-    }
-
-    pub fn retain_part(&self, bytes: Bytes) -> Result<RetainedBytes> {
-        if bytes.len() > self.length { return Err(Error::Task("Reservation cannot retain this scan part".into())); }
-        Ok(RetainedBytes { bytes, _retention: Arc::clone(&self.retention) })
-    }
-
-    /// Transfers the charge to the completed allocation; mismatched byte counts are rejected.
-    pub fn finish(self, bytes: Bytes) -> Result<RetainedBytes> {
-        if bytes.len() != self.length { return Err(Error::Task("reserved read returned a different byte count".into())); }
-        Ok(RetainedBytes { bytes, _retention: self.retention })
-    }
-
-    /// Like `finish`, for bytes that hold a charge of their own: the result keeps both.
-    pub(crate) fn finish_sharing(self, bytes: RetainedBytes) -> Result<RetainedBytes> {
-        if bytes.len() != self.length { return Err(Error::Task("reserved read returned a different byte count".into())); }
-        Ok(RetainedBytes { bytes: bytes.bytes, _retention: Arc::new((self.retention, bytes._retention)) })
-    }
-}
-
-pub struct RetainedBytes {
-    bytes: Bytes,
-    _retention: Arc<dyn Send + Sync>,
-}
-
-impl AsRef<[u8]> for RetainedBytes {
-    fn as_ref(&self) -> &[u8] { self.as_slice() }
-}
-
-impl RetainedBytes {
-    pub fn as_slice(&self) -> &[u8] { &self.bytes }
-    pub fn len(&self) -> usize { self.bytes.len() }
-    pub fn is_empty(&self) -> bool { self.bytes.is_empty() }
-    /// Another handle on the same bytes, which keeps their charge while either lives.
-    pub fn share(&self) -> Self { Self { bytes: self.bytes.clone(), _retention: Arc::clone(&self._retention) } }
-    /// Part of the bytes, keeping the charge of all of them.
-    pub fn slice(&self, range: Range<usize>) -> Self { Self { bytes: self.bytes.slice(range), _retention: Arc::clone(&self._retention) } }
-    pub(crate) fn discard_prefix(mut self, bytes: usize) -> Self {
-        self.bytes = self.bytes.slice(bytes..);
-        self
-    }
 }
 
 pub fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Range<usize>> {

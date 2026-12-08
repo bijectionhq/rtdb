@@ -9,7 +9,7 @@ pub mod disk_cache;
 pub mod peer_cache;
 pub mod read_tiers;
 
-pub use cache::{CacheBudget, CacheLease};
+pub use cache::CacheBudget;
 pub use disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic, Geometry, Staged};
 pub use peer_cache::{
     MAX_PEER_RANGE_BYTES, NodeId, PEER_CACHE_DOMAIN, PeerBytes, PeerCacheConfig, PeerFetch,

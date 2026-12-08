@@ -27,9 +27,7 @@ pub use rtdb_blob::{
     HeldView, IoClass, IoLane, IoRegion, ReadContext, ReadContextGuard, ReadContextSlot,
     ReadContextSource, ReadLease,
 };
-pub use object_store::{
-    ObjectReadAllocation, ReadReservation, RetainedBytes, SealedPages, StoredUnit,
-};
+pub use object_store::{SealedPages, StoredUnit};
 
 pub use rtdb_keys::keyrings;
 pub mod record_payload;

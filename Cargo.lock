@@ -5356,7 +5356,6 @@ dependencies = [
  "bytes",
  "crc32fast",
  "fs2",
- "futures",
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",

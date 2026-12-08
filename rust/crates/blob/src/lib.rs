@@ -37,9 +37,7 @@ pub use profile::{
 };
 pub use publish::{Published, publish, publish_file, publish_staged};
 pub use read_lease::ReadLease;
-pub use read_reservation::{
-    ObjectReadAllocation, ReadReservation, RetainedBytes, ScanRange, ScanRead, reserve_read,
-};
+pub use read_reservation::{ObjectReadAllocation, ReadReservation, RetainedBytes, reserve_read};
 pub use register::{Register, RegisterState, SwapOutcome};
 pub use spaces::{
     IMMUTABLE_SPACE_PREFIX, ImmutableSpace, OpenedProvider, ProviderSpaces, REGISTER_SPACE_PREFIX,
