@@ -17,11 +17,11 @@ use rtdb_value::{
 
 use super::{OpenTransaction, SqlResolve};
 use crate::lower::{session_ops, unnamed_entities};
-use rtdb_tx::resolution::{ResolutionBatch, Resolver, ShardBase};
+use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver, ShardBase};
 use rtdb_tx::source::Operation;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::{TxOp, transact::Op};
+use rtdb_tx::TxOp;
 
 /// A session transaction's operations resolved, in order, against one read of a database its writer then decides.
 /// Each operation reads the read with the writes of the operations before it, as [`Self::read`] does.
@@ -76,10 +76,6 @@ fn peers<'r>(shards: Option<&'r ShardBase>, table: &TableRef) -> Vec<&'r HeadSta
 }
 
 impl Resolver for SqlResolve {
-    fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]> {
-        crate::submission_fingerprint(operations, options, &self.context.database, &self.context.memory)
-    }
-
     fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
         Ok(Box::new(WriterBatch::open(base, None, now, options, self)?))
     }
@@ -130,7 +126,7 @@ impl ResolutionBatch for WriterBatch {
 
     /// The staged operations and the read evidence their writer must check: across shards, at the read's version, which
     /// every part reads at.
-    async fn stage(self: Box<Self>) -> Result<(Vec<Op>, ClaimEvidence)> {
+    async fn finish(self: Box<Self>) -> Result<ResolvedWrite> {
         let base = self.base().clone();
         let reads = Arc::clone(self.claim_reads());
         let shards = self.shards.clone();
@@ -169,7 +165,7 @@ impl ResolutionBatch for WriterBatch {
             footprint: reads.footprint(),
             binding: ClaimBinding::Unbound,
         };
-        Ok((ops, evidence))
+        Ok(ResolvedWrite::new(ops, evidence))
     }
 }
 

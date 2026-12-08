@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_observe::ExecutionObserver;
-use rtdb_sql::PreparedDml;
-use rtdb_tx::scheduled_operation::ScheduledOperation;
+use rtdb_tx::values::TxOp;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 use tokio_util::sync::CancellationToken;
 
@@ -17,7 +16,7 @@ pub trait NativeSessionHost: Clone + Send + Sync + 'static {
     type Backend: NativeSessionBackend<
         Attachment = Self::Attachment,
         Capture = Self::Capture,
-        Write: TransactionWrite<Self::Capture, Operation = ScheduledOperation<PreparedDml>>,
+        Write: TransactionWrite<Self::Capture, Operation = TxOp>,
     >;
 
     fn attachment(&self, database: &str) -> Result<Arc<Self::Attachment>>;

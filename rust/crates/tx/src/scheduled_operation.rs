@@ -1,8 +1,8 @@
 use rtdb_value::error::Result;
 
-use crate::values::{SqlArguments, TxOp};
+use crate::values::TxOp;
 
-/// A pending write that can retain a prepared submission plan until resolution.
+/// A pending write operation that can coalesce consecutive identical parameterized SQL statements.
 pub trait ScheduledWrite: From<TxOp> + Send + Sync + 'static {
     fn operation(&self) -> &TxOp;
     fn into_operation(self) -> TxOp;
@@ -10,56 +10,32 @@ pub trait ScheduledWrite: From<TxOp> + Send + Sync + 'static {
     fn append_sql(&mut self, next: Self) -> Result<Option<Self>>;
 }
 
-/// A pending operation and its optional in-process submission plan owner.
-pub struct ScheduledOperation<P> {
-    operation: TxOp,
-    prepared: Option<P>,
-}
-
-impl<P: AsRef<str>> ScheduledOperation<P> {
-    pub fn prepared_sql(prepared: P, args: Option<SqlArguments>) -> Self {
-        let operation = TxOp::sql(prepared.as_ref().to_owned(), args);
-        Self { operation, prepared: Some(prepared) }
-    }
-}
-
-impl<P> ScheduledOperation<P> {
-    pub fn into_parts(self) -> (TxOp, Option<P>) { (self.operation, self.prepared) }
-}
-
-impl<P> From<TxOp> for ScheduledOperation<P> {
-    fn from(operation: TxOp) -> Self { Self { operation, prepared: None } }
-}
-
-impl<P: Send + Sync + 'static> ScheduledWrite for ScheduledOperation<P> {
-    fn operation(&self) -> &TxOp { &self.operation }
-    fn into_operation(self) -> TxOp { self.operation }
+impl ScheduledWrite for TxOp {
+    fn operation(&self) -> &TxOp { self }
+    fn into_operation(self) -> TxOp { self }
 
     fn append_sql(&mut self, next: Self) -> Result<Option<Self>> {
-        match (&mut self.operation, next.operation) {
+        match (self, next) {
             (TxOp::Sql { sql, args: Some(target) }, TxOp::Sql { sql: next_sql, args: Some(args) }) if *sql == next_sql => {
                 target.append(args)?;
-                if self.prepared.is_none() { self.prepared = next.prepared; }
                 Ok(None)
             }
-            (_, operation) => Ok(Some(Self { operation, prepared: next.prepared })),
+            (_, operation) => Ok(Some(operation)),
         }
     }
 }
 
 #[cfg(test)]
 #[test]
-fn coalescing_adopts_the_prepared_plan_without_reordering_arguments() {
-    use {rtdb_budget::memory::MemoryBudget, rtdb_value::value::Value};
+fn coalescing_appends_matching_sql_arguments_in_order() {
+    use {crate::values::SqlArguments, rtdb_budget::memory::MemoryBudget, rtdb_value::value::Value};
 
     let memory = MemoryBudget::new(1 << 20);
     let args = |value| SqlArguments::from_rows(vec![vec![Value::I64(value)]], &memory).unwrap();
-    let mut buffer = ScheduledOperation::from(TxOp::sql("INSERT ?".into(), Some(args(3))));
-    let prepared = ScheduledOperation::prepared_sql("INSERT ?", Some(args(7)));
-    assert!(buffer.append_sql(prepared).unwrap().is_none());
-    let (operation, plan) = buffer.into_parts();
-    assert_eq!(plan, Some("INSERT ?"));
-    let TxOp::Sql { args: Some(args), .. } = operation else { panic!("expected a parameterized SQL operation") };
+    let mut buffer = TxOp::sql("INSERT ?".into(), Some(args(3)));
+    let next = TxOp::sql("INSERT ?".into(), Some(args(7)));
+    assert!(buffer.append_sql(next).unwrap().is_none());
+    let TxOp::Sql { args: Some(args), .. } = buffer else { panic!("expected a parameterized SQL operation") };
     assert_eq!(args.row_count(), 2);
     let values = args.rows().map(|row| row.unwrap()[0].clone()).collect::<Vec<_>>();
     assert_eq!(values, [Value::I64(3), Value::I64(7)]);

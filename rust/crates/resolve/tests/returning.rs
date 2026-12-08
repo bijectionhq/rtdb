@@ -6,7 +6,7 @@ use rtdb_fold_persisted::read::over_bare_snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_resolve::{ResolveContext, SqlResolve, prepare_submission};
+use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_tx::resolution::Resolver as _;
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
@@ -61,18 +61,6 @@ async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
             }
         }
         assert_eq!(rows, [vec![Value::I64(1), Value::Utf8("toto".into())], vec![Value::I64(2), Value::Utf8("bar".into())], vec![Value::I64(4), Value::Utf8("parameter".into())]]);
-    }
-    assert_eq!(memory.used_bytes(), 0);
-}
-
-#[test]
-fn ignored_returning_expressions_preserve_static_source_operations() {
-    let memory = MemoryBudget::new(1 << 27);
-    for prefix in ["INSERT INTO docs (_id,foo) VALUES (1,'bar')", "INSERT INTO docs RECORDS {_id:1,foo:'records'}"] {
-        let expanded = |sql: String| prepare_submission(vec![TxOp::Sql { sql, args: None }], SubmitOptions::default(), "xtdb", &memory).unwrap().encode().unwrap();
-        let expected = expanded(prefix.into());
-        let actual = expanded(format!("{prefix} RETURNING missing,unknown_function(1),1/0,?"));
-        assert_eq!(actual.as_slice(), expected.as_slice());
     }
     assert_eq!(memory.used_bytes(), 0);
 }

@@ -6,8 +6,7 @@ use rtdb_format::basis::decode_tx_basis;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, ReadSettings};
 use rtdb_query_scan::ReaderScope;
-use rtdb_sql::PreparedDml;
-use rtdb_tx::{scheduled_operation::ScheduledOperation, values::TxOp};
+use rtdb_tx::values::TxOp;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use {
@@ -207,7 +206,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
     /// ([`crate::connection::submit_placed_write`]).
     #[allow(clippy::too_many_arguments)]
-    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, mut options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<Self::Attachment>>>, principal: &Principal, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit(&self, database: &str, operations: Vec<TxOp>, mut options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<Self::Attachment>>>, principal: &Principal, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.admit(database, Right::Write, principal, cancellation).await?;
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
@@ -372,19 +371,19 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment>, OpenWrite
         Ok(())
     }
     async fn submit(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.submit_scheduled_async(database, operations.into_iter().map(ScheduledOperation::from).collect(), options, cancellation).await
+        self.submit_scheduled_async(database, operations, options, cancellation).await
     }
 
-    async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit_scheduled(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
-    async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit_scheduled_async(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<Option<OpenWrite<PlacedWrite<H::Attachment>>>> {
         self.node.open_write(database, options, self.identity.as_ref(), Some(&self.placement()), cancellation).await.map(Some)
     }
-    async fn commit_transaction(&self, database: &str, open: OpenWrite<PlacedWrite<H::Attachment>>, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn commit_transaction(&self, database: &str, open: OpenWrite<PlacedWrite<H::Attachment>>, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, Some(open), self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     async fn await_transaction(&self, _database: &str, _tx_id: TxId, _cancellation: &CancellationToken) -> Result<TransactionResult> {

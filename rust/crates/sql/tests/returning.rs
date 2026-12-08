@@ -55,15 +55,6 @@ fn only_mutation_prefix_parameters_count_and_keep_their_original_indices() {
 }
 
 #[test]
-fn returning_keeps_literal_insert_and_records_static_expansion_eligible() {
-    for prefix in ["INSERT INTO docs (_id,foo) VALUES (1,'bar')", "INSERT INTO docs RECORDS {_id:1,foo:'bar'}"] {
-        let expected = prepare_static(prefix, &Fixture, &PrepareOptions::default()).unwrap().unwrap();
-        let actual = prepare_static(&format!("{prefix} RETURNING missing,unknown_function(1),1/0,?"), &Fixture, &PrepareOptions::default()).unwrap().unwrap();
-        assert_eq!(actual.table, expected.table); assert_eq!(actual.input, expected.input);
-    }
-}
-
-#[test]
 fn valid_insert_returning_preserves_the_values_planning_error() {
     let prefix = "INSERT INTO docs VALUES (1)";
     let with_returning = format!("{prefix} RETURNING \"select\"");
@@ -128,7 +119,6 @@ fn ignored_returning_expressions_still_require_sql_syntax() {
         let sql = format!("INSERT INTO docs (_id) VALUES (1) RETURNING {suffix}");
         let error = parse(&sql).unwrap_err();
         assert_eq!(error.code, "rtdb.sql/sql-error", "{sql}");
-        assert!(prepare_static(&sql, &Fixture, &PrepareOptions::default()).is_err(), "{sql}");
     }
 
     let sql = "DELETE FROM docs RETURNING CAST(missing AS INT), missing::TEXT, \
@@ -146,8 +136,4 @@ fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
-}
-
-fn prepare_static(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Option<rtdb_sql::StaticMutation>> {
-    rtdb_sql::prepare_static_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

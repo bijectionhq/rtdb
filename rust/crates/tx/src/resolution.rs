@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{history::ShardPlacement, read::Read};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_value::{coord::TimedCut as Cut, error::Result, timestamp::Timestamp};
+use sha2::{Digest, Sha256};
 
 use crate::{
     transact::Op,
@@ -34,8 +36,36 @@ impl ShardBase {
     }
 }
 
+/// A buffered client write request as submitted: the canonical value fingerprinted
+/// before resolution and re-resolved on conflict.
+#[derive(Clone, Debug)]
+pub struct WriteIntent {
+    pub operations: Vec<TxOp>,
+    pub options: SubmitOptions,
+}
+
+impl WriteIntent {
+    pub fn new(operations: Vec<TxOp>, options: SubmitOptions) -> Self {
+        Self { operations, options }
+    }
+
+    /// SHA-256 digest of the canonical submitted request, domain-tagged by kind, so every
+    /// re-resolution of the same intent produces the same fingerprint.
+    pub fn fingerprint(&self, memory: &Arc<MemoryBudget>) -> Result<[u8; 32]> {
+        let encoded = crate::source::SourceTransaction::new(
+            self.operations.clone(),
+            self.options.clone(),
+            memory,
+        )?
+        .encode()?;
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.write-intent.v1");
+        hash.update(encoded.as_slice());
+        Ok(hash.finalize().into())
+    }
+}
+
 pub trait Resolver: Send + Sync {
-    fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]>;
     fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>>;
     /// [`Self::open`] against a read across shards, which the batch reads as one: each operation reads every part with
     /// the writes of the operations before it.
@@ -53,14 +83,8 @@ pub trait ResolutionBatch: Send + Sync {
     fn shard_reads(&self) -> Result<Option<ShardBase>> { Ok(None) }
     fn system_time(&self) -> Result<Timestamp>;
     fn claim_reads(&self) -> &Arc<ClaimReads>;
-    /// Finishes a batch with the evidence its statements observed.
-    async fn finish(self: Box<Self>) -> Result<ResolvedWrite> {
-        let (effects, claim) = self.stage().await?;
-        Ok(ResolvedWrite { effects, claim })
-    }
-
-    #[doc(hidden)]
-    async fn stage(self: Box<Self>) -> Result<(Vec<Op>, ClaimEvidence)>;
+    /// Finishes a batch with the resolved effects and the evidence its statements observed.
+    async fn finish(self: Box<Self>) -> Result<ResolvedWrite>;
 }
 
 /// The effects resolved at one capture and the evidence the session seals for ordering.
@@ -70,5 +94,40 @@ pub struct ResolvedWrite {
 }
 
 impl ResolvedWrite {
+    pub fn new(effects: Vec<Op>, claim: ClaimEvidence) -> Self {
+        Self { effects, claim }
+    }
+
     pub fn into_parts(self) -> (Vec<Op>, ClaimEvidence) { (self.effects, self.claim) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_intent_fingerprint_is_deterministic_and_sensitive_to_operations_and_options() {
+        let memory = MemoryBudget::new(1 << 20);
+        let first = WriteIntent::new(
+            vec![TxOp::sql("INSERT INTO docs (_id) VALUES (1)".into(), None)],
+            SubmitOptions::default(),
+        );
+        let same = WriteIntent::new(
+            vec![TxOp::sql("INSERT INTO docs (_id) VALUES (1)".into(), None)],
+            SubmitOptions::default(),
+        );
+        let other_op = WriteIntent::new(
+            vec![TxOp::sql("INSERT INTO docs (_id) VALUES (2)".into(), None)],
+            SubmitOptions::default(),
+        );
+        let other_tz = WriteIntent::new(
+            vec![TxOp::sql("INSERT INTO docs (_id) VALUES (1)".into(), None)],
+            SubmitOptions { default_tz: "America/New_York".into(), ..SubmitOptions::default() },
+        );
+
+        let digest = first.fingerprint(&memory).unwrap();
+        assert_eq!(digest, same.fingerprint(&memory).unwrap());
+        assert_ne!(digest, other_op.fingerprint(&memory).unwrap());
+        assert_ne!(digest, other_tz.fingerprint(&memory).unwrap());
+    }
 }

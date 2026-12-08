@@ -129,65 +129,6 @@ pub(crate) fn bind<'input>(
     })
 }
 
-/// Whether `parsed` is a statement `bind_static_document_source` binds at all: records, or an INSERT of plain VALUES with named columns.
-pub(crate) fn has_static_document_shape(parsed: &ParsedStatement<'_>) -> bool {
-    match &parsed.tree.statement {
-        ast::Statement::Patch(patch) => matches!(patch.source, ast::InsertSource::Records(_)),
-        ast::Statement::Insert(insert) => match &insert.source {
-            ast::InsertSource::Records(_) => true,
-            ast::InsertSource::Query(query) => {
-                !insert.columns.is_empty()
-                    && matches!(query.body, ast::QueryBody::Values(_))
-                    && query.with.is_none()
-                    && query.order_by.is_empty()
-                    && query.limit.is_none()
-                    && query.offset.is_none()
-                    && query.fetch.is_none()
-            }
-        },
-        _ => false,
-    }
-}
-
-pub(crate) fn bind_static_document_source(
-    parsed: ParsedStatement<'_>,
-    catalog: &dyn Catalog,
-    options: &PrepareOptions,
-) -> Result<Option<crate::StaticMutation>> {
-    use crate::{StaticMutation, StaticMutationKind};
-    if !has_static_document_shape(&parsed) {
-        return Ok(None);
-    }
-    let memory = Arc::clone(&parsed.memory);
-    bind_using(parsed, catalog, options, &memory, |context, statement, _settings| {
-        if context.expressions.literals.has_errors() {
-            return Ok(None);
-        }
-        let result = match statement {
-            ast::Statement::Patch(patch) => {
-                let ast::InsertSource::Records(records) = &patch.source else {
-                    return Ok(None);
-                };
-                context
-                    .record_rows(true, &patch.table, &patch.columns, &patch.temporal, records)
-                    .map(Some)
-            }
-            ast::Statement::Insert(insert) => match &insert.source {
-                ast::InsertSource::Records(records) => context
-                    .record_rows(false, &insert.table, &insert.columns, &[], records)
-                    .map(Some),
-                ast::InsertSource::Query(_) => match context.insert_rows(insert) {
-                    Ok(InsertRows { table, input }) => Ok(Some(StaticMutation { table, input, kind: StaticMutationKind::Put })),
-                    Err(InsertRowsError::Projection { .. }) => Ok(None),
-                    Err(InsertRowsError::Other(error)) => Err(error),
-                },
-            },
-            _ => return Ok(None),
-        };
-        context.check_bound(result)
-    })
-}
-
 fn bind_using<'input, T>(
     parsed: impl Borrow<ParsedStatement<'input>>,
     catalog: &dyn Catalog,
@@ -402,7 +343,7 @@ impl<'input> StatementBinder<'_, 'input> {
                     return Err(unsupported("INSERT RETURNING"));
                 }
                 if let ast::InsertSource::Records(records) = &insert.source {
-                    let crate::StaticMutation { table, input, .. } =
+                    let (table, input, _) =
                         self.record_rows(false, &insert.table, &insert.columns, &[], records)?;
                     self.validate_insert_columns(&input)?;
                     return Ok(Statement::Dml(Dml::Insert { table, input }));
@@ -431,11 +372,8 @@ impl<'input> StatementBinder<'_, 'input> {
                 let ast::InsertSource::Records(records) = &patch.source else {
                     return Err(grammar_rejected("PATCH without RECORDS"));
                 };
-                let crate::StaticMutation { table, input, kind } =
+                let (table, input, valid_time) =
                     self.record_rows(true, &patch.table, &patch.columns, &patch.temporal, records)?;
-                let crate::StaticMutationKind::Patch(valid_time) = kind else {
-                    unreachable!("patch record_rows yields Patch kind");
-                };
                 if !input.schema().fields().iter().any(|field| field.name == "_id") {
                     return Err(error("RECORDS requires an _id column"));
                 }
@@ -785,7 +723,7 @@ impl<'input> StatementBinder<'_, 'input> {
         columns: &[ast::Ident],
         temporal: &[ast::TemporalClause],
         records: &[ast::Expr],
-    ) -> Result<crate::StaticMutation> {
+    ) -> Result<(QualifiedTable, Arc<Relation>, TemporalFilter)> {
         let columns = columns.iter().map(|column| identifier(column).normalized()).collect::<Vec<_>>();
         if columns.iter().collect::<BTreeSet<_>>().len() != columns.len() {
             return Err(error("INSERT repeats a column"));
@@ -800,12 +738,7 @@ impl<'input> StatementBinder<'_, 'input> {
         {
             return Err(error("Invalid temporal clause for RECORDS"));
         }
-        let kind = if patch {
-            crate::StaticMutationKind::Patch(valid_time)
-        } else {
-            crate::StaticMutationKind::Put
-        };
-        Ok(crate::StaticMutation { table: target, input, kind })
+        Ok((target, input, valid_time))
     }
 
     fn insert_rows(&mut self, insert: &ast::Insert) -> std::result::Result<InsertRows, InsertRowsError> {

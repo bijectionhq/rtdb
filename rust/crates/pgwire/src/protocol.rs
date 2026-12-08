@@ -2542,11 +2542,5 @@ mod argument_tests {
         typed_pair.append(typed.clone()).unwrap();
         row_pair.append(rows.clone()).unwrap();
         assert_eq!(encode(sql, typed_pair).as_slice(), encode(sql, row_pair).as_slice());
-        let submission = |args| {
-            let sql = "INSERT INTO docs (_id, vector) VALUES ($1, $3)";
-            rtdb_resolve::prepare_submission(vec![TxOp::Sql { sql: sql.into(), args: Some(args) }],
-                SubmitOptions::default(), "xtdb", &memory).unwrap().encode().unwrap()
-        };
-        assert_eq!(submission(typed).as_slice(), submission(rows).as_slice());
     }
 }

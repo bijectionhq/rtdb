@@ -263,7 +263,7 @@ fn mutation_columns_require_unqualified_identifiers() {
         "INSERT INTO docs (_id, where) VALUES (1, 2)",
         "INSERT INTO docs (_id, docs.a) VALUES (1, 2)",
     ] {
-        assert!(prepare_static(sql, &Fixture, &options).is_err(), "{sql}");
+        assert!(prepare(sql, &Fixture, &options).is_err(), "{sql}");
     }
     for sql in [
         "INSERT INTO docs (_id, \"Where\", DATE) VALUES (1, 2, 3)",
@@ -424,8 +424,4 @@ fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
-}
-
-fn prepare_static(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Option<rtdb_sql::StaticMutation>> {
-    rtdb_sql::prepare_static_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

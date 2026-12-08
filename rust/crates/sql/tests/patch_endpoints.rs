@@ -45,26 +45,13 @@ fn a_patch_of_supplied_iids_still_fills_valid_time_gaps() {
 }
 
 #[test]
-fn static_patch_retains_its_distinct_constant_expansion_path() {
-    for bound in ["'2020-01-01Z'","CAST('2020-01-01Z' AS TIMESTAMP)","$1","NULL","FALSE"] {
-        let sql = format!("PATCH INTO docs FOR VALID_TIME FROM {bound} RECORDS {{_id: 1, v: 2}}");
-        assert!(prepare_static(&sql,&EmptyCatalog,&PrepareOptions::default()).unwrap().is_some(),"{sql}");
-    }
-}
-
-#[test]
-fn patch_all_valid_time_is_rejected_before_static_or_dynamic_planning() {
+fn patch_all_valid_time_is_rejected() {
     for clause in ["FOR ALL VALID_TIME", "FOR VALID_TIME ALL"] {
         let sql = format!("PATCH INTO docs {clause} RECORDS {{_id: 1}}");
         assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code,"rtdb.sql/sql-error");
-        assert!(prepare_static(&sql,&EmptyCatalog,&PrepareOptions::default()).is_err());
         assert!(prepare_tx(&sql,&EmptyCatalog,&PrepareOptions::default()).is_err());
     }
     assert!(rtdb_sql::parse_in("SELECT * FROM docs FOR ALL VALID_TIME", &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
-}
-
-fn prepare_static(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Option<rtdb_sql::StaticMutation>> {
-    rtdb_sql::prepare_static_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
 
 fn prepare_tx(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_sql::Mutation> {

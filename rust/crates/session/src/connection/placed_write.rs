@@ -19,9 +19,7 @@ use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_cell::database_handle::transaction::ResolvedEffects;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_query::OverlaidCapture;
-use rtdb_sql::PreparedDml;
-use rtdb_tx::resolution::{ResolvedWrite, ShardBase};
-use rtdb_tx::scheduled_operation::{ScheduledOperation, ScheduledWrite};
+use rtdb_tx::resolution::{ResolvedWrite, ShardBase, WriteIntent};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::TransactionResult;
 use rtdb_tx::values::TxOp;
@@ -42,12 +40,11 @@ pub trait PlacedWriteHost: ServingAttachment {
     /// The database name the write's statements bind against.
     fn database_name(&self) -> &str;
     fn memory(&self) -> &Arc<MemoryBudget>;
-    fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]>;
     /// A batch resolving against `read`, a read of one shard.
     fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch>;
     /// A batch resolving against every part of a read across shards as one read (SHARD-v1 §4, §6.2).
     fn open_across(&self, shards: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch>;
-    async fn apply_batch(batch: &mut Self::Batch, operation: ScheduledOperation<PreparedDml>) -> Result<()>;
+    async fn apply_batch(batch: &mut Self::Batch, operation: TxOp) -> Result<()>;
     /// What a read inside the write reads: across shards, every part with the batch's writes over it.
     fn batch_read(&self, batch: &Self::Batch) -> Result<PlacedBatchRead>;
     async fn finish_batch(&self, batch: Self::Batch) -> Result<ResolvedWrite>;
@@ -113,7 +110,7 @@ pub async fn open_placed_write<A: PlacedWriteHost>(database: &Arc<A>, options: S
 #[async_trait]
 impl<A: PlacedWriteHost> OpenWriteBackend for PlacedWrite<A> {
     type Capture = QueryCapture<A>;
-    type Operation = ScheduledOperation<PreparedDml>;
+    type Operation = TxOp;
 
     async fn apply(&mut self, operation: Self::Operation) -> Result<()> {
         if self.staged.across.is_none() {
@@ -146,15 +143,15 @@ impl<A: PlacedWriteHost> OpenWriteBackend for PlacedWrite<A> {
 /// resending them under the same idempotency key is answered the outcome of the attempt the writer decided rather
 /// than applying them twice, and different operations under that key are refused.
 pub async fn submit_placed_write<A: PlacedWriteHost>(
-    database: &Arc<A>, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<A>>>,
+    database: &Arc<A>, operations: Vec<TxOp>, options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<A>>>,
     now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
     let driver = database.serving();
     let writer = driver.write();
     let retry = RetryKey::from_options(&options)?;
-    let options = SubmitOptions { user_metadata: None, ..options };
-    let operations: Vec<TxOp> = operations.into_iter().map(ScheduledOperation::into_operation).collect();
-    let fingerprint = database.fingerprint(&operations, &options)?;
+    let intent = WriteIntent::new(operations, SubmitOptions { user_metadata: None, ..options });
+    let memory = database.memory();
+    let fingerprint = intent.fingerprint(memory)?;
     let first = match open {
         Some(open) => open.resolve_first(|staged| async move {
             if !staged.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
@@ -165,16 +162,14 @@ pub async fn submit_placed_write<A: PlacedWriteHost>(
         }).await?,
         None => FirstAttempt::None,
     };
-    let memory = database.memory();
-    let mut fresh = FreshRead { database, driver, operations: &operations, options: &options, now: &now, cancellation };
+    let mut fresh = FreshRead { database, driver, intent: &intent, now: &now, cancellation };
     complete_write(&writer, &retry, fingerprint, first, &mut fresh, memory, cancellation).await
 }
 
 struct FreshRead<'a, A, F> {
     database: &'a Arc<A>,
     driver: &'a Attachment,
-    operations: &'a [TxOp],
-    options: &'a SubmitOptions,
+    intent: &'a WriteIntent,
     now: &'a F,
     cancellation: &'a CancellationToken,
 }
@@ -182,9 +177,9 @@ struct FreshRead<'a, A, F> {
 #[async_trait]
 impl<A: PlacedWriteHost, F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for FreshRead<'_, A, F> {
     async fn resolve(&mut self) -> Result<ClaimedWrite> {
-        let mut staged = open_batch(self.database.as_ref(), self.driver, self.options.clone(), (self.now)(), self.cancellation).await?;
-        for operation in self.operations {
-            apply_staged(self.database.as_ref(), &mut staged, ScheduledOperation::from(operation.clone())).await?;
+        let mut staged = open_batch(self.database.as_ref(), self.driver, self.intent.options.clone(), (self.now)(), self.cancellation).await?;
+        for operation in &self.intent.operations {
+            apply_staged(self.database.as_ref(), &mut staged, operation.clone()).await?;
         }
         finish(self.database.as_ref(), staged, self.cancellation).await
     }
@@ -212,9 +207,9 @@ fn batch_at<A: PlacedWriteHost>(database: &A, read: DatabaseRead, now: Timestamp
 }
 
 /// Applies `operation` to the write's batch; across shards, once the places it names are added to the write's.
-async fn apply_staged<A: PlacedWriteHost>(database: &A, staged: &mut Staged<A>, operation: ScheduledOperation<PreparedDml>) -> Result<()> {
+async fn apply_staged<A: PlacedWriteHost>(database: &A, staged: &mut Staged<A>, operation: TxOp) -> Result<()> {
     if let Some(across) = &mut staged.across {
-        across.name(database.database_name(), operation.operation(), database.memory())?;
+        across.name(database.database_name(), &operation, database.memory())?;
     }
     A::apply_batch(&mut staged.batch, operation).await
 }

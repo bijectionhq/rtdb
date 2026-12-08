@@ -30,67 +30,6 @@ pub enum Mutation {
     DropVectorIndex { name: String },
 }
 
-#[derive(Clone, Debug)]
-pub struct StaticMutation {
-    pub table: QualifiedTable,
-    pub input: Arc<Relation>,
-    pub kind: StaticMutationKind,
-}
-
-#[derive(Clone, Debug)]
-pub enum StaticMutationKind {
-    Put,
-    Patch(TemporalFilter),
-}
-
-impl StaticMutation {
-    pub fn valid_time(&self) -> &TemporalFilter {
-        match &self.kind {
-            StaticMutationKind::Put => &TemporalFilter::Default,
-            StaticMutationKind::Patch(valid_time) => valid_time,
-        }
-    }
-}
-
-impl crate::ParsedStatement<'_> {
-    /// Whether submission can attempt a static document bind for this syntax.
-    pub fn has_static_document_source(&self) -> bool {
-        crate::bind::has_static_document_shape(self)
-    }
-}
-
-/// Preserves static eligibility and error order under the supplied budget.
-pub fn prepare_static_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Option<StaticMutation>> {
-    let mut parsed = crate::parse::parse_in(sql, memory)?;
-    if parsed.len() != 1 { return Err(invalid("A transaction operation must contain one statement")); }
-    let statement = parsed.remove(0);
-    Ok(crate::bind::bind_static_document_source(statement, catalog, options)?.filter(static_expressions))
-}
-
-fn static_expressions(output: &StaticMutation) -> bool {
-    fn decimal_target(target: &CastTarget) -> bool {
-        match target {
-            CastTarget::DecimalDefault | CastTarget::Decimal { .. } => true,
-            CastTarget::List(element) => decimal_target(element),
-            _ => false,
-        }
-    }
-    fn expression(expr: &Expr) -> bool {
-        match expr {
-            Expr::Literal(_) | Expr::Parameter { .. } | Expr::Column { .. } => true,
-            Expr::Cast { expr, plan } => !decimal_target(&plan.target) && expression(expr),
-            Expr::Field { expr, .. } | Expr::Unary { op: UnaryOp::Negate, expr } => expression(expr),
-            Expr::List(values) => values.iter().all(expression),
-            Expr::Struct(fields) => fields.iter().all(|(_, expr)| expression(expr)),
-            _ => false,
-        }
-    }
-    fn relation(input: &Relation) -> bool {
-        matches!(input.node(), RelationNode::Values { .. } | RelationNode::Project { .. } | RelationNode::Rename { .. }) && input.expressions().into_iter().all(expression) && input.children().into_iter().all(|child| relation(child))
-    }
-    relation(&output.input) && output.valid_time().expressions().into_iter().all(expression)
-}
-
 /// Lowers a transaction source under the caller's budget.
 pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Mutation> {
     let prepared = crate::prepare_in(sql, catalog, options, memory)?;

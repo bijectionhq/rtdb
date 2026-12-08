@@ -3,7 +3,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolution::{ResolutionBatch, ResolvedWrite, Resolver}, values::TxOp};
+use rtdb_tx::{resolution::{ResolutionBatch, ResolvedWrite, Resolver}, values::TxOp};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -133,10 +133,6 @@ impl crate::connection::PlacedWriteHost for Database {
 
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
-    fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]> {
-        self.resolve.fingerprint(operations, options)
-    }
-
     fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch> {
         Arc::clone(&self.resolve).open(read.into_engine_read(), now, options)
     }
@@ -146,8 +142,8 @@ impl crate::connection::PlacedWriteHost for Database {
         Arc::clone(&self.resolve).open_across(shards, now, options)
     }
 
-    async fn apply_batch(batch: &mut Self::Batch, operation: ScheduledOperation<rtdb_sql::PreparedDml>) -> Result<()> {
-        batch.apply(operation.into_operation()).await
+    async fn apply_batch(batch: &mut Self::Batch, operation: TxOp) -> Result<()> {
+        batch.apply(operation).await
     }
 
     fn batch_read(&self, batch: &Self::Batch) -> Result<crate::connection::PlacedBatchRead> {

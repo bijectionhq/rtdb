@@ -8,8 +8,6 @@ mod subquery;
 mod parse;
 mod types;
 mod mutation;
-mod prepared_dml;
-pub use prepared_dml::{CachedStaticMutation, PreparedDml, StaticSubmission};
 mod control;
 pub mod sql_time;
 mod literal_admission;
@@ -21,7 +19,7 @@ pub use parse::{
     CachedReadSyntax, DeferredStatementSyntax, ParsedStatement, StatementKind, StatementSyntax, StatementSyntaxBatch,
     parse_in, parse_syntax_in,
 };
-pub use mutation::{Mutation, PREVIOUS_IID, StaticMutation, StaticMutationKind, prepare_patch, prepare_static_in, prepare_tx_in};
+pub use mutation::{Mutation, PREVIOUS_IID, prepare_patch, prepare_tx_in};
 pub use control::{AdmittedControl, ParsedControl, parse_admitted_control_in, parse_control_in, parse_control_syntax_in};
 pub use batch::{
     BatchExecution, BatchPrepare, BatchStatement, ExecutableSyntax, ExtendedParse, ExtendedStatement, PrepareSyntax,

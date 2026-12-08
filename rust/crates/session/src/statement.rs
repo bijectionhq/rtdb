@@ -1,5 +1,5 @@
 
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, Weak};
 
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryReservation;
@@ -9,8 +9,7 @@ use rtdb_query_operators::RuntimeSchema;
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
-use rtdb_sql::PreparedDml;
-use rtdb_tx::{scheduled_operation::ScheduledOperation, values::{SqlArguments, TxOp}};
+use rtdb_tx::values::{SqlArguments, TxOp};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, logical::LogicalType, value::Value}, rtdb_budget::memory::MemoryBudget};
 
 /// The search path and parameter types a protocol binds for a request.
@@ -68,7 +67,7 @@ struct PreparedData {
 }
 enum PreparedResult {
     Query { schema: Schema, parameter_projection: bool },
-    Dml { static_source: Option<OnceLock<PreparedDml>> },
+    Dml,
 }
 
 /// An immutable SQL preparation; each query execution binds against its supplied snapshot.
@@ -262,9 +261,8 @@ impl PreparedSql {
         let mut cached = None;
         let result = match parsed.kind() {
             StatementKind::Dml => {
-                let static_source = parsed.has_static_document_source().then(OnceLock::new);
                 if dml_notices { notices = parsed.bind(&context.catalog, &options)?.notices; }
-                PreparedResult::Dml { static_source }
+                PreparedResult::Dml
             }
             StatementKind::Query => {
                 if let Some(plans) = plans { plans.record_read_preparation(); }
@@ -327,8 +325,8 @@ impl PreparedSql {
     pub fn notices(&self) -> &[SqlNotice] { &self.data.notices }
     pub fn ordered_index_command_tag(&self) -> Option<&'static str> { self.data.ordered_index_command_tag }
     pub fn selects_read_settings(&self) -> bool { self.data.snapshot_selector != Default::default() }
-    pub fn is_dml(&self) -> bool { matches!(&self.data.result, PreparedResult::Dml { .. }) }
-    pub fn prepared_schema(&self) -> Option<&Schema> { match &self.data.result { PreparedResult::Query { schema, .. } => Some(schema), PreparedResult::Dml { .. } => None } }
+    pub fn is_dml(&self) -> bool { matches!(&self.data.result, PreparedResult::Dml) }
+    pub fn prepared_schema(&self) -> Option<&Schema> { match &self.data.result { PreparedResult::Query { schema, .. } => Some(schema), PreparedResult::Dml => None } }
 
     /// ADBC parameters are positional, have empty field names, and publish unknown nullable types.
     pub fn parameter_schema(&self) -> Result<Schema> {
@@ -616,19 +614,9 @@ impl PreparedSql {
         Ok(TxOp::sql(self.data.source.clone(), arguments))
     }
 
-    /// Schedules a write with access to the statement-local static plan.
-    pub fn schedule_dml(&self, arguments: Option<SqlArguments>) -> Result<ScheduledOperation<PreparedDml>> {
-        let PreparedResult::Dml { static_source } = &self.data.result else { return Err(kind_error()); };
-        if let Some(slot) = static_source {
-            let prepared = slot.get().or_else(|| {
-                let prepared = PreparedDml::new(self.source(), self.data._reservation.budget())?;
-                Some(slot.get_or_init(|| prepared))
-            });
-            if let Some(prepared) = prepared {
-                return Ok(ScheduledOperation::prepared_sql(prepared.clone(), arguments));
-            }
-        }
-        Ok(self.dml_operation(arguments)?.into())
+    /// Schedules a write operation for this prepared DML statement.
+    pub fn schedule_dml(&self, arguments: Option<SqlArguments>) -> Result<TxOp> {
+        self.dml_operation(arguments)
     }
 
     pub(crate) fn bind(&self, context: &Arc<QueryContext>, argument_types: &[LogicalType], execution: bool) -> Result<PreparedQuery> {
