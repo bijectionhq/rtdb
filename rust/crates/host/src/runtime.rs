@@ -45,7 +45,7 @@ impl ServerHandle {
     pub fn node(&self) -> &Node { &self.node }
     pub fn disk_cache(&self) -> Option<&Arc<rtdb_read_tiers::DiskCache>> { self.disk_cache.as_ref() }
     /// The mailbox the node's storage domain drains to rebuild the artefacts its reads found damaged (K-18, K-20).
-    pub fn derived_repairs(&self) -> &Arc<rtdb_fold_persisted::derived::DerivedRepairs> { &self.derived_repairs }
+    pub(crate) fn derived_repairs(&self) -> &Arc<rtdb_fold_persisted::derived::DerivedRepairs> { &self.derived_repairs }
 
     pub fn authenticator(&self) -> &Arc<Authenticator> { &self.auth }
     pub fn metrics(&self) -> &Arc<Registry> { &self.metrics }
