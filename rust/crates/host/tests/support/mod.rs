@@ -23,13 +23,10 @@ use rtdb_value::error::Result;
 
 fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process: &ProcessIdentity) -> StorageMedia {
     let StorageMedia { domain, objects, keys, keyrings } = storage;
-    let objects = match objects {
-        OpenedObjects::Store(store) => OpenedObjects::Store(Arc::new(FaultyStore::new(
-            store as Arc<dyn rtdb_store::ObjectStore>,
-            consultation.clone(),
-            process.clone(),
-        ))),
-        OpenedObjects::Provider { opened, retirement } => OpenedObjects::Provider { opened, retirement },
+    let OpenedObjects { opened, retirement } = objects;
+    let objects = OpenedObjects {
+        opened: opened.faulty(consultation.clone(), process.clone()),
+        retirement,
     };
     let keys = match keys {
         Keys::Shared(service) => Keys::Shared(Arc::new(rtdb_keys::FaultyKeyService::new(
@@ -47,8 +44,8 @@ fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process:
 /// Destructures exhaustively over every role variant, with no `..`, so a new role or handle stops this compiling until
 /// it is decorated or passed through deliberately. Passed through: the effects (the scheduler's own), the identity,
 /// trust and certification (obtained before decoration), the keeper verifier, client TLS configuration and observers
-/// (no port calls), the segment keys, due keys, source credentials and keyrings (no decorator yet), and a provider
-/// leaf's objects (no decorator yet).
+/// (no port calls), and the segment keys, due keys, source credentials, keyrings and provider retirement handle
+/// (no decorator yet).
 pub fn decorate(providers: Providers, consultation: &Consultation, process: ProcessIdentity) -> Providers {
     match providers {
         Providers::Node(NodeProviders {

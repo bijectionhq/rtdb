@@ -508,9 +508,12 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
     use rtdb_host::providers::{Keys, OpenedObjects, StorageMedia};
 
     let configuration = decode("server: null").unwrap();
+    let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
+        .open_with_retirement(&rtdb_blob::StorageRoot::root())
+        .unwrap();
     let media = StorageMedia {
         domain: rtdb_keys::bucket::StorageDomain::new("pool-a").unwrap(),
-        objects: OpenedObjects::Store(Arc::new(rtdb_store::memory::MemoryStore::new())),
+        objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
         keys: Keys::Shared(Arc::new(rtdb_keys::memory::LocalKeyService::new())),
         keyrings: rtdb_keys::memory::boot_clock_keyrings(),
     };

@@ -109,33 +109,22 @@ fn open_domain_parts(
             memory.scope(),
         ),
     };
-    // The domain's reclaim registers and fork staging live in a register store: the Files store itself, or the
-    // provider's `RegisterSpace` (Pass L §3.1), never the unit store, which refuses a key outside its families.
-    let (units, registers, object_retirement): (_, Arc<dyn rtdb_store::ObjectStore>, rtdb_unit_store::retirement::ObjectRetirement) = match objects {
-        OpenedObjects::Store(store) => (
-            rtdb_unit_store::unit_store::UnitStore::open(Arc::clone(&store), Arc::clone(&keyrings), plaintext_tier.clone())?,
-            store as Arc<dyn rtdb_store::ObjectStore>,
-            rtdb_unit_store::retirement::ObjectRetirement::Store,
-        ),
-        OpenedObjects::Provider { opened, retirement } => {
-            let object_retirement = match (expects_retirement, retirement) {
-                (true, Some(retirement)) => rtdb_unit_store::retirement::ObjectRetirement::Provider(retirement),
-                (false, None) => rtdb_unit_store::retirement::ObjectRetirement::Store,
-                (true, None) => {
-                    return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A node over a cloud provider needs the provider's retirement handle"));
-                }
-                (false, Some(_)) => {
-                    return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A worker never deletes objects and takes no provider retirement handle"));
-                }
-            };
-            let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, Arc::clone(&keyrings), plaintext_tier.clone())?;
-            (
-                units,
-                Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers)),
-                object_retirement,
-            )
+    // The domain's reclaim registers and fork staging live in the provider's `RegisterSpace` (Pass L §3.1),
+    // never the unit store, which refuses a key outside its families.
+    let OpenedObjects { opened, retirement } = objects;
+    let object_retirement = match (expects_retirement, retirement) {
+        (true, Some(retirement)) => rtdb_unit_store::retirement::ObjectRetirement::Provider(retirement),
+        (false, None) => rtdb_unit_store::retirement::ObjectRetirement::Store,
+        (true, None) => {
+            return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A node over a storage domain needs the provider's retirement handle"));
+        }
+        (false, Some(_)) => {
+            return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A worker never deletes objects and takes no provider retirement handle"));
         }
     };
+    let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, Arc::clone(&keyrings), plaintext_tier.clone())?;
+    let registers: Arc<dyn rtdb_store::ObjectStore> =
+        Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers));
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(
         Arc::new(units.clone()),
         Arc::clone(keyrings.lineages()),

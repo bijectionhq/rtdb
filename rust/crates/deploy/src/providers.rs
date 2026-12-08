@@ -228,8 +228,8 @@ pub async fn key_home(deployment: &Deployment) -> Result<KeyHomeMedia> {
     key_home::open(deployment).await
 }
 
-/// The media of the deployment's storage domain for a node of `scope`'s pool: its objects (a local directory or a
-/// provider leaf with its retirement handle) and the services of its key home, `key_home`.
+/// The media of the deployment's storage domain for a node of `scope`'s pool: its objects (opened at the
+/// deployment's provider leaf with its retirement handle) and the services of its key home, `key_home`.
 pub async fn domain_media(
     deployment: &Deployment, key_home: &KeyHomeMedia, scope: &PoolAddress, effects: &Effects,
 ) -> Result<DomainMedia> {
@@ -237,14 +237,8 @@ pub async fn domain_media(
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
     let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
     let objects = match deployment {
-        Deployment::Local(local) => OpenedObjects::Store(Arc::new(LocalStore::open(
-            local.directory.join("objects").join(domain.as_str()),
-            Arc::clone(effects.monotonic()),
-        )?)),
-        Deployment::Cloud(cloud) => {
-            let (opened, retirement) = cloud_objects(&cloud.objects, &root, effects, true).await?;
-            OpenedObjects::Provider { opened, retirement }
-        }
+        Deployment::Local(local) => local_objects(&local.directory, &root, true).await?,
+        Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, true).await?,
     };
     Ok(DomainMedia {
         storage: StorageMedia {
@@ -268,14 +262,8 @@ pub async fn worker_storage_media(
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's worker storage domain");
     let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
     let objects = match deployment {
-        Deployment::Local(local) => OpenedObjects::Store(Arc::new(LocalStore::open(
-            local.directory.join("objects").join(domain.as_str()),
-            Arc::clone(effects.monotonic()),
-        )?)),
-        Deployment::Cloud(cloud) => {
-            let (opened, retirement) = cloud_objects(&cloud.objects, &root, effects, false).await?;
-            OpenedObjects::Provider { opened, retirement }
-        }
+        Deployment::Local(local) => local_objects(&local.directory, &root, false).await?,
+        Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, false).await?,
     };
     Ok(StorageMedia {
         domain,
@@ -285,11 +273,27 @@ pub async fn worker_storage_media(
     })
 }
 
+/// A local domain's objects through [`rtdb_store_fs::FsConfig`], under the domain's root, together with its
+/// retirement handle when `with_retirement` is true (nodes only; workers never delete).
+async fn local_objects(
+    directory: &Path, root: &rtdb_blob::StorageRoot, with_retirement: bool,
+) -> Result<OpenedObjects> {
+    let dir = directory.join("objects");
+    std::fs::create_dir_all(&dir).map_err(|error| {
+        Anomaly::new(AnomalyCategory::Unavailable, "rtdb.deploy/io", format!("{}: {error}", dir.display()))
+    })?;
+    let io = rtdb_blob::IoRegion::new();
+    let config = rtdb_store_fs::FsConfig::new(dir);
+    let opened = config.open(Arc::clone(&io), root).await?;
+    let retirement = if with_retirement { Some(Arc::new(config.open_retirement(io, root).await?)) } else { None };
+    Ok(OpenedObjects { opened, retirement })
+}
+
 /// A cloud domain's objects at their provider, under the domain's root, together with its retirement handle when
 /// `with_retirement` is true (nodes only; workers never delete).
 async fn cloud_objects(
     objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects, with_retirement: bool,
-) -> Result<(rtdb_blob::OpenedProvider, Option<Arc<rtdb_blob::RetirementHandle>>)> {
+) -> Result<OpenedObjects> {
     let io = rtdb_blob::IoRegion::new();
     let wall = Arc::clone(effects.wall());
     match objects {
@@ -302,7 +306,7 @@ async fn cloud_objects(
                 Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
             let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
             let retirement = if with_retirement { Some(Arc::new(config.open_retirement(creds, io, root).await?)) } else { None };
-            Ok((opened, retirement))
+            Ok(OpenedObjects { opened, retirement })
         }
         CloudObjects::Azure(azure) => {
             let mut config = rtdb_azure::AzureConfig::new(azure.storage_account.clone(), azure.container.clone());
@@ -313,7 +317,7 @@ async fn cloud_objects(
                 Arc::new(rtdb_cloud_identity::AzureManagedIdentitySource::new(azure.user_managed_identity_client_id.clone(), wall)?);
             let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
             let retirement = if with_retirement { Some(Arc::new(config.open_retirement(creds, io, root).await?)) } else { None };
-            Ok((opened, retirement))
+            Ok(OpenedObjects { opened, retirement })
         }
         CloudObjects::Gcs(gcs) => {
             let mut config = rtdb_gcs::GcsConfig::new(gcs.project_id.clone(), gcs.bucket.clone());
@@ -321,7 +325,7 @@ async fn cloud_objects(
             let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(rtdb_cloud_identity::GcpAdcSource::default_adc(wall)?);
             let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
             let retirement = if with_retirement { Some(Arc::new(config.open_retirement(creds, io, root).await?)) } else { None };
-            Ok((opened, retirement))
+            Ok(OpenedObjects { opened, retirement })
         }
     }
 }

@@ -33,13 +33,15 @@ async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_direc
     let scope = PoolAddress::new("cell", "pool").unwrap();
     let media = domain_media(&deployment, &home, &scope, &effects).await.unwrap();
     assert!(matches!(media.storage.keys, Keys::Retiring(_)), "a node over a storage domain holds the retirement");
-    assert!(matches!(media.storage.objects, OpenedObjects::Store(_)));
+    assert!(media.storage.objects.retirement.is_some(), "a node over a storage domain holds the provider retirement");
+    assert!(directory.path().join("objects").exists());
     let generation = KeyName { domain: DatabaseId([3; 32]), generation: 1 };
     media.storage.keys.service().create(generation).await.unwrap();
     assert_eq!(media.storage.keys.service().state(generation).await.unwrap(), GenerationState::Live);
 
     let worker = worker_storage_media(&deployment, &home, &scope, &effects).await.unwrap();
     assert!(matches!(worker.keys, Keys::Shared(_)), "a worker holds only a shared key service");
+    assert!(worker.objects.retirement.is_none(), "a worker holds no provider retirement");
     assert_eq!(worker.keys.service().state(generation).await.unwrap(), GenerationState::Live);
     assert!(directory.path().join("keys").exists());
 }

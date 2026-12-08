@@ -452,6 +452,23 @@ impl OpenedProvider {
         Ok(Self { profile, units, immutable, registers })
     }
 
+    /// Decorates every disjoint space's underlying [`BlobStore`] with a passive deterministic fault decorator.
+    pub fn faulty(
+        self,
+        consultation: rtdb_effects::deterministic::Consultation,
+        process: rtdb_effects::deterministic::ProcessIdentity,
+    ) -> Self {
+        let wrap = |store: Arc<dyn BlobStore>| -> Arc<dyn BlobStore> {
+            Arc::new(crate::faulty::Faulty::new(store, consultation.clone(), process.clone()))
+        };
+        Self {
+            profile: self.profile,
+            units: UnitSpace { store: wrap(self.units.store), prefix: self.units.prefix },
+            immutable: ImmutableSpace { store: wrap(self.immutable.store), prefix: self.immutable.prefix },
+            registers: RegisterSpace { store: wrap(self.registers.store), prefix: self.registers.prefix },
+        }
+    }
+
     /// Consumes `OpenedProvider`, moving its private [`UnitSpace`] into `open_units`
     /// (`rtdb_unit_store::unit_store::UnitStore::open_provider`) and returning the opened store
     /// alongside the remaining disjoint [`ProviderSpaces`].

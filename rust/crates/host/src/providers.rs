@@ -143,16 +143,12 @@ impl Certification {
     }
 }
 
-/// The objects of a storage domain, opened.
-pub enum OpenedObjects {
-    /// One object store holding the domain's objects.
-    Store(Arc<dyn rtdb_unit_store::ObjectStore>),
-    /// A provider leaf (S3, Azure, GCS) opened at the domain's root, with the retirement handle present only for
-    /// roles that dispose (nodes) and absent for roles that never delete (workers; Pass L §3.1, invariant 9).
-    Provider {
-        opened: rtdb_blob::OpenedProvider,
-        retirement: Option<Arc<rtdb_blob::RetirementHandle>>,
-    },
+/// The objects of a storage domain, opened at a provider leaf (`FsConfig`, `MemoryBlobStore`, S3, Azure, GCS) at
+/// the domain's root, with the retirement handle present only for roles that dispose (nodes) and absent for roles
+/// that never delete (workers; Pass L §3.1, invariant 9).
+pub struct OpenedObjects {
+    pub opened: rtdb_blob::OpenedProvider,
+    pub retirement: Option<Arc<rtdb_blob::RetirementHandle>>,
 }
 
 /// A storage domain's media: its objects and its key home's services.

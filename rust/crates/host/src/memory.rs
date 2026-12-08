@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use logkeeper_contract::{CellId, NodeId as KeeperNodeId, PoolId};
+use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_effects::Effects;
 use rtdb_identity::{CONTROL_POOL, NodeIdentity, NodeSubject, PoolAddress, Policy, Renewal};
 use rtdb_identity::local::LocalAuthority;
@@ -51,7 +52,7 @@ const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 pub struct MemoryMedia {
     effects: Effects,
     registers: Arc<dyn ObjectStore>,
-    objects: Arc<dyn rtdb_unit_store::ObjectStore>,
+    objects: Arc<MemoryBlobStore>,
     keepers: KeeperSet,
     ports: KeeperPorts,
     network: Arc<MemoryNetwork>,
@@ -81,7 +82,7 @@ impl MemoryMedia {
         Ok(Self {
             effects,
             registers: Arc::new(MemoryStore::new()),
-            objects: Arc::new(MemoryStore::new()),
+            objects: MemoryBlobStore::new(MEMORY_CELL),
             keepers,
             ports,
             network,
@@ -138,10 +139,12 @@ impl MemoryMedia {
         let keeper_pool = PoolId::new(pool).ok_or_else(|| Anomaly::incorrect("rtdb.host/memory-media", format!("{pool} is not a pool name")))?;
         let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()), keeper_pool);
         let scope = identity.scope();
+        let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
+        let (opened, retirement) = self.objects.open_with_retirement(&root)?;
         let domain = DomainMedia {
             storage: StorageMedia {
                 domain: self.key_home.domain().clone(),
-                objects: OpenedObjects::Store(Arc::clone(&self.objects)),
+                objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
                 keys: Keys::Retiring(self.keys.clone().with_retirement::<rtdb_reclaim::CondemnedSeries>().1),
                 keyrings: self.key_home.keyrings(&scope).await?,
             },
@@ -169,9 +172,11 @@ impl MemoryMedia {
     pub async fn worker_providers(&self, pool: &str) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(pool).await?;
         let scope = identity.scope();
+        let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
+        let (opened, _retirement) = self.objects.open_with_retirement(&root)?;
         let storage = StorageMedia {
             domain: self.key_home.domain().clone(),
-            objects: OpenedObjects::Store(Arc::clone(&self.objects)),
+            objects: OpenedObjects { opened, retirement: None },
             keys: Keys::Shared(Arc::new(self.keys.clone())),
             keyrings: self.key_home.keyrings(&scope).await?,
         };
