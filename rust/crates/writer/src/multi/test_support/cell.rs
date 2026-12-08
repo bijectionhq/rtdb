@@ -2,7 +2,6 @@ use rtdb_erasure::{ByReachability, Collected, ErasureOptions, ErasureStorage, Pa
 use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, catalog::Successors};
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
 
-use super::faulty_store::FaultyStore;
 use crate::reclaim::DomainReclaim;
 
 use rtdb_store::ObjectStore as _;
@@ -13,7 +12,8 @@ use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_fold_persisted::catalog::Limits;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
-use rtdb_store::memory::MemoryStore;
+use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore, probe::Probe};
+use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::PlaintextTier};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -61,56 +61,19 @@ impl rtdb_store::ObjectStore for Marks {
     async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, file, staging).await }
 }
 
-/// Adapts [`FaultyStore`] to [`rtdb_unit_store::ObjectStore`].
-struct FaultyUnitStore(Arc<FaultyStore>);
-
-impl FaultyUnitStore {
-    fn new(inner: Arc<FaultyStore>) -> Arc<dyn rtdb_unit_store::ObjectStore> {
-        Arc::new(Self(inner))
-    }
-}
-
-#[async_trait::async_trait]
-impl rtdb_store::ObjectStore for FaultyUnitStore {
-    async fn head(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.0.head(key).await }
-    async fn head_fresh(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.0.head_fresh(key).await }
-    async fn read_object(&self, key: &rtdb_blob::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> { self.0.read_object(key, read).await }
-    async fn get_tail(&self, key: &rtdb_blob::key::ObjectKey, length: u64) -> rtdb_blob::error::Result<(u64, bytes::Bytes)> { self.0.get_tail(key, length).await }
-    async fn get_tagged(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.0.get_tagged(key).await }
-    async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { self.0.put_if(key, bytes, condition, staging).await }
-    async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, source: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.0.put_file(key, source, staging).await }
-    async fn list(&self, directory: Option<&rtdb_blob::key::ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { self.0.list(directory).await }
-    async fn list_page(&self, directory: &rtdb_blob::key::ObjectKey, after: Option<&rtdb_blob::key::ObjectKey>, limit: usize) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { self.0.list_page(directory, after, limit).await }
-    async fn delete(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> { self.0.delete(key).await }
-}
-
-impl rtdb_unit_store::ReservedReads for FaultyUnitStore {
-    fn permits_shared_read_cache(&self) -> bool { true }
-}
-
-#[async_trait::async_trait]
-impl rtdb_unit_store::ObjectStore for FaultyUnitStore {
-    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-        let stored = rtdb_unit_store::StoredUnit { sha256: rtdb_store::sha256(&bytes), length: bytes.len() as u64, sealed: None };
-        self.0.put(name.key(), bytes).await?;
-        Ok(stored)
-    }
-    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-        let path = source.to_path_buf();
-        let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
-            .await
-            .map_err(|error| rtdb_blob::error::Error::Task(error.to_string()))??;
-        self.0.put_file(name.key(), source, rtdb_store::UploadStaging::Plain).await?;
-        Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
-    }
-}
-
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 pub struct Cell {
     pub logs: CellLogs,
-    pub store: Arc<MemoryStore>,
-    /// The domain storage's store: `store` behind a fault the tests arm ([`FaultyStore::fail_next_put`]).
-    pub faults: Arc<FaultyStore>,
+    /// The domain's objects as the cell's node reads and writes them, past no fault: [`Self::domain`].
+    pub store: Arc<dyn ObjectStore>,
+    /// The domain's units, opened at [`Self::leaf`] past no fault.
+    pub domain: UnitStore,
+    /// The provider leaf every space of the domain is stored in.
+    pub leaf: Arc<MemoryBlobStore>,
+    /// The fault the writers' storage reaches the leaf through ([`Probe::fail_next_write`]).
+    pub faults: Arc<Probe>,
+    /// What every path reaches the leaf with: the reads and listings the cell's node has issued.
+    reads: Arc<Probe>,
     pub time: Arc<AtomicI64>,
     pub keyrings: Arc<UnitKeyrings>,
     pub storage: DatabaseOpener,
@@ -122,32 +85,74 @@ pub struct Cell {
     lease: Arc<ManualLeaseClock>,
 }
 
+/// The units a provider `leaf` holds, opened under `keyrings` and `tier` as another node would open them.
+pub fn open_leaf(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>, tier: PlaintextTier) -> UnitStore {
+    let (opened, _) = leaf.open_with_retirement(&StorageRoot::root()).expect("a memory leaf opens at its root");
+    UnitStore::open_provider(opened, keyrings, tier).expect("a unit store opens over the leaf").0
+}
+
 /// Keyrings in memory, leased on `clock`.
 fn leased_keyrings(clock: &Arc<ManualLeaseClock>) -> Arc<UnitKeyrings> {
     futures::executor::block_on(rtdb_keys::memory::memory_keyrings(clock.clone())).expect("a key home in memory opens")
 }
 
 impl Cell {
-    /// How many reads of row units (`~objects/…`) the cell's store has answered.
+    /// How many reads of row units (`~objects/…`) have reached the cell's leaf.
     pub fn row_reads(&self) -> u64 {
-        self.store.reads_under(&rtdb_blob::key::ObjectKey::new("~objects").expect("the row-unit family is a valid key"))
+        let rows = format!("{}/~objects", rtdb_unit_store::unit_name::FamilySpace::Unit.prefix());
+        self.reads.reads_under(&rtdb_blob::key::ObjectKey::new(rows).expect("the row-unit family is a valid key"))
     }
 
     pub fn ledger_lists(&self) -> u64 {
         [DATABASE, CHILD].into_iter().map(|issuer| {
             let [entries, revocations, ..] = rtdb_fold_persisted::ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
-            let directory = |prefix: &str| rtdb_blob::key::ObjectKey::new(prefix).expect("an erase-ledger prefix is a valid key");
-            self.store.list_count(&directory(&entries)) + self.store.list_count(&directory(&revocations))
+            let directory = |prefix: &str| rtdb_unit_store::unit_name::stored_key(&rtdb_blob::key::ObjectKey::new(prefix).unwrap())
+                .expect("an erase-ledger prefix is a unit key");
+            self.reads.lists_of(&directory(&entries)) + self.reads.lists_of(&directory(&revocations))
         }).sum()
     }
 
     /// The cell's store as a node reads it: its units opened under their keyrings.
     pub fn units(&self) -> Arc<dyn rtdb_unit_store::ObjectStore> {
-        Arc::new(rtdb_unit_store::unit_store::UnitStore::open(
-            self.store.clone(),
-            Arc::clone(&self.keyrings),
-            rtdb_unit_store::unit_store::PlaintextTier::Off,
-        ).unwrap())
+        Arc::clone(&self.store)
+    }
+
+    /// `key`'s bytes as the leaf holds them, a unit's sealed: read past every unit store, as a backup would copy them.
+    pub async fn raw(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<bytes::Bytes> {
+        let stored = rtdb_unit_store::unit_name::stored_key(key)?;
+        self.leaf.read(&stored, None, &rtdb_blob::ReadContext::foreground()).await
+    }
+
+    /// Whether the leaf holds `key`, whatever its keyring entry says.
+    pub async fn stored(&self, key: &rtdb_blob::key::ObjectKey) -> bool {
+        self.raw(key).await.is_ok()
+    }
+
+    /// Writes `bytes` at `key` in the leaf, replacing what is there, past every unit store: a unit's bytes as given.
+    pub async fn plant(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) {
+        let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
+        if let rtdb_blob::CreateOutcome::Occupied = self.leaf.create(&stored, bytes.clone()).await.unwrap() {
+            let current = self.leaf.head(&stored, &rtdb_blob::ReadContext::foreground()).await.unwrap();
+            assert!(matches!(self.leaf.replace(&stored, &current.tag, bytes).await.unwrap(), rtdb_blob::ReplaceOutcome::Replaced(_)));
+        }
+    }
+
+    /// Deletes `key` from the leaf past the domain's retirement, if it is there: an object lost under the cell's readers.
+    pub async fn lose(&self, key: &rtdb_blob::key::ObjectKey) {
+        let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
+        if let Ok(current) = self.leaf.head(&stored, &rtdb_blob::ReadContext::foreground()).await {
+            assert!(self.leaf.delete_tagged(&stored, &current.tag).await.unwrap(), "{key} is lost");
+        }
+    }
+
+    /// A leaf of its own holding `keys` as this cell's leaf holds them now: what a backup taken now would serve.
+    pub async fn copy_of(&self, keys: &[rtdb_blob::key::ObjectKey]) -> Arc<MemoryBlobStore> {
+        let copy = MemoryBlobStore::new("copy");
+        for key in keys {
+            let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
+            copy.create(&stored, self.raw(key).await.unwrap()).await.unwrap();
+        }
+        copy
     }
 
     pub fn new() -> Self {
@@ -186,8 +191,18 @@ impl Cell {
         limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
         lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>,
     ) -> Self {
-        let store = Arc::new(MemoryStore::default());
-        let faults = FaultyStore::over(store.clone());
+        let leaf = MemoryBlobStore::new("test");
+        let (reads, faults) = (Probe::new(), Probe::new());
+        let (opened, retirement) = leaf.open_decorated(&StorageRoot::root(), |blob| reads.decorate(blob))
+            .expect("a memory leaf opens at its root");
+        let objects = ObjectRetirement::Provider(Arc::new(retirement));
+        let (domain_units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)
+            .expect("a unit store opens over the leaf");
+        let (faulted, _) = leaf.open_decorated(&StorageRoot::root(), |blob| faults.decorate(reads.decorate(blob)))
+            .expect("a memory leaf opens at its root");
+        let (faulty_units, _) = UnitStore::open_provider(faulted, Arc::clone(&keyrings), PlaintextTier::Off)
+            .expect("a unit store opens over the leaf");
+        let store: Arc<dyn ObjectStore> = Arc::new(domain_units.clone());
         let time = Arc::new(AtomicI64::new(10));
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let settings = DatabaseSettings {
@@ -215,26 +230,28 @@ impl Cell {
         let masking_marks = || rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
             rtdb_store::directory::Registers::new(marks.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
-        let registers = rtdb_store::directory::Registers::new(store.clone());
+        let registers = rtdb_store::directory::Registers::new(Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers)));
         let passes_opener = DatabaseOpener::new(OpenerParts {
             domain: domain.clone(),
-            units: UnitStore::open(store.clone(), Arc::clone(&keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap(),
+            units: domain_units.clone(),
             keys: keys.clone(),
             settings: settings.clone(),
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
             incidents: Arc::clone(&incidents),
-            reclaim: Arc::new(DomainCollection { reach: ByReachability::without_retirement(), registers: registers.clone() }),
+            reclaim: Arc::new(DomainCollection {
+                reach: ByReachability::retiring_objects(objects.clone()), objects: objects.clone(), registers: registers.clone(),
+            }),
             ports: PoolPorts { masking_marks: Some(masking_marks()), ..PoolPorts::default() },
         });
-        let passes = erasure_storage(&passes_opener, registers);
+        let passes = erasure_storage(&passes_opener, registers, objects.clone());
         let storage = DatabaseOpener::new(OpenerParts {
             domain: domain.clone(),
-            units: UnitStore::open(FaultyUnitStore::new(faults.clone()), Arc::clone(&keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap(),
+            units: faulty_units,
             keys: keys.clone(),
             settings,
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
             incidents,
-            reclaim: Arc::new(FixtureCollection(passes.clone())),
+            reclaim: Arc::new(FixtureCollection(passes.clone(), objects.clone())),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()),
                 row_deadline_store: Some(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_store::memory::MemoryStore::default()))),
@@ -243,13 +260,13 @@ impl Cell {
         });
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, storage.units().clone(), Arc::clone(storage.page_cache()), Arc::clone(&storage.settings().lineage_secrets),
-            Arc::new(FixtureCollection(passes.clone())), Default::default(), Arc::clone(&storage.settings().memory),
+            Arc::new(FixtureCollection(passes.clone(), objects)), Default::default(), Arc::clone(&storage.settings().memory),
             storage.settings().erase_ledger_bytes,
         ));
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));
-        Self { logs, store, faults, time, keyrings, storage, jobs, marks, lease, passes }
+        Self { logs, store, domain: domain_units, leaf, faults, reads, time, keyrings, storage, jobs, marks, lease, passes }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
@@ -349,8 +366,9 @@ impl ParkedFloorReader for WriterParkedFloor {
     }
 }
 
-/// The domain's passes over `opener`'s units, keeping its reclaim registers in `registers`.
-fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_store::directory::Registers) -> ErasureStorage {
+/// The domain's passes over `opener`'s units, keeping its reclaim registers in `registers` and retiring objects through
+/// `objects`.
+fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_store::directory::Registers, objects: ObjectRetirement) -> ErasureStorage {
     let settings = opener.settings();
     ErasureStorage::new(
         opener.domain(),
@@ -374,12 +392,13 @@ fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_store::directory::Re
         registers,
         Arc::clone(opener.incidents()),
         Arc::new(WriterParkedFloor(opener.clone())),
-    )
+    ).with_object_retirement(objects)
 }
 
 /// The passes over whichever opener asks, as the cell's collection runs them.
 struct DomainCollection {
     reach: ByReachability,
+    objects: ObjectRetirement,
     registers: rtdb_store::directory::Registers,
 }
 
@@ -389,11 +408,11 @@ impl DomainReclaim for DomainCollection {
         &self, opener: &DatabaseOpener, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
-        self.reach.collect(&erasure_storage(opener, self.registers.clone()), log, head).await
+        self.reach.collect(&erasure_storage(opener, self.registers.clone(), self.objects.clone()), log, head).await
     }
 
     async fn run_erasures(&self, opener: &DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
-        self.reach.run_erasures(&erasure_storage(opener, self.registers.clone()), time, issuer).await
+        self.reach.run_erasures(&erasure_storage(opener, self.registers.clone(), self.objects.clone()), time, issuer).await
     }
 }
 
@@ -407,8 +426,9 @@ impl rtdb_maintenance::jobs::SuccessorSource for DomainCollection {
     }
 }
 
-/// The cell's passes, whichever opener asks: a writer's collection and erasures run over the unfaulted store.
-struct FixtureCollection(ErasureStorage);
+/// The cell's passes, whichever opener asks: a writer's collection and erasures run over the unfaulted store, retiring
+/// objects through the leaf's retirement.
+struct FixtureCollection(ErasureStorage, ObjectRetirement);
 
 #[async_trait::async_trait]
 impl DomainReclaim for FixtureCollection {
@@ -416,21 +436,21 @@ impl DomainReclaim for FixtureCollection {
         &self, _: &DatabaseOpener, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
-        ByReachability::without_retirement().collect(&self.0, log, head).await
+        ByReachability::retiring_objects(self.1.clone()).collect(&self.0, log, head).await
     }
 
     async fn run_erasures(&self, _: &DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
-        ByReachability::without_retirement().run_erasures(&self.0, time, issuer).await
+        ByReachability::retiring_objects(self.1.clone()).run_erasures(&self.0, time, issuer).await
     }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for FixtureCollection {
     fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
-        ByReachability::without_retirement().followed_successors(store, units, db)
+        ByReachability::retiring_objects(self.1.clone()).followed_successors(store, units, db)
     }
 
     fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
-        ByReachability::without_retirement().successors_through(store, units, db, chain)
+        ByReachability::retiring_objects(self.1.clone()).successors_through(store, units, db, chain)
     }
 }
 

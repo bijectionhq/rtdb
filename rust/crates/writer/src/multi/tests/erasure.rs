@@ -40,11 +40,9 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
     let (cell, _parent, mut child) = erased_in_a_family().await;
     let due = Arc::new(DueItems::default());
     child.options.due_reporter = Some(due.clone());
-    let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
     let ledger = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
-    for entry in raw.list(Some(&ledger)).await.unwrap() {
-        raw.delete(&entry.key).await.unwrap();
-        raw.put(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await.unwrap();
+    for entry in cell.store.list(Some(&ledger)).await.unwrap() {
+        cell.plant(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await;
     }
     child.flush_cut.unrooted = Some(rtdb_fold_core::erasure::LedgerMark::empty());
 

@@ -9,6 +9,7 @@ pub mod key;
 pub mod memory;
 pub mod namespace;
 pub mod object;
+pub mod probe;
 pub mod profile;
 pub mod publish;
 pub mod read_lease;

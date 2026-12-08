@@ -603,15 +603,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let written = cut().await;
     let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
 
-    let raw: Arc<dyn ObjectStore> = cell.objects().clone();
-    let backup: Arc<dyn ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
-    let mut units = Vec::new();
-    for object in raw.list(None).await.unwrap() {
-        if rtdb_unit_store::unit_name::is_unit(&object.key) {
-            backup.put(&object.key, raw.read_object(&object.key, ObjectRead::Whole).await.unwrap()).await.unwrap();
-            units.push(object.key);
-        }
-    }
+    let (backup, units) = cell.backup_units().await;
 
     node.erase(parent, &[1]).await.unwrap();
     let erased = cut().await;
@@ -629,7 +621,8 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
         assert_eq!(forked.docs(at).await.unwrap(), docs(&[(2, "kept")]), "the fork child as of {at:?}");
     }
 
-    let copies = rtdb_unit_store::unit_store::UnitStore::open(backup, Arc::clone(node.keyrings()), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
+    let (opened, _) = backup.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+    let (copies, _) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, Arc::clone(node.keyrings()), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
     let mut unreadable = 0;
     for key in &units {
         if let Err(error) = copies.read_object(key, ObjectRead::Whole).await {
@@ -725,7 +718,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     for key in register_store.list("", None, usize::MAX).await.unwrap() {
         if names(&key) { left.push(format!("register {key}")); }
     }
-    let raw: Arc<dyn ObjectStore> = cell.objects().clone();
+    let raw: Arc<dyn ObjectStore> = cell.objects();
     for object in raw.list(None).await.unwrap() {
         let key = object.key.to_string();
         if !names(&key) { continue; }
@@ -1744,7 +1737,7 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
 
 /// The newest checkpoint a root object of `db` carries once one reaches `through`: the writer's flushes cut them.
 async fn newest_checkpoint_from(cell: &Cell, db: Db, through: Lsn) -> logkeeper_contract::Checkpoint {
-    let store: Arc<dyn ObjectStore> = cell.objects().clone();
+    let store: Arc<dyn ObjectStore> = cell.objects();
     for _ in 0..200 {
         if let Some(checkpoint) = rtdb_fold_persisted::placed_roots::newest_checkpoint(store.as_ref(), db.0).await.unwrap()
             && checkpoint.through >= through

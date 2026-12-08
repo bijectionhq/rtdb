@@ -1029,7 +1029,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
         "the successor's manifest records its DeclaredLoss birth, and the lost database's lists it as a child");
     assert_eq!(super::visible_docs(&woken).await, 2, "the successor inherits the newest durable root, not the parked one");
 
-    cell.store.delete(&rtdb_fold_persisted::placed_roots::root_key(successor, Lsn(0)).unwrap()).await.unwrap();
+    cell.lose(&rtdb_fold_persisted::placed_roots::root_key(successor, Lsn(0)).unwrap()).await;
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(),
         "the loss link outlives the successor's birth root, which retires like any other");
 }
@@ -1075,7 +1075,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     assert_eq!(proof, Some(rtdb_history::lineage::restore::RestoreCutProof::DeclaredLoss));
 
     let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_unit_store::receipt_seals::prefix("test", successor))).unwrap();
-    cell.store.delete(&manifest).await.unwrap();
+    cell.lose(&manifest).await;
     assert!(archive.birth().await.unwrap().is_none());
     let refused = second.fork_history().restore_floor(&successor_log, &observed).await.unwrap_err();
     assert_eq!(refused.code, crate::BIRTH_EVIDENCE_MISSING);
@@ -1098,7 +1098,7 @@ async fn prefix_disposal_refuses_a_forked_genesis_segment_without_a_durable_birt
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_unit_store::receipt_seals::prefix("test", CHILD))).unwrap();
-    cell.store.delete(&manifest).await.unwrap();
+    cell.lose(&manifest).await;
     let refused = writer.write_view()
         .puncture_parked_records(&child, &genesis, cold.value.checkpoint().unwrap())
         .await
@@ -1392,7 +1392,7 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
         if let Some(through) = object.key.as_str().rsplit('/').next().and_then(|s| s.parse::<u64>().ok())
             && through > restored.at
         {
-            cell.store.delete(&object.key).await.unwrap();
+            cell.lose(&object.key).await;
         }
     }
     let hot = handle.head().await.unwrap();
@@ -1447,7 +1447,7 @@ async fn a_register_edit_persists_its_census_for_cold_and_sealing_reads_without_
         if let Some(through) = object.key.as_str().rsplit('/').next().and_then(|s| s.parse::<u64>().ok())
             && through > before_through
         {
-            cell.store.delete(&object.key).await.unwrap();
+            cell.lose(&object.key).await;
         }
     }
     let hot = handle.head().await.unwrap();
@@ -2006,7 +2006,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     let (parent, _) = fork_parent(&born.value);
     let child = handle.sibling(CHILD);
     let (won, writer) = seal_hot(&child, born.version).await;
-    cell.store.delete(&rtdb_fold_persisted::placed_roots::root_key(DATABASE, parent.through).unwrap()).await.unwrap();
+    cell.lose(&rtdb_fold_persisted::placed_roots::root_key(DATABASE, parent.through).unwrap()).await;
 
     let mut woken = cell.storage.writer_state(CHILD).await.unwrap();
     let refused = woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: cold, tail: Vec::new() })
@@ -2168,7 +2168,7 @@ async fn a_cut_whose_root_never_publishes_leaves_its_upload_to_collection() {
     second.flush_writer().flush().await.unwrap().expect("the successor uploads the cut again and publishes it");
     super::collect_all(&cell).await;
     for file in &files {
-        assert!(cell.store.read_object(file, ObjectRead::Whole).await.is_err(), "no root names {file}, so collection deletes it");
+        assert!(!cell.stored(file).await, "no root names {file}, so collection deletes it");
     }
     assert_eq!(super::visible_docs(&second).await, 1);
 }
@@ -3144,7 +3144,7 @@ async fn a_failed_publish_leaves_the_trim_point_unchanged_and_the_next_round_tri
     let before = writer.sharded().unwrap().trim().ledger();
     assert_eq!(before.committed_trim(), rtdb_value::coord::Lsn(0), "no round has trimmed yet");
 
-    cell.faults.fail_next_put("/roots/");
+    cell.faults.fail_next_write("/roots/");
     let _ = writer.shard_enforce_trim().await;
     assert_eq!(cell.faults.failures(), 1, "the round's publish reached a root object and the store failed it once");
     let failed = writer.sharded().unwrap().trim().ledger();

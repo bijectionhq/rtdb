@@ -152,6 +152,12 @@ impl ByReachability {
         Self { retirement: None, objects: rtdb_unit_store::retirement::ObjectRetirement::Store }
     }
 
+    /// Test fixture constructor that retires objects through `objects`, as a provider domain's collector does, and
+    /// destroys no database key series.
+    pub fn retiring_objects(objects: rtdb_unit_store::retirement::ObjectRetirement) -> Self {
+        Self { retirement: None, objects }
+    }
+
     fn bind_storage(&self, storage: &ErasureStorage) -> ErasureStorage {
         storage.clone().with_object_retirement(self.objects.clone())
     }

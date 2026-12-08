@@ -158,8 +158,8 @@ pub struct Cell {
     registers: Registers,
     register_store: rtdb_store::register::RegisterStore,
     authority: Arc<LocalAuthority>,
-    /// The storage domain's objects: the S3 bucket every node of the pool opens.
-    objects: Arc<MemoryStore>,
+    /// The storage domain's provider leaf: the S3 bucket every node of the pool opens.
+    objects: Arc<rtdb_blob::memory::MemoryBlobStore>,
     /// The domain's key media as `domainStorage.keyService.files` lays them out: the key service's two media, the key
     /// home's two key buckets and its local KMS key, and the native node's lineage store.
     key_files: tempdir::Dir,
@@ -201,7 +201,7 @@ impl Cell {
             registers: Registers::new(objects.clone()),
             register_store,
             authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
-            objects: Arc::new(MemoryStore::default()),
+            objects: rtdb_blob::memory::MemoryBlobStore::new("objects"),
             key_files: tempdir::Dir::new(),
             witness_ahead: std::sync::Mutex::new(0),
             head_cases: Arc::default(),
@@ -216,8 +216,39 @@ impl Cell {
 
     pub fn register_store(&self) -> &rtdb_store::register::RegisterStore { &self.register_store }
 
-    /// The storage domain's object store, as S3 holds it.
-    pub fn objects(&self) -> &Arc<MemoryStore> { &self.objects }
+    /// The storage domain's objects as S3 holds them, by the keys the domain names them with: listed, and read where
+    /// they are plaintext, under keyrings of their own that open no unit of the domain.
+    pub fn objects(&self) -> Arc<dyn rtdb_unit_store::ObjectStore> {
+        Arc::new(self.open_objects(rtdb_keys::memory::boot_clock_keyrings()).0)
+    }
+
+    /// A bucket of its own holding the units S3 holds now, as their sealed bytes, and their keys: a backup taken now.
+    pub async fn backup_units(&self) -> (Arc<rtdb_blob::memory::MemoryBlobStore>, Vec<rtdb_blob::key::ObjectKey>) {
+        use rtdb_blob::BlobStore as _;
+        use rtdb_store::ObjectStore as _;
+        let backup = rtdb_blob::memory::MemoryBlobStore::new("backup");
+        let mut units = Vec::new();
+        for object in self.objects().list(None).await.unwrap() {
+            if rtdb_unit_store::unit_name::is_unit(&object.key) {
+                let stored = rtdb_unit_store::unit_name::stored_key(&object.key).unwrap();
+                let sealed = self.objects.read(&stored, None, &rtdb_blob::ReadContext::foreground()).await.unwrap();
+                backup.create(&stored, sealed).await.unwrap();
+                units.push(object.key);
+            }
+        }
+        (backup, units)
+    }
+
+    /// The domain's units at the provider leaf, opened under `keyrings` as a node opens them, with the leaf's
+    /// retirement.
+    fn open_objects(&self, keyrings: Arc<UnitKeyrings>) -> (rtdb_unit_store::unit_store::UnitStore, rtdb_blob::ProviderSpaces, rtdb_blob::RetirementHandle) {
+        let (opened, retirement) = self.objects.open_with_retirement(&rtdb_blob::StorageRoot::root())
+            .expect("a memory leaf opens at its root");
+        let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
+            opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,
+        ).expect("a unit store opens over the leaf");
+        (units, spaces, retirement)
+    }
 
     /// Starts one node of the pool `POOL`.
     pub async fn start_node(&self) -> Result<Node> { self.start_node_with(NodeOptions::default()).await }
@@ -427,13 +458,11 @@ impl Cell {
         parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
     ) -> Result<(DatabaseOpener, Arc<rtdb_cell::DomainCollection>, Arc<rtdb_maintenance::jobs::DomainJobs>, Arc<UnitKeyrings>)> {
         let domain = rtdb_unit_store::crypt::StorageDomain::new(DOMAIN)?;
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = self.objects.clone();
         let keys = rtdb_unit_store::crypt::BucketKeyService::files(domain.clone(), self.key_files.0.clone()).await?;
         let (home, kms) = self.key_home().await?;
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
-        let units = rtdb_unit_store::unit_store::UnitStore::open(
-            Arc::clone(&store), Arc::clone(&keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off,
-        )?;
+        let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(units.clone());
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
         let effects = rtdb_effects::system::effects();
         let settings = DatabaseSettings {
@@ -455,7 +484,7 @@ impl Cell {
         let (keys, retirement) = keys.with_retirement::<rtdb_reclaim::CondemnedSeries>();
         let incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents> = Arc::default();
         let collection = Arc::new(rtdb_cell::DomainCollection::new(
-            ByReachability::new(retirement, rtdb_unit_store::retirement::ObjectRetirement::Store),
+            ByReachability::new(retirement, rtdb_unit_store::retirement::ObjectRetirement::Provider(Arc::new(objects))),
             rtdb_cell::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),

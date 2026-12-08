@@ -76,7 +76,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
 
     lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }).await.unwrap();
     let key = rtdb_fold_persisted::placed_roots::root_key(SIBLING, logkeeper_contract::Lsn(at)).unwrap();
-    cell.store.put(&key, bytes::Bytes::from_static(b"bad independent root")).await.unwrap();
+    cell.plant(&key, bytes::Bytes::from_static(b"bad independent root")).await;
 
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -198,17 +198,13 @@ async fn a_live_writer_transacts_through_the_successor_of_a_file_an_erase_pass_p
 #[tokio::test]
 async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
     let (cell, _parent, _child) = erased_in_a_family().await;
-    let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
-    let backup: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
     let objects: Vec<String> = unit_names(&cell).await.into_iter().filter(|name| name.starts_with("~objects/")).collect();
-    for name in &objects {
-        let key = rtdb_blob::key::ObjectKey::new(name.clone()).unwrap();
-        backup.put(&key, raw.read_object(&key, ObjectRead::Whole).await.unwrap()).await.unwrap();
-    }
+    let keys: Vec<rtdb_blob::key::ObjectKey> = objects.iter().map(|name| rtdb_blob::key::ObjectKey::new(name.clone()).unwrap()).collect();
+    let backup = cell.copy_of(&keys).await;
 
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "the family alone reads the erased files");
-    let copies = rtdb_unit_store::unit_store::UnitStore::open(backup, Arc::clone(&cell.keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
+    let copies = open_leaf(&backup, Arc::clone(&cell.keyrings));
     let mut refused = 0;
     for name in objects {
         if let Err(error) = copies.read_object(&rtdb_blob::key::ObjectKey::new(name).unwrap(), ObjectRead::Whole).await {
@@ -239,7 +235,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
     // A root object no node could read, for each database outside the family: a domain-wide pass would refuse on it.
     for n in 0..32u128 {
         let root = rtdb_fold_persisted::placed_roots::root_key(Uuid::from_u128(0x9000 + n), logkeeper_contract::Lsn(1)).unwrap();
-        cell.store.put(&root, bytes::Bytes::from_static(b"not a root")).await.unwrap();
+        cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
@@ -558,14 +554,14 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
     }
-    assert!(raw.read_object(&key, ObjectRead::Whole).await.is_ok(), "a swap still in flight may yet name the upload");
+    assert!(cell.stored(&key).await, "a swap still in flight may yet name the upload");
 
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     for step in 4..7 {
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
     }
-    assert!(raw.read_object(&key, ObjectRead::Whole).await.is_err(), "once its erase job finishes, an unreached upload goes");
+    assert!(!cell.stored(&key).await, "once its erase job finishes, an unreached upload goes");
 }
 
 #[tokio::test]
@@ -875,7 +871,7 @@ fn stored(object: &rtdb_format::log::proto::publication::PhysicalObject) -> Stor
 
 /// Of each page of `object`, whether it still opens to a reader of the raw store.
 async fn opening_pages(cell: &Cell, object: &Stored) -> Vec<bool> {
-    let units = rtdb_unit_store::unit_store::UnitStore::open(cell.store.clone(), Arc::clone(&cell.keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
+    let units = cell.node(Arc::clone(&cell.keyrings));
     let header = units.header_of(&object.key).await.unwrap();
     let mut opens = Vec::new();
     for page in 0..object.pages {
@@ -931,7 +927,7 @@ async fn followed_file(reader: &WriterHandle) -> (Arc<rtdb_format::log::proto::p
 #[tokio::test]
 async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte_identical() {
     let (cell, writer, data) = one_row_of_many_erased().await;
-    let units = rtdb_unit_store::unit_store::UnitStore::open(cell.store.clone(), Arc::clone(&cell.keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
+    let units = cell.node(Arc::clone(&cell.keyrings));
     let before = page_bytes(&units, &data.key).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
@@ -1366,9 +1362,9 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
-    store.put(&object, bytes::Bytes::from_static(b"delayed staging object")).await.unwrap();
+    cell.plant(&object, bytes::Bytes::from_static(b"delayed staging object")).await;
     assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
-    assert!(store.head_fresh(&object).await.is_ok());
+    assert!(cell.stored(&object).await);
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
     drop(writer);
@@ -1376,7 +1372,7 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     staged.drain(attempt, store).await.unwrap();
     assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
     assert!(collection.claims(CHILD).await.unwrap().is_empty());
-    assert!(matches!(store.head_fresh(&object).await, Err(rtdb_blob::error::Error::MissingObject(_))));
+    assert!(!cell.stored(&object).await);
 }
 
 const TERMINAL_RETENTION_SECONDS: u64 = 35 * 86_400;
@@ -1639,7 +1635,7 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
     let overlay = followed.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.clone())
         .expect("the issuer reads the file holding both rows through a patch");
     let [page] = &overlay.pages[..] else { panic!("both rows are on one page: {overlay:?}") };
-    let units = rtdb_unit_store::unit_store::UnitStore::open(cell.store.clone(), Arc::clone(&cell.keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
+    let units = cell.node(Arc::clone(&cell.keyrings));
     let key = rtdb_blob::key::ObjectKey::new(page.patch.clone().unwrap()).unwrap();
     let header = units.header_of(&key).await.unwrap();
     let patch = Stored { key, seal: header.seal, pages: header.page_count() };
@@ -1951,7 +1947,7 @@ async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_be
     };
     assert!(matches!(writer.applied_head().await.unwrap().meta.erase_by(*first), rtdb_budget::kernel::EraseBy::Due(earlier) if earlier <= deadline));
     let page = rtdb_fold_persisted::ledger::erase_ledger::page_key("test", DATABASE, *second, 0, 0).unwrap();
-    cell.store.delete(&page).await.unwrap();
+    cell.lose(&page).await;
     let paging_from = deadline.0 - i64::try_from(rtdb_erasure::DEADLINE_MARGIN.as_micros()).unwrap();
     let spent = cell.erasure_auditing(0);
     let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -2015,7 +2011,7 @@ async fn collection_retires_the_original_and_its_patches_once_compaction_superse
         collect_all(&cell).await;
     }
     assert_eq!(patches(&cell, DATABASE).await, 0, "no root reaches the patched file, so nothing needs its successors");
-    assert!(matches!(cell.store.head(&data.key).await, Err(rtdb_blob::error::Error::MissingObject(_))), "the original goes too");
+    assert!(matches!(cell.raw(&data.key).await, Err(rtdb_blob::error::Error::MissingObject(_))), "the original goes too");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 4095);
 }
 
@@ -2077,7 +2073,7 @@ async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still
     let cell = a_disposed_issuer_with_a_fork_child().await;
     let prefix = rtdb_fold_persisted::placed_roots::roots_prefix_key(DATABASE).unwrap();
     for object in cell.store.list(Some(&prefix)).await.unwrap() {
-        cell.store.delete(&object.key).await.unwrap();
+        cell.lose(&object.key).await;
     }
 
     let before = cell.storage.incidents().issuer_unresolved();
@@ -2194,11 +2190,11 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
 
     // The entry out of every listing while the child publishes, as an entry recorded after the publish's last ledger read is.
     let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{position:016x}", DATABASE.simple())).unwrap();
-    let recorded = cell.store.read_object(&entry, ObjectRead::Whole).await.unwrap();
-    cell.store.delete(&entry).await.unwrap();
+    let recorded = cell.raw(&entry).await.unwrap();
+    cell.lose(&entry).await;
     let published = child.publish_job(built, request.ledger.clone()).await;
     let rooted = child.retained_root(None).await;
-    cell.store.put(&entry, recorded).await.unwrap();
+    cell.plant(&entry, recorded).await;
     assert_eq!(published.unwrap(), rtdb_fold_persisted::catalog::Decision::Applied);
     rooted.unwrap();
     let histories = history_objects(&cell.reader(CHILD).await).await;
@@ -2329,7 +2325,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     // root left, so the dropped range has an uncertified gap.
     for (key, root) in placed_roots::root_objects(store, DATABASE).await.unwrap() {
         if matches!(root, ColdRoot::Root(root) if root.through.0 == end) {
-            store.delete(&key).await.unwrap();
+            cell.lose(&key).await;
         }
     }
     let rooted = match placed_roots::newest_cold(store, DATABASE).await.unwrap() {
@@ -2352,8 +2348,8 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
         }
         bytes::Bytes::from(bytes)
     };
-    store.put(&manifest, sealing(&[])).await.unwrap();
-    async fn stored(store: &MemoryStore) -> BTreeSet<rtdb_blob::key::ObjectKey> {
+    cell.plant(&manifest, sealing(&[])).await;
+    async fn stored(store: &dyn rtdb_unit_store::ObjectStore) -> BTreeSet<rtdb_blob::key::ObjectKey> {
         store.list(None).await.unwrap().into_iter().map(|object| object.key).collect()
     }
     let before = stored(store).await;
@@ -2365,7 +2361,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     assert_eq!(stored(store).await, before, "nothing of the dropped database is deleted");
 
     // Once the archive seals every generation past the newest root through the end, the disposal goes ahead.
-    store.put(&manifest, sealing(&[(rooted + 1, end)])).await.unwrap();
+    cell.plant(&manifest, sealing(&[(rooted + 1, end)])).await;
     collector.dispose(ended).await.unwrap();
     assert!(
         cell.storage.disposed(DATABASE).await.unwrap() || placed_roots::newest_cold(store, DATABASE).await.unwrap().is_none(),
@@ -2391,5 +2387,5 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     drop(writer);
     let ended = cell.end(CHILD).await;
     Collector::over(&cell.erasure(), cell.keeper_time(Uuid::from_u128(1))).dispose(ended).await.unwrap();
-    assert!(cell.store.head_fresh(&object).await.is_err());
+    assert!(!cell.stored(&object).await);
 }

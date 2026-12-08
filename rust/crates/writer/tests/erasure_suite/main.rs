@@ -13,7 +13,7 @@ mod cases;
 mod cell_logs;
 mod test_support;
 pub(crate) use test_support::Cell;
-use test_support::{CHILD, DATABASE, OTHER, SIBLING, collect_all};
+use test_support::{CHILD, DATABASE, OTHER, SIBLING, collect_all, open_leaf};
 
 cases::writer_case_helpers!();
 

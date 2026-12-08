@@ -88,6 +88,22 @@ pub enum FamilySpace {
     Register,
 }
 
+impl FamilySpace {
+    /// The top-level prefix a provider leaf stores this space's objects under, below its [`rtdb_blob::StorageRoot`].
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Unit => rtdb_blob::UNIT_SPACE_PREFIX,
+            Self::Immutable => rtdb_blob::IMMUTABLE_SPACE_PREFIX,
+            Self::Register => rtdb_blob::REGISTER_SPACE_PREFIX,
+        }
+    }
+}
+
+/// Where a provider leaf opened at [`rtdb_blob::StorageRoot::root`] stores `key`: below the prefix of its family's space.
+pub fn stored_key(key: &ObjectKey) -> Result<ObjectKey> {
+    ObjectKey::new(KeyFamily::of(key)?.space().prefix())?.join(key)
+}
+
 /// The name of a unit: a key of a sealed family. Only [`UnitName::new`] and [`UnitName::of`] make one, so nothing names
 /// a plaintext family, or a key in no family, to be sealed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,3 +128,17 @@ impl UnitName {
 /// Whether `key` names a unit: a published object, a catalog page, an erase ledger entry or an erasure patch.
 /// A key in no family is not one.
 pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).is_ok_and(KeyFamily::sealed) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_is_stored_under_the_prefix_of_its_familys_space() {
+        let stored = |key: &str| stored_key(&ObjectKey::new(key).unwrap()).unwrap().as_str().to_owned();
+        assert_eq!(stored("~objects/a/0000"), "units/~objects/a/0000");
+        assert_eq!(stored("db/a/roots/1"), "immutable/db/a/roots/1");
+        assert_eq!(stored("collection/retired/a/1"), "registers/collection/retired/a/1");
+        assert!(stored_key(&ObjectKey::new("nowhere/a").unwrap()).is_err(), "a key in no family has no space");
+    }
+}

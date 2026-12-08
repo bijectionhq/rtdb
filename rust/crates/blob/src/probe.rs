@@ -1,0 +1,157 @@
+//! Passive test decorator over any [`BlobStore`]: one armed write fault, and counts of the reads and listings that
+//! reached the store. A test opens its provider through [`crate::memory::MemoryBlobStore::open_decorated`] with
+//! [`Probe::decorate`], so every space reaches the store through the probe.
+
+use std::{
+    collections::BTreeMap,
+    ops::Range,
+    sync::{Arc, atomic::{AtomicU64, Ordering}},
+};
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use parking_lot::Mutex;
+
+use crate::{
+    error::{Error, Result},
+    io_region::ReadContext,
+    key::ObjectKey,
+    namespace::NamespaceId,
+    object::{BlobMeta, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload, Tag, UploadToken},
+    store::BlobStore,
+};
+
+/// What a [`Probe`] has observed, and the one write fault it holds armed. Clones share it.
+#[derive(Default)]
+pub struct Probe {
+    armed: Mutex<Option<String>>,
+    failures: AtomicU64,
+    reads: Mutex<BTreeMap<ObjectKey, u64>>,
+    lists: Mutex<BTreeMap<Option<ObjectKey>, u64>>,
+}
+
+impl Probe {
+    pub fn new() -> Arc<Self> { Arc::default() }
+
+    /// `inner` behind this probe, as [`crate::memory::MemoryBlobStore::open_decorated`] takes it.
+    pub fn decorate(self: &Arc<Self>, inner: Arc<dyn BlobStore>) -> Arc<dyn BlobStore> {
+        Arc::new(Probed { inner, probe: Arc::clone(self) })
+    }
+
+    /// Fails the next write (create, replace or staged upload) of an object whose stored key contains `key_contains`,
+    /// once, with the store unchanged, as an unreachable provider would. A write that does not match passes, and leaves
+    /// the fault armed.
+    pub fn fail_next_write(&self, key_contains: &str) {
+        *self.armed.lock() = Some(key_contains.to_owned());
+    }
+
+    /// Disarms the fault, if it was not used.
+    pub fn disarm(&self) { *self.armed.lock() = None; }
+
+    /// How many writes the fault has failed.
+    pub fn failures(&self) -> u64 { self.failures.load(Ordering::SeqCst) }
+
+    /// How many reads have reached the store, found or not, for stored keys under `directory`.
+    pub fn reads_under(&self, directory: &ObjectKey) -> u64 {
+        self.reads.lock().iter().filter(|(key, _)| key.is_under(directory)).map(|(_, count)| count).sum()
+    }
+
+    /// How many listings of exactly `prefix` have started at the store (a listing's later pages are not counted).
+    pub fn lists_of(&self, prefix: &ObjectKey) -> u64 {
+        self.lists.lock().get(&Some(prefix.clone())).copied().unwrap_or_default()
+    }
+
+    fn write(&self, key: &ObjectKey) -> Result<()> {
+        let mut armed = self.armed.lock();
+        if armed.as_deref().is_some_and(|needle| key.as_str().contains(needle)) {
+            *armed = None;
+            self.failures.fetch_add(1, Ordering::SeqCst);
+            return Err(Error::Remote { key: key.to_string(), message: "The store failed this write once".into() });
+        }
+        Ok(())
+    }
+
+    fn read(&self, key: &ObjectKey) {
+        *self.reads.lock().entry(key.clone()).or_default() += 1;
+    }
+}
+
+struct Probed {
+    inner: Arc<dyn BlobStore>,
+    probe: Arc<Probe>,
+}
+
+#[async_trait]
+impl BlobStore for Probed {
+    fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+        self.probe.write(key)?;
+        self.inner.create(key, bytes).await
+    }
+
+    async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        self.probe.write(key)?;
+        self.inner.replace(key, tag, bytes).await
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> { self.inner.delete_tagged(key, tag).await }
+
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
+        self.probe.read(key);
+        self.inner.read(key, range, ctx).await
+    }
+
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
+
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+        self.probe.read(key);
+        self.inner.get_tagged(key, ctx).await
+    }
+
+    async fn list_page(
+        &self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext,
+    ) -> Result<ListPage> {
+        if continuation.is_none() {
+            *self.probe.lists.lock().entry(prefix.cloned()).or_default() += 1;
+        }
+        self.inner.list_page(prefix, continuation, limit, ctx).await
+    }
+
+    async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
+        self.probe.write(key)?;
+        self.inner.stage(key, payload).await
+    }
+
+    async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
+
+    async fn abort(&self, token: &UploadToken) -> Result<()> { self.inner.abort(token).await }
+
+    async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{key::StorageRoot, memory::MemoryBlobStore};
+
+    #[tokio::test]
+    async fn a_probe_fails_the_armed_write_once_and_counts_reads_and_listings_in_every_space() {
+        let blob = MemoryBlobStore::new("probed");
+        let probe = Probe::new();
+        let (opened, _) = blob.open_decorated(&StorageRoot::root(), |inner| probe.decorate(inner)).unwrap();
+        let key = ObjectKey::new("db/x/roots/1").unwrap();
+        let ctx = ReadContext::foreground();
+
+        probe.fail_next_write("/roots/");
+        assert!(matches!(opened.immutable.create(&key, Bytes::from_static(b"i")).await, Err(Error::Remote { .. })));
+        assert_eq!(probe.failures(), 1);
+        assert!(matches!(opened.immutable.create(&key, Bytes::from_static(b"i")).await, Ok(CreateOutcome::Created(_))), "the fault fires once");
+        assert_eq!(probe.failures(), 1);
+
+        opened.immutable.read(&key, None, &ctx).await.unwrap();
+        assert_eq!(probe.reads_under(&ObjectKey::new("immutable/db").unwrap()), 1);
+        opened.immutable.list_all(Some(&ObjectKey::new("db").unwrap()), &ctx).await.unwrap();
+        assert_eq!(probe.lists_of(&ObjectKey::new("immutable/db").unwrap()), 1);
+    }
+}
