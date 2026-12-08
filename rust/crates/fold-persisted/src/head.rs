@@ -15,21 +15,21 @@ use crate::live::LiveIndex;
 use crate::catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::meta::{FoldMeta, FoldMetaLimits};
-use crate::history::RestoreRecord;
+use crate::history::{IndexHead, IndexRows, RestoreRecord};
 
 mod sketches;
 
 use sketches::PublishedSketches;
 
-/// Everything a writer decides against at its head: the live index over the current catalog, the catalog itself and the
-/// bounded non-row metadata.
+/// Everything a writer decides against at its head: the index head, whose rows are the live index over the current
+/// catalog and the catalog itself, and the bounded non-row metadata. Until the fold switches to [`crate::history::DbHead`],
+/// the index head's registers stay at genesis and only its rows are read.
 ///
 /// The snapshot's file view holds only the tables whose catalog leaves are resident: a read or decision first calls
 /// [`HeadState::make_resident`] for the tables it touches, so writer memory stays bounded by the page cache.
 #[derive(Clone, Debug)]
 pub struct HeadState {
-    snapshot: Snapshot,
-    catalog: Arc<BoundedCatalog>,
+    index: Arc<IndexHead>,
     pub meta: Arc<FoldMeta>,
 }
 
@@ -41,22 +41,31 @@ pub enum CatalogApplyOutcome {
 
 impl HeadState {
     /// The head reading `snapshot` over `catalog` under `meta`.
-    pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<FoldMeta>) -> Self { Self { snapshot, catalog, meta } }
+    pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<FoldMeta>) -> Self {
+        let index = Arc::new(IndexHead::genesis(meta.head(), IndexRows::new(snapshot, catalog)));
+        Self { index, meta }
+    }
 
     /// The live index over the resident files of the catalog this head reads.
-    pub fn snapshot(&self) -> &Snapshot { &self.snapshot }
+    pub fn snapshot(&self) -> &Snapshot { self.index.rows().snapshot() }
 
     /// The snapshot this head reads, without the catalog and metadata.
-    pub fn into_snapshot(self) -> Snapshot { self.snapshot }
+    pub fn into_snapshot(self) -> Snapshot { Arc::unwrap_or_clone(self.index).into_rows().into_snapshot() }
 
     /// The folded catalog whose resident leaves this head's snapshot reads.
-    pub fn catalog(&self) -> &Arc<BoundedCatalog> { &self.catalog }
+    pub fn catalog(&self) -> &Arc<BoundedCatalog> { self.index.rows().catalog() }
 
     /// This head reading `snapshot` instead, over the same catalog and metadata.
-    pub fn with_snapshot(self, snapshot: Snapshot) -> Self { Self { snapshot, ..self } }
+    pub fn with_snapshot(self, snapshot: Snapshot) -> Self {
+        let rows = IndexRows::new(snapshot, Arc::clone(self.catalog()));
+        Self { index: Arc::new(self.index.with_rows(rows)), meta: self.meta }
+    }
 
     /// This head over `catalog` instead, reading the same snapshot under the same metadata.
-    pub fn with_catalog(self, catalog: Arc<BoundedCatalog>) -> Self { Self { catalog, ..self } }
+    pub fn with_catalog(self, catalog: Arc<BoundedCatalog>) -> Self {
+        let rows = IndexRows::new(self.snapshot().clone(), catalog);
+        Self { index: Arc::new(self.index.with_rows(rows)), meta: self.meta }
+    }
 
     /// This head under `meta` instead, reading the same snapshot over the same catalog.
     pub fn with_meta(self, meta: Arc<FoldMeta>) -> Self { Self { meta, ..self } }

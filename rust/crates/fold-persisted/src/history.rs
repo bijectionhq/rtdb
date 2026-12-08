@@ -57,15 +57,20 @@ use rtdb_value::{
     id::TableRef,
     timestamp::Timestamp,
 };
-use crate::meta::BranchTable;
+use crate::{catalog::BoundedCatalog, meta::BranchTable, snapshot::Snapshot};
 use event_listener::Event;
 use parking_lot::RwLock;
 
 /// The read-relevant registers of a database's head, folded first in every entry (Pass B §3.4): the head cut and
-/// witness, lineage, definitions, retention, admitted schemas, erasure and catalog. Each register is the one the
-/// writer's fold installs, folded by the same register operations, and snapshots as its own protobuf section.
+/// witness, lineage, definitions, retention, admitted schemas, erasure and catalog, and the rows the head reads.
+/// Each register is the one the writer's fold installs, folded by the same register operations, and snapshots as its
+/// own protobuf section.
+///
+/// Until the writer's fold switches from `FoldMeta` to [`DbHead`], an installed head ([`crate::HeadState`]) carries
+/// its rows here and its registers at genesis: nothing on the installed path folds or reads them.
 #[derive(Clone, Debug)]
 pub struct IndexHead {
+    rows: Arc<IndexRows>,
     cut: TimedCut,
     witness: HeadWitness,
     lineage: Lineage,
@@ -75,6 +80,26 @@ pub struct IndexHead {
     erasure: Erasure,
     catalog: CatalogHead,
     limits: crate::meta::FoldMetaLimits,
+}
+
+/// The rows a head reads: the live index over the resident files of its folded catalog, and that catalog. A head
+/// shares them by `Arc` between generations that do not change them.
+#[derive(Clone, Debug)]
+pub struct IndexRows {
+    snapshot: Snapshot,
+    catalog: Arc<BoundedCatalog>,
+}
+
+impl IndexRows {
+    pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>) -> Self { Self { snapshot, catalog } }
+
+    /// The live index over the resident files of [`IndexRows::catalog`].
+    pub fn snapshot(&self) -> &Snapshot { &self.snapshot }
+
+    /// The folded catalog whose resident leaves [`IndexRows::snapshot`] reads.
+    pub fn catalog(&self) -> &Arc<BoundedCatalog> { &self.catalog }
+
+    pub fn into_snapshot(self) -> Snapshot { self.snapshot }
 }
 
 #[derive(Clone, Debug)]
@@ -158,8 +183,10 @@ impl IndexHead {
         CatalogHead::NAME,
     ];
 
-    fn genesis(cut: TimedCut) -> Self {
+    /// The head of a database that has folded nothing, reading `rows`.
+    pub(crate) fn genesis(cut: TimedCut, rows: IndexRows) -> Self {
         Self {
+            rows: Arc::new(rows),
             cut,
             witness: HeadWitness::default(),
             lineage: Lineage::genesis(cut.basis.database_id()),
@@ -173,6 +200,15 @@ impl IndexHead {
     }
 
     pub fn cut(&self) -> TimedCut { self.cut }
+
+    /// The rows this head reads.
+    pub fn rows(&self) -> &IndexRows { &self.rows }
+
+    /// This head reading `rows` instead, its registers unchanged.
+    pub(crate) fn with_rows(&self, rows: IndexRows) -> Self { Self { rows: Arc::new(rows), ..self.clone() } }
+
+    /// The rows this head reads, without its registers.
+    pub(crate) fn into_rows(self) -> IndexRows { Arc::unwrap_or_clone(self.rows) }
 
     /// The newest keeper-witnessed lower bound on now this head has folded.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.witness.0 }
@@ -373,10 +409,11 @@ impl IndexHead {
         ])
     }
 
-    fn restore_snapshots(cut: TimedCut, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+    fn restore_snapshots(cut: TimedCut, rows: IndexRows, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
         let name = <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT;
         let admitted_snapshot = snapshots.section(name).ok_or_else(|| invalid("The admitted-schema snapshot is absent"))?;
         Ok(Self {
+            rows: Arc::new(rows),
             cut,
             witness: snapshot(snapshots)?,
             lineage: snapshot(snapshots)?,
@@ -432,9 +469,10 @@ pub type DbHeadWatch = HeadWatch<HostRegisters>;
 pub type DbHeadReader = HeadReader<HostRegisters>;
 
 impl<R: RegisterSet<IndexHead>> Head<R> {
-    pub fn new(cut: TimedCut, rest: R) -> Result<Self> {
+    /// The head at `cut` of a database that has folded nothing into its registers, reading `rows`.
+    pub fn new(cut: TimedCut, rows: IndexRows, rest: R) -> Result<Self> {
         Self::validate_claims()?;
-        Ok(Self { index: Arc::new(IndexHead::genesis(cut)), rest })
+        Ok(Self { index: Arc::new(IndexHead::genesis(cut, rows)), rest })
     }
 
     /// This head with the register caps `limits` (G20), which a host sets from its configuration.
@@ -493,7 +531,8 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         Entry::new(sections)
     }
 
-    pub fn restore(cut: TimedCut, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+    /// The head at `cut` whose registers `snapshots` record, reading `rows`.
+    pub fn restore(cut: TimedCut, rows: IndexRows, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
         Self::validate_claims()?;
         let rest_families = R::snapshot_families()?;
         for section in snapshots.sections() {
@@ -501,7 +540,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
                 return Err(invalid(format!("Unclaimed register snapshot {}", section.family())));
             }
         }
-        let index = Arc::new(IndexHead::restore_snapshots(cut, snapshots, inventory)?);
+        let index = Arc::new(IndexHead::restore_snapshots(cut, rows, snapshots, inventory)?);
         let rest = R::restore(snapshots, &index)?;
         Ok(Self { index, rest })
     }
@@ -611,8 +650,17 @@ mod tests {
     use rtdb_format::schema::{Framed, SchemaId};
     use rtdb_value::coord::DatabaseId;
 
+    fn rows() -> IndexRows {
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let head = crate::HeadState::empty(
+            rtdb_budget::kernel::DatabaseId([1; 32]), crate::meta::FoldMeta::new([1; 16]), &store,
+            crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        IndexRows::new(head.snapshot().clone(), Arc::clone(head.catalog()))
+    }
+
     fn initial<R: RegisterSet<IndexHead>>(rest: R) -> Head<R> {
-        Head::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, rest).unwrap()
+        Head::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, rows(), rest).unwrap()
     }
 
     #[test]
@@ -668,7 +716,7 @@ mod tests {
         assert_eq!(folded.rest(), &(SeesAdmission(true),));
         assert_eq!(head.rest(), &(SeesAdmission(false),));
         let snapshots = folded.snapshots().unwrap();
-        let restored = Head::<(SeesAdmission,)>::restore(folded.index().cut(), &snapshots, &inventory).unwrap();
+        let restored = Head::<(SeesAdmission,)>::restore(folded.index().cut(), rows(), &snapshots, &inventory).unwrap();
         assert_eq!(restored.rest(), folded.rest());
     }
 
@@ -732,6 +780,7 @@ mod tests {
         let inventory = crate::catalog::roots::host_inventory();
         let initial = DbHead::new(
             TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) },
+            rows(),
             HostRegisters::default(),
         ).unwrap();
         let admission = initial.index().admitted().admissions(&inventory).unwrap().unwrap();
@@ -760,7 +809,7 @@ mod tests {
         let folded = Head { rest: (folded.rest.0.clone(), folded.rest.1.clone().with_fold(&recounted).unwrap(), folded.rest.2.clone()), ..folded };
 
         let snapshots = folded.snapshots().unwrap();
-        let restored = DbHead::restore(folded.index().cut(), &snapshots, &inventory).unwrap();
+        let restored = DbHead::restore(folded.index().cut(), rows(), &snapshots, &inventory).unwrap();
         assert_eq!(restored.index().history_window(), folded.index().history_window());
         assert_eq!(restored.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: 4, root: [9; 32] }));
         assert_eq!(restored.rest(), folded.rest());
@@ -800,7 +849,7 @@ mod tests {
         assert_eq!(folded.index().witnessed_lo(), Some(Timestamp(800)));
 
         let snapshots = folded.snapshots().unwrap();
-        let restored_head = Head::<()>::restore(folded.index().cut(), &snapshots, &inventory).unwrap();
+        let restored_head = Head::<()>::restore(folded.index().cut(), rows(), &snapshots, &inventory).unwrap();
         assert_eq!(restored_head.index().fork_caps(), folded.index().fork_caps());
         assert_eq!(restored_head.index().restores(), folded.index().restores());
         assert_eq!(restored_head.index().witnessed_lo(), Some(Timestamp(800)));
@@ -817,7 +866,7 @@ mod tests {
         let snapshots = head.snapshots().unwrap();
         let without_lineage = Entry::new(snapshots.sections().iter()
             .filter(|section| section.family() != Lineage::NAME).cloned().collect()).unwrap();
-        assert_eq!(Head::<()>::restore(head.index().cut(), &without_lineage, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+        assert_eq!(Head::<()>::restore(head.index().cut(), rows(), &without_lineage, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
     }
 
     #[test]
@@ -837,7 +886,7 @@ mod tests {
     fn a_db_head_folds_a_frame_s_shard_record_into_its_placement_map_and_restores_it() {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
         let inventory = crate::catalog::roots::host_inventory();
-        let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
+        let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, rows(), HostRegisters::default()).unwrap();
         let place = Record::Shard(ShardRecord::Place {
             places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1,
         });
@@ -846,7 +895,7 @@ mod tests {
         assert_eq!(placed.rest().2.owner(rtdb_value::id::Place::At([0x50, 0, 0, 0])).shard, ShardId(1));
         let beacon = placed.fold_frame(Cut::new([1; 16], 2), None, None, &Entry::default(), &Record::Beacon, &inventory).unwrap();
         assert_eq!(beacon.rest().2, placed.rest().2);
-        let restored = DbHead::restore(beacon.index().cut(), &beacon.snapshots().unwrap(), &inventory).unwrap();
+        let restored = DbHead::restore(beacon.index().cut(), rows(), &beacon.snapshots().unwrap(), &inventory).unwrap();
         assert_eq!(restored.rest(), beacon.rest());
         let stale = Record::Shard(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0 });
         assert_eq!(beacon.fold_frame(Cut::new([1; 16], 3), None, None, &Entry::default(), &stale, &inventory).unwrap_err().code,
@@ -858,7 +907,7 @@ mod tests {
     fn a_restore_entry_s_rewind_section_rewinds_the_host_source_register() {
         use rtdb_source_state::register::SourceSection;
         let inventory = crate::catalog::roots::host_inventory();
-        let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap()
+        let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, rows(), HostRegisters::default()).unwrap()
             .fold(Cut::new([1; 16], 9), Some(Timestamp(900)), None, &Entry::default(), &inventory).unwrap();
         let entry = Entry::new(vec![
             Framed::encode(&Restored {
