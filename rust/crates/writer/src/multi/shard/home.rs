@@ -38,7 +38,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak}};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement, place_effect};
 use rtdb_value::coord::WriterEpoch;
@@ -368,6 +368,14 @@ impl HomeResume {
     /// Raises `last_time` and `last_commit_ts` to the timestamps `record` / `sections` took, where it is a
     /// transaction, share, or restore cap.
     fn observe(&mut self, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
+        // Stage 2: a merged shard's frames lie in its own log, copied into the `Adopted` that took them back (SHARD-v1
+        // §8 step 2), so the time they took is read from the copies: home resumes above a merged shard's last frame.
+        if let Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(copied), .. }) = record {
+            for bytes in copied {
+                let (_, copied_record, copied_sections) = rtdb_tx::log_entry::decode_copied(bytes)?;
+                self.observe(&copied_record, &copied_sections)?;
+            }
+        }
         if let Some(cap) = restored_cap(sections)? {
             self.last_time = Some(self.last_time.map_or(cap, |last| last.max(cap)));
             return Ok(());

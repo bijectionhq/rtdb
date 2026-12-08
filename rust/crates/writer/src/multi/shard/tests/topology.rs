@@ -424,6 +424,32 @@ async fn a_restore_raises_home_time_above_cap_across_live_grants_and_resume() {
     assert_eq!(two.head().meta.census_fold().time(), two.head().cut().system_time);
 }
 
+/// SHARD-v1 §5, §8: a shard merged back into home before sleep leaves its last frame in the log, and a home resumed
+/// over the log, whose `Adopted` folds the shard's tail, grants above the merged shard's last time and version.
+#[tokio::test]
+async fn a_resumed_home_grants_above_a_merged_shard_s_last_time() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    let written = ok(one.transact(&[delete(b"a", ONE), delete(b"b", ONE)]).await);
+    let last = one.head().cut().system_time;
+    merge_into_home(&database.home, database.log.as_ref(), &NoFlush::default(), one, &mut home, None).await.unwrap();
+    assert!(home.head().cut().system_time >= last, "home's cut time covers the adopted frames the merge folded");
+
+    // Asleep: only home's log remains. Its `Adopted` is the last frame, and the shard's frames lie below it.
+    let (resume, _) = HomeResume::of_frames(&database.log.frames(), FoldMeta::new([1; 16])).unwrap();
+    assert!(resume.last_time.is_some_and(|time| time >= last), "the resume reads the merged shard's last time");
+    let reseated = reseat_in_memory_home(&database.home, &database.log, FoldMeta::new([1; 16])).unwrap();
+    let epoch = reseated.home_epoch();
+    let mut first = ask(ShardId::HOME, epoch.0, epoch);
+    first.asks[0].floor = Timestamp(1);
+    first.asks[0].time = TimeReq::Observed(1);
+    let granted = reseated.grant(first).await.unwrap();
+    assert!(granted.grants[0].version.0 > written, "the first grant lies above the merged shard's last version");
+    assert!(granted.grants[0].time.unwrap() > last, "and above its last frame's time");
+}
+
 /// A shard writer under `epoch` over `head`, a state that already applied the global records through `globals`.
 async fn writer_over(database: &Database, shard: ShardId, epoch: u64, head: HeadState, globals: Version) -> ShardWriter {
     ShardWriter::open(ShardWriterParts {

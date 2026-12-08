@@ -964,6 +964,21 @@ async fn a_reseated_home_resumes_above_the_log_s_maximum_version_and_time_and_sh
         "the reseated home ships the global records a shard has not applied (V6)");
 }
 
+/// SHARD-v1 §8 step 2, stage 2: a merged shard's frames lie copied in the `Adopted` that took them back, not in home's
+/// log, so a home resumed over the log reads their time from the copies.
+#[test]
+fn a_resumed_home_reads_the_time_of_a_copied_adopted_tail() {
+    use rtdb_format::log_record::shard::AdoptedTail;
+    let restored = rtdb_history::Entry::single(&rtdb_history::lineage::Restored {
+        cap: 9_000, position: Version(1), at: rtdb_value::coord::Lsn(1), root: [1; 32], kept: None, scope_change: None, previous_marker: None,
+    }).unwrap();
+    let copied = rtdb_tx::log_entry::copied_frame(Version(1), &Record::Beacon, &restored).unwrap();
+    let adopted = Record::Shard(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, tail: AdoptedTail::Copied(vec![copied]) });
+    let frames = [(logkeeper_contract::Lsn(1), LoggedFrame::record(rtdb_log::frame_header::FrameCoordinates::default(), adopted))];
+    let (resume, _) = HomeResume::of_frames(&frames, FoldMeta::new([1; 16])).unwrap();
+    assert_eq!(resume.last_time, Some(Timestamp(9_000)), "the copied frame's time bounds the resume");
+}
+
 #[tokio::test]
 async fn a_home_never_resumes_under_a_home_epoch_below_one_its_log_names() {
     let database = Database::new();
