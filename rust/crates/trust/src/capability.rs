@@ -163,7 +163,7 @@ pub enum AccessTarget<'a> {
 }
 
 /// A root's signature rule: one key signs every first link and rotation.
-/// Threshold (k-of-n) roots and multi-signature links are deleted (Bijection RG-673).
+/// Threshold (k-of-n) roots and multi-signature links are deleted.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum RootRule {

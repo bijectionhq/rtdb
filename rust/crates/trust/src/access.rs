@@ -1,4 +1,4 @@
-//! The access field of an assigned capability chain (Bijection RG-673).
+//! The access field of an assigned capability chain.
 //!
 //! Every link of a chain under the pool's [`ASSIGNMENT_ROOT`] carries an [`Access`], no link narrows to a wider
 //! access than its parent's, and the leaf's access decides which verbs the chain admits, beside its rights.
