@@ -24,7 +24,7 @@ use tokio_rustls::rustls;
 use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
 use crate::driver::HostDriver;
 use crate::handle::HostHandle;
-use crate::providers::Providers;
+use crate::providers::{Certification, Providers};
 use crate::spec::{NodeSections, ProcessSpec, Role};
 
 pub const HELP: &str = "RTDB cell processes\n\n\
@@ -77,7 +77,7 @@ const IDENTITY_FLAGS: &[&str] = &["trust", "identity-url", "certificate", "priva
 /// Starts the node `arguments` describe, serving `configuration` (read with [`configuration`]): opens its production
 /// providers and assembles it.
 pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration, effects: rtdb_effects::Effects) -> Result<(HostHandle, HostDriver)> {
-    let (identity, standing, renewal) = identity(arguments, &effects).await?;
+    let (identity, certification) = identity(arguments, &effects).await?;
     let store = register_store(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
     let limits = CellLimits::from_quiet_ms(
         arguments.required_number("q-cell-ms")?,
@@ -90,7 +90,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let (log, transport) = logkeeper_logs::open_keepers(&identity, Arc::clone(&store), scale, keeper_zones(arguments)?, &effects)?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
-    if let Some(renewal) = &renewal {
+    if let Certification::Renewed(renewal) = &certification {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
     let domain = crate::process::open_domain_media(&configuration, &key_home, &identity.scope(), &effects).await?;
@@ -122,7 +122,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
     let keeper_verifier = logkeeper_logs::keeper_verifier(identity.trust());
     let providers = Providers {
-        effects, identity, standing, registers: store, log, keeper_verifier, segment_keys, domain, client_tls,
+        effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, domain, client_tls,
     };
     let spec = ProcessSpec { role: Role::Node(NodeSections {
         configuration, allocation_limit_bytes, memory, limits, scale, peer, client,
@@ -132,11 +132,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         local_compaction: !arguments.present("no-local-compaction"),
         agent, history_policy: rtdb_cell::records::HistoryPolicy::default(),
     }) };
-    let (handle, mut driver) = crate::assemble::assemble(spec, providers).await?;
-    if let Some(renewal) = renewal {
-        driver.hold(renewal);
-    }
-    Ok((handle, driver))
+    crate::assemble::assemble(spec, providers).await
 }
 
 pub async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
@@ -164,8 +160,9 @@ pub fn peer_cache_port(arguments: &Arguments) -> Result<u16> {
     arguments.number("peer-cache-port", zone_peers::PEER_CACHE_PORT)
 }
 
-/// The process identity, its renewal standing, and the renewal task that must live as long as the process.
-pub async fn identity(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+/// The process identity and how its certificate stays current; a renewed certificate renews for as long as the
+/// process holds its [`Certification`].
+pub async fn identity(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<(NodeIdentity, Certification)> {
     let wall = Arc::clone(effects.wall());
     let monotonic = Arc::clone(effects.monotonic());
     let trust = Trust::from_pem(
@@ -179,7 +176,7 @@ pub async fn identity(arguments: &Arguments, effects: &rtdb_effects::Effects) ->
     let key = NodeKey::from_pkcs8(&std::fs::read(arguments.required("private-key")?).map_err(io)?)?;
     let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
     let identity = NodeIdentity::new(key, certificate, trust, now)?;
-    Ok((identity.clone(), static_standing(identity, wall, monotonic), None))
+    Ok((identity.clone(), Certification::Fixed(static_standing(identity, wall, monotonic))))
 }
 
 #[cfg(feature = "aws")]
@@ -188,13 +185,13 @@ async fn issued(
     trust: Trust,
     wall: Arc<dyn WallClock>,
     monotonic: Arc<dyn Monotonic>,
-) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+) -> Result<(NodeIdentity, Certification)> {
     use rtdb_identity::{IdentityPort, Policy, Renewal};
     let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&wall)).await?;
     let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
     let identity = NodeIdentity::obtain(port.as_ref(), trust, now).await?;
     let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), wall, monotonic);
-    Ok((identity, renewal.standing(), Some(renewal)))
+    Ok((identity, Certification::Renewed(renewal)))
 }
 
 #[cfg(not(feature = "aws"))]
@@ -203,7 +200,7 @@ async fn issued(
     _: Trust,
     _: Arc<dyn WallClock>,
     _: Arc<dyn Monotonic>,
-) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+) -> Result<(NodeIdentity, Certification)> {
     Err(Anomaly::unsupported("rtdb.multi/identity", "This binary was built without the aws feature"))
 }
 

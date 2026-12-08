@@ -80,7 +80,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "control" => {
             let ready = local_ready_file(&arguments)?;
             if arguments.present("local") { local_process_arguments(&arguments, "listen")?; }
-            let (identity, _standing, _renewal) = identity(&arguments, &effects).await?;
+            let (identity, _certification) = identity(&arguments, &effects).await?;
             let store = rtdb_host::command::register_store(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
             let cancellation = process_cancellation(&arguments)?;
             let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
@@ -154,7 +154,7 @@ async fn node(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<(
 
 async fn worker(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
     let mut configuration = configuration(arguments, "listen", effects.wall().as_ref())?;
-    let (identity, _standing, _renewal) = identity(arguments, effects).await?;
+    let (identity, _certification) = identity(arguments, effects).await?;
     let registers = registers(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
     // `--cache`, like the node's, when the configuration names no disk cache.
     if configuration.disk_cache.is_none() && let Some(path) = arguments.optional("cache") {
@@ -230,7 +230,7 @@ async fn ingress(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Resu
 
 /// Builds an authenticated peer dialer for one operator command (`admin`, `move`, or `drain`).
 async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<Dialer> {
-    let (identity, _standing, _renewal) = identity(arguments, effects).await?;
+    let (identity, _certification) = identity(arguments, effects).await?;
     Dialer::new(identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))
 }
 

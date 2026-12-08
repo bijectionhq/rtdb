@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::{IdentityVerifier, SegmentKeys};
 use rtdb_effects::Effects;
-use rtdb_identity::{NodeIdentity, Standing};
+use rtdb_identity::{NodeIdentity, Renewal, Standing};
 use rtdb_keys::secret_vault::SecretVault;
 use rtdb_log::keeper::KeeperBoundary;
 use rtdb_store::ObjectStore;
@@ -21,8 +21,8 @@ use tokio_rustls::rustls;
 pub struct Providers {
     pub effects: Effects,
     pub identity: NodeIdentity,
-    /// The certificate's renewal standing.
-    pub standing: watch::Receiver<Standing>,
+    /// How the identity's certificate stays current.
+    pub certification: Certification,
     /// The cell's registers store; the control records, keeper hints and Logkeeper heads live in it.
     pub registers: Arc<dyn ObjectStore>,
     /// The process's keeper port and its placement source.
@@ -35,6 +35,24 @@ pub struct Providers {
     pub domain: DomainMedia,
     /// The certificate the node presents to clients for its cell's database names.
     pub client_tls: Arc<rustls::ServerConfig>,
+}
+
+/// How a process's certificate stays current.
+pub enum Certification {
+    /// A certificate never renewed: its standing turns `Expiring` one lead before `not_after`, then `Expired`.
+    Fixed(watch::Receiver<Standing>),
+    /// A certificate its issuer renews for as long as the process holds this renewal.
+    Renewed(Renewal),
+}
+
+impl Certification {
+    /// The certificate's standing.
+    pub fn standing(&self) -> watch::Receiver<Standing> {
+        match self {
+            Self::Fixed(standing) => standing.clone(),
+            Self::Renewed(renewal) => renewal.standing(),
+        }
+    }
 }
 
 /// The objects of a storage domain, opened.

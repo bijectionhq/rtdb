@@ -297,7 +297,8 @@ impl FlightIngress for PoolFlight {
 /// Assembles a node: its serving engine, storage domain, agent, client front and peer relay, as components of one
 /// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
 pub(crate) async fn start_node(sections: NodeSections, providers: Providers) -> Result<(HostHandle, HostDriver)> {
-    let Providers { effects, identity, standing, registers: store, log, keeper_verifier, segment_keys, domain, client_tls } = providers;
+    let Providers { effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, domain, client_tls } = providers;
+    let standing = certification.standing();
     let NodeSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
         local_compaction, agent, history_policy,
@@ -322,6 +323,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: Providers) -> 
     let (handle, mut driver) = node(settings, domain).await?;
     let cancellation = driver.cancellation();
     driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
+    driver.hold(certification);
     Ok((handle, driver))
 }
 

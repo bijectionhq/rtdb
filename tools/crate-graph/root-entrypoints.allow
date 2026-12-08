@@ -262,8 +262,10 @@ rtdb-host	rust/crates/host/src/process.rs	struct IngressSettings	Selects provide
 rtdb-host	rust/crates/host/src/process.rs	struct PeerCache	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process_runtime.rs	const WORKER_STACK_BYTES	Supplies the worker stack setting.
 rtdb-host	rust/crates/host/src/prometheus.rs	fn render	Renders registered host metrics for the exporter.
+rtdb-host	rust/crates/host/src/providers.rs	enum Certification	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	enum Keys	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	enum OpenedObjects	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	impl Certification > fn standing	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	impl Keys > fn service	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct DomainMedia	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct Providers	Assembles a process from its role's spec and its providers (Pass O).
