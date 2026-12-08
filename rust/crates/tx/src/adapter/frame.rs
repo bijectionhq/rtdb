@@ -7,7 +7,9 @@ use crate::adapter_request::{Branch, Evidence, Head, Refusal, RetainedReceipt, R
 use crate::system_time::{self, TimeReq};
 use crate::transact::encoding;
 
-const VERSION: u8 = 6;
+/// The submit frame's layout version. 7: `Write::Define` carries its `Lineage` (column-backfill `348cf6e60e`), so a
+/// version-6 frame, whose defines carry none, is refused rather than read under the new layout.
+const VERSION: u8 = 7;
 
 #[derive(Serialize, Deserialize)]
 struct FrameV3<K, W, R, D, E> {
@@ -266,6 +268,11 @@ mod tests {
         ];
         assert!(
             SubmitFrame::decode(&encoding::encode_versioned(VERSION, &valid()).unwrap()).is_ok()
+        );
+        assert_eq!(
+            SubmitFrame::decode(&encoding::encode_versioned(6, &valid()).unwrap()).unwrap_err().code,
+            "rtdb.adapter/invalid-submit-frame",
+            "a frame written before defines carried their lineage is refused"
         );
         assert_eq!(
             SubmitFrame::decode(&encoding::encode_versioned(5, &valid()).unwrap()).unwrap_err().code,
