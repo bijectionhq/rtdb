@@ -31,6 +31,15 @@ impl StatementRead {
         self.1 = reads;
         self
     }
+
+    /// This read with its statements' spans opened under `parent`, a caller's W3C trace context passed explicitly
+    /// (pass G: no ambient trace slot); `None` keeps the parent the read was built with.
+    pub fn under_trace_parent(self, parent: Option<rtdb_observe::SpanContext>) -> Self {
+        match parent {
+            Some(parent) => Self(self.0.under_span(Some(parent)), self.1),
+            None => self,
+        }
+    }
 }
 
 /// The CPU allowance shared by statements on an enrolled read replica.

@@ -30,4 +30,3 @@ pub const GATEWAY_ANSWER_DEADLINE_HEADER: &str = "x-rtdb-answer-deadline";
 /// The gateway's private confirmation that this request has an isolated socket.
 pub const ISOLATED_WATCH_FORWARD: &str = "isolated-watch";
 
-mod trace_scope;

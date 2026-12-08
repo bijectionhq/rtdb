@@ -96,6 +96,8 @@ pub(crate) struct Call {
     pub minted: bool,
     pub database: String,
     pub cancellation: CancellationToken,
+    /// The request's W3C `traceparent`, passed explicitly to the statements the call runs.
+    pub trace_parent: Option<rtdb_observe::SpanContext>,
     admission: Arc<Admission>,
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
@@ -486,8 +488,10 @@ impl Service {
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
         let delivery_route = request.metadata().get(crate::GATEWAY_ANSWER_DEADLINE_HEADER);
         let isolated_watch = delivery_route.is_some_and(|header| header == crate::ISOLATED_WATCH_FORWARD);
+        let trace_parent = request.metadata().get("traceparent")
+            .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
-            admission, _lease: lease, _active_call: active_call, _reservation: reservation,
+            trace_parent, admission, _lease: lease, _active_call: active_call, _reservation: reservation,
             #[cfg(feature = "multi")]
             adapter_attachment: if kind.is_adapter() { attachment } else { None },
             egress: transport.map(|transport| transport.egress.clone()),

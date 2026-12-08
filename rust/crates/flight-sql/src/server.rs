@@ -181,11 +181,10 @@ impl ServerDriver {
         }
     }
 
-    fn grpc_service(&self) -> crate::trace_scope::TraceScope<FlightServiceServer<Service>> {
-        let server = FlightServiceServer::new(self.service.clone())
+    fn grpc_service(&self) -> FlightServiceServer<Service> {
+        FlightServiceServer::new(self.service.clone())
             .max_decoding_message_size(self.service.request_bytes())
-            .max_encoding_message_size(self.service.0.config.maximum_message_bytes);
-        crate::trace_scope::TraceScope(server)
+            .max_encoding_message_size(self.service.0.config.maximum_message_bytes)
     }
 
     async fn run_incoming<I, S>(self, incoming: impl Stream<Item = io::Result<I>> + Send + 'static, service: S) -> Result<()>

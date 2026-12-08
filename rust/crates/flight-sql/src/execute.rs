@@ -239,7 +239,8 @@ impl Service {
                     _ => return Err(invalid_ticket()),
                 };
                 let databases = self.0.node.catalog().database_names();
-                let context = Box::pin(native.resume_statement_read(&run.basis.query_basis(databases), &token)).await.map_err(status)?;
+                let context = Box::pin(native.resume_statement_read(&run.basis.query_basis(databases), &token)).await.map_err(status)?
+                    .under_trace_parent(call.trace_parent);
                 let plans = native.shared_plans().cloned();
                 drop(native);
                 if let Some(source) = source {

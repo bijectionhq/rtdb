@@ -28,8 +28,7 @@ impl<W: ScanEvaluator> Fragment<W> {
         if !matches!(self.state, FragmentState::Pending) { return; }
         let (peer, request) = (Arc::clone(fragmenter), Arc::clone(&self.request));
         let memory = Arc::clone(memory);
-        let work = async move { peer.dispatch_reply(&request, &memory).await };
-        let work = Box::pin(rtdb_columnar::arrow_flow::traced(work));
+        let work = Box::pin(async move { peer.dispatch_reply(&request, &memory).await });
         self.state = FragmentState::Dispatched(fragmenter.start(work));
     }
     async fn next_batch(&mut self, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<Option<ColumnBatch>> {

@@ -807,7 +807,7 @@ impl QueryContext {
     pub fn execution_observer(&self) -> Option<&Arc<dyn rtdb_observe::ExecutionObserver>> { self.tracing.observer.as_ref() }
     /// This context with its executions' spans opened under `parent`, keeping its tracer: a statement's own derivation
     /// as it opens its query span, without thread-local context.
-    pub(crate) fn under_span(mut self: Arc<Self>, parent: Option<rtdb_observe::SpanContext>) -> Arc<Self> {
+    pub fn under_span(mut self: Arc<Self>, parent: Option<rtdb_observe::SpanContext>) -> Arc<Self> {
         Arc::make_mut(&mut self).tracing.parent = parent;
         self
     }
