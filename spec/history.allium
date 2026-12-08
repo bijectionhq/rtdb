@@ -218,6 +218,7 @@ rule TransactionEntryLeadsWithItsMetadata {
     -- An anchored request's canonical bytes are the anchor tag and its place ahead of that message; the tag's first byte is one no protobuf key takes, so no home request's bytes begin with it.
     -- A record's admission reads the request's key alone, by its field number, and refuses a record whose receipt key is another.
     -- A request's retry fingerprint digests its canonical bytes, and an adapter submission's digests its submit message under the submission's domain tag.
+    -- A submit frame is the same family's frame message with no version byte: its predecessor, position, times, principal, retry key and fingerprint, and either its applied writes with their recorded results or its time refusal; the applied batch's digest is the SHA-256 of the frame's bytes as the record carries them.
     -- A receipt row's body is the same family's stored receipt: the receipt with its adapter evidence, its fingerprint unless redacted, and its namespace.
     when: TransactionEntryFolded(fold, frame)
     requires: frame.version.value > fold.head.version.value

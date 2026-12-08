@@ -9,9 +9,10 @@ use prost::Message;
 use rtdb_value::{coord::Version as LogVersion, id::Iid};
 
 use crate::{
-    adapter_request::{AddResult, Branch, Evidence, Key, Refusal, RowDeadlineAddress, RowDeadlineEdited, WindowSide},
+    adapter_request::{Evidence, Refusal, WindowSide},
     family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of,
-        placement, placement_of, proto, required, table_of, table_ref, timestamp_of},
+        placement, placement_of, proto, required, table_of, table_ref, timestamp_of,
+        typed::{add_result, add_result_of, branch, branch_of, row_deadline, row_deadline_of}},
 };
 
 use super::*;
@@ -146,21 +147,6 @@ fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
     })
 }
 
-fn branch(branch: Branch) -> i32 {
-    (match branch {
-        Branch::Primary => proto::Branch::Primary,
-        Branch::Alternative => proto::Branch::Alternative,
-    }) as i32
-}
-
-fn branch_of(branch: Option<i32>) -> Result<Branch> {
-    match proto::Branch::try_from(required(branch, "an applied branch")?) {
-        Ok(proto::Branch::Primary) => Ok(Branch::Primary),
-        Ok(proto::Branch::Alternative) => Ok(Branch::Alternative),
-        Ok(proto::Branch::Unspecified) | Err(_) => Err(family::invalid("A tx outcome record names no branch")),
-    }
-}
-
 /// Recorded adapter evidence. A validation and an unrecorded refusal answer at the head and are never stored, and a
 /// regressed history is never recorded: each is refused.
 fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
@@ -169,9 +155,7 @@ fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
         Evidence::Applied { branch: applied, batch_digest, adds, row_deadlines, erasures } => Kind::Applied(proto::adapter_evidence::Applied {
             branch: Some(branch(*applied)),
             batch_digest: Some(batch_digest.to_vec()),
-            adds: adds.iter().map(|add| proto::AddResult {
-                mutation_ordinal: Some(add.mutation_ordinal), effective_delta: Some(add.effective_delta),
-            }).collect(),
+            adds: adds.iter().map(add_result).collect(),
             row_deadlines: row_deadlines.iter().map(row_deadline).collect(),
             erasures: erasures.iter().map(|id| id.to_vec()).collect(),
         }),
@@ -189,43 +173,11 @@ fn evidence_of(evidence: proto::AdapterEvidence) -> Result<Evidence> {
         Kind::Applied(applied) => Evidence::Applied {
             branch: branch_of(applied.branch)?,
             batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
-            adds: applied.adds.into_iter().map(|add| Ok(AddResult {
-                mutation_ordinal: required(add.mutation_ordinal, "an add's mutation ordinal")?,
-                effective_delta: required(add.effective_delta, "an add's effective delta")?,
-            })).collect::<Result<_>>()?,
+            adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
             row_deadlines: applied.row_deadlines.into_iter().map(row_deadline_of).collect::<Result<_>>()?,
             erasures: applied.erasures.into_iter().map(|id| array(id, "erasure id")).collect::<Result<_>>()?,
         },
         Kind::Refused(refusal) => Evidence::Refused(adapter_refusal_of(refusal)?),
-    })
-}
-
-fn row_deadline(edited: &RowDeadlineEdited) -> proto::RowDeadlineEdited {
-    proto::RowDeadlineEdited {
-        mutation_ordinal: Some(edited.mutation_ordinal),
-        address: Some(proto::RowDeadlineAddress {
-            table: Some(table_ref(&edited.address.key.table)),
-            key: Some(edited.address.key.bytes.to_vec()),
-            role: Some(edited.address.role.clone()),
-        }),
-        armed: edited.armed.map(|armed| proto::ArmedDeadline {
-            at_micros: Some(armed.at_micros), event_id: Some(armed.event_id.as_bytes().to_vec()),
-        }),
-    }
-}
-
-fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDeadlineEdited> {
-    let address = required(edited.address, "a row deadline's address")?;
-    Ok(RowDeadlineEdited {
-        mutation_ordinal: required(edited.mutation_ordinal, "a row deadline's mutation ordinal")?,
-        address: RowDeadlineAddress {
-            key: Key { table: table_of(address.table)?, bytes: Bytes::from(required(address.key, "a row deadline's row key")?) },
-            role: required(address.role, "a row deadline's role")?,
-        },
-        armed: edited.armed.map(|armed| Ok::<_, Anomaly>(rtdb_log::deadline::row::Armed {
-            at_micros: required(armed.at_micros, "an armed deadline's instant")?,
-            event_id: uuid::Uuid::from_bytes(array(required(armed.event_id, "an armed deadline's event id")?, "event id")?),
-        })).transpose()?,
     })
 }
 
@@ -385,6 +337,7 @@ mod tests {
     use rtdb_value::id::PlacementClass;
 
     use super::*;
+    use crate::adapter_request::{AddResult, Branch, Key, RowDeadlineAddress, RowDeadlineEdited};
 
     fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
         let request = GuardedWrite {

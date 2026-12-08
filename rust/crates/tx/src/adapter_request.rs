@@ -496,7 +496,7 @@ pub enum RetainedReceipt {
 }
 
 /// A stored version: its system time and its event ordinal there, which name it in its row's history.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct VersionAt {
     pub system_from: Timestamp,
     pub ordinal: u64,
@@ -600,7 +600,7 @@ pub fn batch_digest(frame: &[u8]) -> Digest {
 }
 
 /// How a recorded definition stands to the table it defines.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Lineage {
     /// The table starts empty, every column with it.
     Fresh,
@@ -626,7 +626,7 @@ impl Lineage {
 }
 
 /// One typed write a decided batch makes.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Write {
     /// Writes an entry of a declared ordered index beside the row writes it follows.
     Index(IndexWrite),
@@ -658,7 +658,7 @@ impl Write {
 
 /// One write to the entries of a declared ordered index of a typed table ([`crate::typed::index::ordered_of`]).
 /// The judge emits them from the definitions and versions it read, so the frame names every entry its record writes.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IndexWrite {
     /// Puts the entry at `key` ([`crate::typed::index::ordered_entry`]) naming the row at storage key `row`: one for each
     /// version a batch puts.

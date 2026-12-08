@@ -1,78 +1,42 @@
+use prost::Message as _;
 use {rtdb_budget::kernel::{Cut, Digest, DatabaseId}, rtdb_value::coord::Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
-use serde::{Deserialize, Serialize};
 
 use super::{BatchOutcome, PreparedBatch};
-use crate::adapter_request::{Branch, Evidence, Head, Refusal, RetainedReceipt, RowDeadlineEdited, AddResult, WindowSide, Write};
+use crate::adapter_request::{Evidence, Head, Refusal, RetainedReceipt, WindowSide};
+use crate::family::{proto, typed};
 use crate::system_time::{self, TimeReq};
-use crate::transact::encoding;
-
-/// The submit frame's layout version. 7: `Write::Define` carries its `Lineage` (column-backfill `348cf6e60e`), so a
-/// version-6 frame, whose defines carry none, is refused rather than read under the new layout.
-const VERSION: u8 = 7;
-
-#[derive(Serialize, Deserialize)]
-struct FrameV3<K, W, R, D, E> {
-    database_id: Digest,
-    predecessor_position: u64,
-    predecessor_time: Option<Timestamp>,
-    position: u64,
-    time: Timestamp,
-    observed: Timestamp,
-    principal: Digest,
-    retry_key: K,
-    fingerprint: Digest,
-    outcome: OutcomeV3<W, R, D, E>,
-}
-
-#[derive(Serialize, Deserialize)]
-enum OutcomeV3<W, R, D, E> {
-    Writes { branch: Branch, writes: W, adds: R, row_deadlines: D, erasures: E },
-    Refused(TimeRefusalV1),
-}
-
-#[derive(Serialize, Deserialize)]
-enum TimeRefusalV1 {
-    OutsideEarly,
-    OutsideLate,
-    ClockExhausted,
-}
 
 impl PreparedBatch {
-    /// Encode the payload for one ordered Submit record.
+    /// Encode the payload for one ordered Submit record: its `rtdb.tx.SubmitFrame` message.
     pub fn encode_frame(&self) -> Result<Vec<u8>> {
+        use proto::submit_frame::{Outcome, Writes};
+        let refused = |refusal: proto::TimeRefusal| Outcome::Refused(refusal as i32);
         let outcome = match &self.outcome {
-            BatchOutcome::Writes { branch, writes, adds, row_deadlines, erasures } => OutcomeV3::Writes {
-                branch: *branch,
-                writes: writes.as_slice(),
-                adds: adds.as_slice(),
-                row_deadlines: row_deadlines.as_slice(),
-                erasures: erasures.as_slice(),
-            },
-            BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early)) => {
-                OutcomeV3::Refused(TimeRefusalV1::OutsideEarly)
-            }
-            BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => {
-                OutcomeV3::Refused(TimeRefusalV1::OutsideLate)
-            }
-            BatchOutcome::Refused(Refusal::ClockExhausted) => {
-                OutcomeV3::Refused(TimeRefusalV1::ClockExhausted)
-            }
+            BatchOutcome::Writes { branch, writes, adds, row_deadlines, erasures } => Outcome::Writes(Writes {
+                branch: Some(typed::branch(*branch)),
+                writes: writes.iter().map(typed::write).collect(),
+                adds: adds.iter().map(typed::add_result).collect(),
+                row_deadlines: row_deadlines.iter().map(typed::row_deadline).collect(),
+                erasures: erasures.iter().map(|id| id.to_vec()).collect(),
+            }),
+            BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early)) => refused(proto::TimeRefusal::OutsideEarly),
+            BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => refused(proto::TimeRefusal::OutsideLate),
+            BatchOutcome::Refused(Refusal::ClockExhausted) => refused(proto::TimeRefusal::ClockExhausted),
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
         };
-        let frame = FrameV3 {
-            database_id: self.predecessor.cut.database_id.0,
-            predecessor_position: self.predecessor.cut.through.0,
-            predecessor_time: self.predecessor.time,
-            position: self.position.0,
-            time: self.time,
-            observed: self.observed,
-            principal: self.principal,
-            retry_key: self.retry_key(),
-            fingerprint: self.fingerprint,
-            outcome,
-        };
-        encoding::encode_versioned(VERSION, &frame).map_err(|_| invalid_frame())
+        Ok(proto::SubmitFrame {
+            database_id: Some(self.predecessor.cut.database_id.0.to_vec()),
+            predecessor_position: Some(self.predecessor.cut.through.0),
+            predecessor_time: self.predecessor.time.map(|time| time.0),
+            position: Some(self.position.0),
+            time: Some(self.time.0),
+            observed: Some(self.observed.0),
+            principal: Some(self.principal.to_vec()),
+            retry_key: Some(self.retry_key().to_vec()),
+            fingerprint: Some(self.fingerprint.to_vec()),
+            outcome: Some(outcome),
+        }.encode_to_vec())
     }
 }
 
@@ -83,28 +47,37 @@ pub struct SubmitFrame(PreparedBatch);
 
 impl SubmitFrame {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let [VERSION, payload @ ..] = bytes else {
-            return Err(invalid_frame());
-        };
-        let frame: FrameV3<Vec<u8>, Vec<Write>, Vec<AddResult>, Vec<RowDeadlineEdited>, Vec<[u8; 16]>> =
-            encoding::decode(payload).map_err(|_| invalid_frame())?;
+        use proto::submit_frame::Outcome;
+        let frame = proto::SubmitFrame::decode(bytes).map_err(|_| invalid_frame())?;
+        let predecessor_position = present(frame.predecessor_position)?;
+        let position = present(frame.position)?;
+        let time = Timestamp(present(frame.time)?);
+        let observed = Timestamp(present(frame.observed)?);
+        let retry_key = present(frame.retry_key)?;
         let predecessor = Head {
             cut: Cut {
-                database_id: DatabaseId(frame.database_id),
-                through: Version(frame.predecessor_position),
+                database_id: DatabaseId(digest(frame.database_id)?),
+                through: Version(predecessor_position),
             },
-            time: frame.predecessor_time,
+            time: frame.predecessor_time.map(Timestamp),
         };
         let previous = predecessor.time.map(|time| time.0);
-        if frame.predecessor_position.checked_add(1) != Some(frame.position)
-            || frame.time == Timestamp::MAX
-            || !system_time::advances(previous, frame.time.0)
-            || !(16..=64).contains(&frame.retry_key.len())
+        if predecessor_position.checked_add(1) != Some(position)
+            || time == Timestamp::MAX
+            || !system_time::advances(previous, time.0)
+            || !(16..=64).contains(&retry_key.len())
         {
             return Err(invalid_frame());
         }
-        let outcome = match frame.outcome {
-            OutcomeV3::Writes { branch, writes, adds, row_deadlines, erasures } => {
+        let outcome = match present(frame.outcome)? {
+            Outcome::Writes(applied) => {
+                let branch = typed::branch_of(applied.branch).map_err(|_| invalid_frame())?;
+                let writes = applied.writes.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
+                let adds = applied.adds.into_iter().map(typed::add_result_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
+                let row_deadlines = applied.row_deadlines.into_iter().map(typed::row_deadline_of).collect::<Result<Vec<_>>>()
+                    .map_err(|_| invalid_frame())?;
+                let erasures = applied.erasures.into_iter().map(|id| <[u8; 16]>::try_from(id).map_err(|_| invalid_frame()))
+                    .collect::<Result<Vec<_>>>()?;
                 if writes.is_empty() && (row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty() || adds.iter().any(|add| add.effective_delta != 0))
                     || adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)
                     || erasures.windows(2).any(|ids| ids[0] >= ids[1])
@@ -115,28 +88,29 @@ impl SubmitFrame {
                 }
                 BatchOutcome::Writes { branch, writes, adds, row_deadlines, erasures }
             }
-            OutcomeV3::Refused(refusal) => {
+            Outcome::Refused(refusal) => {
                 let expected =
-                    system_time::assign(None, previous, TimeReq::Observed(frame.observed.0));
-                if expected != Ok(frame.time.0) {
+                    system_time::assign(None, previous, TimeReq::Observed(observed.0));
+                if expected != Ok(time.0) {
                     return Err(invalid_frame());
                 }
-                let refusal = match refusal {
-                    TimeRefusalV1::OutsideEarly => Refusal::OutsideWindow(WindowSide::Early),
-                    TimeRefusalV1::OutsideLate => Refusal::OutsideWindow(WindowSide::Late),
-                    TimeRefusalV1::ClockExhausted => Refusal::ClockExhausted,
+                let refusal = match proto::TimeRefusal::try_from(refusal) {
+                    Ok(proto::TimeRefusal::OutsideEarly) => Refusal::OutsideWindow(WindowSide::Early),
+                    Ok(proto::TimeRefusal::OutsideLate) => Refusal::OutsideWindow(WindowSide::Late),
+                    Ok(proto::TimeRefusal::ClockExhausted) => Refusal::ClockExhausted,
+                    Ok(proto::TimeRefusal::Unspecified) | Err(_) => return Err(invalid_frame()),
                 };
                 BatchOutcome::Refused(refusal)
             }
         };
         Ok(Self(PreparedBatch {
             predecessor,
-            position: Version(frame.position),
-            time: frame.time,
-            observed: frame.observed,
-            principal: frame.principal,
-            retry_key: frame.retry_key,
-            fingerprint: frame.fingerprint,
+            position: Version(position),
+            time,
+            observed,
+            principal: digest(frame.principal)?,
+            retry_key,
+            fingerprint: digest(frame.fingerprint)?,
             outcome,
         }))
     }
@@ -203,6 +177,15 @@ impl SubmitFrame {
     }
 }
 
+/// A field the frame needs, refusing its absence.
+fn present<T>(field: Option<T>) -> Result<T> {
+    field.ok_or_else(invalid_frame)
+}
+
+fn digest(bytes: Option<Vec<u8>>) -> Result<Digest> {
+    <[u8; 32]>::try_from(present(bytes)?).map_err(|_| invalid_frame())
+}
+
 fn invalid_frame() -> Anomaly {
     Anomaly::fault(
         "rtdb.adapter/invalid-submit-frame",
@@ -213,91 +196,78 @@ fn invalid_frame() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapter_request::{AddResult, Branch, Lineage, Write};
+    use crate::typed::model::{TableDef, TableName};
+
+    fn valid() -> proto::SubmitFrame {
+        proto::SubmitFrame {
+            database_id: Some(vec![1; 32]),
+            predecessor_position: Some(5),
+            predecessor_time: Some(100),
+            position: Some(6),
+            time: Some(101),
+            observed: Some(100),
+            principal: Some(vec![2; 32]),
+            retry_key: Some(vec![3; 16]),
+            fingerprint: Some(vec![4; 32]),
+            outcome: Some(proto::submit_frame::Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32)),
+        }
+    }
+
+    fn applied(writes: Vec<Write>, adds: Vec<AddResult>) -> proto::SubmitFrame {
+        proto::SubmitFrame {
+            outcome: Some(proto::submit_frame::Outcome::Writes(proto::submit_frame::Writes {
+                branch: Some(typed::branch(Branch::Primary)),
+                writes: writes.iter().map(typed::write).collect(),
+                adds: adds.iter().map(typed::add_result).collect(),
+                row_deadlines: Vec::new(),
+                erasures: Vec::new(),
+            })),
+            ..valid()
+        }
+    }
 
     #[test]
     fn submit_frame_checks_order_time_and_rejects_an_empty_applied_outcome() {
-        let valid = || FrameV3::<Vec<u8>, Vec<Write>, Vec<AddResult>, Vec<RowDeadlineEdited>, Vec<[u8; 16]>> {
-            database_id: [1; 32],
-            predecessor_position: 5,
-            predecessor_time: Some(Timestamp(100)),
-            position: 6,
-            time: Timestamp(101),
-            observed: Timestamp(100),
-            principal: [2; 32],
-            retry_key: vec![3; 16],
-            fingerprint: [4; 32],
-            outcome: OutcomeV3::Refused(TimeRefusalV1::ClockExhausted),
-        };
         let invalid = [
-            FrameV3 {
-                position: 7,
-                ..valid()
-            },
-            FrameV3 {
-                time: Timestamp::MAX,
-                ..valid()
-            },
-            FrameV3 {
-                time: Timestamp(100),
-                ..valid()
-            },
-            FrameV3 {
-                time: Timestamp(102),
-                ..valid()
-            },
-            FrameV3 {
-                retry_key: vec![3; 15],
-                ..valid()
-            },
-            FrameV3 {
-                outcome: OutcomeV3::Writes {
-                    branch: Branch::Primary,
-                    writes: vec![],
-                    adds: vec![],
-                    row_deadlines: vec![],
-                    erasures: vec![],
-                },
-                ..valid()
-            },
-            FrameV3 {
-                predecessor_time: None,
-                time: Timestamp(100),
-                outcome: OutcomeV3::Refused(TimeRefusalV1::ClockExhausted),
-                ..valid()
-            },
+            proto::SubmitFrame { position: Some(7), ..valid() },
+            proto::SubmitFrame { time: Some(i64::MAX), ..valid() },
+            proto::SubmitFrame { time: Some(100), ..valid() },
+            proto::SubmitFrame { time: Some(102), ..valid() },
+            proto::SubmitFrame { retry_key: Some(vec![3; 15]), ..valid() },
+            proto::SubmitFrame { database_id: Some(vec![1; 31]), ..valid() },
+            proto::SubmitFrame { fingerprint: None, ..valid() },
+            proto::SubmitFrame { outcome: None, ..valid() },
+            proto::SubmitFrame { outcome: Some(proto::submit_frame::Outcome::Refused(proto::TimeRefusal::Unspecified as i32)), ..valid() },
+            applied(Vec::new(), Vec::new()),
+            proto::SubmitFrame { predecessor_time: None, time: Some(100), ..valid() },
         ];
-        assert!(
-            SubmitFrame::decode(&encoding::encode_versioned(VERSION, &valid()).unwrap()).is_ok()
-        );
-        assert_eq!(
-            SubmitFrame::decode(&encoding::encode_versioned(6, &valid()).unwrap()).unwrap_err().code,
-            "rtdb.adapter/invalid-submit-frame",
-            "a frame written before defines carried their lineage is refused"
-        );
-        assert_eq!(
-            SubmitFrame::decode(&encoding::encode_versioned(5, &valid()).unwrap()).unwrap_err().code,
-            "rtdb.adapter/invalid-submit-frame"
-        );
-        assert_eq!(
-            SubmitFrame::decode(&encoding::encode_versioned(2, &valid()).unwrap()).unwrap_err().code,
-            "rtdb.adapter/invalid-submit-frame"
-        );
+        assert!(SubmitFrame::decode(&valid().encode_to_vec()).is_ok());
+        assert_eq!(SubmitFrame::decode(&[0xff, 7]).unwrap_err().code, "rtdb.adapter/invalid-submit-frame", "bytes that are no frame");
         for frame in invalid {
-            let bytes = encoding::encode_versioned(VERSION, &frame).unwrap();
-            assert_eq!(
-                SubmitFrame::decode(&bytes).unwrap_err().code,
-                "rtdb.adapter/invalid-submit-frame"
-            );
+            assert_eq!(SubmitFrame::decode(&frame.encode_to_vec()).unwrap_err().code, "rtdb.adapter/invalid-submit-frame");
         }
 
         let zero = AddResult { mutation_ordinal: 0, effective_delta: 0 };
-        let applied = |adds| FrameV3 {
-            outcome: OutcomeV3::Writes { branch: Branch::Primary, writes: vec![], adds, row_deadlines: Vec::<RowDeadlineEdited>::new(), erasures: Vec::new() },
-            ..valid()
-        };
-        let one = encoding::encode_versioned(VERSION, &applied(vec![zero])).unwrap();
-        let duplicate = encoding::encode_versioned(VERSION, &applied(vec![zero, zero])).unwrap();
-        assert!(SubmitFrame::decode(&one).is_ok());
-        assert_eq!(SubmitFrame::decode(&duplicate).unwrap_err().code, "rtdb.adapter/invalid-submit-frame");
+        assert!(SubmitFrame::decode(&applied(Vec::new(), vec![zero]).encode_to_vec()).is_ok());
+        assert_eq!(SubmitFrame::decode(&applied(Vec::new(), vec![zero, zero]).encode_to_vec()).unwrap_err().code, "rtdb.adapter/invalid-submit-frame");
+    }
+
+    #[test]
+    fn a_frame_s_writes_and_results_round_trip_and_its_bytes_are_the_batch_digest_s() {
+        let notes = TableName::new("app", "notes").unwrap();
+        let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: true };
+        let writes = vec![
+            Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into() } },
+            Write::Delete { table: notes.clone(), key: b"k".to_vec() },
+            Write::Drop(notes),
+        ];
+        let bytes = applied(writes.clone(), vec![AddResult { mutation_ordinal: 1, effective_delta: 0 }]).encode_to_vec();
+        let frame = SubmitFrame::decode(&bytes).unwrap();
+        let BatchOutcome::Writes { writes: decoded, .. } = frame.outcome() else { panic!("applied writes") };
+        assert_eq!(decoded, &writes);
+        assert_eq!(frame.0.encode_frame().unwrap(), bytes, "a frame has one encoding");
+        let Evidence::Applied { batch_digest, .. } = frame.evidence(crate::adapter_request::batch_digest(&bytes)) else { panic!("applied") };
+        assert_eq!(batch_digest, crate::adapter_request::batch_digest(&bytes));
     }
 }

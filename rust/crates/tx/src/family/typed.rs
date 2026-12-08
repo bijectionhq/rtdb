@@ -1,5 +1,6 @@
 //! The typed-table vocabulary of an adapter submission as the tx outcome/retry family carries it: its values, tables,
-//! definitions and predicates, and the [`Submit`] a canonical request carries and the adapter fingerprint digests.
+//! definitions and predicates, the [`Submit`] a canonical request carries and the adapter fingerprint digests, and the
+//! writes and recorded results a submit frame carries.
 //!
 //! Every set travels ascending and every map in key order, so a value has one encoding; a decoder refuses a repeated
 //! member of a set or key of a map, and a value its type does not admit, with [`super::INVALID`].
@@ -11,13 +12,14 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use crate::adapter_request::{
-    Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, Guard, HistoryWindow, Hold, Instant,
-    Key, Mutation, Overflow, PutRow, RowDeadlineAddress, RowDeadlineEdit, Submit, Term,
+    AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, EraseUnits, Guard,
+    HistoryWindow, Hold, IndexWrite, Instant, Key, Lineage, Mutation, Overflow, PutRow, RowDeadlineAddress,
+    RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
 };
 use crate::typed::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
     model::{
-        ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, TableDef, TableName, ValidTime, Value,
+        ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value,
     },
 };
 
@@ -617,6 +619,210 @@ pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
             on_false: alternative.on_false.into_iter().map(mutation_of).collect::<Result<_>>()?,
         })).transpose()?,
         within: submit.within.map(history_window_of).transpose()?,
+    })
+}
+
+pub(crate) fn branch(branch: Branch) -> i32 {
+    (match branch {
+        Branch::Primary => proto::Branch::Primary,
+        Branch::Alternative => proto::Branch::Alternative,
+    }) as i32
+}
+
+pub(crate) fn branch_of(branch: Option<i32>) -> Result<Branch> {
+    match proto::Branch::try_from(required(branch, "an applied branch")?) {
+        Ok(proto::Branch::Primary) => Ok(Branch::Primary),
+        Ok(proto::Branch::Alternative) => Ok(Branch::Alternative),
+        Ok(proto::Branch::Unspecified) | Err(_) => Err(invalid("A tx outcome record names no branch")),
+    }
+}
+
+pub(crate) fn add_result(add: &AddResult) -> proto::AddResult {
+    proto::AddResult { mutation_ordinal: Some(add.mutation_ordinal), effective_delta: Some(add.effective_delta) }
+}
+
+pub(crate) fn add_result_of(add: proto::AddResult) -> Result<AddResult> {
+    Ok(AddResult {
+        mutation_ordinal: required(add.mutation_ordinal, "an add's mutation ordinal")?,
+        effective_delta: required(add.effective_delta, "an add's effective delta")?,
+    })
+}
+
+pub(crate) fn row_deadline(edited: &RowDeadlineEdited) -> proto::RowDeadlineEdited {
+    proto::RowDeadlineEdited {
+        mutation_ordinal: Some(edited.mutation_ordinal),
+        address: Some(row_deadline_address(&edited.address)),
+        armed: edited.armed.map(|armed| proto::ArmedDeadline {
+            at_micros: Some(armed.at_micros), event_id: Some(armed.event_id.as_bytes().to_vec()),
+        }),
+    }
+}
+
+pub(crate) fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDeadlineEdited> {
+    Ok(RowDeadlineEdited {
+        mutation_ordinal: required(edited.mutation_ordinal, "a row deadline's mutation ordinal")?,
+        address: row_deadline_address_of(edited.address)?,
+        armed: edited.armed.map(|armed| Ok::<_, rtdb_value::error::Anomaly>(rtdb_log::deadline::row::Armed {
+            at_micros: required(armed.at_micros, "an armed deadline's instant")?,
+            event_id: uuid::Uuid::from_bytes(array(required(armed.event_id, "an armed deadline's event id")?, "event id")?),
+        })).transpose()?,
+    })
+}
+
+fn columns(columns: &BTreeMap<String, Value>) -> Vec<proto::typed_value::Field> {
+    columns.iter().map(|(name, cell)| proto::typed_value::Field { name: Some(name.clone()), value: Some(value(cell)) }).collect()
+}
+
+fn columns_of(columns: Vec<proto::typed_value::Field>) -> Result<BTreeMap<String, Value>> {
+    let mut decoded = BTreeMap::new();
+    for column in columns {
+        if decoded.insert(required(column.name, "a row's column name")?, value_of(column.value)?).is_some() {
+            return Err(invalid("A tx outcome record names one column of a row twice"));
+        }
+    }
+    Ok(decoded)
+}
+
+pub(crate) fn row(row: &Row) -> proto::TypedRow {
+    proto::TypedRow {
+        id: Some(row.id.clone()),
+        place: Some(row.place.clone()),
+        units: set(&row.units),
+        valid: Some(valid_time(row.valid)),
+        expires: row.expires,
+        columns: columns(&row.columns),
+    }
+}
+
+pub(crate) fn row_of(row: Option<proto::TypedRow>) -> Result<Row> {
+    let row = required(row, "a typed row")?;
+    Ok(Row {
+        id: required(row.id, "a row's id")?,
+        place: required(row.place, "a row's place")?,
+        units: set_of(row.units, "a row's units")?,
+        valid: valid_time_of(row.valid)?,
+        expires: row.expires,
+        columns: columns_of(row.columns)?,
+    })
+}
+
+fn lineage(lineage: &Lineage) -> proto::Lineage {
+    use proto::lineage::{Added, Evolves, Kind};
+    proto::Lineage {
+        kind: Some(match lineage {
+            Lineage::Fresh => Kind::Fresh(proto::Empty {}),
+            Lineage::Evolves { added, adds } => Kind::Evolves(Evolves {
+                added: added.iter().map(|(column, position)| Added { column: Some(column.clone()), position: Some(*position) }).collect(),
+                adds: adds.iter().cloned().collect(),
+            }),
+        }),
+    }
+}
+
+fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
+    use proto::lineage::Kind;
+    Ok(match required(required(lineage, "a definition's lineage")?.kind, "a lineage's kind")? {
+        Kind::Fresh(_) => Lineage::Fresh,
+        Kind::Evolves(evolves) => {
+            let mut added = BTreeMap::new();
+            for column in evolves.added {
+                let position = required(column.position, "an added column's position")?;
+                if added.insert(required(column.column, "an added column's name")?, position).is_some() {
+                    return Err(invalid("A tx outcome record names one added column twice"));
+                }
+            }
+            let count = evolves.adds.len();
+            let adds: BTreeSet<String> = evolves.adds.into_iter().collect();
+            if adds.len() != count {
+                return Err(invalid("A tx outcome record names one column a define adds twice"));
+            }
+            Lineage::Evolves { added, adds }
+        }
+    })
+}
+
+fn version_at(version: &VersionAt) -> proto::VersionAt {
+    proto::VersionAt { system_from: Some(version.system_from.0), ordinal: Some(version.ordinal) }
+}
+
+fn version_at_of(version: proto::VersionAt) -> Result<VersionAt> {
+    Ok(VersionAt {
+        system_from: Timestamp(required(version.system_from, "a version's system time")?),
+        ordinal: required(version.ordinal, "a version's ordinal")?,
+    })
+}
+
+fn index_write(write: &IndexWrite) -> proto::IndexWrite {
+    use proto::index_write::{DropIndex, EraseEntry, Kind, PutEntry};
+    proto::IndexWrite {
+        kind: Some(match write {
+            IndexWrite::Put { table: written, index, key, row } => Kind::Put(PutEntry {
+                table: Some(table(written)), index: Some(index.clone()), key: Some(key.clone()), row: Some(row.clone()),
+            }),
+            IndexWrite::Erase { table: written, index, key, permit } => Kind::Erase(EraseEntry {
+                table: Some(table(written)), index: Some(index.clone()), key: Some(key.clone()), permit: Some(permit.to_vec()),
+            }),
+            IndexWrite::Drop { table: written, index } => Kind::Drop(DropIndex { table: Some(table(written)), index: Some(index.clone()) }),
+        }),
+    }
+}
+
+fn index_write_of(write: proto::IndexWrite) -> Result<IndexWrite> {
+    use proto::index_write::Kind;
+    Ok(match required(write.kind, "an index write's kind")? {
+        Kind::Put(put) => IndexWrite::Put {
+            table: table_name_of(put.table)?,
+            index: required(put.index, "an index entry's index")?,
+            key: required(put.key, "an index entry's key")?,
+            row: required(put.row, "an index entry's row")?,
+        },
+        Kind::Erase(erase) => IndexWrite::Erase {
+            table: table_name_of(erase.table)?,
+            index: required(erase.index, "an erased entry's index")?,
+            key: required(erase.key, "an erased entry's key")?,
+            permit: array(required(erase.permit, "an erased entry's permit")?, "index erase permit")?,
+        },
+        Kind::Drop(drop) => IndexWrite::Drop { table: table_name_of(drop.table)?, index: required(drop.index, "a dropped index")? },
+    })
+}
+
+/// `write` as a submit frame carries it.
+pub(crate) fn write(write: &Write) -> proto::Write {
+    use proto::write::{Define, Delete, Erase, Kind, Put};
+    let kind = match write {
+        Write::Index(entry) => Kind::Index(index_write(entry)),
+        Write::Define { def, lineage: stands } => Kind::Define(Define { def: Some(table_def(def)), lineage: Some(lineage(stands)) }),
+        Write::Drop(dropped) => Kind::Drop(table(dropped)),
+        Write::Put { table: written, row: version } => Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) }),
+        Write::Delete { table: written, key } => Kind::Delete(Delete { table: Some(table(written)), key: Some(key.clone()) }),
+        Write::Erase { table: written, key, permit, units, versions, ends_visible } => Kind::Erase(Erase {
+            table: Some(table(written)),
+            key: Some(key.clone()),
+            permit: Some(permit.to_vec()),
+            units: set(units),
+            versions: versions.iter().map(version_at).collect(),
+            ends_visible: Some(*ends_visible),
+        }),
+    };
+    proto::Write { kind: Some(kind) }
+}
+
+pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
+    use proto::write::Kind;
+    Ok(match required(write.kind, "a write's kind")? {
+        Kind::Index(entry) => Write::Index(index_write_of(entry)?),
+        Kind::Define(define) => Write::Define { def: table_def_of(define.def)?, lineage: lineage_of(define.lineage)? },
+        Kind::Drop(dropped) => Write::Drop(table_name_of(Some(dropped))?),
+        Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },
+        Kind::Delete(delete) => Write::Delete { table: table_name_of(delete.table)?, key: required(delete.key, "a delete's key")? },
+        Kind::Erase(erase) => Write::Erase {
+            table: table_name_of(erase.table)?,
+            key: required(erase.key, "an erase's key")?,
+            permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
+            units: set_of(erase.units, "an erase's units")?,
+            versions: erase.versions.into_iter().map(version_at_of).collect::<Result<_>>()?,
+            ends_visible: required(erase.ends_visible, "an erase's visibility flag")?,
+        },
     })
 }
 

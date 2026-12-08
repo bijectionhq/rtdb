@@ -995,3 +995,128 @@ message GuardedWrite {
   repeated Guard requires = 7;
   optional AdapterSubmission adapter = 8;
 }
+
+// ---- The submit frame: an adapter submission's ordered outcome, which its record carries and whose SHA-256 names its
+// applied batch.
+
+// A stored version: its system time and its event ordinal there.
+message VersionAt {
+  optional sint64 system_from = 1;
+  optional uint64 ordinal = 2;
+}
+
+// One typed row version; its units ascending and distinct, its columns in name order.
+message TypedRow {
+  optional bytes id = 1;
+  optional bytes place = 2;
+  repeated bytes units = 3;
+  optional TypedValidTime valid = 4;
+  optional sint64 expires = 5;
+  repeated TypedValue.Field columns = 6;
+}
+
+// How a recorded definition stands to the table it defines.
+message Lineage {
+  message Added {
+    optional string column = 1;
+    optional uint64 position = 2;
+  }
+  message Evolves {
+    repeated Added added = 1;
+    repeated string adds = 2;
+  }
+  oneof kind {
+    Empty fresh = 1;
+    Evolves evolves = 2;
+  }
+}
+
+// One write to the entries of a declared ordered index.
+message IndexWrite {
+  message PutEntry {
+    optional TypedTable table = 1;
+    optional string index = 2;
+    optional bytes key = 3;
+    optional bytes row = 4;
+  }
+  message EraseEntry {
+    optional TypedTable table = 1;
+    optional string index = 2;
+    optional bytes key = 3;
+    optional bytes permit = 4;
+  }
+  message DropIndex {
+    optional TypedTable table = 1;
+    optional string index = 2;
+  }
+  oneof kind {
+    PutEntry put = 1;
+    EraseEntry erase = 2;
+    DropIndex drop = 3;
+  }
+}
+
+// One typed write a decided batch makes.
+message Write {
+  message Define {
+    optional TypedTableDef def = 1;
+    optional Lineage lineage = 2;
+  }
+  message Put {
+    optional TypedTable table = 1;
+    optional TypedRow row = 2;
+  }
+  message Delete {
+    optional TypedTable table = 1;
+    optional bytes key = 2;
+  }
+  message Erase {
+    optional TypedTable table = 1;
+    optional bytes key = 2;
+    optional bytes permit = 3;
+    repeated bytes units = 4;
+    repeated VersionAt versions = 5;
+    optional bool ends_visible = 6;
+  }
+  oneof kind {
+    IndexWrite index = 1;
+    Define define = 2;
+    TypedTable drop = 3;
+    Put put = 4;
+    Delete delete = 5;
+    Erase erase = 6;
+  }
+}
+
+// The refusals a frame records: a time outside the submission's window, or a clock with no time left.
+enum TimeRefusal {
+  TIME_REFUSAL_UNSPECIFIED = 0;
+  TIME_REFUSAL_OUTSIDE_EARLY = 1;
+  TIME_REFUSAL_OUTSIDE_LATE = 2;
+  TIME_REFUSAL_CLOCK_EXHAUSTED = 3;
+}
+
+// A durable Submit payload: the batch's predecessor and position, its times, principal, retry key and fingerprint, and
+// either its applied writes with their recorded results or its time refusal.
+message SubmitFrame {
+  message Writes {
+    optional Branch branch = 1;
+    repeated Write writes = 2;
+    repeated AddResult adds = 3;
+    repeated RowDeadlineEdited row_deadlines = 4;
+    repeated bytes erasures = 5;
+  }
+  optional bytes database_id = 1;
+  optional uint64 predecessor_position = 2;
+  optional sint64 predecessor_time = 3;
+  optional uint64 position = 4;
+  optional sint64 time = 5;
+  optional sint64 observed = 6;
+  optional bytes principal = 7;
+  optional bytes retry_key = 8;
+  optional bytes fingerprint = 9;
+  oneof outcome {
+    Writes writes = 10;
+    TimeRefusal refused = 11;
+  }
+}
