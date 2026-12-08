@@ -271,7 +271,7 @@ impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {
 }
 
 struct DifferentialCell {
-    logs: crate::log_cell::LogCell,
+    logs: crate::cell_logs::CellLogs,
     _lease: Arc<rtdb_keys::memory::ManualLeaseClock>,
 }
 
@@ -306,12 +306,12 @@ impl DifferentialCell {
             rtdb_unit_store::crypt::StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, options,
             Arc::new(NoopCollection),
         ).unwrap().with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
-        let logs = crate::log_cell::LogCell::new(storage, store).with_limits(CELL_LIMITS);
+        let logs = crate::cell_logs::CellLogs::new(storage, store).with_limits(CELL_LIMITS);
         logs.set_keeper_interval(0, 1);
         Self { logs, _lease: lease }
     }
 
-    fn logs(&self) -> &crate::log_cell::LogCell {
+    fn logs(&self) -> &crate::cell_logs::CellLogs {
         &self.logs
     }
 
@@ -335,7 +335,7 @@ async fn run(workload: &Workload) -> Result<(DifferentialCell, Vec<Json>)> {
     let clock = Arc::clone(&time);
     let cell = DifferentialCell::new(Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))).await;
     // The keepers' clock drives each append's witness and so the batch times: pin it, as the writer's, to the workload's.
-    let keepers = |micros: i64| cell.logs().log().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_time(micros);
+    let keepers = |micros: i64| cell.logs().set_time(micros);
     keepers(START_MICROS);
     cell.create(DATABASE).await;
     let pipeline = cell.writer(DATABASE, 1).await;

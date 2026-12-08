@@ -25,7 +25,7 @@ use multi::test_support;
 #[cfg(test)]
 extern crate self as rtdb_writer;
 #[cfg(test)]
-use multi::test_support::log_cell;
+use multi::test_support::cell_logs;
 pub use multi::cut_evidence::read_kept_cut;
 pub use multi::restore::{BIRTH_EVIDENCE_MISSING, RecordedRestore, Restored};
 

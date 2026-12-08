@@ -47,7 +47,9 @@ rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-identity.workspace = true
 async-trait.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
+logkeeper.workspace = true
 logkeeper-testkit.workspace = true
+rtdb-log = { workspace = true, features = ["memory"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }

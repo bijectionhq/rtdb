@@ -10,7 +10,7 @@ use uuid::Uuid;
 use rtdb_erasure::{Collector, Reclamation};
 
 mod cases;
-mod log_cell;
+mod cell_logs;
 mod test_support;
 pub(crate) use test_support::{Cell, erasure_storage};
 use test_support::{CHILD, DATABASE, OTHER, SIBLING, collect_all};

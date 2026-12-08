@@ -23,7 +23,7 @@ use uuid::Uuid;
 use rtdb_fold_persisted::placed_roots::{ForkCut};
 use crate::{DomainOptions, DomainStorage, multi::WriterCore};
 
-type LogCell = crate::log_cell::LogCell;
+use crate::cell_logs::CellLogs;
 
 pub const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 pub const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
@@ -110,7 +110,7 @@ impl rtdb_unit_store::ObjectStore for FaultyUnitStore {
 
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 pub struct Cell {
-    pub logs: LogCell,
+    pub logs: CellLogs,
     keys: Arc<LocalKeyService>,
     pub store: Arc<MemoryStore>,
     /// The domain storage's store: `store` behind a fault the tests arm ([`FaultyStore::fail_next_put`]).
@@ -239,9 +239,9 @@ impl Cell {
             .with_incidents(Arc::clone(passes_domain.incidents()))
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
             .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
-        let logs = LogCell::new(storage.clone(), store.clone()).with_limits(LIMITS);
+        let logs = CellLogs::new(storage.clone(), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
-        logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));
+        logs.set_time(time.load(Ordering::SeqCst));
         Self { logs, store, faults, keys, time, keyrings, storage, marks, lease, passes }
     }
 

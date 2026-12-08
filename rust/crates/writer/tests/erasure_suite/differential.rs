@@ -19,7 +19,7 @@ use {rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, timestam
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{log_cell::LogCell, test_support::TestCollection};
+use super::{cell_logs::CellLogs, test_support::TestCollection};
 use rtdb_erasure::ByReachability;
 
 /// One write of the workload, applied the same way by both routes.
@@ -93,7 +93,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         Arc::new(TestCollection(ByReachability::new(retirement, rtdb_unit_store::retirement::ObjectRetirement::Store))),
     ).unwrap();
     let buffers = storage.buffers();
-    let logs = LogCell::new(storage.clone(), store.clone());
+    let logs = CellLogs::new(storage.clone(), store.clone());
     logs.create(DATABASE).await.unwrap();
     let writer: WriterHandle = logs.writer(DATABASE, 1).await.unwrap();
 

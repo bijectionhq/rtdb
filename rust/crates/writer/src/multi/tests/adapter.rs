@@ -173,13 +173,13 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
-    cell.logs.log().lock().unwrap().set_time(1_000);
+    cell.logs.set_time(1_000);
     let epoch = define_rows(&cell, &mut writer).await;
     let mut expected = 0i64;
     let mut moment = 0u128;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
         let request = submission(&cell, &writer, retry, vec![], vec![add(b"account", delta, -10, 10, Overflow::Refuse)]);
-        cell.logs.log().lock().unwrap().set_time(keeper_ts);
+        cell.logs.set_time(keeper_ts);
         let receipt = submit(&mut writer, epoch, request).await;
         let Some(Evidence::Applied { adds, .. }) = &receipt.adapter else { panic!("expected an applied receipt: {receipt:?}") };
         assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: delta }]);
@@ -231,7 +231,7 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     };
 
     // The table's definition, and its index tables, enter the ungrouped totals from keeper time 5_000.
-    cell.logs.log().lock().unwrap().set_time(5_000);
+    cell.logs.set_time(5_000);
     let epoch = define_rows(&cell, &mut writer).await;
     push_state(5_000, &writer);
 
@@ -240,7 +240,7 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
         put_in_family(b"u/one", b"beta", &[]),
         add(b"acct", 7, -100, 100, Overflow::Refuse),
     ]);
-    cell.logs.log().lock().unwrap().set_time(10_000);
+    cell.logs.set_time(10_000);
     let r1 = submit(&mut writer, epoch, s1).await;
     push_state(10_000, &writer);
 
@@ -249,23 +249,23 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
         put_in_family(b"d/two", b"gamma", &[]),
         add(b"acct", -4, -100, 100, Overflow::Refuse),
     ]);
-    cell.logs.log().lock().unwrap().set_time(25_000);
+    cell.logs.set_time(25_000);
     submit(&mut writer, epoch, s2).await;
     push_state(25_000, &writer);
 
     let s3 = submission(&cell, &writer, 3, vec![], vec![delete_in_family(b"u/one")]);
-    cell.logs.log().lock().unwrap().set_time(40_000);
+    cell.logs.set_time(40_000);
     submit(&mut writer, epoch, s3).await;
     push_state(40_000, &writer);
 
     // Restore back to step 1 at keeper time 60_000: S reverts, M stays continuous.
-    cell.logs.log().lock().unwrap().set_time(60_000);
+    cell.logs.set_time(60_000);
     writer.forks().restore_to(r1.system_time, None).await.unwrap();
     push_state(60_000, &writer);
 
     // Erase the unit d/one's restored version carries at keeper time 85_000: continuous across erase.
     let s4 = submission(&cell, &writer, 4, vec![], vec![erase_unit(UNIT)]);
-    cell.logs.log().lock().unwrap().set_time(85_000);
+    cell.logs.set_time(85_000);
     let erased = submit(&mut writer, epoch, s4).await;
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
     push_state(85_000, &writer);
@@ -333,17 +333,17 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     let fence = Arc::new(TestCensusFence::default());
     let shared_logs = cell.logs.with_storage(cell.storage.clone().with_census_fence_reader(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>));
     shared_logs.create(DATABASE).await.unwrap();
-    shared_logs.log().lock().unwrap().set_time(10_000);
+    shared_logs.set_time(10_000);
     let mut writer = shared_logs.writer(DATABASE, 1).await.unwrap();
     let epoch = define_rows(&cell, &mut writer).await;
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k1", b"one")]);
-    shared_logs.log().lock().unwrap().set_time(10_000);
+    shared_logs.set_time(10_000);
     submit(&mut writer, epoch, first).await;
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10_000));
 
     // Decide an in-flight batch at keeper time 10_000, then advance the durable read fence to 75_000 before append.
     let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"k2", b"two")]);
-    shared_logs.log().lock().unwrap().set_time(10_000);
+    shared_logs.set_time(10_000);
     let request = Transact::adapter(PRINCIPAL, second);
     let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
@@ -391,7 +391,7 @@ async fn back_to_back_batches_at_constant_keeper_time_advance_system_time_withou
 async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_clock_regression() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    cell.logs.log().lock().unwrap().set_time(50_000);
+    cell.logs.set_time(50_000);
     let mut writer = cell.writer(DATABASE, 1).await;
     let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
@@ -403,8 +403,9 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
         else { panic!("expected append plan") };
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp::MIN);
 
-    // Regress keeper time to 20_000 while the first batch is still in flight; the second staged batch must clamp to 50_000.
-    cell.logs.log().lock().unwrap().set_time(20_000);
+    // A keeper that lost its media witnesses 20_000 while the first batch is still in flight; the second staged batch
+    // must clamp to 50_000.
+    cell.logs.replace_keeper(logkeeper_contract::KeeperId(1), 20_000);
     let second_req = put(2, 2, "staged-two");
     let crate::multi::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, None, &claims).await.unwrap()
         else { panic!("expected append plan") };
@@ -1385,7 +1386,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
 
     // Batch 1 (at restore cap): arm cancel_above, move_above, and fire_above.
     cell.time.store(10_000, Ordering::SeqCst);
-    cell.logs.log().lock().unwrap().set_time(10_000);
+    cell.logs.set_time(10_000);
     let cap_submit = submission(&cell, &writer, 1, vec![], vec![
         put_value(b"seat", b"standing"),
         edit_op("cancel_above", Edit::Set { at_micros: 900_000 }),
@@ -1400,7 +1401,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
 
     // Batch 2 (above cap): arm armed_above, cancel cancel_above, move move_above.
     cell.time.store(50_000, Ordering::SeqCst);
-    cell.logs.log().lock().unwrap().set_time(50_000);
+    cell.logs.set_time(50_000);
     let above_submit = submission(&cell, &writer, 2, vec![], vec![
         edit_op("armed_above", Edit::Set { at_micros: 700_000 }),
         edit_op("cancel_above", Edit::Cancel { event_id: cancel_id }),
@@ -1420,7 +1421,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
 
     // Restore back to Batch 1 at keeper time 60_000.
     cell.time.store(60_000, Ordering::SeqCst);
-    cell.logs.log().lock().unwrap().set_time(60_000);
+    cell.logs.set_time(60_000);
     writer.forks().restore_to(r1.system_time, None).await.unwrap();
 
     let restore = writer.head().meta.restores().last().unwrap().clone();
@@ -1488,7 +1489,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut parent = cell.writer(DATABASE, 1).await;
-    cell.logs.log().lock().unwrap().set_time(5_000);
+    cell.logs.set_time(5_000);
     let epoch = define_rows(&cell, &mut parent).await;
 
     let first = submission(&cell, &parent, 1, vec![], vec![
@@ -1496,7 +1497,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
         put_in_family(b"other", b"ungrouped", &[]),
         add(b"left/acct", 5, -10, 100, Overflow::Refuse),
     ]);
-    cell.logs.log().lock().unwrap().set_time(10_000);
+    cell.logs.set_time(10_000);
     let r1 = submit(&mut parent, epoch, first).await;
     let cut1 = Cut { basis: r1.basis, system_time: r1.system_time };
 
@@ -1504,12 +1505,12 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
         put_in_family(b"left/b", b"later", &[]),
         add(b"left/acct", 3, -10, 100, Overflow::Refuse),
     ]);
-    cell.logs.log().lock().unwrap().set_time(20_000);
+    cell.logs.set_time(20_000);
     submit(&mut parent, epoch, second).await;
 
     // (1) Unfiltered head fork of an awake parent takes the keeper-witnessed birth time independent of the cut.
     let head_child = Uuid::from_u128(0x5001);
-    cell.logs.log().lock().unwrap().set_time(500_000);
+    cell.logs.set_time(500_000);
     let head_origin = parent.forks().fork_root(head_child, ForkFrom::Head).await.unwrap();
     assert_eq!(head_origin.birth_time, Timestamp(500_000));
     let head_birth = parent.forks().shared_birth(head_child, &head_origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
@@ -1562,7 +1563,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
         put_in_family(b"left/c", b"after birth", &[]),
         add(b"left/acct", 4, -10, 100, Overflow::Refuse),
     ]);
-    cell.logs.log().lock().unwrap().set_time(850_000);
+    cell.logs.set_time(850_000);
     submit(&mut child_writer, child_epoch, child_write).await;
     let after_write = child_writer.head().meta.census_aggregate().clone();
     assert_eq!(child_writer.head().meta.census_fold().moment_time(), Timestamp(850_000));
@@ -1584,14 +1585,14 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
             name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"left/acct"), field: COUNTER_FIELD.into(),
         }],
     ).unwrap();
-    cell.logs.log().lock().unwrap().set_time(950_000);
+    cell.logs.set_time(950_000);
     child_writer.edit_census_register(edited).await.unwrap();
     let at_edit = child_writer.head().meta.census_aggregate().clone();
     assert_eq!(child_writer.head().meta.census_fold().moment_time(), Timestamp(950_000));
     assert_zero_integral(&at_edit, Timestamp(950_000));
 
     let post_edit = submission(&cell, &child_writer, 11, vec![], vec![add(b"left/acct", -2, -10, 100, Overflow::Refuse)]);
-    cell.logs.log().lock().unwrap().set_time(1_100_000);
+    cell.logs.set_time(1_100_000);
     submit(&mut child_writer, child_epoch, post_edit).await;
     let after_post = child_writer.head().meta.census_aggregate().clone();
     let edit_counter = at_edit.counters().next().unwrap().1.value;

@@ -14,7 +14,7 @@ use uuid::Uuid;
 use rtdb_fold_persisted::placed_roots::{ForkCut};
 use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 
-use super::log_cell::LogCell;
+use super::cell_logs::CellLogs;
 
 struct TestParkedFloor(rtdb_writer::DomainStorage);
 
@@ -182,7 +182,7 @@ impl rtdb_store::ObjectStore for Marks {
 
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 pub struct Cell {
-    pub logs: LogCell,
+    pub logs: CellLogs,
     keys: Arc<LocalKeyService>,
     pub store: Arc<MemoryStore>,
     pub time: Arc<AtomicI64>,
@@ -296,9 +296,9 @@ impl Cell {
             keys.clone(), Arc::clone(&keyrings), options, Arc::new(TestCollection(rtdb_erasure::ByReachability::without_retirement()))).unwrap()
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
             .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
-        let logs = LogCell::new(storage.clone(), store.clone()).with_limits(LIMITS);
+        let logs = CellLogs::new(storage.clone(), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
-        logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));
+        logs.set_time(time.load(Ordering::SeqCst));
         Self { logs, store, keys, time, keyrings, storage, marks, lease }
     }
 

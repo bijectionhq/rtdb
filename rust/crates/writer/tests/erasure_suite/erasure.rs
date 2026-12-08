@@ -833,10 +833,10 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     }
 
     let before = cell.storage.incidents().reached_past_deadline();
-    cell.at(erase_by.0 + 1);
+    cell.time.store(erase_by.0 + 1, Ordering::SeqCst);
     cell.set_keeper_interval(erase_by.0 - 10, erase_by.0 - 5);
     assert!(Reclamation::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
-    cell.at(erase_by.0 - 1_000);
+    cell.time.store(erase_by.0 - 1_000, Ordering::SeqCst);
     cell.set_keeper_interval(erase_by.0 + 1, erase_by.0 + 5);
     let raised = Reclamation::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap_err();
     assert_eq!(raised.code, rtdb_erasure::ERASURE_INCIDENT);
@@ -1389,7 +1389,7 @@ async fn retained_end(
     use rtdb_value::coord::TerminalCut;
     use rtdb_store::{register::{Cell as CellName, Db, Pool}, directory::{Registers, log_ended::LogEnded, registers::terminal::{ScopedTerminalRecord, TerminalDecision, TerminalRecord}}};
 
-    let scope = super::log_cell::LogCell::scope();
+    let scope = super::cell_logs::CellLogs::scope();
     let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone());
     let log = pool.database(db);
     let parked = log.head().await.unwrap();
@@ -1475,7 +1475,7 @@ async fn terminal_retention_uses_a_monotone_keeper_lower_bound() {
     let clock = KeeperTime::new(&log);
     cell.at(10_000);
     let first = clock.bounded().await.unwrap();
-    cell.at(9_000);
+    cell.logs.replace_keeper(logkeeper_contract::KeeperId(1), 9_000);
     let second = clock.clone().bounded().await;
     assert!(second.is_err() || second.unwrap().lower() >= first.lower());
 }

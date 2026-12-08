@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use super::*;
 use rtdb_erasure::{Audit, Collected, Collector, DisposalProgress, LossReleaseRefusal, Reclamation};
 use rtdb_fold_persisted::placed_roots::ForkCut;
-use crate::{log_cell::LogCell, test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all}};
+use crate::test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all};
 
 crate::multi::test_support::cases::writer_case_helpers!();
 
@@ -192,7 +192,7 @@ async fn placed_writer_advances_the_replayed_system_time_after_clock_regression(
     cell.at(1_000);
     let prior = first.apply_transaction(&put(1, 1, "first")).await.unwrap();
 
-    cell.at(500);
+    cell.time.store(500, std::sync::atomic::Ordering::SeqCst);
     let mut successor = cell.writer(DATABASE, 2).await;
     let expected = prior.system_time.next().unwrap();
     let applied = successor.apply_transaction(&put(2, 2, "successor")).await;
@@ -315,7 +315,7 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     writer.apply_transaction(&put(1, 1, "witnessed")).await.unwrap();
     assert!(writer.seat.witnessed.latest().is_some_and(|append| append.lo < 5_000));
 
-    cell.logs.log().lock().unwrap().set_time(5_000);
+    cell.logs.set_time(5_000);
     let keepers = writer.write_state.writer.as_ref().unwrap().keeper_time.clone();
     let signed = keepers.witness([7; 32]).await.unwrap();
     assert_eq!((signed.lower(), signed.upper()), (Timestamp(5_000), Timestamp(5_000)));
@@ -1419,7 +1419,7 @@ async fn an_expired_pin_on_a_parked_database_lets_its_roots_be_collected_with_no
     let held = root_objects(&cell, DATABASE).await;
     let committed = cell.committed(DATABASE).await;
 
-    cell.at(expires.0 + 1_000_000);
+    cell.time.store(expires.0 + 1_000_000, std::sync::atomic::Ordering::SeqCst);
     assert!(root_objects(&cell, DATABASE).await.len() == held.len(), "a node's clock past the expiry expires nothing");
     cell.set_keeper_interval(expires.0, expires.0 + 1_000);
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
@@ -1437,11 +1437,11 @@ async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pin
     let held = root_objects(&cell, DATABASE).await;
     let committed = cell.committed(DATABASE).await;
 
-    cell.logs.log().lock().unwrap().set_time(expires.0 - 1);
+    cell.logs.set_time(expires.0 - 1);
     Reclamation::over(&cell.passes, time.clone()).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert_eq!(root_objects(&cell, DATABASE).await.len(), held.len(), "the keepers have not passed the expiry");
 
-    cell.logs.log().lock().unwrap().set_time(expires.0);
+    cell.logs.set_time(expires.0);
     Reclamation::over(&cell.passes, time).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(root_objects(&cell, DATABASE).await.len() < held.len(), "the log's witness past the expiry lets the pin's roots go");
     assert_eq!(cell.committed(DATABASE).await, committed, "nothing was written to the log");

@@ -1,21 +1,15 @@
-//! One cell's head register over one storage domain, for the erasure tests.
+//! One cell's databases over one storage domain, logged on in-process keepers, for the erasure tests.
 //!
 //! Databases are born `Cold`, a writer is woken or failed over by a seal of its own key, and a reader opens from the
 //! root the head names, or from the newest root object and the segments above it while the database is awake.
 
-use rtdb_log::{checked_head, log_anomaly, no_writer, write_anomaly};
-
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{
-    CellId, Clock, DbRef, Ending, Feed, Head, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Next, NodeId, PoolId,
+    CellId, Clock, DbRef, Ending, Feed, Head, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Next, PoolId,
     HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
 };
-use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
-use rtdb_log::{CellLimits, DatabaseLog};
+use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_unit_store::ObjectStore;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -26,27 +20,28 @@ use rtdb_writer::{DomainStorage, WriterHandle};
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;
 
-/// The node [`LogCell::end`] parks an awake database through.
+/// The node [`CellLogs::end`] parks an awake database through.
 const ENDING_NODE: u8 = 250;
 
-/// How long the register's keepers wait on a silent writer.
+/// How long the cell's keepers wait on a silent writer.
 const QUIET: Duration = Duration::from_millis(100);
 
-/// Passive: one cell's head register and the storage domain its databases live in, as the cell's nodes act on them.
-/// Node `n` writes under the key `[n; 32]`.
+/// Passive: one cell's databases, their heads and segments on in-process keepers ([`KeeperCell`]) and their objects in
+/// one storage domain, as the cell's nodes act on them. Node `n` writes under the key `[n; 32]`.
 #[derive(Clone)]
-pub struct LogCell {
-    world: Arc<Mutex<MemoryLogWorld>>,
+pub struct CellLogs {
+    keepers: KeeperCell,
     limits: CellLimits,
     storage: DomainStorage,
     store: Arc<dyn ObjectStore>,
 }
 
-impl LogCell {
+impl CellLogs {
     /// `store` is the store `storage` was opened over, which holds every database's root objects. The register fetches
     /// the roots its checkpoints name from `storage`'s root objects, as a node's log does.
     pub fn new(storage: DomainStorage, store: Arc<dyn ObjectStore>) -> Self {
-        Self { world: MemoryLog::world(QUIET), limits: CellLimits::TEST_DEFAULT, storage, store }
+        let keepers = KeeperCell::new(QUIET).expect("in-process keepers start");
+        Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, store }
     }
 
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
@@ -59,10 +54,14 @@ impl LogCell {
         Self { limits, ..self }
     }
 
-    /// The register itself, for its fault hooks (`accept_on_minority`, `silence`, `lose_member`, `lose_quorum`) and its
-    /// keepers' clock (`set_time`).
-    pub fn log(&self) -> &Arc<Mutex<MemoryLogWorld>> {
-        &self.world
+    /// Sets every keeper's clock to `micros`, which never lies before the time last set.
+    pub fn set_time(&self, micros: i64) {
+        self.keepers.set_time(micros);
+    }
+
+    /// Replaces `keeper` with one that lost its media and whose clock reads `micros`, which may lie before the cell's.
+    pub fn replace_keeper(&self, keeper: logkeeper_contract::KeeperId, micros: i64) {
+        self.keepers.replace_keeper(keeper, micros);
     }
 
     pub fn storage(&self) -> &DomainStorage {
@@ -80,13 +79,12 @@ impl LogCell {
 
     /// The verifier of the register's keepers' identities, as the cell CA's.
     pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
-        self.world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities()
+        self.keepers.verifier()
     }
 
-    /// The register as node `node` calls it.
-    pub fn handle(&self, node: u8) -> MemoryLog {
-        let scope = Self::scope();
-        MemoryLog::handle(&self.world, Self::key(node), NodeId(u128::from(node)), scope.cell, scope.pool, self.storage.parent_roots())
+    /// A fresh log client of node `node`.
+    pub fn handle(&self, node: u8) -> logkeeper::Log {
+        self.keepers.handle(node, self.storage.parent_roots())
     }
 
     /// `db_id`'s log, as node `node` calls the register through `log`.
@@ -105,14 +103,10 @@ impl LogCell {
         rtdb_log::KeeperTime::new(&self.observer(db_id))
     }
 
-    /// Sets the keepers' clocks so their verified witnessed interval is `[lower, upper]`.
+    /// Sets the keepers' clocks so their verified witnessed interval is `[lower, upper]`, neither bound before the one
+    /// last set.
     pub fn set_keeper_interval(&self, lower: i64, upper: i64) {
-        assert!(lower <= upper, "keeper interval lower bound must not exceed upper bound");
-        let mut world = self.world.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        world.set_time(lower);
-        world.skew(logkeeper_contract::KeeperId(1), 0);
-        world.skew(logkeeper_contract::KeeperId(2), upper.saturating_sub(lower));
-        world.skew(logkeeper_contract::KeeperId(3), 0);
+        self.keepers.set_interval(lower, upper);
     }
 
     /// A [`rtdb_log::KeeperTime`] whose clock always returns `Refusal::Unreachable`.
@@ -159,7 +153,7 @@ impl LogCell {
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
         let inherited = rtdb_fold_persisted::placed_roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
         let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
-            return Err(Anomaly::incorrect("rtdb.log-cell/fork-at", "A fork inherits a root its flush checkpointed"));
+            return Err(Anomaly::incorrect("rtdb.cell-logs/fork-at", "A fork inherits a root its flush checkpointed"));
         };
         let depth = inherited.depth()? + 1;
         let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
@@ -219,8 +213,8 @@ impl LogCell {
     }
 
     /// Node `node`'s writer of `db_id`. A parked database wakes from its root. An awake one is failed over: the keepers
-    /// stop hearing from the writer its head names, node `node` seals over that writer's segment and opens from what
-    /// the genesis walk finds. Node `node` sealing over its own segment is a restart on the same node.
+    /// stop hearing from the writer its head names and, `q` later, node `node` seals over that writer's segment and
+    /// opens from what the genesis walk finds. Node `node` sealing over its own segment is a restart on the same node.
     pub async fn writer(&self, db_id: Uuid, node: u8) -> Result<WriterHandle> {
         self.writer_on(db_id, node, Arc::new(self.handle(node))).await
     }
@@ -255,7 +249,7 @@ impl LogCell {
             }
             Head::Hot { writer, segment, .. } => {
                 if writer != Self::key(node) {
-                    self.world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).silence(writer);
+                    self.keepers.silence(segment, writer).await;
                 }
                 let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpoint_in(self.store.as_ref(), db_id, segment).await?;
                 let sealed = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint }).await.map_err(write_anomaly)?;
@@ -278,7 +272,7 @@ impl LogCell {
         match log.head_reads.feed(&log.db, at, 1).await.map_err(log_anomaly)? {
             Feed::Records { records, .. } => Ok(records.into_iter().find(|(position, _)| *position == at).map(|(_, record)| record)),
             Feed::History { .. } => {
-                Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.log-cell/below-root", "The position lies under a root"))
+                Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.cell-logs/below-root", "The position lies under a root"))
             }
         }
     }
@@ -290,7 +284,7 @@ impl LogCell {
         self.reader_opening(db_id, None).await
     }
 
-    /// A reader of `db_id` like [`LogCell::reader`] that opens from `root` rather than the root its head names, and
+    /// A reader of `db_id` like [`CellLogs::reader`] that opens from `root` rather than the root its head names, and
     /// folds every committed record above it: what a replica opening from an older retained root does.
     pub async fn reader_from(&self, db_id: Uuid, root: ColdRoot) -> Result<WriterHandle> {
         self.reader_opening(db_id, Some(root)).await
