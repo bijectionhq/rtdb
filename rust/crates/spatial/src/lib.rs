@@ -1,4 +1,5 @@
 pub mod plugin;
+pub mod postings;
 
 #[cfg(test)]
 use rtdb_lang::spatial as kernel;

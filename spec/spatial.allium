@@ -19,6 +19,16 @@ entity SpatialPostings {
     directory_digest: Bytes
     digest_valid: Boolean
     present: Boolean
+    -- Format 5: one owner's posting keys on the shared packed CowTree; puts whose location the kernel refuses are counted, not posted.
+    format_generation: Integer
+    refused_rows: Integer
+    last_routed_exact: Boolean
+}
+
+value SpatialClaimOperands {
+    -- The region, operation and optional radius of the claimed spatial_match conjunct, literal or bound parameter, resolved at read.
+    accepted: Boolean
+    has_cover: Boolean
 }
 
 ---- Rules
@@ -48,6 +58,34 @@ rule SpatialCandidatesNarrowExactResolution {
     ensures:
         for iid in visible_matches:
             candidates.contains(iid) and not snapshot.erased_iids.contains(iid)
+}
+
+rule DeclineSpatialPartition {
+    -- Pass K K-14: the reader declines whenever the exact route could answer differently or the cover cannot narrow:
+    -- operands the kernel refuses or nulls, a predicate with no cover (all, disjoint, outside, unknown, nearest),
+    -- an owner holding a refused location, or a live row the kernel refuses; the exact route then reports any refusal.
+    when: SpatialPartitionDeclined(postings, operands)
+    requires: not operands.accepted
+        or not operands.has_cover
+        or postings.refused_rows > 0
+        or not postings.present
+
+    ensures:
+        postings.last_routed_exact = true
+}
+
+rule AnswerSpatialPartitionFromCover {
+    -- A covered partition answers the iids with a posting key in the region's cover, live rows checked against the same cover.
+    when: SpatialPartitionAnswered(postings, operands)
+    requires: postings.present
+        and postings.digest_valid
+        and postings.format_generation == 5
+        and postings.refused_rows == 0
+        and operands.accepted
+        and operands.has_cover
+
+    ensures:
+        postings.last_routed_exact = false
 }
 
 ---- Invariants
