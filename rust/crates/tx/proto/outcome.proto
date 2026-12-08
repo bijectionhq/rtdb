@@ -2,11 +2,15 @@ syntax = "proto3";
 
 package rtdb.tx;
 
+import "registers.proto";
+
 // The tx outcome/retry family (Pass B §3.3, I04-05), owned by rtdb-tx: a transaction's record as its entry's
 // `rtdb.fold.TxBatch` section embeds it and a cross-shard share carries it, and its receipt as the receipts table
 // stores it.
 // The family has no version number: the TxBatch section's schema identity is derived over this file's descriptor, so a
 // change here is a new schema that a leader admits through `SchemaAdmitted` before it writes it.
+// The family also holds a transaction's canonical request (`GuardedWrite`), which a record carries as bytes, its logs
+// record and its retry fingerprint digests; a declared schema's column types are rtdb-fold-persisted's `LogicalFields`.
 
 message Empty {}
 
@@ -431,4 +435,563 @@ message TransactionRecord {
   optional sint64 commit_ts = 7;
   optional bytes request = 8;
   optional bytes adapter_frame = 9;
+}
+
+// ---- The typed-table vocabulary of an adapter submission (`dev/doc/typed-tables.adoc`).
+
+// A typed table, `schema.name`.
+message TypedTable {
+  optional string schema = 1;
+  optional string name = 2;
+}
+
+// One typed value: a float keeps its bits, and a struct's fields are in name order.
+message TypedValue {
+  message Vector {
+    repeated fixed32 components = 1;
+  }
+  message Point {
+    optional fixed64 lon = 1;
+    optional fixed64 lat = 2;
+  }
+  message List {
+    repeated TypedValue values = 1;
+  }
+  message Field {
+    optional string name = 1;
+    optional TypedValue value = 2;
+  }
+  message Struct {
+    repeated Field fields = 1;
+  }
+  oneof kind {
+    Empty null = 1;
+    bool bool = 2;
+    sint64 int64 = 3;
+    fixed64 float64 = 4;
+    string utf8 = 5;
+    bytes binary = 6;
+    sint64 timestamp = 7;
+    bytes id = 8;
+    Vector vector = 9;
+    Point point = 10;
+    List list = 11;
+    Struct struct = 12;
+  }
+}
+
+// A row version's valid time `[from, to)` in microseconds.
+message TypedValidTime {
+  optional sint64 from = 1;
+  optional sint64 to = 2;
+}
+
+message TypedColumnType {
+  message Fields {
+    repeated TypedFieldType fields = 1;
+  }
+  oneof kind {
+    Empty bool = 1;
+    Empty int64 = 2;
+    Empty float64 = 3;
+    Empty utf8 = 4;
+    Empty binary = 5;
+    Empty timestamp = 6;
+    Empty id = 7;
+    uint32 vector_dims = 8;
+    Empty point = 9;
+    TypedColumnType list = 10;
+    Fields struct = 11;
+  }
+}
+
+message TypedFieldType {
+  optional string name = 1;
+  optional TypedColumnType column_type = 2;
+  optional bool nullable = 3;
+}
+
+message TypedColumnDef {
+  optional string name = 1;
+  optional TypedColumnType column_type = 2;
+  optional bool nullable = 3;
+  optional TypedValue backfill = 4;
+}
+
+message TypedIndexDef {
+  message Ordered {
+    repeated string columns = 1;
+  }
+  optional string name = 1;
+  oneof kind {
+    Ordered ordered = 2;
+    string text = 3;
+    string vector = 4;
+    string spatial = 5;
+  }
+}
+
+// A typed table's whole definition.
+message TypedTableDef {
+  optional TypedTable table = 1;
+  repeated TypedColumnDef columns = 2;
+  repeated TypedIndexDef indexes = 3;
+  optional bool valid_time = 4;
+  optional bool expires = 5;
+}
+
+message TypedColumn {
+  oneof kind {
+    Empty id = 1;
+    Empty units = 2;
+    Empty valid_from = 3;
+    Empty valid_to = 4;
+    Empty expires = 5;
+    string field = 6;
+  }
+}
+
+enum CompareOp {
+  COMPARE_OP_UNSPECIFIED = 0;
+  COMPARE_OP_EQ = 1;
+  COMPARE_OP_NE = 2;
+  COMPARE_OP_LT = 3;
+  COMPARE_OP_LE = 4;
+  COMPARE_OP_GT = 5;
+  COMPARE_OP_GE = 6;
+}
+
+enum KeysetSide {
+  KEYSET_SIDE_UNSPECIFIED = 0;
+  KEYSET_SIDE_AFTER = 1;
+  KEYSET_SIDE_THROUGH = 2;
+}
+
+message OrderKey {
+  optional TypedColumn column = 1;
+  optional bool descending = 2;
+}
+
+// A `where` tree over one typed table's columns.
+message Filter {
+  message Compare {
+    optional TypedColumn column = 1;
+    optional CompareOp op = 2;
+    optional TypedValue value = 3;
+  }
+  message In {
+    optional TypedColumn column = 1;
+    repeated TypedValue values = 2;
+  }
+  message Prefix {
+    optional TypedColumn column = 1;
+    optional TypedValue prefix = 2;
+  }
+  message Contains {
+    optional TypedColumn column = 1;
+    optional TypedValue value = 2;
+  }
+  message Keyset {
+    repeated OrderKey order = 1;
+    repeated TypedValue key = 2;
+    optional KeysetSide side = 3;
+  }
+  message Filters {
+    repeated Filter filters = 1;
+  }
+  oneof kind {
+    Compare compare = 1;
+    In in = 2;
+    Prefix prefix = 3;
+    TypedColumn is_null = 4;
+    Contains contains = 5;
+    Keyset keyset = 6;
+    Filters and = 7;
+    Filters or = 8;
+    Filter not = 9;
+  }
+}
+
+message ValidSelect {
+  oneof kind {
+    Empty all = 1;
+    sint64 at = 2;
+    TypedValidTime overlaps = 3;
+  }
+}
+
+// The rows of one typed table, at named places or place families or at every place, that satisfy an optional filter;
+// places and families ascending and distinct.
+message Predicate {
+  optional TypedTable table = 1;
+  repeated bytes places = 2;
+  repeated bytes families = 3;
+  optional ValidSelect valid = 4;
+  optional Filter filter = 5;
+}
+
+message TypedGuard {
+  message Unchanged {
+    optional Predicate predicate = 1;
+    optional uint64 since = 2;
+  }
+  oneof kind {
+    Unchanged unchanged = 1;
+    Predicate absent = 2;
+  }
+}
+
+message Instant {
+  oneof kind {
+    sint64 at = 1;
+    sint64 commit_time_plus_micros = 2;
+  }
+}
+
+message Term {
+  oneof kind {
+    TypedValue value = 1;
+    sint64 commit_time_plus_micros = 2;
+    Empty commit_position = 3;
+  }
+}
+
+message TermColumn {
+  optional string name = 1;
+  optional Term term = 2;
+}
+
+// One row version to write; its units ascending and distinct, its columns in name order.
+message PutRow {
+  optional bytes id = 1;
+  optional bytes place = 2;
+  repeated bytes units = 3;
+  optional Instant valid_from = 4;
+  optional Instant valid_to = 5;
+  optional Instant expires = 6;
+  repeated TermColumn columns = 7;
+}
+
+enum Overflow {
+  OVERFLOW_UNSPECIFIED = 0;
+  OVERFLOW_REFUSE = 1;
+  OVERFLOW_CLAMP = 2;
+}
+
+message BoundedAdd {
+  optional TypedTable table = 1;
+  optional bytes place = 2;
+  optional bytes id = 3;
+  optional string column = 4;
+  optional sint64 delta = 5;
+  optional sint64 min = 6;
+  optional sint64 max = 7;
+  optional Overflow overflow = 8;
+}
+
+message LegalHold {
+  optional bytes id = 1;
+  optional bytes place = 2;
+}
+
+message EraseUnits {
+  repeated bytes units = 1;
+  optional bytes permit = 2;
+  optional LegalHold hold = 3;
+}
+
+message DeadlineEdit {
+  message Move {
+    optional bytes event_id = 1;
+    optional sint64 at_micros = 2;
+  }
+  oneof kind {
+    sint64 set_at_micros = 1;
+    Move move = 2;
+    bytes cancel = 3;
+  }
+}
+
+message RowDeadlineEdit {
+  optional RowDeadlineAddress address = 1;
+  optional DeadlineEdit edit = 2;
+}
+
+message Mutation {
+  message DropTable {
+    optional TypedTable table = 1;
+    optional bytes permit = 2;
+  }
+  message Put {
+    optional TypedTable table = 1;
+    optional PutRow row = 2;
+  }
+  message Delete {
+    optional TypedTable table = 1;
+    optional bytes place = 2;
+    optional bytes id = 3;
+  }
+  oneof kind {
+    TypedTableDef define = 1;
+    DropTable drop_table = 2;
+    Put put = 3;
+    Delete delete = 4;
+    BoundedAdd add = 5;
+    EraseUnits erase = 6;
+    RowDeadlineEdit row_deadline = 7;
+  }
+}
+
+message Alternative {
+  message Guards {
+    repeated TypedGuard guards = 1;
+  }
+  message Adds {
+    repeated BoundedAdd adds = 1;
+  }
+  oneof condition {
+    Guards guards = 1;
+    Adds adds = 2;
+  }
+  repeated Mutation on_false = 3;
+}
+
+message HistoryWindow {
+  message Between {
+    optional sint64 not_before = 1;
+    optional sint64 before = 2;
+  }
+  oneof kind {
+    sint64 not_before = 1;
+    sint64 before = 2;
+    Between between = 3;
+  }
+}
+
+// An application's guarded batch over typed tables, as `rtdb.data.v1` submits it.
+message Submit {
+  optional bytes database_id = 1;
+  optional bytes retry_key = 2;
+  repeated TypedGuard guards = 3;
+  repeated Mutation ops = 4;
+  optional Alternative alternative = 5;
+  optional HistoryWindow within = 6;
+}
+
+// ---- The canonical request.
+
+// The key an admission reads from a request's canonical bytes: `GuardedWrite.key`'s field, every other field skipped.
+message RequestKey {
+  optional bytes key = 1;
+}
+
+message Window {
+  optional sint64 not_before = 1;
+  optional sint64 before = 2;
+  optional sint64 not_after = 3;
+}
+
+message CountRange {
+  optional TableRef table = 1;
+  optional string index = 2;
+  optional bytes lower = 3;
+  optional bytes upper = 4;
+  optional sint64 valid_at = 5;
+  optional uint64 n = 6;
+}
+
+enum When {
+  WHEN_UNSPECIFIED = 0;
+  WHEN_BEFORE = 1;
+  WHEN_AFTER = 2;
+}
+
+message Guard {
+  message Version {
+    optional TableRef table = 1;
+    optional EntityId id = 2;
+    optional sint64 valid_at = 3;
+    oneof expect {
+      Empty absent = 4;
+      Empty present = 5;
+      Cut written = 6;
+    }
+  }
+  message CountAtMost {
+    optional CountRange range = 1;
+    optional When when = 2;
+  }
+  oneof kind {
+    bytes unchanged = 1;
+    Version version = 2;
+    CountAtMost count_at_most = 3;
+  }
+}
+
+// A valid time: an interval, or bounds of which at least one is relative to the transaction's time.
+message ValidTime {
+  message Bound {
+    oneof kind {
+      sint64 instant = 1;
+      sint64 transaction_micros = 2;
+    }
+  }
+  message Relative {
+    optional Bound from = 1;
+    optional Bound to = 2;
+  }
+  oneof kind {
+    ValidInterval literal = 1;
+    Relative relative = 2;
+  }
+}
+
+message RequestCell {
+  optional string name = 1;
+  oneof kind {
+    Value value = 2;
+    Empty tx_time = 3;
+    Empty tx_basis = 4;
+  }
+}
+
+// A row a put writes; its cells in name order.
+message RequestRow {
+  optional EntityId id = 1;
+  optional ValidTime valid = 2;
+  repeated RequestCell cells = 3;
+}
+
+message PlacedEntity {
+  optional EntityId id = 1;
+  optional EntityId locality = 2;
+}
+
+message RowEffect {
+  message Put {
+    optional TableRef table = 1;
+    repeated RequestRow rows = 2;
+    optional bool if_absent = 3;
+  }
+  message Delete {
+    optional TableRef table = 1;
+    repeated EntityId ids = 2;
+    optional ValidTime valid = 3;
+  }
+  message DeletePlaced {
+    optional TableRef table = 1;
+    repeated PlacedEntity rows = 2;
+    optional ValidTime valid = 3;
+  }
+  message Erase {
+    optional TableRef table = 1;
+    repeated EntityId ids = 2;
+    optional bytes permit_digest = 3;
+  }
+  message ErasePlaced {
+    optional TableRef table = 1;
+    repeated PlacedEntity rows = 2;
+    optional bytes permit_digest = 3;
+  }
+  oneof kind {
+    Put put = 1;
+    Delete delete = 2;
+    DeletePlaced delete_placed = 3;
+    Erase erase = 4;
+    ErasePlaced erase_placed = 5;
+  }
+}
+
+message IndexDefinition {
+  optional string name = 1;
+  optional string column = 2;
+  repeated string additional_columns = 3;
+}
+
+message SideIndexDeclaration {
+  optional string name = 1;
+  optional string kind = 2;
+  repeated string columns = 3;
+  repeated string partition_columns = 4;
+  optional bytes spec = 5;
+}
+
+message GroupEquals {
+  optional string column = 1;
+  optional bytes value = 2;
+}
+
+// A grouped count constraint; its equalities in column order.
+message GroupedCount {
+  optional string column = 1;
+  optional uint32 prefix_bytes = 2;
+  repeated GroupEquals equals = 3;
+  optional sint64 valid_at = 4;
+  optional uint64 n = 5;
+}
+
+enum HistoryAccess {
+  HISTORY_ACCESS_UNSPECIFIED = 0;
+  HISTORY_ACCESS_CURRENT = 1;
+  HISTORY_ACCESS_ARCHIVE = 2;
+}
+
+message Declaration {
+  message Ttl {
+    optional uint64 micros = 1;
+  }
+  message Constraint {
+    optional string name = 1;
+    optional CountRange range = 2;
+  }
+  message GroupedConstraint {
+    optional string name = 1;
+    optional GroupedCount rule = 2;
+  }
+  oneof kind {
+    rtdb.fold.LogicalFields schema = 1;
+    IndexDefinition index = 2;
+    SideIndexDeclaration side_index = 3;
+    Ttl ttl = 4;
+    Constraint constraint = 5;
+    GroupedConstraint grouped_constraint = 6;
+    Empty drop = 7;
+    string visibility = 8;
+    Empty single_label_per_tx = 9;
+    Empty erasable = 10;
+    HistoryAccess history = 11;
+    string drop_index = 12;
+    PlacementClass place = 13;
+  }
+}
+
+message CatalogEffect {
+  optional TableRef table = 1;
+  optional Declaration declare = 2;
+}
+
+// One branch of a guarded write: its catalog effects, then its row effects, each in order.
+message Effects {
+  repeated CatalogEffect catalog = 1;
+  repeated RowEffect rows = 2;
+}
+
+message AdapterSubmission {
+  optional bytes principal = 1;
+  optional Submit submit = 2;
+}
+
+// A transaction's request as its canonical bytes encode it (Pass E): its key first, then its required features
+// (ascending and distinct), window, guards, branches, requirements and adapter submission. An anchored request's
+// canonical bytes are the anchor tag and place ahead of this message (`transact.rs`); every message here has exactly
+// one encoding, and a decoder refuses bytes that do not re-encode to themselves.
+message GuardedWrite {
+  optional bytes key = 1;
+  repeated string require = 2;
+  optional Window window = 3;
+  repeated Guard guards = 4;
+  optional Effects then = 5;
+  optional Effects otherwise = 6;
+  repeated Guard requires = 7;
+  optional AdapterSubmission adapter = 8;
 }

@@ -1,5 +1,7 @@
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 
+use prost::Message as _;
+
 use super::db_writer::{ReceiptRow, Version, visible};
 use super::*;
 
@@ -100,7 +102,8 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
         requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Place::Home,
     };
     let bytes = home.canonical_request().unwrap();
-    assert_eq!(bytes.as_bytes(), encoding::encode(&home).unwrap().as_slice(), "a home request's canonical bytes are its payload");
+    assert_eq!(bytes.as_bytes(), crate::family::request::guarded_write(&home).encode_to_vec().as_slice(),
+        "a home request's canonical bytes are its message");
     assert_eq!(bytes.anchor(), Place::Home);
 
     let anchored = GuardedWrite { anchor: Place::At([0x15, 0xb7, 0x45, 0x9a]), ..home.clone() };
@@ -116,6 +119,94 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
 
     let truncated = &canonical.as_bytes()[..canonical.as_bytes().len() - bytes.as_bytes().len() - 1];
     assert!(GuardedWrite::decode_canonical_request(truncated).is_err());
+}
+
+#[test]
+fn no_canonical_message_begins_with_the_anchor_tag_s_first_byte() {
+    let message = crate::family::request::guarded_write(&request_value(vec![4; 16]));
+    assert_eq!(message.encode_to_vec()[0], 0x0a, "the key, field 1 as bytes, is encoded first");
+    assert_eq!(ANCHOR_CANONICAL[0] & 7, 7, "the anchor tag's first byte names wire type 7, which no protobuf key takes");
+    assert!(crate::family::proto::RequestKey::decode(ANCHOR_CANONICAL).is_err());
+}
+
+fn request_value(key: Vec<u8>) -> GuardedWrite {
+    use crate::adapter_request::{Mutation, Submit};
+    use crate::typed::model::TableName;
+    let table = TableRef::new("public", "docs");
+    let cells = StructFields::from([
+        ("z".to_owned(), Cell::TxTime),
+        ("_id".to_owned(), Cell::Value(Value::Utf8("a".into()))),
+        ("a".to_owned(), Cell::Value(Value::F64(-0.0))),
+    ]);
+    GuardedWrite {
+        key,
+        require: vec![LINEARIZABLE.into(), RELATIVE_VALID_TIME.into(), LINEARIZABLE.into()],
+        window: Window { not_before: Some(Timestamp(1)), before: None, not_after: Some(Timestamp(9)) },
+        guards: vec![
+            Guard::Unchanged(rtdb_keys::claims::Claim::from_bytes(vec![1, 2])),
+            Guard::Version { table: table.clone(), id: EntityId::Integer(-3), valid_at: Some(Timestamp(4)), expect: super::Version::Written(Basis::new([7; 16], 3)) },
+        ],
+        then: Effects {
+            catalog: vec![
+                CatalogEffect::Declare { table: table.clone(), change: Declaration::Schema(StructFields::from([("a".to_owned(), LogicalType::Null)])) },
+                CatalogEffect::Declare { table: table.clone(), change: Declaration::GroupedConstraint {
+                    name: "one".into(),
+                    rule: GroupedCount { column: "g".into(), prefix_bytes: Some(4), equals: [("k".to_owned(), vec![1])].into(), valid_at: None, n: 1 },
+                } },
+                CatalogEffect::Declare { table: table.clone(), change: Declaration::History(rtdb_fold_persisted::meta::HistoryAccess::Archive) },
+            ],
+            rows: vec![
+                RowEffect::Put { table: table.clone(), rows: vec![Row {
+                    id: EntityId::String("a".into()),
+                    valid: Some(ValidTime::Relative { from: ValidTimeBound::TransactionMicros(-5), to: ValidTimeBound::Instant(Timestamp::MAX) }),
+                    cells,
+                }], if_absent: true },
+                RowEffect::ErasePlaced { table: table.clone(), rows: vec![PlacedEntity { id: EntityId::Uuid([2; 16]), locality: EntityId::Binary(vec![3]) }], permit_digest: Some([5; 32]) },
+            ],
+        },
+        otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
+        requires: Vec::new(),
+        adapter: Some(AdapterSubmission { principal: [6; 32], submit: Submit {
+            database_id: [3; 32], retry_key: vec![5; 16], guards: Vec::new(),
+            ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
+            alternative: None, within: None,
+        } }),
+        request_digest: None, request_memory: None, anchor: Place::Home,
+    }
+}
+
+#[test]
+fn a_canonical_request_decodes_to_the_request_it_encodes_and_has_one_encoding() {
+    let request = request_value(vec![4; 16]);
+    let canonical = request.canonical_request().unwrap();
+    let decoded = canonical.decode().unwrap();
+    assert_eq!(decoded.canonical_request().unwrap(), canonical);
+    assert_eq!(decoded.require, vec![LINEARIZABLE.to_owned(), RELATIVE_VALID_TIME.to_owned()], "features ascending and distinct");
+    let RowEffect::Put { rows, .. } = &decoded.then.rows[0] else { panic!("a put") };
+    assert_eq!(rows[0].cells.keys().map(String::as_str).collect::<Vec<_>>(), ["_id", "a", "z"], "cells in name order");
+    assert_eq!(decoded.adapter.as_ref().unwrap().submit, request.adapter.as_ref().unwrap().submit);
+}
+
+#[test]
+fn bytes_that_do_not_re_encode_to_themselves_are_not_a_canonical_request() {
+    let mut message = crate::family::request::guarded_write(&request_value(vec![4; 16]));
+    message.require.reverse();
+    let unsorted = message.encode_to_vec();
+    assert_eq!(GuardedWrite::decode_canonical_request(&unsorted).unwrap_err().code, "rtdb/transaction-encoding");
+    let mut message = crate::family::request::guarded_write(&request_value(vec![4; 16]));
+    message.then.as_mut().unwrap().rows[0].kind = Some(crate::family::proto::row_effect::Kind::Put(crate::family::proto::row_effect::Put {
+        table: Some(crate::family::table_ref(&TableRef::new("public", "docs"))),
+        rows: vec![crate::family::proto::RequestRow {
+            id: Some(crate::family::entity_id(&EntityId::String("a".into()))),
+            valid: None,
+            cells: ["b", "a"].map(|name| crate::family::proto::RequestCell {
+                name: Some(name.into()), kind: Some(crate::family::proto::request_cell::Kind::TxBasis(crate::family::proto::Empty {})),
+            }).into(),
+        }],
+        if_absent: Some(false),
+    }));
+    assert_eq!(GuardedWrite::decode_canonical_request(&message.encode_to_vec()).unwrap_err().code, "rtdb/transaction-encoding");
+    assert_eq!(GuardedWrite::decode_canonical_request(&[0x0a]).unwrap_err().code, "rtdb/transaction-encoding");
 }
 
 #[test]

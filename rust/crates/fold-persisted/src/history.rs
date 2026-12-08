@@ -31,7 +31,7 @@ pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
-pub use snapshots::{CatalogHead, HeadCut, HeadWitness};
+pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
 pub use shard_placement::{
     OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, VersionLease,
 };

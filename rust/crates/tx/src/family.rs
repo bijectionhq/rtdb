@@ -1,5 +1,6 @@
 //! The tx outcome/retry family's protobuf schema (Pass B §3.3, I04-05): the messages `proto/outcome.proto` generates,
-//! and the codecs of the shared values they carry.
+//! and the codecs of the shared values they carry: a transaction's canonical request (`request`) and the typed-table
+//! vocabulary of an adapter submission (`typed`).
 //!
 //! A decoder refuses bytes that leave out a field its value needs, or that hold a value its type does not admit, with
 //! [`INVALID`]: a family is schema-first, so nothing it reads is defaulted.
@@ -21,6 +22,9 @@ use rtdb_value::{
 pub(crate) mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.tx.rs"));
 }
+
+pub(crate) mod request;
+pub(crate) mod typed;
 
 /// The code a record of the family that does not decode, or that holds a value its type does not admit, is refused
 /// with.
@@ -152,6 +156,9 @@ fn time_unit_of(unit: Option<i32>) -> Result<TimeUnit> {
         Ok(proto::TimeUnit::Unspecified) | Err(_) => Err(invalid("A tx outcome record names no time unit")),
     }
 }
+
+/// A message field prost boxes where its message reaches itself, read as the message either way.
+fn unboxed<T>(value: impl Into<Box<T>>) -> T { *value.into() }
 
 fn narrow<S, T: TryFrom<S>>(value: S, name: &str) -> Result<T> {
     T::try_from(value).map_err(|_| invalid(format!("A tx outcome record's {name} is out of its type's range")))

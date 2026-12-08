@@ -13,7 +13,6 @@ use sha2::{Digest as _, Sha256};
 use crate::{
     system_time::TimeRefusal,
     time::{self, SystemTime},
-    transact::encoding,
 };
 
 mod bounded_add;
@@ -583,10 +582,12 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
     Ok(BatchOutcome::Writes { branch, writes, adds, row_deadlines, erasures })
 }
 
+/// SHA-256 of the submission's `rtdb.tx.Submit` message, which has one encoding, under its domain tag.
 pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
+    use prost::Message as _;
     let mut digest = Sha256::new();
     digest.update(b"rtdb.data.v1/submit\0");
-    encoding::encode_into(&mut digest, submit).map_err(|_| Refusal::EvidenceUnavailable)?;
+    digest.update(crate::family::typed::submit(submit).encode_to_vec());
     Ok(digest.finalize().into())
 }
 

@@ -575,6 +575,12 @@ fn decode_table_schema(schema: proto::TableSchemaEntry) -> Result<TableSchema> {
     })
 }
 
+/// `fields` as the `rtdb.fold.LogicalFields` message, which rtdb-tx's outcome family carries a declared schema as.
+pub fn logical_fields(fields: &StructFields<LogicalType>) -> proto::LogicalFields { encode_fields(fields) }
+
+/// The fields `fields` carries, refusing a field named twice.
+pub fn logical_fields_of(fields: proto::LogicalFields) -> Result<StructFields<LogicalType>> { decode_fields(fields) }
+
 fn encode_fields(fields: &StructFields<LogicalType>) -> proto::LogicalFields {
     proto::LogicalFields {
         fields: fields.iter().map(|(name, ty)| proto::LogicalField {

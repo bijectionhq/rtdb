@@ -73,16 +73,9 @@ impl ResolvedTransact {
         if self.receipt_namespace == Some(crate::request::receipt_namespace()) {
             return super::decide::source::validate_admission(self);
         }
-        // The leading fields of `GuardedWrite`, in its declaration order.
-        #[derive(Deserialize)]
-        struct AdmissionFields {
-            key: Vec<u8>,
-            _require: Vec<String>,
-        }
-
         if let Some(request) = &self.request {
-            let fields: AdmissionFields =
-                encoding::decode_prefix(request.payload()).map_err(|_| invalid_record())?;
+            // The request's key alone: `RequestKey` names `GuardedWrite.key`'s field and skips every other.
+            let key = proto::RequestKey::decode(request.payload()).ok().and_then(|fields| fields.key).ok_or_else(invalid_record)?;
             let time_matches = match &self.adapter_frame {
                 Some(bytes) => {
                     let frame = crate::adapter::SubmitFrame::decode(bytes)?;
@@ -90,7 +83,7 @@ impl ResolvedTransact {
                 }
                 None => self.admitted_at <= self.receipt.system_time,
             };
-            if fields.key != self.receipt.key || !time_matches {
+            if key != self.receipt.key || !time_matches {
                 return Err(invalid_record());
             }
         }

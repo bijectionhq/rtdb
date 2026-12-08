@@ -1,0 +1,720 @@
+//! The typed-table vocabulary of an adapter submission as the tx outcome/retry family carries it: its values, tables,
+//! definitions and predicates, and the [`Submit`] a canonical request carries and the adapter fingerprint digests.
+//!
+//! Every set travels ascending and every map in key order, so a value has one encoding; a decoder refuses a repeated
+//! member of a set or key of a map, and a value its type does not admit, with [`super::INVALID`].
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bytes::Bytes;
+use rtdb_value::{error::Result, timestamp::Timestamp};
+
+use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
+use crate::adapter_request::{
+    Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, Guard, HistoryWindow, Hold, Instant,
+    Key, Mutation, Overflow, PutRow, RowDeadlineAddress, RowDeadlineEdit, Submit, Term,
+};
+use crate::typed::{
+    filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
+    model::{
+        ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, TableDef, TableName, ValidTime, Value,
+    },
+};
+
+pub(crate) fn table(table: &TableName) -> proto::TypedTable {
+    proto::TypedTable { schema: Some(table.schema.clone()), name: Some(table.name.clone()) }
+}
+
+pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableName> {
+    let table = required(table, "a typed table")?;
+    let schema = required(table.schema, "a typed table's schema")?;
+    let name = required(table.name, "a typed table's name")?;
+    TableName::new(&schema, &name).ok_or_else(|| invalid("A typed table is app.<name> or sys.<name>"))
+}
+
+/// `members` as the family carries a set: ascending, each once.
+pub(crate) fn set(members: &BTreeSet<Vec<u8>>) -> Vec<Vec<u8>> { members.iter().cloned().collect() }
+
+/// The set `members` carries, refusing a member carried twice.
+pub(crate) fn set_of(members: Vec<Vec<u8>>, name: &str) -> Result<BTreeSet<Vec<u8>>> {
+    let count = members.len();
+    let set: BTreeSet<_> = members.into_iter().collect();
+    if set.len() != count {
+        return Err(invalid(format!("A tx outcome record names one member of {name} twice")));
+    }
+    Ok(set)
+}
+
+pub(crate) fn value(value: &Value) -> proto::TypedValue {
+    use proto::typed_value::{Field, Kind, List, Point, Struct, Vector};
+    let kind = match value {
+        Value::Null => Kind::Null(proto::Empty {}),
+        Value::Bool(value) => Kind::Bool(*value),
+        Value::Int64(value) => Kind::Int64(*value),
+        Value::Float64(F64(value)) => Kind::Float64(value.to_bits()),
+        Value::Utf8(value) => Kind::Utf8(value.clone()),
+        Value::Binary(value) => Kind::Binary(value.clone()),
+        Value::Timestamp(value) => Kind::Timestamp(*value),
+        Value::Id(value) => Kind::Id(value.clone()),
+        Value::Vector(components) => Kind::Vector(Vector { components: components.iter().map(|F32(component)| component.to_bits()).collect() }),
+        Value::Point { lon: F64(lon), lat: F64(lat) } => Kind::Point(Point { lon: Some(lon.to_bits()), lat: Some(lat.to_bits()) }),
+        Value::List(values) => Kind::List(List { values: values.iter().map(self::value).collect() }),
+        Value::Struct(fields) => Kind::Struct(Struct {
+            fields: fields.iter().map(|(name, value)| Field { name: Some(name.clone()), value: Some(self::value(value)) }).collect(),
+        }),
+    };
+    proto::TypedValue { kind: Some(kind) }
+}
+
+pub(crate) fn value_of(value: Option<proto::TypedValue>) -> Result<Value> {
+    use proto::typed_value::Kind;
+    Ok(match required(required(value, "a typed value")?.kind, "a typed value's kind")? {
+        Kind::Null(_) => Value::Null,
+        Kind::Bool(value) => Value::Bool(value),
+        Kind::Int64(value) => Value::Int64(value),
+        Kind::Float64(bits) => Value::Float64(F64(f64::from_bits(bits))),
+        Kind::Utf8(value) => Value::Utf8(value),
+        Kind::Binary(value) => Value::Binary(value),
+        Kind::Timestamp(value) => Value::Timestamp(value),
+        Kind::Id(value) => Value::Id(value),
+        Kind::Vector(vector) => Value::Vector(vector.components.into_iter().map(|bits| F32(f32::from_bits(bits))).collect()),
+        Kind::Point(point) => Value::Point {
+            lon: F64(f64::from_bits(required(point.lon, "a point's longitude")?)),
+            lat: F64(f64::from_bits(required(point.lat, "a point's latitude")?)),
+        },
+        Kind::List(list) => Value::List(list.values.into_iter().map(|item| value_of(Some(item))).collect::<Result<_>>()?),
+        Kind::Struct(fields) => {
+            let mut decoded = BTreeMap::new();
+            for field in fields.fields {
+                if decoded.insert(required(field.name, "a struct field's name")?, value_of(field.value)?).is_some() {
+                    return Err(invalid("A tx outcome record names one typed struct field twice"));
+                }
+            }
+            Value::Struct(decoded)
+        }
+    })
+}
+
+fn values_of(values: Vec<proto::TypedValue>) -> Result<Vec<Value>> {
+    values.into_iter().map(|item| value_of(Some(item))).collect()
+}
+
+pub(crate) fn valid_time(valid: ValidTime) -> proto::TypedValidTime {
+    proto::TypedValidTime { from: Some(valid.from), to: valid.to }
+}
+
+pub(crate) fn valid_time_of(valid: Option<proto::TypedValidTime>) -> Result<ValidTime> {
+    let valid = required(valid, "a typed valid time")?;
+    Ok(ValidTime { from: required(valid.from, "a typed valid time's start")?, to: valid.to })
+}
+
+fn column_type(ty: &ColumnType) -> proto::TypedColumnType {
+    use proto::typed_column_type::{Fields, Kind};
+    let kind = match ty {
+        ColumnType::Bool => Kind::Bool(proto::Empty {}),
+        ColumnType::Int64 => Kind::Int64(proto::Empty {}),
+        ColumnType::Float64 => Kind::Float64(proto::Empty {}),
+        ColumnType::Utf8 => Kind::Utf8(proto::Empty {}),
+        ColumnType::Binary => Kind::Binary(proto::Empty {}),
+        ColumnType::Timestamp => Kind::Timestamp(proto::Empty {}),
+        ColumnType::Id => Kind::Id(proto::Empty {}),
+        ColumnType::Vector { dims } => Kind::VectorDims(u32::from(*dims)),
+        ColumnType::Point => Kind::Point(proto::Empty {}),
+        ColumnType::List(item) => Kind::List(column_type(item).into()),
+        ColumnType::Struct(fields) => Kind::Struct(Fields {
+            fields: fields.iter().map(|field| proto::TypedFieldType {
+                name: Some(field.name.clone()), column_type: Some(column_type(&field.ty)), nullable: Some(field.nullable),
+            }).collect(),
+        }),
+    };
+    proto::TypedColumnType { kind: Some(kind) }
+}
+
+fn column_type_of(ty: Option<proto::TypedColumnType>) -> Result<ColumnType> {
+    use proto::typed_column_type::Kind;
+    Ok(match required(required(ty, "a column type")?.kind, "a column type's kind")? {
+        Kind::Bool(_) => ColumnType::Bool,
+        Kind::Int64(_) => ColumnType::Int64,
+        Kind::Float64(_) => ColumnType::Float64,
+        Kind::Utf8(_) => ColumnType::Utf8,
+        Kind::Binary(_) => ColumnType::Binary,
+        Kind::Timestamp(_) => ColumnType::Timestamp,
+        Kind::Id(_) => ColumnType::Id,
+        Kind::VectorDims(dims) => ColumnType::Vector { dims: narrow(dims, "vector width")? },
+        Kind::Point(_) => ColumnType::Point,
+        Kind::List(item) => ColumnType::List(Box::new(column_type_of(Some(unboxed::<proto::TypedColumnType>(item)))?)),
+        Kind::Struct(fields) => ColumnType::Struct(fields.fields.into_iter().map(|field| Ok(FieldType {
+            name: required(field.name, "a struct field type's name")?,
+            ty: column_type_of(field.column_type)?,
+            nullable: required(field.nullable, "a struct field type's nullability")?,
+        })).collect::<Result<_>>()?),
+    })
+}
+
+pub(crate) fn table_def(def: &TableDef) -> proto::TypedTableDef {
+    use proto::typed_index_def::{Kind, Ordered};
+    proto::TypedTableDef {
+        table: Some(table(&def.table)),
+        columns: def.columns.iter().map(|column| proto::TypedColumnDef {
+            name: Some(column.name.clone()),
+            column_type: Some(column_type(&column.ty)),
+            nullable: Some(column.nullable),
+            backfill: column.backfill.as_ref().map(value),
+        }).collect(),
+        indexes: def.indexes.iter().map(|index| proto::TypedIndexDef {
+            name: Some(index.name.clone()),
+            kind: Some(match &index.kind {
+                IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
+                IndexKind::Text { column } => Kind::Text(column.clone()),
+                IndexKind::Vector { column } => Kind::Vector(column.clone()),
+                IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
+            }),
+        }).collect(),
+        valid_time: Some(def.valid_time),
+        expires: Some(def.expires),
+    }
+}
+
+pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef> {
+    use proto::typed_index_def::Kind;
+    let def = required(def, "a typed table definition")?;
+    Ok(TableDef {
+        table: table_name_of(def.table)?,
+        columns: def.columns.into_iter().map(|column| Ok(ColumnDef {
+            name: required(column.name, "a column's name")?,
+            ty: column_type_of(column.column_type)?,
+            nullable: required(column.nullable, "a column's nullability")?,
+            backfill: column.backfill.map(|backfill| value_of(Some(backfill))).transpose()?,
+        })).collect::<Result<_>>()?,
+        indexes: def.indexes.into_iter().map(|index| Ok(IndexDef {
+            name: required(index.name, "an index's name")?,
+            kind: match required(index.kind, "an index's kind")? {
+                Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
+                Kind::Text(column) => IndexKind::Text { column },
+                Kind::Vector(column) => IndexKind::Vector { column },
+                Kind::Spatial(column) => IndexKind::Spatial { column },
+            },
+        })).collect::<Result<_>>()?,
+        valid_time: required(def.valid_time, "a definition's valid-time flag")?,
+        expires: required(def.expires, "a definition's expiry flag")?,
+    })
+}
+
+fn column(column: &Column) -> proto::TypedColumn {
+    use proto::typed_column::Kind;
+    let kind = match column {
+        Column::Id => Kind::Id(proto::Empty {}),
+        Column::Units => Kind::Units(proto::Empty {}),
+        Column::ValidFrom => Kind::ValidFrom(proto::Empty {}),
+        Column::ValidTo => Kind::ValidTo(proto::Empty {}),
+        Column::Expires => Kind::Expires(proto::Empty {}),
+        Column::Field(name) => Kind::Field(name.clone()),
+    };
+    proto::TypedColumn { kind: Some(kind) }
+}
+
+fn column_of(column: Option<proto::TypedColumn>) -> Result<Column> {
+    use proto::typed_column::Kind;
+    Ok(match required(required(column, "a predicate's column")?.kind, "a predicate column's kind")? {
+        Kind::Id(_) => Column::Id,
+        Kind::Units(_) => Column::Units,
+        Kind::ValidFrom(_) => Column::ValidFrom,
+        Kind::ValidTo(_) => Column::ValidTo,
+        Kind::Expires(_) => Column::Expires,
+        Kind::Field(name) => Column::Field(name),
+    })
+}
+
+fn compare(op: Compare) -> i32 {
+    (match op {
+        Compare::Eq => proto::CompareOp::Eq,
+        Compare::Ne => proto::CompareOp::Ne,
+        Compare::Lt => proto::CompareOp::Lt,
+        Compare::Le => proto::CompareOp::Le,
+        Compare::Gt => proto::CompareOp::Gt,
+        Compare::Ge => proto::CompareOp::Ge,
+    }) as i32
+}
+
+fn compare_of(op: Option<i32>) -> Result<Compare> {
+    match proto::CompareOp::try_from(required(op, "a comparison's operator")?) {
+        Ok(proto::CompareOp::Eq) => Ok(Compare::Eq),
+        Ok(proto::CompareOp::Ne) => Ok(Compare::Ne),
+        Ok(proto::CompareOp::Lt) => Ok(Compare::Lt),
+        Ok(proto::CompareOp::Le) => Ok(Compare::Le),
+        Ok(proto::CompareOp::Gt) => Ok(Compare::Gt),
+        Ok(proto::CompareOp::Ge) => Ok(Compare::Ge),
+        Ok(proto::CompareOp::Unspecified) | Err(_) => Err(invalid("A tx outcome record names no comparison")),
+    }
+}
+
+fn filter(filter: &Filter) -> proto::Filter {
+    use proto::filter::{Compare as ProtoCompare, Contains, Filters, In, Keyset as ProtoKeyset, Kind, Prefix};
+    let kind = match filter {
+        Filter::Compare { column: on, op, value: operand } => Kind::Compare(ProtoCompare {
+            column: Some(column(on)), op: Some(compare(*op)), value: Some(value(operand)),
+        }),
+        Filter::In { column: on, values } => Kind::In(In { column: Some(column(on)), values: values.iter().map(value).collect() }),
+        Filter::Prefix { column: on, prefix } => Kind::Prefix(Prefix { column: Some(column(on)), prefix: Some(value(prefix)) }),
+        Filter::IsNull(on) => Kind::IsNull(column(on)),
+        Filter::Contains { column: on, value: operand } => Kind::Contains(Contains { column: Some(column(on)), value: Some(value(operand)) }),
+        Filter::Keyset { order, key, side } => Kind::Keyset(ProtoKeyset {
+            order: order.iter().map(|key| proto::OrderKey { column: Some(column(&key.column)), descending: Some(key.descending) }).collect(),
+            key: key.0.iter().map(value).collect(),
+            side: Some((match side {
+                KeysetSide::After => proto::KeysetSide::After,
+                KeysetSide::Through => proto::KeysetSide::Through,
+            }) as i32),
+        }),
+        Filter::And(filters) => Kind::And(Filters { filters: filters.iter().map(self::filter).collect() }),
+        Filter::Or(filters) => Kind::Or(Filters { filters: filters.iter().map(self::filter).collect() }),
+        Filter::Not(negated) => Kind::Not(self::filter(negated).into()),
+    };
+    proto::Filter { kind: Some(kind) }
+}
+
+fn filter_of(filter: proto::Filter) -> Result<Filter> {
+    use proto::filter::Kind;
+    let filters = |filters: Vec<proto::Filter>| filters.into_iter().map(filter_of).collect::<Result<Vec<_>>>();
+    Ok(match required(filter.kind, "a filter's kind")? {
+        Kind::Compare(compare) => Filter::Compare {
+            column: column_of(compare.column)?, op: compare_of(compare.op)?, value: value_of(compare.value)?,
+        },
+        Kind::In(within) => Filter::In { column: column_of(within.column)?, values: values_of(within.values)? },
+        Kind::Prefix(prefix) => Filter::Prefix { column: column_of(prefix.column)?, prefix: value_of(prefix.prefix)? },
+        Kind::IsNull(on) => Filter::IsNull(column_of(Some(on))?),
+        Kind::Contains(contains) => Filter::Contains { column: column_of(contains.column)?, value: value_of(contains.value)? },
+        Kind::Keyset(keyset) => Filter::Keyset {
+            order: keyset.order.into_iter().map(|key| Ok(OrderKey {
+                column: column_of(key.column)?, descending: required(key.descending, "an order key's direction")?,
+            })).collect::<Result<_>>()?,
+            key: Keyset(values_of(keyset.key)?),
+            side: match proto::KeysetSide::try_from(required(keyset.side, "a keyset's side")?) {
+                Ok(proto::KeysetSide::After) => KeysetSide::After,
+                Ok(proto::KeysetSide::Through) => KeysetSide::Through,
+                Ok(proto::KeysetSide::Unspecified) | Err(_) => return Err(invalid("A tx outcome record names no keyset side")),
+            },
+        },
+        Kind::And(and) => Filter::And(filters(and.filters)?),
+        Kind::Or(or) => Filter::Or(filters(or.filters)?),
+        Kind::Not(negated) => Filter::Not(Box::new(filter_of(unboxed::<proto::Filter>(negated))?)),
+    })
+}
+
+fn predicate(predicate: &Predicate) -> proto::Predicate {
+    use proto::valid_select::Kind;
+    proto::Predicate {
+        table: Some(table(&predicate.table)),
+        places: set(&predicate.places),
+        families: set(&predicate.families),
+        valid: Some(proto::ValidSelect {
+            kind: Some(match predicate.valid {
+                ValidSelect::All => Kind::All(proto::Empty {}),
+                ValidSelect::At(instant) => Kind::At(instant),
+                ValidSelect::Overlaps(valid) => Kind::Overlaps(valid_time(valid)),
+            }),
+        }),
+        filter: predicate.filter.as_ref().map(filter),
+    }
+}
+
+fn predicate_of(predicate: Option<proto::Predicate>) -> Result<Predicate> {
+    use proto::valid_select::Kind;
+    let predicate = required(predicate, "a predicate")?;
+    Ok(Predicate {
+        table: table_name_of(predicate.table)?,
+        places: set_of(predicate.places, "a predicate's places")?,
+        families: set_of(predicate.families, "a predicate's place families")?,
+        valid: match required(required(predicate.valid, "a predicate's valid time")?.kind, "a valid selection's kind")? {
+            Kind::All(_) => ValidSelect::All,
+            Kind::At(instant) => ValidSelect::At(instant),
+            Kind::Overlaps(valid) => ValidSelect::Overlaps(valid_time_of(Some(valid))?),
+        },
+        filter: predicate.filter.map(filter_of).transpose()?,
+    })
+}
+
+fn guard(guard: &Guard) -> proto::TypedGuard {
+    use proto::typed_guard::{Kind, Unchanged};
+    proto::TypedGuard {
+        kind: Some(match guard {
+            Guard::Unchanged { predicate: selected, since } => Kind::Unchanged(Unchanged {
+                predicate: Some(predicate(selected)), since: Some(*since),
+            }),
+            Guard::Absent { predicate: selected } => Kind::Absent(predicate(selected)),
+        }),
+    }
+}
+
+fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
+    use proto::typed_guard::Kind;
+    Ok(match required(guard.kind, "a guard's kind")? {
+        Kind::Unchanged(unchanged) => Guard::Unchanged {
+            predicate: predicate_of(unchanged.predicate)?, since: required(unchanged.since, "a guard's basis")?,
+        },
+        Kind::Absent(absent) => Guard::Absent { predicate: predicate_of(Some(absent))? },
+    })
+}
+
+fn instant(instant: Instant) -> proto::Instant {
+    use proto::instant::Kind;
+    proto::Instant {
+        kind: Some(match instant {
+            Instant::At(at) => Kind::At(at),
+            Instant::CommitTime { plus_micros } => Kind::CommitTimePlusMicros(plus_micros),
+        }),
+    }
+}
+
+fn instant_of(instant: proto::Instant) -> Result<Instant> {
+    use proto::instant::Kind;
+    Ok(match required(instant.kind, "an instant's kind")? {
+        Kind::At(at) => Instant::At(at),
+        Kind::CommitTimePlusMicros(plus_micros) => Instant::CommitTime { plus_micros },
+    })
+}
+
+fn put_row(row: &PutRow) -> proto::PutRow {
+    use proto::term::Kind;
+    proto::PutRow {
+        id: Some(row.id.clone()),
+        place: Some(row.place.clone()),
+        units: set(&row.units),
+        valid_from: row.valid_from.map(instant),
+        valid_to: row.valid_to.map(instant),
+        expires: row.expires.map(instant),
+        columns: row.columns.iter().map(|(name, term)| proto::TermColumn {
+            name: Some(name.clone()),
+            term: Some(proto::Term {
+                kind: Some(match term {
+                    Term::Value(literal) => Kind::Value(value(literal)),
+                    Term::CommitTime { plus_micros } => Kind::CommitTimePlusMicros(*plus_micros),
+                    Term::CommitPosition => Kind::CommitPosition(proto::Empty {}),
+                }),
+            }),
+        }).collect(),
+    }
+}
+
+fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
+    use proto::term::Kind;
+    let row = required(row, "a put's row")?;
+    let mut columns = BTreeMap::new();
+    for column in row.columns {
+        let term = match required(required(column.term, "a column's term")?.kind, "a term's kind")? {
+            Kind::Value(literal) => Term::Value(value_of(Some(literal))?),
+            Kind::CommitTimePlusMicros(plus_micros) => Term::CommitTime { plus_micros },
+            Kind::CommitPosition(_) => Term::CommitPosition,
+        };
+        if columns.insert(required(column.name, "a column's name")?, term).is_some() {
+            return Err(invalid("A tx outcome record puts one column twice"));
+        }
+    }
+    Ok(PutRow {
+        id: required(row.id, "a put's id")?,
+        place: required(row.place, "a put's place")?,
+        units: set_of(row.units, "a put's units")?,
+        valid_from: row.valid_from.map(instant_of).transpose()?,
+        valid_to: row.valid_to.map(instant_of).transpose()?,
+        expires: row.expires.map(instant_of).transpose()?,
+        columns,
+    })
+}
+
+fn bounded_add(add: &BoundedAdd) -> proto::BoundedAdd {
+    proto::BoundedAdd {
+        table: Some(table(&add.table)),
+        place: Some(add.place.clone()),
+        id: Some(add.id.clone()),
+        column: Some(add.column.clone()),
+        delta: Some(add.delta),
+        min: Some(add.min),
+        max: Some(add.max),
+        overflow: Some((match add.overflow {
+            Overflow::Refuse => proto::Overflow::Refuse,
+            Overflow::Clamp => proto::Overflow::Clamp,
+        }) as i32),
+    }
+}
+
+fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
+    Ok(BoundedAdd {
+        table: table_name_of(add.table)?,
+        place: required(add.place, "an add's place")?,
+        id: required(add.id, "an add's id")?,
+        column: required(add.column, "an add's column")?,
+        delta: required(add.delta, "an add's delta")?,
+        min: required(add.min, "an add's lower bound")?,
+        max: required(add.max, "an add's upper bound")?,
+        overflow: match proto::Overflow::try_from(required(add.overflow, "an add's overflow")?) {
+            Ok(proto::Overflow::Refuse) => Overflow::Refuse,
+            Ok(proto::Overflow::Clamp) => Overflow::Clamp,
+            Ok(proto::Overflow::Unspecified) | Err(_) => return Err(invalid("A tx outcome record names no overflow")),
+        },
+    })
+}
+
+pub(crate) fn row_deadline_address(address: &RowDeadlineAddress) -> proto::RowDeadlineAddress {
+    proto::RowDeadlineAddress {
+        table: Some(table_ref(&address.key.table)),
+        key: Some(address.key.bytes.to_vec()),
+        role: Some(address.role.clone()),
+    }
+}
+
+pub(crate) fn row_deadline_address_of(address: Option<proto::RowDeadlineAddress>) -> Result<RowDeadlineAddress> {
+    let address = required(address, "a row deadline's address")?;
+    Ok(RowDeadlineAddress {
+        key: Key { table: table_of(address.table)?, bytes: Bytes::from(required(address.key, "a row deadline's row key")?) },
+        role: required(address.role, "a row deadline's role")?,
+    })
+}
+
+fn row_deadline_edit(edit: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
+    use proto::deadline_edit::{Kind, Move};
+    use rtdb_log::deadline::row::Edit;
+    proto::RowDeadlineEdit {
+        address: Some(row_deadline_address(&edit.address)),
+        edit: Some(proto::DeadlineEdit {
+            kind: Some(match &edit.edit {
+                Edit::Set { at_micros } => Kind::SetAtMicros(*at_micros),
+                Edit::Move { event_id, at_micros } => Kind::Move(Move {
+                    event_id: Some(event_id.as_bytes().to_vec()), at_micros: Some(*at_micros),
+                }),
+                Edit::Cancel { event_id } => Kind::Cancel(event_id.as_bytes().to_vec()),
+            }),
+        }),
+    }
+}
+
+fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit> {
+    use proto::deadline_edit::Kind;
+    use rtdb_log::deadline::row::Edit;
+    let event = |id| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(id, "deadline event id")?));
+    Ok(RowDeadlineEdit {
+        address: row_deadline_address_of(edit.address)?,
+        edit: match required(required(edit.edit, "a row deadline's edit")?.kind, "a deadline edit's kind")? {
+            Kind::SetAtMicros(at_micros) => Edit::Set { at_micros },
+            Kind::Move(moved) => Edit::Move {
+                event_id: event(required(moved.event_id, "a moved deadline's event")?)?,
+                at_micros: required(moved.at_micros, "a moved deadline's instant")?,
+            },
+            Kind::Cancel(id) => Edit::Cancel { event_id: event(id)? },
+        },
+    })
+}
+
+fn mutation(mutation: &Mutation) -> proto::Mutation {
+    use proto::mutation::{Delete, DropTable, Kind, Put};
+    let kind = match mutation {
+        Mutation::Define(def) => Kind::Define(table_def(def)),
+        Mutation::DropTable { table: dropped, permit } => Kind::DropTable(DropTable {
+            table: Some(table(dropped)), permit: Some(permit.to_vec()),
+        }),
+        Mutation::Put { table: put, row } => Kind::Put(Put { table: Some(table(put)), row: Some(put_row(row)) }),
+        Mutation::Delete { table: deleted, place, id } => Kind::Delete(Delete {
+            table: Some(table(deleted)), place: Some(place.clone()), id: Some(id.clone()),
+        }),
+        Mutation::Add(add) => Kind::Add(bounded_add(add)),
+        Mutation::Erase(erase) => Kind::Erase(proto::EraseUnits {
+            units: set(&erase.units),
+            permit: Some(erase.permit.to_vec()),
+            hold: erase.hold.as_ref().map(|hold| proto::LegalHold { id: Some(hold.id.clone()), place: Some(hold.place.clone()) }),
+        }),
+        Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
+    };
+    proto::Mutation { kind: Some(kind) }
+}
+
+fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
+    use proto::mutation::Kind;
+    Ok(match required(mutation.kind, "a mutation's kind")? {
+        Kind::Define(def) => Mutation::Define(table_def_of(Some(def))?),
+        Kind::DropTable(drop) => Mutation::DropTable {
+            table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
+        },
+        Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: put_row_of(put.row)? },
+        Kind::Delete(delete) => Mutation::Delete {
+            table: table_name_of(delete.table)?,
+            place: required(delete.place, "a delete's place")?,
+            id: required(delete.id, "a delete's id")?,
+        },
+        Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
+        Kind::Erase(erase) => Mutation::Erase(EraseUnits {
+            units: set_of(erase.units, "an erase's units")?,
+            permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
+            hold: erase.hold.map(|hold| Ok::<_, rtdb_value::error::Anomaly>(Hold {
+                id: required(hold.id, "a legal hold's id")?, place: required(hold.place, "a legal hold's place")?,
+            })).transpose()?,
+        }),
+        Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
+    })
+}
+
+fn history_window(window: HistoryWindow) -> proto::HistoryWindow {
+    use proto::history_window::{Between, Kind};
+    proto::HistoryWindow {
+        kind: Some(match window {
+            HistoryWindow::NotBefore(not_before) => Kind::NotBefore(not_before.0),
+            HistoryWindow::Before(before) => Kind::Before(before.0),
+            HistoryWindow::Between { not_before, before } => Kind::Between(Between {
+                not_before: Some(not_before.0), before: Some(before.0),
+            }),
+        }),
+    }
+}
+
+fn history_window_of(window: proto::HistoryWindow) -> Result<HistoryWindow> {
+    use proto::history_window::Kind;
+    Ok(match required(window.kind, "a history window's kind")? {
+        Kind::NotBefore(not_before) => HistoryWindow::NotBefore(Timestamp(not_before)),
+        Kind::Before(before) => HistoryWindow::Before(Timestamp(before)),
+        Kind::Between(between) => HistoryWindow::between(
+            Timestamp(required(between.not_before, "a history window's start")?),
+            Timestamp(required(between.before, "a history window's end")?),
+        ).ok_or_else(|| invalid("A history window requires not_before < before"))?,
+    })
+}
+
+/// `submit` as a canonical request carries it and the adapter fingerprint digests it.
+pub(crate) fn submit(submit: &Submit) -> proto::Submit {
+    use proto::alternative::{Adds, Condition as ProtoCondition, Guards};
+    proto::Submit {
+        database_id: Some(submit.database_id.to_vec()),
+        retry_key: Some(submit.retry_key.clone()),
+        guards: submit.guards.iter().map(guard).collect(),
+        ops: submit.ops.iter().map(mutation).collect(),
+        alternative: submit.alternative.as_ref().map(|alternative| proto::Alternative {
+            condition: Some(match &alternative.condition {
+                Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
+                Condition::Adds(group) => ProtoCondition::Adds(Adds { adds: group.adds().iter().map(bounded_add).collect() }),
+            }),
+            on_false: alternative.on_false.iter().map(mutation).collect(),
+        }),
+        within: submit.within.map(history_window),
+    }
+}
+
+pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
+    use proto::alternative::Condition as ProtoCondition;
+    let submit = required(submit, "an adapter submission")?;
+    Ok(Submit {
+        database_id: array(required(submit.database_id, "a submission's database")?, "submission database")?,
+        retry_key: required(submit.retry_key, "a submission's retry key")?,
+        guards: submit.guards.into_iter().map(guard_of).collect::<Result<_>>()?,
+        ops: submit.ops.into_iter().map(mutation_of).collect::<Result<_>>()?,
+        alternative: submit.alternative.map(|alternative| Ok::<_, rtdb_value::error::Anomaly>(Alternative {
+            condition: match required(alternative.condition, "an alternative's condition")? {
+                ProtoCondition::Guards(group) => Condition::Guards(
+                    AssertionGroup::new(group.guards.into_iter().map(guard_of).collect::<Result<_>>()?)
+                        .ok_or_else(|| invalid("An adapter assertion group is non-empty"))?,
+                ),
+                ProtoCondition::Adds(group) => Condition::Adds(
+                    BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
+                        .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?,
+                ),
+            },
+            on_false: alternative.on_false.into_iter().map(mutation_of).collect::<Result<_>>()?,
+        })).transpose()?,
+        within: submit.within.map(history_window_of).transpose()?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use prost::Message;
+
+    use super::*;
+
+    fn notes() -> TableName { TableName::new("app", "notes").unwrap() }
+
+    fn predicate() -> Predicate {
+        Predicate {
+            table: notes(),
+            places: [b"p".to_vec(), b"q".to_vec()].into(),
+            families: [b"f".to_vec()].into(),
+            valid: ValidSelect::Overlaps(ValidTime { from: 1, to: Some(9) }),
+            filter: Some(Filter::Not(Box::new(Filter::And(vec![
+                Filter::Compare { column: Column::Field("n".into()), op: Compare::Ge, value: Value::Float64(F64(-0.0)) },
+                Filter::Keyset {
+                    order: vec![OrderKey { column: Column::ValidFrom, descending: true }],
+                    key: Keyset(vec![Value::Timestamp(3), Value::Id(b"a".to_vec())]),
+                    side: KeysetSide::Through,
+                },
+                Filter::IsNull(Column::Expires),
+            ])))),
+        }
+    }
+
+    fn submit_value() -> Submit {
+        let def = TableDef {
+            table: notes(),
+            columns: vec![ColumnDef {
+                name: "tags".into(),
+                ty: ColumnType::List(Box::new(ColumnType::Struct(vec![FieldType { name: "v".into(), ty: ColumnType::Vector { dims: 3 }, nullable: true }]))),
+                nullable: false,
+                backfill: Some(Value::Struct([("v".to_owned(), Value::Vector(vec![F32(1.5), F32(f32::NAN)]))].into())),
+            }],
+            indexes: vec![IndexDef { name: "by_tags".into(), kind: IndexKind::Ordered { columns: vec!["tags".into()] } }],
+            valid_time: true,
+            expires: false,
+        };
+        let add = BoundedAdd {
+            table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: -2, min: 0, max: 10, overflow: Overflow::Refuse,
+        };
+        Submit {
+            database_id: [3; 32],
+            retry_key: vec![5; 16],
+            guards: vec![Guard::Unchanged { predicate: predicate(), since: 4 }],
+            ops: vec![
+                Mutation::Define(def),
+                Mutation::Put { table: notes(), row: PutRow {
+                    id: b"a".to_vec(), place: b"p".to_vec(), units: [b"u".to_vec()].into(),
+                    valid_from: Some(Instant::CommitTime { plus_micros: 5 }), valid_to: None, expires: Some(Instant::At(7)),
+                    columns: [("n".to_owned(), Term::CommitPosition), ("t".to_owned(), Term::Value(Value::Point { lon: F64(1.0), lat: F64(2.0) }))].into(),
+                } },
+                Mutation::Add(BoundedAdd { overflow: Overflow::Clamp, ..add.clone() }),
+                Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), place: b"p".to_vec() }) }),
+                Mutation::RowDeadline(RowDeadlineEdit {
+                    address: RowDeadlineAddress { key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") }, role: "due".into() },
+                    edit: rtdb_log::deadline::row::Edit::Move { event_id: uuid::Uuid::from_bytes([1; 16]), at_micros: 9 },
+                }),
+            ],
+            alternative: Some(Alternative {
+                condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()),
+                on_false: vec![Mutation::DropTable { table: notes(), permit: [8; 32] }],
+            }),
+            within: HistoryWindow::between(Timestamp(1), Timestamp(2)),
+        }
+    }
+
+    #[test]
+    fn a_submission_round_trips_through_the_family_with_its_payload_exactly() {
+        let sent = submit_value();
+        let bytes = submit(&sent).encode_to_vec();
+        let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
+        assert_eq!(received, sent);
+        assert_eq!(submit(&received).encode_to_vec(), bytes, "a submission has one encoding");
+    }
+
+    #[test]
+    fn a_submission_the_typed_model_does_not_admit_is_refused() {
+        let mut empty_window = submit(&submit_value());
+        empty_window.within = Some(proto::HistoryWindow {
+            kind: Some(proto::history_window::Kind::Between(proto::history_window::Between { not_before: Some(2), before: Some(2) })),
+        });
+        let mut twice = submit(&submit_value());
+        let Some(proto::mutation::Kind::Put(put)) = &mut twice.ops[1].kind else { panic!("a put") };
+        let row = put.row.as_mut().unwrap();
+        row.units.push(row.units[0].clone());
+        let mut unknown_schema = submit(&submit_value());
+        unknown_schema.guards.clear();
+        unknown_schema.ops = vec![proto::Mutation { kind: Some(proto::mutation::Kind::Delete(proto::mutation::Delete {
+            table: Some(proto::TypedTable { schema: Some("other".into()), name: Some("notes".into()) }),
+            place: Some(b"p".to_vec()), id: Some(b"a".to_vec()),
+        })) }];
+        for refused in [empty_window, twice, unknown_schema] {
+            assert_eq!(submit_of(Some(refused)).unwrap_err().code, super::super::INVALID);
+        }
+    }
+}

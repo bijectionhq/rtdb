@@ -10,7 +10,8 @@ use {
 };
 mod valid_time;
 pub use valid_time::{ValidTime, ValidTimeBound};
-use serde::{Deserialize, Serialize, Serializer};
+use prost::Message as _;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
@@ -41,7 +42,7 @@ pub mod system_tables;
 
 pub use frame::{Decision, Frame, GrantedTime, TxKey};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
     pub not_before: Option<Timestamp>,
     pub before: Option<Timestamp>,
@@ -50,7 +51,7 @@ pub struct Window {
 
 /// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`GuardedWrite`],
 /// separate from ordinary row/catalog operations.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct AdapterSubmission {
     pub principal: [u8; 32],
     pub submit: crate::adapter_request::Submit,
@@ -58,10 +59,11 @@ pub struct AdapterSubmission {
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
 /// and the `otherwise` [`Effects`] when they do not, under the request's key, window and requirements.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Its canonical bytes are the tx outcome family's `rtdb.tx.GuardedWrite` message, key first.
+#[derive(Clone, Debug)]
 pub struct GuardedWrite {
     pub key: Vec<u8>,
-    #[serde(serialize_with = "serialize_features")]
+    /// Its canonical bytes carry these ascending and distinct.
     pub require: Vec<String>,
     pub window: Window,
     pub guards: Vec<Guard>,
@@ -69,24 +71,22 @@ pub struct GuardedWrite {
     pub then: Effects,
     /// What the write applies when a guard fails.
     pub otherwise: Effects,
-    #[serde(default)]
     pub requires: Vec<Guard>,
-    #[serde(default)]
     pub adapter: Option<AdapterSubmission>,
-    #[serde(skip)]
+    /// The fingerprint a session write is decided under, which its canonical bytes leave out ([`peer`] forwards it).
     pub request_digest: Option<[u8; 32]>,
-    #[serde(skip)]
+    /// What admitting it reserved, which its canonical bytes leave out.
     pub request_memory: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
     /// The place the request's receipt is anchored at (SHARD-v1 §11 F8), `Home` unless it names one. Its canonical
     /// encoding carries an anchor place ahead of the payload, so a home request keeps its bytes.
-    #[serde(skip)]
     pub anchor: Place,
 }
 
 /// The code an anchored request is refused with where only an ordinary transaction may anchor its receipt.
 pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 
-/// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes.
+/// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes. Its first byte, `0xff`,
+/// names wire type 7, which no protobuf key takes, so no `rtdb.tx.GuardedWrite` encoding begins with it.
 const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 
 impl GuardedWrite {
@@ -141,8 +141,7 @@ impl GuardedWrite {
     }
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
-        let payload = encoding::encode(self)
-            .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?;
+        let payload = crate::family::request::guarded_write(self).encode_to_vec();
         Ok(CanonicalRequest(match self.anchor {
             Place::Home => payload,
             Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),
@@ -153,9 +152,11 @@ impl GuardedWrite {
     /// at the writer's ordered prefix with the route's verified authority.
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
-        let mut request: Self = encoding::decode(payload).map_err(|error| {
-            Anomaly::incorrect("rtdb/transaction-encoding", error.to_string())
-        })?;
+        let mut request = crate::family::proto::GuardedWrite::decode(payload)
+            .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))
+            .and_then(|message| crate::family::request::guarded_write_of(message).map_err(|error| {
+                Anomaly::incorrect("rtdb/transaction-encoding", error.message.unwrap_or_default())
+            }))?;
         request.anchor = anchor;
         validate_key(&request.key)?;
         if request.canonical_request()?.as_bytes() != bytes {
@@ -213,53 +214,7 @@ impl CanonicalRequest {
     pub fn decode(&self) -> Result<GuardedWrite> { GuardedWrite::decode_canonical_request(&self.0) }
 }
 
-impl Serialize for CanonicalRequest {
-    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.serialize_bytes(&self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for CanonicalRequest {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        struct Bytes;
-        impl<'de> serde::de::Visitor<'de> for Bytes {
-            type Value = CanonicalRequest;
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-                formatter.write_str("canonical request bytes")
-            }
-            fn visit_bytes<E: serde::de::Error>(self, bytes: &[u8]) -> std::result::Result<Self::Value, E> {
-                Ok(CanonicalRequest(bytes.to_vec()))
-            }
-            fn visit_byte_buf<E: serde::de::Error>(self, bytes: Vec<u8>) -> std::result::Result<Self::Value, E> {
-                Ok(CanonicalRequest(bytes))
-            }
-            // A JSON carrier writes the bytes as an array of numbers.
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Self::Value, A::Error> {
-                let mut bytes = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(1 << 20));
-                while let Some(byte) = seq.next_element()? { bytes.push(byte); }
-                Ok(CanonicalRequest(bytes))
-            }
-        }
-        deserializer.deserialize_bytes(Bytes)
-    }
-}
-
-fn serialize_features<S: Serializer>(features: &[String], serializer: S) -> std::result::Result<S::Ok, S::Error> {
-    // Flight already orders and deduplicates its feature list.
-    if features.windows(2).all(|pair| pair[0] < pair[1]) {
-        return features.serialize(serializer);
-    }
-    features.iter().collect::<BTreeSet<_>>().serialize(serializer)
-}
-
-fn serialize_cells<S: Serializer>(cells: &StructFields<Cell>, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-    if cells.keys().is_sorted() {
-        return cells.serialize(serializer);
-    }
-    cells.iter().collect::<BTreeMap<_, _>>().serialize(serializer)
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub enum Guard {
     Unchanged(Claim),
     Version {
@@ -271,13 +226,13 @@ pub enum Guard {
     CountAtMost { range: CountRange, when: When },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Version { Absent, Present, Written(Basis) }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum When { Before, After }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub enum Cell { Value(Value), TxTime, TxBasis }
 
 impl Cell {
@@ -292,16 +247,16 @@ impl Cell {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Row {
     pub id: EntityId,
     pub valid: Option<ValidTime>,
-    #[serde(serialize_with = "serialize_cells")]
+    /// Its canonical bytes carry these in name order.
     pub cells: StructFields<Cell>,
 }
 
 /// A typed row effect of a guarded write, keyed by `(table, _id)` (Pass E §2, §3.6).
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub enum RowEffect {
     Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
     Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
@@ -319,7 +274,7 @@ pub enum RowEffect {
 }
 
 /// A typed catalog effect of a guarded write (Pass E §2, §3.6).
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub enum CatalogEffect {
     Declare { table: TableRef, change: Declaration },
 }
@@ -348,7 +303,7 @@ impl CatalogEffect {
 /// The effects one branch of a guarded write applies: its catalog effects, then its row effects (Pass E §2, §3.2).
 /// A definition takes effect at the transaction's start, so the decision applies every catalog effect before any row
 /// effect, each list in order.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default)]
 pub struct Effects {
     pub catalog: Vec<CatalogEffect>,
     pub rows: Vec<RowEffect>,
@@ -399,7 +354,7 @@ impl From<Vec<CatalogEffect>> for Effects {
 }
 
 /// A row of a placed table named by its `_id` and the locality value whose place keys it.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PlacedEntity {
     pub id: EntityId,
     pub locality: EntityId,
@@ -407,7 +362,7 @@ pub struct PlacedEntity {
 
 /// One side-index declaration submitted to the writer; the writer stamps the declaring transaction's
 /// position as [`rtdb_format::derived::IndexDeclaration::generation`] when committed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SideIndexDeclaration {
     pub name: String,
     pub kind: rtdb_format::derived::KindId,
@@ -416,7 +371,7 @@ pub struct SideIndexDeclaration {
     pub spec: Vec<u8>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub enum Declaration {
     Schema(StructFields<LogicalType>),
     Index(IndexDefinition),

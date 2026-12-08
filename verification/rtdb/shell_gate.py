@@ -3934,6 +3934,14 @@ class ShellTests(unittest.TestCase):
             ("a home request's canonical bytes are its encoding and an anchored one's are the tag, its place and its encoding",
              "Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),",
              "Place::At(_) => payload,"),
+            ("the anchor tag begins with a byte no protobuf key takes",
+             'b"\\xffrtdb.place.anchor.v1\\0"', 'b"\\x0artdb.place.anchor.v1\\0"'),
+            ("the request's key is its message's first field",
+             "message GuardedWrite {\n  optional bytes key = 1;", "message GuardedWrite {\n  optional bytes key = 9;"),
+            ("an admission reads the request's key by its field number alone",
+             "message RequestKey {\n  optional bytes key = 1;", "message RequestKey {\n  optional bytes key = 2;"),
+            ("an admitted record's receipt key is its canonical request's key",
+             "if key != self.receipt.key || !time_matches {", "if !time_matches {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

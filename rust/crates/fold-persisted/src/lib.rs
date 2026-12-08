@@ -24,7 +24,9 @@ mod row_address;
 pub mod sections;
 pub mod sketch;
 
-mod proto {
+/// The `rtdb.fold` messages: rtdb-tx's outcome family carries a declared schema's column types as
+/// [`proto::LogicalFields`] ([`history::logical_fields`]).
+pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.fold.rs"));
 }
 

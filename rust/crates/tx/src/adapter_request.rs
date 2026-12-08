@@ -72,7 +72,7 @@ pub struct RowDeadlineAddress {
     pub role: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RowDeadlineEdit {
     pub address: RowDeadlineAddress,
     pub edit: rtdb_log::deadline::row::Edit,
@@ -86,7 +86,7 @@ pub struct RowDeadlineEdited {
 }
 
 /// A guard, judged at the batch's predecessor.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Guard {
     /// No commit in `(since, predecessor]` wrote a version of a row whose before-image or after-image satisfies
     /// `predicate`; an erase, a restore or a schema change of the table after `since` counts as such a write.
@@ -104,7 +104,7 @@ impl Guard {
 }
 
 /// A declared column's value in a put: a literal, or a commit term the judge fills at ordering.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Term {
     Value(TypedValue),
     /// The batch's assigned history time plus `plus_micros`, saturating, as a timestamp.
@@ -114,14 +114,14 @@ pub enum Term {
 }
 
 /// An instant of a system time cell in a put.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Instant {
     At(i64),
     CommitTime { plus_micros: i64 },
 }
 
 /// One row version to write.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PutRow {
     pub id: Vec<u8>,
     pub place: Vec<u8>,
@@ -133,7 +133,7 @@ pub struct PutRow {
 }
 
 /// What a bounded add does when the sum leaves `[min, max]`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Overflow {
     /// Refuse the batch `CounterBound`.
     Refuse,
@@ -143,7 +143,7 @@ pub enum Overflow {
 
 /// A store-applied add to an `Int64` column of one row; a null column reads as zero, and an absent row is created at
 /// `place` with only this column set.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoundedAdd {
     pub table: TableName,
     pub place: Vec<u8>,
@@ -160,7 +160,7 @@ impl BoundedAdd {
 }
 
 /// A standing legal hold an erase copies its versions into `sys.held` under.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Hold {
     pub id: Vec<u8>,
     pub place: Vec<u8>,
@@ -168,7 +168,7 @@ pub struct Hold {
 
 /// Erase every row version that carries any of `units`, in every typed table, in all history and in every fork.
 /// Submitted only at the root of a fork family: a database with an ancestor refuses it `InvalidMutation`.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EraseUnits {
     pub units: BTreeSet<Vec<u8>>,
     pub permit: [u8; 32],
@@ -176,7 +176,7 @@ pub struct EraseUnits {
 }
 
 /// One mutation of an application's guarded batch ([`Submit`]), as `rtdb.data.v1` names it (`Mutation.op`).
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Mutation {
     /// Create a table, or replace it and drop its rows when the definition differs. A guest defines `app` tables; the
     /// kernel defines its own `sys` tables, `sys.held` excepted.
@@ -190,17 +190,8 @@ pub enum Mutation {
 }
 
 /// Nonempty bounded adds on distinct cells, each refusing overflow.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<BoundedAdd>")]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoundedAddGroup(Vec<BoundedAdd>);
-
-impl TryFrom<Vec<BoundedAdd>> for BoundedAddGroup {
-    type Error = &'static str;
-
-    fn try_from(adds: Vec<BoundedAdd>) -> Result<Self, Self::Error> {
-        Self::new(adds).ok_or("An adapter counter group names distinct cells that refuse overflow")
-    }
-}
 
 impl BoundedAddGroup {
     pub fn adds(&self) -> &[BoundedAdd] { &self.0 }
@@ -211,17 +202,8 @@ impl BoundedAddGroup {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<Guard>")]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AssertionGroup(Vec<Guard>);
-
-impl TryFrom<Vec<Guard>> for AssertionGroup {
-    type Error = &'static str;
-
-    fn try_from(guards: Vec<Guard>) -> Result<Self, Self::Error> {
-        Self::new(guards).ok_or("An adapter assertion group is non-empty")
-    }
-}
 
 impl AssertionGroup {
     pub fn guards(&self) -> &[Guard] { &self.0 }
@@ -229,13 +211,13 @@ impl AssertionGroup {
     pub fn new(guards: Vec<Guard>) -> Option<Self> { (!guards.is_empty()).then_some(Self(guards)) }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Condition {
     Guards(AssertionGroup),
     Adds(BoundedAddGroup),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Alternative {
     pub condition: Condition,
     pub on_false: Vec<Mutation>,
@@ -281,33 +263,11 @@ impl From<crate::adapter::judge_step::WindowViolation> for WindowSide {
 ///
 /// `Between` is constructible only with `not_before < before`, so an empty,
 /// inverted or absent-bounds window cannot be built.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "RawHistoryWindow")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HistoryWindow {
     NotBefore(Timestamp),
     Before(Timestamp),
     Between { not_before: Timestamp, before: Timestamp },
-}
-
-#[derive(Deserialize)]
-enum RawHistoryWindow {
-    NotBefore(Timestamp),
-    Before(Timestamp),
-    Between { not_before: Timestamp, before: Timestamp },
-}
-
-impl TryFrom<RawHistoryWindow> for HistoryWindow {
-    type Error = &'static str;
-
-    fn try_from(raw: RawHistoryWindow) -> Result<Self, Self::Error> {
-        match raw {
-            RawHistoryWindow::NotBefore(t) => Ok(Self::NotBefore(t)),
-            RawHistoryWindow::Before(t) => Ok(Self::Before(t)),
-            RawHistoryWindow::Between { not_before, before } => {
-                Self::between(not_before, before).ok_or("HistoryWindow requires not_before < before")
-            }
-        }
-    }
 }
 
 impl HistoryWindow {
@@ -348,7 +308,7 @@ impl HistoryWindow {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Submit {
     pub database_id: [u8; 32],
     pub retry_key: Vec<u8>,
