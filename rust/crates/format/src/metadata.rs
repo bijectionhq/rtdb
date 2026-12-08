@@ -236,7 +236,7 @@ pub struct MetadataBuilder {
     column_count: usize,
     page_count: usize,
     row_count: i64,
-    temporal: crate::log::proto::TemporalMetadata,
+    temporal: crate::trie::proto::TemporalMetadata,
     iids: Option<crate::IidPrefixRange>,
     recency_branches: bool,
     blooms: Blooms,
@@ -254,7 +254,7 @@ enum SketchFold {
 struct LeafMetadata {
     columns: LeafColumns,
     rows: usize,
-    temporal: crate::log::proto::TemporalMetadata,
+    temporal: crate::trie::proto::TemporalMetadata,
     iids: Option<crate::IidPrefixRange>,
 }
 
@@ -334,7 +334,7 @@ impl MetadataBuilder {
     /// A file whose blooms, every byte-backed column's when `calculate_blooms` and a root `_iid`'s always, hash under `seed`.
     pub fn new(recency_branches: bool, calculate_blooms: bool, seed: StatsSeed) -> Self {
         Self { nodes: Vec::new(), column_count: 0, page_count: 0, row_count: 0,
-            temporal: crate::log::proto::TemporalMetadata::default(), iids: None, recency_branches,
+            temporal: crate::trie::proto::TemporalMetadata::default(), iids: None, recency_branches,
             blooms: Blooms { all: calculate_blooms, seed }, sketches: SketchFold::Off }
     }
 
@@ -456,11 +456,11 @@ impl MetadataBuilder {
     /// The `iid` prefixes of every leaf written so far, `None` before any row: what the file's summary records.
     pub fn iid_prefixes(&self) -> Option<crate::IidPrefixRange> { self.iids }
 
-    pub fn finish(self, valid_time_grain_micros: i64) -> Result<(MetadataFile, crate::log::proto::TrieMetadata)> {
+    pub fn finish(self, valid_time_grain_micros: i64) -> Result<(MetadataFile, crate::trie::proto::TrieMetadata)> {
         if valid_time_grain_micros <= 0 {
             return Err(invalid("Valid-time grain must be positive"));
         }
-        let metadata = crate::log::proto::TrieMetadata {
+        let metadata = crate::trie::proto::TrieMetadata {
             temporal_metadata: (self.row_count > 0).then(|| crate::catalog_time::coarsened(self.temporal, valid_time_grain_micros)), row_count: Some(self.row_count),
         };
         let file = MetadataFile::from_nodes(self.nodes, self.recency_branches)?;
@@ -496,7 +496,7 @@ impl LeafMetadata {
                 .map(|array| array.values().as_ref()).ok_or_else(|| invalid("Event timestamp array type changed"))
         };
         let (valid_from, valid_to, system_from) = (times("_valid_from")?, times("_valid_to")?, times("_system_from")?);
-        let mut temporal = crate::log::proto::TemporalMetadata::default();
+        let mut temporal = crate::trie::proto::TemporalMetadata::default();
         for ((&lower, &upper), &system) in valid_from.iter().zip(valid_to).zip(system_from) {
             Interval::new(Timestamp(lower), Timestamp(upper))?;
             temporal.min_valid_from = Some(temporal.min_valid_from.unwrap_or(i64::MAX).min(lower));
@@ -524,11 +524,11 @@ fn fold_sketches(sketches: &BTreeMap<String, Vec<u8>>, page: BTreeMap<String, Ve
 }
 
 fn merge_temporal(
-    left: &crate::log::proto::TemporalMetadata, right: &crate::log::proto::TemporalMetadata,
-) -> crate::log::proto::TemporalMetadata {
+    left: &crate::trie::proto::TemporalMetadata, right: &crate::trie::proto::TemporalMetadata,
+) -> crate::trie::proto::TemporalMetadata {
     let min = |left: Option<i64>, right: Option<i64>| left.into_iter().chain(right).min();
     let max = |left: Option<i64>, right: Option<i64>| left.into_iter().chain(right).max();
-    crate::log::proto::TemporalMetadata {
+    crate::trie::proto::TemporalMetadata {
         min_valid_from: min(left.min_valid_from, right.min_valid_from),
         max_valid_from: max(left.max_valid_from, right.max_valid_from),
         min_valid_to: min(left.min_valid_to, right.min_valid_to),

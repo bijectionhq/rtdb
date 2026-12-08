@@ -25,7 +25,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let proto = manifest.join("proto");
     let files = [
         "xtdb/database/proto/db.proto",
-        "xtdb/log/proto/log.proto",
         "cols.proto",
         "trie.proto",
         "xtdb/proto/basis.proto",

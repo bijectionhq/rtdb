@@ -15,12 +15,9 @@ use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, PageCache},
     catalog::{Decision, TableCatalog},
 };
-use rtdb_format::{
-    PublishRecord,
-    derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern},
-    log::proto::ArtefactRecord,
-    trie::TrieConfig,
-};
+use rtdb_format::{derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern}, trie::TrieConfig};
+use rtdb_format::trie::proto::ArtefactRecord;
+use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_maintenance::{DerivedLane, SnapshotSource};
 use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};

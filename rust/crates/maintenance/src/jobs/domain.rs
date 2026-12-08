@@ -19,7 +19,8 @@ use rtdb_fold_persisted::derived::{DerivedBuilder, DerivedKinds, DerivedPublishe
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
-use rtdb_format::{PublishRecord, derived::KindId, trie::TrieConfig};
+use rtdb_format::{derived::KindId, trie::TrieConfig};
+use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_unit_store::collection::CollectionRecords;
 use rtdb_unit_store::crypt::StorageDomain;

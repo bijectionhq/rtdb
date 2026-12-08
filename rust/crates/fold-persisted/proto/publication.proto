@@ -1,0 +1,163 @@
+syntax = "proto2";
+
+package rtdb.fold.catalog;
+
+// A table's publication record and each trie's catalog entry, owned by the catalog fold.
+// A `CatalogPublish` section embeds a `Publication`, so that family's `SchemaId` covers this schema and the trie
+// schema it imports.
+// Behavioural spec: spec/catalog.allium
+
+import "trie.proto";
+
+message Publication {
+    message ObjectName {
+        optional bytes database_id = 1;
+        optional uint64 sequence = 2;
+    }
+
+    message PositionRange {
+        optional uint64 first = 1;
+        optional uint64 last = 2;
+    }
+
+    message Tail {
+        optional uint64 lower = 1;
+        optional uint64 upper = 2;
+    }
+
+    // What a unit's stored bytes are sealed under: object `object` of the publication keyring `keyring` of the fork
+    // family `lineage`, in `pages` pages, each a leaf of that keyring.
+    message SealedUnder {
+        optional bytes lineage = 1;
+        optional bytes keyring = 2;
+        optional uint32 object = 3;
+        optional uint32 pages = 4;
+        // Set only on a reader's view of a published object an erase patched, never on a published one.
+        optional PageOverlay overlay = 5;
+    }
+
+    // The pages of an object a reader reads from erase patches in their place, each patch page of its original's
+    // plaintext length.
+    message PageOverlay {
+        repeated OverlaidPage pages = 1;
+    }
+
+    message OverlaidPage {
+        optional uint32 page = 1;
+        optional string patch = 2;
+        optional uint32 patch_page = 3;
+    }
+
+    // `sha256` covers the stored bytes, which are sealed when `sealed` is set; `length` is the plaintext length readers
+    // address.
+    message PhysicalObject {
+        optional ObjectName name = 1;
+        optional bytes sha256 = 2;
+        optional uint64 length = 3;
+        optional rtdb.format.trie.PublishedObjectVersion version = 4;
+        optional SealedUnder sealed = 5;
+    }
+
+    // `planned` is set by the writer that appends it: the erase ledgers its build was planned under, which that writer
+    // checked last before the append, so an erase recorded past it may have reached the rows the build read.
+    message DerivedFile {
+        optional PhysicalObject object = 1;
+        optional rtdb.format.trie.ArtefactRecord metadata = 2;
+        optional PlannedMark planned = 3;
+    }
+
+    // The newest entry of each erase ledger of a lineage chain, by issuer, ascending.
+    message PlannedMark {
+        repeated PlannedLedger ledgers = 1;
+    }
+
+    // `newest` is unset where the ledger of the database `issuer`, 16 bytes, had no entry.
+    message PlannedLedger {
+        optional bytes issuer = 1;
+        optional uint64 newest = 2;
+    }
+
+    message Summary {
+        optional rtdb.format.trie.TrieMetadata metadata = 1;
+        // The first `rtdb_format::IID_PREFIX_BYTES` of the file's lowest and highest iid: a catalog holds no full iid.
+        optional bytes first_iid = 2;
+        optional bytes last_iid = 3;
+        reserved 4, 7, 8;
+        reserved "recency_upper", "custody", "custody_excluding";
+        optional bool may_hold_erase = 5;
+        optional PositionRange positions = 6;
+    }
+
+    message File {
+        optional PhysicalObject data = 1;
+        optional PhysicalObject metadata = 2;
+        optional bytes pair_sha256 = 3;
+        optional string trie_key = 4;
+        optional Summary summary = 5;
+        optional rtdb.format.trie.RunIndex run_index = 6;
+        repeated DerivedFile artefacts = 7;
+    }
+
+    // Derived files built over a trie that is already live: the trie's data and metadata objects are unchanged.
+    message Derivation {
+        optional ObjectName trie = 1;
+        repeated DerivedFile artefacts = 2;
+    }
+
+    // Either every derived file of one definition version (kind, definition ordinal, encoding, version), or the one
+    // derived file stored under `file`, dropped from every live trie of the table.
+    message DerivedRetirement {
+        optional string kind = 1;
+        reserved 2;
+        reserved "definition";
+        optional uint32 definition_ordinal = 5;
+        optional string encoding = 6;
+        optional uint64 version = 3;
+        optional ObjectName file = 4;
+    }
+
+    reserved 1;
+    // The oid the table registry gave the table; a publication names no table.
+    optional uint32 table_oid = 11;
+    optional uint64 base = 2;
+    repeated ObjectName inputs = 3;
+    optional Tail tail = 4;
+    repeated File outputs = 5;
+    optional uint64 drop_markers_below = 6;
+    optional uint64 absorbs_erase = 7;
+    // Set only on a derived publication, which has no inputs, tail or outputs.
+    repeated Derivation derivations = 8;
+    // Set only on a derived publication; applied before its derivations.
+    repeated DerivedRetirement retirements = 9;
+    // The compaction horizon, in microseconds: versions superseded at or before it are dropped.
+    optional int64 horizon = 10;
+    reserved 12, 1000;
+    reserved "filtered_custody", "ordered_index_erase";
+}
+
+enum TrieState {
+    NASCENT = 0;
+    LIVE = 1;
+    GARBAGE = 2;
+}
+
+message TrieDetails {
+    optional string table_name = 1;
+    optional string trie_key = 2;
+    optional int64 data_file_size = 3;
+    optional rtdb.format.trie.TrieMetadata trie_metadata = 4;
+    optional TrieState trie_state = 5;
+    optional int64 garbage_as_of = 6;
+    repeated rtdb.format.trie.ArtefactRecord artefacts = 1000;
+    optional TrieFileVersions published_files = 1001;
+    optional uint64 metadata_file_size = 1003;
+    optional rtdb.format.trie.RunIndex run_index = 1004;
+    reserved 7, 8, 1002;
+    reserved "data_footer_size";
+}
+
+// Physical identities returned when the immutable files were published.
+message TrieFileVersions {
+    optional rtdb.format.trie.PublishedObjectVersion data = 1;
+    optional rtdb.format.trie.PublishedObjectVersion metadata = 2;
+}

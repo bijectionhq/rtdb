@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_format::{PublishRecord, log::proto::publication};
+use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, TableTries};

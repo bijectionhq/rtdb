@@ -119,8 +119,8 @@ fn a_tables_objects_are_keyed_by_its_first_oid_and_never_by_its_name() {
 
 const BODY: u32 = 16_390;
 
-fn artefact(ordinal: u32, version: i64, stats: u8) -> rtdb_format::log::proto::ArtefactRecord {
-    rtdb_format::log::proto::ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(ordinal), encoding: Some("f16".into()), definition_version: Some(version), stats: Some(vec![stats]), ..Default::default() }
+fn artefact(ordinal: u32, version: i64, stats: u8) -> rtdb_format::trie::proto::ArtefactRecord {
+    rtdb_format::trie::proto::ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(ordinal), encoding: Some("f16".into()), definition_version: Some(version), stats: Some(vec![stats]), ..Default::default() }
 }
 
 #[test]

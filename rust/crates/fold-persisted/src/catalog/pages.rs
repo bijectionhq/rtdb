@@ -40,7 +40,7 @@ use std::{collections::{BTreeMap, BTreeSet, HashSet}, sync::Arc};
 use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_fold_core::intake::Watermarks;
-use rtdb_format::{PublishRecord, log::proto::publication};
+use crate::catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
 use rtdb_store::ObjectStore;
 use rtdb_budget::kernel::{Edge, Name};
@@ -1129,7 +1129,7 @@ mod tests {
     fn flush_of(table_oid: u32, lo: u64, hi: u64, out: u64) -> CatalogEvent {
         let publication = Publication { table_oid, base: Lsn(hi), inputs: vec![], tail: Some((Version(lo), Version(hi))),
             outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
-        CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![l0(out)]).unwrap())
+        CatalogEvent::Publish(crate::catalog::PublishRecord::new(&publication, vec![l0(out)]).unwrap())
     }
 
     #[test]
@@ -1384,7 +1384,7 @@ mod tests {
                 table_oid: oid(&table()), base, inputs, tail, outputs: vec![output(sequence)],
                 drop_markers_below: None, absorbs_erase: None, horizon: None,
             };
-            CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![file]).unwrap())
+            CatalogEvent::Publish(crate::catalog::PublishRecord::new(&publication, vec![file]).unwrap())
         };
         let first = empty.step(Version(2), &publish(100, Lsn(1), Some((Version(0), Version(1))), vec![])).unwrap();
         let replaced = first.step(Version(3), &publish(101, Lsn(2), None, vec![output(100).name])).unwrap();
@@ -1497,7 +1497,7 @@ mod tests {
             drop_markers_below: None,
             absorbs_erase: None, horizon: None,
         };
-        let live = CatalogEvent::Publish(rtdb_format::PublishRecord::new(&live, vec![l0(200)]).unwrap());
+        let live = CatalogEvent::Publish(crate::catalog::PublishRecord::new(&live, vec![l0(200)]).unwrap());
         let mut catalog = empty
             .step(Version(2), &flush(0, 1, 100)).unwrap()
             .step(Version(3), &live).unwrap();
@@ -1666,7 +1666,7 @@ mod tests {
         let first_root = written(&first, &empty, &store).await;
         let compaction = Publication { table_oid: oid(&table()), base: Lsn(4), inputs: vec![output(100).name, output(101).name], tail: None,
             outputs: vec![output(102)], drop_markers_below: None, absorbs_erase: None, horizon: None };
-        let second = first.step(Version(5), &CatalogEvent::Publish(rtdb_format::PublishRecord::new(&compaction, vec![l0(102)]).unwrap())).unwrap();
+        let second = first.step(Version(5), &CatalogEvent::Publish(crate::catalog::PublishRecord::new(&compaction, vec![l0(102)]).unwrap())).unwrap();
         let second_root = written(&second, &first, &store).await;
 
         let changes = first.changes_to(&second).await.unwrap();
@@ -1889,7 +1889,7 @@ mod tests {
         assert_eq!(reopened.fold().readable_from, None);
         assert_eq!(reopened.fold().read_floor(), Timestamp::MIN);
         assert_eq!(reopened.top_digest().unwrap(), root.digest);
-        assert_eq!(reopened.tries(&table()).await.unwrap().files(), &[rtdb_format::file_meta(&l0(100)).unwrap()]);
+        assert_eq!(reopened.tries(&table()).await.unwrap().files(), &[crate::catalog::file_meta(&l0(100)).unwrap()]);
     }
 
     #[tokio::test]

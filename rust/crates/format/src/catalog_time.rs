@@ -5,7 +5,7 @@
 //! reveals of an erased version is then no finer than what the database's own history already keeps, and a bound that
 //! was sound before widening, for pruning or for supersession, is sound after it.
 
-use crate::log::proto::TemporalMetadata;
+use crate::trie::proto::TemporalMetadata;
 
 /// The greatest multiple of `grain` at or below `micros`; an end of time stays.
 pub fn floor(micros: i64, grain: i64) -> i64 {

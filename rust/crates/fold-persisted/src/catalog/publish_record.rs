@@ -1,9 +1,9 @@
 use prost::Message;
-use crate::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{self, Digest, DatabaseId, ObjectRef}};
+use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, trie::{FileClass, FileMeta}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{self, Digest, DatabaseId, ObjectRef}};
 use sha2::{Digest as _, Sha256};
 
-use crate::log::proto::{self, publication};
+use crate::catalog::proto::{self, publication};
 use rtdb_columnar::object_keys::TrieKey;
 
 /// The record of what a unit's stored bytes are sealed under, if they are sealed.
@@ -66,39 +66,6 @@ impl publication::File {
     }
 }
 
-/// How many leading bytes of an `iid` a file's summary records.
-pub const IID_PREFIX_BYTES: usize = 4;
-
-/// The `iid` range a file's summary records, each end cut to its first [`IID_PREFIX_BYTES`].
-/// The catalog holds a file's descriptor, so it holds only these prefixes; the full `iid`s stay in the sealed meta file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IidPrefixRange {
-    first: [u8; IID_PREFIX_BYTES],
-    last: [u8; IID_PREFIX_BYTES],
-}
-
-fn iid_prefix(iid: Iid) -> [u8; IID_PREFIX_BYTES] {
-    iid.0[..IID_PREFIX_BYTES].try_into().expect("an iid is longer than its prefix")
-}
-
-impl IidPrefixRange {
-    /// The range of a file holding the `iid`s `a` and `b` and none outside them.
-    pub fn covering(a: Iid, b: Iid) -> Self { Self { first: iid_prefix(a.min(b)), last: iid_prefix(a.max(b)) } }
-
-    pub fn join(self, other: Self) -> Self { Self { first: self.first.min(other.first), last: self.last.max(other.last) } }
-
-    /// Whether a file of this range may hold `iid`.
-    pub fn may_hold(self, iid: Iid) -> bool { (self.first..=self.last).contains(&iid_prefix(iid)) }
-
-    /// The widest inclusive `iid` bounds the prefixes admit.
-    pub fn bounds(self) -> (Iid, Iid) {
-        let (mut lower, mut upper) = ([0; 16], [u8::MAX; 16]);
-        lower[..IID_PREFIX_BYTES].copy_from_slice(&self.first);
-        upper[..IID_PREFIX_BYTES].copy_from_slice(&self.last);
-        (Iid(lower), Iid(upper))
-    }
-}
-
 impl publication::Summary {
     /// The `iid` prefixes the summary records, `None` when it records none.
     pub fn iid_prefixes(&self) -> Result<Option<IidPrefixRange>> {
@@ -108,16 +75,16 @@ impl publication::Summary {
                 let prefix = |bytes: &[u8]| <[u8; IID_PREFIX_BYTES]>::try_from(bytes).map_err(|_| {
                     invalid_publication(format!("A file summary records an iid prefix other than {IID_PREFIX_BYTES} bytes"))
                 });
-                let (first, last) = (prefix(first)?, prefix(last)?);
-                if first > last { return Err(invalid_publication("A file summary's first iid prefix is above its last")); }
-                Ok(Some(IidPrefixRange { first, last }))
+                IidPrefixRange::from_prefixes(prefix(first)?, prefix(last)?).map(Some)
+                    .ok_or_else(|| invalid_publication("A file summary's first iid prefix is above its last"))
             }
             _ => Err(invalid_publication("A file summary records one end of its iid range")),
         }
     }
 
     pub fn with_iid_prefixes(self, range: Option<IidPrefixRange>) -> Self {
-        Self { first_iid: range.map(|range| range.first.to_vec()), last_iid: range.map(|range| range.last.to_vec()), ..self }
+        let prefixes = range.map(IidPrefixRange::prefixes);
+        Self { first_iid: prefixes.map(|(first, _)| first.to_vec()), last_iid: prefixes.map(|(_, last)| last.to_vec()), ..self }
     }
 }
 
@@ -272,7 +239,7 @@ impl Retirement {
     }
 
     /// The retirement of the definition version `record` was derived for.
-    pub fn of(record: &proto::ArtefactRecord) -> Option<Self> {
+    pub fn of(record: &rtdb_format::trie::proto::ArtefactRecord) -> Option<Self> {
         Some(Self::Version {
             kind: record.kind().to_owned(),
             definition: record.artefact_id(),
@@ -472,20 +439,6 @@ impl TryFrom<&proto::Publication> for kernel::Publication {
     }
 }
 
-impl From<kernel::Removed> for proto::Removed {
-    fn from(removed: kernel::Removed) -> Self {
-        Self { names: removed.names.into_iter().map(Into::into).collect() }
-    }
-}
-
-impl TryFrom<proto::Removed> for kernel::Removed {
-    type Error = Anomaly;
-
-    fn try_from(wire: proto::Removed) -> Result<Self> {
-        Ok(Self { names: wire.names.into_iter().map(kernel::ObjectName::try_from).collect::<Result<_>>()? })
-    }
-}
-
 fn digest(bytes: Option<Vec<u8>>, field: &str) -> Result<Digest> {
     bytes.ok_or_else(|| missing(field))?.try_into()
         .map_err(|_| invalid_publication(format!("Publication {field} is not 32 bytes")))
@@ -495,7 +448,7 @@ fn missing(field: &str) -> Anomaly {
     invalid_publication(format!("Publication is missing its {field}"))
 }
 
-pub(crate) fn invalid_publication(message: impl Into<String>) -> Anomaly {
+fn invalid_publication(message: impl Into<String>) -> Anomaly {
     Anomaly::incorrect("rtdb.format/invalid-publication", message)
 }
 
@@ -506,6 +459,7 @@ fn invalid_descriptor(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::id::Iid;
 
     #[test]
     fn publication_descriptor_digest_hashes_only_the_file_body() {
@@ -589,8 +543,6 @@ mod tests {
             (publication.outputs[0], 1, vec![], FileClass::Current),
             (publication.outputs[1], 2, vec![3, 0], FileClass::Historical),
         ]);
-        let removed = kernel::Removed { names: publication.inputs.clone() };
-        assert_eq!(kernel::Removed::try_from(proto::Removed::from(removed.clone())).unwrap(), removed);
     }
 
     #[test]
@@ -648,7 +600,7 @@ mod tests {
     fn derived_file(seq: u64) -> publication::DerivedFile {
         publication::DerivedFile {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
-            metadata: Some(proto::ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("f3".into()), definition_version: Some(1),
+            metadata: Some(rtdb_format::trie::proto::ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("f3".into()), definition_version: Some(1),
                 ..Default::default() }),
             planned: None,
         }

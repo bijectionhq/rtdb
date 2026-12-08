@@ -1,5 +1,5 @@
 use rtdb_fold_core::erasure::LedgerMark;
-use rtdb_format::PublishRecord;
+use crate::catalog::PublishRecord;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::catalog::BoundedCatalog;

@@ -267,7 +267,7 @@ impl StreamingTrie {
 pub(crate) struct Normalized {
     pub(crate) data: SpilledFile,
     pub(crate) metadata: SpilledFile,
-    pub(crate) summary: rtdb_format::log::proto::publication::Summary,
+    pub(crate) summary: rtdb_fold_persisted::catalog::proto::publication::Summary,
     pub(crate) run_index: RunIndexRef,
 }
 
@@ -308,7 +308,7 @@ fn normalize_to_files(input: &MergeOutput, memory: &Arc<MemoryBudget>, seed: Sta
     let _metadata_serialization = memory.reserve(serialization)?;
     let iids = output.metadata.iid_prefixes();
     let (metadata, details) = output.metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
-    let summary = rtdb_format::log::proto::publication::Summary { metadata: Some(details), ..Default::default() }
+    let summary = rtdb_fold_persisted::catalog::proto::publication::Summary { metadata: Some(details), ..Default::default() }
         .with_iid_prefixes(iids);
     let sink = input.spill.create().map_err(crate::invalid)?;
     let (sink, run_index) = metadata.write_run_index(&directory_pages, BufWriter::with_capacity(8 * 1024, sink))?;

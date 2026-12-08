@@ -12,14 +12,14 @@ Zstandard output uses Arrow's declared-size bulk decoder.
 File and stream readers derive unknown field null counts from physical validity before checked decoding, including compressed and dictionary buffers.
 Projection retains the full source schema for that traversal, and null counts below the unknown sentinel remain invalid.
 Callers reserve those bounds before decoding and retain their guards until the decoded buffers are released.
-Generated protobuf messages retain field presence from XTDB's edition-2023 schemas.
-The catalog publication schema lives in `proto/xtdb/log/proto/log.proto`; RTDB reads and writes no XTDB source or replica log, so no XTDB log envelope, log header or replica schema is compiled.
-The build script resolves those schemas first and maps edition-2023 explicit field presence to prost's proto2 descriptor model.
-Repeated scalar fields retain edition-2023 packed encoding.
+RTDB's own trie schema is `proto/trie.proto` (package `rtdb.format.trie`: the persisted hash trie, trie metadata, run index, published object identity and derived-artefact record) and `proto/cols.proto` (package `rtdb.format.cols`: column types).
+Both are proto2 with explicit field presence and packed repeated scalars.
+A table's publication record and each trie's catalog entry are the catalog fold's schema, `rtdb-fold-persisted`'s `proto/publication.proto`.
+RTDB reads and writes no XTDB source or replica log, so no XTDB log envelope, log header or replica schema is compiled.
+The build script maps the remaining edition-2023 schemas' explicit field presence to prost's proto2 descriptor model, keeping packed repeated scalars.
 Neither protobuf generation nor compilation has run during Phase 1.
 
 The log and storage formats are RTDB's own: an XTDB node cannot open an RTDB store or follow an RTDB log, and RTDB opens no XTDB store.
-Every field RTDB adds to XTDB's shared protobuf messages is numbered from `1000`.
 `basis::encode_time_basis` and `basis::decode_time_basis` encode and decode XTDB's `TimeBasis` SQL snapshot tokens, matching Java's `Base64.getDecoder()` leniency on optional padding and trailing bits.
 The Transit codec retains tagged values, legacy error tags, and cache substitutions while decoding MessagePack.
 Budgeted MessagePack decoding admits the packing graph, decoded containers and each cache expansion before allocating them.

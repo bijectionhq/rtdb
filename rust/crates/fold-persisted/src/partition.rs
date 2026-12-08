@@ -277,22 +277,22 @@ impl PartitionState {
         *value = Arc::new(next);
         Ok(())
     }
-    pub fn add_artefacts(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::log::proto::ArtefactRecord)>) {
+    pub fn add_artefacts(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::trie::proto::ArtefactRecord)>) {
         self.add_artefacts_at(table, entries, Timestamp(0));
     }
 
-    pub fn add_artefacts_at(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::log::proto::ArtefactRecord)>, as_of: Timestamp) {
+    pub fn add_artefacts_at(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::trie::proto::ArtefactRecord)>, as_of: Timestamp) {
         let mut value = self.value.write();
         let trie_catalog = value.trie_catalog.with_artefacts_at(table, entries, as_of);
         let mut next = value.as_ref().clone();
         next.trie_catalog = Arc::new(trie_catalog);
         *value = Arc::new(next);
     }
-    pub fn remove_artefacts(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::log::proto::ArtefactRecord)>) {
+    pub fn remove_artefacts(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::trie::proto::ArtefactRecord)>) {
         self.remove_artefacts_at(table, entries, None);
     }
 
-    pub fn remove_artefacts_at(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::log::proto::ArtefactRecord)>,
+    pub fn remove_artefacts_at(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::trie::proto::ArtefactRecord)>,
         position: Option<ReplicaPosition>) {
         let mut value = self.value.write();
         let trie_catalog = value.trie_catalog.without_artefacts_at(table, entries, position);

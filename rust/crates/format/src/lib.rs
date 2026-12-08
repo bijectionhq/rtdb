@@ -23,64 +23,15 @@ pub mod page_directory;
 pub mod run_index;
 mod statistics;
 pub use statistics::columns_for_event_page;
-mod publication;
+mod iid_prefix;
 
 pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/protos.rs"));
 }
 
-pub use generated::xtdb::{database, log};
+pub use generated::xtdb::database;
 pub use schema::BEHIND_SCHEMA;
-pub use publication::{Derivation, IID_PREFIX_BYTES, IidPrefixRange, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, publication_files, sealed_under};
-impl From<rtdb_value::position::PhysicalObjectVersion> for log::proto::PublishedObjectVersion {
-    fn from(object: rtdb_value::position::PhysicalObjectVersion) -> Self {
-        let rtdb_value::position::PhysicalObjectVersion { namespace, key, version } = object;
-        Self { bucket: Some(namespace.bucket), endpoint: namespace.endpoint, region: namespace.region,
-            key: Some(key), version: Some(version), terminal: None }
-    }
-}
-
-impl From<rtdb_value::position::PhysicalObjectPublication> for log::proto::PublishedObjectVersion {
-    fn from(publication: rtdb_value::position::PhysicalObjectPublication) -> Self {
-        match publication {
-            rtdb_value::position::PhysicalObjectPublication::Version(version) => version.into(),
-            rtdb_value::position::PhysicalObjectPublication::Terminal(publication) => {
-                let rtdb_value::position::TerminalObjectPublication { namespace, key, allocation, etag } = publication;
-                Self { bucket: Some(namespace.bucket), endpoint: namespace.endpoint, region: namespace.region,
-                    key: Some(key), version: None, terminal: Some(log::proto::TerminalPublication {
-                        allocation: Some(allocation.as_bytes().to_vec()), etag: Some(etag),
-                    }) }
-            }
-        }
-    }
-}
-
-impl log::proto::PublishedObjectVersion {
-    pub fn physical_version(&self) -> Option<rtdb_value::position::PhysicalObjectVersion> {
-        if self.terminal.is_some() { return None; }
-        Some(rtdb_value::position::PhysicalObjectVersion {
-            namespace: rtdb_value::position::S3ObjectNamespace {
-                bucket: self.bucket.clone()?, endpoint: self.endpoint.clone(), region: self.region.clone(),
-            },
-            key: self.key.clone()?, version: self.version.clone()?,
-        })
-    }
-
-    pub fn terminal_publication(&self) -> Option<rtdb_value::position::TerminalObjectPublication> {
-        if self.version.is_some() { return None; }
-        let terminal = self.terminal.as_ref()?;
-        let allocation = uuid::Uuid::from_slice(terminal.allocation.as_deref()?).ok()?;
-        if allocation.is_nil() { return None; }
-        Some(rtdb_value::position::TerminalObjectPublication {
-            namespace: rtdb_value::position::S3ObjectNamespace {
-                bucket: self.bucket.clone()?, endpoint: self.endpoint.clone(), region: self.region.clone(),
-            },
-            key: self.key.clone()?, allocation, etag: terminal.etag.clone()?,
-        })
-    }
-}
-
-
+pub use iid_prefix::{IID_PREFIX_BYTES, IidPrefixRange};
 pub mod log_record;
 
 pub mod trie;

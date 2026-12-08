@@ -28,6 +28,11 @@ pub mod sketch;
 /// [`proto::LogicalFields`] ([`history::logical_fields`]).
 pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.fold.rs"));
+
+    /// `rtdb.fold.catalog`: a table's publication record and each trie's catalog entry.
+    pub mod catalog {
+        include!(concat!(env!("OUT_DIR"), "/rtdb.fold.catalog.rs"));
+    }
 }
 
 mod schemas {

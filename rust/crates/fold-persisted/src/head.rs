@@ -690,7 +690,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::{PublishRecord, event::{StoredEvent, StoredOperation}, log::proto::publication};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use crate::catalog::{PublishRecord, proto::publication};
     use rtdb_columnar::object_keys::TrieKey;
     use rtdb_store::memory::MemoryStore;
     use {

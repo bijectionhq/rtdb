@@ -1,4 +1,5 @@
-use rtdb_format::{PublishRecord, log::proto::ArtefactRecord};
+use rtdb_format::trie::proto::ArtefactRecord;
+use crate::catalog::PublishRecord;
 use crate::catalog::Decision;
 use {rtdb_value::{error::Result, id::TableRef}, rtdb_budget::kernel::ObjectName, rtdb_columnar::object_keys::TrieKey};
 

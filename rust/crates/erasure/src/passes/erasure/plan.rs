@@ -6,7 +6,7 @@ use rtdb_fold_persisted::catalog::root_ref;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_unit_store::crypt::lineage::{self, lineage};
-use rtdb_format::log::proto::publication;
+use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_columnar::object_keys::published_object_key;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors};
@@ -312,7 +312,7 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::log::proto::{ArtefactRecord, TemporalMetadata, TrieMetadata};
+    use rtdb_format::trie::proto::{ArtefactRecord, TemporalMetadata, TrieMetadata};
     use {rtdb_value::id::Iid, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
     use super::*;

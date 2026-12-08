@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use imbl::OrdMap;
-use rtdb_format::{PublishRecord, log::proto::publication};
+use crate::catalog::{PublishRecord, proto::publication};
 use crate::catalog::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
@@ -38,7 +38,7 @@ pub struct LiveFile {
 
 impl LiveFile {
     pub fn new(descriptor: publication::File) -> Result<Self> {
-        Ok(Self { meta: rtdb_format::file_meta(&descriptor)?, descriptor: Arc::new(descriptor) })
+        Ok(Self { meta: crate::catalog::file_meta(&descriptor)?, descriptor: Arc::new(descriptor) })
     }
     pub fn meta(&self) -> &FileMeta { &self.meta }
     pub fn descriptor(&self) -> &Arc<publication::File> { &self.descriptor }
@@ -159,7 +159,7 @@ impl TableCat {
             if at <= erase || erase_since_plan(record.publication().base.0, erase.0, at.0, None) {
                 return Decision::ErasedSincePlan(erase);
             }
-            let adds = |derivation: &rtdb_format::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, _)| !recorded(live, *name));
+            let adds = |derivation: &crate::catalog::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, _)| !recorded(live, *name));
             if let Some(name) = extended.iter().filter(|&&(derivation, live)| adds(derivation, live)).map(|(derivation, _)| derivation.trie())
                 .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own).0, erase.0, witness.map(|position| position.0))))
             {
@@ -560,13 +560,13 @@ mod tests {
     fn derived(trie: u64, seq: u64, version: i64) -> publication::DerivedFile {
         publication::DerivedFile {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), version: None }),
-            metadata: Some(rtdb_format::log::proto::ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390 + trie as u32), encoding: Some("f3".into()),
+            metadata: Some(rtdb_format::trie::proto::ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390 + trie as u32), encoding: Some("f3".into()),
                 definition_version: Some(version), ..Default::default() }),
             planned: None,
         }
     }
     fn derive(base: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
-        rtdb_format::derived_publication(TABLE, Version(base),
+        crate::catalog::derived_publication(TABLE, Version(base),
             extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
     }
     fn artefacts_of(cat: &TableCat, trie: u64) -> Vec<ObjectName> {
@@ -587,8 +587,8 @@ mod tests {
 
         let second = extended.publish(Version(10), PRODUCER, &derive(9, &[(1, derived(1, 51, 1))])).unwrap();
         assert_eq!(artefacts_of(&second, 1), vec![name(50), name(51)], "two files of one definition version are told apart by name");
-        let merge = rtdb_format::derived_retirement(TABLE, Version(10),
-            vec![rtdb_format::Retirement::File(name(50)), rtdb_format::Retirement::File(name(51))],
+        let merge = crate::catalog::derived_retirement(TABLE, Version(10),
+            vec![crate::catalog::Retirement::File(name(50)), crate::catalog::Retirement::File(name(51))],
             vec![(name(1), vec![derived(1, 52, 1)])]).unwrap();
         assert_eq!(second.decide(Version(11), PRODUCER, &merge), Decision::Applied);
         let merged = second.publish(Version(11), PRODUCER, &merge).unwrap();
@@ -635,11 +635,11 @@ mod tests {
         file.metadata.as_mut().unwrap().definition_ordinal = Some(16_390);
         file
     }
-    fn retirement(version: u64) -> rtdb_format::Retirement {
-        rtdb_format::Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version }
+    fn retirement(version: u64) -> crate::catalog::Retirement {
+        crate::catalog::Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
-        rtdb_format::derived_retirement(TABLE, Version(base), vec![retirement(version)],
+        crate::catalog::derived_retirement(TABLE, Version(base), vec![retirement(version)],
             extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
     }
 
@@ -670,7 +670,7 @@ mod tests {
         let replaced = catalog.publish(Version(8), PRODUCER, &replacement).unwrap();
         assert_eq!(artefacts_of(&replaced, 1), vec![name(51)]);
         assert_eq!(replaced.decide(Version(9), PRODUCER, &replacement), Decision::AlreadyApplied);
-        assert!(rtdb_format::derived_retirement(TABLE, Version(7), vec![retirement(2)], vec![(name(1), vec![shared(51, 2)])]).is_err(),
+        assert!(crate::catalog::derived_retirement(TABLE, Version(7), vec![retirement(2)], vec![(name(1), vec![shared(51, 2)])]).is_err(),
             "a publication does not add a file of a version it retires");
     }
 }

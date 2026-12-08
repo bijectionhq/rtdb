@@ -1,4 +1,4 @@
-use rtdb_format::{PublishRecord, log::proto::publication};
+use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_columnar::page_layout::ObjectForm;

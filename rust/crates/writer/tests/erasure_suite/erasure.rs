@@ -862,7 +862,7 @@ async fn published_data(db: &WriterHandle) -> Vec<Stored> {
     catalog.tries(&table()).await.unwrap().descriptors().iter().map(|descriptor| stored(descriptor.data.as_ref().unwrap())).collect()
 }
 
-fn stored(object: &rtdb_format::log::proto::publication::PhysicalObject) -> Stored {
+fn stored(object: &rtdb_fold_persisted::catalog::proto::publication::PhysicalObject) -> Stored {
     let sealed = object.sealed.as_ref().unwrap();
     let name: rtdb_budget::kernel::ObjectName = object.name.clone().unwrap().try_into().unwrap();
     let key = rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name).unwrap()).unwrap();
@@ -915,7 +915,7 @@ async fn page_bytes(units: &rtdb_unit_store::unit_store::UnitStore, key: &rtdb_b
 }
 
 /// The one file `reader` reads of the table, as it reads it through its successors, and the key its data is read under.
-async fn followed_file(reader: &WriterHandle) -> (Arc<rtdb_format::log::proto::publication::File>, rtdb_blob::key::ObjectKey) {
+async fn followed_file(reader: &WriterHandle) -> (Arc<rtdb_fold_persisted::catalog::proto::publication::File>, rtdb_blob::key::ObjectKey) {
     let catalog = reader.applied_head().await.unwrap().catalog().clone();
     let tries = catalog.tries(&table()).await.unwrap();
     let [descriptor] = tries.descriptors() else { panic!("one file") };
@@ -972,7 +972,7 @@ async fn a_read_through_the_patched_view_never_returns_the_erased_row() {
 }
 
 /// The metadata `descriptor` names, opened.
-async fn opened_metadata(cell: &Cell, descriptor: &rtdb_format::log::proto::publication::File) -> rtdb_format::metadata::MetadataFile {
+async fn opened_metadata(cell: &Cell, descriptor: &rtdb_fold_persisted::catalog::proto::publication::File) -> rtdb_format::metadata::MetadataFile {
     let name: rtdb_budget::kernel::ObjectName = descriptor.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
     let key = rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name).unwrap()).unwrap();
     let bytes = cell.units().read_object(&key, ObjectRead::Whole).await.unwrap();
@@ -1546,7 +1546,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
     let uploads = rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position);
     let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())).publication(uploads);
-    let replacement = rtdb_format::log::proto::publication::File {
+    let replacement = rtdb_fold_persisted::catalog::proto::publication::File {
         metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()
     };
     rtdb_erasure::put_metadata_patch(sealing.as_ref(), patch.clone(), replacement).await.unwrap();
@@ -1579,7 +1579,7 @@ async fn build_history(cell: &Cell, writer: &WriterHandle) {
 }
 
 /// The entity histories `file` carries.
-fn histories(file: &rtdb_format::log::proto::publication::File) -> usize {
+fn histories(file: &rtdb_fold_persisted::catalog::proto::publication::File) -> usize {
     file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str())).count()
 }
 
@@ -2136,7 +2136,7 @@ async fn a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_ma
 
 /// A parent with rows 1 and 2, forked into `CHILD`, which flushes its own version of row 1, and the entity-history job
 /// the child's root then offers, built: no erase has been recorded yet.
-async fn a_childs_history_built_before_an_erase() -> (Cell, WriterHandle, WriterHandle, rtdb_maintenance::jobs::JobRequest, rtdb_format::PublishRecord) {
+async fn a_childs_history_built_before_an_erase() -> (Cell, WriterHandle, WriterHandle, rtdb_maintenance::jobs::JobRequest, rtdb_fold_persisted::catalog::PublishRecord) {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind};
     let cell = Cell::new();
     cell.at(1_000);

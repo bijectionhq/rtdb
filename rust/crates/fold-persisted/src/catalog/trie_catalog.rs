@@ -1,7 +1,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
 
 use rtdb_value::calendar::CivilDate;
-use rtdb_format::{IidPrefixRange, log::proto as log_pb, run_index::RunIndexRef};
+use rtdb_format::{IidPrefixRange, run_index::RunIndexRef, trie::proto as trie_pb};
+use crate::catalog::proto as catalog_pb;
 use rtdb_columnar::object_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key};
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
@@ -18,13 +19,13 @@ pub type TrieState = membership::TrieState<()>;
 pub struct CatalogTrie {
     pub key: TrieKey,
     pub data_file_size: i64,
-    pub metadata: Option<log_pb::TrieMetadata>,
+    pub metadata: Option<trie_pb::TrieMetadata>,
     pub state: TrieState,
     /// Files derived from this trie's data file; a published trie may hold several of one definition version, told apart
     /// by their object names.
-    pub artefacts: Vec<log_pb::ArtefactRecord>,
+    pub artefacts: Vec<trie_pb::ArtefactRecord>,
     /// The provider's version for each file at publication, retained when the trie becomes garbage.
-    pub published_files: Option<log_pb::TrieFileVersions>,
+    pub published_files: Option<catalog_pb::TrieFileVersions>,
     pub metadata_file_size: Option<u64>,
     pub run_index: Option<RunIndexRef>,
     pub objects: TrieObjects,
@@ -45,7 +46,7 @@ pub enum TrieObjects {
     /// Under the table's slug, named by the trie key: the tries of the block-numbered catalog.
     Keyed,
     /// Under the object names of the descriptor the trie was published with; each derived file is identified by its name.
-    Published { data: PublishedObject, metadata: PublishedObject, derived: Vec<(log_pb::ArtefactRecord, PublishedObject)> },
+    Published { data: PublishedObject, metadata: PublishedObject, derived: Vec<(trie_pb::ArtefactRecord, PublishedObject)> },
 }
 
 /// One object a published trie's descriptor names: its name, the key a reader reads it under, and what the descriptor
@@ -70,7 +71,7 @@ impl PublishedObject {
         }
     }
 
-    fn of(object: &Option<log_pb::publication::PhysicalObject>, what: &str) -> Result<Self> {
+    fn of(object: &Option<catalog_pb::publication::PhysicalObject>, what: &str) -> Result<Self> {
         let object = object.as_ref().ok_or_else(|| invalid(format!("A published file has no {what} object")))?;
         let name: ObjectName = object.name.clone().ok_or_else(|| invalid(format!("A published file has no {what} object")))?.try_into()?;
         let sha256 = object.sha256.as_deref().map(<[u8; 32]>::try_from).transpose()
@@ -90,7 +91,7 @@ impl PublishedObject {
 }
 
 impl CatalogTrie {
-    pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<log_pb::TrieMetadata>) -> Result<Self> {
+    pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<trie_pb::TrieMetadata>) -> Result<Self> {
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
         Ok(Self { key, data_file_size, metadata, state: TrieState::Nascent, artefacts: Vec::new(),
             published_files: None, metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None })
@@ -98,9 +99,9 @@ impl CatalogTrie {
 
     /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with: its files are
     /// read under the descriptor's object names, and its derived files are its artefacts.
-    pub fn published(descriptor: &log_pb::publication::File) -> Result<Self> {
+    pub fn published(descriptor: &catalog_pb::publication::File) -> Result<Self> {
         let key: TrieKey = descriptor.trie_key.as_deref().ok_or_else(|| invalid("A published file has no trie key"))?.parse()?;
-        let length = |object: &Option<log_pb::publication::PhysicalObject>| object.as_ref().and_then(|object| object.length);
+        let length = |object: &Option<catalog_pb::publication::PhysicalObject>| object.as_ref().and_then(|object| object.length);
         let data_file_size = length(&descriptor.data).ok_or_else(|| invalid("A published file has no data length"))?;
         let data_file_size = i64::try_from(data_file_size).map_err(|_| invalid("A published file's data length exceeds the trie size range"))?;
         let metadata_file_size = length(&descriptor.metadata).filter(|size| *size > 0);
@@ -116,7 +117,7 @@ impl CatalogTrie {
         let objects = TrieObjects::Published {
             data: PublishedObject::of(&descriptor.data, "data")?, metadata: PublishedObject::of(&descriptor.metadata, "metadata")?, derived,
         };
-        let iids = descriptor.summary.as_ref().map(log_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
+        let iids = descriptor.summary.as_ref().map(catalog_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
             state: TrieState::Live, artefacts: descriptor.artefacts.iter().filter_map(|file| file.metadata.clone()).collect(),
             published_files: None, metadata_file_size, run_index, objects, first: None, fork_cap: None, iids })
@@ -163,7 +164,7 @@ impl CatalogTrie {
 
     /// The store key of the file `record` describes, derived from this trie.
     /// A published trie resolves the record it holds, not its definition version, which several of its files may share.
-    pub fn artefact_key(&self, slug: &TableSlug, record: &log_pb::ArtefactRecord) -> Result<ObjectKey> {
+    pub fn artefact_key(&self, slug: &TableSlug, record: &trie_pb::ArtefactRecord) -> Result<ObjectKey> {
         match &self.objects {
             TrieObjects::Keyed => object_key(rtdb_format::artefact_keys::recorded_artefact_key(slug, &self.key, record)?),
             TrieObjects::Published { derived, .. } => {
@@ -175,7 +176,7 @@ impl CatalogTrie {
     }
 
     /// Each file a published trie's descriptor derives from it, with its record; none for a keyed trie.
-    pub fn derived_files(&self) -> &[(log_pb::ArtefactRecord, PublishedObject)] {
+    pub fn derived_files(&self) -> &[(trie_pb::ArtefactRecord, PublishedObject)] {
         match &self.objects {
             TrieObjects::Keyed => &[],
             TrieObjects::Published { derived, .. } => derived,
@@ -200,16 +201,16 @@ impl CatalogTrie {
 
     /// What the descriptor records of the stored bytes of the derived file `record` describes, as
     /// [`CatalogTrie::data_object`].
-    pub fn artefact_object(&self, record: &log_pb::ArtefactRecord) -> Option<ExpectedObject> {
+    pub fn artefact_object(&self, record: &trie_pb::ArtefactRecord) -> Option<ExpectedObject> {
         self.derived_files().iter().find(|(held, _)| held == record).and_then(|(_, object)| object.expected)
     }
 
-    pub fn to_proto(&self, table: &TableRef) -> log_pb::TrieDetails {
+    pub fn to_proto(&self, table: &TableRef) -> catalog_pb::TrieDetails {
         let state = match self.state {
             TrieState::Nascent => 0, TrieState::Live => 1,
             TrieState::Garbage { .. } => 2,
         };
-        log_pb::TrieDetails {
+        catalog_pb::TrieDetails {
             table_name: Some(table.schema_and_table()), trie_key: Some(self.key.to_string()),
             data_file_size: Some(self.data_file_size), trie_metadata: self.metadata.clone(),
             trie_state: Some(state), garbage_as_of: None, artefacts: self.artefacts.clone(), published_files: self.published_files.clone(),
@@ -217,12 +218,12 @@ impl CatalogTrie {
         }
     }
 
-    pub fn artefact(&self, kind: &str, id: &ArtefactId, definition_version: i64) -> Option<&log_pb::ArtefactRecord> {
+    pub fn artefact(&self, kind: &str, id: &ArtefactId, definition_version: i64) -> Option<&trie_pb::ArtefactRecord> {
         self.artefacts.iter().find(|record| same_artefact(record, kind, id, definition_version))
     }
 
     /// The intrinsic derived artefact matching `descriptor` (same `KindId` and `FormatGeneration`), if recorded.
-    pub fn intrinsic_artefact(&self, descriptor: crate::derived::KindDescriptor) -> Option<&log_pb::ArtefactRecord> {
+    pub fn intrinsic_artefact(&self, descriptor: crate::derived::KindDescriptor) -> Option<&trie_pb::ArtefactRecord> {
         self.artefacts.iter().find(|record| {
             record.kind() == descriptor.id.as_str()
                 && record.typed_format_generation() == Some(descriptor.format)
@@ -256,7 +257,7 @@ impl CatalogTrie {
         kind: rtdb_format::derived::KindId,
         origin: rtdb_format::derived::DerivedOrigin,
         format: rtdb_format::derived::FormatGeneration,
-    ) -> Option<&log_pb::ArtefactRecord> {
+    ) -> Option<&trie_pb::ArtefactRecord> {
         let resolved = self.owner_view();
         self.artefacts.iter().find(|record| {
             record.kind() == kind.as_str()
@@ -576,11 +577,11 @@ impl TrieCatalog {
         next
     }
     /// Keeps the first record for each definition version, except when a live trie replaces its obsolete group's record with its own.
-    pub fn with_artefacts(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>) -> Self {
+    pub fn with_artefacts(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, trie_pb::ArtefactRecord)>) -> Self {
         self.with_artefacts_at(table, entries, Timestamp(0))
     }
 
-    pub fn with_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>, _as_of: Timestamp) -> Self {
+    pub fn with_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, trie_pb::ArtefactRecord)>, _as_of: Timestamp) -> Self {
         let mut next = self.clone();
         if let Some(state) = next.table_mut(table) {
             for (key, record) in entries {
@@ -590,15 +591,15 @@ impl TrieCatalog {
                 let held = trie.artefacts.iter_mut().find(|held| same_artefact(held, kind, &id, version));
                 match held {
                     None => trie.artefacts.push(record),
-                    Some(held) if trie.state == TrieState::Live && held.scope() == log_pb::ArtefactScope::Trie
+                    Some(held) if trie.state == TrieState::Live && held.scope() == trie_pb::ArtefactScope::Trie
                         && matches!(owner, rtdb_columnar::object_keys::ArtefactOwner::Pack(_)) => *held = record,
-                    Some(held) if trie.state == TrieState::Live && held.scope() == log_pb::ArtefactScope::Pack
-                        && record.scope() == log_pb::ArtefactScope::Trie
+                    Some(held) if trie.state == TrieState::Live && held.scope() == trie_pb::ArtefactScope::Pack
+                        && record.scope() == trie_pb::ArtefactScope::Trie
                         && rtdb_format::artefact_keys::artefact_owner(&key, held).is_ok_and(|owner| owner.tries().iter().any(|member| {
                             self.trie(table, member).is_none_or(|trie| matches!(trie.state, TrieState::Garbage { .. }))
                         })) => *held = record,
-                    Some(held) if held.scope() == log_pb::ArtefactScope::PartGroup
-                        && record.scope() == log_pb::ArtefactScope::Trie
+                    Some(held) if held.scope() == trie_pb::ArtefactScope::PartGroup
+                        && record.scope() == trie_pb::ArtefactScope::Trie
                         && trie.state == TrieState::Live
                         && key.part_group().is_some_and(|group| group.members().iter().any(|member| {
                             self.trie(table, member).is_none_or(|trie| matches!(trie.state, TrieState::Garbage { .. }))
@@ -610,11 +611,11 @@ impl TrieCatalog {
         next
     }
     /// A record matches an entry on kind, artefact id and definition version alone.
-    pub fn without_artefacts(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>) -> Self {
+    pub fn without_artefacts(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, trie_pb::ArtefactRecord)>) -> Self {
         self.without_artefacts_at(table, entries, None)
     }
 
-    pub fn without_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>,
+    pub fn without_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, trie_pb::ArtefactRecord)>,
         _position: Option<rtdb_budget::position::ReplicaPosition>) -> Self {
         let mut next = self.clone();
         if let Some(state) = next.table_mut(table) {
@@ -631,7 +632,7 @@ fn object_key(key: String) -> Result<ObjectKey> {
     ObjectKey::new(key).map_err(|error| Anomaly::fault("rtdb.index/trie-object-key", error.to_string()))
 }
 
-fn same_artefact(record: &log_pb::ArtefactRecord, kind: &str, id: &ArtefactId, definition_version: i64) -> bool {
+fn same_artefact(record: &trie_pb::ArtefactRecord, kind: &str, id: &ArtefactId, definition_version: i64) -> bool {
     record.kind() == kind && record.names(id) && record.definition_version() == definition_version
 }
 
@@ -649,20 +650,20 @@ mod published_tests {
         PhysicalObjectName { sequence, ..producer }.history_name()
     }
 
-    fn object(sequence: u64) -> Option<log_pb::publication::PhysicalObject> {
-        Some(log_pb::publication::PhysicalObject { sealed: None, name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
+    fn object(sequence: u64) -> Option<catalog_pb::publication::PhysicalObject> {
+        Some(catalog_pb::publication::PhysicalObject { sealed: None, name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
     }
 
-    fn record(kind: &str) -> log_pb::ArtefactRecord {
-        log_pb::ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("history".into()), definition_version: Some(1), ..Default::default() }
+    fn record(kind: &str) -> trie_pb::ArtefactRecord {
+        trie_pb::ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("history".into()), definition_version: Some(1), ..Default::default() }
     }
 
     #[test]
     fn a_published_trie_reads_its_files_under_the_descriptor_object_names() {
-        let descriptor = log_pb::publication::File {
+        let descriptor = catalog_pb::publication::File {
             data: object(1), metadata: object(2),
             trie_key: Some(TrieKey::l0(Version(4)).unwrap().to_string()),
-            artefacts: vec![log_pb::publication::DerivedFile { object: object(3), metadata: Some(record("entity-history")), planned: None }],
+            artefacts: vec![catalog_pb::publication::DerivedFile { object: object(3), metadata: Some(record("entity-history")), planned: None }],
             ..Default::default()
         };
         let trie = CatalogTrie::published(&descriptor).unwrap();
@@ -675,28 +676,28 @@ mod published_tests {
         let expected = Some(ExpectedObject { sha256: [1; 32], length: Some(8) });
         assert_eq!((trie.data_object(), trie.metadata_object(), trie.artefact_object(&record("entity-history"))), (expected, expected, expected));
         assert!(trie.artefact_key(&slug, &record("search")).is_err(), "a record the descriptor did not publish names no file");
-        assert!(CatalogTrie::published(&log_pb::publication::File { metadata: None, ..descriptor }).is_err());
+        assert!(CatalogTrie::published(&catalog_pb::publication::File { metadata: None, ..descriptor }).is_err());
     }
 
     #[test]
     fn intrinsic_artefact_matches_by_kind_and_format_generation() {
         let descriptor = crate::derived::entity_history::DESCRIPTOR;
-        let current = log_pb::ArtefactRecord {
+        let current = trie_pb::ArtefactRecord {
             kind: Some(descriptor.id.to_string()),
             format_generation: Some(descriptor.format.get()),
             ..Default::default()
         };
-        let stale = log_pb::ArtefactRecord {
+        let stale = trie_pb::ArtefactRecord {
             kind: Some(descriptor.id.to_string()),
             format_generation: Some(descriptor.format.get() + 1),
             ..Default::default()
         };
-        let descriptor_file = log_pb::publication::File {
+        let descriptor_file = catalog_pb::publication::File {
             data: object(1), metadata: object(2),
             trie_key: Some(TrieKey::l0(Version(4)).unwrap().to_string()),
             artefacts: vec![
-                log_pb::publication::DerivedFile { object: object(3), metadata: Some(stale), planned: None },
-                log_pb::publication::DerivedFile { object: object(4), metadata: Some(current.clone()), planned: None },
+                catalog_pb::publication::DerivedFile { object: object(3), metadata: Some(stale), planned: None },
+                catalog_pb::publication::DerivedFile { object: object(4), metadata: Some(current.clone()), planned: None },
             ],
             ..Default::default()
         };
@@ -734,10 +735,10 @@ mod restoring_tests {
     }
 }
 
-impl TryFrom<&log_pb::TrieDetails> for CatalogTrie {
+impl TryFrom<&catalog_pb::TrieDetails> for CatalogTrie {
     type Error = Anomaly;
 
-    fn try_from(value: &log_pb::TrieDetails) -> Result<Self> {
+    fn try_from(value: &catalog_pb::TrieDetails) -> Result<Self> {
         let key = value.trie_key.as_deref().ok_or_else(|| invalid("Trie details have no trie key"))?.parse()?;
         let state = match value.trie_state.ok_or_else(|| invalid("Trie details have no trie state"))? {
             0 => TrieState::Nascent,
@@ -765,8 +766,8 @@ impl TryFrom<&log_pb::TrieDetails> for CatalogTrie {
 mod decode_tests {
     use super::*;
 
-    fn valid_details() -> log_pb::TrieDetails {
-        log_pb::TrieDetails {
+    fn valid_details() -> catalog_pb::TrieDetails {
+        catalog_pb::TrieDetails {
             trie_key: Some(TrieKey::l0(Version(4)).unwrap().to_string()),
             trie_state: Some(1),
             data_file_size: Some(64),
@@ -791,7 +792,7 @@ mod decode_tests {
         assert!(CatalogTrie::try_from(&missing_size).is_err());
 
         let mut missing_metadata_size = valid_details();
-        missing_metadata_size.run_index = Some(log_pb::RunIndex { prefix_length: Some(32) });
+        missing_metadata_size.run_index = Some(trie_pb::RunIndex { prefix_length: Some(32) });
         assert!(CatalogTrie::try_from(&missing_metadata_size).is_err());
     }
 }

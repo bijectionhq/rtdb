@@ -1,4 +1,4 @@
-use rtdb_format::log::proto::publication;
+use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_blob::key::ObjectKey;
@@ -31,7 +31,7 @@ impl SegmentCompactor {
             rtdb_value::error::Anomaly::from(error).with_context("key", unit.key().to_string().into()).with_context("operation", "put_file".into())
         })?;
         Ok(publication::PhysicalObject {
-            sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+            sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
             name: Some(name.history_name().into()),
             sha256: Some(stored.sha256.to_vec()),
             length: Some(stored.length),

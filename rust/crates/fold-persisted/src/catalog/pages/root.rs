@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_fold_core::digest::{CatalogMetadata, sigma_cat};
-use rtdb_format::log::proto::publication;
+use crate::catalog::proto::publication;
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_columnar::object_keys::TableSlug;
 use rtdb_store::ObjectStore;

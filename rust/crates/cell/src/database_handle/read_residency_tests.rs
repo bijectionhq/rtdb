@@ -2,7 +2,8 @@ use rtdb_store::ObjectStore as _;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{PublishRecord, event::{StoredEvent, StoredOperation}, log::proto::publication};
+use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{CatalogEvent, PageCache};
 use rtdb_fold_persisted::head::HeadState;

@@ -2,7 +2,7 @@ use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_format::log::proto::publication;
+use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_maintenance::page_values::{blooming_blocks, patch_block_slots, patch_metadata};
 use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
@@ -214,7 +214,7 @@ impl<'a> Patcher<'a> {
         let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, ObjectForm::Opaque, Bytes::from(rebuilt.bytes)).await?;
         let replacement = publication::File {
             metadata: Some(publication::PhysicalObject {
-                sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+                sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
                 name: Some(name.history_name().into()),
                 sha256: Some(stored.sha256.to_vec()),
                 length: Some(stored.length),

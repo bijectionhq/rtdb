@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_format::{PublishRecord, log::proto::publication};
+use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint};
 use rtdb_fold_persisted::catalog::TableCatalog;

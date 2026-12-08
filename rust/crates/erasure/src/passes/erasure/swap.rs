@@ -2,7 +2,7 @@ use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_format::log::proto::publication;
+use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::NoSuccessors;
 use crate::footprint::{PageKind, Reach, Site, footprint};

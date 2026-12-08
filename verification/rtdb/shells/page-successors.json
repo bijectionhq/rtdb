@@ -129,7 +129,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/publication.rs"
+        "rust/crates/fold-persisted/src/catalog/publish_record.rs"
       ],
       "require": {
         "the writer overrides every artefact mark and missing marks count as old": "for\\s+artefact\\s+in\\s+wire\\.derivations\\.iter_mut\\(\\)\\.flat_map\\(\\|derivation\\|\\s+derivation\\.artefacts\\.iter_mut\\(\\)\\)\\s+\\{\\s+artefact\\.planned\\s+=\\s+Some\\(planned\\.clone\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+Some\\(planned\\)\\s+=\\s+\\&self\\.planned\\s+else\\s+\\{\\s+return\\s+true\\s+\\};\\s+let\\s+newest\\s+=\\s+planned\\.ledgers\\.iter\\(\\)\\.find\\(\\|ledger\\|\\s+ledger\\.issuer\\.as_deref\\(\\)\\s+==\\s+Some\\(issuer\\.as_slice\\(\\)\\)\\)\\.and_then\\(\\|ledger\\|\\s+ledger\\.newest\\);\\s+newest\\.is_none_or\\(\\|newest\\|\\s+newest\\s+<\\s+position\\)"
@@ -140,7 +140,7 @@
         "rust/crates/fold-persisted/src/sections/catalog.rs"
       ],
       "require": {
-        "both log encoding and decoding refuse unmarked derivations": "fn\\s+encode\\(\\&self\\)\\s+\\->\\s+Result<Vec<u8>>\\s+\\{\\s+self\\.0\\.check_planned\\(\\)\\?;\\s+let\\s+wire\\s+=\\s+rtdb_format::log::proto::Publication::from\\(\\&self\\.0\\);[\\s\\S]*?let\\s+record:\\s+PublishRecord\\s+=\\s+wire\\.try_into\\(\\)\\?;\\s+record\\.check_planned\\(\\)\\?;\\s+Ok\\(Self\\(record\\)\\)"
+        "both log encoding and decoding refuse unmarked derivations": "fn\\s+encode\\(\\&self\\)\\s+\\->\\s+Result<Vec<u8>>\\s+\\{\\s+self\\.0\\.check_planned\\(\\)\\?;\\s+let\\s+wire\\s+=\\s+catalog_pb::Publication::from\\(\\&self\\.0\\);[\\s\\S]*?let\\s+record:\\s+PublishRecord\\s+=\\s+wire\\.try_into\\(\\)\\?;\\s+record\\.check_planned\\(\\)\\?;\\s+Ok\\(Self\\(record\\)\\)"
       }
     },
     {

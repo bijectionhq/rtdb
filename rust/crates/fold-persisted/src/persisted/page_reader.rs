@@ -47,7 +47,7 @@ struct VersionedFile {
 }
 
 impl VersionedFile {
-    fn for_key(storage: &BufferPool, key: &ObjectKey, published: Option<&rtdb_format::log::proto::PublishedObjectVersion>) -> Result<Option<Self>> {
+    fn for_key(storage: &BufferPool, key: &ObjectKey, published: Option<&rtdb_format::trie::proto::PublishedObjectVersion>) -> Result<Option<Self>> {
         let Some(version) = published.and_then(|version| version.physical_version()) else { return Ok(None) };
         if !storage.serves_version(key, &version) {
             return Ok(None);

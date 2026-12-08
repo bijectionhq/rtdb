@@ -5,7 +5,7 @@
 use rtdb_store::ObjectRead;
 use std::{io::Write as _, sync::Arc};
 
-use rtdb_format::{PublishRecord, log::proto::publication};
+use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_columnar::object_keys::{PhysicalObjectName, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
@@ -75,7 +75,7 @@ async fn copy(store: &Arc<dyn ObjectStore>, form: ObjectForm, object: &publicati
     fresh.1 += 1;
     let stored = store.put_unit_file(&UnitName::new(ObjectKey::new(target.to_string())?)?, form, staged.path()).await?;
     Ok(publication::PhysicalObject {
-        sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+        sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
         name: Some(target.history_name().into()),
         sha256: Some(stored.sha256.to_vec()),
         length: Some(stored.length),

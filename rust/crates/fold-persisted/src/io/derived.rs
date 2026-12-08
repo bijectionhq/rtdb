@@ -1,7 +1,8 @@
 //! Derived files built over tries that are already published: stored under fresh object names, and recorded on their
 //! tries by a derived publication through the log.
 
-use rtdb_format::{Retirement, derived_retirement, log::proto::{ArtefactRecord, publication}};
+use rtdb_format::trie::proto::ArtefactRecord;
+use crate::catalog::{Retirement, derived_retirement, proto::publication};
 use rtdb_columnar::object_keys::{TrieKey, published_object_key};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, allocation::ObjectAllocator};
@@ -87,13 +88,13 @@ pub async fn publish_derived_run(output: DerivedOutput<'_>, publisher: &dyn Deri
     let (version, stored) = match output {
         DerivedOutput::Unit(store) => (None, store.put_unit_file(&UnitName::new(key)?, ObjectForm::Opaque, staged.file).await?),
         DerivedOutput::Provider(store) => {
-            let version: Option<rtdb_format::log::proto::PublishedObjectVersion> = store.put_file_with_publication(&key, staged.file, rtdb_store::UploadStaging::Plain).await?.map(Into::into);
+            let version: Option<rtdb_format::trie::proto::PublishedObjectVersion> = store.put_file_with_publication(&key, staged.file, rtdb_store::UploadStaging::Plain).await?.map(Into::into);
             (version, rtdb_unit_store::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
         }
     };
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {
-            sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+            sealed: crate::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
             name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: version.clone(),
         }),
         metadata: Some(ArtefactRecord { published_version: version, ..staged.record }),
@@ -127,7 +128,7 @@ mod tests {
     use rtdb_unit_store::artefact_io::staged_file_sha256;
     use rtdb_store::ObjectRead;
     use parking_lot::Mutex;
-    use rtdb_format::PublishRecord;
+    use crate::catalog::PublishRecord;
     use rtdb_columnar::object_keys::PhysicalObjectName;
     use rtdb_store::memory::MemoryStore;
     use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_budget::kernel::ObjectName};

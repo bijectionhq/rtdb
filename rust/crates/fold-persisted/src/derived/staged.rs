@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rtdb_format::log::proto::ArtefactRecord;
+use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_budget::kernel::Digest;
 
 /// A derived file its builder has written to local disk, with the digest and length of those bytes.

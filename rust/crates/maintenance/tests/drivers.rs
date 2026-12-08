@@ -1,6 +1,6 @@
 use std::{sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, task::Poll};
 use async_trait::async_trait;
-use rtdb_format::{PublishRecord, log::proto::publication};
+use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache};
 use rtdb_fold_persisted::catalog::Decision;

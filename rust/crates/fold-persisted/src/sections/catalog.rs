@@ -1,10 +1,7 @@
 use prost::Message;
 use rtdb_budget::kernel::{DatabaseId as KernelDatabaseId, ObjectName, RootPublish as KernelRootPublish};
-use rtdb_format::{
-    PublishRecord,
-    catalog::entry::DroppedSketches,
-    schema::{Schema, SchemaId},
-};
+use rtdb_format::{catalog::entry::DroppedSketches, schema::{Schema, SchemaId}};
+use crate::catalog::{PublishRecord, proto as catalog_pb};
 use rtdb_value::{
     coord::{Lsn, Version},
     error::{Anomaly, Result},
@@ -33,10 +30,8 @@ impl Schema for CatalogPublish {
 
     fn encode(&self) -> Result<Vec<u8>> {
         self.0.check_planned()?;
-        let wire = rtdb_format::log::proto::Publication::from(&self.0);
-        Ok(proto::CatalogPublish {
-            publication: Some(wire.encode_to_vec()),
-        }.encode_to_vec())
+        let wire = catalog_pb::Publication::from(&self.0);
+        Ok(proto::CatalogPublish { publication: Some(wire) }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -48,9 +43,7 @@ impl TryFrom<proto::CatalogPublish> for CatalogPublish {
     type Error = Anomaly;
 
     fn try_from(publish: proto::CatalogPublish) -> Result<Self> {
-        let bytes = publish.publication.ok_or_else(|| invalid("A catalog publish requires its publication payload"))?;
-        let wire = rtdb_format::log::proto::Publication::decode(bytes.as_slice())
-            .map_err(|error| invalid(error.to_string()))?;
+        let wire = publish.publication.ok_or_else(|| invalid("A catalog publish requires its publication"))?;
         let record: PublishRecord = wire.try_into()?;
         record.check_planned()?;
         Ok(Self(record))
@@ -275,8 +268,8 @@ mod tests {
             absorbs_erase: Some(Version(2)),
             horizon: None,
         };
-        let files = vec![rtdb_format::log::proto::publication::File {
-            data: Some(rtdb_format::log::proto::publication::PhysicalObject {
+        let files = vec![catalog_pb::publication::File {
+            data: Some(catalog_pb::publication::PhysicalObject {
                 sealed: None,
                 name: Some(name(4).into()),
                 sha256: Some(vec![5; 32]),
@@ -336,7 +329,8 @@ mod tests {
 
     #[test]
     fn a_publish_adding_a_derived_file_with_no_planned_mark_is_refused() {
-        use rtdb_format::log::proto::{ArtefactRecord, publication};
+        use rtdb_format::trie::proto::ArtefactRecord;
+        use crate::catalog::proto::publication;
         let derived = publication::DerivedFile {
             object: Some(publication::PhysicalObject {
                 sealed: None,
@@ -348,11 +342,11 @@ mod tests {
             metadata: Some(ArtefactRecord { kind: Some("entity-history".into()), ..Default::default() }),
             planned: None,
         };
-        let unplanned = rtdb_format::derived_publication(1, Version(6), vec![(name(7), vec![derived])]).unwrap();
+        let unplanned = crate::catalog::derived_publication(1, Version(6), vec![(name(7), vec![derived])]).unwrap();
         assert!(CatalogPublish(unplanned.clone()).encode().is_err(), "a writer never appends a derived file with no mark");
 
         let raw = proto::CatalogPublish {
-            publication: Some(rtdb_format::log::proto::Publication::from(&unplanned).encode_to_vec()),
+            publication: Some(catalog_pb::Publication::from(&unplanned)),
         }.encode_to_vec();
         assert!(CatalogPublish::try_decode(&raw).is_err(), "an erase could not tell such a file from one built after it");
 

@@ -30,11 +30,11 @@ use rtdb_fold_persisted::{
     catalog::Decision,
 };
 use rtdb_format::{
-    Retirement,
     derived::{BuildId, DerivedOrigin, IndexDeclaration, KindId, OwnerView, ReadPattern},
     entity_history as history_format,
-    log::proto::ArtefactRecord,
 };
+use rtdb_format::trie::proto::ArtefactRecord;
+use rtdb_fold_persisted::catalog::Retirement;
 use rtdb_scratch::ScratchRegion;
 use rtdb_unit_store::{HeldView, ObjectStore, ReadContext};
 use rtdb_value::{

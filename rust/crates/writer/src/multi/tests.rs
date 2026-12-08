@@ -861,7 +861,7 @@ async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_budg
 }
 
 /// The keyrings `record`'s output objects are sealed under.
-fn output_keyrings(record: &rtdb_format::PublishRecord) -> std::collections::BTreeSet<Vec<u8>> {
+fn output_keyrings(record: &rtdb_fold_persisted::catalog::PublishRecord) -> std::collections::BTreeSet<Vec<u8>> {
     record.wire().outputs.iter().flat_map(|file| [&file.data, &file.metadata]).flatten()
         .filter_map(|object| object.sealed.as_ref()?.keyring.clone()).collect()
 }
@@ -2284,7 +2284,7 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
     let cancellation = tokio_util::sync::CancellationToken::new();
     let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
     let again = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
-    let planned = |record: &rtdb_format::PublishRecord| rtdb_budget::kernel::Publication { outputs: Vec::new(), ..record.publication().clone() };
+    let planned = |record: &rtdb_fold_persisted::catalog::PublishRecord| rtdb_budget::kernel::Publication { outputs: Vec::new(), ..record.publication().clone() };
     assert_eq!(planned(&built), planned(&again), "two builds of one request differ only in their fresh output names");
     assert_eq!(built.publication().horizon, root.compaction_horizon(), "the publication records the horizon it was planned under");
     let census_before = writer.head().meta.census_aggregate().clone();
@@ -2439,7 +2439,7 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
     assert!(worker.build(&unregistered, &cancellation).await.unwrap().is_none(), "a root no registry names offers no job");
     let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
     let lost = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
-    let objects = |record: &rtdb_format::PublishRecord| record.publication().outputs.iter()
+    let objects = |record: &rtdb_fold_persisted::catalog::PublishRecord| record.publication().outputs.iter()
         .map(|output| rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(output.name).unwrap()).unwrap())
         .collect::<Vec<_>>();
     let (published, abandoned) = (objects(&built), objects(&lost));

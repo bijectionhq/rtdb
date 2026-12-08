@@ -45,7 +45,7 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    use rtdb_format::PublishRecord;
+    use rtdb_fold_persisted::catalog::PublishRecord;
     use rtdb_identity::{NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot, request_job};
     use rtdb_value::{id::TableRef, names::NodeId, timestamp::Timestamp};

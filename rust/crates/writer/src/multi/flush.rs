@@ -8,7 +8,8 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_log::no_writer;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
-use rtdb_format::{PublishRecord, log_record::Record};
+use rtdb_format::log_record::Record;
+use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_columnar::object_keys::published_object_key;
 use {rtdb_budget::kernel::Digest, rtdb_fold_core::digest::{chain_link, chain_seed}};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, root_key};

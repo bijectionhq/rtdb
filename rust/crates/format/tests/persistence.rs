@@ -5,7 +5,7 @@ use std::sync::Arc;
 use arrow_array::Array;
 use rtdb_format::{basis, columns, event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc};
 use rtdb_columnar::object_keys::*;
-use rtdb_format::generated::xtdb::log::proto as pb;
+use rtdb_format::trie::proto as pb;
 use rtdb_value::{coord::Version, position::{TxBasis, TxId}, time::{EventOp, Interval}, id::Iid, logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, ordered_hex::lex_hex, timestamp::Timestamp, value::Value};
 
 #[test]

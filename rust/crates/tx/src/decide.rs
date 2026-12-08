@@ -224,7 +224,7 @@ mod tests {
         persisted::prefetch,
         catalog::Admission,
     };
-    use rtdb_format::PublishRecord;
+    use rtdb_fold_persisted::catalog::PublishRecord;
     use rtdb_source_state::{CredentialRef, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
     use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
     use rtdb_store::memory::MemoryStore;

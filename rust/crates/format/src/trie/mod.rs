@@ -9,6 +9,7 @@ mod memory;
 mod event_row;
 mod metadata;
 mod summary_step;
+mod published;
 
 pub use crate::generated::rtdb::format::trie as proto;
 pub use bucketer::{Bucketer, Path};

@@ -2,6 +2,9 @@ syntax = "proto2";
 
 package rtdb.format.trie;
 
+// RTDB's own trie schema: the persisted hash trie, and the metadata, run index, published object identity and
+// derived-artefact record every trie file's catalog entry carries.
+// Behavioural spec: spec/catalog.allium
 
 message Branch {
     repeated HashTrieNode children = 1;
@@ -24,4 +27,79 @@ message HashTrie {
     optional HashTrieNode root_node = 1;
     optional int32 log_limit = 2;
     optional int32 page_limit = 3;
+}
+
+// Valid-time bounds are held to the grain of `rtdb_format::catalog_time`, outward, since no erase punctures a catalog.
+message TemporalMetadata {
+    optional int64 min_valid_from = 1 [default = 9223372036854775807];
+    optional int64 max_valid_from = 2 [default = -9223372036854775808];
+    optional int64 min_valid_to = 3 [default = 9223372036854775807];
+    optional int64 max_valid_to = 4 [default = -9223372036854775808];
+    optional int64 min_system_from = 5 [default = 9223372036854775807];
+    optional int64 max_system_from = 6 [default = -9223372036854775808];
+}
+
+message TrieMetadata {
+    optional TemporalMetadata temporal_metadata = 1;
+    optional int64 row_count = 2 [default = 0];
+    reserved 8;
+}
+
+// The meta file is a sealed unit whose object digest is over its sealed bytes; no digest of its plaintext is kept.
+message RunIndex {
+    optional uint32 prefix_length = 1;
+    reserved 2, 3;
+    reserved "prefix_sha256", "sha256";
+}
+
+message PublishedObjectVersion {
+    optional string bucket = 1;
+    optional string endpoint = 2;
+    optional string region = 3;
+    optional string key = 4;
+    optional string version = 5;
+    optional TerminalPublication terminal = 6;
+}
+
+message TerminalPublication {
+    optional bytes allocation = 1;
+    optional string etag = 2;
+}
+
+// A file derived from a trie's data file (e.g. a search index), recorded on the trie's catalog entry and deleted with it.
+// Behavioural spec: spec/search.allium
+message ArtefactRecord {
+    optional string kind = 1;
+    reserved 2;
+    reserved "definition_id";
+    // The ordinal the definition's catalog row carries: a record names no index.
+    optional uint32 definition_ordinal = 9;
+    // The artefact kind's layout of the file: analyzer, format and lane, never a name.
+    optional string encoding = 10;
+    optional int64 definition_version = 3;
+    // Opaque to the core: the artefact kind owns its encoding.
+    optional bytes stats = 4;
+    optional ArtefactScope scope = 5;
+    // Size of the published object, including its headers and auxiliary sections.
+    optional int64 file_size = 6;
+    optional PublishedObjectVersion published_version = 7;
+    repeated string pack_members = 8;
+    // Unique 16-byte BuildId minted by the producing DerivedLane (Pass K X8'''').
+    optional bytes build_id = 11;
+    // Empty/unset for the stored view, or the patched metadata object key for an erase-patched OwnerView (X8''').
+    optional string owner_view = 12;
+    // Typed physical format generation of the derived object (Pass K K-28).
+    optional uint32 format_generation = 13;
+    // Declared read pattern: 0 = Whole, 1 = Ranged (Pass K K-05).
+    optional uint32 read_pattern = 14;
+}
+
+// The data files one artefact is derived from.
+// Behavioural spec: spec/catalog.allium
+enum ArtefactScope {
+    // Its trie's own data file.
+    TRIE = 0;
+    // Every data file of its trie's partition group, recorded alike on each member's entry, and deleted once no member remains.
+    PART_GROUP = 1;
+    PACK = 2;
 }

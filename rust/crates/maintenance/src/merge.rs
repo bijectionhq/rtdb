@@ -1,4 +1,5 @@
-use rtdb_format::{PublishRecord, run_index::RunIndexRef};
+use rtdb_format::run_index::RunIndexRef;
+use rtdb_fold_persisted::catalog::PublishRecord;
 pub(crate) mod layout;
 mod planner;
 pub(crate) mod row_heap;

@@ -2,10 +2,12 @@ syntax = "proto3";
 
 package rtdb.fold;
 
-// Files a flush or compaction added to one table's catalog, carrying the encoded
-// `rtdb_format::log::proto::Publication` payload.
+import "publication.proto";
+
+// Files a flush or compaction added to one table's catalog: the table's publication, typed, so the family's
+// `SchemaId` covers the publication schema.
 message CatalogPublish {
-  optional bytes publication = 1;
+  optional rtdb.fold.catalog.Publication publication = 1;
 }
 
 // A catalog root covering every position through `through`.

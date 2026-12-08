@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_format::log::proto::publication;
+use crate::catalog::proto::publication;
 use crate::catalog::CatalogTrie;
 use crate::catalog::OutputSketches;
 use rtdb_store::{ObjectRead, ObjectStore};

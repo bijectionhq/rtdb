@@ -14,7 +14,8 @@
 //! request/reply pairs, one at a time.
 
 use async_trait::async_trait;
-use rtdb_format::{PublishRecord, schema::Schema};
+use rtdb_format::schema::Schema;
+use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -265,7 +266,7 @@ use std::sync::Mutex;
 
     #[tokio::test]
     async fn a_connection_carries_each_request_to_the_builder_and_each_outcome_back() {
-        let record = rtdb_format::derived_publication(1, rtdb_value::coord::Version(9), Vec::new()).unwrap();
+        let record = rtdb_fold_persisted::catalog::derived_publication(1, rtdb_value::coord::Version(9), Vec::new()).unwrap();
         let builder = Scripted(
             Mutex::new(vec![Ok(Some(record.clone())), Ok(None), Err(Anomaly::incorrect("rtdb/test", "refused"))]),
             Mutex::default(),

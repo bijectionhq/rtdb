@@ -259,7 +259,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
         let record = trie.artefacts.iter()
             .find(|record| record.kind() == "search")
             .unwrap_or_else(|| panic!("{} has no per-owner search file", trie.key));
-        assert_eq!(record.scope(), rtdb_format::log::proto::ArtefactScope::Trie);
+        assert_eq!(record.scope(), rtdb_format::trie::proto::ArtefactScope::Trie);
         assert_eq!(record.typed_format_generation(), Some(rtdb_search::SEARCH_FORMAT));
     }
     let mut expected_files = std::collections::BTreeMap::new();

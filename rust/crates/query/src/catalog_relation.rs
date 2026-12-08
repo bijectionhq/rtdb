@@ -22,7 +22,7 @@ use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_format::log::proto::ArtefactRecord;
+use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_pg_codec::{PgType, pg_name_oid, pg_table_oid};
 use rtdb_plan::{
@@ -60,7 +60,7 @@ pub enum Cell<'a> {
     Date(i32),
     Duration(i64),
     Tags(&'a BTreeMap<String, String>),
-    Temporal(&'a rtdb_format::log::proto::TemporalMetadata),
+    Temporal(&'a rtdb_format::trie::proto::TemporalMetadata),
     Null,
 }
 

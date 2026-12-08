@@ -291,13 +291,13 @@ fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
         let metadata = metadata.finish(35 * 86_400_000_000).unwrap().0;
         let directory = PageDirectory::capture_bytes(&data, &MemoryBudget::new(16 << 20)).unwrap();
         let (index, published) = metadata.write_run_index(&directory, Vec::new()).unwrap();
-        (index, rtdb_format::log::proto::RunIndex::from(published))
+        (index, rtdb_format::trie::proto::RunIndex::from(published))
     };
     let (erased, recorded) = published(10);
     let (guessed, guess) = published(11);
     assert_ne!(erased, guessed, "the meta files hold their column bounds");
     assert_eq!(recorded, guess, "the catalog's record of a meta file confirms no guess at a bound");
-    assert_eq!(recorded, rtdb_format::log::proto::RunIndex { prefix_length: recorded.prefix_length });
+    assert_eq!(recorded, rtdb_format::trie::proto::RunIndex { prefix_length: recorded.prefix_length });
 }
 
 #[test]

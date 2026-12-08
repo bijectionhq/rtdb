@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use async_trait::async_trait;
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use rtdb_format::PublishRecord;
+use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};

@@ -13,6 +13,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // bytes as they were written.
     println!("cargo:rerun-if-changed=../tx/proto");
     config.extern_path(".rtdb.tx", "crate::sections::rows::outcome");
+    // A catalog publication embeds rtdb-format's trie schema (artefact records, trie metadata, run index, published
+    // object identity); rtdb-format compiles its Rust types, and the family's identity is derived over its descriptor.
+    println!("cargo:rerun-if-changed=../format/proto/trie.proto");
+    config.extern_path(".rtdb.format.trie", "::rtdb_format::trie::proto");
     let families = [
         ("HISTORY_PIN", "retention.proto", "HistoryPin"),
         ("HISTORY_PIN_RELEASED", "retention.proto", "HistoryPinReleased"),
@@ -41,9 +45,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("TABLE_DEFINITIONS", "edits.proto", "TableDefinitions"),
         ("SCOPED_HOLD_EDIT", "edits.proto", "ScopedHoldEdit"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "marker.proto", "placement.proto", "edits.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "marker.proto", "placement.proto", "edits.proto"]
         .map(|file| PathBuf::from("proto").join(file));
-    let descriptors = config.load_fds(&paths, &["proto", "../tx/proto"])?;
+    let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto"])?;
     let mut schemas = String::new();
     for (symbol, path, message) in families {
         let mut files = BTreeMap::new();
@@ -57,7 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         writeln!(schemas, "pub const {symbol}_ID: rtdb_format::schema::SchemaId = rtdb_format::schema::SchemaId({id:?});")?;
     }
     fs::write(PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?).join("schemas.rs"), schemas)?;
-    // The extern `rtdb.tx` package generates nothing here.
+    // The extern `rtdb.tx` and `rtdb.format.trie` packages generate nothing here.
     config.compile_fds(descriptors)?;
     Ok(())
 }

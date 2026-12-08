@@ -5,7 +5,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::{
     ipc::PageDecoder,
-    log::proto,
+    trie::proto,
     metadata::MetadataNode,
     page_directory::PageDirectory,
 };
