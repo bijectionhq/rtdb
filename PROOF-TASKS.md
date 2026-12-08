@@ -2354,7 +2354,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass E: suspension admission keyed on the request kind (ox-assembly)
 
-- status: open (proof-text re-point only; no law is weakened).
+- status: claimed RT-C 2026-12-08T05:02Z (was: open, proof-text re-point only; no law is weakened).
 - cause: `Transact::erasure_only` and `ResolvedTransact::writes_beyond_erasure` are deleted (pass E §141): `WriteView::admit` admits a `Transact` as `RequestKind::Write` only, and suspension admits exactly `RequestKind::Erasure`.
   The per-effect classification moved to `rtdb_tx::log_entry::effect_commits_beyond_erasure`, which `commits_beyond_erasure` applies to each record.
 - files:
