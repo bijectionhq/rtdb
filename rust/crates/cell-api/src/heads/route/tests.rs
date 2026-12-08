@@ -3,7 +3,6 @@ use rtdb_trust::rights::{Right, RightSet};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use arrow_flight::{FlightData, FlightDescriptor};
 use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{
     BoxFuture, CellId, DbRef, EMPTY_CHAIN, Ending, FetchedRoot, Head, IdentityVerifier, Lsn, Next, NodeId, PoolId, Record, Refusal,
@@ -23,12 +22,7 @@ use rtdb_cell::registers::Registers;
 use crate::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, seat::Seat, scoped_head::{RecordedCut, ScopedHeadRegisters}};
 use rtdb_log::writer_seal::WriterSeal;
-use rtdb_native_api::flight::exchange::ExchangeCall;
-use rtdb_session::admission::origin::RequestOrigin;
-use rtdb_session::serving::Attachment;
-use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use tokio_util::sync::CancellationToken;
-use tonic::{Request, Status, Streaming, codec::{DecodeBuf, Decoder, EncodeBody, EncodeBuf, Encoder}, metadata::MetadataMap};
 use uuid::Uuid;
 
 use super::*;
@@ -324,7 +318,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
     fixture.bind("parent", 1).await;
     let child = fixture.bind("child", 2).await;
     let backend = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["parent"]).await, writer_epoch: None };
-    let request = proto::ForkFilterOpeningRequest { child_database_id: Bytes::copy_from_slice(child.0.as_bytes()) };
+    let request = proto::ForkFilterOpeningRequest { child_database_id: Bytes::copy_from_slice(child.0.as_bytes()), writer_epoch: None };
     assert_eq!(backend.fork_filter_opening(request).await, Err(Reason::Unauthorized(Empty {})));
 }
 
@@ -401,7 +395,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let signed = log.scoped_heads.as_ref().unwrap().fork_birth(&log.db).await.unwrap().unwrap();
     let birth = crate::protocol::seal_evidence::fork_birth(&signed).unwrap();
     let backend = BoundHeads { heads: fixture.heads, principal: reader(&["child"]).await, writer_epoch: None };
-    let request = proto::ForkFilterOpeningRequest { child_database_id: Bytes::copy_from_slice(child.as_bytes()) };
+    let request = proto::ForkFilterOpeningRequest { child_database_id: Bytes::copy_from_slice(child.as_bytes()), writer_epoch: None };
     let opening = backend.fork_filter_opening(request.clone()).await.unwrap();
     assert_eq!(crate::protocol::seal_evidence::verify_fork_filter_opening(&birth, &opening).unwrap(), filter);
 
@@ -514,65 +508,6 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     watch.roots.for_version(2).await.unwrap();
     let new = route.bind(admit(&second, "pool").unwrap(), None);
     assert_eq!(new.grant_roots(request).await.unwrap().version, 2);
-}
-
-struct FootprintCall {
-    principal: Arc<Principal>,
-    database: Option<&'static str>,
-    cancellation: CancellationToken,
-    memory: Arc<MemoryBudget>,
-}
-
-impl ExchangeCall<Attachment, Principal, DeliveryGrant, DeliveryCutoff> for FootprintCall {
-    fn origin(&self) -> RequestOrigin { RequestOrigin { proof: rtdb_crypto::ConnectionProof::Keyed([7; 32]), ..Default::default() } }
-    fn principal(&self) -> &Arc<Principal> { &self.principal }
-    fn authenticate_subscription<'a>(
-        &'a self,
-        _: &'a [u8],
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Arc<Principal>>> + Send + 'a>> {
-        unreachable!()
-    }
-    fn database_name(&self) -> &str { self.database.unwrap_or_default() }
-    fn cancellation(&self) -> &CancellationToken { &self.cancellation }
-    fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
-    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { rtdb_effects::system::monotonic() }
-    fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { rtdb_effects::system::wall() }
-    fn attachment(&mut self) -> std::result::Result<Arc<Attachment>, Status> { unreachable!() }
-    fn attachment_named(&mut self, _: &str) -> std::result::Result<Arc<Attachment>, Status> { unreachable!() }
-    fn check_attachment(&self, _: &Arc<Attachment>) -> std::result::Result<(), Status> { unreachable!() }
-    fn response_metadata(&self) -> std::result::Result<MetadataMap, Status> { Ok(MetadataMap::new()) }
-    fn error(&self, error: Status) -> Status { error }
-    fn delivery_headers(&self, _: &DeliveryGrant, _: bool) -> std::result::Result<(MetadataMap, Option<DeliveryCutoff>), Status> { unreachable!() }
-    fn handoff(&self, _: DeliveryGrant, _: Option<DeliveryCutoff>) -> std::result::Result<(), Status> { unreachable!() }
-}
-
-struct FlightDataCodec;
-
-impl Encoder for FlightDataCodec {
-    type Item = FlightData;
-    type Error = Status;
-
-    fn encode(&mut self, frame: FlightData, buffer: &mut EncodeBuf<'_>) -> std::result::Result<(), Status> {
-        frame.encode(buffer).map_err(|error| Status::internal(error.to_string()))
-    }
-}
-
-impl Decoder for FlightDataCodec {
-    type Item = FlightData;
-    type Error = Status;
-
-    fn decode(&mut self, buffer: &mut DecodeBuf<'_>) -> std::result::Result<Option<FlightData>, Status> {
-        FlightData::decode(buffer).map(Some).map_err(|error| Status::internal(error.to_string()))
-    }
-}
-
-fn footprint_exchange_request(command: &'static str, request: Vec<u8>) -> Request<Streaming<FlightData>> {
-    let schema = crate::protocol::Rows::schema();
-    let mut frames = arrow_flight::utils::batches_to_flight_data(&schema, vec![arrow_array::RecordBatch::new_empty(schema.clone())]).unwrap();
-    frames[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command));
-    frames[1].app_metadata = request.into();
-    let body = EncodeBody::new_client(FlightDataCodec, stream::iter(frames.into_iter().map(Ok)), None, None);
-    Request::new(Streaming::new_request(FlightDataCodec, body, None, None))
 }
 
 #[tokio::test]
@@ -924,6 +859,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let request = proto::SealsAfterRequest {
         database_id: id.clone(), start: Some(Start::After(seal_evidence(&anchor.genesis, anchor.seal.as_ref(), proto::SealKind::Exact))),
         through: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: None }),
+        writer_epoch: None,
     };
     let denied = HeadsRoute(fixture.heads.clone()).bind(reader(&["other"]).await, None);
     assert_eq!(denied.seals_after(request.clone()).await, Err(Reason::Unauthorized(Empty {})));
@@ -1120,6 +1056,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let intervals = vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }];
     let position = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: intervals.clone(),
+        writer_epoch: None,
     }).await.unwrap();
     let replay = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: intervals.first().cloned(), through: Some(position.clone()), ..Default::default()
@@ -1137,6 +1074,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     assert!(backend.pool_head_replay(proto::PoolHeadReplayRequest { interval: Some(outside), ..replay }).await.is_err());
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
+        writer_epoch: None,
     }, MemoryBudget::new(32 << 20)).await.unwrap();
     let next = subscription.next();
     tokio::pin!(next);
@@ -2034,14 +1972,14 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     // Before any restore, HeadEvidence.last_restore is absent.
     let before_heads = route.heads(vec![query(db)]).await.unwrap();
     assert!(before_heads[0].last_restore.is_none());
-    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &before_heads).unwrap();
+    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &before_heads).unwrap();
 
     // Publish first restore: marker=5, cap=2 (undone interval (2, 5)).
     let first_restore = sealed_restore_from_singleton(&segment.genesis, seals[4], first_frame, first_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_restore).await.unwrap();
 
     let after_first_heads = route.heads(vec![query(db)]).await.unwrap();
-    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &after_first_heads).unwrap();
+    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &after_first_heads).unwrap();
     let observed_restore = after_first_heads[0].last_restore.as_ref().expect("last_restore present after restore");
     assert_eq!(observed_restore.marker, Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }));
     assert_eq!(observed_restore.cap, Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }));
@@ -2057,6 +1995,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
             position: 0,
         })),
         through: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }),
+        writer_epoch: None,
     };
     assert_eq!(route.seals_after(from_genesis.clone()).await.unwrap().entries.len(), 2, "positions at or below cap stay readable");
 
@@ -2075,6 +2014,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         database_id: id.clone(),
         start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[2]), proto::SealKind::Exact))),
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        writer_epoch: None,
     };
     assert_eq!(route.seals_after(start_undone).await, Err(expected_first_undone));
 
@@ -2098,7 +2038,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
 
     let after_second_heads = route.heads(vec![query(db)]).await.unwrap();
-    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &after_second_heads).unwrap();
+    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &after_second_heads).unwrap();
     let observed_second = after_second_heads[0].last_restore.as_ref().expect("last_restore updated");
     assert_eq!(observed_second.marker, Some(proto::Cut { database_id: id.clone(), position: 7, time_micros: Some(1) }));
     assert_eq!(observed_second.cap, Some(proto::Cut { database_id: id.clone(), position: 1, time_micros: Some(1) }));
@@ -2311,6 +2251,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         database_id: id.clone(),
         start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[2]), proto::SealKind::Exact))),
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        writer_epoch: None,
     };
     assert_eq!(route.seals_after(undone_after).await, Err(expected_undone.clone()));
     let undone_genesis = proto::SealsAfterRequest {
@@ -2321,6 +2262,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
             position: 3,
         })),
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        writer_epoch: None,
     };
     assert_eq!(route.seals_after(undone_genesis).await, Err(expected_undone));
 
@@ -2332,6 +2274,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         database_id: id.clone(),
         start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[1]), proto::SealKind::Exact))),
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        writer_epoch: None,
     };
     assert_eq!(route.seals_after(retired_after).await, Err(expected_retired.clone()));
     let retired_genesis = proto::SealsAfterRequest {
@@ -2342,6 +2285,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
             position: 0,
         })),
         through: Some(proto::Cut { database_id: id, position: 5, time_micros: None }),
+        writer_epoch: None,
     };
     assert_eq!(route.seals_after(retired_genesis).await, Err(expected_retired));
 }
@@ -2420,17 +2364,17 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // Authorization matches heads: unauthorized principal is refused Unauthorized.
     assert_eq!(
-        denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None }).await,
+        denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }).await,
         Err(Reason::Unauthorized(Empty {})),
     );
     assert_eq!(
-        route.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(0) }).await,
+        route.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(0), writer_epoch: None }).await,
         Err(Reason::InvalidRequest(Empty {})),
     );
 
     // HeadEvidence.last_restore carries the authenticated opening of the newest restore and never leaks record salt or plaintext.
     let heads = route.heads(vec![query(db)]).await.unwrap();
-    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &heads).unwrap();
+    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &heads).unwrap();
     let last_restore = heads[0].last_restore.as_ref().unwrap();
     let (verified_head_restore, _) = crate::protocol::seal_evidence::verify_restored_opening(
         &id, last_restore.sealed.as_ref().unwrap(), last_restore.frame.as_ref().unwrap(), last_restore.opening.as_ref().unwrap(),
@@ -2442,7 +2386,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     assert_ne!(last_restore.opening.as_ref().unwrap().salt.as_ref(), second_record_salt.as_slice());
 
     // restore_chain returns both openings back to End::Birth and verifies end to end.
-    let full_req = proto::RestoreChainRequest { database_id: id.clone(), from_marker: None };
+    let full_req = proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None };
     let page = route.restore_chain(full_req.clone()).await.unwrap();
     crate::protocol::validate::restore_chain_reply(&full_req, &page).unwrap();
     assert_eq!(page.entries.len(), 2);
@@ -2456,7 +2400,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     assert_eq!(end, crate::protocol::seal_evidence::VerifiedChainEnd::Birth);
 
     // Starting at the earlier marker returns the remaining tail back to End::Birth.
-    let tail_req = proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(4) };
+    let tail_req = proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(4), writer_epoch: None };
     let tail = route.restore_chain(tail_req.clone()).await.unwrap();
     crate::protocol::validate::restore_chain_reply(&tail_req, &tail).unwrap();
     assert_eq!(tail.entries.len(), 1);
@@ -2530,7 +2474,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     let mut tampered_heads = heads.clone();
     tampered_heads[0].last_restore.as_mut().unwrap().opening.as_mut().unwrap().previous_marker = None;
-    assert!(crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &tampered_heads).is_err());
+    assert!(crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &tampered_heads).is_err());
 }
 
 /// Two keeper ranges over the reader's interval `[a, b)`: `expiring` (`[a, a\x80)`) whose live
@@ -2742,6 +2686,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let request = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(after.clone()),
         continuation: None,
+        writer_epoch: None,
     };
 
     let page = backend.pool_head_replay(request.clone()).await.unwrap();
@@ -2807,6 +2752,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     let request = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(after),
         continuation: None,
+        writer_epoch: None,
     };
 
     let page = backend.pool_head_replay(request.clone()).await.unwrap();

@@ -230,20 +230,7 @@ impl ServerDriver {
                 page_token_ttl: settings.page_token_ttl,
                 ..Default::default()
             };
-            let ports = rtdb_flight_sql::FlightPorts {
-                forwarded_peer: flight_peer,
-                #[cfg(feature = "multi")]
-                adapter: Some(Arc::new(rtdb_data_api::AdapterServer {
-                    lifecycle: config.adapter_lifecycle.clone(),
-                    heads: config.adapter_heads.clone(),
-                    trust_roots: config.trust_roots.clone(),
-                    ingress: adapter_ingress.clone(),
-                })),
-                #[cfg(feature = "multi")]
-                trust_roots: config.trust_roots.clone(),
-                #[cfg(not(feature = "multi"))]
-                trust_roots: None,
-            };
+            let ports = rtdb_flight_sql::FlightPorts { forwarded_peer: flight_peer };
             let mode = match &placed_tls {
                 Some(tls) => {
                     if !bound.ip().is_loopback() {
@@ -262,7 +249,8 @@ impl ServerDriver {
             #[cfg(feature = "multi")]
             let maximum_concurrent_calls = transport.maximum_concurrent_calls;
             let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(transport, ports, node.clone(), auth.clone())?;
-            // `rtdb.data.v1.Data` shares the Flight SQL listener, routed by path, behind the shared gRPC admission.
+            // `rtdb.data.v1.Data` and `rtdb.cell.v1.Cell` share the Flight SQL listener, routed by path, behind the shared
+            // gRPC admission.
             #[cfg(feature = "multi")]
             let driver = {
                 let admission = rtdb_session::admission::grpc::AdmissionLayer::new(
@@ -278,7 +266,16 @@ impl ServerDriver {
                     ingress: adapter_ingress,
                     ..rtdb_data_api::DataRoutes::node()
                 });
-                driver.with_grpc(rtdb_native_api::grpc::GrpcServices { data: Some(admission.admit(data)), ..Default::default() })
+                let cell = rtdb_cell_api::CellService::new(
+                    rtdb_cell_api::CellRoutes { lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone() },
+                    admission.chains().cloned(),
+                    Arc::clone(effects.wall()),
+                );
+                driver.with_grpc(rtdb_native_api::grpc::GrpcServices {
+                    data: Some(admission.admit(data)),
+                    cell: Some(admission.admit(cell)),
+                    ..Default::default()
+                })
             };
             addresses.flight_sql = Some(handle.address());
             let accept = AcceptLoop::new(

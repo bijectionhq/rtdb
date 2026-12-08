@@ -140,6 +140,7 @@ impl Subscriber {
                 intervals: vec![self.interval.clone()],
                 position: self.resume.position.clone(),
                 databases: Vec::new(),
+                writer_epoch: None,
             };
             let cursors = database_cursors(self.resume.database.iter().cloned().collect());
             let read = self.memory.reserve(2 * CHANGE_BYTES)?;

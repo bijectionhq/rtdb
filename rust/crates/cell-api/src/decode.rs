@@ -100,6 +100,7 @@ mod tests {
                 HeadQuery { database_id: id1.clone() },
                 HeadQuery { database_id: id1 },
             ],
+            writer_epoch: None,
         };
         assert_eq!(DecodedHeadsRequest::try_from(dup).unwrap_err().kind, Kind::Incorrect(IncorrectKind::Invalid)
         );
@@ -108,6 +109,7 @@ mod tests {
             databases: (1..=(MAX_HEADS_QUERIES as u128 + 1))
                 .map(|n| HeadQuery { database_id: bytes::Bytes::copy_from_slice(Uuid::from_u128(n).as_bytes()) })
                 .collect(),
+            writer_epoch: None,
         };
         assert_eq!(DecodedHeadsRequest::try_from(too_many).unwrap_err().kind, Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize))
         );

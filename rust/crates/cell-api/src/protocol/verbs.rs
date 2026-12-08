@@ -11,12 +11,12 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::protocol::{
-    APPEND_ENVELOPE, DatabaseId, FeedHoldRequest, RefusalEffect,
+    APPEND_ENVELOPE, DatabaseId, FeedHoldRequest, RefusalEffect, Verb,
     feed::poll_changes,
-    flight::{
+    ports::{
         ChangesBackend, EraseBackend, EraseStatus, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend,
         Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse, SubmitBackend,
-        SubmitResult, Subscription, SuspensionRead, Verb, WriterBinding,
+        SubmitResult, Subscription, SuspensionRead, WriterBinding,
     },
     proto::{self, watch_session_reply::Outcome as WatchReply},
     status::{
@@ -969,6 +969,9 @@ where
                             let selection = request.selection
                                 .filter(|selection| selection.position.is_some())
                                 .ok_or_else(|| invalid_request_status("Pool feed requires a selection with a starting position"))?;
+                            if selection.writer_epoch.is_some() {
+                                Err(invalid_request_status("A watch session binds no writer epoch"))?;
+                            }
                             validate::pool_watch(&selection)?;
                             Some(WatchRequest::PoolFeed { selection, capability_chain: request.capability_chain })
                         }
@@ -1044,3 +1047,6 @@ pub fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::
         _ => super::anomaly_refusal(error).unwrap_or(Reason::Unavailable(Empty {})),
     }
 }
+
+#[cfg(test)]
+mod tests;

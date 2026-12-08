@@ -1,11 +1,8 @@
 use std::fs;
 use std::path::Path;
 
-use arrow_flight::{FlightData, FlightDescriptor};
-
 use super::*;
 use crate::protocol::{
-    flight::verb_from_frame,
     proto::{self, Cut, refusal},
     validate,
 };
@@ -339,35 +336,13 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
 }
 
 #[test]
-fn validator_and_frame_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
+fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
     let assert_refusal = |status: Status, expected: Reason| {
         let decoded = decode_status_refusal(&status)
             .unwrap_or_else(|| panic!("status {status:?} missing typed Refusal"));
         assert_eq!(decoded.effect(), Effect::NotApplied);
         assert_eq!(decoded.reason, Some(expected));
     };
-
-    // Unknown command descriptor -> Unsupported.
-    let bad_cmd = FlightData {
-        flight_descriptor: Some(FlightDescriptor::new_cmd("rtdb.data.v1.does_not_exist")),
-        ..Default::default()
-    };
-    assert_refusal(
-        verb_from_frame(&bad_cmd).unwrap_err(),
-        Reason::Unsupported(Unsupported {
-            feature: "adapter.command".into(),
-        }),
-    );
-
-    // Malformed Arrow schema -> InvalidRequest.
-    let bad_schema = FlightData {
-        flight_descriptor: Some(FlightDescriptor::new_cmd("rtdb.data.v1.read")),
-        ..Default::default()
-    };
-    assert_refusal(
-        verb_from_frame(&bad_schema).unwrap_err(),
-        Reason::InvalidRequest(Empty {}),
-    );
 
     // Limit checks across validate::* emit LimitExceeded with closed LimitKind (never Unsupported strings).
     assert_refusal(
@@ -426,6 +401,7 @@ fn validator_and_frame_statuses_decode_to_typed_refusals_with_closed_limit_kinds
                     database_id: Bytes::copy_from_slice(&id.to_be_bytes()),
                 })
                 .collect(),
+            writer_epoch: None,
         })
         .unwrap_err(),
         Reason::LimitExceeded(LimitExceeded {

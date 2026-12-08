@@ -9,7 +9,7 @@ pub mod service;
 
 pub use adapter::{
     AdapterChangesRoute, AdapterEraseRoute, AdapterHandoffHook, AdapterHandoffRoute,
-    AdapterHoldRoute, AdapterIngress, AdapterRead, AdapterReadCall, AdapterRoute, AdapterServer,
+    AdapterHoldRoute, AdapterIngress, AdapterRead, AdapterReadCall, AdapterRoute,
     AdapterSubmitRoute, AdapterWriteCall, HandedOff, NodeChanges, NodeErase,
     NodeHandoff, NodeHold, NodeRead, NodeSubmit, WriterPurpose,
     WriterTarget,

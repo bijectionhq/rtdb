@@ -1,5 +1,4 @@
 use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
-use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::node_runtime::Database;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -79,7 +78,4 @@ impl FlightTransport {
 #[derive(Clone, Debug, Default)]
 pub struct FlightPorts {
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
-    #[cfg(feature = "multi")]
-    pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff>>>,
-    pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
 }

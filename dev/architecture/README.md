@@ -218,18 +218,18 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 **Crates.** `rtdb-adapter-api`, `rtdb-cell-api`, `rtdb-data-api`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
 
-**Owns.** Flight SQL, pgwire, `rtdb-data-api`, `rtdb-cell-api`, and the adapter server translate wire requests and responses at session and cell ports.
+**Owns.** Flight SQL, pgwire, `rtdb-data-api` and `rtdb-cell-api` translate wire requests and responses at session and cell ports.
 `rtdb-data-api` serves the `rtdb.data.v1` tonic gRPC protocol strictly through `rtdb-session` ports.
 `rtdb-cell-api` serves the `rtdb.cell.v1` tonic gRPC protocol strictly through `rtdb-cell` ports with constructor-injected collaborators.
-`rtdb-adapter-api` owns the generated `rtdb.data.v1` and `rtdb.cell.v1` messages and the passive Flight framing codec.
-`rtdb-native-api` and `rtdb-adapter-api` own protocol messages and framing.
+`rtdb-adapter-api` owns the generated `rtdb.data.v1` and `rtdb.cell.v1` messages and their gRPC clients.
+`rtdb-native-api` owns the native protocol messages and the Flight SQL framing; `rtdb-adapter-api` owns the adapter protocol messages.
 `rtdb-xtdb-wire` is the wire-layer compatibility leaf owning the passive Transit client codec; no engine crate depends on it.
 
 **Forbidden knowledge.** Keep planning, query execution, kernel operations, runtime assembly and direct database state access out of protocol code.
 Route data operations through the session and lifecycle operations through the cell.
 
 **Allowed dependencies.** Foundation for all protocol crates.
-The servers use auth, session and cell for admission and requests, and native-api and adapter-api for framing.
+The servers use auth, session and cell for admission and requests, and native-api and adapter-api for messages and framing.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values.
 `rtdb-native-api` may use `rtdb-plan` for schema values.

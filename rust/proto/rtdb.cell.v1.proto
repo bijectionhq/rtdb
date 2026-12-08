@@ -4,16 +4,31 @@ package rtdb.cell.v1;
 
 import "rtdb.data.v1.proto";
 
-// Flight DoExchange commands for the cell control, head inspection, watch
-// session and pool-feed seam are the UTF-8 bytes "rtdb.cell.v1." followed by
-// heads, serving_scope, confirm_scopes, pool_watch, pool_head_replay,
-// feed_position, watch_session, seals_after, restore_chain,
-// fork_filter_opening, grant_roots, create, drop, fork, discard_fork, attach,
-// restore, seal_terminal, bind_source, unbind_source, suspend,
-// read_suspension or resume.
+// The cell control, head inspection, watch session and pool-feed seam is the
+// gRPC service rtdb.cell.v1.Cell, served on the pool's one HTTP/2 listener
+// beside Flight SQL and rtdb.data.v1.Data, routed by path:
+//   /rtdb.cell.v1.Cell/WatchSession     bidi: WatchSessionRequest ->
+//                                       WatchSessionReply, keyed by
+//                                       subscription id; the pool feed is a
+//                                       PoolFeedRequest subscription
+//   /rtdb.cell.v1.Cell/Heads, SealsAfter, RestoreChain, ForkFilterOpening,
+//     GrantRoots, FeedPosition, PoolWatch, PoolHeadReplay, ServingScope,
+//     ConfirmScopes
+//                                       unary: the same-named Request -> Reply;
+//                                       PoolWatch is one poll of the pool feed
+//   /rtdb.cell.v1.Cell/Create, Drop, Fork, DiscardFork, Attach, Restore,
+//     SealTerminal, BindSource, UnbindSource, Suspend, ReadSuspension, Resume
+//                                       unary: the same-named Request -> Reply;
+//                                       DiscardFork takes ForkRequest and
+//                                       answers ForkDiscardReply
+// Each call authenticates as rtdb.data.v1 describes: the authorization header
+// or a capability chain (x-rtdb-capability-chain) bound to the TLS client key.
+// A directory request bound to a writer epoch names it in its writer_epoch
+// field. A watch session needs a direct TLS client certificate and binds no
+// writer epoch. The lifecycle actions require a named principal.
 
-// rtdb.cell.v1.heads. Unary; the request carries no rows, and is served on
-// any node of the cell for databases of any pool, with no database route.
+// Heads. Served on any node of the cell for databases of any pool, with no
+// database route.
 // Each database's scope, cut, recorded time and frame digest come from a
 // single observation of its head register. The read never wakes or attaches
 // a database. A parked checkpoint carries its matching retained Exact seal or its verified FenceBacked evidence.
@@ -24,6 +39,8 @@ import "rtdb.data.v1.proto";
 message HeadsRequest {
   // At most 1024 entries, with distinct database ids.
   repeated rtdb.data.v1.HeadQuery databases = 1;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 2;
 }
 
 message HeadsRead {
@@ -38,7 +55,7 @@ message HeadsReply {
   }
 }
 
-// rtdb.cell.v1.seals_after. Unary, with no rows.
+// SealsAfter.
 
 message SealsAfterRequest {
   bytes database_id = 1;
@@ -49,6 +66,8 @@ message SealsAfterRequest {
     GenesisStart genesis = 4;
   }
   rtdb.data.v1.Cut through = 3;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 5;
 }
 
 message GenesisStart {
@@ -102,11 +121,13 @@ message BirthEvidence {
   }
 }
 
-// rtdb.cell.v1.fork_filter_opening. Unary, with no rows. Send to a node serving the child's pool.
+// ForkFilterOpening. Send to a node serving the child's pool.
 // Requires a feed grant covering the child's immutable feed key or current read access to the child.
 
 message ForkFilterOpeningRequest {
   bytes child_database_id = 1;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 2;
 }
 
 message ForkFilterOpening {
@@ -177,7 +198,7 @@ message SealedRestore {
   RestoredRecordOpening opening = 3;
 }
 
-// rtdb.cell.v1.restore_chain. Unary, with no rows. Authorized like heads.
+// RestoreChain. Authorized like heads.
 // Returns successive authenticated Restored-record openings backward from
 // from_marker (or the head's newest restore when absent) to birth or to the restorable floor.
 
@@ -187,6 +208,8 @@ message RestoreChainRequest {
   // Optional starting Restored marker position (inclusive). When absent, starts
   // from the newest restore recorded on the database's head.
   optional uint64 from_marker = 2;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 3;
 }
 
 message RestoreChainPage {
@@ -209,7 +232,7 @@ message RestoreChainReply {
   }
 }
 
-// rtdb.cell.v1.grant_roots. Unary, with no rows. Any current v8 grant for
+// GrantRoots. Any current v8 grant for
 // the pool authorizes this read of the node's cached public trust roots.
 
 message GrantRootsRequest {
@@ -240,13 +263,14 @@ message GrantRootsReply {
   }
 }
 
-// rtdb.cell.v1.feed_position. Unary, with no rows. Served by a node of pool.
+// FeedPosition. Served by a node of pool. A writer epoch is refused Forbidden.
 
 message FeedPositionRequest {
   reserved 3, 4;
   reserved "row_selections", "database_id";
   string pool = 1;
   repeated rtdb.data.v1.FeedKeyInterval intervals = 2;
+  optional uint64 writer_epoch = 5;
 }
 
 message FeedPositionReply {
@@ -256,7 +280,7 @@ message FeedPositionReply {
   }
 }
 
-// rtdb.cell.v1.pool_head_replay. Unary, with no rows. Served by a node of pool.
+// PoolHeadReplay. Served by a node of pool. A writer epoch is refused Forbidden.
 // Replay the retained public transitions in (after, through] for one exact interval.
 // Through is a sampled feed_position. Omit after to establish an initial baseline.
 // A keeper range of after that has expired is repaired server-side; the page's position carries the repaired cursor.
@@ -271,6 +295,7 @@ message PoolHeadReplayRequest {
   reserved "keeper_floor";
   // The continuation of an earlier page of this replay; when set, the replay resumes there instead of at after.
   optional bytes continuation = 6;
+  optional uint64 writer_epoch = 7;
 }
 
 message PoolHeadReplayReply {
@@ -320,7 +345,9 @@ message PoolHeadReplayContinuation {
   bytes floor_digest = 6;
 }
 
-// rtdb.cell.v1.pool_watch. Unary, with no rows. Served by a node of pool.
+// PoolWatch: one poll of the pool feed. Served by a node of pool. A writer
+// epoch is refused Forbidden; as a watch session's pool-feed selection, it is
+// refused InvalidRequest.
 
 message PoolWatchRequest {
   reserved 2, 3, 7, 8, 9, 12;
@@ -330,6 +357,7 @@ message PoolWatchRequest {
   // Echo the last database cursor returned for each relevant database.
   repeated PoolWatchDatabaseCursor databases = 5;
   repeated rtdb.data.v1.FeedKeyInterval intervals = 6;
+  optional uint64 writer_epoch = 13;
 }
 
 message PoolWatchPosition {
@@ -561,12 +589,12 @@ message ParkedHead {
   }
 }
 
-// The lifecycle actions rtdb.cell.v1.create, drop, fork and restore are
-// unary, carry no rows, and are served by the control plane. Each is
+// The lifecycle actions Create, Drop, Fork and Restore are served by the
+// control plane. Each is
 // idempotent under a 16- to 64-byte retry key scoped to the authenticated principal.
 // An identical retry returns the original outcome until the key expires.
 
-// rtdb.cell.v1.create. Seals the database's singleton birth batch under name
+// Create. Seals the database's singleton birth batch under name
 // and returns its immutable signed birth evidence alongside its serving scope.
 
 message CreateRequest {
@@ -714,7 +742,7 @@ message CreateReply {
   }
 }
 
-// rtdb.cell.v1.drop. Afterwards the name refuses Gone{DROPPED}.
+// Drop. Afterwards the name refuses Gone{DROPPED}.
 // An identical retry returns the first receipt for as long as its key is retained.
 // Recovery of a lost reply uses the persisted Drop record, including after
 // disposal collects the database's sealed evidence archive.
@@ -764,7 +792,7 @@ enum LifecycleMode {
   LIFECYCLE_MODE_REPLAY_ONLY = 1;
 }
 
-// rtdb.cell.v1.fork. The reserved child is parked and has no route until Attach.
+// Fork. The reserved child is parked and has no route until Attach.
 // Replay returns the original receipt until the Store expires the retry key.
 // Replay requires the original request, including feed_key, and can recover a receipt from an already sealed birth.
 // An admitted request still awaiting a birth seal returns Unavailable on replay. Replay never orders or wakes the child.
@@ -824,7 +852,7 @@ message ForkReply {
   }
 }
 
-// rtdb.cell.v1.discard_fork takes the original ForkRequest in ORDER mode.
+// DiscardFork takes the original ForkRequest in ORDER mode.
 // The original scoped provisioning principal and immutable reservation authenticate disposal.
 // Each admitted staging attempt arms its own durable collection before writing any child storage.
 // After the named staging deadline, RTDB fences outstanding uploads and checks their digests against the provider.
@@ -866,7 +894,7 @@ message DiscardedForkHead {
   }
 }
 
-// rtdb.cell.v1.attach. Publishes a fork ordered by the same principal.
+// Attach. Publishes a fork ordered by the same principal.
 // Repeating the same name and grants returns the attached database.
 
 message AttachRequest {
@@ -890,7 +918,7 @@ message KeepUndone {
   string keep_as = 1;
 }
 
-// rtdb.cell.v1.restore is the same-database Rewind operation.
+// Restore is the same-database Rewind operation.
 // The scope identifies the writer epoch to rewind, and to names an exact committed, surviving cut of the same database.
 // A position that was never written returns CutUnsealable, and a cut outside the surviving history returns CutRetired.
 // The database keeps its id, and a rewind replies with evidence for exactly the requested cut.
@@ -954,7 +982,7 @@ message RestoreReply {
   }
 }
 
-// rtdb.cell.v1.seal_terminal. Permanently ends the database at expected_head.
+// SealTerminal. Permanently ends the database at expected_head.
 // A single successor must be a direct fork at that cut.
 // A split names distinct reserved filtered forks at its source cut, which defaults to expected_head.
 // Each child's signed birth must bind the source database, position, recorded time and supplied filter digest.
@@ -1046,7 +1074,7 @@ message SealTerminalReply {
   }
 }
 
-// rtdb.cell.v1.bind_source. Binds the database's external source,
+// BindSource. Binds the database's external source,
 // replacing the one it runs, and its writer starts ingesting it. A batch read
 // under the replaced binding is refused, and an erase recorded while either
 // ran keeps its rows erased when they are read again. Idempotent under its
@@ -1075,7 +1103,7 @@ message BindSourceReply {
   }
 }
 
-// rtdb.cell.v1.unbind_source. Stops the database's external source. The
+// UnbindSource. Stops the database's external source. The
 // rows it ingested stay; a later binding starts afresh, and any superseded
 // upstream lease is released asynchronously by the pool due runner. Idempotent
 // under its retry key.
@@ -1097,12 +1125,14 @@ message UnbindSourceReply {
   }
 }
 
-// rtdb.cell.v1.serving_scope is a unary exchange with no rows.
+// ServingScope.
 // It requires read access to the named database and returns the scope from its directory head register.
 // It works on a parked database without waking it and never reads the log history.
 
 message ServingScopeRequest {
   bytes database_id = 1;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 2;
 }
 
 message ServingScopeReply {
@@ -1117,6 +1147,8 @@ message ServingScopeReply {
 
 message ConfirmScopesRequest {
   repeated bytes database_ids = 1;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 2;
 }
 
 // One result, with its database_id, per input id in input order.
@@ -1200,7 +1232,7 @@ message SubscriptionRescan {
   rtdb.data.v1.Refusal refusal = 1;
 }
 
-// rtdb.cell.v1.suspend. Parks the database and records, before it
+// Suspend. Parks the database and records, before it
 // answers, that no commit is admitted until a resume: not under the scope's
 // epoch, nor under any epoch a node wakes the database at meanwhile. Every
 // commit from any route is refused Suspended, but an erase that names no
@@ -1246,7 +1278,7 @@ message SuspendReply {
   }
 }
 
-// rtdb.cell.v1.read_suspension. Reads the suspension register alone,
+// ReadSuspension. Reads the suspension register alone,
 // waking nothing: the receipt while the scope is suspended, else the scope
 // as asked, which nothing suspends. A scope a resume retired is refused
 // Gone.
@@ -1264,7 +1296,7 @@ message ReadSuspensionReply {
   }
 }
 
-// rtdb.cell.v1.resume. Clears the suspension of scope and admits a new
+// Resume. Clears the suspension of scope and admits a new
 // writer epoch at the database's current head, which lies past the fence
 // cut only by erases.
 // The Resuming decision retires every epoch through the head version it
@@ -1301,4 +1333,30 @@ message ResumeReply {
     ResumptionReceipt resumed = 1;
     rtdb.data.v1.Refusal refusal = 2;
   }
+}
+
+service Cell {
+  rpc WatchSession(stream WatchSessionRequest) returns (stream WatchSessionReply);
+  rpc Heads(HeadsRequest) returns (HeadsReply);
+  rpc SealsAfter(SealsAfterRequest) returns (SealsAfterReply);
+  rpc RestoreChain(RestoreChainRequest) returns (RestoreChainReply);
+  rpc ForkFilterOpening(ForkFilterOpeningRequest) returns (ForkFilterOpeningReply);
+  rpc GrantRoots(GrantRootsRequest) returns (GrantRootsReply);
+  rpc FeedPosition(FeedPositionRequest) returns (FeedPositionReply);
+  rpc PoolWatch(PoolWatchRequest) returns (PoolWatchReply);
+  rpc PoolHeadReplay(PoolHeadReplayRequest) returns (PoolHeadReplayReply);
+  rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
+  rpc ConfirmScopes(ConfirmScopesRequest) returns (ConfirmScopesReply);
+  rpc Create(CreateRequest) returns (CreateReply);
+  rpc Drop(DropRequest) returns (DropReply);
+  rpc Fork(ForkRequest) returns (ForkReply);
+  rpc DiscardFork(ForkRequest) returns (ForkDiscardReply);
+  rpc Attach(AttachRequest) returns (AttachReply);
+  rpc Restore(RestoreRequest) returns (RestoreReply);
+  rpc SealTerminal(SealTerminalRequest) returns (SealTerminalReply);
+  rpc BindSource(BindSourceRequest) returns (BindSourceReply);
+  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);
+  rpc Suspend(SuspendRequest) returns (SuspendReply);
+  rpc ReadSuspension(ReadSuspensionRequest) returns (ReadSuspensionReply);
+  rpc Resume(ResumeRequest) returns (ResumeReply);
 }

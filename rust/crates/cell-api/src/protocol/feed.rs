@@ -1,4 +1,4 @@
-//! Retry of a pending typed change feed within one Flight request.
+//! Retry of a pending typed change feed within one Changes call.
 
 use std::{future::Future, time::Duration};
 
@@ -7,7 +7,7 @@ use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
 
 use crate::protocol::Outcome;
 
-/// Retry a pending feed in the same Flight request, with one shared deadline.
+/// Retry a pending feed within the same call, with one shared deadline.
 /// The supplied wait must observe updates strictly newer than the pending head.
 pub async fn poll_changes<T, Read, Update>(
     wait: Duration,

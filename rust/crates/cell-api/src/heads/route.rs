@@ -1,4 +1,4 @@
-//! The adapter's batched head read (`rtdb.cell.v1.heads`) on a node, for databases of any pool of its cell.
+//! The adapter's batched head read (`rtdb.cell.v1.Cell/Heads`) on a node, for databases of any pool of its cell.
 //!
 //! Each authorized database is answered from one head register observation. Parked evidence
 //! matches the cut of that observation.

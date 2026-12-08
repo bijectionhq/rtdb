@@ -3,16 +3,16 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
-use arrow_flight::{FlightDescriptor, SchemaAsIpc};
-use arrow_schema::Schema;
+use async_stream::try_stream;
 use futures::{poll, stream};
+use prost::Message;
+use rtdb_budget::kernel::DatabaseId as KernelDatabaseId;
+use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
+use rtdb_value::coord::WriterEpoch;
 use tokio::sync::Semaphore;
 
 use super::*;
-use crate::protocol::{
-    APPEND_ENVELOPE, status::RefusalVerbExt as _, validate,
-    verbs::{pool_watch_reply, watch_bytes_refusal, watch_subscription_refusal},
-};
+use crate::protocol::{ChangePoll, status::RefusalVerbExt as _, verbs};
 
 const DATABASE: [u8; 16] = [17; 16];
 const BOUND: DatabaseId = DatabaseId(DATABASE);
@@ -20,56 +20,6 @@ const BOUND: DatabaseId = DatabaseId(DATABASE);
 fn ungrouped_register() -> (u32, Bytes) {
     let register = rtdb_format::census::CensusRegister::ungrouped();
     (register.version(), Bytes::copy_from_slice(&register.digest()))
-}
-
-fn schema(verb: &'static str) -> FlightData {
-    let schema = Rows::schema();
-    let mut frame: FlightData = SchemaAsIpc::new(&schema, &IpcWriteOptions::default()).into();
-    frame.flight_descriptor = Some(FlightDescriptor::new_cmd(verb));
-    frame
-}
-
-#[test]
-fn adapter_command_frame_rejects_invalid_submit_schema() {
-    let mut first = schema("rtdb.data.v1.submit");
-    assert_eq!(verb_from_frame(&first).unwrap(), Verb::Submit);
-
-    first.app_metadata = Bytes::from_static(b"unexpected");
-    assert_eq!(
-        verb_from_frame(&first).unwrap_err().code(),
-        tonic::Code::InvalidArgument
-    );
-
-    let wrong = Schema::empty();
-    let mut first: FlightData = SchemaAsIpc::new(&wrong, &IpcWriteOptions::default()).into();
-    first.flight_descriptor = Some(FlightDescriptor::new_cmd("rtdb.data.v1.submit"));
-    assert_eq!(
-        verb_from_frame(&first).unwrap_err().code(),
-        tonic::Code::InvalidArgument
-    );
-
-    first.data_header = Bytes::new();
-    assert_eq!(
-        verb_from_frame(&first).unwrap_err().code(),
-        tonic::Code::InvalidArgument
-    );
-}
-
-#[test]
-fn adapter_command_frame_rejects_an_unknown_descriptor() {
-    let first = schema("rtdb.data.v1.unknown");
-    assert_eq!(
-        verb_from_frame(&first).unwrap_err().code(),
-        tonic::Code::Unimplemented
-    );
-}
-
-fn check_schema(frame: &FlightData) -> Result<(), Status> {
-    codec::check_schema(frame).map_err(frame_error_status)
-}
-
-fn frame(request: impl Message, rows: Rows) -> Result<FlightData, Status> {
-    encode_frame(request, rows, &IpcWriteOptions::default())
 }
 
 /// One submit session's replies as a transport serves them: in request order, ending after a session-ending reply.
@@ -1659,27 +1609,6 @@ async fn adapter_erase_status_for_a_database_whose_name_was_rebound_is_gone() {
     ));
 }
 
-#[test]
-fn adapter_erase_status_is_its_own_command_and_lifecycle_belongs_to_the_control_plane() {
-    assert_eq!(
-        verb_from_frame(&schema("rtdb.data.v1.erase_status")).unwrap(),
-        Verb::EraseStatus
-    );
-    assert_eq!(
-        verb_from_frame(&schema("rtdb.data.v1.erase")).unwrap_err().code(),
-        tonic::Code::Unimplemented,
-        "the erase verb is gone: a typed submit erases by unit"
-    );
-    let rows_schema = Rows::schema();
-    for verb in ["create", "drop", "fork", "restore", "seal_terminal", "bind_source", "unbind_source", "suspend", "read_suspension", "resume"] {
-        let command = format!("rtdb.cell.v1.{verb}");
-        let mut first: FlightData =
-            SchemaAsIpc::new(&rows_schema, &IpcWriteOptions::default()).into();
-        first.flight_descriptor = Some(FlightDescriptor::new_cmd(command));
-        assert!(verb_from_frame(&first).unwrap().is_lifecycle());
-    }
-}
-
 fn head_query(byte: u8) -> proto::HeadQuery {
     proto::HeadQuery { database_id: Bytes::from(vec![byte; 16]) }
 }
@@ -1708,7 +1637,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
 
 #[test]
 fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
-    let request = |queries: Vec<proto::HeadQuery>| proto::HeadsRequest { databases: queries };
+    let request = |queries: Vec<proto::HeadQuery>| proto::HeadsRequest { databases: queries, writer_epoch: None };
     assert!(validate::heads(&request(vec![head_query(1), head_query(2)])).is_ok());
     assert!(validate::heads(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
     assert!(validate::heads(&request((0..=validate::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
@@ -1720,7 +1649,7 @@ fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
 
 #[test]
 fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_version() {
-    let request = proto::HeadsRequest { databases: vec![head_query(1)] };
+    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
     let mut evidence = parked(1);
     evidence.version = 2;
     assert!(validate::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
@@ -1732,7 +1661,7 @@ fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_versio
 fn heads_refuses_a_missing_or_mismatched_fork_floor() {
     use proto::restorable_floor::Evidence;
 
-    let request = proto::HeadsRequest { databases: vec![head_query(1)] };
+    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
     let mut evidence = parked(1);
     evidence.cut.as_mut().unwrap().position = 8;
     let Some(proto::head_evidence::Head::Parked(head)) = &mut evidence.head else { panic!("expected a parked head") };
@@ -1752,7 +1681,7 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
 
 #[test]
 fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
-    let request = proto::HeadsRequest { databases: vec![head_query(1)] };
+    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
     let mut evidence = parked(1);
     evidence.version = 2;
     evidence.scope.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch = 2;
@@ -1799,7 +1728,7 @@ fn heads_validation_refuses_the_reserved_retired_head_tag() {
     let reply = proto::HeadEvidence::decode(reply.as_slice()).unwrap();
 
     assert!(reply.head.is_none());
-    let request = proto::HeadsRequest { databases: vec![head_query(1)] };
+    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
     assert!(validate::head_evidence(&request, &[reply]).is_err());
 }
 
@@ -1847,19 +1776,14 @@ impl HeadsBackend for ParkedHeads {
 }
 
 #[tokio::test]
-async fn grant_roots_uses_the_directory_exchange_without_rows() {
-    let command = schema("rtdb.cell.v1.grant_roots");
+async fn grant_roots_answers_the_cached_root_set() {
     let request = proto::GrantRootsRequest { pool: "p".into() };
-    let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request, Rows::empty())])).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let answer: proto::GrantRootsReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let answer = verbs::grant_roots(&ParkedHeads, request).await.unwrap();
     assert_eq!(answer.outcome, Some(proto::grant_roots_reply::Outcome::Roots(proto::GrantRootSet { version: 3, roots: vec![] })));
-    assert!(output.next().await.is_none());
 }
 
 #[tokio::test]
 async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
-    let command = schema("rtdb.cell.v1.pool_head_replay");
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let after = proto::PoolWatchPosition { cell: "c".into(), pool: "p".into(), intervals: vec![interval.clone()], ..Default::default() };
     let through = proto::PoolWatchPosition {
@@ -1868,7 +1792,7 @@ async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
     };
     let request = proto::PoolHeadReplayRequest {
         pool: "p".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(through.clone()),
-        continuation: None,
+        continuation: None, writer_epoch: None,
     };
     assert!(validate::pool_head_replay(&proto::PoolHeadReplayRequest { through: None, ..request.clone() }).is_err());
     let mut invalid = request.clone();
@@ -1884,14 +1808,11 @@ async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
         continuation: Some(through.feed_position.clone()), ..request.clone()
     }).is_ok());
 
-    let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request, Rows::empty())])).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::PoolHeadReplayReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::pool_head_replay(&ParkedHeads, request).await.unwrap();
     let Some(proto::pool_head_replay_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a replay page") };
     assert_eq!(page.position, Some(through.clone()));
     assert_eq!((page.interval, page.from, page.through), (Some(interval), Some(after), Some(through)));
     assert_eq!(page.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(proto::Empty {})));
-    assert!(output.next().await.is_none());
 }
 
 #[test]
@@ -1902,7 +1823,7 @@ fn append_envelope_capability_returns_the_admission_contract() {
 }
 
 #[tokio::test]
-async fn seals_after_uses_the_directory_exchange_and_requires_the_same_database() {
+async fn seals_after_reads_the_directory_and_requires_the_same_database() {
     use proto::seals_after_request::Start;
     let database_id = head_query(1).database_id;
     let request = proto::SealsAfterRequest {
@@ -1912,13 +1833,10 @@ async fn seals_after_uses_the_directory_exchange_and_requires_the_same_database(
             seal: Bytes::from_static(&[0; logkeeper_contract::BATCH_SEAL_BYTES]), kind: 0,
         })),
         through: Some(proto::Cut { database_id, position: 5, time_micros: None }),
+        writer_epoch: None,
     };
-    let command = schema("rtdb.cell.v1.seals_after");
-    let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::SealsAfterReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::seals_after(&ParkedHeads, request.clone()).await.unwrap();
     assert_eq!(reply.outcome, Some(proto::seals_after_reply::Outcome::Page(proto::SealsAfterPage::default())));
-    assert!(output.next().await.is_none());
     let genesis = proto::SealsAfterRequest {
         start: Some(Start::Genesis(proto::GenesisStart {
             segment_id: Bytes::from_static(&[1; 16]), chain_base: Bytes::from_static(&[2; 32]), position: 0,
@@ -1932,13 +1850,10 @@ async fn seals_after_uses_the_directory_exchange_and_requires_the_same_database(
 }
 
 #[tokio::test]
-async fn restore_chain_uses_the_directory_exchange_and_validates_from_marker() {
+async fn restore_chain_reads_the_directory_and_validates_from_marker() {
     let database_id = head_query(1).database_id;
-    let request = proto::RestoreChainRequest { database_id: database_id.clone(), from_marker: None };
-    let command = schema("rtdb.cell.v1.restore_chain");
-    let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::RestoreChainReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let request = proto::RestoreChainRequest { database_id: database_id.clone(), from_marker: None, writer_epoch: None };
+    let reply = verbs::restore_chain(&ParkedHeads, request.clone()).await.unwrap();
     assert_eq!(
         reply.outcome,
         Some(proto::restore_chain_reply::Outcome::Refusal(proto::Refusal::new(
@@ -1946,45 +1861,36 @@ async fn restore_chain_uses_the_directory_exchange_and_validates_from_marker() {
             RefusalEffect::NotApplied,
         ))),
     );
-    assert!(output.next().await.is_none());
     assert!(validate::restore_chain_request(&request).is_ok());
-    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { database_id: database_id.clone(), from_marker: Some(5) }).is_ok());
-    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { database_id, from_marker: Some(0) }).is_err());
-    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { database_id: Bytes::from_static(b"short"), from_marker: None }).is_err());
+    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { from_marker: Some(5), ..request.clone() }).is_ok());
+    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { from_marker: Some(0), ..request.clone() }).is_err());
+    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { database_id: Bytes::from_static(b"short"), ..request }).is_err());
 }
 
 #[tokio::test]
-async fn feed_position_uses_the_directory_exchange() {
+async fn feed_position_reads_the_pool_feed_position() {
     let request = proto::FeedPositionRequest {
-        pool: "p".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
+        pool: "p".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }], writer_epoch: None,
     };
-    let command = schema("rtdb.cell.v1.feed_position");
-    let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::FeedPositionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::feed_position(&ParkedHeads, request.clone()).await.unwrap();
     assert_eq!(reply.outcome, Some(proto::feed_position_reply::Outcome::Position(proto::PoolWatchPosition {
         pool: request.pool, intervals: request.intervals, ..Default::default()
     })));
-    assert!(output.next().await.is_none());
 }
 
 #[tokio::test]
-async fn pool_watch_uses_the_directory_exchange_and_rejects_duplicate_cursors() {
+async fn pool_watch_polls_the_pool_feed_and_rejects_duplicate_cursors() {
     let intervals = vec![proto::FeedKeyInterval { start: b"a".as_slice().into(), end: Some(b"z".as_slice().into()) }];
     let request = proto::PoolWatchRequest {
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
             feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
-        }), intervals, databases: Vec::new(),
+        }), intervals, databases: Vec::new(), writer_epoch: None,
     };
-    let command = || schema("rtdb.cell.v1.pool_watch");
-    let mut output = heads_exchange(ParkedHeads, command(), stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::PoolWatchReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::pool_watch(&ParkedHeads, request.clone()).await.unwrap();
     assert_eq!(reply.outcome, Some(proto::pool_watch_reply::Outcome::Page(proto::PoolWatchPage {
         position: request.position.clone(), ..Default::default()
     })));
-    assert!(output.next().await.is_none());
 
     let cursor = proto::PoolWatchDatabaseCursor {
         database_id: head_query(1).database_id,
@@ -1996,59 +1902,37 @@ async fn pool_watch_uses_the_directory_exchange_and_rejects_duplicate_cursors() 
     };
     assert!(validate::pool_watch(&proto::PoolWatchRequest { databases: vec![cursor.clone()], ..request.clone() }).is_ok());
     let duplicate = proto::PoolWatchRequest { databases: vec![cursor.clone(), cursor], ..request };
-    let mut output = heads_exchange(ParkedHeads, command(), stream::iter([frame(duplicate, Rows::empty())])).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    assert_eq!(output.next().await.unwrap().unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(verbs::pool_watch(&ParkedHeads, duplicate).await.unwrap_err().code(), tonic::Code::InvalidArgument);
 }
 
 #[tokio::test]
-async fn a_serving_scope_exchange_names_its_own_database() {
+async fn a_serving_scope_reply_names_its_own_database() {
     let database_id = head_query(3).database_id;
-    let mut output = heads_exchange(
-        ParkedHeads,
-        schema("rtdb.cell.v1.serving_scope"),
-        stream::iter([frame(proto::ServingScopeRequest { database_id: database_id.clone() }, Rows::empty())]),
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::ServingScopeReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let request = proto::ServingScopeRequest { database_id: database_id.clone(), writer_epoch: None };
+    let reply = verbs::serving_scope(&ParkedHeads, request).await.unwrap();
     assert_eq!(reply.outcome, Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope::placed(
         proto::ScopeRef { database_id, writer_epoch: 1 }, "p", "c",
     ))));
-    assert!(output.next().await.is_none());
 }
 
 #[tokio::test]
 async fn confirm_scopes_answers_each_database_in_order_and_bounds_the_batch() {
     let ids = (0u128..1024).map(|id| Bytes::copy_from_slice(&id.to_be_bytes())).collect::<Vec<_>>();
-    let exchange = |database_ids| heads_exchange(
-        ParkedHeads, schema("rtdb.cell.v1.confirm_scopes"),
-        stream::iter([frame(proto::ConfirmScopesRequest { database_ids }, Rows::empty())]),
-    ).unwrap();
-    let mut replies = exchange(ids.clone());
-    check_schema(&replies.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::ConfirmScopesReply = decode_control(replies.next().await.unwrap().unwrap()).unwrap();
+    let confirm = |database_ids| verbs::confirm_scopes(&ParkedHeads, proto::ConfirmScopesRequest { database_ids, writer_epoch: None });
+    let reply = confirm(ids.clone()).await.unwrap();
     assert_eq!(reply.scopes.into_iter().map(|scope| scope.database_id).collect::<Vec<_>>(), ids);
-    assert!(replies.next().await.is_none());
 
     let mut oversized = ids.clone();
     oversized.push(Bytes::copy_from_slice(&1024u128.to_be_bytes()));
-    let mut replies = exchange(oversized);
-    check_schema(&replies.next().await.unwrap().unwrap()).unwrap();
-    assert_eq!(replies.next().await.unwrap().unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(confirm(oversized).await.unwrap_err().code(), tonic::Code::InvalidArgument);
 }
 
 #[tokio::test]
-async fn a_heads_exchange_needs_no_database_route() {
+async fn a_heads_read_needs_no_database_route() {
     use proto::heads_reply::Outcome;
 
-    let mut output = heads_exchange(
-        ParkedHeads,
-        schema("rtdb.cell.v1.heads"),
-        stream::iter([frame(proto::HeadsRequest { databases: vec![head_query(3), head_query(4)] }, Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::HeadsReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let request = proto::HeadsRequest { databases: vec![head_query(3), head_query(4)], writer_epoch: None };
+    let reply = verbs::heads(&ParkedHeads, request).await.unwrap();
     let Some(Outcome::Read(read)) = reply.outcome else { panic!("a heads read") };
     assert_eq!(read.heads, [parked(3), parked(4)]);
 }
@@ -2264,7 +2148,7 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
         ))),
         ..Default::default()
     };
-    let asked = proto::HeadsRequest { databases: vec![head_query(1)] };
+    let asked = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
     assert!(validate::head_evidence(&asked, &[refused_head.clone()]).is_ok());
     refused_head.last_restore = Some(proto::LastRestoreEvidence::default());
     assert!(validate::head_evidence(&asked, &[refused_head]).is_err());
@@ -2302,6 +2186,23 @@ async fn an_exact_seal_in_a_submit_exchange_always_inlines_its_genesis() {
     assert!(seals.iter().all(|seal| seal.as_ref().is_ok_and(|seal| !seal.genesis.is_empty())), "{seals:?}");
 }
 
+/// One watch session over decoded commands, each charged at its encoded size, as the gRPC service serves it.
+fn watch<F, Admit>(
+    commands: impl Stream<Item = Result<proto::WatchSessionRequest, Status>> + Send + 'static,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    subscribe: Admit,
+) -> BoxStream<'static, Result<proto::WatchSessionReply, Status>>
+where
+    F: Future<Output = Outcome<WatchSubscription>> + Send,
+    Admit: FnMut(WatchRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
+{
+    let commands = commands.map(|command| command.map(|command| {
+        let bytes = command.encoded_len();
+        (command, bytes)
+    }));
+    verbs::watch_session(commands, memory, subscribe)
+}
+
 fn subscribe_command(id: u64, byte: u8) -> proto::WatchSessionRequest {
     let database_id = Bytes::from(vec![byte; 16]);
     proto::WatchSessionRequest {
@@ -2321,8 +2222,8 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
     let (input, requests) = futures::channel::mpsc::unbounded();
     let (page_sender, pages) = futures::channel::mpsc::unbounded();
     let mut pages = Some(pages);
-    let mut output = watch_session_exchange(
-        schema("rtdb.cell.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
+    let mut output = watch(
+        requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
         move |request, _| {
             let subscription = match request {
                 WatchRequest::Database(request) => {
@@ -2346,14 +2247,13 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
             };
             futures::future::ready(Ok(subscription))
         },
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    );
     for (id, byte) in [(1, 21), (2, 22)] {
-        input.unbounded_send(frame(subscribe_command(id, byte), Rows::empty())).unwrap();
-        let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        input.unbounded_send(Ok(subscribe_command(id, byte))).unwrap();
+        let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, id);
         assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
-        let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, id);
         let Some(Reply::Event(event)) = reply.outcome else { panic!("expected an event") };
         assert_eq!(&event.database_id[..], &[byte; 16]);
@@ -2361,23 +2261,23 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
         let Some(proto::subscription_event::Event::Changed(changed)) = event.event else { panic!("expected a changed cut") };
         assert_eq!(changed.through.unwrap().position, 12);
     }
-    input.unbounded_send(frame(proto::WatchSessionRequest {
+    input.unbounded_send(Ok(proto::WatchSessionRequest {
         subscription_id: 1, command: Some(Command::Unsubscribe(proto::Empty {})),
-    }, Rows::empty())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    })).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert!(matches!(reply.outcome, Some(Reply::Unsubscribed(_))));
 
     let selection = pool_feed_selection(1);
-    input.unbounded_send(frame(pool_feed_command(3, selection.clone()), Rows::empty())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    input.unbounded_send(Ok(pool_feed_command(3, selection.clone()))).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 3);
     assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
     assert!(poll!(output.next()).is_pending());
 
     let page = proto::PoolWatchPage { position: selection.position, ..Default::default() };
     page_sender.unbounded_send(Ok(page.clone())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 3);
     assert_eq!(reply.outcome, Some(Reply::PoolFeed(pool_watch_reply(Ok(page)))));
 
@@ -2386,7 +2286,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
         ..Default::default()
     });
     page_sender.unbounded_send(Err(reason.clone())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 3);
     assert_eq!(reply.outcome, Some(Reply::PoolFeed(pool_watch_reply(Err(reason)))));
     assert!(page_sender.is_closed());
@@ -2398,7 +2298,7 @@ fn pool_feed_selection(count: usize) -> proto::PoolWatchRequest {
         start: Bytes::from(vec![key as u8]), end: Some(Bytes::from(vec![key as u8 + 1])),
     }).collect();
     proto::PoolWatchRequest {
-        pool: "p".into(), databases: Vec::new(),
+        pool: "p".into(), databases: Vec::new(), writer_epoch: None,
         position: Some(proto::PoolWatchPosition {
             cell: "c".into(), pool: "p".into(), intervals: intervals.clone(),
             feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
@@ -2424,20 +2324,19 @@ async fn watch_session_unsubscribe_releases_a_pending_pool_feed() {
     let (input, requests) = futures::channel::mpsc::unbounded();
     let (sender, pages) = futures::channel::mpsc::unbounded();
     let mut pages = Some(pages);
-    let mut output = watch_session_exchange(
-        schema("rtdb.cell.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
+    let mut output = watch(
+        requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
         move |_, _| futures::future::ready(Ok(WatchSubscription::PoolFeed(pages.take().unwrap().boxed()))),
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    );
     let selection = pool_feed_selection(rtdb_log::feed_key::MAX_FEED_INTERVALS);
-    input.unbounded_send(frame(pool_feed_command(1, selection), Rows::empty())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    input.unbounded_send(Ok(pool_feed_command(1, selection))).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
     assert!(poll!(output.next()).is_pending());
-    input.unbounded_send(frame(proto::WatchSessionRequest {
+    input.unbounded_send(Ok(proto::WatchSessionRequest {
         subscription_id: 1, command: Some(Command::Unsubscribe(proto::Empty {})),
-    }, Rows::empty())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    })).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert!(matches!(reply.outcome, Some(Reply::Unsubscribed(_))));
     assert!(poll!(output.next()).is_pending());
@@ -2445,16 +2344,15 @@ async fn watch_session_unsubscribe_releases_a_pending_pool_feed() {
 }
 
 #[tokio::test]
-async fn watch_session_rejects_pool_feed_without_a_bounded_selection_and_position() {
+async fn watch_session_rejects_pool_feed_without_a_bounded_selection_and_position_or_with_a_writer_epoch() {
     let no_position = proto::PoolWatchRequest { position: None, ..pool_feed_selection(1) };
-    for selection in [no_position, pool_feed_selection(rtdb_log::feed_key::MAX_FEED_INTERVALS + 1)] {
-        let mut output = watch_session_exchange(
-            schema("rtdb.cell.v1.watch_session"),
-            stream::iter([frame(pool_feed_command(1, selection), Rows::empty())]),
+    let writer_bound = proto::PoolWatchRequest { writer_epoch: Some(1), ..pool_feed_selection(1) };
+    for selection in [no_position, pool_feed_selection(rtdb_log::feed_key::MAX_FEED_INTERVALS + 1), writer_bound] {
+        let mut output = watch(
+            stream::iter([Ok(pool_feed_command(1, selection))]),
             rtdb_budget::memory::MemoryBudget::new(1 << 20),
             |_, _| async { panic!("invalid selection reached the backend") },
-        ).unwrap();
-        check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+        );
         assert_eq!(output.next().await.unwrap().unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 }
@@ -2476,13 +2374,12 @@ async fn watch_session_refuses_an_unfunded_subscription_without_closing() {
     use proto::{refusal::{OverloadDimension, Overloaded, Reason}, watch_session_reply::Outcome as Reply};
 
     let (input, requests) = futures::channel::mpsc::unbounded();
-    let mut output = watch_session_exchange(
-        schema("rtdb.cell.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(4096),
+    let mut output = watch(
+        requests, rtdb_budget::memory::MemoryBudget::new(4096),
         |_, _| async { panic!("the subscription had no memory reservation") },
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    input.unbounded_send(frame(subscribe_command(1, 21), Rows::empty())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    );
+    input.unbounded_send(Ok(subscribe_command(1, 21))).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     let expected = Reason::Overloaded(Overloaded { dimension: OverloadDimension::WatchSessionBytes as i32 });
     assert_eq!(watch_bytes_refusal(), expected);
@@ -2494,15 +2391,14 @@ async fn watch_session_refuses_an_unfunded_subscription_without_closing() {
 async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes_while_existing_ones_deliver() {
     use proto::{refusal::{OverloadDimension, Overloaded, Reason}, watch_session_reply::Outcome as Reply};
 
-    let first_frame = frame(subscribe_command(1, 21), Rows::empty()).unwrap();
-    let registration_bytes = 4096 + 4 * first_frame.encoded_len();
+    let first_command = subscribe_command(1, 21);
+    let registration_bytes = 4096 + 4 * first_command.encoded_len();
     let memory = rtdb_budget::memory::MemoryBudget::new(4096 + registration_bytes);
 
     let (input, requests) = futures::channel::mpsc::unbounded();
     let (events_tx, events_rx) = futures::channel::mpsc::unbounded();
     let mut events_rx = Some(events_rx);
-    let mut output = watch_session_exchange(
-        schema("rtdb.cell.v1.watch_session"),
+    let mut output = watch(
         requests,
         memory,
         move |request, _| {
@@ -2515,35 +2411,34 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
             };
             futures::future::ready(Ok(subscription))
         },
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    );
 
-    input.unbounded_send(Ok(first_frame)).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    input.unbounded_send(Ok(first_command)).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
 
     events_tx.unbounded_send(Ok(changed_event(21, 12))).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
 
     let expected = Reason::Overloaded(Overloaded {
         dimension: OverloadDimension::WatchSessionBytes as i32,
     });
-    input.unbounded_send(frame(subscribe_command(2, 22), Rows::empty())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    input.unbounded_send(Ok(subscribe_command(2, 22))).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 2);
     assert_eq!(reply.outcome, Some(Reply::Refusal(proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied))));
 
-    input.unbounded_send(frame(pool_feed_command(3, pool_feed_selection(1)), Rows::empty())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    input.unbounded_send(Ok(pool_feed_command(3, pool_feed_selection(1)))).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 3);
     assert_eq!(reply.outcome, Some(Reply::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
 
     for position in [13, 14] {
         events_tx.unbounded_send(Ok(changed_event(21, position))).unwrap();
-        let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, 1);
         assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, position))));
     }
@@ -2561,8 +2456,7 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
     let mut receivers = std::collections::VecDeque::from([healthy_rx, exhausted_rx]);
     let session_memory = watch_memory(&rtdb_budget::memory::MemoryBudget::new(1 << 20));
     let scoped = Arc::clone(&session_memory);
-    let mut output = watch_session_exchange(
-        schema("rtdb.cell.v1.watch_session"),
+    let mut output = watch(
         requests,
         session_memory,
         move |request, _| {
@@ -2570,19 +2464,18 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
             let events = receivers.pop_front().unwrap().boxed();
             futures::future::ready(Ok(WatchSubscription::Database { database_id: request.database_id, events }))
         },
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    );
 
     for (id, byte) in [(1, 21), (2, 22)] {
-        input.unbounded_send(frame(subscribe_command(id, byte), Rows::empty())).unwrap();
-        let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        input.unbounded_send(Ok(subscribe_command(id, byte))).unwrap();
+        let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, id);
         assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
     }
 
     let exhausted = scoped.reserve(usize::MAX).unwrap_err();
     exhausted_tx.unbounded_send(Err(exhausted)).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 2);
     assert_eq!(
         reply.outcome,
@@ -2597,7 +2490,7 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
     assert!(exhausted_tx.is_closed());
 
     healthy_tx.unbounded_send(Ok(changed_event(21, 12))).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
     assert!(!healthy_tx.is_closed());
@@ -2616,8 +2509,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     let (input, requests) = futures::channel::mpsc::unbounded();
     let (events_tx, events_rx) = futures::channel::mpsc::unbounded();
     let mut events_rx = Some(events_rx);
-    let mut output = watch_session_exchange(
-        schema("rtdb.cell.v1.watch_session"),
+    let mut output = watch(
         requests,
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         move |request, _| {
@@ -2627,17 +2519,16 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
                 events: events_rx.take().unwrap().boxed(),
             }))
         },
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    );
 
-    input.unbounded_send(frame(subscribe_command(1, 21), Rows::empty())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    input.unbounded_send(Ok(subscribe_command(1, 21))).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
 
     for position in 12..76 {
         events_tx.unbounded_send(Ok(changed_event(21, position))).unwrap();
-        let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, 1);
         assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, position))));
         assert!(!events_tx.is_closed());
@@ -2645,15 +2536,15 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     assert!(poll!(output.next()).is_pending());
 
     events_tx.unbounded_send(Ok(changed_event(21, 76))).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 76))));
 
-    input.unbounded_send(frame(proto::WatchSessionRequest {
+    input.unbounded_send(Ok(proto::WatchSessionRequest {
         subscription_id: 1,
         command: Some(Command::Unsubscribe(proto::Empty {})),
-    }, Rows::empty())).unwrap();
-    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    })).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert!(matches!(reply.outcome, Some(Reply::Unsubscribed(_))));
     assert!(poll!(output.next()).is_pending());

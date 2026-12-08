@@ -1,12 +1,9 @@
 use std::sync::Arc;
 use rtdb_auth::{Authenticator, Principal};
-use rtdb_crypto::ConnectionProof;
-use rtdb_effects::WallTime;
 use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
 use uuid::Uuid;
-use rtdb_session::admission::chain::ChainAdmission;
-use rtdb_session::admission::login::{self, Credentials, unauthenticated};
+use rtdb_session::admission::login::{self, Credentials};
 use rtdb_session::connection::{Caller, CallerOwner};
 use crate::sessions::FlightSessionKeyring;
 
@@ -25,22 +22,6 @@ impl Authentication {
         Self { authenticator, keyring: FlightSessionKeyring::default() }
     }
 
-    pub async fn authenticate_capability_chain(
-        &self,
-        raw: &[u8],
-        proof: ConnectionProof,
-        credentials: &Credentials<'_>,
-        peer: Option<&str>,
-        chains: Option<&ChainAdmission>,
-        now: WallTime,
-    ) -> Result<Arc<Caller<Principal>>, Status> {
-        let Some(chains) = chains else {
-            return Err(unauthenticated("capability chains require configured trust roots"));
-        };
-        let bearer = chains.bearer(credentials.chain_login(peer)?).await.map_err(login::auth_error)?;
-        let principal = chains.admit(raw, proof, bearer, now).await.map_err(login::auth_error)?;
-        Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(Uuid::new_v4()), principal, mac: None }))
-    }
     pub async fn authenticate(&self, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
         let principal = login::configured(&self.authenticator, credentials, peer, "Flight SQL").await?;
         let owner = if matches!(credentials, Credentials::None) { CallerOwner::Anonymous } else { CallerOwner::Authenticated(Uuid::new_v4()) };

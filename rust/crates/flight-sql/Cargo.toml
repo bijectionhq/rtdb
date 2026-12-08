@@ -7,13 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-multi = ["dep:rtdb-trust", "tonic/tls-aws-lc", "tonic/tls-native-roots"]
+multi = ["tonic/tls-aws-lc", "tonic/tls-native-roots"]
 
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
-rtdb-trust = { workspace = true, optional = true }
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire.workspace = true
 rtdb-cell.workspace = true

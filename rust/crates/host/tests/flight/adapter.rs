@@ -3,19 +3,16 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use arrow_array::RecordBatch;
-use arrow_flight::{FlightData, FlightDescriptor, SchemaAsIpc};
-use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
-use rtdb_adapter_api::DataClient;
+use rtdb_adapter_api::{CellClient, DataClient};
 use rtdb_cell_api::protocol::{
-    DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, decode_status_refusal, proto,
+    DatabaseId, Outcome, SubmitResult, WriterBinding, decode_status_refusal, proto,
 };
-use rtdb_cell_api::AdapterLifecycleRoute;
+use rtdb_cell_api::{AdapterLifecycleRoute, CellRoutes};
 use rtdb_data_api::{
-    AdapterHoldRoute, AdapterRead, AdapterReadCall, AdapterRoute, AdapterServer, AdapterSubmitRoute, AdapterWriteCall,
+    AdapterHoldRoute, AdapterRead, AdapterReadCall, AdapterRoute, AdapterSubmitRoute, AdapterWriteCall,
     DataRoutes,
 };
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerHandle};
@@ -24,7 +21,7 @@ use rtdb_session::node_runtime::Database;
 use {rtdb_value::coord::WriterEpoch, rtdb_budget::kernel::{DatabaseId as KernelDatabaseId}};
 use tonic::{Code, Request, Status, transport::Channel};
 
-use super::{Client, Running};
+use super::{Client, Running, support::Grpc};
 
 const TENANT: DatabaseId = DatabaseId([17; 16]);
 
@@ -74,6 +71,32 @@ impl Data {
     }
 }
 
+/// A `rtdb.cell.v1.Cell` client on a fixture's listener; every call carries its own `authorization`.
+struct Cell {
+    client: CellClient<Channel>,
+    authorization: Option<tonic::metadata::AsciiMetadataValue>,
+}
+
+impl Cell {
+    /// `credentials` is `user:secret`, sent as Basic credentials; `None` sends none.
+    async fn connect(server: &ServerHandle, credentials: Option<&str>) -> Self {
+        use base64::Engine as _;
+        let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
+        let authorization = credentials.map(|credentials| {
+            format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(credentials)).parse().unwrap()
+        });
+        Self { client: CellClient::new(channel), authorization }
+    }
+
+    fn request<T>(&self, message: T) -> Request<T> {
+        let mut request = Request::new(message);
+        if let Some(authorization) = &self.authorization {
+            request.metadata_mut().insert("authorization", authorization.clone());
+        }
+        request
+    }
+}
+
 #[derive(Debug)]
 struct SurvivingRead;
 
@@ -108,31 +131,6 @@ fn read_request(database: &str) -> proto::ReadRequest {
     }
 }
 
-fn adapter_request(
-    command: &str,
-    requests: impl IntoIterator<Item = impl Message>,
-) -> Vec<FlightData> {
-    let schema = Rows::schema();
-    let options = IpcWriteOptions::default();
-    let mut schema_frame: FlightData = SchemaAsIpc::new(&schema, &options).into();
-    schema_frame.flight_descriptor = Some(FlightDescriptor::new_cmd(command.to_owned()));
-    let (_, batch) = IpcDataGenerator::default()
-        .encode(
-            &RecordBatch::new_empty(schema),
-            &mut DictionaryTracker::new(false),
-            &options,
-            &mut CompressionContext::default(),
-        )
-        .unwrap();
-    let batch: FlightData = batch.into();
-    std::iter::once(schema_frame)
-        .chain(requests.into_iter().map(|request| FlightData {
-            app_metadata: request.encode_to_vec().into(),
-            ..batch.clone()
-        }))
-        .collect()
-}
-
 #[derive(Debug)]
 struct NoRootLookup;
 
@@ -147,11 +145,15 @@ impl rtdb_auth::TrustRootLookup for NoRootLookup {
 
 #[tokio::test]
 async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup() {
-    let running = Running::start_with_data(
+    let running = Running::start_with_grpc(
         Some("secret"),
         FlightTransport::default(),
-        FlightPorts { trust_roots: Some(Arc::new(NoRootLookup)), ..Default::default() },
-        DataRoutes { read: Arc::new(SurvivingRead), ..DataRoutes::node() },
+        FlightPorts::default(),
+        Grpc {
+            data: Some(DataRoutes { read: Arc::new(SurvivingRead), ..DataRoutes::node() }),
+            trust_roots: Some(Arc::new(NoRootLookup)),
+            ..Grpc::default()
+        },
         &["tenant"],
     ).await;
     let mut client = Data::connect(&running.server, None).await;
@@ -662,29 +664,43 @@ impl rtdb_cell_api::protocol::LifecycleBackend for BoundLifecycle {
 #[tokio::test]
 async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_the_callers_principal() {
     let route = Arc::new(RecordedLifecycle::default());
-    let running = Running::start_with_ports(
+    let running = Running::start_with_grpc(
         Some("secret"),
         FlightTransport::default(),
-        FlightPorts {
-            adapter: Some(Arc::new(AdapterServer {
-                lifecycle: Some(route.clone()),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
+        FlightPorts::default(),
+        Grpc { cell: Some(CellRoutes { lifecycle: Some(route.clone()), heads: None }), ..Grpc::default() },
         &["tenant"],
     )
     .await;
-    let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-    let request = client.request(stream::iter(adapter_request(
-        "rtdb.cell.v1.create",
-        [proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: TENANT.to_wire(), ..Default::default() }],
-    )));
-    let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
-    let [_, reply] = response.as_slice() else { panic!("expected the schema and one Create reply") };
-    let outcome = proto::CreateReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap();
+    let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
+    let create = proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: TENANT.to_wire(), ..Default::default() };
+    let request = client.request(create.clone());
+    let outcome = client.client.create(request).await.unwrap().into_inner().outcome.unwrap();
     assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), birth: Some(created_birth()) }));
     assert_eq!(*route.creates.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned())]);
+
+    let mut anonymous = Cell::connect(&running.server, None).await;
+    let refused = anonymous.client.create(anonymous.request(create)).await.unwrap_err();
+    assert_eq!(refused.code(), Code::Unauthenticated, "the lifecycle requires a named principal");
+    assert_eq!(route.creates.lock().unwrap().len(), 1);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_cell_directory_read_is_unimplemented_where_no_directory_route_is_served() {
+    let running = Running::start_with_grpc(
+        Some("secret"),
+        FlightTransport::default(),
+        FlightPorts::default(),
+        Grpc { cell: Some(CellRoutes::default()), ..Grpc::default() },
+        &["tenant"],
+    )
+    .await;
+    let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
+    let request = client.request(proto::GrantRootsRequest { pool: "p".into() });
+    let refused = client.client.grant_roots(request).await.unwrap_err();
+    assert_eq!(refused.code(), Code::Unimplemented);
+    assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");
     running.stop().await;
 }
 

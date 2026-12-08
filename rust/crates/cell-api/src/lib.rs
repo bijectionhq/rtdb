@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
-//! Tonic gRPC service and cell-plane handlers for `rtdb.cell.v1` (lifecycle, grant roots,
-//! pool watch/feed, heads, seals-after, fork-filter opening, serving scope, deployments)
-//! driven through `rtdb-cell` ports (Pass N §3.3, I09-52).
+//! The tonic gRPC service `rtdb.cell.v1.Cell` and the cell-plane handlers behind it (lifecycle, grant roots, the
+//! watch session and pool feed, heads, seals-after, fork-filter opening, serving scope, deployments), driven through
+//! `rtdb-cell` ports (Pass N §3.3, I09-52).
 
 pub mod adapter;
 pub mod decode;
@@ -25,4 +25,4 @@ pub use heads::collaborators::CellHeadsCollaborators;
 pub use heads::route::{HeadsRoute, NodeHeads};
 pub use root_admin::serve_root_admin;
 pub use routes::{AdapterHeadsRoute, AdapterLifecycleRoute};
-pub use service::{CELL_SERVICE_NAME, CellPort, CellService, cell_capabilities};
+pub use service::{CellRoutes, CellService};

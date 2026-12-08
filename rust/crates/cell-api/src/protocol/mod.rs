@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
-//! The RTDB adapter protocol: transport-free verbs (`verbs`) and their Flight transport.
+//! The RTDB adapter protocol: the transport-free verbs (`verbs`) over their ports (`ports`), which the gRPC services
+//! `rtdb.data.v1.Data` and `rtdb.cell.v1.Cell` serve.
 
 pub mod proto {
     pub use rtdb_adapter_api::cell::v1::*;
@@ -10,9 +11,10 @@ pub mod proto {
 mod anomaly;
 mod database;
 mod feed;
-mod flight;
 mod native;
+mod ports;
 mod retention;
+mod verb;
 pub mod verbs;
 pub mod typed_rows;
 pub mod typed_wire;
@@ -41,12 +43,12 @@ pub fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
 
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
-pub use flight::{verb_from_frame, watch_session_exchange};
 pub use verbs::{WatchRequest, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};
-pub use flight::{
+pub use ports::{
     ChangePoll, ChangesBackend, EraseBackend, EraseStatus, RowChangeResponse, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, PendingRowDuesResponse, PoolFeedSubscription, SuspensionRead,
-    ReadStream, Row, Rows, SubmitBackend, SubmitResult, Subscription, Verb, WriterBinding, heads_exchange, lifecycle_exchange,
+    ReadStream, SubmitBackend, SubmitResult, Subscription, WriterBinding,
 };
+pub use verb::Verb;
 pub use native::{
     DataSubmitError, complete_submit, lower_data_submit, lower_submit_branches, receipt_submit,
 };

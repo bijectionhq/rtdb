@@ -249,7 +249,7 @@ pub fn status_from_anomaly(error: Anomaly, effect: RefusalEffect) -> Status {
     )
 }
 
-/// Ensure an externally constructed `tonic::Status` (from Flight admission, auth, wire helpers,
+/// Ensure an externally constructed `tonic::Status` (from gRPC admission, auth, wire helpers,
 /// or peer transport) carries an encoded typed [`Refusal`] in its details.
 ///
 /// If `error` already carries a valid encoded `Refusal`, it is returned unchanged.
@@ -374,7 +374,7 @@ pub fn unavailable_status(message: impl Into<String>, effect: RefusalEffect) -> 
 pub fn cancelled_status(effect: RefusalEffect) -> Status {
     status_from_refusal(
         Refusal::new(Reason::Cancelled(Empty {}), effect),
-        "Flight call cancelled",
+        "The call was cancelled",
     )
 }
 

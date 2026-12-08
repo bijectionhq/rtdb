@@ -3,41 +3,25 @@ use std::fmt::Debug;
 use std::ops::Deref;
 use std::sync::Arc;
 
-use arrow_flight::FlightData;
-use futures::StreamExt;
-use prost::Message;
-use rtdb_cell_api::{AdapterHeadsRoute, AdapterLifecycleRoute};
 use rtdb_cell_api::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
 use rtdb_cell_api::protocol::{
-    ChangePoll, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, EraseStatus, FeedHoldRequest, HandoffBackend, HoldBackend, Outcome, ReadStream, RefusalEffect,
-    RowChangeResponse, SubmitBackend, SubmitResult, Verb, WatchRequest, WatchSubscription, WriterBinding, anomaly_refusal, heads_exchange,
-    lifecycle_exchange, lower_data_submit, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal,
+    ChangePoll, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, EraseStatus, FeedHoldRequest, HandoffBackend, HoldBackend, Outcome, ReadStream,
+    RowChangeResponse, SubmitBackend, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
     proto::{self, ChangesRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     receipt_submit, typed_rows, typed_wire,
-    status::{
-        cancelled_status, forbidden_status, invalid_request_status,
-        status_from_anomaly, status_from_external, status_from_refusal, unauthorized_status,
-        unsupported_status,
-    },
 };
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
-use rtdb_auth::{Coverage, Principal, Right, TrustRootLookup};
+use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_effects::WallClock;
-use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
 use rtdb_cell::AdapterLifecycle;
-use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::{Adapter, AdapterAttachment, AdapterLifecycleAttachment};
 use rtdb_session::feeds::{AdapterOrigin, AdapterWork, TypedAnswer};
 use rtdb_session::feeds::AdapterReadDelivery;
 use rtdb_value::error::Anomaly;
 use tokio_util::sync::CancellationToken;
-use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
-
-use rtdb_native_api::flight::{exchange::{ExchangeCall, ExchangeOutput as Output, FlightExchange, WATCH_SESSION_HEADER}, wire};
-
-type Call<D> = Box<dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>>;
+use tonic::Status;
 
 use rtdb_session::admission::origin::RequestOrigin;
 
@@ -59,38 +43,6 @@ pub trait AdapterIngress: Debug + Send + Sync {
 pub enum WriterTarget {
     Local { catalog: String, hold: Box<dyn Send + Sync> },
     Peer(Box<dyn rtdb_cell::peer::Transport>),
-}
-
-/// The cell-plane adapter commands still served as Flight DoExchange commands: lifecycle, the cell directory reads and
-/// the watch session. `rtdb.data.v1` is the gRPC service [`crate::DataService`].
-#[derive(Debug, Default)]
-pub struct AdapterServer {
-    pub lifecycle: Option<Arc<dyn AdapterLifecycleRoute>>,
-    pub heads: Option<Arc<dyn AdapterHeadsRoute>>,
-    pub trust_roots: Option<Arc<dyn TrustRootLookup>>,
-    pub ingress: Option<Arc<dyn AdapterIngress>>,
-}
-
-#[async_trait::async_trait]
-impl<D: AdapterAttachment> FlightExchange<D, Principal, DeliveryGrant, DeliveryCutoff> for AdapterServer {
-    fn enabled(&self) -> bool {
-        self.heads.is_some() || self.lifecycle.is_some()
-    }
-
-    fn authenticates_each_request(&self) -> bool { self.ingress.is_some() }
-
-    fn admission_status(&self, error: Status) -> Status {
-        status_from_external(error, RefusalEffect::NotApplied)
-    }
-
-    async fn exchange(
-        &self, call: Call<D>, request: Request<Streaming<FlightData>>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let writer_epoch = wire::writer_epoch_header(request.metadata())
-            .map_err(|error| call.error(status_from_external(error, RefusalEffect::NotApplied)))?;
-        let (metadata, _, requests) = request.into_parts();
-        self.adapter_exchange(call, writer_epoch, metadata, requests).await
-    }
 }
 
 #[async_trait::async_trait]
@@ -903,231 +855,14 @@ pub struct AdapterRead {
     pub delivery: Arc<dyn AdapterReadDelivery>,
 }
 
-impl AdapterServer {
-    async fn adapter_exchange<D: AdapterAttachment>(
-        &self,
-        call: Call<D>,
-        writer_epoch: Option<u64>,
-        metadata: MetadataMap,
-        mut requests: Streaming<FlightData>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let first = call.cancellation()
-            .run_until_cancelled(requests.message())
-            .await
-            .ok_or_else(|| call.error(cancelled_status(RefusalEffect::NotApplied)))?
-            .map_err(|error| call.error(status_from_external(error, RefusalEffect::NotApplied)))?
-            .ok_or_else(|| call.error(invalid_request_status("Missing adapter command frame")))?;
-        let verb = first
-            .flight_descriptor
-            .as_ref()
-            .and_then(Verb::from_descriptor);
-        let watch_session = verb == Some(Verb::WatchSession);
-        if watch_session != metadata.contains_key(WATCH_SESSION_HEADER) {
-            return Err(call.error(invalid_request_status("Watch sessions require the watch-session header and command")));
-        }
-        if watch_session && (writer_epoch.is_some() || !call.origin().proof.is_keyed()) {
-            return Err(call.error(forbidden_status("Watch sessions require a TLS client certificate and cannot bind a writer epoch")));
-        }
-        if call.origin().relayed {
-            return Err(call.error(forbidden_status("The peer relay serves only rtdb.data.v1 writer calls")));
-        }
-        if let Some(capability) = call.principal().capability() {
-            match verb {
-                Some(Verb::GrantRoots) => {}
-                Some(Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
-                    | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Heads) => {
-                    if !capability.rights().contains(Right::Read) {
-                        return Err(call.error(forbidden_status("The capability does not grant read access")));
-                    }
-                }
-                _ => return Err(call.error(forbidden_status("The capability does not admit this adapter command"))),
-            }
-        }
-        if verb.is_some_and(Verb::is_lifecycle) {
-            return self.adapter_lifecycle_exchange(call, first, requests).await;
-        }
-        if watch_session {
-            return self.adapter_watch_session(call, first, requests);
-        }
-        if matches!(verb, Some(Verb::Heads | Verb::RestoreChain | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
-            | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes))
-        {
-            return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;
-        }
-        Err(call.error(unsupported_status("adapter.command", "rtdb.data.v1 is served by the gRPC service rtdb.data.v1.Data")))
-    }
-
-    async fn adapter_lifecycle_exchange<D: AdapterAttachment>(
-        &self,
-        call: Call<D>,
-        first: FlightData,
-        requests: Streaming<FlightData>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let route = self.lifecycle.clone().ok_or_else(|| {
-            call.error(unsupported_status("adapter.lifecycle", "Flight operation is not supported"))
-        })?;
-        let backend = route.bind(call.principal()).ok_or_else(|| {
-            call.error(unauthorized_status("The adapter lifecycle requires a named principal"))
-        })?;
-        let post_effect = if first
-            .flight_descriptor
-            .as_ref()
-            .and_then(Verb::from_descriptor)
-            .is_some_and(Verb::is_mutating)
-        {
-            RefusalEffect::MayHaveApplied
-        } else {
-            RefusalEffect::NotApplied
-        };
-        let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
-        let memory = call.memory().clone();
-        let requests: Output<FlightData> = Box::pin(requests.map(move |frame| {
-            let frame = frame.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
-            retain_frame(frame, &memory, 32)
-        }));
-        let mut frames =
-            lifecycle_exchange(backend, first, requests).map_err(|error| call.error(error))?;
-        let headers = call.response_metadata().map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(call.as_ref(), &mut frames, post_effect).await? {
-                yield retain_frame_with_effect(frame, call.memory(), 1, post_effect)?;
-            }
-        });
-        let mut response = Response::new(stream);
-        *response.metadata_mut() = headers;
-        Ok(response)
-    }
-
-    fn adapter_watch_session<D: AdapterAttachment>(
-        &self,
-        call: Call<D>,
-        first: FlightData,
-        requests: Streaming<FlightData>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let route = self.heads.clone().ok_or_else(|| {
-            call.error(unsupported_status("adapter.heads", "Flight operation is not supported"))
-        })?;
-        let headers = call.response_metadata().map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
-        let call: Arc<dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>> = Arc::from(call);
-        let memory = watch_memory(call.memory());
-        let reply_memory = Arc::clone(&memory);
-        let credentials = Arc::clone(&call);
-        let mut frames = watch_session_exchange(first, requests, memory, move |request, memory| {
-            let route = Arc::clone(&route);
-            let credentials = Arc::clone(&credentials);
-            async move {
-                let chain = request.capability_chain();
-                let principal = if chain.is_empty() {
-                    Arc::clone(credentials.principal())
-                } else {
-                    credentials.authenticate_subscription(chain).await
-                        .map_err(|error| watch_subscription_refusal(&error))?
-                };
-                let backend = route.bind(principal, None);
-                match request {
-                    WatchRequest::Database(request) => {
-                        let database_id = request.database_id.clone();
-                        let events = backend.subscribe(request, memory).await
-                            .map_err(|error| watch_subscription_refusal(&error))?;
-                        Ok(WatchSubscription::Database { database_id, events })
-                    }
-                    WatchRequest::PoolFeed { selection, .. } => {
-                        backend.subscribe_feed(selection, memory).await.map(WatchSubscription::PoolFeed)
-                    }
-                }
-            }
-        }).map_err(|error| call.error(error))?;
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(call.as_ref(), &mut frames, RefusalEffect::NotApplied).await? {
-                yield retain_frame(frame, &reply_memory, 1)
-                    .map_err(|error| if error.code() == tonic::Code::InvalidArgument {
-                        status_from_refusal(
-                            proto::Refusal::new(watch_bytes_refusal(), RefusalEffect::NotApplied),
-                            "Watch-session reply memory limit reached",
-                        )
-                    } else { error })?;
-            }
-        });
-        let mut response = Response::new(stream);
-        *response.metadata_mut() = headers;
-        Ok(response)
-    }
-
-    async fn adapter_heads_exchange<D: AdapterAttachment>(
-        &self,
-        call: Call<D>,
-        writer_epoch: Option<u64>,
-        first: FlightData,
-        requests: Streaming<FlightData>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let route = self.heads.clone().ok_or_else(|| {
-            call.error(unsupported_status("adapter.heads", "Flight operation is not supported"))
-        })?;
-        let backend = route.bind(call.principal().clone(), writer_epoch);
-        let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
-        let memory = call.memory().clone();
-        let requests: Output<FlightData> = Box::pin(requests.map(move |frame| {
-            let frame = frame.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
-            retain_frame(frame, &memory, 32)
-        }));
-        let mut frames = heads_exchange(backend, first, requests).map_err(|error| call.error(error))?;
-        let headers = call.response_metadata().map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(call.as_ref(), &mut frames, RefusalEffect::NotApplied).await? {
-                yield retain_frame(frame, call.memory(), 1)?;
-            }
-        });
-        let mut response = Response::new(stream);
-        *response.metadata_mut() = headers;
-        Ok(response)
-    }
-}
-
-async fn next_frame<D: AdapterAttachment>(
-    call: &dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>,
-    frames: &mut Output<FlightData>,
-    effect: RefusalEffect,
-) -> Result<Option<FlightData>, Status> {
-    call.cancellation()
-        .run_until_cancelled(frames.next())
-        .await
-        .ok_or_else(|| cancelled_status(effect))
-        .and_then(Option::transpose)
-        .map_err(|error| call.error(status_from_external(error, effect)))
-}
-
-fn retain_frame(
-    frame: FlightData,
-    memory: &Arc<MemoryBudget>,
-    expansion: usize,
-) -> Result<FlightData, Status> {
-    retain_frame_with_effect(frame, memory, expansion, RefusalEffect::NotApplied)
-}
-
-fn retain_frame_with_effect(
-    mut frame: FlightData,
-    memory: &Arc<MemoryBudget>,
-    expansion: usize,
-    effect: RefusalEffect,
-) -> Result<FlightData, Status> {
-    let bytes = wire::add(
-        512,
-        wire::mul(frame.encoded_len(), expansion).map_err(|error| status_from_external(error, effect))?,
-    )
-    .map_err(|error| status_from_external(error, effect))?;
-    let reservation = memory.reserve(bytes).map_err(|error| status_from_anomaly(error, effect))?;
-    frame.data_header = wire::retain(frame.data_header, reservation.clone());
-    frame.data_body = wire::retain(frame.data_body, reservation.clone());
-    frame.app_metadata = wire::retain(frame.app_metadata, reservation);
-    Ok(frame)
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport};
     use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, AdapterReadEvidence, AdapterReader, AdapterRows};
+
+    use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
 

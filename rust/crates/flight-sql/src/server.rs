@@ -65,11 +65,6 @@ pub struct ServerDriver {
     grpc: GrpcServices,
 }
 
-pub(crate) enum Binding {
-    Ordinary,
-    Standalone,
-}
-
 impl ServerDriver {
     /// Binds the insecure Flight endpoint without spawning a task.
     /// The owner runs this driver and cancels its handle, then joins `run`, before closing the node.
@@ -83,7 +78,7 @@ impl ServerDriver {
             return Err(Anomaly::incorrect("rtdb.flight-sql/standalone", "Installed Flight requires a private native listener"));
         }
         transport.validate()?;
-        Self::bind_private_tls(transport, FlightPorts::default(), node, authenticator, tls, Binding::Standalone).await
+        Self::bind_private_tls(transport, FlightPorts::default(), node, authenticator, tls).await
     }
 
     pub async fn bind_loopback_tls(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
@@ -91,14 +86,14 @@ impl ServerDriver {
             return Err(Anomaly::incorrect("rtdb.flight-sql/development-tls", "Development Flight TLS requires a loopback address"));
         }
         transport.validate()?;
-        Self::bind_private_tls(transport, ports, node, authenticator, tls, Binding::Ordinary).await
+        Self::bind_private_tls(transport, ports, node, authenticator, tls).await
     }
 
-    async fn bind_private_tls(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, mut tls: rustls::ServerConfig, binding: Binding) -> Result<(ServerHandle, Self)> {
+    async fn bind_private_tls(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, mut tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
         tls.alpn_protocols = vec![b"h2".to_vec()];
         let listener = TcpListener::bind(transport.address).await.map_err(network)?;
         let clock = node.clock().clone();
-        Self::bind_listener(transport, ports, node, authenticator, clock, Some(TlsAcceptor::from(Arc::new(tls))), listener, binding)
+        Self::bind_listener(transport, ports, node, authenticator, clock, Some(TlsAcceptor::from(Arc::new(tls))), listener)
     }
     /// Builds a Flight SQL server driven solely by accepted connections pushed via [`ServerHandle::serve_connection`],
     /// [`ServerHandle::accept_pool_client`], or [`ServerHandle::accept_pool_relay`] (used when `rtdb-host`'s
@@ -107,23 +102,23 @@ impl ServerDriver {
         transport.validate()?;
         let clock = node.clock().clone();
         let address = transport.address;
-        Self::with_incoming(transport, ports, node, authenticator, clock, address, None, None, Binding::Ordinary)
+        Self::with_incoming(transport, ports, node, authenticator, clock, address, None, None)
     }
 
     pub async fn bind_with_clock(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
         transport.validate()?;
         let listener = TcpListener::bind(transport.address).await.map_err(network)?;
-        Self::bind_listener(transport, ports, node, authenticator, clock, None, listener, Binding::Ordinary)
+        Self::bind_listener(transport, ports, node, authenticator, clock, None, listener)
     }
-    fn bind_listener(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, tls: Option<TlsAcceptor>, listener: TcpListener, binding: Binding) -> Result<(ServerHandle, Self)> {
+    fn bind_listener(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, tls: Option<TlsAcceptor>, listener: TcpListener) -> Result<(ServerHandle, Self)> {
         let address = listener.local_addr().map_err(network)?;
-        Self::with_incoming(transport, ports, node, authenticator, clock, address, Some(listener), tls, binding)
+        Self::with_incoming(transport, ports, node, authenticator, clock, address, Some(listener), tls)
     }
 
-    fn with_incoming(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, address: SocketAddr, listener: Option<TcpListener>, tls: Option<TlsAcceptor>, binding: Binding) -> Result<(ServerHandle, Self)> {
+    fn with_incoming(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, address: SocketAddr, listener: Option<TcpListener>, tls: Option<TlsAcceptor>) -> Result<(ServerHandle, Self)> {
         let cancellation = node.cancellation().child_token();
         let (sender, receiver) = watch::channel(ServerStatus::default());
-        let service = Service::new(node, authenticator, transport, ports, clock, cancellation.clone(), sender, binding)?;
+        let service = Service::new(node, authenticator, transport, ports, clock, cancellation.clone(), sender)?;
         let (send, receive) = mpsc::channel(32);
         Ok((ServerHandle { address, cancellation, status: receiver, pooled: send }, Self { listener, service, tls, pooled: Some(receive), grpc: GrpcServices::default() }))
     }

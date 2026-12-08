@@ -1,0 +1,65 @@
+//! The adapter verbs, named: which RPC of `rtdb.data.v1.Data` or `rtdb.cell.v1.Cell` answered, so that a refusal's
+//! effect follows from its verb ([`super::status::effect_for`]).
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Verb {
+    Submit,
+    Read,
+    Changes,
+    SealedChanges,
+    PendingRowDues,
+    Hold,
+    Unhold,
+    Handoff,
+    EraseStatus,
+    Heads,
+    RetainedFootprint,
+    LogicalCensus,
+    PoolWatch,
+    PoolHeadReplay,
+    FeedPosition,
+    SealsAfter,
+    RestoreChain,
+    ForkFilterOpening,
+    GrantRoots,
+    Capabilities,
+    ServingScope,
+    ConfirmScopes,
+    WatchSession,
+    Create,
+    Drop,
+    Fork,
+    DiscardFork,
+    Attach,
+    Restore,
+    SealTerminal,
+    BindSource,
+    UnbindSource,
+    Suspend,
+    ReadSuspension,
+    Resume,
+}
+
+impl Verb {
+    /// Whether this verb can mutate durable state.
+    pub fn is_mutating(self) -> bool {
+        matches!(
+            self,
+            Self::Submit
+                | Self::Hold
+                | Self::Unhold
+                | Self::Handoff
+                | Self::Create
+                | Self::Drop
+                | Self::Fork
+                | Self::DiscardFork
+                | Self::Attach
+                | Self::Restore
+                | Self::SealTerminal
+                | Self::BindSource
+                | Self::UnbindSource
+                | Self::Suspend
+                | Self::Resume
+        )
+    }
+}

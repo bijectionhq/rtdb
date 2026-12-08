@@ -179,6 +179,15 @@ entity PoolHeadReplayPage {
     }
 }
 
+---- Cell plane (rtdb.cell.v1)
+
+-- The cell plane is served by the gRPC service rtdb.cell.v1.Cell on the pool's one listener, routed by path.
+-- A directory request bound to a writer epoch names it in its typed writer_epoch field; the directory reads go straight to their evidence route and wake no database.
+-- The pool feed, feed position and head replay are bound to no writer epoch, and naming one is refused Forbidden.
+-- A watch session is the bidirectional WatchSession call: it needs a keyed client certificate on a direct connection, binds no writer epoch, and refuses a pool-feed selection naming one InvalidRequest.
+-- The pool feed is a watch-session subscription; PoolWatch is one poll of it.
+-- The lifecycle actions require a named principal; a capability admits only grant roots, under any grant of its pool, and the other directory reads but the restore chain, and the watch session, under its read right.
+
 ---- Rules
 
 rule AdmitLifecycleReceipt {

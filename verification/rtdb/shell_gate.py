@@ -6251,7 +6251,6 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_suspension_routes_retries_and_retires_the_observed_head(self):
-        evidence = "return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;"
         for law, original, replacement in (
             ("a retained retry outcome is returned before the lifecycle request drives again",
              "ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),",
@@ -6271,10 +6270,21 @@ class ShellTests(unittest.TestCase):
             ("resume clears at the verified park before waking",
              "let successor_epoch = retired_through + 1;",
              "let successor_epoch = retired_through;"),
-            ("Directory reads go directly to their evidence route", evidence,
-             f"call.bound_scope().await?;\n            {evidence}"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
+        # A cell directory read that woke its database, or bound a lifecycle route, before dispatch would refuse a
+        # suspended database's evidence; one that dropped its typed writer epoch would read outside its binding.
+        for verb in ("heads", "seals_after", "restore_chain", "fork_filter_opening", "feed_position", "pool_watch",
+                     "pool_head_replay", "serving_scope", "confirm_scopes"):
+            dispatch = (f"let backend = self.directory(&admitted, body.writer_epoch)?;\n"
+                        f"        Ok(Response::new(run(&admitted, verbs::{verb}(")
+            self.check_rejected_replacements(
+                "suspension", "Directory reads go directly to their evidence route", dispatch,
+                ("self.lifecycle(&admitted)?;\n        " + dispatch, dispatch.replace("body.writer_epoch", "None")))
+        grant_roots = "let backend = self.directory(&admitted, None)?;\n        Ok(Response::new(run(&admitted, verbs::grant_roots("
+        self.check_rejected_replacements(
+            "suspension", "Directory reads go directly to their evidence route", grant_roots,
+            ("self.lifecycle(&admitted)?;\n        " + grant_roots,))
         # A data directory read that checked a writer scope first would refuse a suspended database's evidence.
         scope = "self.unbound(&admitted, body.writer_epoch).bound_scope().await.map_err(pre)?;\n        "
         for verb in ("sealed_changes", "pending_row_dues"):

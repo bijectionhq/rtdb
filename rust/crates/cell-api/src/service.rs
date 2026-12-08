@@ -1,297 +1,461 @@
-//! Passive tonic HTTP/2 `tower::Service` for `rtdb.cell.v1` (`/rtdb.cell.v1.Cell/*`).
+//! The passive tonic gRPC service `rtdb.cell.v1.Cell` (Pass N §3.3): the cell's lifecycle actions, its directory
+//! reads (heads, seals after a cut, restore chains, fork-filter openings, grant roots, the pool feed's position, poll
+//! and head replay, serving scopes) and the watch session that carries database subscriptions and the pool feed,
+//! served on the pool's one HTTP/2 listener behind the shared admission ([`rtdb_session::admission::grpc`]).
 //!
-//! Dispatches `Heads`, `SealsAfter`, `ForkFilterOpening`, `Create`, `Drop`, `Fork`, `Restore`,
-//! `Suspend`, `Resume`, `PoolWatch`, `GrantRoots`, and `Capabilities` through `rtdb-cell` ports
-//! only (no `rtdb-session` handles), rendering every error via `rtdb_wire::error_codec`.
+//! Each RPC decodes its typed request, binds the cell route it drives to the admitted principal (and, for a directory
+//! read, the request's `writer_epoch`), and answers through the transport-free verbs ([`crate::protocol::verbs`]). A
+//! directory read goes directly to its evidence route and wakes no database.
 
-use std::convert::Infallible;
-use std::pin::Pin;
-use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::{
+    convert::Infallible,
+    future::Future,
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+};
 
-use async_trait::async_trait;
-use futures::Future;
-use rtdb_value::error::{Anomaly, Result};
-use rtdb_wire::cell::v1 as proto;
-use rtdb_wire::data::v1::Empty;
-use rtdb_wire::session::v1::{Capabilities, Feature, ServiceLimits};
-use tonic::body::Body;
-use tonic::server::{Grpc, NamedService, UnaryService};
-use tonic::{Request, Response, Status};
+use futures::{Stream, StreamExt, stream::BoxStream};
+use prost::Message;
+use rtdb_adapter_api::cell_paths;
+use rtdb_auth::{Principal, Right};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_effects::WallClock;
+use rtdb_session::admission::{
+    chain::ChainAdmission,
+    grpc::{Admitted, AdmittedRoutes, Route},
+    origin::RequestOrigin,
+};
+use rtdb_value::error::Anomaly;
+use tonic::{
+    Request, Response, Status, Streaming,
+    body::Body,
+    server::{Grpc, NamedService, StreamingService, UnaryService},
+};
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use crate::decode::{DecodedForkFilterOpeningRequest, DecodedHeadsRequest};
+use crate::protocol::{
+    HeadsBackend, LifecycleBackend, RefusalEffect, Verb, WatchRequest, WatchSubscription, proto,
+    status::{
+        cancelled_status, forbidden_status, status_from_anomaly, status_from_external, status_from_refusal,
+        unauthorized_status, unsupported_status,
+    },
+    verbs, watch_bytes_refusal, watch_memory, watch_subscription_refusal,
+};
+use crate::routes::{AdapterHeadsRoute, AdapterLifecycleRoute};
 
-pub const CELL_SERVICE_NAME: &str = "rtdb.cell.v1.Cell";
-
-/// Returns typed `rtdb.session.v1.Capabilities` for `rtdb.cell.v1`.
-pub fn cell_capabilities() -> Capabilities {
-    Capabilities {
-        features: vec![
-            Feature::ExactRead as i32,
-            Feature::RowDeadlines as i32,
-        ],
-        limits: Some(ServiceLimits {
-            max_page_rows: crate::decode::MAX_HEADS_QUERIES as u32,
-            max_change_groups: crate::decode::MAX_HEADS_QUERIES as u32,
-            max_wait_millis: 60_000,
-            min_key_bytes: 1,
-            max_key_bytes: 4_096,
-            max_row_deadlines: 1_024,
-        }),
-    }
-}
-
-/// Cell-side control port driven by [`CellService`].
-#[async_trait]
-pub trait CellPort: Send + Sync + 'static {
-    async fn heads(&self, request: DecodedHeadsRequest) -> Result<proto::HeadsReply>;
-    async fn seals_after(&self, request: proto::SealsAfterRequest) -> Result<proto::SealsAfterReply>;
-    async fn fork_filter_opening(
-        &self,
-        request: DecodedForkFilterOpeningRequest,
-    ) -> Result<proto::ForkFilterOpeningReply>;
-    async fn create(&self, request: proto::CreateRequest) -> Result<proto::CreateReply>;
-    async fn drop_database(&self, request: proto::DropRequest) -> Result<proto::DropReply>;
-    async fn fork(&self, request: proto::ForkRequest) -> Result<proto::ForkReply>;
-    async fn restore(&self, request: proto::RestoreRequest) -> Result<proto::RestoreReply>;
-    async fn suspend(&self, request: proto::SuspendRequest) -> Result<proto::SuspendReply>;
-    async fn resume(&self, request: proto::ResumeRequest) -> Result<proto::ResumeReply>;
-    async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Result<proto::GrantRootsReply>;
-    fn capabilities(&self) -> Capabilities {
-        cell_capabilities()
-    }
-}
-
-/// Passive tonic gRPC handler for `rtdb.cell.v1.Cell`.
-#[derive(Clone)]
-pub struct CellService<P: CellPort> {
-    port: Arc<P>,
-}
-
-impl<P: CellPort> CellService<P> {
-    pub fn new(port: Arc<P>) -> Self {
-        Self { port }
-    }
-}
-
-impl<P: CellPort> NamedService for CellService<P> {
-    const NAME: &'static str = CELL_SERVICE_NAME;
-}
+/// The largest request or reply message the service decodes or encodes.
+pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
+type Replies<T> = BoxStream<'static, Result<T, Status>>;
 
-fn map_err(anomaly: Anomaly) -> Status {
-    rtdb_native_api::error::anomaly(anomaly)
+/// The cell routes one node serves; an absent route's calls are refused `Unsupported`.
+#[derive(Clone, Default)]
+pub struct CellRoutes {
+    /// The lifecycle actions, forwarded to the control plane under the caller's named principal.
+    pub lifecycle: Option<Arc<dyn AdapterLifecycleRoute>>,
+    /// The directory reads and the watch session.
+    pub heads: Option<Arc<dyn AdapterHeadsRoute>>,
 }
 
-impl<P: CellPort> Service<http::Request<Body>> for CellService<P> {
+struct Inner {
+    routes: CellRoutes,
+    /// Admits the capability chain a watch subscription presents of its own; absent, such a subscription is refused.
+    chains: Option<ChainAdmission>,
+    wall: Arc<dyn WallClock>,
+}
+
+/// The passive tonic service of `rtdb.cell.v1.Cell`. The listener serves it only behind its admission
+/// ([`rtdb_session::admission::grpc::AdmissionLayer::admit`]).
+#[derive(Clone)]
+pub struct CellService(Arc<Inner>);
+
+impl CellService {
+    /// `chains` is the listener admission's ([`rtdb_session::admission::grpc::AdmissionLayer::chains`]).
+    pub fn new(routes: CellRoutes, chains: Option<ChainAdmission>, wall: Arc<dyn WallClock>) -> Self {
+        Self(Arc::new(Inner { routes, chains, wall }))
+    }
+}
+
+impl NamedService for CellService {
+    const NAME: &'static str = cell_paths::SERVICE;
+}
+
+impl AdmittedRoutes for CellService {
+    fn route(path: &str) -> Option<Route> {
+        match path {
+            cell_paths::WATCH_SESSION => Some(Route::Watch),
+            cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
+            | cell_paths::GRANT_ROOTS | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
+            | cell_paths::SERVING_SCOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE | cell_paths::DROP
+            | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
+            | cell_paths::SEAL_TERMINAL | cell_paths::BIND_SOURCE | cell_paths::UNBIND_SOURCE | cell_paths::SUSPEND
+            | cell_paths::READ_SUSPENSION | cell_paths::RESUME => Some(Route::Ordinary),
+            _ => None,
+        }
+    }
+
+    fn refusal(status: Status) -> Status {
+        status_from_external(status, RefusalEffect::NotApplied)
+    }
+}
+
+fn pre(error: Anomaly) -> Status {
+    status_from_anomaly(error, RefusalEffect::NotApplied)
+}
+
+/// Charges a request's bytes, `expansion` times over, to the call's memory scope for as long as the reservation lives.
+fn charge(memory: &Arc<MemoryBudget>, bytes: usize, expansion: usize) -> Result<Arc<MemoryReservation>, Status> {
+    memory.reserve(bytes.saturating_mul(expansion).saturating_add(512)).map_err(pre)
+}
+
+/// Runs `work` until the call is cancelled.
+async fn run<T>(admitted: &Admitted, work: impl Future<Output = T>, effect: RefusalEffect) -> Result<T, Status> {
+    admitted.cancellation().run_until_cancelled(work).await.ok_or_else(|| cancelled_status(effect))
+}
+
+async fn next<T>(admitted: &Admitted, replies: &mut (impl Stream<Item = Result<T, Status>> + Unpin)) -> Result<Option<T>, Status> {
+    run(admitted, replies.next(), RefusalEffect::NotApplied).await?
+        .transpose()
+        .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
+}
+
+/// The effect a lifecycle action's cancellation carries: a mutating action may have applied once dispatched.
+fn lifecycle_effect(verb: Verb) -> RefusalEffect {
+    if verb.is_mutating() { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
+}
+
+/// What a capability principal may call on the cell: grant roots under any grant of its pool, the directory reads and
+/// the watch session under its read right, and nothing else (no lifecycle action and no restore chain). A configured
+/// principal is authorized by the routes. The listener admission has already refused a relayed connection, and a watch
+/// session on anything but a direct keyed one.
+fn capability_admits(admitted: &Admitted, verb: Verb) -> Result<(), Status> {
+    let Some(capability) = admitted.principal().capability() else { return Ok(()) };
+    match verb {
+        Verb::GrantRoots => Ok(()),
+        Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
+        | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Heads => {
+            if capability.rights().contains(Right::Read) {
+                Ok(())
+            } else {
+                Err(forbidden_status("The capability does not grant read access"))
+            }
+        }
+        _ => Err(forbidden_status("The capability does not admit this cell call")),
+    }
+}
+
+macro_rules! lifecycle {
+    ($(#[$doc:meta])* $name:ident, $verb:ident, $request:ty, $reply:ty) => {
+        $(#[$doc])*
+        async fn $name(&self, request: Request<$request>) -> Result<Response<$reply>, Status> {
+            let admitted = Admitted::of(&request)?;
+            capability_admits(&admitted, Verb::$verb)?;
+            let body = request.into_inner();
+            let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+            let backend = self.lifecycle(&admitted)?;
+            Ok(Response::new(run(&admitted, verbs::$name(&backend, body), lifecycle_effect(Verb::$verb)).await??))
+        }
+    };
+}
+
+impl CellService {
+    /// The directory backend bound to the call's principal and writer epoch.
+    fn directory(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Result<Box<dyn HeadsBackend>, Status> {
+        let route = self.0.routes.heads.as_ref()
+            .ok_or_else(|| unsupported_status("cell.directory", "Cell directory reads are not served on this listener"))?;
+        Ok(route.bind(Arc::clone(admitted.principal()), writer_epoch))
+    }
+
+    /// The lifecycle backend for the call's principal, which must be a named one.
+    fn lifecycle(&self, admitted: &Admitted) -> Result<Box<dyn LifecycleBackend>, Status> {
+        let route = self.0.routes.lifecycle.as_ref()
+            .ok_or_else(|| unsupported_status("cell.lifecycle", "The cell lifecycle is not served on this listener"))?;
+        route.bind(admitted.principal()).ok_or_else(|| unauthorized_status("The cell lifecycle requires a named principal"))
+    }
+
+    /// The heads of up to 1024 databases, read from their directory head registers.
+    async fn heads(&self, request: Request<proto::HeadsRequest>) -> Result<Response<proto::HeadsReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::Heads)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, body.writer_epoch)?;
+        Ok(Response::new(run(&admitted, verbs::heads(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// The seals of one database after a cut.
+    async fn seals_after(&self, request: Request<proto::SealsAfterRequest>) -> Result<Response<proto::SealsAfterReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::SealsAfter)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, body.writer_epoch)?;
+        Ok(Response::new(run(&admitted, verbs::seals_after(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// One page of a database's authenticated restore chain.
+    async fn restore_chain(&self, request: Request<proto::RestoreChainRequest>) -> Result<Response<proto::RestoreChainReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::RestoreChain)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, body.writer_epoch)?;
+        Ok(Response::new(run(&admitted, verbs::restore_chain(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// The opening of a fork's filter.
+    async fn fork_filter_opening(&self, request: Request<proto::ForkFilterOpeningRequest>) -> Result<Response<proto::ForkFilterOpeningReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::ForkFilterOpening)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, body.writer_epoch)?;
+        Ok(Response::new(run(&admitted, verbs::fork_filter_opening(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// The pool feed's current position over the requested intervals.
+    async fn feed_position(&self, request: Request<proto::FeedPositionRequest>) -> Result<Response<proto::FeedPositionReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::FeedPosition)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, body.writer_epoch)?;
+        Ok(Response::new(run(&admitted, verbs::feed_position(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// One poll of the pool feed.
+    async fn pool_watch(&self, request: Request<proto::PoolWatchRequest>) -> Result<Response<proto::PoolWatchReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::PoolWatch)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, body.writer_epoch)?;
+        Ok(Response::new(run(&admitted, verbs::pool_watch(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// One page of a replay of the pool's retained head transitions.
+    async fn pool_head_replay(&self, request: Request<proto::PoolHeadReplayRequest>) -> Result<Response<proto::PoolHeadReplayReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::PoolHeadReplay)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, body.writer_epoch)?;
+        Ok(Response::new(run(&admitted, verbs::pool_head_replay(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// One database's serving scope.
+    async fn serving_scope(&self, request: Request<proto::ServingScopeRequest>) -> Result<Response<proto::ServingScopeReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::ServingScope)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, body.writer_epoch)?;
+        Ok(Response::new(run(&admitted, verbs::serving_scope(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// Up to 1024 databases' serving scopes.
+    async fn confirm_scopes(&self, request: Request<proto::ConfirmScopesRequest>) -> Result<Response<proto::ConfirmScopesReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::ConfirmScopes)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, body.writer_epoch)?;
+        Ok(Response::new(run(&admitted, verbs::confirm_scopes(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// The node's cached public trust roots, under any grant of the pool; bound to no writer epoch.
+    async fn grant_roots(&self, request: Request<proto::GrantRootsRequest>) -> Result<Response<proto::GrantRootsReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::GrantRoots)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, None)?;
+        Ok(Response::new(run(&admitted, verbs::grant_roots(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// The principal a subscription's own capability chain admits, bound to the call's connection key and account.
+    async fn subscription(
+        &self, raw: &[u8], origin: RequestOrigin, admitted: &Principal,
+    ) -> rtdb_value::error::Result<Arc<Principal>> {
+        let chains = self.0.chains.as_ref().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
+        chains.subscription(raw, origin.proof, admitted, self.0.wall.now()).await
+    }
+
+    /// One watch session: database and pool-feed subscriptions, multiplexed by subscription id. Each subscription runs
+    /// under the call's principal or, when it presents one, its own capability chain, and binds no writer epoch. The
+    /// session's commands and replies are charged to its bounded watch memory.
+    async fn watch_session(
+        &self, request: Request<Streaming<proto::WatchSessionRequest>>,
+    ) -> Result<Response<Replies<proto::WatchSessionReply>>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::WatchSession)?;
+        let route = Arc::clone(self.0.routes.heads.as_ref()
+            .ok_or_else(|| unsupported_status("cell.watch", "The watch session is not served on this listener"))?);
+        let memory = watch_memory(admitted.memory());
+        let reply_memory = Arc::clone(&memory);
+        let commands = request.into_inner().map(|command| {
+            let command = command.map_err(|error| match error.code() {
+                tonic::Code::OutOfRange => verbs::watch_command_too_large(),
+                _ => status_from_external(error, RefusalEffect::NotApplied),
+            })?;
+            let bytes = command.encoded_len();
+            Ok((command, bytes))
+        });
+        let service = self.clone();
+        let principal = Arc::clone(admitted.principal());
+        let origin = admitted.origin();
+        let mut replies = verbs::watch_session(commands, memory, move |request, memory| {
+            let (route, service, principal) = (Arc::clone(&route), service.clone(), Arc::clone(&principal));
+            async move {
+                let chain = request.capability_chain();
+                let principal = if chain.is_empty() {
+                    principal
+                } else {
+                    service.subscription(chain, origin, &principal).await
+                        .map_err(|error| watch_subscription_refusal(&error))?
+                };
+                let backend = route.bind(principal, None);
+                match request {
+                    WatchRequest::Database(request) => {
+                        let database_id = request.database_id.clone();
+                        let events = backend.subscribe(request, memory).await
+                            .map_err(|error| watch_subscription_refusal(&error))?;
+                        Ok(WatchSubscription::Database { database_id, events })
+                    }
+                    WatchRequest::PoolFeed { selection, .. } => {
+                        backend.subscribe_feed(selection, memory).await.map(WatchSubscription::PoolFeed)
+                    }
+                }
+            }
+        });
+        let replies: Replies<proto::WatchSessionReply> = Box::pin(async_stream::try_stream! {
+            while let Some(reply) = next(&admitted, &mut replies).await? {
+                let _charged = reply_memory.reserve(reply.encoded_len().saturating_add(512)).map_err(|_| status_from_refusal(
+                    proto::Refusal::new(watch_bytes_refusal(), RefusalEffect::NotApplied),
+                    "Watch-session reply memory limit reached",
+                ))?;
+                yield reply;
+            }
+        });
+        Ok(Response::new(replies))
+    }
+
+    lifecycle!(create, Create, proto::CreateRequest, proto::CreateReply);
+    lifecycle!(drop_database, Drop, proto::DropRequest, proto::DropReply);
+    lifecycle!(fork, Fork, proto::ForkRequest, proto::ForkReply);
+    lifecycle!(discard_fork, DiscardFork, proto::ForkRequest, proto::ForkDiscardReply);
+    lifecycle!(attach, Attach, proto::AttachRequest, proto::AttachReply);
+    lifecycle!(restore, Restore, proto::RestoreRequest, proto::RestoreReply);
+    lifecycle!(seal_terminal, SealTerminal, proto::SealTerminalRequest, proto::SealTerminalReply);
+    lifecycle!(bind_source, BindSource, proto::BindSourceRequest, proto::BindSourceReply);
+    lifecycle!(unbind_source, UnbindSource, proto::UnbindSourceRequest, proto::UnbindSourceReply);
+    lifecycle!(suspend, Suspend, proto::SuspendRequest, proto::SuspendReply);
+    lifecycle!(read_suspension, ReadSuspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply);
+    lifecycle!(resume, Resume, proto::ResumeRequest, proto::ResumeReply);
+}
+
+/// The answer to a path this service does not serve.
+fn unimplemented() -> http::Response<Body> {
+    unsupported_status("cell.method", "Unknown rtdb.cell.v1.Cell method").into_http()
+}
+
+macro_rules! unary {
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {{
+        struct Method(CellService);
+        impl UnaryService<$req> for Method {
+            type Response = $reply;
+            type Future = BoxFuture<Result<Response<$reply>, Status>>;
+            fn call(&mut self, request: Request<$req>) -> Self::Future {
+                let service = self.0.clone();
+                Box::pin(async move { service.$handler(request).await })
+            }
+        }
+        let service = $service;
+        let request = $request;
+        Box::pin(async move {
+            let mut grpc = Grpc::new(ProstCodec::default())
+                .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                .max_encoding_message_size(MAX_MESSAGE_BYTES);
+            Ok(grpc.unary(Method(service), request).await)
+        })
+    }};
+}
+
+impl Service<http::Request<Body>> for CellService {
     type Response = http::Response<Body>;
     type Error = Infallible;
-    type Future = BoxFuture<std::result::Result<Self::Response, Self::Error>>;
+    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
 
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<std::result::Result<(), Self::Error>> {
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, req: http::Request<Body>) -> Self::Future {
-        let port = Arc::clone(&self.port);
-        match req.uri().path() {
-            "/rtdb.cell.v1.Cell/Heads" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<proto::HeadsRequest> for Method<P> {
-                    type Response = proto::HeadsReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::HeadsRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            let decoded = DecodedHeadsRequest::try_from(request.into_inner()).map_err(map_err)?;
-                            port.heads(decoded).await.map(Response::new).map_err(map_err)
-                        })
+    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+        let service = self.clone();
+        match request.uri().path() {
+            cell_paths::WATCH_SESSION => {
+                struct Method(CellService);
+                impl StreamingService<proto::WatchSessionRequest> for Method {
+                    type Response = proto::WatchSessionReply;
+                    type ResponseStream = Replies<proto::WatchSessionReply>;
+                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
+                    fn call(&mut self, request: Request<Streaming<proto::WatchSessionRequest>>) -> Self::Future {
+                        let service = self.0.clone();
+                        Box::pin(async move { service.watch_session(request).await })
                     }
                 }
                 Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
+                    // A command larger than a watch session admits is refused before it is decoded.
+                    let mut grpc = Grpc::new(ProstCodec::default())
+                        .max_decoding_message_size(verbs::MAX_WATCH_COMMAND_BYTES)
+                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
+                    Ok(grpc.streaming(Method(service), request).await)
                 })
             }
-            "/rtdb.cell.v1.Cell/SealsAfter" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<proto::SealsAfterRequest> for Method<P> {
-                    type Response = proto::SealsAfterReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::SealsAfterRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.seals_after(request.into_inner()).await.map(Response::new).map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
+            cell_paths::HEADS => unary!(service, request, heads, proto::HeadsRequest, proto::HeadsReply),
+            cell_paths::SEALS_AFTER => unary!(service, request, seals_after, proto::SealsAfterRequest, proto::SealsAfterReply),
+            cell_paths::RESTORE_CHAIN => {
+                unary!(service, request, restore_chain, proto::RestoreChainRequest, proto::RestoreChainReply)
             }
-            "/rtdb.cell.v1.Cell/ForkFilterOpening" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<proto::ForkFilterOpeningRequest> for Method<P> {
-                    type Response = proto::ForkFilterOpeningReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::ForkFilterOpeningRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            let decoded = DecodedForkFilterOpeningRequest::try_from(request.into_inner()).map_err(map_err)?;
-                            port.fork_filter_opening(decoded).await.map(Response::new).map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
+            cell_paths::FORK_FILTER_OPENING => {
+                unary!(service, request, fork_filter_opening, proto::ForkFilterOpeningRequest, proto::ForkFilterOpeningReply)
             }
-            "/rtdb.cell.v1.Cell/Create" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<proto::CreateRequest> for Method<P> {
-                    type Response = proto::CreateReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::CreateRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.create(request.into_inner()).await.map(Response::new).map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
+            cell_paths::GRANT_ROOTS => unary!(service, request, grant_roots, proto::GrantRootsRequest, proto::GrantRootsReply),
+            cell_paths::FEED_POSITION => {
+                unary!(service, request, feed_position, proto::FeedPositionRequest, proto::FeedPositionReply)
             }
-            "/rtdb.cell.v1.Cell/Drop" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<proto::DropRequest> for Method<P> {
-                    type Response = proto::DropReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::DropRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.drop_database(request.into_inner()).await.map(Response::new).map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
+            cell_paths::POOL_WATCH => unary!(service, request, pool_watch, proto::PoolWatchRequest, proto::PoolWatchReply),
+            cell_paths::POOL_HEAD_REPLAY => {
+                unary!(service, request, pool_head_replay, proto::PoolHeadReplayRequest, proto::PoolHeadReplayReply)
             }
-            "/rtdb.cell.v1.Cell/Fork" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<proto::ForkRequest> for Method<P> {
-                    type Response = proto::ForkReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::ForkRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.fork(request.into_inner()).await.map(Response::new).map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
+            cell_paths::SERVING_SCOPE => {
+                unary!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply)
             }
-            "/rtdb.cell.v1.Cell/Restore" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<proto::RestoreRequest> for Method<P> {
-                    type Response = proto::RestoreReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::RestoreRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.restore(request.into_inner()).await.map(Response::new).map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
+            cell_paths::CONFIRM_SCOPES => {
+                unary!(service, request, confirm_scopes, proto::ConfirmScopesRequest, proto::ConfirmScopesReply)
             }
-            "/rtdb.cell.v1.Cell/Suspend" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<proto::SuspendRequest> for Method<P> {
-                    type Response = proto::SuspendReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::SuspendRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.suspend(request.into_inner()).await.map(Response::new).map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
+            cell_paths::CREATE => unary!(service, request, create, proto::CreateRequest, proto::CreateReply),
+            cell_paths::DROP => unary!(service, request, drop_database, proto::DropRequest, proto::DropReply),
+            cell_paths::FORK => unary!(service, request, fork, proto::ForkRequest, proto::ForkReply),
+            cell_paths::DISCARD_FORK => unary!(service, request, discard_fork, proto::ForkRequest, proto::ForkDiscardReply),
+            cell_paths::ATTACH => unary!(service, request, attach, proto::AttachRequest, proto::AttachReply),
+            cell_paths::RESTORE => unary!(service, request, restore, proto::RestoreRequest, proto::RestoreReply),
+            cell_paths::SEAL_TERMINAL => {
+                unary!(service, request, seal_terminal, proto::SealTerminalRequest, proto::SealTerminalReply)
             }
-            "/rtdb.cell.v1.Cell/Resume" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<proto::ResumeRequest> for Method<P> {
-                    type Response = proto::ResumeReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::ResumeRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.resume(request.into_inner()).await.map(Response::new).map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
+            cell_paths::BIND_SOURCE => unary!(service, request, bind_source, proto::BindSourceRequest, proto::BindSourceReply),
+            cell_paths::UNBIND_SOURCE => {
+                unary!(service, request, unbind_source, proto::UnbindSourceRequest, proto::UnbindSourceReply)
             }
-            "/rtdb.cell.v1.Cell/GrantRoots" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<proto::GrantRootsRequest> for Method<P> {
-                    type Response = proto::GrantRootsReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::GrantRootsRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.grant_roots(request.into_inner()).await.map(Response::new).map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
+            cell_paths::SUSPEND => unary!(service, request, suspend, proto::SuspendRequest, proto::SuspendReply),
+            cell_paths::READ_SUSPENSION => {
+                unary!(service, request, read_suspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply)
             }
-            "/rtdb.cell.v1.Cell/Capabilities" => {
-                struct Method<P>(Arc<P>);
-                impl<P: CellPort> UnaryService<Empty> for Method<P> {
-                    type Response = Capabilities;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, _request: Request<Empty>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move { Ok(Response::new(port.capabilities())) })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
-            }
-            _ => Box::pin(async move {
-                let status = rtdb_native_api::error::anomaly(Anomaly::from_code(
-                    rtdb_value::error::Code::new("rtdb.cell-api/unimplemented", rtdb_value::error::Kind::Unsupported),
-                    "Unknown rtdb.cell.v1.Cell RPC method",
-                ));
-                Ok(status.into_http())
-            }),
+            cell_paths::RESUME => unary!(service, request, resume, proto::ResumeRequest, proto::ResumeReply),
+            _ => Box::pin(async move { Ok(unimplemented()) }),
         }
     }
 }
@@ -300,29 +464,42 @@ impl<P: CellPort> Service<http::Request<Body>> for CellService<P> {
 mod tests {
     use super::*;
 
-    struct StubPort;
-    #[async_trait]
-    impl CellPort for StubPort {
-        async fn heads(&self, _: DecodedHeadsRequest) -> Result<proto::HeadsReply> { Ok(proto::HeadsReply::default()) }
-        async fn seals_after(&self, _: proto::SealsAfterRequest) -> Result<proto::SealsAfterReply> { Ok(proto::SealsAfterReply::default()) }
-        async fn fork_filter_opening(&self, _: DecodedForkFilterOpeningRequest) -> Result<proto::ForkFilterOpeningReply> { Ok(proto::ForkFilterOpeningReply::default()) }
-        async fn create(&self, _: proto::CreateRequest) -> Result<proto::CreateReply> { Ok(proto::CreateReply::default()) }
-        async fn drop_database(&self, _: proto::DropRequest) -> Result<proto::DropReply> { Ok(proto::DropReply::default()) }
-        async fn fork(&self, _: proto::ForkRequest) -> Result<proto::ForkReply> { Ok(proto::ForkReply::default()) }
-        async fn restore(&self, _: proto::RestoreRequest) -> Result<proto::RestoreReply> { Ok(proto::RestoreReply::default()) }
-        async fn suspend(&self, _: proto::SuspendRequest) -> Result<proto::SuspendReply> { Ok(proto::SuspendReply::default()) }
-        async fn resume(&self, _: proto::ResumeRequest) -> Result<proto::ResumeReply> { Ok(proto::ResumeReply::default()) }
-        async fn grant_roots(&self, _: proto::GrantRootsRequest) -> Result<proto::GrantRootsReply> { Ok(proto::GrantRootsReply::default()) }
+    const DIRECTORY: [&str; 10] = [
+        cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
+        cell_paths::GRANT_ROOTS, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH, cell_paths::POOL_HEAD_REPLAY,
+        cell_paths::SERVING_SCOPE, cell_paths::CONFIRM_SCOPES,
+    ];
+    const LIFECYCLE: [&str; 12] = [
+        cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,
+        cell_paths::RESTORE, cell_paths::SEAL_TERMINAL, cell_paths::BIND_SOURCE, cell_paths::UNBIND_SOURCE,
+        cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
+    ];
+
+    #[test]
+    fn the_watch_session_admits_as_a_watch_call_and_every_other_cell_rpc_as_an_ordinary_call() {
+        assert_eq!(CellService::route(cell_paths::WATCH_SESSION), Some(Route::Watch));
+        for path in DIRECTORY.into_iter().chain(LIFECYCLE) {
+            assert_eq!(CellService::route(path), Some(Route::Ordinary), "{path}");
+        }
+        assert_eq!(CellService::route("/rtdb.cell.v1.Cell/Capabilities"), None);
+        assert_eq!(CellService::route("/rtdb.cell.v1.Cell/NoSuchMethod"), None);
+        assert_eq!(CellService::route("/rtdb.data.v1.Data/Read"), None);
     }
 
-    #[tokio::test]
-    async fn unknown_cell_rpc_path_returns_unimplemented_with_rtdb_error_bin() {
-        let mut service = CellService::new(Arc::new(StubPort));
-        let req = http::Request::builder()
-            .uri("/rtdb.cell.v1.Cell/NoSuchMethod")
-            .body(Body::empty())
-            .unwrap();
-        let resp = service.call(req).await.unwrap();
-        assert!(resp.headers().contains_key("rtdb-error-bin"));
+    #[test]
+    fn an_unknown_cell_method_is_unimplemented_with_a_typed_refusal() {
+        let response = unimplemented();
+        let code = response.headers().get("grpc-status").expect("grpc-status");
+        assert_eq!(code, (tonic::Code::Unimplemented as i32).to_string().as_str());
+        assert!(response.headers().contains_key("grpc-status-details-bin"), "the refusal rides in the status details");
+    }
+
+    #[test]
+    fn a_mutating_lifecycle_action_cancelled_after_dispatch_may_have_applied() {
+        for verb in [Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
+            Verb::SealTerminal, Verb::BindSource, Verb::UnbindSource, Verb::Suspend, Verb::Resume] {
+            assert_eq!(lifecycle_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
+        }
+        assert_eq!(lifecycle_effect(Verb::ReadSuspension), RefusalEffect::NotApplied);
     }
 }

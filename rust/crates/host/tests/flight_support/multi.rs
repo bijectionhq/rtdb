@@ -14,6 +14,7 @@ use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransp
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::read_tokens::ReadTokens;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
+use rtdb_cell_api::{CellRoutes, CellService};
 use rtdb_data_api::{DataRoutes, DataService};
 use rtdb_native_api::grpc::GrpcServices;
 use rtdb_session::admission::grpc::AdmissionLayer;
@@ -55,8 +56,19 @@ pub type StartFuture<'a> = Pin<Box<dyn Future<Output = Running> + Send + 'a>>;
 #[derive(Clone)]
 struct Setup {
     password: Option<String>, transport: FlightTransport, ports: FlightPorts, options: NodeOptions, tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
-    /// The routes `rtdb.data.v1.Data` serves on the listener, behind its gRPC admission; absent, the service is not served.
-    data: Option<DataRoutes>,
+    /// The gRPC services the listener serves beside Flight SQL, behind their admission; absent, it serves none.
+    grpc: Option<Grpc>,
+}
+
+/// The gRPC services a fixture's listener serves beside Flight SQL, as the host runtime serves them.
+#[derive(Clone, Default)]
+pub struct Grpc {
+    /// The routes `rtdb.data.v1.Data` serves; absent, the service is not served.
+    pub data: Option<DataRoutes>,
+    /// The routes `rtdb.cell.v1.Cell` serves; absent, the service is not served.
+    pub cell: Option<CellRoutes>,
+    /// The trust roots capability chains are admitted against; absent, a capability chain is refused.
+    pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
 }
 
 struct Placed { id: Uuid, serving: Arc<Attachment> }
@@ -94,11 +106,15 @@ impl Running {
     }
     /// `options` is the node's.
     pub fn start_with_ports_and_options<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
-        Self::start_setup(Setup { password: password.map(str::to_owned), transport, ports, options, tracer, data: None }, placements)
+        Self::start_setup(Setup { password: password.map(str::to_owned), transport, ports, options, tracer, grpc: None }, placements)
     }
     /// Also serves `rtdb.data.v1.Data` over `data` on the listener, behind its gRPC admission, as the host runtime does.
     pub fn start_with_data<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, data: DataRoutes, placements: &'a [&'a str]) -> StartFuture<'a> {
-        let setup = Setup { password: password.map(str::to_owned), transport, ports, options: NodeOptions::default(), tracer: None, data: Some(data) };
+        Self::start_with_grpc(password, transport, ports, Grpc { data: Some(data), ..Grpc::default() }, placements)
+    }
+    /// Also serves the gRPC services `grpc` names on the listener, behind their admission, as the host runtime does.
+    pub fn start_with_grpc<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, grpc: Grpc, placements: &'a [&'a str]) -> StartFuture<'a> {
+        let setup = Setup { password: password.map(str::to_owned), transport, ports, options: NodeOptions::default(), tracer: None, grpc: Some(grpc) };
         Self::start_setup(setup, placements)
     }
     fn start_setup<'a>(setup: Setup, placements: &'a [&'a str]) -> StartFuture<'a> {
@@ -126,14 +142,19 @@ impl Running {
         let maximum_concurrent_calls = transport.maximum_concurrent_calls;
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
         let (server, driver) = ServerDriver::bind_with_clock(transport, setup.ports.clone(), node.clone(), auth.clone(), clock.clone()).await.unwrap();
-        // `rtdb.data.v1.Data` shares the Flight SQL listener, routed by path, behind the shared gRPC admission.
-        let driver = match setup.data.clone() {
-            Some(routes) => {
+        // `rtdb.data.v1.Data` and `rtdb.cell.v1.Cell` share the Flight SQL listener, routed by path, behind the shared
+        // gRPC admission.
+        let driver = match setup.grpc.clone() {
+            Some(grpc) => {
                 let admission = AdmissionLayer::new(
-                    auth, setup.ports.trust_roots.clone(), node.memory(), Arc::clone(node.clock()),
+                    auth, grpc.trust_roots, node.memory(), Arc::clone(node.clock()),
                     node.cancellation().child_token(), maximum_concurrent_calls,
                 );
-                driver.with_grpc(GrpcServices { data: Some(admission.admit(DataService::new(node.clone(), routes))), ..Default::default() })
+                let data = grpc.data.map(|routes| admission.admit(DataService::new(node.clone(), routes)));
+                let cell = grpc.cell.map(|routes| {
+                    admission.admit(CellService::new(routes, admission.chains().cloned(), Arc::clone(node.clock())))
+                });
+                driver.with_grpc(GrpcServices { data, cell, ..Default::default() })
             }
             None => driver,
         };

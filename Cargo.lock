@@ -4127,15 +4127,8 @@ dependencies = [
 name = "rtdb-adapter-api"
 version = "0.1.0"
 dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-flight",
- "arrow-ipc",
- "arrow-schema",
- "bytes",
  "futures",
  "http 1.5.0",
- "prost",
  "rtdb-wire",
  "tokio",
  "tonic",
@@ -4274,7 +4267,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
- "arrow-flight",
  "arrow-ipc",
  "arrow-schema",
  "async-stream",
@@ -4406,7 +4398,6 @@ dependencies = [
 name = "rtdb-data-api"
 version = "0.1.0"
 dependencies = [
- "arrow-flight",
  "async-stream",
  "async-trait",
  "bytes",
@@ -4421,7 +4412,6 @@ dependencies = [
  "rtdb-cell-api",
  "rtdb-effects",
  "rtdb-log",
- "rtdb-native-api",
  "rtdb-session",
  "rtdb-tx",
  "rtdb-value",
@@ -4614,7 +4604,6 @@ dependencies = [
  "rtdb-native-api",
  "rtdb-observe",
  "rtdb-session",
- "rtdb-trust",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-wire",

@@ -8,8 +8,6 @@ use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
 use rtdb_auth::Right;
-use rtdb_crypto::ConnectionProof;
-use rtdb_effects::WallTime;
 use rtdb_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
@@ -19,7 +17,7 @@ use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
 use rtdb_native_api::flight::wire;
 use rtdb_session::admission::login;
-use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication}, server::{Binding, ServerStatus}, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
+use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication}, server::ServerStatus, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
@@ -30,19 +28,12 @@ pub(crate) struct Inner {
     pub node: Node,
     pub transport: FlightTransport,
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
-    #[cfg(feature = "multi")]
-    pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<rtdb_session::node_runtime::Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff>>>,
-    /// Capability-chain admission; absent when the listener has no trust roots.
-    pub chains: Option<rtdb_session::admission::chain::ChainAdmission>,
-    binding: Binding,
     pub cancellation: CancellationToken,
     pub sessions: Registry<String, FlightClientSession>,
     pub transactions: Registry<Bytes, Transaction>,
     pub prepared: Registry<Bytes, Prepared>,
     pub(crate) auth: Authentication,
     permits: Arc<Semaphore>,
-    #[cfg(feature = "multi")]
-    watch_memory: Arc<MemoryBudget>,
     pub status: watch::Sender<ServerStatus>,
 }
 
@@ -51,12 +42,6 @@ struct RouteAdmission {
     handshake: bool,
     action: bool,
     session_close: bool,
-    unary_permit: bool,
-    allows_capability: bool,
-    #[cfg(feature = "multi")]
-    adapter: bool,
-    #[cfg(feature = "multi")]
-    adapter_watch: bool,
 }
 
 impl RouteAdmission {
@@ -64,17 +49,10 @@ impl RouteAdmission {
         handshake: false,
         action: false,
         session_close: false,
-        unary_permit: true,
-        allows_capability: false,
-        #[cfg(feature = "multi")]
-        adapter: false,
-        #[cfg(feature = "multi")]
-        adapter_watch: false,
     };
 
     const HANDSHAKE: Self = Self {
         handshake: true,
-        allows_capability: true,
         ..Self::ORDINARY
     };
 
@@ -85,23 +63,6 @@ impl RouteAdmission {
 
     const SESSION_CLOSE: Self = Self {
         session_close: true,
-        allows_capability: true,
-        ..Self::ORDINARY
-    };
-
-    #[cfg(feature = "multi")]
-    const ADAPTER: Self = Self {
-        allows_capability: true,
-        adapter: true,
-        ..Self::ORDINARY
-    };
-
-    #[cfg(feature = "multi")]
-    const ADAPTER_WATCH: Self = Self {
-        unary_permit: false,
-        allows_capability: true,
-        adapter: true,
-        adapter_watch: true,
         ..Self::ORDINARY
     };
 }
@@ -116,8 +77,6 @@ pub(crate) struct Call {
     admission: Arc<Admission>,
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
-    #[cfg(feature = "multi")]
-    pub(crate) adapter_attachment: Option<Arc<rtdb_session::node_runtime::Database>>,
     _reservation: Arc<MemoryReservation>,
     egress: Option<Arc<rtdb_cell::database_handle::delivery::egress::ConnectionEgress>>,
     routed_delivery: bool,
@@ -195,99 +154,14 @@ impl Call {
         error
     }
 }
-#[cfg(feature = "multi")]
-struct AdapterExchangeCall {
-    service: Service,
-    call: Call,
-    origin: rtdb_session::admission::origin::RequestOrigin,
-}
-
-#[cfg(feature = "multi")]
-impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime::Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff> for AdapterExchangeCall {
-    fn origin(&self) -> rtdb_session::admission::origin::RequestOrigin { self.origin }
-    fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
-    fn authenticate_subscription<'a>(
-        &'a self,
-        capability_chain: &'a [u8],
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_value::error::Result<Arc<rtdb_auth::Principal>>> + Send + 'a>> {
-        Box::pin(async move {
-            let chains = self.service.0.chains.as_ref()
-                .ok_or_else(rtdb_trust::trust_roots::unavailable)?;
-            chains.subscription(
-                capability_chain,
-                self.origin.proof,
-                &self.call.session.caller.principal,
-                WallTime::from_micros(self.service.0.node.now().0),
-            ).await
-        })
-    }
-    fn database_name(&self) -> &str { &self.call.database }
-    fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
-    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { self.call.monotonic() }
-    fn wall(&self) -> Arc<dyn WallClock> { self.call.wall() }
-    fn memory(&self) -> &Arc<MemoryBudget> { self.call.memory() }
-
-    fn attachment(&mut self) -> Result<Arc<rtdb_session::node_runtime::Database>, Status> {
-        let catalog = self.service.0.node.catalog();
-        let database = match self.call.adapter_attachment.take() {
-            Some(database) => database,
-            // A name with no open database here was dropped or moved: the caller re-resolves it (SPEC §9.2).
-            None => catalog.database(&self.call.database).map_err(|_| {
-                self.call.error(status(rtdb_value::error::Anomaly::gone(format!(
-                    "No open database is named {} here",
-                    self.call.database
-                ))))
-            })?,
-        };
-        self.call.hold_attachment(&database);
-        self.check_attachment(&database)?;
-        Ok(database)
-    }
-
-    fn attachment_named(&mut self, name: &str) -> Result<Arc<rtdb_session::node_runtime::Database>, Status> {
-        self.call.database = name.to_owned();
-        self.call.adapter_attachment = None;
-        self.attachment()
-    }
-
-    fn check_attachment(&self, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
-        self.service.check_attachment(&self.call, database)
-    }
-
-    fn response_metadata(&self) -> Result<tonic::metadata::MetadataMap, Status> {
-        Ok(self.call.response(())?.metadata().clone())
-    }
-
-    fn error(&self, error: Status) -> Status { self.call.error(error) }
-
-    fn delivery_headers(
-        &self, grant: &DeliveryGrant, streaming: bool,
-    ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryCutoff>), Status> {
-        self.call.delivery_headers(grant, streaming)
-    }
-
-    fn handoff(&self, grant: DeliveryGrant, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
-        self.call.handoff(grant, cutoff)
-    }
-}
-
 impl Service {
-    pub fn new(node: Node, auth: Arc<Authenticator>, transport: FlightTransport, ports: FlightPorts, clock: Arc<dyn WallClock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_value::error::Result<Self> {
+    pub fn new(node: Node, auth: Arc<Authenticator>, transport: FlightTransport, ports: FlightPorts, clock: Arc<dyn WallClock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>) -> rtdb_value::error::Result<Self> {
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
         let monotonic = node.monotonic();
-        #[cfg(feature = "multi")]
-        let watch_memory = memory.scope_with_limit(256 * 1024 * 1024);
-        let FlightPorts {
-            forwarded_peer,
-            #[cfg(feature = "multi")]
-            adapter,
-            trust_roots,
-        } = ports;
+        let FlightPorts { forwarded_peer } = ports;
         Ok(Self(Arc::new(Inner {
-            #[cfg(feature = "multi")]
-            watch_memory,
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), chains: trust_roots.map(|roots| rtdb_session::admission::chain::ChainAdmission::new(Arc::clone(&auth), roots)), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), node, transport, forwarded_peer, #[cfg(feature = "multi")] adapter, binding, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), node, transport, forwarded_peer, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -331,61 +205,25 @@ impl Service {
     async fn admit_call<T>(&self, request: &Request<T>, body_bytes: usize, route: RouteAdmission) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
         let transport = request.extensions().get::<rtdb_session::admission::origin::Connection>();
-        #[cfg(feature = "multi")]
-        if transport.is_some_and(|transport| transport.origin.relayed) && !route.adapter {
-            return Err(Status::permission_denied("The peer relay serves adapter exchanges"));
+        if transport.is_some_and(|transport| transport.origin.relayed) {
+            return Err(Status::permission_denied("The peer relay serves only gRPC writer calls"));
         }
         let sessions = &self.0.sessions;
-        let permit = route.unary_permit.then(|| {
-            Arc::clone(&self.0.permits).try_acquire_owned().map_err(|_| Status::resource_exhausted("Flight concurrent-call limit reached"))
-        }).transpose()?;
+        let permit = Some(Arc::clone(&self.0.permits).try_acquire_owned()
+            .map_err(|_| Status::resource_exhausted("Flight concurrent-call limit reached"))?);
         let admission = Arc::new(Admission::new(self.clone(), permit));
         let memory = self.memory();
-        #[cfg(feature = "multi")]
-        let memory = if route.adapter_watch {
-            if transport.is_none_or(|transport| !transport.origin.proof.is_keyed() || transport.origin.relayed)
-                || request.metadata().contains_key(FORWARDED_PEER_HEADER)
-                || request.metadata().contains_key(rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER)
-            {
-                return Err(Status::permission_denied("A watch session requires a direct TLS client certificate"));
-            }
-            &self.0.watch_memory
-        } else { memory };
         let header_bytes = request.metadata().iter().try_fold(4096usize, |bytes, entry| {
             let size = match entry { tonic::metadata::KeyAndValueRef::Ascii(key, value) => wire::add(key.as_str().len(), value.as_encoded_bytes().len())?, tonic::metadata::KeyAndValueRef::Binary(key, value) => wire::add(key.as_str().len(), value.as_encoded_bytes().len())? };
             wire::add(bytes, wire::mul(size, 16)?)
         })?;
-        let reservation = memory.reserve(wire::add(header_bytes, wire::mul(body_bytes, 32)?)?).map_err(|error| {
-            if route.unary_permit { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
-        })?;
+        let reservation = memory.reserve(wire::add(header_bytes, wire::mul(body_bytes, 32)?)?).map_err(status)?;
         let requested_database = request.metadata().get("x-xtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
-        #[cfg(feature = "multi")]
-        let pool_adapter = route.adapter
-            && self.0.adapter.as_ref().is_some_and(|adapter| adapter.authenticates_each_request());
-        #[cfg(not(feature = "multi"))]
-        let pool_adapter = false;
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
-        let admit_principal = |principal: &rtdb_auth::Principal, fresh_replica| {
-            if let Some(capability) = principal.capability() {
-                let proved = transport.and_then(|transport| transport.origin.proof.key());
-                if proved != Some(capability.subject_key()) {
-                    return Err(Status::permission_denied("The capability does not match the connection key"));
-                }
-                if fresh_replica || forwarded_peer.is_some() || !route.allows_capability {
-                    return Err(Status::permission_denied("The capability cannot be used on this route"));
-                }
-                return Ok(());
-            }
-            Ok(())
-        };
         let credentials = login::Credentials::parse(request.metadata().as_ref())?;
         let cookie = auth::cookie(request); let bearer = credentials.bearer();
-        let capability_chain = login::capability_chain(request.metadata().as_ref())?;
-        if capability_chain.is_some() && (!pool_adapter || cookie.is_some() || forwarded_peer.is_some()) {
-            return Err(login::unauthenticated("A capability chain requires a direct pool adapter request"));
-        }
-        if pool_adapter && (cookie.is_some() || (credentials.raw().is_none() && capability_chain.is_none()) || forwarded_peer.is_some()) {
-            return Err(login::unauthenticated("Pool adapter requests require their own credentials"));
+        if login::capability_chain(request.metadata().as_ref())?.is_some() {
+            return Err(login::unauthenticated("A capability chain authenticates only rtdb.data.v1 and rtdb.cell.v1 calls"));
         }
         if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !auth::equal(cookie.as_bytes(), bearer.as_bytes()) { return Err(login::unauthenticated("the session cookie and bearer token name different sessions")); } }
         let (session, minted, lease) = if let Some(id) = bearer.or(cookie) {
@@ -424,7 +262,6 @@ impl Service {
                 self.retire_session(&session);
                 return Err(login::auth_error(error));
             }
-            admit_principal(&session.caller.principal, session.fresh_replica)?;
             (session, false, Some(lease))
         } else {
             let catalog = self.0.node.catalog();
@@ -450,26 +287,8 @@ impl Service {
             } else {
                 (transport.and_then(|transport| transport.origin.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false)
             };
-            let caller = match capability_chain {
-                Some(chain) => self.0.cancellation.run_until_cancelled(
-                    self.0.auth.authenticate_capability_chain(
-                        chain,
-                        transport.map_or(ConnectionProof::Anonymous, |transport| transport.origin.proof),
-                        &credentials,
-                        peer.as_deref(),
-                        self.0.chains.as_ref(),
-                        WallTime::from_micros(self.0.node.now().0),
-                    )
-                ).await.ok_or_else(cancelled)??,
-                None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??,
-            };
-            if exact_writer && caller.principal.is_capability() {
-                return Err(Status::permission_denied("The exact-read route requires a configured principal"));
-            }
-            admit_principal(&caller.principal, fresh_replica)?;
-            let placement = if pool_adapter || caller.principal.is_capability() {
-                None
-            } else {
+            let caller = self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??;
+            let placement = {
                 let name = placed_name()?;
                 caller.principal.authorize_right(name, Right::Read).map_err(status)?;
                 let attachment = match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? };
@@ -478,21 +297,13 @@ impl Service {
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
             let session = Arc::new(FlightClientSession::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
                 placement, fresh_replica,
-                memory.reserve(capacity).map_err(|error| {
-                    if route.unary_permit { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
-                })?));
-            if pool_adapter {
-                (session, false, None)
-            } else {
+                memory.reserve(capacity).map_err(status)?));
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.transport.session_idle_timeout,
                 self.0.transport.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
             (session, true, Some(lease))
-            }
         };
-        let (database, attachment) = if session.caller.principal.is_capability() {
-            (requested_database.unwrap_or_default().into(), None)
-        } else if route.session_close {
+        let (database, attachment) = if route.session_close {
             session.resolve_close_route(requested_database, &self.0.node)?
         } else {
             session.resolve_database(requested_database, &self.0.node)?
@@ -507,8 +318,6 @@ impl Service {
             .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             trace_parent, admission, _lease: lease, _active_call: active_call, _reservation: reservation,
-            #[cfg(feature = "multi")]
-            adapter_attachment: if route.adapter { attachment } else { None },
             egress: transport.map(|transport| transport.egress.clone()),
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
         };
@@ -584,42 +393,12 @@ impl FlightService for Service {
     type ListActionsStream = Output<flight::ActionType>;
     type DoExchangeStream = Output<flight::FlightData>;
     async fn handshake(&self, request: Request<Streaming<flight::HandshakeRequest>>) -> Result<Response<Self::HandshakeStream>, Status> {
-        #[cfg(feature = "multi")]
-        let admission_error = |status: Status| match self.0.adapter.as_ref().filter(|adapter| adapter.enabled()) {
-            Some(adapter) => adapter.admission_status(status),
-            None => status,
-        };
-        #[cfg(not(feature = "multi"))]
-        let admission_error = |status: Status| status;
-        let call = self.admit_call(&request, 0, RouteAdmission::HANDSHAKE).await.map_err(admission_error)?;
-        result_stream(call, Vec::new()).map_err(admission_error)
+        let call = self.admit_call(&request, 0, RouteAdmission::HANDSHAKE).await?;
+        result_stream(call, Vec::new())
     }
     async fn list_flights(&self, request: Request<flight::Criteria>) -> Result<Response<Self::ListFlightsStream>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn poll_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::PollInfo>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn do_exchange(&self, request: Request<Streaming<flight::FlightData>>) -> Result<Response<Self::DoExchangeStream>, Status> {
-        #[cfg(feature = "multi")]
-        if let Some(adapter) = &self.0.adapter
-            && adapter.enabled()
-            && matches!(&self.0.binding, Binding::Ordinary)
-        {
-            let route = {
-                use rtdb_native_api::flight::exchange::WATCH_SESSION_HEADER;
-                let mut values = request.metadata().get_all(WATCH_SESSION_HEADER).iter();
-                match values.next() {
-                    None => RouteAdmission::ADAPTER,
-                    Some(value) if value == "1" && values.next().is_none() && adapter.authenticates_each_request() => RouteAdmission::ADAPTER_WATCH,
-                    Some(_) => return Err(adapter.admission_status(Status::invalid_argument("Invalid watch-session header"))),
-                }
-            };
-            let call = rtdb_budget::future::boxed(|| self.admit_call(&request, 0, route))
-                .await
-                .map_err(|status| adapter.admission_status(status))?;
-            let origin = request.extensions().get::<rtdb_session::admission::origin::Connection>()
-                .map(|transport| transport.origin)
-                .unwrap_or_default();
-            let context = AdapterExchangeCall { service: self.clone(), call, origin };
-            return rtdb_budget::future::boxed(|| adapter.exchange(Box::new(context), request)).await;
-        }
         let call = self.call(&request, 0).await?;
         Err(call.error(unsupported()))
     }
@@ -718,17 +497,6 @@ mod tests {
             assert_eq!(memory.used_bytes(), expected.len() + 128);
             drop((encoded, envelope));
             assert_eq!(memory.used_bytes(), 0);
-        }
-    }
-
-    #[test]
-    fn adapter_permits_and_capabilities() {
-        #[cfg(feature = "multi")]
-        {
-            assert!(RouteAdmission::ADAPTER_WATCH.allows_capability);
-            assert!(!RouteAdmission::ADAPTER_WATCH.unary_permit);
-            assert!(RouteAdmission::ADAPTER.unary_permit);
-            assert!(RouteAdmission::ADAPTER.allows_capability);
         }
     }
 }

@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 arrow-array.workspace = true
 arrow-buffer.workspace = true
-arrow-flight = "=58.4.1"
 arrow-ipc.workspace = true
 arrow-schema.workspace = true
 async-stream.workspace = true
