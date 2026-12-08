@@ -812,7 +812,7 @@ mod tests {
         bytes.extend(Uuid::from_u128(1).as_bytes());
         bytes.extend(19_u64.to_be_bytes());
         bytes.push(0);
-        bytes.extend(ForkFilter::prefix(b"orders/").split_bytes().unwrap());
+        bytes.extend(ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap().split_bytes().unwrap());
         assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
     }
 
@@ -996,7 +996,7 @@ mod tests {
         restore_as_genesis[1] = GENESIS;
         assert!(FrameHeader::decode(&restore_as_genesis).is_err());
 
-        let filter = ForkFilter::prefix(b"orders/");
+        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
         let v1_digest = hash(b"rtdb/fork-filter/v1\0", &[&record_salt, &filter.split_bytes().unwrap()]);
         let v2_digest = fork_filter_digest(&salt_f, &filter).unwrap();
         assert_ne!(v1_digest, v2_digest);

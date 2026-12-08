@@ -237,7 +237,7 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
 
 #[test]
 fn a_birth_header_verifies_without_the_record_key_or_salt() {
-    let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_history::lineage::ForkFilter::prefix(b"orders/")));
+    let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_history::lineage::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap()));
     let opened = verify_fork_birth(&receipt).unwrap();
     let cut = opened.branch().unwrap();
     assert_eq!((opened.child().0, cut.cut.basis.database.0, cut.cut.basis.version.0, cut.time_micros()), ([6; 16], [8; 16], 21, Some(77)));
@@ -252,15 +252,17 @@ fn a_birth_header_verifies_without_the_record_key_or_salt() {
 
 #[test]
 fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
-    use rtdb_history::lineage::{ForkFilter, ForkKeyRange};
+    use rtdb_history::lineage::{ForkFilter, ForkFilterEntry, ForkIdRange};
+    let patients = || rtdb_format::place::Selector::Places([b"patient".to_vec()].into());
+    let ids = |start: &[u8], end: Option<&[u8]>| Some(ForkIdRange::new(start.to_vec(), end.map(<[u8]>::to_vec)).unwrap());
     let filter = ForkFilter::new(vec![
-        ForkKeyRange::new(b"patient-100".to_vec(), Some(b"patient-200".to_vec())).unwrap(),
-        ForkKeyRange::new(b"patient-400".to_vec(), None).unwrap(),
+        ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), patients(), ids(b"100", Some(b"200"))).unwrap(),
+        ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), patients(), ids(b"400", None)).unwrap(),
     ]).unwrap();
     let evidence = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(filter.clone()));
     let opening = proto::ForkFilterOpening { canonical_filter: filter.split_bytes().unwrap().into(), salt: vec![4; 32].into() };
     assert_eq!(verify_fork_filter_opening(&evidence, &opening).unwrap(), filter);
-    let different_filter = ForkFilter::prefix(b"patient-100");
+    let different_filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"patient-100").unwrap();
     let edited = proto::ForkFilterOpening { canonical_filter: different_filter.split_bytes().unwrap().into(), ..opening.clone() };
     assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
     let edited = proto::ForkFilterOpening { salt: vec![5; 32].into(), ..opening };

@@ -39,7 +39,7 @@ inductive SaltDomain where
   deriving DecidableEq
 
 /-- The keyless opening digest domains: `restore_digest` (`rtdb/restore-open/v1\0`), the refused
-`rtdb/fork-filter/v1\0`, and `fork_filter_digest` (`rtdb/fork-filter/v2\0`). -/
+`rtdb/fork-filter/v1\0`, and `fork_filter_digest` (`rtdb/fork-filter/v3\0`). -/
 inductive OpeningDomain where
   | restoreOpen
   | forkFilterV1

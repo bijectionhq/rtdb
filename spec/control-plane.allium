@@ -1,11 +1,12 @@
 -- allium: 3
 -- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
 -- receipt idempotence, MembershipAgent and PoolMembership, restore with writer epoch handoff,
--- fork filters (MAX_FORK_FILTER_RANGES = 64), row deadlines, suspension, LKVIEW-v1 pool feed,
+-- fork filters (MAX_FORK_FILTER_ENTRIES = 64), row deadlines, suspension, LKVIEW-v1 pool feed,
 -- and SHARD-v1 intra-database shard placement and sharded due/feed topology.
 
 use "./history.allium" as history
 use "./log.allium" as log
+use "./reclamation.allium" as reclamation
 use "./trust.allium" as trust
 
 enum Standing {
@@ -39,13 +40,24 @@ value SuspensionId {
     id: Bytes
 }
 
-value ByteRange {
+value IdRange {
+    -- Half-open over the row id in unsigned lexicographic byte order; an absent end is unbounded.
     start_inclusive: Bytes
-    end_exclusive: Bytes
+    end_exclusive: Bytes?
+}
+
+value ForkFilterEntry {
+    -- The rows of one table at the places the selector admits, with ids in the optional range.
+    -- There is no raw key-range entry: a row is matched by its table, its place and its id, never by key bytes.
+    table: String
+    selector: reclamation/PlaceSelector
+    ids: IdRange?
 }
 
 value ForkFilter {
-    ranges: List<ByteRange>
+    -- Canonical form: entries strictly ascending; entries of one table select disjoint, non-adjacent rows.
+    -- The birth commits SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical typed form).
+    entries: List<ForkFilterEntry>
 }
 
 value RowDeadline {
@@ -104,9 +116,9 @@ entity ControlDatabase {
         standing == suspended implies not has_idle_seat
     }
 
-    invariant ForkFilterBoundedTo64Ranges {
-        -- Amendment 6: control-plane owns MAX_FORK_FILTER_RANGES = 64.
-        fork_filter != null implies fork_filter.ranges.length <= 64
+    invariant ForkFilterBoundedTo64Entries {
+        -- Amendment 6: control-plane owns MAX_FORK_FILTER_ENTRIES = 64.
+        fork_filter != null implies fork_filter.entries.length <= 64
     }
 
     invariant LedgerNeverRebuilt {

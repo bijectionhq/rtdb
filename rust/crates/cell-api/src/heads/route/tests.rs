@@ -368,8 +368,11 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let parent_reader = storage.reader_database(parent).await.unwrap();
     let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![
-        rtdb_history::lineage::ForkKeyRange::prefix(b"private account"),
-        rtdb_history::lineage::ForkKeyRange::new(b"public/".to_vec(), None).unwrap(),
+        rtdb_history::lineage::ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), rtdb_format::place::Selector::Family(b"private account".to_vec()), None).unwrap(),
+        rtdb_history::lineage::ForkFilterEntry::new(
+            rtdb_value::id::TableRef::new("app", "rows"), rtdb_format::place::Selector::Places([b"public".to_vec()].into()),
+            Some(rtdb_history::lineage::ForkIdRange::new(b"/".to_vec(), None).unwrap()),
+        ).unwrap(),
     ]).unwrap();
     let root = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), child, &root).await.unwrap();
@@ -406,7 +409,7 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
 
     let parent = address(Db(Uuid::from_u128(1)));
     let child = address(Db(Uuid::from_u128(2)));
-    let filter = ForkFilter::prefix(b"private split filter");
+    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private split filter").unwrap();
     let digest = fork_filter_digest(&[4; 32], &filter).unwrap();
     let observed = HeadObservation::from_parts(logkeeper_contract::Versioned {
         version: logkeeper_contract::HeadVersion(3),

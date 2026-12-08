@@ -71,14 +71,14 @@ mod suspend;
 mod terminal;
 mod wake;
 
-/// Maximum number of ranges accepted when admitting a filtered fork.
-pub const MAX_FORK_FILTER_RANGES: usize = 64;
+/// Maximum number of (table, selector, optional id range) entries accepted when admitting a filtered fork.
+pub const MAX_FORK_FILTER_ENTRIES: usize = 64;
 
 pub fn admit_fork_filter(filter: &ForkFilter) -> Result<()> {
-    if filter.ranges().len() > MAX_FORK_FILTER_RANGES {
+    if filter.entries().len() > MAX_FORK_FILTER_ENTRIES {
         return Err(Anomaly::incorrect(
             "rtdb/fork-range",
-            format!("A fork filter admits at most {MAX_FORK_FILTER_RANGES} key ranges"),
+            format!("A fork filter admits at most {MAX_FORK_FILTER_ENTRIES} entries"),
         ));
     }
     Ok(())

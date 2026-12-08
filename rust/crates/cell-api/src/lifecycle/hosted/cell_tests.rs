@@ -362,7 +362,7 @@ async fn exact_fork(node: &Node, name: &str, parent: Db, key: u8) -> proto::Fork
         child_database_id: Bytes::from(vec![key + 100; 16]),
         retry_key: fork_retry_key(node, key).await,
         mode: proto::LifecycleMode::Order.into(),
-        key_ranges: Vec::new(),
+        filter: Vec::new(),
         feed_key: Bytes::new(),
     }
 }
@@ -1065,9 +1065,13 @@ async fn replay_recovers_a_sealed_fork_and_leaves_its_reserved_sibling_unborn() 
     assert_eq!(api.bind("bob").fork(replay(&sibling)).await, Err(Reason::NoDecision(Empty {})));
 }
 
-fn prefix_range(prefix: &[u8]) -> proto::ByteRange {
-    let range = rtdb_history::lineage::ForkKeyRange::prefix(prefix);
-    proto::ByteRange { start: range.start.into(), end: range.end.map(Into::into) }
+/// The fork filter entry of every app.rows row at a member place of `family`.
+fn family_entry(family: &[u8]) -> proto::ForkFilterEntry {
+    proto::ForkFilterEntry {
+        table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+        selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(Bytes::copy_from_slice(family))) }),
+        ids: None,
+    }
 }
 
 #[tokio::test]
@@ -1077,7 +1081,7 @@ async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_re
     let backend = api.bind("alice");
     let parent = backend.create(create("orders", 1)).await.unwrap();
     let mut fork = exact_fork(&local.node, "orders", db_of(&parent.database_id), 2).await;
-    fork.key_ranges = vec![prefix_range(b"left/"), prefix_range(b"middle/")];
+    fork.filter = vec![family_entry(b"left/"), family_entry(b"middle/")];
 
     local.fail_after_acting.store(1, Ordering::SeqCst);
     assert_eq!(backend.fork(fork.clone()).await, Err(Reason::Unavailable(Empty {})));
@@ -1099,7 +1103,7 @@ async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_re
     assert!(batch.reseals(&original.seal));
     assert_eq!(backend.fork(replay(&fork)).await, Ok(receipt.clone()));
     assert_eq!(backend.fork(fork.clone()).await, Ok(receipt));
-    fork.key_ranges = vec![prefix_range(b"right/")];
+    fork.filter = vec![family_entry(b"right/")];
     assert_eq!(backend.fork(replay(&fork)).await, Err(Reason::KeyConflict(Empty {})));
 }
 
@@ -1695,10 +1699,10 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     let (api, local) = local(&registers);
     let backend = api.bind("alice");
     let parent = db_of(&backend.create(create("orders", 1)).await.unwrap().database_id);
-    let (left, right) = (prefix_range(b"left/"), prefix_range(b"right/"));
+    let (left, right) = (family_entry(b"left/"), family_entry(b"right/"));
 
     let mut early = exact_fork(&local.node, "orders", parent, 2).await;
-    early.key_ranges = vec![left.clone()];
+    early.filter = vec![left.clone()];
     let early_digest = digest(backend.fork(early.clone()).await.unwrap());
 
     local.node.lifecycle.wake(parent, false).await.unwrap();
@@ -1706,13 +1710,13 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     let advanced = writer.append(writer.segment().genesis.base,
         vec![Record::plain(Bytes::from_static(b"closing batch"), [0; 32])]).await.unwrap().end;
     let mut first = exact_fork(&local.node, "orders", parent, 3).await;
-    first.key_ranges = vec![left.clone()];
+    first.filter = vec![left.clone()];
     let left_digest = digest(backend.fork(first.clone()).await.unwrap());
 
     let mut second = first.clone();
     second.child_database_id = Bytes::from_static(&[104; 16]);
     second.retry_key = fork_retry_key(&local.node, 4).await;
-    second.key_ranges = vec![right.clone()];
+    second.filter = vec![right.clone()];
     let right_digest = digest(backend.fork(second.clone()).await.unwrap());
 
     let child = |id, digest| proto::SplitChild { database_id: id, filter_digest: digest };
@@ -1802,7 +1806,7 @@ async fn a_split_can_replace_one_leaf_with_a_filtered_fork_at_its_ancestor_cut()
     let backend = api.bind("alice");
     let ancestor = db_of(&backend.create(create("ancestor", 1)).await.unwrap().database_id);
     let mut leaf = exact_fork(&local.node, "ancestor", ancestor, 2).await;
-    leaf.key_ranges = vec![prefix_range(b"left/")];
+    leaf.filter = vec![family_entry(b"left/")];
     backend.fork(leaf.clone()).await.unwrap();
     let closing = db_of(&backend.attach(attach(&leaf, "leaf")).await.unwrap().database_id);
 
@@ -1820,7 +1824,7 @@ async fn a_split_can_replace_one_leaf_with_a_filtered_fork_at_its_ancestor_cut()
     };
     let replacement = child(backend.fork(replacement).await.unwrap());
     let mut from_closing = exact_fork(&local.node, "leaf", closing, 4).await;
-    from_closing.key_ranges = leaf.key_ranges.clone();
+    from_closing.filter = leaf.filter.clone();
     let closing_child = child(backend.fork(from_closing.clone()).await.unwrap());
     let source = leaf.parent_cut.unwrap();
     let final_cut = from_closing.parent_cut.unwrap();
@@ -2137,7 +2141,7 @@ async fn a_fork_at_an_undone_parent_cut_is_refused_and_at_cap_stays_allowed() {
             child_database_id: Bytes::from(vec![key + 120; 16]),
             retry_key: fork_retry_key(node, key).await,
             mode: proto::LifecycleMode::Order.into(),
-            key_ranges: Vec::new(),
+            filter: Vec::new(),
             feed_key: Bytes::new(),
         }
     }

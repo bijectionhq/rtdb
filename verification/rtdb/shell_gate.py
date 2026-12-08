@@ -3852,16 +3852,16 @@ class ShellTests(unittest.TestCase):
              "database_id: wire(source.database), position: 0, time_micros: source.cut.time_micros,"),
             ("the pool feed roundtrips the ordered split digests",
              "filter_digest: Bytes::copy_from_slice(digest),", "filter_digest: Bytes::new(),"),
-            ("fork filter enforces sorted non-overlapping non-adjacent ranges and canonical bytes",
-             "if prev_end >= &pair[1].start {", "if prev_end > &pair[1].start {"),
-            ("cell admission bounds the range count",
-             "if filter.ranges().len() > MAX_FORK_FILTER_RANGES {", "if false {"),
-            ("hosted fork filter decode bounds the range count before allocating",
-             "if request.key_ranges.len() > rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES {", "if false {"),
-            ("fork request and receipt validation bind key ranges to the birth filter digest",
-             "request.key_ranges.len() <= rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES", "true"),
-            ("fork request and receipt validation bind key ranges to the birth filter digest",
-             "point.filter.is_some() != !request.key_ranges.is_empty()", "false"),
+            ("fork filter enforces sorted disjoint non-adjacent entries and canonical bytes",
+             "if pair[0] >= pair[1] {", "if pair[0] > pair[1] {"),
+            ("cell admission bounds the entry count",
+             "if filter.entries().len() > MAX_FORK_FILTER_ENTRIES {", "if false {"),
+            ("hosted fork filter decode bounds the entry count before allocating",
+             "if request.filter.len() > rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES {", "if false {"),
+            ("fork request and receipt validation bind filter entries to the birth filter digest",
+             "request.filter.len() <= rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES", "true"),
+            ("fork request and receipt validation bind filter entries to the birth filter digest",
+             "point.filter.is_some() != !request.filter.is_empty()", "false"),
         ):
             self.check_rejected_replacements("fork-filter-opening", law, original, (replacement,))
 
@@ -3877,11 +3877,11 @@ class ShellTests(unittest.TestCase):
             (staged, "salt: fork_filter_salt(&staged.salt)", "salt: staged.salt"),
             (restore, 'hash(b"rtdb/restore-open-salt/v1\\0", &[record_salt])',
              'hash(b"rtdb/fork-filter-salt/v1\\0", &[record_salt])'),
-            (restore, 'Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_r,', 'Ok(hash(b"rtdb/fork-filter/v2\\0", &[salt_r,'),
+            (restore, 'Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_r,', 'Ok(hash(b"rtdb/fork-filter/v3\\0", &[salt_r,'),
             (filter_domain, 'hash(b"rtdb/fork-filter-salt/v1\\0", &[record_salt])',
              'hash(b"rtdb/restore-open-salt/v1\\0", &[record_salt])'),
-            (filter_domain, 'Ok(hash(b"rtdb/fork-filter/v2\\0", &[salt_f,', 'Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_f,'),
-            (filter_domain, 'Ok(hash(b"rtdb/fork-filter/v2\\0", &[salt_f,', 'Ok(hash(b"rtdb/fork-filter/v1\\0", &[salt_f,'),
+            (filter_domain, 'Ok(hash(b"rtdb/fork-filter/v3\\0", &[salt_f,', 'Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_f,'),
+            (filter_domain, 'Ok(hash(b"rtdb/fork-filter/v3\\0", &[salt_f,', 'Ok(hash(b"rtdb/fork-filter/v1\\0", &[salt_f,'),
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
 

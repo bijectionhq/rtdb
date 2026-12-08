@@ -774,7 +774,7 @@ pub async fn filtered_fork_rows(
         reader.visit_selected(table, span, Some(&["_id".to_owned()]), &mut |event| {
             if at_cut(&event)
                 && let StoredOperation::Put(cells) = &event.operation
-                && binary_cell(cells.get("_id")).is_some_and(|key| filter.contains(key))
+                && binary_cell(cells.get("_id")).is_some_and(|key| filter.contains(table, key))
                 && !iids.contains(&event.iid)
             {
                 held = held.saturating_add(64);

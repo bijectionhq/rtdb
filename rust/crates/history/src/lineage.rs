@@ -2,7 +2,7 @@ mod fork_filter;
 pub mod fork_pins;
 pub mod restore;
 
-pub use fork_filter::{ForkFilter, ForkKeyRange};
+pub use fork_filter::{ForkFilter, ForkFilterEntry, ForkIdRange};
 pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
 use prost::Message;
@@ -301,7 +301,7 @@ pub fn fork_filter_salt(record_salt: &[u8; 32]) -> [u8; 32] {
 }
 
 pub fn fork_filter_digest(salt_f: &[u8; 32], filter: &ForkFilter) -> Result<[u8; 32]> {
-    Ok(hash(b"rtdb/fork-filter/v2\0", &[salt_f, &filter.split_bytes()?]))
+    Ok(hash(b"rtdb/fork-filter/v3\0", &[salt_f, &filter.split_bytes()?]))
 }
 
 fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
@@ -504,7 +504,7 @@ mod tests {
     #[test]
     fn fork_genesis_decodes_only_its_catalog_and_the_signed_filter_opening() {
         let salt = fork_filter_salt(&[1; 32]);
-        let filter = ForkFilter::prefix(b"orders/");
+        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
         let opening = ForkFilterOpening { filter, salt };
         let digest = FilterDigest(fork_filter_digest(&salt, &opening.filter).unwrap());
         let cut = TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) };

@@ -28,7 +28,7 @@
         "rust/crates/history/src/lineage.rs"
       ],
       "require": {
-        "the filter commitment uses the record salt and canonical filter bytes": "pub fn fork_filter_salt\\(record_salt: &\\[u8; 32\\]\\) -> \\[u8; 32\\] \\{\\s+hash\\(b\"rtdb/fork-filter-salt/v1\\\\0\", &\\[record_salt\\]\\)\\s+\\}\\s+pub fn fork_filter_digest\\(salt_f: &\\[u8; 32\\], filter: &ForkFilter\\) -> Result<\\[u8; 32\\]> \\{\\s+Ok\\(hash\\(b\"rtdb/fork-filter/v2\\\\0\", &\\[salt_f, &filter\\.split_bytes\\(\\)\\?\\]\\)\\)\\s+\\}",
+        "the filter commitment uses the record salt and canonical filter bytes": "pub fn fork_filter_salt\\(record_salt: &\\[u8; 32\\]\\) -> \\[u8; 32\\] \\{\\s+hash\\(b\"rtdb/fork-filter-salt/v1\\\\0\", &\\[record_salt\\]\\)\\s+\\}\\s+pub fn fork_filter_digest\\(salt_f: &\\[u8; 32\\], filter: &ForkFilter\\) -> Result<\\[u8; 32\\]> \\{\\s+Ok\\(hash\\(b\"rtdb/fork-filter/v3\\\\0\", &\\[salt_f, &filter\\.split_bytes\\(\\)\\?\\]\\)\\)\\s+\\}",
         "the signed fork point encodes its coordinates and filter digest": "impl\\s+From<ForkPoint>\\s+for\\s+proto::ForkPoint\\s+\\{\\s+fn\\s+from\\(point:\\s+ForkPoint\\)\\s+\\->\\s+Self\\s+\\{\\s+Self\\s+\\{\\s+database:\\s+Some\\(point\\.cut\\.basis\\.database\\.0\\.to_vec\\(\\)\\),\\s+version:\\s+Some\\(point\\.cut\\.basis\\.version\\.0\\),\\s+system_time:\\s+Some\\(point\\.cut\\.system_time\\.0\\),\\s+filter:\\s+point\\.filter\\.map\\(\\|filter\\|\\s+filter\\.0\\.to_vec\\(\\)\\),\\s+\\}\\s+\\}\\s+\\}"
       }
     },

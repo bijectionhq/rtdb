@@ -7,7 +7,9 @@ Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace:
 `rtdb-cell` owns class-based control registers (`RegisterFamily`, with route and name-binding rows create-only for node roles), head-annex `Standing` (`Live | Parked | Suspended | Ended`), `LifecycleDesk` receipt idempotence under a single per-pool `expired_through` watermark, `MembershipAgent` conditional own-tag renewal (`Displaced` only on present foreign conflict; absent records rejoin by Absent-CAS), and three-valued `PoolMembership` (`Live | Absent | Unknown`).
 `rtdb-cell` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
 A ledger database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `LEDGER_CLASS`, answered `Refusal.ledger_class`.
-`rtdb-cell` owns `MAX_FORK_FILTER_RANGES = 64` for sorted, non-overlapping, non-adjacent half-open byte fork filters.
+`rtdb-cell` owns `MAX_FORK_FILTER_ENTRIES = 64` for fork filters.
+A fork filter is a set of (table, place selector, optional id range) entries in canonical sorted order (`rtdb_history::lineage::ForkFilter`); a parent row is inherited when an entry names its table, its selector admits the row's place and its id range holds the row's id.
+Entries of one table select disjoint, non-adjacent rows; raw key ranges are not accepted.
 `rtdb-edge` serves ingress and peer relay through cell routing ports.
 
 ## Suspension, row deadlines, pool feed, and shards

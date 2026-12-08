@@ -1160,16 +1160,12 @@ pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
     database(&cut.database_id)?;
     require(cut.database_id != request.child_database_id, "adapter fork requires a distinct child")?;
     require(request.parent_seal.is_some() && cut.time_micros.is_some(), "adapter fork requires an exact cut and its writer seal")?;
-    if !request.key_ranges.is_empty() {
+    if !request.filter.is_empty() {
         require(
-            request.key_ranges.len() <= rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES,
-            "adapter fork filter admits at most 64 key ranges",
+            request.filter.len() <= rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES,
+            "adapter fork filter admits at most 64 entries",
         )?;
-        let ranges = request.key_ranges.iter().map(|range| rtdb_history::lineage::ForkKeyRange {
-            start: range.start.to_vec(),
-            end: range.end.as_ref().map(|end| end.to_vec()),
-        }).collect();
-        rtdb_history::lineage::ForkFilter::new(ranges)
+        crate::lifecycle::fork_filter(&request.filter)
             .and_then(|filter| rtdb_cell::lifecycle::admit_fork_filter(&filter))
             .map_err(|error| invalid_request_status(error.message.unwrap_or_default()))?;
     }
@@ -1190,7 +1186,7 @@ pub(super) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Re
     let point = birth.branch().ok_or_else(|| internal("adapter fork birth evidence has no branch point"))?;
     if birth.child().0.as_slice() != request.child_database_id.as_ref()
         || point.cut.basis.database.0.as_slice() != cut.database_id.as_ref() || point.cut.basis.version.0 != cut.position
-        || point.time_micros() != cut.time_micros || point.filter.is_some() != !request.key_ranges.is_empty()
+        || point.time_micros() != cut.time_micros || point.filter.is_some() != !request.filter.is_empty()
     {
         return Err(internal("adapter fork birth evidence names another decision"));
     }
@@ -1578,7 +1574,11 @@ mod seal_terminal_tests {
         let fork = |position| proto::ForkRequest {
             child_database_id: vec![3; 16].into(),
             parent_cut: Some(proto::Cut { database_id: asked.database_id.clone(), position, time_micros: None }),
-            key_ranges: vec![proto::ByteRange { start: vec![0, 0xff].into(), end: None }],
+            filter: vec![proto::ForkFilterEntry {
+                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(vec![0xff].into())) }),
+                ids: None,
+            }],
             ..Default::default()
         };
         let reply = |fork: &proto::ForkRequest, sealed| proto::Forked {
@@ -1589,13 +1589,13 @@ mod seal_terminal_tests {
             birth: Some(seal_evidence::tests::birth_evidence(
                 [3; 16], fork.parent_cut.as_ref().unwrap().database_id.as_ref().try_into().unwrap(),
                 fork.parent_cut.as_ref().unwrap().position, None,
-                Some(rtdb_history::lineage::ForkFilter::range(vec![0, 255], None).unwrap()),
+                Some(rtdb_history::lineage::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[0xff]).unwrap()),
             )),
         };
         let requested = fork(3);
         let receipt = reply(&requested, exact.clone());
         assert!(forked(&receipt, &requested).is_ok());
-        assert!(forked(&receipt, &proto::ForkRequest { key_ranges: Vec::new(), ..requested.clone() }).is_err());
+        assert!(forked(&receipt, &proto::ForkRequest { filter: Vec::new(), ..requested.clone() }).is_err());
         assert!(forked(&reply(&requested, other_batch), &requested).is_err(), "the seal is of the batch holding the fork's cut");
         let requested = fork(5);
         assert!(forked(&reply(&requested, exact), &requested).is_ok(), "a cut at the batch's end is held by it");
@@ -1798,10 +1798,10 @@ mod suspension_tests {
     }
 
     #[test]
-    fn fork_request_validation_enforces_sorted_disjoint_non_adjacent_key_ranges() {
+    fn fork_request_validation_enforces_typed_disjoint_entries_and_the_entry_cap() {
         let writer = Signer::generate();
         let parent_seal = exact(&writer, 0, 4);
-        let base = |key_ranges| proto::ForkRequest {
+        let base = |filter| proto::ForkRequest {
             retry_key: vec![0, 0, 0, 0, 0, 0, 0, 1, 9, 9, 9, 9, 9, 9, 9, 9].into(),
             mode: proto::LifecycleMode::Order.into(),
             parent_cut: Some(proto::Cut {
@@ -1812,33 +1812,45 @@ mod suspension_tests {
             parent_seal: Some(parent_seal.clone()),
             child_database_id: vec![3; 16].into(),
             feed_key: Default::default(),
-            key_ranges,
+            filter,
         };
-        let range = |start: &[u8], end: Option<&[u8]>| proto::ByteRange {
+        let table = || Some(proto::Table { schema: "app".into(), name: "rows".into() });
+        let family = |bytes: &[u8]| Some(proto::Selector { kind: Some(proto::selector::Kind::Family(bytes.to_vec().into())) });
+        let places = |places: &[&[u8]]| Some(proto::Selector { kind: Some(proto::selector::Kind::Places(proto::selector::Places {
+            places: places.iter().map(|place| place.to_vec().into()).collect(),
+        })) });
+        let ids = |start: &[u8], end: Option<&[u8]>| Some(proto::ByteRange {
             start: start.to_vec().into(),
             end: end.map(|bytes| bytes.to_vec().into()),
-        };
+        });
+        let entry = |selector, ids| proto::ForkFilterEntry { table: table(), selector, ids };
 
-        assert!(fork(&base(Vec::new())).is_ok(), "empty key_ranges selects the whole database");
-        assert!(fork(&base(vec![range(b"a", Some(b"b")), range(b"c", None)])).is_ok());
+        assert!(fork(&base(Vec::new())).is_ok(), "an empty filter selects the whole database");
+        assert!(fork(&base(vec![
+            entry(family(b"acct"), None),
+            entry(places(&[b"home"]), ids(b"a", Some(b"b"))),
+            entry(places(&[b"home"]), ids(b"c", None)),
+        ])).is_ok());
 
-        let max_ranges: Vec<_> = (0..rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES)
-            .map(|i| proto::ByteRange { start: vec![(i * 2) as u8].into(), end: Some(vec![(i * 2 + 1) as u8].into()) })
+        let max_entries: Vec<_> = (0..rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES)
+            .map(|i| entry(family(&[b'f', i as u8 + 1]), None))
             .collect();
-        assert!(fork(&base(max_ranges.clone())).is_ok());
-        let mut too_many = max_ranges;
-        too_many.push(proto::ByteRange { start: vec![(rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES * 2) as u8].into(), end: None });
+        assert!(fork(&base(max_entries.clone())).is_ok());
+        let mut too_many = max_entries;
+        too_many.push(entry(family(b"last"), None));
         assert_eq!(fork(&base(too_many)).unwrap_err().code(), tonic::Code::InvalidArgument);
-        let oversized_unsorted = vec![range(b"z", Some(b"a")); rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES + 1];
-        assert_eq!(fork(&base(oversized_unsorted)).unwrap_err().code(), tonic::Code::InvalidArgument);
 
         for invalid in [
-            vec![range(b"b", Some(b"b"))],
-            vec![range(b"c", Some(b"b"))],
-            vec![range(b"c", Some(b"d")), range(b"a", Some(b"b"))],
-            vec![range(b"a", Some(b"c")), range(b"b", Some(b"d"))],
-            vec![range(b"a", Some(b"b")), range(b"b", Some(b"c"))],
-            vec![range(b"a", None), range(b"z", None)],
+            vec![entry(family(b"a"), None), entry(places(&[b"a\0x"]), None)],
+            vec![entry(family(b"a"), None), entry(family(b"a"), None)],
+            vec![entry(places(&[b"p"]), ids(b"a", Some(b"c"))), entry(places(&[b"p"]), ids(b"b", None))],
+            vec![entry(places(&[b"p"]), ids(b"a", Some(b"b"))), entry(places(&[b"p"]), ids(b"b", None))],
+            vec![entry(places(&[b"p"]), ids(b"b", Some(b"b")))],
+            vec![entry(places(&[b"p", b"p"]), None)],
+            vec![entry(places(&[]), None)],
+            vec![entry(family(b"a\0"), None)],
+            vec![entry(None, None)],
+            vec![proto::ForkFilterEntry { table: None, ..entry(family(b"a"), None) }],
         ] {
             assert_eq!(fork(&base(invalid)).unwrap_err().code(), tonic::Code::InvalidArgument);
         }

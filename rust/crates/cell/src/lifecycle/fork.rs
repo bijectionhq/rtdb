@@ -409,16 +409,18 @@ impl CellLifecycle {
 
 #[cfg(test)]
 mod admission_tests {
-    use rtdb_history::lineage::{ForkFilter, ForkKeyRange};
+    use rtdb_history::lineage::{ForkFilter, ForkFilterEntry};
 
     #[test]
-    fn cell_admits_at_most_sixty_four_canonical_ranges() {
-        let ranges: Vec<_> = (0..=64)
-            .map(|i| ForkKeyRange { start: vec![i * 2], end: Some(vec![i * 2 + 1]) })
+    fn cell_admits_at_most_sixty_four_canonical_entries() {
+        let entries: Vec<_> = (0..=64u8)
+            .map(|i| ForkFilterEntry::new(
+                rtdb_value::id::TableRef::new("app", "rows"), rtdb_format::place::Selector::Family(vec![b'f', i + 1]), None,
+            ).unwrap())
             .collect();
-        let admitted = ForkFilter::new(ranges[..64].to_vec()).unwrap();
+        let admitted = ForkFilter::new(entries[..64].to_vec()).unwrap();
         assert!(super::super::admit_fork_filter(&admitted).is_ok());
-        let oversized = ForkFilter::new(ranges).unwrap();
+        let oversized = ForkFilter::new(entries).unwrap();
         assert_eq!(super::super::admit_fork_filter(&oversized).unwrap_err().code, "rtdb/fork-range");
         assert_eq!(ForkFilter::from_split_bytes(&oversized.split_bytes().unwrap()).unwrap(), oversized);
     }

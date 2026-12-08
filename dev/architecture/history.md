@@ -15,3 +15,4 @@ Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.
 Recovery selects the newest complete published root image at or above `restorable_floor` and at or below `head`, installs that image, and replays the remaining suffix through a chain-verifying cursor so `fold(prefix) = install(image) ⊕ replay(suffix)`.
 In-place restores chain via `RestoreLink` back to genesis or `restorable_floor`; cuts strictly inside `(cap, marker)` are refused with typed `Undone{marker, cap}`.
 Under SHARD-v1, home-scope aligned replays switch to multiplexed on encountering another stream or stage-2 record, and every genesis frame is sealed at aligned offset 0 so `version == position` at birth.
+A fork filter's canonical form is the compact JSON of its sorted (table, place selector, optional id range) entries, committed in the signed birth as `SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter)`; the domain moved to v3 when byte-range filters were removed.

@@ -214,7 +214,7 @@ mod tests {
         let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
         let database = uuid::Uuid::from_u128(2);
         let keys = RecordKeys::new(keyrings, LineageId([2; 16]), database);
-        let filter = ForkFilter::prefix(b"private account");
+        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private account").unwrap();
         let (digest, staged) = keys.stage_fork_filter(FrameAddress::birth(Lsn(3)), &filter).await.unwrap();
         let (payload, ciphertext) = keys.seal_fork_birth(FrameAddress::birth(Lsn(3)), &filter, &staged, b"birth").await.unwrap();
         let cut = TimedCut { basis: Cut::new(1_u128.to_be_bytes(), 2), system_time: Timestamp(40) };
@@ -341,7 +341,7 @@ mod tests {
         assert_ne!(*other.salt(), salt_f);
 
         // Fork filter opening carries salt_f, never record_salt, and refuses v1 digest.
-        let filter = ForkFilter::prefix(b"orders/");
+        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
         let fork_payload = RecordPayload::new(b"fork-birth-record").unwrap();
         let cut = TimedCut { basis: Cut::new(1_u128.to_be_bytes(), 3), system_time: Timestamp(30) };
         let fork_frame = fork_opening(&fork_payload, DatabaseId(2_u128.to_be_bytes()), cut, &filter);

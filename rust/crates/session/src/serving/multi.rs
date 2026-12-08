@@ -2652,7 +2652,7 @@ mod tests {
         assert_eq!((past_read.register.version(), past_read.register.digest()), (r1.version(), r1.digest()));
 
         // Filtered fork at the pre-edit cut inherits R1; filtered fork at the post-edit cut inherits R2.
-        let filter = ForkFilter::range(b"a/".to_vec(), Some(b"z/".to_vec())).unwrap();
+        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("public", "kv"), b"a").unwrap();
         for (child, cut, expected) in [
             (filtered_before_edit, cut1, &r1),
             (filtered_after_edit, cut2, &r2),

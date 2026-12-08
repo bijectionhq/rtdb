@@ -207,6 +207,7 @@ rule ShardRecordFoldsPlacement {
 
 rule DerivedSaltOpeningNeverRevealsRecordSalt {
     -- Restore and fork-filter openings use domain-separated derived sub-salts (salt_r and salt_f), never the raw record salt.
+    -- A fork-filter digest is SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical typed filter): sorted (table, place selector, optional id range) entries.
     when: OpeningVerified(opening, record_salt)
     requires: opening.derived_salt != record_salt
 

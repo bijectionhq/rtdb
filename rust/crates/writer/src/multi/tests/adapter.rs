@@ -74,9 +74,49 @@ fn recount<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, StructFields<Value>)>) -
     })
 }
 
-/// The census totals of the stored `rows` whose storage key starts with `prefix`.
-fn recount_prefixed(rows: &[(Vec<u8>, StructFields<Value>)], prefix: &[u8]) -> Totals {
-    recount(rows.iter().filter(|(key, _)| key.starts_with(prefix)))
+/// The census totals of the stored `rows` the census group `group` holds.
+fn recount_group(rows: &[(Vec<u8>, StructFields<Value>)], group: &rtdb_format::census::CensusGroup) -> Totals {
+    let table = adapter_table().table_ref();
+    recount(rows.iter().filter(|(key, _)| group.admits(&table, key)))
+}
+
+/// The place of the test row named `name`: a member of the family its name names up to its first slash, so a family
+/// census group or fork filter entry holds exactly the rows whose names start with the family and a slash.
+fn family_place(name: &[u8]) -> Vec<u8> {
+    match name.iter().position(|byte| *byte == b'/') {
+        Some(split) => [&name[..split], b"\0".as_slice(), &name[split + 1..]].concat(),
+        None => name.to_vec(),
+    }
+}
+
+/// A put of the adapter row named `name` at its [`family_place`], carrying `units`.
+fn put_in_family(name: &[u8], value: &[u8], units: &[&[u8]]) -> adapter::Op {
+    let mut op = adapter_put(name, value, units);
+    if let adapter::Op::Put { row, .. } = &mut op {
+        row.place = family_place(name);
+    }
+    op
+}
+
+fn delete_in_family(name: &[u8]) -> adapter::Op {
+    adapter::Op::Delete { table: adapter_table(), place: family_place(name), id: name.to_vec() }
+}
+
+/// The census group `name` of the adapter rows `selector` admits.
+fn adapter_group(name: &str, selector: rtdb_format::place::Selector) -> rtdb_format::census::CensusGroup {
+    rtdb_format::census::CensusGroup { name: name.into(), table: adapter_table().table_ref(), selector }
+}
+
+fn family(bytes: &[u8]) -> rtdb_format::place::Selector { rtdb_format::place::Selector::Family(bytes.to_vec()) }
+
+fn places(places: &[&[u8]]) -> rtdb_format::place::Selector {
+    rtdb_format::place::Selector::Places(places.iter().map(|place| place.to_vec()).collect())
+}
+
+/// The fork filter entry of the adapter rows `selector` admits, with ids in `ids` when given.
+fn adapter_entry(selector: rtdb_format::place::Selector, ids: Option<(&[u8], Option<&[u8]>)>) -> rtdb_history::lineage::ForkFilterEntry {
+    let ids = ids.map(|(start, end)| rtdb_history::lineage::ForkIdRange::new(start.to_vec(), end.map(<[u8]>::to_vec)).unwrap());
+    rtdb_history::lineage::ForkFilterEntry::new(adapter_table().table_ref(), selector, ids).unwrap()
 }
 
 /// The census counts only adapter rows in its groups exactly: its ungrouped totals also hold the typed table's
@@ -87,22 +127,25 @@ async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_pa
     use rtdb_format::census::{CensusGroup, CensusRegister};
 
     let cell = Cell::new();
-    let grouped = adapter_key(b"d/");
-    let register = CensusRegister::new(1, vec![CensusGroup { name: "rows".into(), prefix: grouped.clone() }]).unwrap();
+    let grouped = adapter_group("rows", family(b"d"));
+    let register = CensusRegister::new(1, vec![grouped.clone()]).unwrap();
     let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = define_rows(&cell, &mut writer).await;
-    async fn assert_recount(database: &WriterCore, grouped: &[u8]) {
+    async fn assert_recount(database: &WriterCore, grouped: &CensusGroup) {
         let rows = stored_rows(database).await;
         let head = database.head();
         let census = head.meta.census_aggregate();
-        assert_eq!(census.groups().collect::<Vec<_>>(), vec![("rows", recount_prefixed(&rows, grouped))]);
+        assert_eq!(census.groups().collect::<Vec<_>>(), vec![("rows", recount_group(&rows, grouped))]);
     }
     for (retry, actions) in [
-        (1, vec![put_unit(b"d/one", b"first", UNIT), put_value(b"d/two", b"second"), put_value(b"other", b"ungrouped")]),
-        (2, vec![put_unit(b"d/one", b"overwritten", UNIT)]),
-        (3, vec![delete(b"d/two")]),
+        (1, vec![
+            put_in_family(b"d/one", b"first", &[UNIT]), put_in_family(b"d/two", b"second", &[]),
+            put_in_family(b"other", b"ungrouped", &[]),
+        ]),
+        (2, vec![put_in_family(b"d/one", b"overwritten", &[UNIT])]),
+        (3, vec![delete_in_family(b"d/two")]),
         (4, vec![erase_unit(UNIT)]),
     ] {
         let tx = submission(&cell, &writer, retry, vec![], actions);
@@ -159,12 +202,12 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
 #[tokio::test]
 async fn census_moment_equals_brute_force_integral_over_scripted_history_with_restore_and_erase() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
-    use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
+    use rtdb_format::census::{CensusCounter, CensusRegister};
 
     let cell = Cell::new();
     let register = CensusRegister::with_counters(
         1,
-        vec![CensusGroup { name: "rows".into(), prefix: adapter_key(b"d/") }],
+        vec![adapter_group("rows", family(b"d"))],
         vec![CensusCounter {
             name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"acct"), field: COUNTER_FIELD.into(),
         }],
@@ -193,8 +236,8 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     push_state(5_000, &writer);
 
     let s1 = submission(&cell, &writer, 1, vec![], vec![
-        put_unit(b"d/one", b"alpha", UNIT),
-        put_value(b"u/one", b"beta"),
+        put_in_family(b"d/one", b"alpha", &[UNIT]),
+        put_in_family(b"u/one", b"beta", &[]),
         add(b"acct", 7, -100, 100, Overflow::Refuse),
     ]);
     cell.logs.log().lock().unwrap().set_time(10_000);
@@ -202,15 +245,15 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     push_state(10_000, &writer);
 
     let s2 = submission(&cell, &writer, 2, vec![], vec![
-        put_value(b"d/one", b"alpha-longer"),
-        put_value(b"d/two", b"gamma"),
+        put_in_family(b"d/one", b"alpha-longer", &[]),
+        put_in_family(b"d/two", b"gamma", &[]),
         add(b"acct", -4, -100, 100, Overflow::Refuse),
     ]);
     cell.logs.log().lock().unwrap().set_time(25_000);
     submit(&mut writer, epoch, s2).await;
     push_state(25_000, &writer);
 
-    let s3 = submission(&cell, &writer, 3, vec![], vec![delete(b"u/one")]);
+    let s3 = submission(&cell, &writer, 3, vec![], vec![delete_in_family(b"u/one")]);
     cell.logs.log().lock().unwrap().set_time(40_000);
     submit(&mut writer, epoch, s3).await;
     push_state(40_000, &writer);
@@ -367,21 +410,19 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
 }
 
 #[tokio::test]
-async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+async fn census_register_edit_recounts_the_same_rows_under_the_new_selectors() {
+    use rtdb_format::census::CensusRegister;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = define_rows(&cell, &mut writer).await;
-    let tx = submission(&cell, &writer, 1, vec![], vec![put_value(b"d/one", b"first"), put_value(b"other", b"second")]);
+    let tx = submission(&cell, &writer, 1, vec![], vec![put_in_family(b"d/one", b"first", &[]), put_in_family(b"other", b"second", &[])]);
     submit(&mut writer, epoch, tx).await;
     let head_before = writer.head();
     let previous = head_before.meta.census_register().clone();
-    let grouped = adapter_key(b"d/");
-    let edited = CensusRegister::new(previous.version() + 1, vec![
-        CensusGroup { name: "rows".into(), prefix: grouped.clone() },
-    ]).unwrap();
+    let grouped = adapter_group("rows", family(b"d"));
+    let edited = CensusRegister::new(previous.version() + 1, vec![grouped.clone()]).unwrap();
     let rows = stored_rows(&writer).await;
     let ungrouped_before = head_before.meta.census_aggregate().ungrouped();
     writer.edit_census_register(edited.clone()).await.unwrap();
@@ -397,10 +438,10 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
             assert_eq!(moment.value(), u128::from(value).wrapping_mul(start));
         }
     }
-    let rows_group = recount_prefixed(&rows, &grouped);
+    let rows_group = recount_group(&rows, &grouped);
     assert_eq!(census.groups().collect::<Vec<_>>(), vec![("rows", rows_group)]);
     let regrouped: [u64; 4] = std::array::from_fn(|i| census.ungrouped().values()[i] + rows_group.values()[i]);
-    assert_eq!(regrouped, ungrouped_before.values(), "the edit moves exactly the d/ rows out of the ungrouped totals");
+    assert_eq!(regrouped, ungrouped_before.values(), "the edit moves exactly the rows of family d out of the ungrouped totals");
     writer.flush_writer().park().await.unwrap();
     assert_eq!(cell.reader(DATABASE).await.head().meta.census_aggregate(), census);
 }
@@ -433,31 +474,31 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, put_birth_root};
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_format::census::CensusRegister;
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_history::lineage::ForkFilter;
 
     let cell = Cell::new();
-    let register = CensusRegister::new(1, vec![
-        CensusGroup { name: "left".into(), prefix: adapter_key(b"left/a") },
-        CensusGroup { name: "right".into(), prefix: adapter_key(b"right/") },
-    ]).unwrap();
+    let left = adapter_group("left", places(&[&family_place(b"left/a")]));
+    let right = adapter_group("right", family(b"right"));
+    let register = CensusRegister::new(1, vec![left.clone(), right.clone()]).unwrap();
     let parent_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone()).unwrap();
     cell.logs.bear(DATABASE, &parent_birth).await.unwrap();
     let (mut parent, epoch) = writer_with_history(&cell).await;
     assert_eq!(parent.head().meta.census_register(), &register);
     let initial = submission(&cell, &parent, 1, vec![], vec![
-        put_value(b"left/a", b"at cut"), put_value(b"left/free", b"ungrouped"), put_value(b"right/a", b"sibling"),
+        put_in_family(b"left/a", b"at cut", &[]), put_in_family(b"left/free", b"ungrouped", &[]),
+        put_in_family(b"right/a", b"sibling", &[]),
     ]);
     let receipt = submit(&mut parent, epoch, initial).await;
     let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-    let later = submission(&cell, &parent, 2, vec![], vec![put_value(b"left/a", b"later"), put_value(b"left/b", b"after cut")]);
+    let later = submission(&cell, &parent, 2, vec![], vec![put_in_family(b"left/a", b"later", &[]), put_in_family(b"left/b", b"after cut", &[])]);
     submit(&mut parent, epoch, later).await;
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let range = ForkFilter::range(adapter_key(b"left/"), Some(adapter_key(b"right/"))).unwrap();
+    let range = ForkFilter::new(vec![adapter_entry(family(b"left"), None)]).unwrap();
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut, None).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     assert_eq!(fork.catalog_owner(), CHILD);
@@ -489,11 +530,11 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
         }
     }
     assert_eq!((census.position, census.time), (cut.basis.position(), cut.system_time));
-    let recount = |id: &[u8]| recount_prefixed(&rows, &adapter_key(id));
+    let free = adapter_group("free", places(&[&family_place(b"left/free")]));
     assert_eq!(census.aggregate.groups().collect::<Vec<_>>(), vec![
-        ("left", recount(b"left/a")), ("right", recount(b"right/")),
+        ("left", recount_group(&rows, &left)), ("right", recount_group(&rows, &right)),
     ]);
-    assert_eq!(census.aggregate.ungrouped(), recount(b"left/free"), "the range holds no definition or index entry");
+    assert_eq!(census.aggregate.ungrouped(), recount_group(&rows, &free), "the filter holds no definition or index entry");
     assert_eq!(cold_head.meta.census_aggregate(), &census.aggregate);
     let child_files = table_files(cold_child.head().catalog(), &adapter_table().table_ref()).await;
     assert!(!child_files.is_empty());
@@ -528,13 +569,13 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
 }
 
 #[tokio::test]
-async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
+async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_fold_persisted::placed_roots::{ColdRoot, put_birth_root};
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_tx::log_entry::RecordLog;
-    use rtdb_history::lineage::{ForkFilter, ForkKeyRange};
+    use rtdb_history::lineage::ForkFilter;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -550,6 +591,8 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
         put_value(b"m/1", b"in-second-gap"),
         put_value(b"z/0", b"in-tail-start"),
         put_value(b"z/9", b"in-tail"),
+        put_in_family(b"fam/0", b"in-family", &[]),
+        put_in_family(b"famous/0", b"beside-family", &[]),
     ]);
     let receipt = submit(&mut parent, epoch, initial).await;
     let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
@@ -562,12 +605,13 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    // The tail range ends with the place's rows: past them lie the definition registry's and index tables' keys.
-    let place_end = ForkKeyRange::prefix(&adapter_key(b"")).end;
+    // Entries of one place select disjoint id ranges; the family entry selects its members beside them.
+    let home = || places(&[ADAPTER_PLACE]);
     let filter = ForkFilter::new(vec![
-        ForkKeyRange::new(adapter_key(b"a/1"), Some(adapter_key(b"b/"))).unwrap(),
-        ForkKeyRange::prefix(&adapter_key(b"d/")),
-        ForkKeyRange::new(adapter_key(b"z/"), place_end).unwrap(),
+        adapter_entry(home(), Some((b"a/1", Some(b"b/")))),
+        adapter_entry(home(), Some((b"d/", Some(b"d0")))),
+        adapter_entry(home(), Some((b"z/", None))),
+        adapter_entry(family(b"fam"), None),
     ]).unwrap();
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
@@ -581,6 +625,7 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
         (b"d/0".to_vec(), b"in-second-prefix".to_vec()),
         (b"z/0".to_vec(), b"in-tail-start".to_vec()),
         (b"z/9".to_vec(), b"in-tail".to_vec()),
+        (b"fam/0".to_vec(), b"in-family".to_vec()),
     ];
     let child = cell.reader(CHILD).await;
     assert_eq!(adapter_rows(&child).await, expected);
@@ -1412,7 +1457,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
         persisted::history::ForkFrom,
         placed_roots::{ColdImage, put_birth_root},
     };
-    use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
+    use rtdb_format::census::{CensusCounter, CensusRegister};
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_history::lineage::ForkFilter;
 
@@ -1431,7 +1476,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let cell = Cell::new();
     let register = CensusRegister::with_counters(
         1,
-        vec![CensusGroup { name: "left".into(), prefix: adapter_key(b"left/") }],
+        vec![adapter_group("left", family(b"left"))],
         vec![CensusCounter {
             name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"left/acct"), field: COUNTER_FIELD.into(),
         }],
@@ -1443,8 +1488,8 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let epoch = define_rows(&cell, &mut parent).await;
 
     let first = submission(&cell, &parent, 1, vec![], vec![
-        put_value(b"left/a", b"at cut"),
-        put_value(b"other", b"ungrouped"),
+        put_in_family(b"left/a", b"at cut", &[]),
+        put_in_family(b"other", b"ungrouped", &[]),
         add(b"left/acct", 5, -10, 100, Overflow::Refuse),
     ]);
     cell.logs.log().lock().unwrap().set_time(10_000);
@@ -1452,7 +1497,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let cut1 = Cut { basis: r1.basis, system_time: r1.system_time };
 
     let second = submission(&cell, &parent, 2, vec![], vec![
-        put_value(b"left/b", b"later"),
+        put_in_family(b"left/b", b"later", &[]),
         add(b"left/acct", 3, -10, 100, Overflow::Refuse),
     ]);
     cell.logs.log().lock().unwrap().set_time(20_000);
@@ -1490,7 +1535,11 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let filtered_child = Uuid::from_u128(0x5003);
     let filtered_origin = parked.forks().cold_fork_point(filtered_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
         .with_birth_time(Timestamp(700_000));
-    let filter = ForkFilter::range(adapter_key(b"left/"), Some(adapter_key(b"right/"))).unwrap();
+    // The family's rows, and the counter row at the adapter place.
+    let filter = ForkFilter::new(vec![
+        adapter_entry(family(b"left"), None),
+        adapter_entry(places(&[ADAPTER_PLACE]), Some((b"left/", Some(b"right/")))),
+    ]).unwrap();
     let filtered_birth = parked.forks().filtered_birth(filtered_child, &filtered_origin, DEFAULT_HISTORY_WINDOW, &filter, cut1, None).await.unwrap();
     put_birth_root(cell.store.as_ref(), filtered_child, &filtered_birth).await.unwrap();
     cell.logs.observer(filtered_child).adopt_fork(filtered_birth.root, filtered_birth.basis).await.unwrap();
@@ -1502,11 +1551,11 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
 
     let mut child_writer = cell.writer(filtered_child, 1).await;
     let child_epoch = child_writer.writes().adapter_writer().await.unwrap().epoch;
-    // The filtered range holds the place's rows but not the definition registry's key, so the child defines the
-    // table again; a first definition keeps the rows its table already holds.
+    // The filter holds the table's rows but not its definition, so the child defines the table again; a first
+    // definition keeps the rows its table already holds.
     let child_write = submission(&cell, &child_writer, 10, vec![], vec![
         define(),
-        put_value(b"left/c", b"after birth"),
+        put_in_family(b"left/c", b"after birth", &[]),
         add(b"left/acct", 4, -10, 100, Overflow::Refuse),
     ]);
     cell.logs.log().lock().unwrap().set_time(850_000);
@@ -1526,7 +1575,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     // (4) Register edit starts moments fresh at its keeper commit time (S * t_edit - M = 0) and integrates forward from t_edit.
     let edited = CensusRegister::with_counters(
         2,
-        vec![CensusGroup { name: "left".into(), prefix: adapter_key(b"left/") }],
+        vec![adapter_group("left", family(b"left"))],
         vec![CensusCounter {
             name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"left/acct"), field: COUNTER_FIELD.into(),
         }],

@@ -579,7 +579,7 @@ mod tests {
         use {rtdb_history::lineage::ForkFilter, rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp}};
 
         let database = uuid::Uuid::from_u128(1);
-        let filter = ForkFilter::prefix(b"orders/");
+        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
         let opening = ForkFilterOpening { salt: [2; 32], filter };
         let filtered = ForkedBirth::new(database.into(), ForkOrigin::Branch {
             from: ForkPoint {

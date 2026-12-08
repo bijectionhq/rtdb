@@ -46,6 +46,23 @@ pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Re
     }
 }
 
+/// The fork filter wire entries carry, in canonical sorted order: each a table, a selector and an optional id range.
+pub(crate) fn fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_history::lineage::ForkFilter> {
+    use rtdb_history::lineage::{ForkFilter, ForkFilterEntry, ForkIdRange};
+    use rtdb_value::id::TableRef;
+
+    let invalid = |message: &str| Anomaly::incorrect("rtdb/fork-range", message.to_owned());
+    let entries = entries.iter().map(|entry| {
+        let table = entry.table.as_ref().ok_or_else(|| invalid("A fork filter entry must name a table"))?;
+        let selector = selector(entry.selector.as_ref()).map_err(invalid)?;
+        let ids = entry.ids.as_ref()
+            .map(|ids| ForkIdRange::new(ids.start.to_vec(), ids.end.as_ref().map(|end| end.to_vec())))
+            .transpose()?;
+        ForkFilterEntry::new(TableRef::new(&table.schema, &table.name), selector, ids)
+    }).collect::<Result<Vec<_>>>()?;
+    ForkFilter::new(entries)
+}
+
 /// The typed selector a wire selector carries, refusing an absent kind and a place named twice.
 pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Result<rtdb_format::place::Selector, &'static str> {
     use proto::selector::Kind;

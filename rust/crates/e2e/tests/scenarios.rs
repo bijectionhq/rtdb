@@ -2047,7 +2047,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let node = cell.start_node().await.unwrap();
     let parent = node.create("parent").await.unwrap();
     node.session(parent).await.unwrap().execute(
-        "INSERT INTO docs (_id, v) VALUES (X('70617469656e742d69642d7374617274'), 'inherited'), (X('7a'), 'filtered out')",
+        "INSERT INTO docs (_id, v) VALUES (X('000770617469656e7469642d7374617274'), 'inherited'), (X('7a'), 'filtered out')",
     ).await.unwrap();
     node.park(parent).await.unwrap();
     let observed = node.head_evidence(parent).await.unwrap();
@@ -2055,9 +2055,15 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         panic!("expected Exact evidence of the parent cut");
     };
     let child = Db(uuid::Uuid::new_v4());
-    let start = b"patient-id-start";
-    let end = b"patient-id-stop";
-    let filter = ForkFilter::range(start.to_vec(), Some(end.to_vec())).unwrap();
+    // The rows of public.docs at place "patient" with ids in [id-start, id-stop): the inherited row's id is the typed
+    // storage key of that place and id.
+    let start = b"id-start";
+    let end = b"id-stop";
+    let filter = ForkFilter::new(vec![rtdb_history::lineage::ForkFilterEntry::new(
+        rtdb_value::id::TableRef::new("public", "docs"),
+        rtdb_format::place::Selector::Places([b"patient".to_vec()].into()),
+        Some(rtdb_history::lineage::ForkIdRange::new(start.to_vec(), Some(end.to_vec())).unwrap()),
+    ).unwrap()]).unwrap();
     let acted = wire::run(node.lifecycle(), Act::PrepareFilteredFork {
         parent, child, filter: filter.clone(),
         cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
@@ -2101,7 +2107,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     assert_eq!(attached.outcome.outcome().unwrap(), Outcome::Created { db: child });
     let session = node.session(child).await.unwrap();
     session.execute(
-        "INSERT INTO docs (_id, v) VALUES (X('70617469656e742d69642d7374617274'), 'changed'), (X('7a'), 'child only')",
+        "INSERT INTO docs (_id, v) VALUES (X('000770617469656e7469642d7374617274'), 'changed'), (X('7a'), 'child only')",
     ).await.unwrap();
     drop(session);
     let scope = node.lifecycle().serving_scope(child).await.unwrap().r#ref;
@@ -2276,7 +2282,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let sealed = log.head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&sealed).unwrap(), floor);
 
-    let filter = ForkFilter::prefix(&[1]);
+    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[1]).unwrap();
     let prepare = |child, cut, evidence| wire::run(lifecycle, Act::PrepareFilteredFork {
         parent, child, cut, evidence, filter: filter.clone(), expires_at: now_micros().div_euclid(1_000) + 60_000,
     });

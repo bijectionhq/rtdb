@@ -110,13 +110,15 @@ message ForkFilterOpeningRequest {
 }
 
 message ForkFilterOpening {
-  // Canonical ForkFilter::split_bytes: compact JSON with byte arrays of unsigned integers,
-  // {"ranges":[{"start":[...],"end":[...]},{"start":[...],"end":null}]}, sorted, non-overlapping,
-  // non-adjacent and containing 1 to 64 ranges. A bounded range uses a byte array for end.
+  // Canonical ForkFilter::split_bytes: compact JSON, byte strings as arrays of unsigned integers,
+  // {"entries":[{"table":{"schema":"app","table":"rows"},"selector":{"places":[[...],...]},"ids":{"start":[...],"end":[...]}},
+  //             {"table":{...},"selector":{"family":[...]},"ids":null}]}.
+  // Entries are 1 to 64, strictly ascending by (table schema, table name, selector, ids), where places sort before a
+  // family, a selector's places ascend, and an absent id range sorts first; an unbounded id range has "end":null.
   bytes canonical_filter = 1;
   // The derived 32-byte fork-filter sub-salt salt_f = SHA-256("rtdb/fork-filter-salt/v1\0" || record_salt).
   // Verify the signed birth header, then check its filter digest against
-  // SHA-256("rtdb/fork-filter/v2\0" || salt_f || canonical_filter). Never the birth record's salt.
+  // SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter). Never the birth record's salt.
   bytes salt = 2;
 }
 
@@ -767,8 +769,8 @@ enum LifecycleMode {
 // An expired key always returns ForkNeverAdmitted, including in ORDER mode.
 
 message ForkRequest {
-  reserved 1, 3, 4, 9, 10;
-  reserved "database_id", "child_name", "at", "key_prefix", "key_range";
+  reserved 1, 3, 4, 9, 10, 12;
+  reserved "database_id", "child_name", "at", "key_prefix", "key_range", "key_ranges";
   // 16 to 64 bytes. The first eight encode issuance time as big-endian Unix milliseconds (0 through INT64_MAX).
   // Choose the remaining bytes uniquely for each request and reuse the whole key on replay and Attach.
   // The key expires 24 hours after issuance and issuance must be no later than witnessed Store time.
@@ -780,11 +782,24 @@ message ForkRequest {
   bytes child_database_id = 8;
   // Immutable byte key of the child. Empty selects the child database id.
   bytes feed_key = 11;
-  // Selects the inherited byte keys across the parent's tables at parent_cut.
-  // Each range is half-open in unsigned lexicographic byte order. No end means unbounded.
-  // Must be sorted, non-overlapping, non-adjacent, and contain at most 64 ranges; a prefix is written as its range.
+  // Selects the inherited rows at parent_cut: a row is inherited when some
+  // entry names its table, its selector admits the row's place, and its id
+  // range, if any, holds the row's id. At most 64 entries, in any order; RTDB
+  // keeps them in canonical sorted order. Entries of one table with the same
+  // selector must carry id ranges that neither overlap nor touch; entries of
+  // one table with different selectors must admit no common place.
   // Empty inherits the whole database.
-  repeated rtdb.data.v1.ByteRange key_ranges = 12;
+  repeated ForkFilterEntry filter = 13;
+}
+
+// The rows of one table at the places a selector admits, with ids in an
+// optional range.
+message ForkFilterEntry {
+  rtdb.data.v1.Table table = 1;
+  Selector selector = 2;
+  // Half-open over the row id in unsigned lexicographic byte order; no end
+  // means unbounded. Absent selects every id.
+  rtdb.data.v1.ByteRange ids = 3;
 }
 
 message Forked {

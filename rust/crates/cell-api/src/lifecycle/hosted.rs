@@ -149,21 +149,16 @@ fn order(mode: i32) -> ServingResult<Order> {
 }
 
 fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_history::lineage::ForkFilter>> {
-    use rtdb_history::lineage::{ForkFilter, ForkKeyRange};
-    if request.key_ranges.is_empty() {
+    if request.filter.is_empty() {
         return Ok(None);
     }
-    if request.key_ranges.len() > rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES {
+    if request.filter.len() > rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES {
         return Err(Anomaly::incorrect(
             "rtdb/fork-range",
-            format!("A fork filter admits at most {} key ranges", rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES),
+            format!("A fork filter admits at most {} entries", rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES),
         ));
     }
-    let ranges = request.key_ranges.iter().map(|range| ForkKeyRange {
-        start: range.start.to_vec(),
-        end: range.end.as_ref().map(|end| end.to_vec()),
-    }).collect();
-    let filter = ForkFilter::new(ranges)?;
+    let filter = super::fork_filter(&request.filter)?;
     rtdb_cell::lifecycle::admit_fork_filter(&filter)?;
     Ok(Some(filter))
 }
@@ -650,10 +645,14 @@ mod tests {
     }
 
     #[test]
-    fn hosted_fork_filter_decode_rejects_more_than_max_ranges_before_construction() {
+    fn hosted_fork_filter_decode_rejects_more_than_max_entries_before_construction() {
         let mut request = proto::ForkRequest::default();
-        request.key_ranges = (0..=rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES)
-            .map(|i| proto::ByteRange { start: vec![(i * 2) as u8].into(), end: Some(vec![(i * 2 + 1) as u8].into()) })
+        request.filter = (0..=rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES)
+            .map(|i| proto::ForkFilterEntry {
+                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(vec![b'f', i as u8 + 1].into())) }),
+                ids: None,
+            })
             .collect();
         assert_eq!(fork_filter(&request).unwrap_err().code, "rtdb/fork-range");
     }
