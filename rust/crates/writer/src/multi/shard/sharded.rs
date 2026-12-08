@@ -440,8 +440,7 @@ impl Sharded {
             // The own gate's trim ends its round and reopens it, whether or not the own log has a drop to make.
             let point = gate.begin_trim();
             if root.frontier <= Version(stream.since) || root.through.0 == 0 || point.0 <= root.through.0 {
-                // The own log has no drop to make below the point: the ledger forgets what it counted below it.
-                gate.commit_trim(point);
+                // No drop is made below the point, so the ledger's trim point stays where it is.
                 continue;
             }
             match databases.trim(port.database(), root).await {

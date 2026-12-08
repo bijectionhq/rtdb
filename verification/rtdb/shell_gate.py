@@ -2685,7 +2685,9 @@ class ShellTests(unittest.TestCase):
             (listed, "root.frontier <= Version(stream.since) || ", ""),
             (listed, " || point.0 <= root.through.0", ""),
             (listed, "                Ok(()) => gate.commit_trim(point),\n", "                Ok(()) => {}\n"),
-            (listed, "                gate.commit_trim(point);\n                continue;", "                continue;"),
+            ("an own log's trim point advances only when a drop was made: none is made vacuously",
+             "                continue;\n            }\n            match databases.trim",
+             "                gate.commit_trim(point);\n                continue;\n            }\n            match databases.trim"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
