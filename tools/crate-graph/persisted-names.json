@@ -5948,7 +5948,6 @@
    "ScalarId::Acos",
    "ScalarId::Add",
    "ScalarId::Age",
-   "ScalarId::ApproximateNearest",
    "ScalarId::ArrayLength",
    "ScalarId::ArrayLower",
    "ScalarId::ArrayUpper",
@@ -6929,6 +6928,12 @@
     "error.code rtdb.vector/staging"
    ],
    "reason": "rv-k: the old IndexAccess read port and the plug-in accelerators behind it (search runtime and definitions, vector native nearest and generations, spatial postings) are deleted; every scan reads through the SideIndexes claim and IndexReader ports (pass K K-12, \u00a76)"
+  },
+  {
+   "names": [
+    "serde.variant ScalarId::ApproximateNearest"
+   ],
+   "reason": "rv-k: pass K \u00a76 deletes the ApproximateNearest scalar; k-NN is ORDER BY cosine_distance(..) LIMIT k with an Ordered claim (K-14r), so approximate_nearest has no row form"
   }
  ]
 }

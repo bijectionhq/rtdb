@@ -86,7 +86,7 @@ pub enum ScalarId {
     HasTablePrivilege, HasSchemaPrivilege, HasAnyColumnPrivilege,
     // Search & vector
     Match, SearchScore, SearchLength, SearchTokenCount, SearchTerms, SearchTermMatches, SearchCorpusFingerprint, RankAdmittedCount,
-    CosineDistance, CosineDistanceF32, ApproximateNearest,
+    CosineDistance, CosineDistanceF32,
     // Spatial (pure rtdb-geometry)
     SpatialMatch, SpatialDistance,
     StContains, StIntersects, StWithin, StDistance, StArea, StLength, StAsText, StGeomFromText,
@@ -157,7 +157,7 @@ impl ScalarId {
             S::SearchTokenCount => "search_token_count", S::SearchTerms => "search_terms",
             S::SearchTermMatches => "search_term_matches", S::SearchCorpusFingerprint => "search_corpus_fingerprint",
             S::RankAdmittedCount => "rank_admitted_count",
-            S::CosineDistance => "cosine_distance", S::CosineDistanceF32 => "cosine_distance_f32", S::ApproximateNearest => "approximate_nearest",
+            S::CosineDistance => "cosine_distance", S::CosineDistanceF32 => "cosine_distance_f32",
             S::SpatialMatch => "spatial_match", S::SpatialDistance => "spatial_distance",
             S::StContains => "st_contains", S::StIntersects => "st_intersects", S::StWithin => "st_within",
             S::StDistance => "st_distance", S::StArea => "st_area", S::StLength => "st_length",

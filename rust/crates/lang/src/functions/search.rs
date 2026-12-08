@@ -292,15 +292,5 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
-        FunctionDef {
-            id: ScalarId::ApproximateNearest,
-            names: Nameable::named("approximate_nearest"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
-                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool)),
-                kernel: Kernel::Elementwise(eval_deferred_index_fn),
-                volatility: Volatility::Immutable,
-            }]),
-        },
     ]
 }

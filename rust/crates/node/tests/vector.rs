@@ -60,22 +60,22 @@ async fn commit(session: &mut NativeSession<NativeSessionService<Node>>, stateme
     assert!(session.state_mut().execute_tx(vec![sql(statement).into()], AutonomousTxOptions::default()).await.unwrap().committed(), "{statement}");
 }
 
-fn nearest(label: &str, approximate: bool) -> String {
-    let opt_in = if approximate { " AND APPROXIMATE_NEAREST(embedding, ARRAY[1.0, 0.25], 3)" } else { "" };
-    format!("SELECT _id FROM vecs WHERE label = '{label}'{opt_in} ORDER BY COSINE_DISTANCE(embedding, ARRAY[1.0, 0.25]), _id LIMIT 3")
+fn nearest(label: &str) -> String {
+    format!("SELECT _id FROM vecs WHERE label = '{label}' ORDER BY COSINE_DISTANCE(embedding, ARRAY[1.0, 0.25]), _id LIMIT 3")
 }
 
 #[tokio::test]
-async fn approximate_nearest_ranks_exactly_without_a_vector_index() {
+async fn nearest_ranks_exactly_without_a_vector_index_and_approximate_nearest_is_no_function() {
     let placed = Placed::start(local()).await;
     let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     for (id, x, y) in [(1, 1.0, 0.0), (2, 0.0, 1.0), (3, 0.9, 0.3), (4, -1.0, 0.0)] {
         put_vector(&placed, id, "a", [x, y]).await;
     }
-    let exact = ids(rows(session.query_sql(&nearest("a", false), vec![]).await.unwrap()).await);
-    let approximate = ids(rows(session.query_sql(&nearest("a", true), vec![]).await.unwrap()).await);
+    let exact = ids(rows(session.query_sql(&nearest("a"), vec![]).await.unwrap()).await);
     assert_eq!(exact, [3, 1, 2]);
-    assert_eq!(approximate, exact);
+    // k-NN is `ORDER BY cosine_distance(..) LIMIT k` alone (pass K K-14r): `approximate_nearest` has no row form.
+    let opted_in = "SELECT _id FROM vecs WHERE APPROXIMATE_NEAREST(embedding, ARRAY[1.0, 0.25], 3) LIMIT 3";
+    assert!(session.query_sql(opted_in, vec![]).await.is_err());
     drop(session);
     placed.stop().await;
 }
