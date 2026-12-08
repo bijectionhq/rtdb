@@ -2623,7 +2623,7 @@ async fn feed_range_reader(fixture: &Fixture, store: Arc<MemoryStore>) -> Arc<Pr
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     auth.admit_capability_chain(
         &chain.encode_cbor(),

@@ -159,7 +159,7 @@ mod tests {
     fn a_hold_view_finds_its_publication_by_the_keyed_iid_it_folded() -> Result<()> {
         let docs = TableRef::new("public", "docs");
         let catalog = TableCatalog::default().with_entries_for([docs.clone()])?;
-        let key = rtdb_testkit::keys::lineage_keys();
+        let key = rtdb_keys::memory::lineage_keys();
         let written = Basis::new([1; 16], 1);
         let request = ScopedHold {
             id: [1; 16], owner: [2; 32], basis: written, valid_at: Timestamp(1), expires_at: Timestamp(1_000),

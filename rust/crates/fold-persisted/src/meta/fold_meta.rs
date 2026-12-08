@@ -1224,7 +1224,7 @@ mod tests {
     #[test]
     fn a_scoped_hold_keeps_the_floor_it_was_decided_under_until_it_is_released() -> Result<()> {
         let docs = TableRef::new("public", "docs");
-        let (catalog, key) = (crate::catalog::TableCatalog::default().with_entries_for([docs.clone()])?, rtdb_testkit::keys::lineage_keys());
+        let (catalog, key) = (crate::catalog::TableCatalog::default().with_entries_for([docs.clone()])?, rtdb_keys::memory::lineage_keys());
         let addresses = Addresses::new(&catalog, &key);
         let hold = hold_request(docs.clone(), EntityId::Integer(1));
         let retain = FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(hold), observed_at: Timestamp(10), floor: Timestamp(5) };
@@ -1254,7 +1254,7 @@ mod tests {
         let publications = TableRef::new("public", "press_releases");
         let publication = EntityId::String("release-2026-ward-b".into());
         let catalog = crate::catalog::TableCatalog::default().with_entries_for([publications.clone()])?;
-        let key = rtdb_testkit::keys::lineage_keys();
+        let key = rtdb_keys::memory::lineage_keys();
         let addresses = Addresses::new(&catalog, &key);
         let meta = FoldMeta::new([1; 16]).advance(cut(1))?
             .apply_above(FoldMetaEffect::ScopedHold {
