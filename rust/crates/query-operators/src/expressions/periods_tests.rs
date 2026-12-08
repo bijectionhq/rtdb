@@ -60,7 +60,8 @@ async fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
             schema.clone(),
             vec![period],
             execution.clone(),
-        );
+        )
+        .unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert!(matches!(page.columns[0], Column::Arrow { .. }));
         assert_eq!(bounds(&page.columns[0], 0), Some(Some(expected)));

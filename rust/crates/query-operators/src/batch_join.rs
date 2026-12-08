@@ -443,7 +443,7 @@ impl Spec {
 
     async fn build(&mut self, build: BoxBatchCursor, probe: ProbeInput, layout: JoinLayout) -> Result<State> {
         self.hash = self.hash_policy(&layout);
-        let mut build = layout.left.project_batches(build, &self.execution);
+        let mut build = layout.left.project_batches(build, &self.execution)?;
         let memory = Arc::clone(self.work.memory());
         let threshold = self.work.join_build_rows();
         let mut batches = Vec::new();
@@ -484,7 +484,7 @@ impl Spec {
             let charge = memory.reserve(rows)?;
             table.unmatched = Some((vec![1; rows], charge));
         }
-        Ok(State::Probe { table, probe: layout.right.project_batches(probe_batches, &self.execution) })
+        Ok(State::Probe { table, probe: layout.right.project_batches(probe_batches, &self.execution)? })
     }
 
     fn table(&self, batches: Vec<ColumnBatch>, rows: usize, inventory: Arc<MemoryReservation>) -> Result<Table> {
@@ -598,7 +598,7 @@ impl Spec {
             return Err(crate::join_spill::layout_error());
         };
         if projected != self.projected[1] { return Err(crate::join_spill::layout_error()); }
-        let mut input = layout.right.project_batches(input, &self.execution);
+        let mut input = layout.right.project_batches(input, &self.execution)?;
         let mut probe = BlockWriter::new(&layout.right.schema, context)?;
         while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
             batch.validate_readable(context)?;

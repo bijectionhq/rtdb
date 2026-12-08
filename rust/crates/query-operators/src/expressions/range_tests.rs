@@ -153,8 +153,6 @@ async fn unsigned_physical_layout_evaluates_range_selection_through_program() {
     .unwrap();
     let predicate = between(&field, Expr::Literal(Value::I64(-1)), Expr::Literal(Value::I64(0)));
     let compiled = Program::bind_builtin(&predicate, &schema).unwrap();
-    let selection = admitted_predicate_selection(&batch, &predicate, &schema, &execution, Some(&compiled), None)
-        .await
-        .unwrap();
+    let selection = admitted_predicate_selection(&batch, &execution, &compiled).unwrap();
     assert_eq!((0..batch.len).filter(|&row| selection.contains(row)).collect::<Vec<_>>(), [2]);
 }

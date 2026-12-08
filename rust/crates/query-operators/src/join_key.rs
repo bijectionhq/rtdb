@@ -97,10 +97,10 @@ impl JoinInput {
         self.schema = Schema::new(fields)?;
         Ok(())
     }
-    pub fn project_batches(&self, input: rtdb_columnar::BoxBatchCursor, execution: &ExpressionExecution) -> rtdb_columnar::BoxBatchCursor {
-        if self.expressions.is_empty() { return input; }
+    pub fn project_batches(&self, input: rtdb_columnar::BoxBatchCursor, execution: &ExpressionExecution) -> Result<rtdb_columnar::BoxBatchCursor> {
+        if self.expressions.is_empty() { return Ok(input); }
         let projections = self.original.fields().iter().map(Field::expression).chain(self.expressions.iter().cloned()).collect();
-        Box::new(BatchExpressions::new(input, self.original.clone(), projections, execution.clone()).validating_input(true))
+        Ok(Box::new(BatchExpressions::new(input, self.original.clone(), projections, execution.clone())?.validating_input(true)))
     }
 
     pub fn key_count(&self) -> usize { self.key_positions.len() }

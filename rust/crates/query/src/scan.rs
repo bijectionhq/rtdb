@@ -58,7 +58,7 @@ use rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, error::
 
 use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_operators::expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{ScanFragment, ScanPart, ScanParts};
-use rtdb_query_operators::{Admission, Predicates};
+use rtdb_query_operators::Predicates;
 use crate::{DatabaseSnapshot, QueryContext, context::Execution, invalid};
 
 #[cfg(test)]
@@ -81,8 +81,6 @@ pub(crate) async fn primary_point_events(
 
 pub(crate) struct ScanFilter {
     schema: Schema,
-    predicate: Expr,
-    admission: Admission,
     compiled: rtdb_eval::Program,
     _reservation: Arc<MemoryReservation>,
 }
@@ -116,7 +114,7 @@ impl ScanFilter {
             .filter(|field| referenced.contains(&field.id)).cloned().collect())?;
         if schema.len() != referenced.len() { return Ok(None); }
         if !range && schema.fields().iter().any(|field| !Self::total_scalar(&field.data_type)) { return Ok(None); }
-        let Ok(compiled) = rtdb_eval::Program::bind_builtin(predicate, &schema) else { return Ok(None); };
+        let compiled = rtdb_eval::Program::bind_builtin(predicate, &schema)?;
         let expression = rtdb_plan::expression_allocation_bound(predicate)?;
         let bytes = rtdb_plan::schema_allocation_bound(&schema)?.checked_add(compiled.retained_bytes()?)
             .and_then(|bytes| bytes.checked_add(expression))
@@ -126,7 +124,7 @@ impl ScanFilter {
             Err(error) if !range && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Ok(None),
             result => result?,
         };
-        Ok(Some(Self { schema, predicate: predicate.clone(), admission: Admission::of(predicate), compiled, _reservation: reservation }))
+        Ok(Some(Self { schema, compiled, _reservation: reservation }))
     }
 
     fn total_scalar(data_type: &rtdb_value::logical::LogicalType) -> bool {
@@ -195,7 +193,7 @@ pub(crate) fn open_fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragme
     read.confined = Some(fragment.prefix.range());
     let mut scan = PartitionScan::new(read, observation);
     let schema = Arc::new(Schema::new(fragment.scan.columns.clone())?);
-    let Some(predicates) = Predicates::conjunction(Arc::clone(&schema), &fragment.scan.predicates) else {
+    let Some(predicates) = Predicates::conjunction(Arc::clone(&schema), &fragment.scan.predicates)? else {
         return Ok(Box::new(scan));
     };
     if scan.can_filter_before_gather()
@@ -248,8 +246,8 @@ pub async fn evaluate_fragment_retained(context: Arc<QueryContext>, fragment: &S
 
 impl ScanCursor {
     pub(crate) fn filtered(mut self, predicates: &Predicates, execution: Execution) -> Result<BoxBatchCursor> {
-        if let ([predicate], [compiled]) = (predicates.stages.as_ref(), predicates.compiled.as_ref())
-            && self.parts.try_filter(|memory| ScanFilter::new(&predicates.schema, predicate, compiled.is_some(), memory))?
+        if let [predicate] = predicates.stages.as_ref()
+            && self.parts.try_filter(|memory| ScanFilter::new(&predicates.schema, predicate, true, memory))?
         {
             return Ok(Box::new(self));
         }
@@ -386,8 +384,7 @@ impl ScanEvaluator for Execution {
     }
 
     async fn select_filter(&self, filter: &ScanFilter, input: &ColumnBatch) -> Result<rtdb_columnar::PredicateSelection> {
-        admitted_predicate_selection(input, &filter.predicate, &filter.schema, &self.expressions(),
-            Some(&filter.compiled), Some(&filter.admission)).await
+        admitted_predicate_selection(input, &self.expressions(), &filter.compiled)
     }
 }
 
@@ -592,7 +589,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             Expr::binary(BinaryOp::GtEq, scan.columns[2].expression(), Expr::Literal(time.clone())),
         );
         let schema = Schema::new(scan.columns.clone()).unwrap();
-        let predicates = Predicates::new(Arc::new(schema), vec![predicate].into());
+        let predicates = Predicates::new(Arc::new(schema), vec![predicate].into()).unwrap();
         let cursor = ScanCursor::open(scan, execution.clone(), None).await.unwrap();
         let mut filtered = cursor.filtered(&predicates, execution).unwrap();
         let mut pages = Vec::new();
@@ -789,7 +786,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let schema = Schema::new(scan.columns.clone()).unwrap();
         let predicate = Expr::binary(BinaryOp::Eq, scan.columns[0].expression(), Expr::Literal(one.clone()));
         assert!(ScanFilter::new(&schema, &predicate, false, &memory).unwrap().is_some());
-        let predicates = Predicates::new(Arc::new(schema), vec![predicate].into());
+        let predicates = Predicates::new(Arc::new(schema), vec![predicate].into()).unwrap();
         for (at, expected) in [(100, vec![1, 2]), (101, vec![2])] {
             scan.system_time = TemporalFilter::At(Expr::Literal(Value::Timestamp {
                 value: at, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),

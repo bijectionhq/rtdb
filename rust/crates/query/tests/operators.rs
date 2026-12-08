@@ -620,14 +620,11 @@ async fn arrow_coalesce_text_lane_projects_selected_run_text_with_offset_and_lim
     assert_eq!(collect(Arc::new(limited), Arc::clone(&context)).await?, vec![vec![string("e\u{301}\0—ß")], vec![Value::Null], vec![string("😀—ß")]]);
     assert_eq!(context.memory.used_bytes(), baseline);
     tracer.close();
-    let mut scalar_fallbacks = None;
+    let mut projected = false;
     while let Some(span) = spans.next().await {
-        if span.name == "query.cursor.project" {
-            scalar_fallbacks = span.attributes().find(|(name, _)| *name == "cursor.projection.scalar_fallbacks")
-                .map(|(_, value)| value.parse::<u64>().unwrap());
-        }
+        projected |= span.name == "query.cursor.project";
     }
-    assert_eq!(scalar_fallbacks, Some(0));
+    assert!(projected, "the projection records its cursor span");
     Ok(())
 }
 

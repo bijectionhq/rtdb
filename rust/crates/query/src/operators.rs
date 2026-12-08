@@ -154,7 +154,7 @@ async fn build_batches_at(
                         input_execution = input_execution.child(0);
                     }
                     stages.reverse();
-                    derived = Predicates::new(Arc::clone(&single.schema), stages.into());
+                    derived = Predicates::new(Arc::clone(&single.schema), stages.into())?;
                     &derived
                 }
             };
@@ -181,7 +181,6 @@ async fn build_batches_at(
                     .preserving_remaining(preserve_bound)),
                 None => Box::new(rtdb_query_operators::expressions::BatchExpressions::admitted(batches,projections,execution.expressions())
                     .observing(execution.operator_observation())
-                    .validating_input(projections.scalar_fallback)
                     .preserving_remaining(preserve_bound)),
             };
             Ok(Some((batches,true)))
@@ -193,7 +192,6 @@ async fn build_batches_at(
             let Some((batches, _)) = build_batch_input(child, execution.child(0), pushdowns).await? else { return Ok(None); };
             let expressions = rtdb_query_operators::expressions::BatchExpressions::admitted(batches, projections, execution.expressions())
                 .observing(execution.operator_observation())
-                .validating_input(projections.scalar_fallback)
                 .preserving_remaining(true);
             Ok(Some((Box::new(expressions), true)))
         }
@@ -562,20 +560,19 @@ fn template_mismatch() -> rtdb_value::error::Anomaly { invalid("operator-templat
 
 /// What `runtime`'s node alone decides about its operator.
 fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
-    let shaped = |expressions: &[NamedExpr]| expressions.iter().all(|named| rtdb_eval::is_compute_expr(&named.expr));
     Ok(match runtime.physical().operator() {
-        Op::Scan { scan, .. } => OperatorTemplate::Scan { filter: Predicates::conjunction(Arc::new(runtime.schema().clone()), &scan.predicates) },
+        Op::Scan { scan, .. } => OperatorTemplate::Scan { filter: Predicates::conjunction(Arc::new(runtime.schema().clone()), &scan.predicates)? },
         Op::Filter { predicate, .. } => {
             let input = runtime.child(0)?;
             let schema = Arc::new(input.schema().clone());
-            let single = Predicates::new(Arc::clone(&schema), vec![predicate.clone()].into());
-            OperatorTemplate::Filter { single, stacked: stacked_filters(predicate, input, schema) }
+            let single = Predicates::new(Arc::clone(&schema), vec![predicate.clone()].into())?;
+            OperatorTemplate::Filter { single, stacked: stacked_filters(predicate, input, schema)? }
         }
         Op::Project { expressions, .. } | Op::Rename { expressions, .. } => {
             let child = runtime.child(0)?;
             let positions = expressions.iter().map(|named| match &named.expr { Expr::Column { id, .. } => child.schema().position(*id), _ => None })
                 .collect::<Option<Arc<[usize]>>>();
-            let projections = Projections::new(Arc::new(child.schema().clone()), expressions.iter().map(|named| named.expr.clone()).collect(), !shaped(expressions));
+            let projections = Projections::new(Arc::new(child.schema().clone()), expressions.iter().map(|named| named.expr.clone()).collect())?;
             OperatorTemplate::Project { positions, expressions: projections }
         }
         Op::Extend { expressions, .. } => {
@@ -583,24 +580,26 @@ fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
             let schema = child.schema();
             let projections = schema.fields().iter().map(rtdb_plan::Field::expression)
                 .chain(expressions.iter().map(|named| named.expr.clone())).collect();
-            OperatorTemplate::Extend { expressions: Projections::new(Arc::new(schema.clone()), projections, !shaped(expressions)) }
+            OperatorTemplate::Extend { expressions: Projections::new(Arc::new(schema.clone()), projections)? }
         }
         _ => OperatorTemplate::Other,
     })
 }
 
 /// The filters directly beneath `predicate`'s, applied with it by one operator; none where a bound cannot be decided, which
-/// leaves the execution to decide it and report its error where it arises.
-fn stacked_filters(predicate: &Expr, mut input: Arc<EmittedRelation>, schema: Arc<Schema>) -> Option<StackedFilters> {
+/// leaves the execution to decide it and report its error where it arises. A stage that does not bind is an error.
+fn stacked_filters(predicate: &Expr, mut input: Arc<EmittedRelation>, schema: Arc<Schema>) -> Result<Option<StackedFilters>> {
     let mut stages = vec![predicate.clone()];
     let mut bounds = Vec::new();
     while let Op::Filter { predicate, .. } = input.physical().operator() {
-        bounds.push(rtdb_plan::local_relation_allocation_bound(input.relation()).ok()?);
+        let Ok(bound) = rtdb_plan::local_relation_allocation_bound(input.relation()) else { return Ok(None) };
+        bounds.push(bound);
         stages.push(predicate.clone());
-        input = input.child(0).ok()?;
+        let Ok(child) = input.child(0) else { return Ok(None) };
+        input = child;
     }
     stages.reverse();
-    Some(StackedFilters { predicates: Predicates::new(schema, stages.into()), bounds: bounds.into() })
+    Ok(Some(StackedFilters { predicates: Predicates::new(schema, stages.into())?, bounds: bounds.into() }))
 }
 
 fn project_sort_keys(
@@ -626,7 +625,7 @@ fn project_sort_keys(
         columns.push(key.expr.clone());
     }
     let output = Schema::new(fields)?;
-    let input = Box::new(rtdb_query_operators::expressions::BatchExpressions::new(input, schema, columns, execution.expressions()).validating_input(true));
+    let input = Box::new(rtdb_query_operators::expressions::BatchExpressions::new(input, schema, columns, execution.expressions())?.validating_input(true));
     Ok(Some((input, output, order)))
 }
 
@@ -702,7 +701,7 @@ async fn open_virtual_relation(scan: &rtdb_plan::Scan, id: rtdb_plan::VirtualRel
     let context = Arc::clone(&execution.context);
     let input = crate::catalog_relation::open_virtual_scan(scan, id, &execution).await?;
     let batches: rtdb_columnar::BoxBatchCursor = match scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right)) {
-        Some(predicate) => Box::new(rtdb_query_operators::expressions::BatchFilter::new(input, runtime.schema().clone(), predicate, execution.expressions())),
+        Some(predicate) => Box::new(rtdb_query_operators::expressions::BatchFilter::new(input, runtime.schema().clone(), predicate, execution.expressions())?),
         None => input,
     };
     let batches = rtdb_query_operators::expressions::retain_batch_state(batches, reservation);

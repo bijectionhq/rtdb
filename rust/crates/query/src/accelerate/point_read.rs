@@ -51,7 +51,7 @@ impl PointRead<'_> {
         };
         if let Some(predicate) = scan.predicates.iter().cloned().reduce(|a, b| Expr::binary(rtdb_plan::BinaryOp::And, a, b)) {
             let schema = Schema::new(scan.columns.clone())?;
-            let selection = rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &schema, &execution.expressions()).await?;
+            let selection = rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &schema, &execution.expressions())?;
             batch = batch.select_predicate(&selection, &execution.context.memory)?;
         }
         Ok(if batch.len == 0 { PointOutcome::Empty } else { PointOutcome::Batch(batch) })

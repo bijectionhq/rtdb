@@ -43,9 +43,7 @@ fn dataset(columns: Vec<Column>, len: usize) -> ColumnBatch {
 
 fn cursor(execution: ExpressionExecution, schema: Schema, batch: ColumnBatch, expressions: Vec<Expr>) -> BatchExpressions {
     let input = single_batch(Some(batch), Arc::clone(&execution.context));
-    let mut cursor = BatchExpressions::new(input, schema, expressions, execution);
-    cursor.scalar_fallbacks = Some(0);
-    cursor
+    BatchExpressions::new(input, schema, expressions, execution).unwrap()
 }
 
 fn eval_in(execution: &ExpressionExecution, expr: &Expr, schema: &Schema, row: &[Value]) -> rtdb_value::error::Result<Value> {
@@ -78,7 +76,6 @@ async fn assert_parity(execution: ExpressionExecution, schema: Schema, batch: Co
     let mut cursor = cursor(execution.clone(), schema, batch, calls);
     let baseline = execution.context.memory().used_bytes();
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(cursor.scalar_fallbacks, Some(0));
     for (index, (column, ty)) in page.columns.iter().zip(types).enumerate() {
         let Column::Arrow { array, field, logical: Some(logical) } = column else { panic!("Expected typed calendar output"); };
         assert_eq!(plain_scalar(logical), Some(&ty));
@@ -140,7 +137,6 @@ async fn extract_keeps_observed_nulls_and_reports_reached_calendar_errors() {
     let mut nulls = cursor(execution("UTC"), schema.clone(), batch, vec![expression.clone()]);
     let page = nulls.next_batch().await.unwrap().unwrap();
     assert!(matches!(&page.columns[0], Column::Arrow { array, .. } if array.data_type() == &arrow_schema::DataType::Null));
-    assert_eq!(nulls.scalar_fallbacks, Some(0));
 
     for ticks in [[i64::MAX, i64::MIN], [i64::MIN, i64::MAX]] {
         let first = timestamp(ticks[0], TimeUnit::Second, Some(zone));
@@ -151,7 +147,6 @@ async fn extract_keeps_observed_nulls_and_reports_reached_calendar_errors() {
         let error = reached.next_batch().await.err().unwrap();
         assert_eq!(error.code, expected.code);
         assert_eq!(error.message, expected.message);
-        assert_eq!(reached.scalar_fallbacks, Some(0));
     }
 
     let invalid_zone = "Not/A_Zone";
@@ -230,7 +225,6 @@ async fn date_trunc_interval_field_error_requires_a_non_null_cell() {
     assert_eq!(nulls.next_batch().await.unwrap().unwrap().columns[0].value(1).unwrap(), Value::Null);
     let mut reached = cursor(execution("UTC"), schema, batch(Some(-13)), vec![trunc]);
     assert_eq!(reached.next_batch().await.err().unwrap().code, "rtdb.lang/extract-not-supported");
-    assert_eq!(reached.scalar_fallbacks, Some(1));
 }
 
 #[tokio::test]
@@ -252,7 +246,6 @@ async fn date_trunc_uses_the_label_or_override_across_dst() {
     ];
     let mut cursor = cursor(execution("Asia/Tokyo"), schema, batch, calls);
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(cursor.scalar_fallbacks, Some(0));
     let zoned = |ticks| timestamp(ticks, TimeUnit::Microsecond, Some("America/New_York"));
     assert_eq!(page.columns[0].value(0).unwrap(), zoned(1_636_264_800_000_000));
     assert_eq!(page.columns[0].value(1).unwrap(), zoned(1_636_261_200_000_000));
@@ -271,7 +264,6 @@ async fn date_trunc_reports_the_first_reached_error_after_nulls() {
         let mut cursor = cursor(execution("UTC"), schema.clone(), batch, vec![trunc.clone()]);
         let error = cursor.next_batch().await.err().expect("A reached DATE_TRUNC row fails");
         assert_eq!(error.code, code);
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
     }
 }
 
@@ -285,7 +277,6 @@ async fn date_trunc_date64_rejects_a_midnight_outside_arrow() {
     let mut cursor = cursor(execution("UTC"), schema, batch, vec![trunc]);
     let error = cursor.next_batch().await.err().expect("Midnight underflows Date64");
     assert_eq!(error.code, scalar.code);
-    assert_eq!(cursor.scalar_fallbacks, Some(0));
 }
 
 #[tokio::test]
@@ -297,7 +288,6 @@ async fn date_trunc_date32_rejects_a_week_start_outside_arrow() {
     let mut cursor = cursor(execution("UTC"), schema, batch, vec![trunc]);
     let error = cursor.next_batch().await.err().expect("Week start underflows Date32");
     assert_eq!(error.code, "rtdb.lang/overflow-error");
-    assert_eq!(cursor.scalar_fallbacks, Some(0));
 }
 
 #[tokio::test]
@@ -314,12 +304,10 @@ async fn date_trunc_resolves_a_stored_zone_only_for_reached_whole_second_fields(
 
     let mut nulls = cursor(execution("UTC"), schema.clone(), batch(None), vec![trunc("SECOND")]);
     assert_eq!(nulls.next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::Null);
-    assert_eq!(nulls.scalar_fallbacks, Some(1));
 
     let mut reached = cursor(execution("UTC"), schema, batch(Some(1234)), vec![trunc("SECOND")]);
     let error = reached.next_batch().await.err().expect("A reached SECOND truncation resolves the zone");
     assert_eq!(error.code, "rtdb.value/invalid-timezone");
-    assert_eq!(reached.scalar_fallbacks, Some(1));
 }
 
 #[tokio::test]
@@ -475,7 +463,6 @@ async fn date_bin_validates_a_reached_calendar_stride_after_subtraction() {
         let actual = cursor.next_batch().await.err().unwrap();
         assert_eq!(actual.code, oracle.code);
         assert_eq!(actual.code, expected);
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
     }
 }
 
@@ -520,7 +507,6 @@ async fn age_reads_an_arrow_parameter_and_casts_in_the_session_zone() {
     let trunc = call("date_trunc", vec![Expr::Literal(Value::Utf8("MICROSECOND".into())), input]);
     let mut cursor = cursor(execution.clone(), schema.clone(), batch, vec![age.clone(), trunc]);
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(cursor.scalar_fallbacks, Some(0));
     let expected = eval_in(&execution, &age, &schema, &[timestamp(1_636_253_400_000_017, TimeUnit::Microsecond, None)]).unwrap();
     assert_eq!(page.columns[0].value(0).unwrap(), expected);
     assert_eq!(page.columns[1].value(0).unwrap(), timestamp(1_636_263_000_000_000, TimeUnit::Microsecond, Some("Asia/Tokyo")));
@@ -547,11 +533,9 @@ async fn age_prepares_nullable_casts_and_skips_deferred_casts_after_a_null() {
     let mut skipped = cursor(execution("UTC"), schema.clone(), batch(&end, None), vec![direct.clone()]);
     assert_eq!(skipped.next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::Null);
     assert_eq!(oracle(Value::Null).unwrap(), Value::Null);
-    assert_eq!(skipped.scalar_fallbacks, Some(0));
     let mut reached = cursor(execution("UTC"), schema.clone(), batch(&end, Some(0)), vec![direct.clone()]);
     let expected = oracle(timestamp(0, TimeUnit::Second, None)).unwrap_err();
     assert_eq!(reached.next_batch().await.err().unwrap().code, expected.code);
-    assert_eq!(reached.scalar_fallbacks, Some(0));
 
     let nullable = Field { data_type: end.data_type.clone().maybe(), ..end.clone() };
     let schema = Schema::new(vec![nullable.clone(), start.clone()]).unwrap();
@@ -560,7 +544,6 @@ async fn age_prepares_nullable_casts_and_skips_deferred_casts_after_a_null() {
     let expected = eval_utc(&age, &schema, &values).unwrap_err();
     let mut eager = cursor(execution("UTC"), schema, batch(&nullable, None), vec![age]);
     assert_eq!(eager.next_batch().await.err().unwrap().code, expected.code);
-    assert_eq!(eager.scalar_fallbacks, Some(0));
 }
 
 #[tokio::test]
@@ -608,7 +591,6 @@ async fn date_bin_demands_its_origin_cast_with_a_null_stride_and_skips_its_sourc
     let oracle = eval_utc(&demanded, &schema, &values).unwrap_err();
     let mut reached = cursor(execution("UTC"), schema.clone(), batch(), vec![demanded]);
     assert_eq!(reached.next_batch().await.err().unwrap().code, oracle.code);
-    assert_eq!(reached.scalar_fallbacks, Some(0));
     assert_parity(execution("UTC"), schema, batch(), vec![skipped],
         vec![ScalarType::Timestamp { unit: TimeUnit::Nanosecond, timezone: None }]).await;
 }
@@ -637,7 +619,6 @@ async fn calendar_projection_date_bin_reports_the_first_reached_error() {
         let mut cursor = cursor(execution("UTC"), schema.clone(), batch, vec![bin.clone()]);
         let error = cursor.next_batch().await.err().expect("A reached DATE_BIN row fails");
         assert_eq!(error.code, code);
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
     }
 }
 
@@ -717,7 +698,6 @@ async fn assert_projection_parity(timezone: &str, schema: &Schema, batch: impl F
         let memory = Arc::clone(execution.context.memory());
         let mut cursor = cursor(execution, schema.clone(), input, vec![cast.clone()]);
         let page = cursor.next_batch().await;
-        assert_eq!(cursor.scalar_fallbacks, Some(0), "{cast:?}");
         let expected = match expected {
             Err(expected) => {
                 let error = page.err().expect("The scalar cast fails on this page");

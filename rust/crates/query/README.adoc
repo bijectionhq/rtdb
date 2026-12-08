@@ -91,9 +91,6 @@ Spill files are scoped temporary resources with a retained-byte quota.
 
 Operator evidence is attached to the producing cursor's span as numeric attributes with fixed keys.
 A traced operator boundary collects its own attributes, including those of its internal cursor adapters.
-`cursor.predicate.scalar_fallbacks` and `cursor.projection.scalar_fallbacks` count nonempty batch evaluations that enter the scalar evaluator.
-An expression evaluated across several rows contributes one fallback for that batch.
-The count includes a reached fallback that discards the entire input batch or encounters a scalar error.
 Operators sample their existing batch boundaries when query tracing is enabled.
 
 `cursor.peak_memory_bytes` reports the peak reservation in the operator's memory scope.

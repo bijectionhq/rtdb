@@ -21,7 +21,7 @@ use rtdb_columnar::{
 use rtdb_value::{error::Result, value::Value};
 
 use crate::expression_execution::ExpressionExecution;
-use crate::trace::{OperatorCounter, OperatorObservation, discarding_operator_observation};
+use crate::trace::{OperatorObservation, discarding_operator_observation};
 #[cfg(test)]
 use fixtures::fixture_context;
 #[cfg(test)]
@@ -32,16 +32,11 @@ mod group_projection_tests;
 /// Filters batches using bound `rtdb_eval::Program` stages.
 pub struct BatchFilter {
     input: BoxBatchCursor,
-    schema: Arc<rtdb_plan::Schema>,
     stages: Arc<[rtdb_plan::Expr]>,
-    compiled: Arc<[Option<Program>]>,
-    admissions: Option<Arc<[crate::Admission]>>,
+    compiled: Arc<[Program]>,
     execution: ExpressionExecution,
     stage_analysis: Option<FilterStageAnalysis>,
     observation: Arc<dyn OperatorObservation>,
-    #[cfg(test)]
-    scalar_fallbacks: Option<u64>,
-    conjunction: bool,
 }
 
 struct FilterStageAnalysis {
@@ -55,51 +50,35 @@ impl BatchFilter {
         schema: rtdb_plan::Schema,
         predicate: rtdb_plan::Expr,
         execution: ExpressionExecution,
-    ) -> Self {
-        let compiled: Arc<[Option<Program>]> =
-            Arc::from([Program::bind_builtin(&predicate, &schema).ok()]);
-        #[cfg(test)]
-        let scalar_fallbacks = execution.context.observes_operators().then_some(0);
-        Self {
+    ) -> Result<Self> {
+        let compiled: Arc<[Program]> = Arc::from([Program::bind_builtin(&predicate, &schema)?]);
+        Ok(Self {
             input,
-            schema: Arc::new(schema),
             stages: vec![predicate].into(),
             compiled,
-            admissions: None,
             execution,
             stage_analysis: None,
             observation: discarding_operator_observation(),
-            #[cfg(test)]
-            scalar_fallbacks,
-            conjunction: false,
-        }
+        })
     }
 
-    /// Applies a compiled plan's predicates, sharing their bound programs and admissions across runs.
+    /// Applies a compiled plan's predicates, sharing their bound programs across runs.
     pub fn admitted(
         input: BoxBatchCursor,
         predicates: &crate::Predicates,
         execution: ExpressionExecution,
     ) -> Self {
-        #[cfg(test)]
-        let scalar_fallbacks = execution.context.observes_operators().then_some(0);
         Self {
             input,
-            schema: Arc::clone(&predicates.schema),
             stages: Arc::clone(&predicates.stages),
             compiled: Arc::clone(&predicates.compiled),
-            admissions: Some(Arc::clone(&predicates.admissions)),
             execution,
             stage_analysis: None,
             observation: discarding_operator_observation(),
-            #[cfg(test)]
-            scalar_fallbacks,
-            conjunction: predicates.conjunction,
         }
     }
 
     pub fn observing(mut self, observation: Arc<dyn OperatorObservation>) -> Self {
-        observation.add_counter(OperatorCounter::PredicateScalarFallbacks, 0);
         self.observation = observation;
         self
     }
@@ -136,21 +115,6 @@ impl BatchFilter {
         }
         Ok(())
     }
-
-    fn prepare_unreached(&self, from: usize) -> Result<()> {
-        for (index, stage) in self.stages.iter().enumerate().skip(from) {
-            let admission = self.admissions.as_ref().map(|admissions| &admissions[index]);
-            if admission.is_some_and(crate::Admission::admitted) {
-                continue;
-            }
-            let metadata = self.execution.scope()?;
-            self.execution.prepare_expression(stage, &self.schema, &metadata)?;
-            if let Some(admission) = admission {
-                admission.admit();
-            }
-        }
-        Ok(())
-    }
 }
 
 #[async_trait::async_trait]
@@ -163,31 +127,9 @@ impl BatchCursor for BatchFilter {
                 self.observe_stages(0, stages, started, None)?;
                 return Ok(None);
             };
-            for (index, predicate) in self.stages.iter().enumerate() {
-                let admission = self.admissions.as_ref().map(|admissions| &admissions[index]);
-                let mut fallbacks = 0u64;
-                let selection = admitted_predicate_selection_counted(
-                    &batch,
-                    predicate,
-                    &self.schema,
-                    &self.execution,
-                    self.compiled[index].as_ref(),
-                    admission,
-                    Some(&mut fallbacks),
-                )
-                .await?;
-                if fallbacks != 0 {
-                    self.observation
-                        .add_counter(OperatorCounter::PredicateScalarFallbacks, fallbacks);
-                    #[cfg(test)]
-                    if let Some(count) = &mut self.scalar_fallbacks {
-                        *count = count.saturating_add(fallbacks);
-                    }
-                }
+            for index in 0..stages {
+                let selection = admitted_predicate_selection(&batch, &self.execution, &self.compiled[index])?;
                 if selection.count() == 0 {
-                    if self.conjunction {
-                        self.prepare_unreached(index + 1)?;
-                    }
                     self.observe_stages(index, stages, started, None)?;
                     continue 'batches;
                 }
@@ -209,51 +151,31 @@ pub fn typed_predicate_mask(
     predicate: &rtdb_plan::Expr,
     schema: &rtdb_plan::Schema,
     execution: &ExpressionExecution,
-) -> Result<Option<Vec<bool>>> {
-    let Ok(program) = Program::bind_builtin(predicate, schema) else {
-        return Ok(None);
-    };
+) -> Result<Vec<bool>> {
+    let program = Program::bind_builtin(predicate, schema)?;
     let truth = execution.eval_program_truth(&program, batch)?;
-    Ok(Some(truth.into_iter().map(|value| value == Some(true)).collect()))
+    Ok(truth.into_iter().map(|value| value == Some(true)).collect())
 }
 
-pub async fn predicate_selection(
+/// Binds `predicate` over `schema` and evaluates it over `batch`; a predicate that does not bind is an error.
+pub fn predicate_selection(
     batch: &ColumnBatch,
     predicate: &rtdb_plan::Expr,
     schema: &rtdb_plan::Schema,
     execution: &ExpressionExecution,
 ) -> Result<PredicateSelection> {
-    let compiled = Program::bind_builtin(predicate, schema).ok();
-    admitted_predicate_selection(batch, predicate, schema, execution, compiled.as_ref(), None).await
+    let program = Program::bind_builtin(predicate, schema)?;
+    admitted_predicate_selection(batch, execution, &program)
 }
 
-/// Evaluates `predicate` over `batch`, using `compiled`'s bound [`Program`] when available.
-pub async fn admitted_predicate_selection(
+/// Evaluates an already bound predicate `program` over `batch`.
+pub fn admitted_predicate_selection(
     batch: &ColumnBatch,
-    predicate: &rtdb_plan::Expr,
-    schema: &rtdb_plan::Schema,
     execution: &ExpressionExecution,
-    compiled: Option<&Program>,
-    admission: Option<&crate::Admission>,
-) -> Result<PredicateSelection> {
-    admitted_predicate_selection_counted(batch, predicate, schema, execution, compiled, admission, None).await
-}
-
-async fn admitted_predicate_selection_counted(
-    batch: &ColumnBatch,
-    predicate: &rtdb_plan::Expr,
-    schema: &rtdb_plan::Schema,
-    execution: &ExpressionExecution,
-    compiled: Option<&Program>,
-    _admission: Option<&crate::Admission>,
-    _scalar_fallbacks: Option<&mut u64>,
+    program: &Program,
 ) -> Result<PredicateSelection> {
     execution.context.check_cancelled()?;
-    if let Some(program) = compiled {
-        return execution.eval_program_selection(program, batch);
-    }
-    let program = Program::bind_builtin(predicate, schema)?;
-    execution.eval_program_selection(&program, batch)
+    execution.eval_program_selection(program, batch)
 }
 
 pub struct ArrowPredicate<'a> {
@@ -334,14 +256,12 @@ impl RowInput for BatchRow<'_> {
 /// Evaluates a projection's expressions over incoming batches using bound `rtdb_eval::Program`s.
 pub struct BatchExpressions {
     input: BoxBatchCursor,
-    schema: Arc<rtdb_plan::Schema>,
     expressions: Arc<[rtdb_plan::Expr]>,
-    programs: Arc<[Option<Program>]>,
+    programs: Arc<[Program]>,
     execution: ExpressionExecution,
     validate_input: bool,
     preserving_remaining: bool,
     observation: Arc<dyn OperatorObservation>,
-    scalar_fallbacks: Option<u64>,
 }
 
 impl BatchExpressions {
@@ -350,24 +270,21 @@ impl BatchExpressions {
         schema: rtdb_plan::Schema,
         expressions: Vec<rtdb_plan::Expr>,
         execution: ExpressionExecution,
-    ) -> Self {
+    ) -> Result<Self> {
         let expressions: Arc<[rtdb_plan::Expr]> = expressions.into();
         let programs = expressions
             .iter()
-            .map(|expr| Program::bind_builtin(expr, &schema).ok())
-            .collect();
-        let scalar_fallbacks = execution.context.observes_operators().then_some(0);
-        Self {
+            .map(|expr| Program::bind_builtin(expr, &schema))
+            .collect::<Result<_>>()?;
+        Ok(Self {
             input,
-            schema: Arc::new(schema),
             expressions,
             programs,
             execution,
             validate_input: false,
             preserving_remaining: false,
             observation: discarding_operator_observation(),
-            scalar_fallbacks,
-        }
+        })
     }
 
     /// Computes a compiled plan's projections, sharing their bound programs across runs.
@@ -376,22 +293,18 @@ impl BatchExpressions {
         projections: &crate::Projections,
         execution: ExpressionExecution,
     ) -> Self {
-        let scalar_fallbacks = execution.context.observes_operators().then_some(0);
         Self {
             input,
-            schema: Arc::clone(&projections.schema),
             expressions: Arc::clone(&projections.expressions),
             programs: Arc::clone(&projections.programs),
             execution,
             validate_input: false,
             preserving_remaining: false,
             observation: discarding_operator_observation(),
-            scalar_fallbacks,
         }
     }
 
     pub fn observing(mut self, observation: Arc<dyn OperatorObservation>) -> Self {
-        observation.add_counter(OperatorCounter::ProjectionScalarFallbacks, 0);
         self.observation = observation;
         self
     }
@@ -430,13 +343,8 @@ impl BatchCursor for BatchExpressions {
         )?;
         let mut owners = vec![None; width];
         let mut columns = Vec::with_capacity(width);
-        for (index, expression) in self.expressions.iter().enumerate() {
-            let (column, owner) = if let Some(program) = self.programs[index].as_ref() {
-                self.execution.eval_program_column(program, &batch)?
-            } else {
-                let program = Program::bind_builtin(expression, &self.schema)?;
-                self.execution.eval_program_column(&program, &batch)?
-            };
+        for (index, program) in self.programs.iter().enumerate() {
+            let (column, owner) = self.execution.eval_program_column(program, &batch)?;
             columns.push(column);
             owners[index] = Some(owner);
         }
@@ -473,7 +381,7 @@ pub async fn expand_filtered_list(
     };
     let mut survivors = UnnestRows::new(context.memory())?;
     if candidate_count != 0 {
-        let compiled = Program::bind_builtin(predicate, schema).ok();
+        let compiled = Program::bind_builtin(predicate, schema)?;
         for start in (0..candidate_count).step_by(FILTERED_UNNEST_CANDIDATE_ROWS) {
             context.check_cancelled()?;
             let window = if candidate_count <= FILTERED_UNNEST_CANDIDATE_ROWS {
@@ -484,15 +392,7 @@ pub async fn expand_filtered_list(
             };
             let window_batch =
                 crate::unnest::finish_filtered_unnest(batch, &expansion, &window, ordinality, context)?;
-            let selection = admitted_predicate_selection(
-                &window_batch,
-                predicate,
-                schema,
-                execution,
-                compiled.as_ref(),
-                None,
-            )
-            .await?;
+            let selection = admitted_predicate_selection(&window_batch, execution, &compiled)?;
             counts.survivors += selection.count() as u64;
             if selection.count() == candidate_count && candidates.group_count() == batch.len {
                 return Ok(Some((window_batch, counts)));
@@ -570,9 +470,7 @@ pub fn project_group_keys(
         return Ok((input, schema, groups));
     }
     let output = Schema::new(fields)?;
-    let scalar_fallback = !expressions.iter().all(rtdb_eval::is_compute_expr);
-    let input = BatchExpressions::new(input, schema, expressions, execution.clone())
-        .validating_input(scalar_fallback);
+    let input = BatchExpressions::new(input, schema, expressions, execution.clone())?;
     Ok((Box::new(input), output, groups))
 }
 

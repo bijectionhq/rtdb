@@ -1,5 +1,4 @@
 use rtdb_plan::EmissionMode;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -90,57 +89,31 @@ pub enum OperatorTemplate {
     Other,
 }
 
-/// Predicates over a fixed input schema, with each stage's bound `rtdb_eval::Program` and whether it has been admitted.
+/// Predicates over a fixed input schema, with each stage's bound `rtdb_eval::Program`.
 #[derive(Debug)]
 pub struct Predicates {
     pub schema: Arc<Schema>,
     pub stages: Arc<[Expr]>,
-    pub compiled: Arc<[Option<rtdb_eval::Program>]>,
-    pub admissions: Arc<[Admission]>,
-    /// Whether the stages are one conjunction's, which prepares every stage on each page it reaches, as the conjunction
-    /// would be prepared whole, however early the page's rows are all dropped.
-    pub conjunction: bool,
+    pub compiled: Arc<[rtdb_eval::Program]>,
 }
 
 impl PartialEq for Predicates {
-    fn eq(&self, other: &Self) -> bool { self.schema == other.schema && self.stages == other.stages && self.conjunction == other.conjunction }
+    fn eq(&self, other: &Self) -> bool { self.schema == other.schema && self.stages == other.stages }
 }
 
 impl Predicates {
-    pub fn new(schema: Arc<Schema>, stages: Arc<[Expr]>) -> Self {
-        let compiled = stages.iter().map(|stage| rtdb_eval::Program::bind_builtin(stage, &schema).ok()).collect();
-        let admissions = stages.iter().map(Admission::of).collect();
-        Self { schema, stages, compiled, admissions, conjunction: false }
+    /// Binds every stage; a stage that does not bind is an error, never a stage left to bind later.
+    pub fn new(schema: Arc<Schema>, stages: Arc<[Expr]>) -> Result<Self> {
+        let compiled = stages.iter().map(|stage| rtdb_eval::Program::bind_builtin(stage, &schema)).collect::<Result<_>>()?;
+        Ok(Self { schema, stages, compiled })
     }
 
-    /// The conjunction of `conjuncts`: one stage where it binds whole, and otherwise one stage for each conjunct.
-    pub fn conjunction(schema: Arc<Schema>, conjuncts: &[Expr]) -> Option<Self> {
-        use rtdb_plan::{BinaryOp, UnaryOp};
-        let whole = conjuncts.iter().cloned().reduce(|left, right| Expr::binary(BinaryOp::And, left, right))?;
-        let single = Self::new(Arc::clone(&schema), vec![whole].into());
-        if single.compiled[0].is_some() { return Some(single); }
-        let mut flattened = Vec::with_capacity(conjuncts.len());
-        let mut pending: Vec<&Expr> = conjuncts.iter().rev().collect();
-        while let Some(conjunct) = pending.pop() {
-            match conjunct {
-                Expr::Binary { op: BinaryOp::And, left, right } => pending.extend([right.as_ref(), left.as_ref()]),
-                conjunct => flattened.push(conjunct.clone()),
-            }
-        }
-        let conjuncts = flattened.as_slice();
-        let Some((last, earlier)) = conjuncts.split_last() else { return Some(single) };
-        if earlier.is_empty() { return Some(single); }
-        let bound = conjuncts.iter().map(|conjunct| rtdb_eval::Program::bind_builtin(conjunct, &schema).is_ok()).collect::<Vec<_>>();
-        if !bound.contains(&true) { return Some(single); }
-        let not = |expr: Expr| Expr::unary(UnaryOp::Not, expr);
-        let (bound_again, unbound_again): (Vec<_>, Vec<_>) = earlier.iter().zip(&bound).partition(|(_, bound)| **bound);
-        let stages = earlier.iter().map(|conjunct| not(Expr::unary(UnaryOp::IsTrue, not(conjunct.clone()))))
-            .chain([last.clone()])
-            .chain(bound_again.into_iter().chain(unbound_again).map(|(conjunct, _)| conjunct.clone()))
-            .collect();
-        let staged = Self { conjunction: true, ..Self::new(schema, stages) };
-        let kept = bound.iter().zip(staged.compiled.iter()).all(|(bound, compiled)| !bound || compiled.is_some());
-        Some(if kept { staged } else { single })
+    /// The conjunction of `conjuncts`, bound whole as one stage; `None` where there is no conjunct.
+    pub fn conjunction(schema: Arc<Schema>, conjuncts: &[Expr]) -> Result<Option<Self>> {
+        let Some(whole) = conjuncts.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right)) else {
+            return Ok(None);
+        };
+        Self::new(schema, vec![whole].into()).map(Some)
     }
 }
 
@@ -148,60 +121,25 @@ impl Predicates {
 #[derive(Debug, PartialEq)]
 pub struct StackedFilters { pub predicates: Predicates, pub bounds: Arc<[usize]> }
 
-/// Expressions over a fixed input schema, with each expression's bound `rtdb_eval::Program` and admission flag.
+/// Expressions over a fixed input schema, with each expression's bound `rtdb_eval::Program`.
 #[derive(Debug)]
 pub struct Projections {
     pub schema: Arc<Schema>,
     pub expressions: Arc<[Expr]>,
-    pub scalar_fallback: bool,
-    pub programs: Arc<[Option<rtdb_eval::Program>]>,
-    pub admissions: Arc<[Admission]>,
+    pub programs: Arc<[rtdb_eval::Program]>,
 }
 
 impl PartialEq for Projections {
     fn eq(&self, other: &Self) -> bool {
-        self.schema == other.schema && self.expressions == other.expressions && self.scalar_fallback == other.scalar_fallback
+        self.schema == other.schema && self.expressions == other.expressions
     }
 }
 
 impl Projections {
-    pub fn new(schema: Arc<Schema>, expressions: Arc<[Expr]>, scalar_fallback: bool) -> Self {
-        let programs = expressions.iter().map(|expression| rtdb_eval::Program::bind_builtin(expression, &schema).ok()).collect();
-        let admissions = expressions.iter().map(Admission::of).collect();
-        Self { schema, expressions, scalar_fallback, programs, admissions }
-    }
-}
-
-/// Whether an expression has been prepared without error over its compiled plan's input and parameter types, kept only
-/// where preparing each of its nodes reads nothing its compiled signature does not fix.
-#[derive(Debug)]
-pub struct Admission { invariant: bool, admitted: AtomicBool }
-
-impl Admission {
-    pub fn of(expression: &Expr) -> Self {
-        let mut invariant = true;
-        expression.visit(&mut |expression| invariant &= prepared_from_signature(expression));
-        Self { invariant, admitted: AtomicBool::new(false) }
-    }
-    pub fn admitted(&self) -> bool { self.admitted.load(Ordering::Acquire) }
-    pub fn admit(&self) { if self.invariant { self.admitted.store(true, Ordering::Release); } }
-}
-
-/// Whether preparing this node, apart from its children, reads only its plan's input types and parameter types.
-/// Every variant is listed, so that a new one is classified before any plan can skip its preparation.
-/// Preparation reads a parameter's value only to compile a regex replacement's pattern and to type a parameter its plan
-/// leaves untyped: list preparation takes literal items alone, and calls, LIKE and casts are typed from their arguments'
-/// types, their patterns and conversions applied to each execution's values as they are evaluated.
-fn prepared_from_signature(expression: &Expr) -> bool {
-    match expression {
-        // A correlated column takes its type from the outer row.
-        Expr::Correlated { .. } => false,
-        // A parameter typed nowhere in its plan takes its type from its value where the execution binds no type for it.
-        Expr::Parameter { data_type: L::Nothing, .. } => false,
-        Expr::Literal(_) | Expr::Column { .. } | Expr::Parameter { .. } | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Call { .. }
-        | Expr::Cast { .. } | Expr::Case { .. } | Expr::SimpleCase { .. } | Expr::Between { .. } | Expr::Coalesce(_) | Expr::Field { .. }
-        | Expr::Subscript { .. } | Expr::List(_) | Expr::Struct(_) | Expr::RowCopy(_) | Expr::In { .. } | Expr::Like { .. }
-        | Expr::DurationLiteral(_) => true,
+    /// Binds every expression; an expression that does not bind is an error, never one left to bind later.
+    pub fn new(schema: Arc<Schema>, expressions: Arc<[Expr]>) -> Result<Self> {
+        let programs = expressions.iter().map(|expression| rtdb_eval::Program::bind_builtin(expression, &schema)).collect::<Result<_>>()?;
+        Ok(Self { schema, expressions, programs })
     }
 }
 
@@ -258,37 +196,5 @@ mod tests {
         assert_eq!(operators.shape(|| Ok(Some(true))).unwrap_err(), error);
         assert_eq!(operators.state_bound(|| Ok(7)).unwrap(), 7);
         assert_eq!(operators.state_bound(|| Ok(8)).unwrap(), 7);
-    }
-
-    #[test]
-    fn only_expressions_typed_by_their_signature_alone_stay_admitted() {
-        let parameter = Expr::Parameter { index: 0, data_type: L::Scalar(ScalarType::I64) };
-        let typed = Admission::of(&parameter);
-        assert!(!typed.admitted());
-        typed.admit();
-        assert!(typed.admitted());
-        let correlated = Expr::Correlated { depth: 0, id: ColumnId(0), data_type: L::Scalar(ScalarType::I64) };
-        let outer = Admission::of(&Expr::binary(rtdb_plan::BinaryOp::Eq, parameter.clone(), correlated));
-        outer.admit();
-        assert!(!outer.admitted());
-        let untyped = Admission::of(&Expr::binary(rtdb_plan::BinaryOp::Eq, parameter, Expr::Parameter { index: 1, data_type: L::Nothing }));
-        untyped.admit();
-        assert!(!untyped.admitted(), "a parameter its plan does not type is typed by its value");
-    }
-
-    #[test]
-    fn calls_patterns_and_casts_of_typed_parameters_are_prepared_from_their_signature() {
-        let text = Expr::Parameter { index: 0, data_type: L::Scalar(ScalarType::Utf8) };
-        let column = Expr::Column { id: ColumnId(0), data_type: L::Scalar(ScalarType::Utf8) };
-        let call = Expr::call(rtdb_plan::ScalarId::Upper, vec![text.clone()]).unwrap();
-        let cast = Expr::cast_target(text.clone(), rtdb_plan::CastTarget::fixed(L::Scalar(ScalarType::I64)));
-        for expression in [call, cast] {
-            let admission = Admission::of(&expression);
-            admission.admit();
-            assert!(admission.admitted(), "{expression:?}");
-        }
-        let compared = Admission::of(&Expr::binary(rtdb_plan::BinaryOp::Eq, column, text));
-        compared.admit();
-        assert!(compared.admitted());
     }
 }

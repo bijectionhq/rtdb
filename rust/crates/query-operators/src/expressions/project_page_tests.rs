@@ -33,7 +33,7 @@ fn cursor(rows: Option<Vec<i64>>, expressions: Vec<Expr>, execution: &Expression
     BatchExpressions::new(
         Box::new(Input { rows, memory: Arc::clone(execution.context.memory()) }),
         schema, expressions, execution.clone(),
-    )
+    ).unwrap()
 }
 
 fn int(value: i64) -> Expr { Expr::Literal(Value::I64(value)) }
@@ -72,7 +72,7 @@ async fn utf8_concat_writes_join_selections_within_the_output_page_budget() {
     let pressure = memory.reserve(memory.available_bytes() - (64 << 10)).unwrap();
     let expression = Expr::binary(BinaryOp::Concat, left.expression(), right.expression());
     let input = single_batch(Some(batch), Arc::clone(&execution.context));
-    let mut cursor = BatchExpressions::new(input, schema, vec![expression], execution.clone());
+    let mut cursor = BatchExpressions::new(input, schema, vec![expression], execution.clone()).unwrap();
     let output = cursor.next_batch().await.unwrap().unwrap();
     drop((cursor, pressure));
 
@@ -157,7 +157,7 @@ async fn filter_prepares_pattern_for_an_empty_child_page() {
     let predicate = Expr::binary(BinaryOp::Eq,invalid_pattern(),Expr::Literal(Value::Utf8("x".into())));
     let input = Box::new(BatchInput(Input { rows: Some(vec![]), memory: Arc::clone(execution.context.memory()) }));
     let schema = Schema::new(vec![field(0, LogicalType::Scalar(ScalarType::I64))]).unwrap();
-    let mut filter = BatchFilter::new(input, schema, predicate, execution.clone());
+    let mut filter = BatchFilter::new(input, schema, predicate, execution.clone()).unwrap();
     assert_eq!(filter.next_batch().await.err().unwrap().code,"rtdb.lang/illegal-argument-exception");
     drop(filter);assert_eq!(execution.context.memory().used_bytes(),baseline);
 }
@@ -254,7 +254,7 @@ async fn expression_structs_retain_each_source_charge_across_aliases() {
     let projections = vec![right.expression(), left.expression(), record, rows, int(9)];
     let pressure = memory.reserve(memory.available_bytes() - (16 << 10)).unwrap();
     let input = single_batch(Some(batch), Arc::clone(&execution.context));
-    let mut project = BatchExpressions::new(input, schema, projections, execution.clone());
+    let mut project = BatchExpressions::new(input, schema, projections, execution.clone()).unwrap();
     let page = project.next_batch().await.unwrap().unwrap();
     drop(pressure);
     assert_eq!(page.working_set_bytes(memory).unwrap(), memory.used_bytes() - baseline);
@@ -302,7 +302,7 @@ async fn nullable_struct_projection_admits_validity_and_keeps_child_payload() {
         3, memory.reserve(0).unwrap()).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - (8 << 10)).unwrap();
     let input = single_batch(Some(batch), Arc::clone(&execution.context));
-    let mut project = BatchExpressions::new(input, schema, vec![expr], execution.clone());
+    let mut project = BatchExpressions::new(input, schema, vec![expr], execution.clone()).unwrap();
     let page = project.next_batch().await.unwrap().unwrap();
     drop(pressure);
     let Column::Arrow { array, field, logical } = &page.columns[0] else { panic!("Expected an Arrow child"); };
@@ -368,11 +368,11 @@ async fn staged_and_whole(conjuncts: &[Expr], rows: &[ConjunctRow<'_>])
     let execution = execution();
     let memory = execution.context.memory();
     let (schema, batch) = conjunct_rows(rows, memory);
-    let predicates = crate::Predicates::conjunction(Arc::new(schema.clone()), conjuncts).unwrap();
+    let predicates = crate::Predicates::conjunction(Arc::new(schema.clone()), conjuncts).unwrap().unwrap();
     let staged = drained(BatchFilter::admitted(single_batch(Some(batch), Arc::clone(&execution.context)), &predicates, execution.clone())).await;
     let whole = conjuncts.iter().cloned().reduce(|left, right| Expr::binary(BinaryOp::And, left, right)).unwrap();
     let (schema, batch) = conjunct_rows(rows, memory);
-    let row_path = drained(BatchFilter::new(single_batch(Some(batch), Arc::clone(&execution.context)), schema, whole, execution.clone())).await;
+    let row_path = drained(BatchFilter::new(single_batch(Some(batch), Arc::clone(&execution.context)), schema, whole, execution.clone()).unwrap()).await;
     (predicates, staged, row_path)
 }
 
@@ -399,7 +399,7 @@ async fn a_conjunction_binds_as_one_program_and_evaluates_consistently() {
     assert!(rtdb_eval::Program::bind_builtin(&unbound, &schema).is_ok());
     let rows = [(Some(1), Some(2), Some("a")), (Some(2), Some(0), Some("a")), (Some(1), Some(20), Some("a")), (None, Some(5), None), (Some(1), Some(0), Some("zz"))];
     let (predicates, staged, row_path) = staged_and_whole(&[bound, unbound], &rows).await;
-    assert!(predicates.compiled[0].is_some());
+    assert_eq!(predicates.compiled.len(), 1, "the conjunction binds whole as one stage");
     let staged = staged.unwrap();
     assert_eq!(staged, row_path.unwrap());
     assert_eq!(staged.len(), 2);
@@ -422,7 +422,7 @@ async fn a_later_conjunct_is_reached_where_an_earlier_one_is_unknown_as_the_conj
     let bound_dividing = Expr::binary(BinaryOp::Gt, Expr::binary(BinaryOp::Divide, int(8), x), int(1));
     let rows = [(Some(2), Some(2), Some("a")), (Some(0), None, None)];
     let (predicates, staged, row_path) = staged_and_whole(&[unbound, bound_dividing], &rows).await;
-    assert!(predicates.compiled[0].is_some());
+    assert_eq!(predicates.compiled.len(), 1, "the conjunction binds whole as one stage");
     let expected = row_path.expect_err("the conjunction divides by zero where the earlier conjunct is unknown");
     assert_eq!(staged.expect_err("so do the stages").code, expected.code);
 }
@@ -443,7 +443,7 @@ async fn a_folded_same_column_and_binds_through_program() {
 
     let rows = [(Some(1), None, Some("a")), (Some(2), None, Some("b")), (Some(3), None, None), (Some(4), None, Some("zz")), (None, None, Some("abcdefghijklmnop"))];
     let (predicates, staged, row_path) = staged_and_whole(std::slice::from_ref(&folded), &rows).await;
-    assert!(predicates.compiled[0].is_some());
+    assert_eq!(predicates.compiled.len(), 1, "the conjunction binds whole as one stage");
     let staged = staged.unwrap();
     assert_eq!(staged, row_path.unwrap());
     assert_eq!(staged.len(), 2);
@@ -477,10 +477,10 @@ async fn arrow_wave4_selected_boolean_projection_and_filter_match_scalar_evaluat
         expected.push(execution.evaluate(&scope, &predicate, &schema, &[batch.columns[0].value(row).unwrap()]).await.unwrap());
         scope.reset().unwrap();
     }
-    let mask = typed_predicate_mask(&batch, &predicate, &schema, &execution).unwrap().unwrap();
+    let mask = typed_predicate_mask(&batch, &predicate, &schema, &execution).unwrap();
     assert_eq!(mask, expected.iter().map(|value| *value == Value::Bool(true)).collect::<Vec<_>>());
     let input = crate::single_batch(Some(batch), context.clone());
-    let mut projections = BatchExpressions::new(input, schema, vec![predicate], execution.clone());
+    let mut projections = BatchExpressions::new(input, schema, vec![predicate], execution.clone()).unwrap();
     let output = projections.next_batch().await.unwrap().unwrap();
     assert!(matches!(&output.columns[0], Column::Arrow { array, .. } if array.data_type() == &arrow_schema::DataType::Boolean));
     assert_eq!((0..output.len).map(|row| output.columns[0].value(row).unwrap()).collect::<Vec<_>>(), expected);
@@ -511,7 +511,7 @@ async fn arrow_wave4_selected_checked_arithmetic_reports_overflow() {
     assert_eq!((0..selected.len).map(|row| result.value(row).unwrap()).collect::<Vec<_>>(), expected);
     let selected = batch(vec![(0, 1), (0, 2), (0, 0)]);
     let input = crate::single_batch(Some(selected), context.clone());
-    let mut projection = BatchExpressions::new(input, schema.clone(), vec![expression.clone(), invalid_pattern()], execution.clone());
+    let mut projection = BatchExpressions::new(input, schema.clone(), vec![expression.clone(), invalid_pattern()], execution.clone()).unwrap();
     let scope = execution.scope().unwrap();
     let expected = execution.evaluate(&scope, &expression, &schema, &[Value::I64(i64::MAX)]).await.unwrap_err();
     let error = projection.next_batch().await.err().unwrap();
