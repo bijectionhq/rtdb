@@ -1558,7 +1558,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §8: each shard's flush masks its files under the erase ledgers and home logs the chain's punctures
 
-- status: todo
+- status: claimed RT-B 2026-12-08T13:40
 - files: `rust/crates/writer/src/multi/shard/catalog_flush.rs` (`CatalogFlush::{write, erasures, take_unrooted}`), `rust/crates/writer/src/multi/shard/sharded.rs` (`MultiDatabase::{shard_flush, shards_rooted, shard_punctures}`, `Sharded::{erasures, take_unrooted, append_home_control}`, `start_shards`), `rust/crates/writer/src/multi/erasure.rs` (`refresh_ledgers_reading` handing the reading to the shards), `rust/crates/writer/src/multi/shard/writer.rs` (`ShardWriter::{append_control, close_holes}`).
 - obligation: (a) every file a shard flush writes holds no version the lineage erasures last handed to the flush erase (`FrozenLive::masking_erased`), as today's `cut_upload` does; (b) the earliest mark of any files written and not yet rooted is merged into the database's unrooted mark before `cover_unrooted` runs after home's root of roots, so every erase newer than what a rooted file was masked under is run for that root; (c) each puncture `unlogged_punctures` names is appended as `Punctured` on home's stream before `record_logged_puncture` records it, so `last_masking` on home's log passes it; (d) at N = 1 none of this runs and today's flush is unchanged.
 - maps-to: SHARD-v1 §8 ("Flush"), the captured-erasure shell (per shard), today's `cut_upload`/`publish_root_once` erasure rules.
