@@ -37,8 +37,8 @@ for label, m in zip(('today', 'hygiene', 'moves'), M):
           f"{sum(1 for n in C for d in m.G[n] if any(d in m.closure(x) for x in m.G[n] if x != d))}")
     print("  critical path:", ' -> '.join(x.replace('rtdb-', '') for x in m.path(t)))
 print(f"\n{'crate':22} {'depth':>12} {'closure':>12} {'pulled prod lines':>26}")
-for n in ['rtdb-log', 'rtdb-keys', 'rtdb-unit-store', 'rtdb-metrics', 'rtdb-source', 'rtdb-source-kafka', 'rtdb-query',
-          'rtdb-search', 'rtdb-tx', 'rtdb-writer', 'rtdb-session', 'rtdb-node', 'rtdb-pgwire', 'rtdb-cell', 'rtdb-edge', 'rtdb-cli', 'rtdb-host']:
+for n in ['rtdb-log', 'rtdb-keys', 'rtdb-unit-store', 'rtdb-observe', 'rtdb-source', 'rtdb-query',
+          'rtdb-search', 'rtdb-tx', 'rtdb-writer', 'rtdb-session', 'rtdb-pgwire', 'rtdb-cell', 'rtdb-edge', 'rtdb-cli', 'rtdb-host']:
     if n not in C:
         print(f"  note: {n} is not a workspace crate")
         continue

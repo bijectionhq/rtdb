@@ -80,7 +80,7 @@ URI percent decoding and stored Unix Path rendering share that decoder without c
 `new_nullable` preserves an absent message separately from an empty message.
 Native serde retains absence as JSON null; native display prints the code alone when the message is absent and `code: message` when present.
 Wire adapters apply their own message rendering rules.
-An optional `AnomalyKind` says what went wrong for the anomalies callers act on by what happened rather than by whose fault it was.
+The typed `Kind` says what went wrong for the anomalies callers act on by what happened rather than by whose fault it was.
 `ResourceExhausted` marks a memory budget, byte limit or allocator that had no room.
 `ConfigurationLimitExceeded` marks work that outgrew an operator-configured limit, such as the query spill cap.
 `ProgramLimitExceeded` marks work that outgrew a fixed implementation limit, such as a compiled pattern's size.

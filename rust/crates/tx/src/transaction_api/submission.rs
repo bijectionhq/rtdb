@@ -3,8 +3,6 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
-pub const BOUNDED_RETRY_METADATA_KEY: &str = "rtdb_retry_v1";
-
 pub fn is_reserved_write_schema(schema: &str) -> bool {
     matches!(schema, "xt" | "information_schema" | "pg_catalog") || TableRef::retired_owned_schema(schema)
 }

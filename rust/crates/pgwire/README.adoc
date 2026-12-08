@@ -56,7 +56,7 @@ During extended Parse, the node's memory budget covers the temporary tokens used
 A directly prepared control retains its estimated parsing and binding allowance while a statement registration or bound portal holds it.
 A bound portal retains the body selected at Bind when a later Parse replaces the statement name.
 Executing the wrapper prepares its immediate child in the current session context.
-An error's SQLSTATE comes from an explicit state it carries, then from its `AnomalyKind`, then from upstream's `ex->pgw-err` table by category and code.
+An error's SQLSTATE comes from its typed `Kind`.
 Most kinds mark conditions upstream XTDB has no error for, and report PostgreSQL's state for them, whatever their category or code:
 
 * `ResourceExhausted` (a memory budget, byte limit or allocator had no room) reports `XX000`, as upstream reports an Arrow out-of-memory error, rather than PostgreSQL's `53200`.

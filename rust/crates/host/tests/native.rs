@@ -1372,33 +1372,6 @@ async fn concurrent_transactions_with_one_idempotency_key_commit_once_and_both_r
 }
 
 #[tokio::test]
-async fn a_command_resent_under_its_session_key_on_a_new_session_writes_nothing_again() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let command = |key: &'static str, ids: [i64; 2]| {
-        let node = node.clone();
-        async move {
-            let mut session = node.session("xtdb", placed::principal()).unwrap();
-            session.state_mut().set_parameter(rtdb_session::connection::IDEMPOTENCY_KEY_PARAMETER, Some(key.into())).unwrap();
-            for id in ids { assert!(session.state_mut().execute_tx(vec![put(&node, id, id).into()], AutonomousTxOptions::default()).await.unwrap().committed()); }
-        }
-    };
-    command("first", [1, 2]).await;
-    command("first", [1, 2]).await;
-    command("second", [5, 6]).await;
-    let mut altered = node.session("xtdb", placed::principal()).unwrap();
-    altered.state_mut().set_parameter(rtdb_session::connection::IDEMPOTENCY_KEY_PARAMETER, Some("first".into())).unwrap();
-    let refused = altered.state_mut().execute_tx(vec![put(node, 3, 3).into()], AutonomousTxOptions::default()).await.unwrap();
-    assert_eq!(refused.error().map(|error| error.code.as_str()), Some("rtdb/idempotency-conflict"), "a resend that changes a transaction is refused");
-    drop(altered);
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert_eq!(rows(session.query_sql("SELECT _id FROM docs ORDER BY _id", vec![]).await.unwrap()).await, [[Value::I64(1)], [Value::I64(2)], [Value::I64(5)], [Value::I64(6)]].map(Vec::from),
-        "the resent command's transactions take the keys the first run's did, in order, and run no more");
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
 async fn each_argument_row_of_a_batched_update_reads_what_the_rows_before_it_wrote() {
     tokio::time::timeout(Duration::from_secs(20), async {
         let placed = placed().await;

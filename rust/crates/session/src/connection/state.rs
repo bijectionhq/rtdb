@@ -108,11 +108,6 @@ impl<C> QueryBasis<C> {
 }
 
 
-enum Submission {
-    Ordinary,
-    PresentReservation,
-}
-
 #[derive(Clone, Debug, Default)]
 struct ReadOptions {
     snapshot_token: Option<RetainedText>,
@@ -240,18 +235,8 @@ impl SessionClock {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct GatewaySettings {
-    parameters: BTreeMap<String, Option<String>>,
-    timezone: String,
-    access_mode: Option<AccessMode>,
-    #[serde(default)]
-    clock: SessionClock,
-}
-
 fn portable_parameter(name: &str) -> bool {
-    !["user", "database", "options", "rtdb.read", "rtdb.capability", "rtdb.delegable",
-        "rtdb.gateway_await_token", "rtdb.gateway_settings", IDEMPOTENCY_KEY_PARAMETER]
+    !["user", "database", "options", "rtdb.read", "rtdb.capability", "rtdb.delegable"]
         .iter().any(|reserved| name.eq_ignore_ascii_case(reserved))
 }
 
@@ -269,8 +254,6 @@ pub struct Session<C: SessionCapture, W: TransactionWrite<C>> {
     settings_revision: u64,
     last_submitted: Option<LastSubmittedTx>,
     parameters: Arc<BTreeMap<String, Parameter>>,
-    /// The session key its transactions were last keyed under, and the sequence number of the next.
-    idempotency_sequence: Option<(String, u64)>,
     cancellation: CancellationToken,
 }
 
@@ -281,7 +264,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let database = RetainedText::new(database.into(), service.memory())?;
         let timezone = RetainedText::new(timezone, service.memory())?;
         Ok(Self { service, database, lifecycle: Lifecycle::Open(None), auto_commit: true, default_access_mode: None,
-            initial_timezone: timezone.clone(), timezone, clock: SessionClock::Live, await_token: None, await_token_revision: 0, settings_revision: 0, last_submitted: None, parameters: Arc::new(BTreeMap::new()), idempotency_sequence: None, cancellation: parent.child_token() })
+            initial_timezone: timezone.clone(), timezone, clock: SessionClock::Live, await_token: None, await_token_revision: 0, settings_revision: 0, last_submitted: None, parameters: Arc::new(BTreeMap::new()), cancellation: parent.child_token() })
     }
     fn ensure_open(&self) -> Result<()> {
         if matches!(self.lifecycle, Lifecycle::Closed) { return Err(Anomaly::incorrect("rtdb.session/connection-closed", "Connection is closed")); }
@@ -396,53 +379,6 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     pub fn settings_revision(&self) -> u64 { self.settings_revision }
     /// Weak identity of the current parameter map; invalidated automatically on every mutation.
     pub fn parameters_handle(&self) -> SessionParametersHandle { SessionParametersHandle(Arc::downgrade(&self.parameters)) }
-
-    /// Encodes the mutable settings of the idle session for restoration after a gateway reconnect.
-    pub fn encode_gateway_settings(&self) -> Result<(Vec<u8>, Arc<MemoryReservation>)> {
-        let entries = self.parameter_entries().filter(|(name, _)| portable_parameter(name));
-        let bound = entries.clone().try_fold(1024 + 8 * self.timezone.len(), |size, (name, value)| {
-            let bytes = name.len().checked_add(value.map_or(0, str::len))?.checked_mul(8)?;
-            size.checked_add(bytes)?.checked_add(256)
-        }).ok_or_else(allocation_overflow)?;
-        let reservation = self.service.memory().reserve(bound)?;
-        let settings = GatewaySettings {
-            parameters: entries.map(|(name, value)| (name.to_owned(), value.map(str::to_owned))).collect(),
-            timezone: self.timezone.to_string(),
-            access_mode: self.default_access_mode,
-            clock: self.clock,
-        };
-        let encoded = serde_json::to_vec(&settings).map_err(|error| Anomaly::fault("rtdb.node/gateway-settings", error.to_string()))?;
-        Ok((encoded, reservation))
-    }
-
-    pub fn restore_gateway_settings(&mut self, encoded: &[u8]) -> Result<()> {
-        self.ensure_open()?;
-        if self.status() != TransactionStatus::Idle {
-            return Err(Anomaly::incorrect("rtdb.node/gateway-settings", "Gateway settings require an idle session"));
-        }
-        let memory = self.service.memory();
-        let _scratch = memory.reserve(encoded.len().checked_mul(4).and_then(|bytes| bytes.checked_add(2048)).ok_or_else(allocation_overflow)?)?;
-        let settings: GatewaySettings = serde_json::from_slice(encoded)
-            .map_err(|error| Anomaly::incorrect("rtdb.node/gateway-settings", error.to_string()))?;
-        let timezone = RetainedText::new(rtdb_lang::normalize_timezone(&settings.timezone)?, memory)?;
-        let mut restored = BTreeMap::new();
-        for (name, value) in settings.parameters {
-            if !portable_parameter(&name) {
-                return Err(Anomaly::incorrect("rtdb.node/gateway-settings", "Gateway settings contain a reserved parameter"));
-            }
-            let value = value.map(|value| RetainedText::new(value, memory)).transpose()?;
-            let entry = memory.reserve(name.capacity().checked_add(256).ok_or_else(allocation_overflow)?)?;
-            restored.insert(name, Parameter { value, _entry: entry });
-        }
-        let parameters = Arc::make_mut(&mut self.parameters);
-        parameters.retain(|name, _| !portable_parameter(name));
-        parameters.append(&mut restored);
-        self.timezone = timezone;
-        self.default_access_mode = settings.access_mode;
-        self.clock = settings.clock;
-        self.settings_revision = self.settings_revision.wrapping_add(1);
-        Ok(())
-    }
 
     pub fn parameter(&self, name: &str) -> Option<&str> { self.parameters.get(name).and_then(|entry| entry.value.as_deref()) }
     pub fn parameter_entries(&self) -> impl Iterator<Item = (&str, Option<&str>)> + Clone { self.parameters.iter().map(|(name, entry)| (name.as_str(), entry.value.as_deref())) }
@@ -693,7 +629,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         self.require_live_clock()?;
         if self.auto_commit && self.transaction().is_none() {
             let options = SubmitOptions { default_tz: self.timezone.to_string(), ..SubmitOptions::default() };
-            let result = self.submit_to(self.database.to_string(), vec![operation], options, CommitMode::Sync, Submission::Ordinary, None).await?;
+            let result = self.submit_to(self.database.to_string(), vec![operation], options, CommitMode::Sync, None).await?;
             let CommitResult::Executed(result) = result else { return Err(Anomaly::fault("rtdb.node/commit-mode", "Synchronous submission returned no transaction result")); };
             if let Some(error) = result.error() { return Err(error.clone()); }
             return Ok(Some(result));
@@ -744,7 +680,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         };
         open.read_basis(timezone)
     }
-    async fn submit_to(&mut self, database: String, operations: Vec<W::Operation>, mut options: SubmitOptions, mode: CommitMode, submission: Submission, open: Option<W>) -> Result<CommitResult> {
+    async fn submit_to(&mut self, database: String, operations: Vec<W::Operation>, mut options: SubmitOptions, mode: CommitMode, open: Option<W>) -> Result<CommitResult> {
         let observer = self.service.execution_observer();
         let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
         self.revalidate().await?;
@@ -753,11 +689,6 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         self.service.check_submission_basis(&database, self.await_token.as_deref(), &self.cancellation).await?;
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.timezone.to_string(); }
-        let ordinary = matches!(&submission, Submission::Ordinary);
-        if ordinary && let Some(key) = self.parameter(IDEMPOTENCY_KEY_PARAMETER).filter(|key| !key.is_empty()).map(str::to_owned) {
-            let sequence = match &mut self.idempotency_sequence { Some((current, next)) if *current == key => { *next += 1; *next - 1 } sequence => { *sequence = Some((key.clone(), 1)); 0 } };
-            options.user_metadata = Some(with_idempotency_key(options.user_metadata.take(), &format!("{key}/{sequence}"), self.service.memory())?);
-        }
         let submitted = match (open, mode) {
             (Some(open), _) => self.service.commit_transaction(&database, open, operations, options, &self.cancellation).await,
             (None, CommitMode::Async) => self.service.submit_scheduled_async(&database, operations, options, &self.cancellation).await,
@@ -806,7 +737,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let database = options.database.unwrap_or_else(|| self.database.to_string());
         let operations = operations.into_iter().map(W::Operation::from).collect();
         rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations,
-            SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, Submission::Ordinary, None)).await
+            SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None)).await
     }
     pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
         match self.autonomous(operations, options, CommitMode::Async).await? {
@@ -834,7 +765,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         )?;
         let options = SubmitOptions { user_metadata: Some(metadata), default_tz: self.timezone.to_string(), ..SubmitOptions::default() };
         let result = self.submit_to(
-            self.database.to_string(), Vec::new(), options, CommitMode::Sync, Submission::PresentReservation, None,
+            self.database.to_string(), Vec::new(), options, CommitMode::Sync, None,
         ).await?;
         match result {
             CommitResult::Executed(TransactionResult::Committed { tx_key }) => Ok(tx_key),
@@ -855,7 +786,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let result = self.submit_to(self.database.to_string(), operations, SubmitOptions {
             default_tz: tx.timezone.to_string(), system_time: options.system_time,
             user: None, user_metadata: options.user_metadata,
-        }, mode, Submission::Ordinary, open).await;
+        }, mode, open).await;
         drop(reservations);
         result
     }
@@ -877,26 +808,6 @@ fn update_text(update: &OptionUpdate<String>, old: &Option<RetainedText>, memory
     }
 }
 fn allocation_overflow() -> Anomaly { Anomaly::incorrect("rtdb.node/session-allocation", "Session allocation size exceeds usize") }
-
-fn idempotency_key(metadata: &Value) -> Option<&str> {
-    let Value::Struct(fields) = metadata else { return None };
-    let Value::Utf8(key) = fields.get("idempotency_key")? else { return None };
-    Some(key)
-}
-
-/// The legacy SQL parameter for keying each transaction by its position within a command.
-pub const IDEMPOTENCY_KEY_PARAMETER: &str = "rtdb_idempotency_key";
-
-fn with_idempotency_key(metadata: Option<rtdb_tx::transaction_api::submission::UserMetadata>, key: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_tx::transaction_api::submission::UserMetadata> {
-    let mut fields = match metadata.as_ref().map(|metadata| metadata.value()) {
-        Some(value) if idempotency_key(value).is_some()
-            || matches!(value, Value::Struct(fields) if fields.contains_key(rtdb_tx::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY)) => return Ok(metadata.expect("present")),
-        Some(Value::Struct(fields)) => fields.clone(),
-        _ => rtdb_value::ordered::StructFields::new(),
-    };
-    fields.insert("idempotency_key".into(), Value::Utf8(key.to_owned()));
-    rtdb_tx::transaction_api::submission::UserMetadata::new(Value::Struct(fields), memory)
-}
 
 fn head_covers(head: Option<TransactionKey>, requested: Instant) -> bool {
     requested <= Timestamp::MIN.into() || head.is_some_and(|head| requested <= head.system_time.into())
