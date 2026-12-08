@@ -30,6 +30,19 @@ the log holds a committed `Settle` before the coordinator's installed end. A par
 fresh, above every version it was granted before, and its `Slot` waits for every lower one ((a)), so when its ending
 lands every transaction of its stream lies below the slot, and the `Apply`'s fold at `v` is admitted
 (`every_run_keeps_the_hold`, `the_apply_folds_above_every_transaction_of_its_participant`).
+(d') Home's own records take versions of home's stream through `begin_record`, which grants by home's sequencer, not
+`grant_for`. Since 9ee84c9a10 a `Place` or a `Restored` section begun with `after_slot` is refused `HOME_SLOT_HELD`
+(Busy) under home's state lock while `SlotLedger::holds(HOME)`, and `Home::place` and `fork::restore`
+(`begin_global_after_slot`) wait through `begin_waiting`, retrying on `globals_committed`, which the slot's ending bumps;
+so a restore or placement never lands inside a slot that holds home: while home's slot at `v` is open, every such record
+lies below `v`, and one begun later takes a fresh version above it once the ending landed
+(`a_held_home_refuses_a_restore_or_placement`, `every_home_run_keeps_its_records_out_of_its_slot`,
+`a_restore_or_placement_never_lands_inside_a_slot_that_holds_home`,
+`after_the_ending_a_waiting_record_lands_above_the_slot`). Census sections, `recover_lost` markers and a `RootPublish`
+fold nothing and still take their version at once. The fence is exempt (`place_record(.., false)`, only in
+`Home::fence`, `shells/fence-place.json`, ca6ee2403a): the slot its dead coordinator never settled ends only by the
+fence's own `install_end`, so a waiting fence would never end it (`the_fence_s_place_is_not_held`,
+`the_fence_ends_a_slot_that_holds_home`); that the fence's `Place` moves no place, only the epoch, is a premise.
 (e) A participant is complete through `x ≥ v` only once its ending of the slot at `v` landed (`open_through` in
 `Home::{complete_through, completeness}`; `a_participant_is_complete_through_its_slot_only_once_its_ending_landed`).
 (f) After a fence of the coordinator (`Home::fence` then `install_end`) every undecided slot of its fenced epochs is
@@ -44,7 +57,8 @@ refused by `SlotLedger::admit`), so the landed `Slot`s are a subset of the parti
 holds.len()` means every participant's `Slot` landed, which the model states per participant; home is its log's one
 appender, so the stream read back once a later append of home's committed is final (as in `RTDB.Multi.LostEnding`).
 
-Production correspondence (`shells/slot-ledger.json`; `SlotLedger::holds` and the grant wait are also bound in
+Production correspondence (`shells/slot-ledger.json`; `SlotLedger::holds`, the grant wait and (d')'s home hold
+(`Home::{begin_record, begin_waiting, begin_global_after_slot, place, place_record}`, `fork::restore`) are also bound in
 `shells/slot-hold.json`, `take_granted`'s fold of the pushed frames in `shells/slot-hold.json` and
 `shells/global-gate.json`):
 - `rust/crates/writer/src/multi/shard/slots.rs`: `SlotLedger::{open, may_end, record, admit, landed, decide, refused,
@@ -456,6 +470,173 @@ theorem the_apply_folds_above_every_transaction_of_its_participant {p : Part} {v
   intro w hw
   exact decide_eq_true ((inv.2 v opened).2 w hw)
 
+/-! ## (d') Home's restore and placement records wait on a slot that holds home (9ee84c9a10) -/
+
+/-- What a frame of home's own stream that `begin_record` versions carries. -/
+inductive Kind where
+  | restored
+  | place
+  | census
+  | marker
+  | rootPublish
+  deriving DecidableEq
+
+/-- A `Restored` section (a restore cap) or a `Place` changes what an `Apply` at `v` folds its effects against; census
+sections, `recover_lost` markers and a `RootPublish` change no fold state. -/
+def Kind.movesFold : Kind → Bool
+  | .restored => true
+  | .place => true
+  | _ => false
+
+/-- Home as a participant: its sequencer's next fresh version, the versions of the restore and placement records it
+began with `after_slot`, and its open slot it has not ended. -/
+structure HomePart where
+  next : Nat
+  changes : List Nat
+  slot : Option Nat
+  deriving DecidableEq
+
+inductive HomeStep where
+  /-- `grant_slot_for` opens a slot naming home at a fresh version, only while no open slot holds it. -/
+  | openSlot
+  /-- Home's ending of the slot lands (`landed`, or the installed end voids it): the hold is released. -/
+  | ending
+  /-- `begin_record(record, sections, gate, after_slot)` for a frame of `kind`. -/
+  | record (kind : Kind) (afterSlot : Bool)
+
+/-- `begin_record` refuses `HOME_SLOT_HELD` (Busy) for a `Place` or a `Restored` section begun with `after_slot` while
+`SlotLedger::holds(HOME)`, under home's state lock, before it takes a version. -/
+def refuses (p : HomePart) (kind : Kind) (afterSlot : Bool) : Bool :=
+  afterSlot && kind.movesFold && p.slot.isSome
+
+def homeStep (p : HomePart) : HomeStep → HomePart
+  | .openSlot => if p.slot = none then { p with slot := some p.next, next := p.next + 1 } else p
+  | .ending => { p with slot := none }
+  | .record kind afterSlot =>
+    if refuses p kind afterSlot then p
+    else if afterSlot && kind.movesFold then { p with changes := p.next :: p.changes, next := p.next + 1 }
+    else { p with next := p.next + 1 }
+
+/-- Every record taken lies below the next fresh version, and an open slot lies below it and above every restore or
+placement record begun with `after_slot`. -/
+def HomeInv (p : HomePart) : Prop :=
+  (∀ w ∈ p.changes, w < p.next) ∧ ∀ v, p.slot = some v → v < p.next ∧ ∀ w ∈ p.changes, w < v
+
+/-- A refused record leaves home as it was: no version is taken. -/
+theorem a_held_home_refuses_a_restore_or_placement {p : HomePart} {kind : Kind} {v : Nat} (moves : kind.movesFold = true)
+    (opened : p.slot = some v) : homeStep p (.record kind true) = p := by
+  have refused : refuses p kind true = true := by
+    simp only [refuses, moves, opened, Option.isSome_some, Bool.and_self]
+  simp only [homeStep]
+  rw [if_pos refused]
+
+theorem a_home_step_keeps_its_records_out_of_its_slot (p : HomePart) (s : HomeStep) (inv : HomeInv p) :
+    HomeInv (homeStep p s) := by
+  unfold HomeInv at inv ⊢
+  obtain ⟨below, slotted⟩ := inv
+  cases s with
+  | openSlot =>
+    by_cases free : p.slot = none
+    · have stepped : homeStep p .openSlot = { p with slot := some p.next, next := p.next + 1 } := by
+        simp only [homeStep]
+        rw [if_pos free]
+      rw [stepped]
+      refine ⟨fun w hw => Nat.lt_succ_of_lt (below w hw), ?_⟩
+      intro v hv
+      have same : p.next = v := Option.some.inj hv
+      rw [← same]
+      exact ⟨Nat.lt_succ_self _, below⟩
+    · have stepped : homeStep p .openSlot = p := by
+        simp only [homeStep]
+        rw [if_neg free]
+      rw [stepped]
+      exact ⟨below, slotted⟩
+  | ending =>
+    refine ⟨below, ?_⟩
+    intro v hv
+    have slotIs : (none : Option Nat) = some v := hv
+    exact absurd slotIs (by simp)
+  | record kind afterSlot =>
+    by_cases refused : refuses p kind afterSlot = true
+    · have stepped : homeStep p (.record kind afterSlot) = p := by
+        simp only [homeStep]
+        rw [if_pos refused]
+      rw [stepped]
+      exact ⟨below, slotted⟩
+    · by_cases moving : (afterSlot && kind.movesFold) = true
+      · have free : p.slot = none := by
+          cases hs : p.slot with
+          | none => rfl
+          | some v =>
+            exfalso
+            apply refused
+            simp only [refuses, moving, hs, Option.isSome_some, Bool.and_self]
+        have stepped : homeStep p (.record kind afterSlot) =
+            { p with changes := p.next :: p.changes, next := p.next + 1 } := by
+          simp only [homeStep]
+          rw [if_neg refused, if_pos moving]
+        rw [stepped]
+        refine ⟨?_, ?_⟩
+        · intro w hw
+          rcases List.mem_cons.mp hw with same | earlier
+          · rw [same]
+            exact Nat.lt_succ_self _
+          · exact Nat.lt_succ_of_lt (below w earlier)
+        · intro v hv
+          have slotIs : p.slot = some v := hv
+          rw [free] at slotIs
+          exact absurd slotIs (by simp)
+      · have stepped : homeStep p (.record kind afterSlot) = { p with next := p.next + 1 } := by
+          simp only [homeStep]
+          rw [if_neg refused, if_neg moving]
+        rw [stepped]
+        refine ⟨fun w hw => Nat.lt_succ_of_lt (below w hw), ?_⟩
+        intro v hv
+        have slotIs : p.slot = some v := hv
+        exact ⟨Nat.lt_succ_of_lt (slotted v slotIs).1, (slotted v slotIs).2⟩
+
+theorem every_home_run_keeps_its_records_out_of_its_slot :
+    ∀ (steps : List HomeStep) (p : HomePart), HomeInv p → HomeInv (steps.foldl homeStep p)
+  | [], _, inv => inv
+  | s :: rest, p, inv =>
+    every_home_run_keeps_its_records_out_of_its_slot rest (homeStep p s) (a_home_step_keeps_its_records_out_of_its_slot p s inv)
+
+theorem a_fresh_home_holds_the_invariant (next : Nat) : HomeInv ⟨next, [], none⟩ := by
+  unfold HomeInv
+  exact ⟨fun w hw => by simp at hw, fun v hv => by simp at hv⟩
+
+/-- (d') A restore or placement never lands inside a slot that holds home: while home's slot at `v` is open, every
+`Restored` or `Place` record begun with `after_slot` lies below `v`, and one begun after it waits for the ending
+(`a_held_home_refuses_a_restore_or_placement`), then takes a fresh version above `v`. With (a), each record below `v`
+lands on home's stream before home's `Slot` at `v`, so home's `Apply` at `v` folds its share against the state and
+placement its slot began under. -/
+theorem a_restore_or_placement_never_lands_inside_a_slot_that_holds_home {p : HomePart} {v : Nat} (inv : HomeInv p)
+    (opened : p.slot = some v) : ∀ w ∈ p.changes, w < v := by
+  unfold HomeInv at inv
+  exact fun w hw => (inv.2 v opened).2 w hw
+
+/-- (d') Once home's ending lands, a waiting restore or placement record takes a version above the slot it waited on
+(`begin_waiting` retries on `globals_committed`, which the ending bumps). -/
+theorem after_the_ending_a_waiting_record_lands_above_the_slot {p : HomePart} {kind : Kind} {v : Nat}
+    (inv : HomeInv p) (opened : p.slot = some v) (moves : kind.movesFold = true) :
+    (homeStep (homeStep p .ending) (.record kind true)).changes = p.next :: p.changes ∧ v < p.next := by
+  unfold HomeInv at inv
+  refine ⟨?_, (inv.2 v opened).1⟩
+  simp [homeStep, refuses, moves]
+
+/-- The fence is exempt (`place_record(.., false)`, only in `Home::fence`, rule `shells/fence-place.json`,
+ca6ee2403a): its `Place` takes its version while a slot holds home, since the slot its dead coordinator never settled
+ends only by the fence's own `install_end`. It moves no place, only the epoch, so it changes nothing an `Apply` folds
+against; that is a premise from the code, not modelled. -/
+theorem the_fence_s_place_is_not_held (p : HomePart) : refuses p .place false = false := rfl
+
+/-- The fence: its `Place` lands, then its installed end voids the dead coordinator's slots, home's included. With
+`wait`, the `Place` is begun with `after_slot`. -/
+def fence (wait : Bool) (p : HomePart) : HomePart :=
+  if refuses p .place wait then p else homeStep (homeStep p (.record .place wait)) .ending
+
+theorem the_fence_ends_a_slot_that_holds_home (p : HomePart) : (fence false p).slot = none := rfl
+
 /-! ## (e) Completeness waits for the ending -/
 
 /-- `SlotLedger::open_through(shard, x)`: a slot at or below `x` the participant holds and has not ended. -/
@@ -539,6 +720,34 @@ def completeIgnoringSlots (outstandingThrough : Bool) (slots : List Held) (x : N
 
 theorem completeness_without_the_slot_passes_an_unended_participant :
     completeIgnoringSlots false [⟨5, true, false⟩] 6 = true ∧ complete false [⟨5, true, false⟩] 6 = false := by
+  decide
+
+/-- Mutation: `begin_record` without the hold check (before 9ee84c9a10): a `Place` begun while home's slot at 0 is open
+takes version 1, inside the slot. -/
+def homeStepUnheld (p : HomePart) : HomeStep → HomePart
+  | .record kind afterSlot =>
+    if afterSlot && kind.movesFold then { p with changes := p.next :: p.changes, next := p.next + 1 }
+    else { p with next := p.next + 1 }
+  | s => homeStep p s
+
+theorem a_place_without_the_hold_lands_inside_the_slot :
+    [HomeStep.openSlot, .record .place true].foldl homeStepUnheld ⟨0, [], none⟩ = ⟨2, [1], some 0⟩ ∧
+      [HomeStep.openSlot, .record .place true].foldl homeStep ⟨0, [], none⟩ = ⟨1, [], some 0⟩ := by
+  decide
+
+/-- Mutation: the hold checked for a `Place` only: a `Restored` section lands inside the slot. -/
+def homeStepPlaceOnly (p : HomePart) : HomeStep → HomePart
+  | .record .restored true => { p with changes := p.next :: p.changes, next := p.next + 1 }
+  | s => homeStep p s
+
+theorem a_restore_without_the_hold_lands_inside_the_slot :
+    [HomeStep.openSlot, .record .restored true].foldl homeStepPlaceOnly ⟨0, [], none⟩ = ⟨2, [1], some 0⟩ ∧
+      [HomeStep.openSlot, .record .restored true].foldl homeStep ⟨0, [], none⟩ = ⟨1, [], some 0⟩ := by
+  decide
+
+/-- Mutation: the fence waits on home's slot: the dead coordinator's slot that holds home is never ended. -/
+theorem a_fence_waiting_on_the_slot_never_ends_it :
+    (fence true ⟨1, [], some 0⟩).slot = some 0 ∧ (fence false ⟨1, [], some 0⟩).slot = none := by
   decide
 
 end Controls
