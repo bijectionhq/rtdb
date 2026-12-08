@@ -46,16 +46,14 @@ pub struct NodeServices {
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     /// Splits a placed database's large scans into fragments other nodes read; absent, every scan reads its tries here.
     pub scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
-    /// Consulted by every scan before it opens, unless `NodeOptions::scan_acceleration` is off.
-    pub indexes: Vec<Arc<dyn rtdb_query::IndexAccess>>,
-    /// Immutable side-index plug-in registry assembled at host startup.
+    /// Immutable side-index plug-in registry assembled at host startup: its claims and read ports are consulted by every
+    /// scan before it opens, unless `NodeOptions::scan_acceleration` is off.
     pub side_indexes: Arc<rtdb_query::SideIndexes>,
 }
 
-/// Process-supplied initialization and ordered index capabilities for this runtime.
+/// Process-supplied initialization for this runtime.
 pub struct RuntimeAssembly {
     pub write_resolver: fn(WriteResolverContext) -> Arc<dyn rtdb_tx::resolution::Resolver>,
-    pub ordered_index: fn() -> Arc<dyn rtdb_query::IndexAccess>,
 }
 
 /// The node's run, which ends once, when the node shuts down or closes.
@@ -128,12 +126,10 @@ impl Node {
         let catalog = Arc::new(LocalCatalog::new());
         let scan_fragmenter = services.scan_fragmenter.take()
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
-        services.indexes.insert(0, (assembly.ordered_index)());
         let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic,
-            indexes: Arc::from(if options.scan_acceleration { services.indexes } else { Vec::new() }),
-            side_indexes: services.side_indexes,
+            side_indexes: if options.scan_acceleration { services.side_indexes } else { Arc::new(rtdb_query::SideIndexes::empty()) },
             options });
         let (placement, catalog_driver) = LocalPlacement::channel(
             Arc::clone(&catalog), factory.options.command_capacity, placed_opens_for(factory.memory.limit_bytes() as u64), closed,
@@ -205,7 +201,7 @@ impl Node {
         PlacedSessionHost::wire_await_time(self, database, principal, time, timeout, cancellation).await
     }
 
-    /// The ports this node's statements execute with: its effects, wall clock, indexes and side indexes.
+    /// The ports this node's statements execute with: its effects, wall clock and side indexes.
     /// How a statement on `held` is observed: through the node's configured observer and tracer, against the
     /// database's CPU budget, named by its session's `application_name` when a session issued it.
     pub(crate) fn observation(&self, held: &Database, application_name: Option<&str>) -> Observation {
@@ -235,7 +231,6 @@ impl Node {
             entropy: self.factory.entropy.clone(),
             monotonic: Some(Arc::clone(&self.factory.monotonic)),
             wall: Some(Arc::clone(&self.factory.clock)),
-            indexes: Arc::clone(&self.factory.indexes),
             side_indexes: Arc::clone(&self.factory.side_indexes),
         }
     }
@@ -267,7 +262,7 @@ impl Node {
             .with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::from_capture(read, rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots)?;
-        let host = QueryHost { indexes: Arc::from(Vec::new()), side_indexes: Arc::new(rtdb_query::SideIndexes::empty()), ..self.query_host() };
+        let host = QueryHost { side_indexes: Arc::new(rtdb_query::SideIndexes::empty()), ..self.query_host() };
         // A fragment is part of a statement its origin node observes.
         let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone()), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment_retained(context, fragment).await

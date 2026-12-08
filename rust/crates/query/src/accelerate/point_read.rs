@@ -5,7 +5,7 @@ use rtdb_columnar::ColumnBatch;
 use rtdb_query_scan::PointPages;
 use rtdb_value::{error::{BusyKind, Kind, Result}, id::Iid, time::TemporalBounds};
 
-use crate::{DatabaseSnapshot, IndexAsk, Narrowing, RowNarrowing};
+use crate::DatabaseSnapshot;
 
 use super::verifier::ScanVerifier;
 
@@ -28,21 +28,16 @@ impl PointRead<'_> {
     async fn resolve_point_batch(&self, bounds: TemporalBounds, iids: &BTreeSet<Iid>) -> Result<PointOutcome> {
         let scan = self.verifier.scan;
         let execution = self.verifier.execution;
-        let request = crate::ScanRequest { database: &scan.table.name.database, scan, candidate_iids: None, snapshot: self.verifier.partition, storage: self.verifier.storage,
-            bounds, memory: &execution.context.memory, current_time: execution.context.current_time,
-            cancellation: &execution.context.cancellation, constants: self.verifier.constants,
+        let request = crate::accelerate::ScanRequest { scan, snapshot: self.verifier.partition, storage: self.verifier.storage,
+            bounds, memory: &execution.context.memory, cancellation: &execution.context.cancellation,
             verifier: self.verifier, read: self.database };
         let pages = (iids.len() == 1 && !self.verifier.storage.shares_reads())
             .then(|| PointPages::new(scan));
-        let mut resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
-        if resolved.is_none() {
+        let resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
+        let Some(mut rows) = resolved else {
             if let Some(pages) = &pages { pages.clear(); }
-            let indexes = execution.context.indexes_for(request.database, request.snapshot)?;
-            if let Some(Narrowing::Rows(RowNarrowing::Points(rows))) = indexes.narrow(request, &IndexAsk::Points(iids)).await? {
-                resolved = Some(rows);
-            }
-        }
-        let Some(mut rows) = resolved else { return Ok(PointOutcome::Declined); };
+            return Ok(PointOutcome::Declined);
+        };
         // Every version older than a visible erased one is erased too, so a visible version at or below its iid's `t_e`
         // leaves the entity absent at this cut, whichever path resolved it.
         rows.retain(|row| !self.verifier.erased(row));

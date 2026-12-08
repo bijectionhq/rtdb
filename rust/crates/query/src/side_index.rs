@@ -279,6 +279,11 @@ impl SideIndexes {
 
     pub fn is_empty(&self) -> bool { self.plugins.is_empty() }
 
+    /// This registry with only the plug-ins whose kind `keep` admits, as a host that switches some kinds off reads.
+    pub fn retaining(&self, keep: impl Fn(&KindId) -> bool) -> Self {
+        Self { plugins: Arc::new(self.plugins.iter().filter(|(kind, _)| keep(kind)).map(|(kind, plugin)| (kind.clone(), plugin.clone())).collect()) }
+    }
+
     pub fn get(&self, kind: &KindId) -> Option<&SideIndexPlugin> { self.plugins.get(kind) }
 
     pub fn spec(&self, kind: &KindId) -> Option<&dyn IndexSpec> {

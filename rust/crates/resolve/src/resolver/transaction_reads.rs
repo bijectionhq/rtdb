@@ -29,11 +29,11 @@ impl<'a> TransactionReads<'a> {
 
     pub(super) fn read(&self, writes: &TransactionWrites<'_>) -> Result<Read> { with_own_writes(&self.base, &writes.buffer) }
 
-    /// The context a statement of the transaction reads in at `time`, its scans consulting `indexes`: the base with
+    /// The context a statement of the transaction reads in at `time`, its scans consulting `side_indexes`: the base with
     /// the transaction's own writes over it where `writes` is given. Across shards it reads every shard's part as one database, each part serving the
     /// rows its shard owns with the transaction's own writes over every part, so each of them is read once, on the
     /// shard owning its place.
-    pub(super) fn context_with(&self, writes: Option<&TransactionWrites<'_>>, time: Timestamp, indexes: Arc<[Arc<dyn rtdb_query::IndexAccess>]>) -> Result<Arc<QueryContext>> {
+    pub(super) fn context_with(&self, writes: Option<&TransactionWrites<'_>>, time: Timestamp, side_indexes: Arc<rtdb_query::SideIndexes>) -> Result<Arc<QueryContext>> {
         let storage = Arc::clone(&self.context.storage);
         let capture = match (&self.shards, writes) {
             (None, Some(writes)) => DatabaseCapture::from_read(self.read(writes)?, storage)?,
@@ -49,7 +49,7 @@ impl<'a> TransactionReads<'a> {
             }
         };
         let capture = OverlaidCapture::new(self.context.database.clone(), capture);
-        self.context.query_context_over(&capture, time, &self.options.default_tz, self.trace_parent, indexes)
+        self.context.query_context_over(&capture, time, &self.options.default_tz, self.trace_parent, side_indexes)
     }
 
     /// Whether the read with the transaction's own writes holds `table`: across shards, whether any part does, since a
@@ -62,7 +62,7 @@ impl<'a> TransactionReads<'a> {
     }
 
     pub(super) async fn open_query(&self, writes: &TransactionWrites<'_>, time: Timestamp, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let context = self.context_with(Some(writes), time, Arc::clone(&self.context.indexes))?;
+        let context = self.context_with(Some(writes), time, Arc::clone(&self.context.side_indexes))?;
         open_read_query(context, sql, arguments, self.claim_reads.as_deref()).await
     }
 

@@ -105,7 +105,8 @@ impl ServerDriver {
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
             ..crate::node_assembly::local_services(authority, auth.clone(), metrics.clone()) };
         if !config.search.enabled {
-            services.indexes.clear();
+            // Search off reads every scan exactly except through the ordered index, as it did before side indexes.
+            services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_ordered_index::ORDERED_KIND));
         }
         let (node, driver) = match crate::node_assembly::open_with_memory(options, services, memory).await {
             Ok(opened) => opened,

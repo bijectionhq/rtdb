@@ -2,7 +2,7 @@ pub(crate) mod access_path;
 pub(crate) mod point_read;
 pub(crate) mod verifier;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::RowSource;
-use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, PreparedSearchQuery};
+use rtdb_query_scan::{ConstantEvaluator, PreparedSearchQuery};
 use rtdb_plan::{Expr, Scan, Schema};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::{EventHeader, EventOrigin, RowVersion, TemporalBounds}, id::Iid, error::Result, value::Value};
@@ -22,79 +22,57 @@ use crate::context::Execution;
 #[derive(Default)]
 pub(crate) struct SearchQueries(async_lock::Mutex<Vec<((Expr, rtdb_text::Analyzer), Option<Arc<PreparedSearchQuery>>)>>);
 
-/// What an accelerator sees of one partition's scan before it opens.
+/// One partition's scan as the host's intrinsic entity-history point read sees it before it opens.
 #[derive(Clone, Copy)]
-pub struct ScanRequest<'a> {
-    pub database: &'a str,
-    pub scan: &'a Scan,
-    pub candidate_iids: Option<&'a CandidateIids>,
-    pub snapshot: &'a Snapshot,
-    pub storage: &'a Arc<BufferPool>,
-    pub bounds: TemporalBounds,
-    pub memory: &'a Arc<MemoryBudget>,
-    pub current_time: rtdb_value::instant_text::Instant,
-    pub cancellation: &'a CancellationToken,
-    pub constants: &'a dyn ConstantEvaluator,
-    /// The database the scan's query reads, as the read law filtered it: a definition read goes through it.
-    pub read: &'a crate::DatabaseSnapshot,
-    /// Resolves candidates within this partition exactly as the scan will, for an accelerator that must know which are visible before it can narrow.
-    pub verifier: &'a dyn CandidateVerifier,
+pub(crate) struct ScanRequest<'a> {
+    pub(crate) scan: &'a Scan,
+    pub(crate) snapshot: &'a Snapshot,
+    pub(crate) storage: &'a Arc<BufferPool>,
+    pub(crate) bounds: TemporalBounds,
+    pub(crate) memory: &'a Arc<MemoryBudget>,
+    pub(crate) cancellation: &'a CancellationToken,
+    /// The database the scan's query reads, as the read law filtered it.
+    pub(crate) read: &'a crate::DatabaseSnapshot,
+    /// Resolves the partition's temporal basis exactly as the scan will.
+    pub(crate) verifier: &'a dyn CandidateVerifier,
 }
 
 impl<'a> ScanRequest<'a> {
     /// Resolves complete histories for the admitted candidates of this scan.
-    pub fn resolve_point<W: Copy>(&self, history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
+    pub(crate) fn resolve_point<W: Copy>(&self, history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
         let basis = self.verifier.temporal_basis(self.bounds.system_time.upper())?;
         resolve_located_point_in(history, self.bounds, self.scan.clamp_valid_time, basis)
     }
-
-    pub fn iid_scope(&self) -> Option<IidScope<'a>> {
-        self.candidate_iids.map(IidScope::Arrow).or_else(|| self.scan.access.points().map(IidScope::Set))
-    }
 }
 
-#[async_trait]
-pub trait CandidateVerifier: Send + Sync {
-    #[doc(hidden)]
-    fn temporal_basis(&self, _exclusive_cap: rtdb_value::timestamp::Timestamp) -> Result<Option<rtdb_fold_core::temporal::basis::Basis>> {
-        Ok(None)
-    }
-
-    /// The IIDs whose visible version at the scan's cut satisfies every predicate of the scan, or `None` where this verifier cannot say.
-    async fn retain_visible(&self, _iids: &CandidateIids) -> Result<Option<CandidateIids>> { Ok(None) }
+/// The scan's temporal basis for the partition a point read resolves within.
+pub(crate) trait CandidateVerifier: Send + Sync {
+    fn temporal_basis(&self, exclusive_cap: rtdb_value::timestamp::Timestamp) -> Result<Option<rtdb_fold_core::temporal::basis::Basis>>;
 }
 
 #[derive(Clone)]
-pub enum SearchRowLocation {
+pub(crate) enum SearchRowLocation {
     Persisted { trie: TrieKey, page: u32, row: u32 },
     Live(RowSource),
 }
 
-impl SearchRowLocation {
-    pub(crate) fn persisted_page(&self) -> Option<(&TrieKey, u32)> {
-        match self {
-            Self::Persisted { trie, page, .. } => Some((trie, *page)),
-            Self::Live(_) => None,
-        }
-    }
-}
-
 #[derive(Clone)]
-pub struct ResolvedSearchRow {
-    pub version: RowVersion,
-    pub origin: Option<EventOrigin>,
-    pub location: SearchRowLocation,
-    pub visibility: TemporalBounds,
+pub(crate) struct ResolvedSearchRow {
+    pub(crate) version: RowVersion,
+    pub(crate) origin: Option<EventOrigin>,
+    pub(crate) location: SearchRowLocation,
+    pub(crate) visibility: TemporalBounds,
 }
 
-pub struct LocatedHistoryEvent<W> {
-    pub header: EventHeader,
-    pub origin: Option<EventOrigin>,
-    pub location: SearchRowLocation,
-    pub witness: Option<W>,
+pub(crate) struct LocatedHistoryEvent<W> {
+    pub(crate) header: EventHeader,
+    pub(crate) origin: Option<EventOrigin>,
+    pub(crate) location: SearchRowLocation,
+    pub(crate) witness: Option<W>,
 }
 
-pub fn resolve_located_point<W: Copy>(history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>, bounds: TemporalBounds,
+#[cfg(test)]
+fn resolve_located_point<W: Copy>(history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>, bounds: TemporalBounds,
     clamp_valid_time: bool, _memory: &Arc<MemoryBudget>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
     resolve_located_point_in(history, bounds, clamp_valid_time, None)
 }
@@ -128,80 +106,6 @@ fn resolve_located_point_in<W: Copy>(mut history: BTreeMap<Iid, Vec<LocatedHisto
         }
     }
     Ok(Some(visible))
-}
-
-#[derive(Clone)]
-pub enum IndexAsk<'a> {
-    Match(MatchAsk<'a>),
-    Ordered,
-    Nearest { column: &'a str, probe: &'a Expr, limit: &'a Expr },
-    Spatial {
-        column: &'a str,
-        predicate: rtdb_lang::spatial::Predicate,
-        region: &'a Expr,
-    },
-    Points(&'a BTreeSet<Iid>),
-}
-
-#[derive(Clone, Copy)]
-pub enum MatchAsk<'a> {
-    Candidates,
-    Answers { column: &'a str, query: &'a PreparedSearchQuery },
-}
-
-#[derive(Clone, Copy)]
-pub enum IndexSupport {
-    Unsupported,
-    Snapshot,
-    Captured,
-}
-
-pub enum Narrowing<'a> {
-    Candidates(CandidateIids),
-    Rows(RowNarrowing),
-    #[doc(hidden)]
-    _Phantom(std::marker::PhantomData<&'a ()>),
-}
-
-impl Narrowing<'_> {
-    pub fn from_iids(iids: BTreeSet<Iid>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        CandidateIids::from_set(iids, memory).map(Self::Candidates)
-    }
-}
-
-pub enum RowNarrowing {
-    Points(Vec<ResolvedSearchRow>),
-    Match(MatchAnswers),
-}
-
-/// Consults an index over the partition in the request. The primary scan resolves candidate IIDs and applies its predicates.
-#[async_trait]
-pub trait IndexAccess: Send + Sync {
-    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport;
-    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>>;
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct IndexSet<'a> {
-    pub(crate) indexes: &'a [Arc<dyn IndexAccess>],
-}
-
-impl<'a> IndexSet<'a> {
-    pub(crate) fn supports(&self, index: &dyn IndexAccess, ask: &IndexAsk<'_>) -> bool {
-        match index.serves(ask) {
-            IndexSupport::Unsupported => false,
-            IndexSupport::Snapshot | IndexSupport::Captured => true,
-        }
-    }
-
-    pub(crate) async fn narrow(self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
-        for index in self.indexes {
-            if self.supports(index.as_ref(), ask) && let Some(narrowed) = index.narrow(request, ask).await? {
-                return Ok(Some(narrowed));
-            }
-        }
-        Ok(None)
-    }
 }
 
 pub(crate) struct ExecutionConstants<'a> {

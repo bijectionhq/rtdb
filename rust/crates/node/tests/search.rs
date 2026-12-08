@@ -1,7 +1,6 @@
 use rtdb_store::ObjectRead;
-use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+use std::sync::Arc;
 
-use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{NodeOptions, NodeServices};
 use rtdb_session::connection::AutonomousTxOptions;
@@ -50,7 +49,7 @@ async fn placed(options: NodeOptions, services: SearchServices) -> Placed {
 async fn a_database_without_side_index_plugins_builds_entity_history() {
     let mut services = services();
     services.artefacts.clear();
-    services.node.indexes.clear();
+    services.node.side_indexes = Arc::new(rtdb_query::SideIndexes::empty());
     let placed = placed(options(), services).await;
     let table = TableRef::new("public", "docs");
     assert!(committed(&placed.transact("xtdb", vec![
@@ -193,30 +192,10 @@ async fn the_lane_records_a_search_file_on_every_settled_trie_of_an_indexed_tabl
     placed.stop().await;
 }
 
-struct Counting { inner: rtdb_search::SearchAccelerator, narrowed: std::sync::atomic::AtomicUsize }
-#[async_trait]
-impl IndexAccess for Counting {
-    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
-        match ask {
-            IndexAsk::Match(MatchAsk::Candidates) => IndexSupport::Snapshot,
-            _ => IndexSupport::Unsupported,
-        }
-    }
-
-    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
-        let narrowed = self.inner.narrow(request, ask).await?;
-        if narrowed.is_some() { self.narrowed.fetch_add(1, Ordering::Relaxed); }
-        Ok(narrowed)
-    }
-}
-
 #[tokio::test]
 async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_every_basis() {
     let options = options();
-    let counting = Arc::new(Counting { inner: rtdb_search::SearchAccelerator::new(&rtdb_unit_store::artefact_io::LocalArtefactStager), narrowed: Default::default() });
-    let mut services = services();
-    services.node.indexes = vec![counting.clone()];
-    let placed = placed(options, services).await;
+    let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
@@ -293,7 +272,6 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     assert_eq!(compared, 63);
     assert!(answers["overdue"].len() > 2 && answers["overdue"].iter().any(|ids| !ids.is_empty()), "the bases disagree, so the test can tell versions apart: {answers:?}");
     assert_eq!(answers["absent"], std::collections::BTreeSet::from([Vec::new()]));
-    assert!(counting.narrowed.load(Ordering::Relaxed) >= compared, "every MATCH scan was narrowed");
     drop(session);
     placed.stop().await;
 }
@@ -630,7 +608,6 @@ async fn a_ranked_limit_returns_the_same_rows_as_ranking_everything_and_keeping_
     placed.stop().await;
 }
 
-use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing, ScanRequest};
 
 #[tokio::test]
 async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_returns() {

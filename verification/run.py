@@ -1312,7 +1312,6 @@ def main():
         "rust/crates/search/src/lib.rs",
         "rust/crates/query/src/cursor.rs",
         "rust/crates/plan/src/optimize.rs",
-        "rust/crates/search/src/accelerate.rs",
         "rust/crates/lang/src/functions/search.rs",
         "rust/crates/eval/src/run.rs",
         "rust/crates/query/src/accelerate.rs",

@@ -25,15 +25,12 @@ mod analysis;
 mod join_statistics;
 mod query_cpu;
 
-pub use accelerate::{CandidateVerifier, ResolvedSearchRow, IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing, RowNarrowing, ScanRequest, SearchRowLocation};
 pub use side_index::{
     DamageCause, Decline, DeclineCounts, DeclinePolicy, IndexAnswer, IndexReader, OrderedEntry, OrderedStream,
     PartitionReadContext, PartitionRoute, ReadOutcome, RepairNotice, RepairNotifier, SIDE_INDEX_DECLINE_METRIC,
     SideIndexPlugin, SideIndexes,
 };
-pub use accelerate::{LocatedHistoryEvent, resolve_located_point};
 mod entity_history;
-pub use entity_history::{HistoryObject, table_point_rows, uncovered_history_iids};
 pub use context::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};
 pub use scan::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};

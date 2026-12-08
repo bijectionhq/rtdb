@@ -6,7 +6,6 @@
 //! The crate reaches no object store, file system or async runtime itself: its builder port stages bytes through the
 //! host stager the derived lane supplies, and section pages are read through a `CowTree` page reader.
 
-pub mod accelerate;
 #[allow(dead_code)]
 mod domain;
 pub mod key;
@@ -19,7 +18,6 @@ mod seek;
 
 use rtdb_value::error::Anomaly;
 
-pub use accelerate::OrderedIndexAccelerator;
 pub use key::{Atom, AtomRef, Family, KeyCodec, Scalar};
 pub use plugin::{
     ClaimBoundValue, ClaimOp, DESCRIPTOR as ORDERED_DESCRIPTOR, ORDERED_FORMAT, ORDERED_KIND,

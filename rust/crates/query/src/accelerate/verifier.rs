@@ -1,20 +1,18 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_fold_persisted::{catalog::TrieState, snapshot::Snapshot};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_plan::{Expr, Scan, Schema};
-use rtdb_columnar::BatchCursor;
-use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PointPages, PointRowRead, PreparedSearchQuery, ScanCounts, ScanObservation, gather_with_funded_columns, resolved_match_column};
-use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
+use rtdb_plan::Scan;
+use rtdb_query_scan::{ConstantEvaluator, PointPages, PointRowRead, PreparedSearchQuery, ScanCounts, ScanObservation, gather_with_funded_columns, resolved_match_column};
+use rtdb_value::{error::{Anomaly, Result}, time::EventOp, timestamp::Timestamp};
 
-use crate::{context::Execution, invalid, scan::{admission::ScanAdmission, include_iid, open::{PrimaryPartition, open_primary_partition}}};
+use crate::{context::Execution, invalid};
 
 use super::ExecutionConstants;
 
-/// Runs the scan itself over one partition, restricted to a batch of IIDs, its predicates applied as the scan's filter applies them; narrowing is skipped because the IIDs are fixed.
+/// One partition's scan as its point read resolves and gathers named IIDs through the intrinsic entity history.
 pub(crate) struct ScanVerifier<'a> {
     pub(crate) scan: &'a Scan,
     pub(crate) execution: &'a Execution,
@@ -22,76 +20,28 @@ pub(crate) struct ScanVerifier<'a> {
     pub(crate) pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>,
     pub(crate) partition: &'a Snapshot,
     pub(crate) storage: &'a Arc<BufferPool>,
-    pub(crate) canonical_entity_iids: bool,
     pub(crate) observation: Arc<dyn ScanObservation>,
 }
 
-#[async_trait]
-impl crate::CandidateVerifier for ScanVerifier<'_> {
+impl crate::accelerate::CandidateVerifier for ScanVerifier<'_> {
     fn temporal_basis(&self, exclusive_cap: Timestamp) -> Result<Option<rtdb_fold_core::temporal::basis::Basis>> {
         self.execution.context.catalog.database(&self.scan.table.name.database)?
             .for_window(exclusive_cap)
     }
-
-    async fn retain_visible(&self, iids: &CandidateIids) -> Result<Option<CandidateIids>> {
-        let memory = &self.execution.context.memory;
-        let iids = iids.clone().retain(|iid| self.within_pushdowns(iid), memory)?;
-        if iids.is_empty() { return Ok(Some(iids)); }
-        let mut scan = self.scan.clone();
-        let required: BTreeSet<_> = scan.predicates.iter().flat_map(Expr::referenced_columns).collect();
-        scan.columns.retain(|field| required.contains(&field.id));
-        if let Some(matches) = scan.access.matches_mut() { matches.retain(|evaluated| required.contains(&evaluated.id)); }
-        scan.access.set_claim(None);
-        let iid_at = include_iid(&mut scan)?;
-        let schema = Schema::new(scan.columns.clone())?;
-        let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
-        scan.access.clear_points();
-        let mut cursor = self.open_primary(scan, Some(&iids)).await?;
-        let _visibility = memory.reserve(256usize.saturating_add(iids.len()))?;
-        let mut visible = vec![false; iids.len()];
-        while let Some(batch) = cursor.next_batch().await? {
-            let rtdb_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
-                return Err(invalid("verifier-iid", "Verified scan returned no IID array"));
-            };
-            let resolved = rtdb_columnar::IidView::new(array.as_ref())?;
-            let selection = match &predicate {
-                Some(predicate) => Some(rtdb_query_operators::expressions::predicate_selection(&batch, predicate, &schema, &self.execution.expressions()).await?),
-                None => None,
-            };
-            for row in 0..batch.len {
-                if selection.as_ref().is_some_and(|selection| !selection.contains(row)) { continue; }
-                let position = iids.position(resolved.get(row)?).ok_or_else(|| invalid("verifier-iid", "Verified scan returned an IID outside its candidate selection"))?;
-                visible[position] = true;
-            }
-        }
-        drop(cursor);
-        Ok(Some(iids.select_visible(&visible, memory)?))
-    }
 }
 
 impl ScanVerifier<'_> {
-    async fn open_primary(&self, scan: Scan, candidates: Option<&CandidateIids>) -> Result<PrimaryPartition> {
-        let admission = ScanAdmission::normalize(scan, &self.execution.context.catalog, std::slice::from_ref(self.partition),
-            self.execution.parameters.as_parameters(), candidates)?;
-        Box::pin(open_primary_partition(admission, self.execution, self.partition, self.storage,
-            self.constants, self.pushdowns.clone())).await
-    }
-
     /// Whether an erase of the database's lineage hides `row`: a resolved version at or below its iid's `t_e` leaves
     /// the entity absent at this cut, since every version older than it is erased too.
-    pub(super) fn erased(&self, row: &crate::ResolvedSearchRow) -> bool {
+    pub(super) fn erased(&self, row: &crate::accelerate::ResolvedSearchRow) -> bool {
         self.partition.lineage_erasures().table(&self.scan.table.name.table)
             .is_some_and(|masks| masks.erases(row.version.iid, row.version.system_from, row.version.ordinal()))
     }
 
-    fn within_pushdowns(&self, iid: Iid) -> bool {
-        self.pushdowns.as_ref().is_none_or(|pushdowns| pushdowns.iid_matches(&self.scan.columns, iid, self.canonical_entity_iids))
-    }
-
-    pub(crate) async fn gather_search_rows(&self, scan: &Scan, rows: &[crate::ResolvedSearchRow],
+    pub(crate) async fn gather_search_rows(&self, scan: &Scan, rows: &[crate::accelerate::ResolvedSearchRow],
         point_pages: Option<&PointPages>)
         -> Result<rtdb_columnar::ColumnBatch> {
-        use crate::SearchRowLocation;
+        use crate::accelerate::SearchRowLocation;
         use futures::TryStreamExt;
 
         let table = &scan.table.name.table;

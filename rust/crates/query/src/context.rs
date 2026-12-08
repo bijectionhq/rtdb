@@ -637,15 +637,14 @@ pub struct QueryHost {
     /// The clock deadlines and delivery are measured on; absent, the default database's buffer pool's.
     pub monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
     pub wall: Option<Arc<dyn rtdb_effects::WallClock>>,
-    /// The access paths scans consult before opening; see `IndexAccess`.
-    pub indexes: Arc<[Arc<dyn crate::IndexAccess>]>,
+    /// The side-index plug-ins whose claims and read ports scans consult before opening (Pass K §2).
     pub side_indexes: Arc<crate::SideIndexes>,
 }
 
 impl QueryHost {
     /// A host with no effects, no wall clock and no derived index: the bare engine a tool or test runs.
     pub fn detached() -> Self {
-        Self { entropy: None, monotonic: None, wall: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()) }
+        Self { entropy: None, monotonic: None, wall: None, side_indexes: Arc::new(crate::SideIndexes::empty()) }
     }
 
     /// A detached host drawing entropy and monotonic time from `effects`.
@@ -845,15 +844,10 @@ impl QueryContext {
         context.catalog.restricted_table = Some((table, selection));
         context.catalog.virtual_providers = crate::VirtualProviders::default();
         context.catalog.fragmenter = None;
-        context.host.indexes = Arc::from(Vec::new());
+        context.host.side_indexes = Arc::new(crate::SideIndexes::empty());
         self
     }
 
-
-    pub(crate) fn indexes_for<'a>(&'a self, _database: &str, partition: &Snapshot) -> Result<crate::accelerate::IndexSet<'a>> {
-        let indexes = if partition.trie_catalog().fork_capped() { &[][..] } else { &self.host.indexes[..] };
-        Ok(crate::accelerate::IndexSet { indexes })
-    }
 
     /// Holds the selected catalogs from before the first read through answer production.
     pub async fn reading<T>(self: &Arc<Self>, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
@@ -1376,14 +1370,6 @@ mod accelerator_tests {
 
     use super::*;
 
-    struct Index;
-
-    #[async_trait::async_trait]
-    impl crate::IndexAccess for Index {
-        fn serves(&self, _: &crate::IndexAsk<'_>) -> crate::IndexSupport { crate::IndexSupport::Snapshot }
-        async fn narrow<'a>(&'a self, _: crate::ScanRequest<'a>, _: &crate::IndexAsk<'_>) -> Result<Option<crate::Narrowing<'a>>> { Ok(None) }
-    }
-
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 
     fn view(capped: &[bool]) -> Arc<TrieCatalog> {
@@ -1393,27 +1379,17 @@ mod accelerator_tests {
         Arc::new(TrieCatalog::default().with_live_tries(docs(), tries, Timestamp(10)).unwrap())
     }
 
-    fn context(partitions: Vec<Snapshot>) -> Arc<QueryContext> {
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
-        let reads = partitions.into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect();
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, crate::open_source))])).unwrap();
-        let host = QueryHost { indexes: Arc::from([Arc::new(Index) as Arc<dyn crate::IndexAccess>]), ..QueryHost::detached() };
-        let cancellation = CancellationToken::new();
-        QueryContext::hosted(catalog, host, crate::Observation::unobserved(), crate::ReadSettings::at(Timestamp(10), "UTC"), MemoryBudget::new(1 << 20), QueryOptions::default(), &cancellation, &cancellation).unwrap()
-    }
-
     #[test]
-    fn a_partitions_indexes_return_once_its_capped_files_are_gone_while_another_partition_is_still_capped() {
+    fn a_partitions_side_indexes_return_once_its_capped_files_are_gone_while_another_partition_is_still_capped() {
         let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap().value().snapshot();
         let (first, second) = (empty.clone().with_trie_catalog(view(&[true, false])), empty.with_trie_catalog(view(&[true, true])));
-        let before = context(vec![first.clone(), second.clone()]);
-        assert_eq!(before.indexes_for("xtdb", &first).unwrap().indexes.len(), 0, "a capped partition reads without its indexes");
+        let side_indexes = crate::scan::open::side_indexes_apply;
+        assert!(!side_indexes(&first), "a capped partition reads without its indexes");
         assert_eq!(first.trie_catalog().restoring_indexes().table(&docs()), 1);
 
         let first = first.with_trie_catalog(view(&[false, false]));
-        let after = context(vec![first.clone(), second.clone()]);
-        assert_eq!(after.indexes_for("xtdb", &first).unwrap().indexes.len(), 1, "the rewritten partition has its indexes back");
-        assert_eq!(after.indexes_for("xtdb", &second).unwrap().indexes.len(), 0, "the other partition waits for its own rewrites");
+        assert!(side_indexes(&first), "the rewritten partition has its indexes back");
+        assert!(!side_indexes(&second), "the other partition waits for its own rewrites");
         assert!(first.trie_catalog().restoring_indexes().is_empty());
         assert_eq!(second.trie_catalog().restoring_indexes().remaining(), 2);
     }

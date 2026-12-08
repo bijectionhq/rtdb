@@ -45,7 +45,8 @@ pub struct ResolveContext {
     pub storage: Arc<BufferPool>,
     pub memory: Arc<MemoryBudget>,
     pub query_options: QueryOptions,
-    pub indexes: Arc<[Arc<dyn rtdb_query::IndexAccess>]>,
+    /// The side-index plug-ins the resolver's statement scans claim through and read.
+    pub side_indexes: Arc<rtdb_query::SideIndexes>,
     pub cancellation: CancellationToken,
     pub default_tz: String,
     pub authorization: Arc<dyn TransactionAuthorization>,
@@ -56,13 +57,13 @@ pub struct ResolveContext {
 impl ResolveContext {
     fn query_context(&self, read: Read, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
         let capture = OverlaidCapture::single(self.database.clone(), read, Arc::clone(&self.storage))?;
-        self.query_context_over(&capture, time, timezone, parent, Arc::clone(&self.indexes))
+        self.query_context_over(&capture, time, timezone, parent, Arc::clone(&self.side_indexes))
     }
-    /// [`Self::query_context`] of the overlaid read `capture`, its scans consulting `indexes`: across shards
+    /// [`Self::query_context`] of the overlaid read `capture`, its scans consulting `side_indexes`: across shards
     /// (SHARD-v1 §4), every shard's part.
-    fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>, indexes: Arc<[Arc<dyn rtdb_query::IndexAccess>]>) -> Result<Arc<QueryContext>> {
+    fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>, side_indexes: Arc<rtdb_query::SideIndexes>) -> Result<Arc<QueryContext>> {
         let catalog = CatalogSnapshot::overlaid(capture, rtdb_query::open_source);
-        let host = QueryHost { indexes, ..QueryHost::detached() };
+        let host = QueryHost { side_indexes, ..QueryHost::detached() };
         let observation = rtdb_query::Observation { tracer: self.tracer.clone(), parent, ..rtdb_query::Observation::unobserved() };
         QueryContext::hosted(catalog, host, observation, rtdb_query::ReadSettings::at(time, timezone), Arc::clone(&self.memory), self.query_options.clone(), &self.cancellation, &self.cancellation)
     }
@@ -250,7 +251,7 @@ mod tests {
         let resolve = ResolveContext {
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
-            indexes: Default::default(),
+            side_indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -352,7 +353,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            indexes: Default::default(), cancellation: CancellationToken::new(),
+            side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -385,7 +386,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            indexes: Default::default(), cancellation: CancellationToken::new(),
+            side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };

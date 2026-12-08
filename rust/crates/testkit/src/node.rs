@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_unit_store::artefact_io::LocalArtefactStager;
 use rtdb_observe::CatalogMetrics;
 use rtdb_auth::AuthUsers;
-use rtdb_query::IndexAccess;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
@@ -14,11 +12,6 @@ pub fn local_services(
     catalog_users: Arc<dyn AuthUsers>,
     catalog_metrics: Arc<dyn CatalogMetrics>,
 ) -> NodeServices {
-    let search = rtdb_search::SearchRuntime::new(256 << 20, &LocalArtefactStager);
-    let indexes: Vec<Arc<dyn IndexAccess>> = vec![
-        search.accelerator(),
-        Arc::new(rtdb_vector::VectorAccelerator::default()),
-    ];
     NodeServices {
         cpu: None,
         entropy: Some(rtdb_effects::system::entropy()),
@@ -30,7 +23,6 @@ pub fn local_services(
         execution_observer: None,
         tracer: None,
         scan_fragmenter: None,
-        indexes,
         side_indexes: Arc::new(rtdb_query::SideIndexes::new([
             rtdb_search::search_plugin(),
             rtdb_vector::vector_plugin(),
@@ -47,14 +39,13 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
             storage: Arc::clone(input.files.engine_files()),
             memory: input.memory,
             query_options: input.query_options,
-            indexes: input.indexes,
+            side_indexes: input.side_indexes,
             cancellation: input.cancellation,
             default_tz: input.default_timezone,
             authorization: input.authorization,
             execution_observer: input.execution_observer,
             tracer: input.tracer,
         })),
-        ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new()),
     };
     Node::open_with_memory(options, services, memory, assembly).await
 }

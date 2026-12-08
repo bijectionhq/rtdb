@@ -3,15 +3,15 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 use futures::{FutureExt, TryStreamExt};
 use rtdb_query_scan::IidScope;
 use rtdb_format::entity_history::{self, HistoryRoot};
-use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
+use rtdb_fold_persisted::catalog::TrieState;
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use {rtdb_value::{coord::Version, error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, time::{EventHeader, EventOp}, id::Iid}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, id::Iid}, rtdb_budget::memory::MemoryBudget};
 
-use crate::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
+use crate::accelerate::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
 
-pub struct HistoryObject<'a> {
+pub(crate) struct HistoryObject<'a> {
     storage: &'a BufferPool,
     key: ObjectKey,
     memory: &'a Arc<MemoryBudget>,
@@ -19,7 +19,7 @@ pub struct HistoryObject<'a> {
 }
 
 impl<'a> HistoryObject<'a> {
-    pub async fn open(request: &ScanRequest<'a>, key: ObjectKey, size: i64) -> Result<Self> {
+    pub(crate) async fn open(request: &ScanRequest<'a>, key: ObjectKey, size: i64) -> Result<Self> {
         let storage = request.storage.as_ref();
         let full = if storage.object_store().supports_scan_ranges(&key) {
             None
@@ -34,7 +34,7 @@ impl<'a> HistoryObject<'a> {
         Ok(Self { storage, key, memory: request.memory, full })
     }
 
-    pub async fn read(&self, range: Range<u64>) -> Result<CacheLease> {
+    pub(crate) async fn read(&self, range: Range<u64>) -> Result<CacheLease> {
         if let Some(bytes) = &self.full {
             let range = usize::try_from(range.start).ok().zip(usize::try_from(range.end).ok()).map(|(start, end)| start..end)
                 .ok_or_else(|| Anomaly::fault("rtdb.query/history-length", "Entity history range exceeds addressable memory"))?;
@@ -44,7 +44,8 @@ impl<'a> HistoryObject<'a> {
     }
 }
 
-pub async fn table_point_rows(request: &ScanRequest<'_>, keys: &BTreeSet<Iid>) -> Result<Option<Vec<ResolvedSearchRow>>> {
+#[cfg(test)]
+pub(crate) async fn table_point_rows(request: &ScanRequest<'_>, keys: &BTreeSet<Iid>) -> Result<Option<Vec<ResolvedSearchRow>>> {
     table_point_rows_with_pages(request, keys, None).await
 }
 
@@ -177,79 +178,3 @@ pub(crate) fn charge_history(charge: &mut Arc<rtdb_budget::memory::MemoryReserva
 }
 
 pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query/cancelled", "Entity history read cancelled") }
-
-/// `None` when more than `limit` IIDs, or more events than their budget, are uncovered.
-pub async fn uncovered_history_iids(request: &ScanRequest<'_>, covered: &BTreeSet<Version>,
-    scope: Option<IidScope<'_>>, limit: usize) -> Result<Option<BTreeSet<Iid>>> {
-    read_uncovered(request, covered, scope, limit).await
-}
-
-pub(crate) async fn visit_trie_events(request: &ScanRequest<'_>, slug: &rtdb_columnar::object_keys::TableSlug,
-    trie: &CatalogTrie, scope: Option<IidScope<'_>>, max_rows: usize,
-    mut visit: impl FnMut(LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool> + Send) -> Result<Option<usize>> {
-    let Some(record) = trie.intrinsic_artefact(rtdb_fold_persisted::derived::entity_history::DESCRIPTOR) else {
-        return crate::scan::primary_point_events(request, slug, trie, scope, max_rows, false, None, visit).await;
-    };
-    let key = trie.artefact_key(slug, record)?;
-    let root = HistoryRoot::decode(record.stats(), record.file_size())?;
-    let file = HistoryObject::open(request, key, record.file_size()).await?;
-    let directory = file.read(root.range()).await?;
-    let _directory = request.memory.reserve(directory.as_slice().len().saturating_mul(2).saturating_add(4096))?;
-    let ranges = entity_history::ranges_matching(directory.as_slice(), root, entity_history::owner(slug, &trie.key),
-        |first, last| scope.is_none_or(|scope| scope.intersects(first, last)))?;
-    let mut inspected = 0usize;
-    for range in ranges {
-        if request.cancellation.is_cancelled() { return Err(cancelled()); }
-        inspected = inspected.saturating_add(range.rows as usize);
-        if inspected > max_rows { return Ok(None); }
-        let bytes = file.read(range.range()).await?;
-        let _decoded = request.memory.reserve(bytes.as_slice().len().saturating_mul(4).saturating_add(4096))?;
-        let page = range.read(arrow_buffer::Buffer::from(bytes::Bytes::from_owner(bytes)))?;
-        for row in 0..range.rows as usize {
-            let (header, origin) = page.event(row)?;
-            if scope.is_some_and(|keys| !keys.contains(&header.iid)) || trie.hides(&header) { continue; }
-            let event = LocatedHistoryEvent { header, origin, witness: None, location: SearchRowLocation::Persisted {
-                trie: trie.key.clone(), page: range.page, row: range.first_row + row as u32,
-            }};
-            if !visit(event, page.entity_key(row))? { return Ok(None); }
-        }
-    }
-    Ok(Some(inspected))
-}
-
-async fn read_uncovered(request: &ScanRequest<'_>, covered: &BTreeSet<Version>,
-    scope: Option<IidScope<'_>>, limit: usize) -> Result<Option<BTreeSet<Iid>>> {
-    if request.cancellation.is_cancelled() { return Err(cancelled()); }
-    let table = &request.scan.table.name.table;
-    let mut iids = BTreeSet::new();
-    let mut charge = request.memory.reserve(4096)?;
-    let budget = limit.saturating_mul(32);
-    let Some(entry) = request.snapshot.table_entry(table) else { return Ok(Some(iids)); };
-    let mut nominate = |header: EventHeader| -> Result<bool> {
-        if header.op != EventOp::Put || header.system_from >= request.bounds.system_time.upper()
-            || header.valid_time.lower() >= request.bounds.valid_time.upper()
-            || header.valid_time.upper() <= request.bounds.valid_time.lower()
-            || scope.is_some_and(|keys| !keys.contains(&header.iid)) {
-            return Ok(true);
-        }
-        if !iids.contains(&header.iid) {
-            if iids.len() == limit { return Ok(false); }
-            charge_history(&mut charge, iids.len() + 1, 0)?;
-            iids.insert(header.iid);
-        }
-        Ok(true)
-    };
-    let mut inspected = 0usize;
-    for trie in request.snapshot.trie_catalog().iter_tries(table).filter(|trie| trie.state == TrieState::Live) {
-        let is_l0 = trie.key.level() == 0;
-        let block = trie.key.through();
-        if is_l0 && covered.contains(&block) { continue; }
-        if scope.is_some_and(|keys| !keys.iter().any(|key| path_contains(trie.key.part(), key))) { continue; }
-        let Some(rows) = visit_trie_events(request, &entry.slug, trie, scope, budget.saturating_sub(inspected), |event, _| {
-            if event.origin.is_some_and(|origin| covered.contains(&origin.source())) { return Ok(true); }
-            nominate(event.header)
-        }).await? else { return Ok(None); };
-        inspected = inspected.saturating_add(rows);
-    }
-    Ok(Some(iids))
-}

@@ -1494,30 +1494,6 @@ async fn an_updated_row_is_valid_from_the_transaction_time_to_the_end_of_the_ver
     }).await.unwrap();
 }
 
-#[derive(Default)]
-struct OrderedIndexReads(std::sync::Mutex<Vec<Option<usize>>>);
-
-#[async_trait]
-impl rtdb_query::IndexAccess for OrderedIndexReads {
-    fn serves(&self, ask: &rtdb_query::IndexAsk<'_>) -> rtdb_query::IndexSupport {
-        match ask {
-            rtdb_query::IndexAsk::Match(rtdb_query::MatchAsk::Candidates) => rtdb_query::IndexSupport::Snapshot,
-            _ => rtdb_query::IndexSupport::Unsupported,
-        }
-    }
-
-    async fn narrow<'a>(&'a self, request: rtdb_query::ScanRequest<'a>, _: &rtdb_query::IndexAsk<'_>) -> Result<Option<rtdb_query::Narrowing<'a>>> {
-        if request.scan.table.name.table == TableRef::new("public", "orders") {
-            self.0.lock().unwrap().push(request.iid_scope().map(rtdb_query_scan::IidScope::len));
-        }
-        Ok(None)
-    }
-}
-
-impl OrderedIndexReads {
-    fn take(&self) -> Vec<Option<usize>> { std::mem::take(&mut *self.0.lock().unwrap()) }
-}
-
 async fn index_sql(session: &mut NativeSession<NativeSessionService<Node>>, statement: &str) -> rtdb_value::timestamp::Timestamp {
     let result = session.state_mut().execute_tx(
         vec![TxOp::Sql { sql: statement.into(), args: None }.into()], AutonomousTxOptions::default(),
@@ -1662,8 +1638,7 @@ async fn ordered_index_declaration_if_not_exists_preserves_the_definition() {
 
 #[tokio::test]
 async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_basis() {
-    let observer = Arc::new(OrderedIndexReads::default());
-    let placed = placed_observing(observer.clone()).await;
+    let placed = placed_ordered().await;
     let node = &placed.node;
     let mut session = node.session("xtdb", placed::principal()).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_by_customer ON orders (customer, priority, _id)").await;
@@ -1679,37 +1654,29 @@ async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_ba
 
     let warm = "SELECT _id FROM orders WHERE customer = 'a' ORDER BY priority, _id LIMIT 1";
     assert_eq!(rows(session.query_sql(warm, vec![]).await.unwrap()).await, [vec![Value::I64(1)]]);
-    assert!(observer.take().is_empty());
 
     let bounded = "SELECT _id FROM orders WHERE customer = 'a' ORDER BY priority, _id LIMIT ? OFFSET ?";
     assert_eq!(rows(session.query_sql(bounded, vec![Value::I64(2), Value::I64(1)]).await.unwrap()).await,
         [vec![Value::I64(2)], vec![Value::I64(4)]]);
-    assert!(observer.take().is_empty());
 
     index_sql(&mut session, "UPDATE orders SET priority = 9 WHERE _id = 1").await;
     index_sql(&mut session, "DELETE FROM orders WHERE _id = 2").await;
     index_sql(&mut session, "INSERT INTO orders RECORDS {_id: 7, customer: 'a', priority: 2}").await;
     let current = "SELECT _id FROM orders WHERE customer = 'a' AND priority >= 2 ORDER BY priority, _id LIMIT 2";
-    observer.take();
     assert_eq!(rows(session.query_sql(current, vec![]).await.unwrap()).await, [vec![Value::I64(4)], vec![Value::I64(7)]]);
-    assert!(observer.take().is_empty());
 
     let next = "SELECT _id FROM orders WHERE customer = 'a' AND (priority > 2 OR (priority = 2 AND _id > 4)) ORDER BY priority, _id LIMIT 2";
     assert_eq!(rows(session.query_sql(next, vec![]).await.unwrap()).await, [vec![Value::I64(7)], vec![Value::I64(5)]]);
-    assert!(observer.take().is_empty());
 
     let offset = "SELECT _id FROM orders WHERE customer = 'a' ORDER BY priority, _id LIMIT 2 OFFSET 1";
     assert_eq!(rows(session.query_sql(offset, vec![]).await.unwrap()).await, [vec![Value::I64(7)], vec![Value::I64(5)]]);
-    assert!(observer.take().is_empty());
 
     let reverse = "SELECT _id FROM orders WHERE customer = 'a' ORDER BY priority DESC, _id DESC LIMIT 2";
     assert_eq!(rows(session.query_sql(reverse, vec![]).await.unwrap()).await, [vec![Value::I64(1)], vec![Value::I64(6)]]);
-    assert!(observer.take().is_empty());
 
     let old = "SELECT _id FROM orders FOR SYSTEM_TIME AS OF ? WHERE customer = 'a' ORDER BY priority, _id LIMIT 2";
     let at = Value::Timestamp { value: past.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
     assert_eq!(rows(session.query_sql(old, vec![at]).await.unwrap()).await, [vec![Value::I64(1)], vec![Value::I64(2)]]);
-    assert!(observer.take().is_empty());
 
     drop(session);
     placed.stop().await;
@@ -1717,8 +1684,7 @@ async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_ba
 
 #[tokio::test]
 async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_time() {
-    let observer = Arc::new(OrderedIndexReads::default());
-    let placed = placed_observing(observer.clone()).await;
+    let placed = placed_ordered().await;
     let node = &placed.node;
     let mut session = node.session("xtdb", placed::principal()).unwrap();
     index_sql(
@@ -1765,7 +1731,6 @@ async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_tim
         .await
         .unwrap();
     assert!(revised.committed());
-    observer.take();
 
     let current = "SELECT _id, effective FROM orders ORDER BY effective DESC, _id DESC LIMIT 2";
     assert_eq!(
@@ -1775,7 +1740,6 @@ async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_tim
             vec![Value::I64(4), instant(2, "UTC")],
         ]
     );
-    assert!(observer.take().is_empty());
 
     let old = "SELECT _id, effective FROM orders FOR SYSTEM_TIME AS OF ?
                WHERE effective >= ? ORDER BY effective, _id LIMIT 1";
@@ -1790,7 +1754,6 @@ async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_tim
         .await,
         [vec![Value::I64(1), instant(-1, "UTC")],]
     );
-    assert!(observer.take().is_empty());
 
     let continuation = "SELECT _id FROM orders FOR SYSTEM_TIME AS OF ?
                         WHERE effective > ? OR (effective = ? AND _id > 2)
@@ -1806,15 +1769,13 @@ async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_tim
         .await,
         [vec![Value::I64(3)], vec![Value::I64(4)],]
     );
-    assert!(observer.take().is_empty());
     drop(session);
     placed.stop().await;
 }
 
 #[tokio::test]
 async fn ordered_float_keys_sort_signed_zeros_and_keep_nan_out_of_comparisons() {
-    let observer = Arc::new(OrderedIndexReads::default());
-    let placed = placed_observing(observer.clone()).await;
+    let placed = placed_ordered().await;
     let node = &placed.node;
     let mut session = node.session("xtdb", placed::principal()).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_amount ON orders (amount, _id)").await;
@@ -1834,11 +1795,9 @@ async fn ordered_float_keys_sort_signed_zeros_and_keep_nan_out_of_comparisons() 
     let ids = |ids: &[i64]| ids.iter().map(|&id| vec![Value::I64(id)]).collect::<Vec<_>>();
     let all = "SELECT _id FROM orders ORDER BY amount, _id LIMIT 7";
     assert_eq!(rows(session.query_sql(all, vec![]).await.unwrap()).await, ids(&[6, 2, 1, 5, 7, 3, 4]));
-    assert!(observer.take().is_empty(), "the ordered seek should select the rows");
 
     let above = "SELECT _id FROM orders WHERE amount > ? ORDER BY amount DESC, _id DESC LIMIT 1";
     assert_eq!(rows(session.query_sql(above, vec![Value::F64(0.25)]).await.unwrap()).await, ids(&[7]));
-    assert!(observer.take().is_empty(), "NaN cannot occupy an indexed limit slot");
 
     let zeros = "SELECT _id FROM orders WHERE amount = ? ORDER BY amount, _id LIMIT 2";
     assert_eq!(rows(session.query_sql(zeros, vec![Value::F64(0.0)]).await.unwrap()).await, ids(&[2, 1]));
@@ -1848,8 +1807,7 @@ async fn ordered_float_keys_sort_signed_zeros_and_keep_nan_out_of_comparisons() 
 
 #[tokio::test]
 async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
-    let observer = Arc::new(OrderedIndexReads::default());
-    let placed = placed_observing(observer.clone()).await;
+    let placed = placed_ordered().await;
     let node = &placed.node;
     let mut session = node.session("xtdb", placed::principal()).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_key ON orders (customer, priority, _id)").await;
@@ -1864,7 +1822,6 @@ async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
     placed.compact_all("xtdb").await;
     index_sql(&mut session, "UPDATE orders SET payload = 'changed' WHERE _id = 3").await;
 
-    observer.take();
     let query = "SELECT payload, _id FROM orders FOR SYSTEM_TIME AS OF ? WHERE customer = 'a'
                  ORDER BY priority, _id LIMIT 3 OFFSET 1";
     let at = Value::Timestamp { value: past.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
@@ -1873,13 +1830,11 @@ async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
         vec![Value::Utf8("third".into()), Value::I64(1)],
         vec![Value::Null, Value::I64(4)],
     ]);
-    assert!(observer.take().is_empty(), "the index selected IIDs before reading table payload");
     let query = "SELECT payload, _id FROM orders FOR SYSTEM_TIME AS OF ? WHERE customer = 'a'
                  AND payload <> 'second' ORDER BY priority, _id LIMIT 1 OFFSET 1";
     let at = Value::Timestamp { value: past.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
     assert_eq!(rows(session.query_sql(query, vec![at]).await.unwrap()).await,
         [vec![Value::Utf8("third".into()), Value::I64(1)]]);
-    assert!(observer.take().is_empty(), "the index feeds the columnar residual filter");
     let query = "SELECT detail, _id FROM orders FOR SYSTEM_TIME AS OF ? WHERE customer = 'a'
                  ORDER BY priority, _id LIMIT 3 OFFSET 1";
     let at = Value::Timestamp { value: past.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
@@ -1889,7 +1844,6 @@ async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
         vec![record(Value::I64(3), Value::Null), Value::I64(1)],
         vec![Value::Null, Value::I64(4)],
     ]);
-    assert!(observer.take().is_empty(), "the ordered seek supplied the nested payload rows");
     let input = (10..310).map(|id| StructFields::from([
         ("_id".into(), Value::I64(id)), ("customer".into(), Value::Utf8("batch".into())),
         ("priority".into(), Value::I64(id)),
@@ -1902,21 +1856,18 @@ async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
     assert!(commit.committed());
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
-    observer.take();
     let query = "SELECT payload, _id FROM orders WHERE customer = 'batch' AND payload <> 'skip'
                  ORDER BY priority, _id LIMIT 140 OFFSET 20";
     let expected = (10..310).filter(|id| id % 3 != 0).skip(20).take(140)
         .map(|id| vec![Value::Utf8("keep".into()), Value::I64(id)]).collect::<Vec<_>>();
     assert_eq!(rows(session.query_sql(query, vec![]).await.unwrap()).await, expected);
-    assert!(observer.take().is_empty(), "the ordered payload cursor supplied multiple candidate batches");
     drop(session);
     placed.stop().await;
 }
 
 #[tokio::test]
 async fn ordered_index_limits_distinct_visible_keys_in_both_directions() {
-    let observer = Arc::new(OrderedIndexReads::default());
-    let placed = placed_observing(observer.clone()).await;
+    let placed = placed_ordered().await;
     let node = &placed.node;
     let mut session = node.session("xtdb", placed::principal()).unwrap();
 
@@ -1938,25 +1889,21 @@ async fn ordered_index_limits_distinct_visible_keys_in_both_directions() {
             AND (label = 'low' OR label = 'public') ORDER BY key {direction} LIMIT 2");
         assert_eq!(rows(session.query_sql(&query, vec![]).await.unwrap()).await,
             expected.map(|key| vec![Value::Utf8(key.into())]));
-        assert!(observer.take().is_empty(), "the ordered index answered without opening a candidate scan");
     }
 
     let query = "SELECT DISTINCT key FROM orders WHERE world = 4 AND key > 'b'
         AND (label = 'low' OR label = 'public') ORDER BY key LIMIT 1";
     assert_eq!(rows(session.query_sql(query, vec![]).await.unwrap()).await, [vec![Value::Utf8("c".into())]]);
-    assert!(observer.take().is_empty(), "the ordered index answered the continuation");
     let offset = "SELECT DISTINCT key FROM orders WHERE world = 4 AND (label = 'low' OR label = 'public')
         ORDER BY key ASC LIMIT 1 OFFSET 1";
     assert_eq!(rows(session.query_sql(offset, vec![]).await.unwrap()).await, [vec![Value::Utf8("c".into())]]);
-    assert!(observer.take().is_empty());
     drop(session);
     placed.stop().await;
 }
 
 #[tokio::test]
 async fn ordered_distinct_compound_prefix_pages_without_table_payloads() {
-    let observer = Arc::new(OrderedIndexReads::default());
-    let placed = placed_observing(observer.clone()).await;
+    let placed = placed_ordered().await;
     let node = &placed.node;
     let mut session = node.session("xtdb", placed::principal()).unwrap();
     index_sql(
@@ -1986,7 +1933,6 @@ async fn ordered_distinct_compound_prefix_pages_without_table_payloads() {
         ORDER BY tick DESC, document DESC LIMIT 1 OFFSET 1";
     assert_eq!(rows(session.query_sql(reverse, vec![]).await.unwrap()).await,
         [pair(10, "c")]);
-    assert!(observer.take().is_empty(), "compound pages were served from index postings");
     drop(session);
     placed.stop().await;
 }
@@ -2029,8 +1975,7 @@ async fn ordered_index_retires_erased_keys_and_a_dropped_and_recreated_index_ser
 
 #[tokio::test]
 async fn ordered_index_survives_a_restart_and_covers_flushed_lag() {
-    let observer = Arc::new(OrderedIndexReads::default());
-    let placed = placed_observing(observer.clone()).await;
+    let placed = placed_ordered().await;
     let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_key ON orders (priority, _id)").await;
     index_sql(&mut session, "INSERT INTO orders RECORDS {_id: 1, priority: 5}, {_id: 2, priority: 7}").await;
@@ -2045,18 +1990,15 @@ async fn ordered_index_survives_a_restart_and_covers_flushed_lag() {
 
     placed.restart("xtdb").await;
     let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
-    observer.take();
     let query = "SELECT _id FROM orders WHERE priority > 5 ORDER BY priority, _id LIMIT 1";
     assert_eq!(rows(session.query_sql(query, vec![]).await.unwrap()).await, [vec![Value::I64(4)]]);
-    assert!(observer.take().is_empty());
     drop(session);
     placed.stop().await;
 }
 
 #[tokio::test]
 async fn ordered_index_serves_later_pages_after_independent_data_compaction() {
-    let observer = Arc::new(OrderedIndexReads::default());
-    let placed = placed_observing(observer.clone()).await;
+    let placed = placed_ordered().await;
     let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_key ON orders (priority, _id)").await;
     let records = (0..540).map(|id| format!("{{_id: {id}, priority: {id}}}")).collect::<Vec<_>>().join(", ");
@@ -2066,15 +2008,12 @@ async fn ordered_index_serves_later_pages_after_independent_data_compaction() {
 
     let query = "SELECT _id FROM orders WHERE priority >= 520 ORDER BY priority, _id LIMIT 2";
     assert_eq!(rows(session.query_sql(query, vec![]).await.unwrap()).await, [vec![Value::I64(520)], vec![Value::I64(521)]]);
-    assert!(observer.take().is_empty());
 
     let reverse = "SELECT _id FROM orders WHERE priority < 520 ORDER BY priority DESC, _id DESC LIMIT 2";
     assert_eq!(rows(session.query_sql(reverse, vec![]).await.unwrap()).await, [vec![Value::I64(519)], vec![Value::I64(518)]]);
-    assert!(observer.take().is_empty());
 
     let gap = "SELECT _id FROM orders WHERE priority > 519 AND priority < 520 ORDER BY priority, _id LIMIT 1";
     assert!(rows(session.query_sql(gap, vec![]).await.unwrap()).await.is_empty());
-    assert!(observer.take().is_empty());
     drop(session);
     placed.stop().await;
 }
@@ -2182,10 +2121,9 @@ async fn show_transaction_isolation_reads_session_parameter_distinct_from_isolat
     placed.stop().await;
 }
 
-/// A placed node with `xtdb` attached, whose scans report each candidate read of `orders` to `observer`.
-async fn placed_observing(observer: Arc<OrderedIndexReads>) -> Placed {
+/// A placed node with `xtdb` attached, its scans reading through the default side-index plug-ins.
+async fn placed_ordered() -> Placed {
     let clock = TestClock::starting_at(1_000_000);
-    let mut services = Placed::services(clock.clone(), local());
-    services.indexes.push(observer);
+    let services = Placed::services(clock.clone(), local());
     Placed::start_with(Placed::options(), services, clock).await
 }

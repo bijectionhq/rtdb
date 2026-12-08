@@ -5,14 +5,14 @@ use futures::StreamExt;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{ClaimShape, Scan, ScanPath};
-use rtdb_columnar::{BatchCursor, ColumnBatch};
+use rtdb_columnar::ColumnBatch;
 use rtdb_query_operators::join_filters::Pushdowns;
 use rtdb_query_scan::{BoundMerge, CandidateIids, ConstantEvaluator, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, PreparedSearchQuery, ScanFragment, ScanMatch, ScanObservation, ScanPart, ScanParts, basis::bounds};
-use {rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound}, time::TemporalBounds}, rtdb_budget::memory::MemoryReservation};
+use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound}, time::TemporalBounds};
 
 use crate::{Decline, DeclinePolicy, IndexAnswer, OrderedEntry, OrderedStream, PartitionReadContext, PartitionRoute, ReadOutcome,
     accelerate::{ExecutionConstants, SearchQueries,
-    access_path::{AccessPathSelection, PartitionAccess, PrimaryAccess},
+    access_path::{AccessPathSelection, PrimaryAccess},
     point_read::{PointOutcome, PointRead}, verifier::ScanVerifier}, context::Execution, invalid};
 
 use super::{PushdownFilters, ScanCursor, admission::{IidAdmission, ScanAdmission}, bind_partition, persisted_bytes};
@@ -53,33 +53,6 @@ impl ScanProjection {
         PartitionScan::new(read, observation).projected(
             access.matches, access.candidate_iids, self.slots.clone(), join_filter)
     }
-}
-
-pub(crate) struct PrimaryPartition {
-    scan: PartitionScan<Execution>,
-    _reservation: Arc<MemoryReservation>,
-}
-
-#[async_trait::async_trait]
-impl BatchCursor for PrimaryPartition {
-    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { self.scan.next_batch().await }
-}
-
-pub(crate) async fn open_primary_partition(
-    admission: ScanAdmission<'_>, execution: &Execution, snapshot: &Snapshot, storage: &Arc<BufferPool>,
-    constants: &ExecutionConstants<'_>, pushdowns: Option<Arc<Pushdowns>>,
-) -> Result<PrimaryPartition> {
-    let ScanAdmission { scan, iids } = admission;
-    let canonical = scan.access.points().is_none() && iids.candidates().is_none()
-        && pushdowns.as_ref().is_some_and(|filters| filters.needs_entity_iid_proof(&scan.columns))
-        && snapshot.has_canonical_entity_iids(&scan.table.name.table);
-    let reservation = execution.context.memory.reserve(4096)?;
-    let projection = ScanProjection::prepare(&scan, constants).await?;
-    let bounds = bounds(&scan, snapshot, execution).await?;
-    let primary = projection.primary(iids);
-    let read = partition_read(scan, execution, snapshot, storage, bounds, &primary, pushdowns, canonical)?;
-    let scan = projection.open(read, primary, execution.scan_observation(), None);
-    Ok(PrimaryPartition { scan, _reservation: reservation })
 }
 
 fn partition_read(
@@ -132,7 +105,7 @@ impl ScanCursor {
         let fragmenter = if governed_scoped || !accelerate { None } else { execution.context.catalog.fragmenter.clone() };
         let _verifier_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<ScanVerifier<'_>>()))?;
         let verifiers: Vec<_> = database_partitions.iter().map(|partition| ScanVerifier {
-            scan: &scan, execution: &execution, constants: &constants, pushdowns: pushdowns.clone(), partition, storage, canonical_entity_iids, observation: Arc::clone(&observation),
+            scan: &scan, execution: &execution, constants: &constants, pushdowns: pushdowns.clone(), partition, storage, observation: Arc::clone(&observation),
         }).collect();
         let active_claim = accelerate
             .then(|| scan.access.claim())
@@ -163,6 +136,7 @@ impl ScanCursor {
                     .index_declaration(&scan.table.name.table, &claim.declaration_name)
                     .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation);
                 let outcome = match declaration {
+                    Some(_) if !side_indexes_apply(snapshot) => Ok(ReadOutcome::Decline(Decline::NotCovered)),
                     Some(declaration) => {
                         let read_context = PartitionReadContext {
                             database: &scan.table.name.database,
@@ -298,7 +272,7 @@ impl ScanCursor {
                 None => parts.push_back(ScanPart::Local(projection.open(read, primary, Arc::clone(&observation), join_filter.clone()))),
             }
         }
-        let restoring_indexes = if accelerate && !execution.context.host.indexes.is_empty() {
+        let restoring_indexes = if accelerate && !execution.context.side_indexes().is_empty() {
             database_partitions.iter().filter(|partition| partition.trie_catalog().fork_capped())
                 .map(|partition| partition.trie_catalog().restoring_indexes().remaining() as u64).sum()
         } else { 0 };
@@ -322,6 +296,12 @@ impl ScanCursor {
         let parts = ScanParts::new(parts, fragmenter, observation, Arc::clone(&execution.context.memory));
         Ok(Self { parts, _reservation: reservation })
     }
+}
+
+/// Whether a partition's scans read through its side indexes: a fork-capped partition reads without them, exactly,
+/// until its capped files are rewritten, and each partition regains them on its own rewrites.
+pub(crate) fn side_indexes_apply(partition: &Snapshot) -> bool {
+    !partition.trie_catalog().fork_capped()
 }
 
 fn plan_bound_parameters(
@@ -476,10 +456,6 @@ async fn open_index_path(
             PointOutcome::Batch(batch) => return Ok((ScanPath::Points, OpenedPartition::Rows(batch))),
         }
     }
-    let (path, candidates) = match selector.narrow(bounds, iids).await? {
-        PartitionAccess::Full => (AccessPathSelection::primary_path(scan, None), None),
-        PartitionAccess::Points(iids) => (ScanPath::Points, Some(iids)),
-    };
-    let primary = selector.project(bounds, candidates, &projection.queries).await?;
-    Ok((path, OpenedPartition::Primary(primary)))
+    let path = AccessPathSelection::primary_path(scan, iids.candidates());
+    Ok((path, OpenedPartition::Primary(projection.primary(iids))))
 }

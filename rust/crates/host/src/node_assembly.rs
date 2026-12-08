@@ -32,18 +32,9 @@ pub fn default_derived_kinds() -> Result<rtdb_fold_persisted::derived::DerivedKi
     rtdb_fold_persisted::derived::DerivedKinds::new(default_side_indexes()?.builders())
 }
 
-fn default_search() -> Arc<dyn rtdb_query::IndexAccess> {
-    rtdb_search::SearchRuntime::new(256 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager).accelerator()
-}
-
 pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
     NodeServices { transaction_authorization: authorization, clock: Arc::new(rtdb_effects::system::SystemEffects::new()), cpu: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), entropy: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), monotonic: Arc::new(rtdb_effects::system::SystemEffects::new()), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
         scan_fragmenter: None,
-        indexes: [default_search()].into_iter()
-            .chain([
-                Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::IndexAccess>,
-                Arc::new(rtdb_spatial::SpatialIndex),
-            ]).collect(),
         side_indexes: default_side_indexes().expect("built-in side-index plug-ins have distinct KindIds"),
     }
 }
@@ -62,14 +53,13 @@ pub async fn open_with_memory(
             storage: Arc::clone(input.files.engine_files()),
             memory: input.memory,
             query_options: input.query_options,
-            indexes: input.indexes,
+            side_indexes: input.side_indexes,
             cancellation: input.cancellation,
             default_tz: input.default_timezone,
             authorization: input.authorization,
             execution_observer: input.execution_observer,
             tracer: input.tracer,
         })),
-        ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new()),
     };
     Node::open_with_memory(options, services, memory, assembly).await
 }
