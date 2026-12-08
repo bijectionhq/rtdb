@@ -9,12 +9,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import graphlib
 
 CUTS = {
-    'F2 move storage::reclaim to the erasure crate': [('rtdb-storage', 'rtdb-reclaim'), ('rtdb-storage', 'rtdb-crypt')],
     'F4 auth takes its session types down': [('rtdb-auth', 'rtdb-node'), ('rtdb-auth', 'rtdb-tx')],
-    'F5 IoRegion to base': [('rtdb-java-date', 'rtdb-storage')],
     'F6 artefact lane contract into fold': [('rtdb-search', 'rtdb-maintenance'), ('rtdb-vector', 'rtdb-maintenance'), ('rtdb-spatial', 'rtdb-maintenance')],
-    'F7 metrics observers move to their owners': [('rtdb-metrics', d) for d in ('rtdb-maintenance', 'rtdb-storage', 'rtdb-plan', 'rtdb-kafka', 'rtdb-kafka-connect', 'rtdb-pg-source')],
-    'F8 split rtdb-kafka: Connect ingestion out of the log backend': [('rtdb-kafka', 'rtdb-tx')],
+    'F7 metrics observers move to their owners': [('rtdb-metrics', d) for d in ('rtdb-maintenance', 'rtdb-plan')],
     'F9 tx: geometry check into fold': [('rtdb-tx', 'rtdb-spatial')],
     'F10 object-key names into store': [('rtdb-s3', 'rtdb-format'), ('rtdb-gcs', 'rtdb-format'), ('rtdb-azure', 'rtdb-format')],
 }
@@ -40,7 +37,10 @@ for label, m in zip(('today', 'hygiene', 'moves'), M):
           f"{sum(1 for n in C for d in m.G[n] if any(d in m.closure(x) for x in m.G[n] if x != d))}")
     print("  critical path:", ' -> '.join(x.replace('rtdb-', '') for x in m.path(t)))
 print(f"\n{'crate':22} {'depth':>12} {'closure':>12} {'pulled prod lines':>26}")
-for n in ['rtdb-log', 'rtdb-keys', 'rtdb-unit-store', 'rtdb-metrics', 'rtdb-kafka', 'rtdb-kafka-connect', 'rtdb-query',
+for n in ['rtdb-log', 'rtdb-keys', 'rtdb-unit-store', 'rtdb-metrics', 'rtdb-source', 'rtdb-source-kafka', 'rtdb-query',
           'rtdb-search', 'rtdb-tx', 'rtdb-writer', 'rtdb-session', 'rtdb-node', 'rtdb-pgwire', 'rtdb-cell', 'rtdb-edge', 'rtdb-cli', 'rtdb-host']:
+    if n not in C:
+        print(f"  note: {n} is not a workspace crate")
+        continue
     d = [m.depth(n) for m in M]; c = [len(m.closure(n)) for m in M]; p = [prod[n] + sum(prod[x] for x in m.closure(n)) for m in M]
     print(f"{n:22} {d[0]:3}->{d[1]:3}->{d[2]:3} {c[0]:3}->{c[1]:3}->{c[2]:3} {p[0]:8}->{p[1]:8}->{p[2]:8}")
