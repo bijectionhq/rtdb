@@ -42,7 +42,7 @@ use rtdb_native_api::deployment::DeploymentLifecycle;
 
 type Call<D> = Box<dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>>;
 
-pub use rtdb_native_api::flight::exchange::RequestOrigin;
+use rtdb_session::admission::origin::RequestOrigin;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriterPurpose {

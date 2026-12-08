@@ -198,12 +198,12 @@ impl Call {
 struct AdapterExchangeCall {
     service: Service,
     call: Call,
-    origin: rtdb_native_api::flight::exchange::RequestOrigin,
+    origin: rtdb_session::admission::origin::RequestOrigin,
 }
 
 #[cfg(feature = "multi")]
 impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime::Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff> for AdapterExchangeCall {
-    fn origin(&self) -> rtdb_native_api::flight::exchange::RequestOrigin { self.origin }
+    fn origin(&self) -> rtdb_session::admission::origin::RequestOrigin { self.origin }
     fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
     fn authenticate_subscription<'a>(
         &'a self,
@@ -329,9 +329,9 @@ impl Service {
     }
     async fn admit_call<T>(&self, request: &Request<T>, body_bytes: usize, route: RouteAdmission) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
-        let transport = request.extensions().get::<crate::server::FlightConnectInfo>();
+        let transport = request.extensions().get::<rtdb_session::admission::origin::Connection>();
         #[cfg(feature = "multi")]
-        if transport.is_some_and(|transport| transport.relayed) && !route.adapter {
+        if transport.is_some_and(|transport| transport.origin.relayed) && !route.adapter {
             return Err(Status::permission_denied("The peer relay serves adapter exchanges"));
         }
         let sessions = &self.0.sessions;
@@ -342,7 +342,7 @@ impl Service {
         let memory = self.memory();
         #[cfg(feature = "multi")]
         let memory = if route.adapter_watch {
-            if transport.is_none_or(|transport| !transport.proof.is_keyed() || transport.relayed)
+            if transport.is_none_or(|transport| !transport.origin.proof.is_keyed() || transport.origin.relayed)
                 || request.metadata().contains_key(FORWARDED_PEER_HEADER)
                 || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER)
             {
@@ -366,7 +366,7 @@ impl Service {
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
         let admit_principal = |principal: &rtdb_auth::Principal, fresh_replica| {
             if let Some(capability) = principal.capability() {
-                let proved = transport.and_then(|transport| transport.proof.key());
+                let proved = transport.and_then(|transport| transport.origin.proof.key());
                 if proved != Some(capability.subject_key()) {
                     return Err(Status::permission_denied("The capability does not match the connection key"));
                 }
@@ -447,13 +447,13 @@ impl Service {
                     (Some(peer.to_string()), Some(attachment), fresh_replica, false)
                 }
             } else {
-                (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false)
+                (transport.and_then(|transport| transport.origin.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false)
             };
             let caller = match capability_chain {
                 Some(chain) => self.0.cancellation.run_until_cancelled(
                     self.0.auth.authenticate_capability_chain(
                         chain,
-                        transport.map_or(ConnectionProof::Anonymous, |transport| transport.proof),
+                        transport.map_or(ConnectionProof::Anonymous, |transport| transport.origin.proof),
                         &credentials,
                         peer.as_deref(),
                         self.0.chains.as_ref(),
@@ -613,11 +613,9 @@ impl FlightService for Service {
             let call = rtdb_budget::future::boxed(|| self.admit_call(&request, 0, route))
                 .await
                 .map_err(|status| adapter.admission_status(status))?;
-            let origin = request.extensions().get::<crate::server::FlightConnectInfo>().map(|transport| {
-                rtdb_native_api::flight::exchange::RequestOrigin {
-                    proof: transport.proof, remote: transport.peer.remote_addr(), relayed: transport.relayed,
-                }
-            }).unwrap_or_default();
+            let origin = request.extensions().get::<rtdb_session::admission::origin::Connection>()
+                .map(|transport| transport.origin)
+                .unwrap_or_default();
             let context = AdapterExchangeCall { service: self.clone(), call, origin };
             return rtdb_budget::future::boxed(|| adapter.exchange(Box::new(context), request)).await;
         }

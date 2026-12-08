@@ -3,20 +3,13 @@ use std::{pin::Pin, sync::Arc};
 use arrow_flight::FlightData;
 use futures::Stream;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_crypto::ConnectionProof;
+use rtdb_session::admission::origin::RequestOrigin;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
 
 pub const WATCH_SESSION_HEADER: &str = "x-rtdb-watch-session";
 
 pub type ExchangeOutput<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send + 'static>>;
-
-#[derive(Clone, Copy, Default)]
-pub struct RequestOrigin {
-    pub proof: ConnectionProof,
-    pub remote: Option<std::net::SocketAddr>,
-    pub relayed: bool,
-}
 
 /// An admitted exchange owns the transport's call lease through the last reply frame.
 pub trait ExchangeCall<D, P, Grant, Cutoff>: Send + Sync {

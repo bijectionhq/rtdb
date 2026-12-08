@@ -266,7 +266,7 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
     }
 
     async fn writer(
-        &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_data_api::RequestOrigin,
+        &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
         purpose: rtdb_data_api::WriterPurpose,
     ) -> Result<rtdb_data_api::WriterTarget> {
         let agent = self.agent()?;

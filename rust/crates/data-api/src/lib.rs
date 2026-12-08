@@ -11,7 +11,7 @@ pub use adapter::{
     AdapterChangesRoute, AdapterEraseRoute, AdapterHandoffHook, AdapterHandoffRoute,
     AdapterHoldRoute, AdapterIngress, AdapterRead, AdapterReadCall, AdapterRoute, AdapterServer,
     AdapterSubmitRoute, AdapterWriteCall, HandedOff, NodeChanges, NodeErase,
-    NodeHandoff, NodeHold, NodeRead, NodeSubmit, RequestOrigin, WriterPurpose,
+    NodeHandoff, NodeHold, NodeRead, NodeSubmit, WriterPurpose,
     WriterTarget,
 };
 pub use decode::{DecodedDatabaseId, DecodedTable};

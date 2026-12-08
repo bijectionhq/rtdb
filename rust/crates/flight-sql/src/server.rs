@@ -9,6 +9,7 @@ use rtdb_auth::Authenticator;
 use rtdb_session::node_runtime::Node;
 use rtdb_effects::WallClock;
 use rtdb_cell::database_handle::delivery::egress::{ConnectionEgress, EgressIo};
+use rtdb_session::admission::origin::{Connection, RequestOrigin};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::{mpsc, watch}};
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
@@ -171,7 +172,7 @@ impl ServerDriver {
 
     async fn run_incoming<I, S>(self, incoming: impl Stream<Item = io::Result<I>> + Send + 'static, service: S) -> Result<()>
     where
-        I: AsyncRead + AsyncWrite + Connected<ConnectInfo = FlightConnectInfo> + Send + Unpin + 'static,
+        I: AsyncRead + AsyncWrite + Connected<ConnectInfo = Connection> + Send + Unpin + 'static,
         S: HttpService<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
             + NamedService + Clone + Send + Sync + 'static,
         S::Future: Send + 'static,
@@ -190,27 +191,20 @@ impl ServerDriver {
     }
 }
 impl Drop for ServerDriver { fn drop(&mut self) { self.service.0.cancellation.cancel(); self.service.close(); } }
-#[derive(Clone)]
-pub(crate) struct FlightConnectInfo {
-    pub(crate) peer: TcpConnectInfo,
-    pub(crate) egress: Arc<ConnectionEgress>,
-    pub(crate) proof: ConnectionProof,
-    pub(crate) relayed: bool,
-}
 
 struct AcceptedFlight {
     stream: Box<dyn Transport>,
-    info: FlightConnectInfo,
+    info: Connection,
 }
 
 impl AcceptedFlight {
-    fn new(stream: impl Transport + Connected<ConnectInfo = FlightConnectInfo> + 'static) -> Self {
+    fn new(stream: impl Transport + Connected<ConnectInfo = Connection> + 'static) -> Self {
         Self { info: stream.connect_info(), stream: Box::new(stream) }
     }
 }
 
 impl Connected for AcceptedFlight {
-    type ConnectInfo = FlightConnectInfo;
+    type ConnectInfo = Connection;
     fn connect_info(&self) -> Self::ConnectInfo { self.info.clone() }
 }
 
@@ -242,7 +236,7 @@ struct ConnectionIo<T = TcpStream> {
 
 struct TlsConnection {
     stream: TlsStream<ConnectionIo>,
-    info: FlightConnectInfo,
+    info: Connection,
 }
 
 impl TlsConnection {
@@ -250,7 +244,7 @@ impl TlsConnection {
         let mut info = connection.connect_info();
         let stream = tokio::time::timeout(std::time::Duration::from_secs(5), tls.accept(connection))
             .await.ok()?.ok()?;
-        info.proof = match stream.get_ref().1.peer_certificates().and_then(|chain| chain.first()) {
+        info.origin.proof = match stream.get_ref().1.peer_certificates().and_then(|chain| chain.first()) {
             Some(cert) => ConnectionProof::from_x509_der(cert.as_ref()).ok()?,
             None => ConnectionProof::Anonymous,
         };
@@ -259,7 +253,7 @@ impl TlsConnection {
 }
 
 impl Connected for TlsConnection {
-    type ConnectInfo = FlightConnectInfo;
+    type ConnectInfo = Connection;
     fn connect_info(&self) -> Self::ConnectInfo { self.info.clone() }
 }
 
@@ -282,9 +276,12 @@ impl AsyncWrite for TlsConnection {
 }
 
 impl<T> Connected for ConnectionIo<T> {
-    type ConnectInfo = FlightConnectInfo;
+    type ConnectInfo = Connection;
     fn connect_info(&self) -> Self::ConnectInfo {
-        FlightConnectInfo { peer: self.peer.clone(), egress: Arc::clone(self.stream.egress()), proof: self.proof, relayed: self.relayed }
+        Connection {
+            origin: RequestOrigin { proof: self.proof, remote: self.peer.remote_addr(), relayed: self.relayed },
+            egress: Arc::clone(self.stream.egress()),
+        }
     }
 }
 
