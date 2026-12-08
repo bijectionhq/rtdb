@@ -51,7 +51,7 @@ pub(crate) async fn stage_move(
     destination.visit_armed(roots, |row| async move { arm(registers, to, db, &row, armed_by).await }).await
 }
 
-pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {
+pub(crate) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {
     if marker.pool.as_str() != logs.scope.pool.as_str() { return Err(invalid("The deadline marker is outside this pool")); }
     let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| invalid("Malformed row deadline marker"))?;
     let Some(payload) = registers.timers().marker_name(marker).await? else { return Ok(true); };

@@ -627,7 +627,7 @@ impl Seats {
         } else {
             None
         };
-        crate::timers::row_deadlines::stage_move(&self.registers, from, &self.pool, db, roots, self.node.as_str()).await?;
+        crate::due_runner::row_deadlines::stage_move(&self.registers, from, &self.pool, db, roots, self.node.as_str()).await?;
         match log.adopt_moved(moved, &old, cut, origin).await {
             Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
             // The create-only put may have landed: a head there now is this adoption's, or a repeat's.

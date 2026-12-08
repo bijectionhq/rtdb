@@ -35,7 +35,6 @@ use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, DueTimers, checked, millis};
 use super::seam::{DisposalStorage, ForkStorage, Fut, Owed};
 
-pub(crate) mod row_deadlines;
 mod scheduler;
 
 /// The name prefix of a re-armed `pin_expiry` marker, before the pin's expiry in milliseconds: the re-armed marker is
@@ -426,7 +425,7 @@ impl DueTimers {
                 head => self.backstop_disposal(subject()?, head.as_ref()).await?,
             },
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
-            DueKind::RowDeadline => return row_deadlines::fire(&self.registers, &self.log, marker).await,
+            DueKind::RowDeadline => return crate::due_runner::row_deadlines::fire(&self.registers, &self.log, marker).await,
             DueKind::RetryExpiry => self.requests.expire_retry(marker).await?,
             DueKind::RegisterDisposal => self.requests.dispose_registers(marker).await?,
         }

@@ -42,6 +42,8 @@ use crate::records::{
     SourceWatchEntry,
 };
 
+pub(crate) mod row_deadlines;
+
 /// The shortest wait the writer tick schedules, so failing chores never spin.
 pub(crate) const MIN_TICK: Duration = Duration::from_millis(100);
 
@@ -781,7 +783,7 @@ impl DueReporter for CellDueReporter {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         let timer = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from(row);
         Box::pin(async move {
-            crate::timers::row_deadlines::arm(&self.registers, &self.pool, Db(database), &timer, &self.armed_by).await
+            row_deadlines::arm(&self.registers, &self.pool, Db(database), &timer, &self.armed_by).await
         })
     }
 
@@ -793,7 +795,7 @@ impl DueReporter for CellDueReporter {
         let timers: Vec<rtdb_fold_persisted::row_deadlines::RowDeadlineTimer> =
             armed.iter().map(rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from).collect();
         Box::pin(async move {
-            crate::timers::row_deadlines::reconcile_timers(&self.registers, &self.pool, Db(database), &timers, &self.armed_by).await
+            row_deadlines::reconcile_timers(&self.registers, &self.pool, Db(database), &timers, &self.armed_by).await
         })
     }
 }

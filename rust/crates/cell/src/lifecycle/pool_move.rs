@@ -113,7 +113,7 @@ impl CellLifecycle {
                 }
                 self.storage.birth.birth_origin(db).await?
             } else { None };
-            crate::timers::row_deadlines::stage_move(
+            crate::due_runner::row_deadlines::stage_move(
                 &self.registers, from, &self.options.pool, db, roots, self.options.node.as_str(),
             ).await?;
             match log.adopt_moved(moved, &old, cut, origin).await {

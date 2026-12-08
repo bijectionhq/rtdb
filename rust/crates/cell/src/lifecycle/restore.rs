@@ -159,7 +159,7 @@ impl CellLifecycle {
         let log = self.db_log(db);
         let Ok(head) = log.head().await else { return Ok(()); };
         if let Ok(rtdb_log::deadline::RowDeadlineHead::Open(roots)) = log.read_row_deadline_head(&head).await {
-            crate::timers::row_deadlines::reconcile_restored(
+            crate::due_runner::row_deadlines::reconcile_restored(
                 &self.registers, self.pool(), db, roots, self.options.node.as_str(),
             ).await?;
         }
