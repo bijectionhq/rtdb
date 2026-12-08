@@ -43,6 +43,8 @@ mod stream_merge;
 mod topology;
 mod writer;
 #[cfg(test)]
+pub(crate) mod model;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
@@ -87,7 +89,7 @@ use rtdb_log::frame_header::FrameCoordinates;
 use rtdb_value::{error::Result, coord::Version};
 
 /// Home over a log held in memory, for an in-process database of N shards that never split before: its stream offset
-/// is 0, its log starts at position 1, and its placement map starts from `meta`'s. The N-shard testkit builds on it.
+/// is 0, its log starts at position 1, and its placement map starts from `meta`'s. The N-shard model builds on it.
 pub fn in_memory_home(home_epoch: WriterEpoch, meta: FoldMeta) -> (Arc<Home>, Arc<MemoryHomeLog>) {
     let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, FrameCoordinates::default(), home_epoch, Version(0), meta);

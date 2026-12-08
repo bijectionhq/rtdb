@@ -4,7 +4,7 @@
 //! `PLACE BY` tables' prefix space at random on the N shards; undeclared tables stay at `HOME`. At N = 1 there is no
 //! placement and no split, and the scenario must behave exactly as today.
 //!
-//! [`shard_matrix!`](crate::shard_matrix) turns a scenario into one test per shard count. The seed count comes from
+//! [`shard_matrix!`](crate::multi::shard::model::matrix::shard_matrix) turns a scenario into one test per shard count. The seed count comes from
 //! `RTDB_SHARD_SEEDS` (default 8), so the final pass can widen it without editing tests.
 
 use std::future::Future;
@@ -74,7 +74,6 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
 
 /// Expands a scenario `fn name(topology) { … }` (or `async fn`) into a module `name` with the tests `n1`, `n2` and
 /// `n4`, each running the scenario at that shard count over every seed.
-#[macro_export]
 macro_rules! shard_matrix {
     ($(#[$meta:meta])* fn $name:ident($topology:ident) $body:block) => {
         $(#[$meta])*
@@ -82,16 +81,16 @@ macro_rules! shard_matrix {
             #[allow(unused_imports)]
             use super::*;
 
-            fn scenario($topology: $crate::shard::matrix::Topology) $body
+            fn scenario($topology: $crate::multi::shard::model::matrix::Topology) $body
 
             #[test]
-            fn n1() { $crate::shard::matrix::run_matrix(1, scenario) }
+            fn n1() { $crate::multi::shard::model::matrix::run_matrix(1, scenario) }
 
             #[test]
-            fn n2() { $crate::shard::matrix::run_matrix(2, scenario) }
+            fn n2() { $crate::multi::shard::model::matrix::run_matrix(2, scenario) }
 
             #[test]
-            fn n4() { $crate::shard::matrix::run_matrix(4, scenario) }
+            fn n4() { $crate::multi::shard::model::matrix::run_matrix(4, scenario) }
         }
     };
     ($(#[$meta:meta])* async fn $name:ident($topology:ident) $body:block) => {
@@ -100,18 +99,20 @@ macro_rules! shard_matrix {
             #[allow(unused_imports)]
             use super::*;
 
-            async fn scenario($topology: $crate::shard::matrix::Topology) $body
+            async fn scenario($topology: $crate::multi::shard::model::matrix::Topology) $body
 
-            fn blocking(topology: $crate::shard::matrix::Topology) { $crate::shard::matrix::block_on(scenario(topology)) }
-
-            #[test]
-            fn n1() { $crate::shard::matrix::run_matrix(1, blocking) }
+            fn blocking(topology: $crate::multi::shard::model::matrix::Topology) { $crate::multi::shard::model::matrix::block_on(scenario(topology)) }
 
             #[test]
-            fn n2() { $crate::shard::matrix::run_matrix(2, blocking) }
+            fn n1() { $crate::multi::shard::model::matrix::run_matrix(1, blocking) }
 
             #[test]
-            fn n4() { $crate::shard::matrix::run_matrix(4, blocking) }
+            fn n2() { $crate::multi::shard::model::matrix::run_matrix(2, blocking) }
+
+            #[test]
+            fn n4() { $crate::multi::shard::model::matrix::run_matrix(4, blocking) }
         }
     };
 }
+
+pub(crate) use shard_matrix;

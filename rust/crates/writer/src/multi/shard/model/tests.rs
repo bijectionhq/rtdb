@@ -22,7 +22,7 @@ fn checked(run: &Run, topology: &str) {
     }
 }
 
-crate::shard_matrix! {
+crate::multi::shard::model::matrix::shard_matrix! {
     /// V1, V2, V3, V4, V5, V9 and L-Serial hold over random schedules with random placements and splits mid-run.
     fn the_laws_hold_through_splits_without_faults(topology) {
         let run = harness::run(&topology.config());
@@ -34,7 +34,7 @@ crate::shard_matrix! {
     }
 }
 
-crate::shard_matrix! {
+crate::multi::shard::model::matrix::shard_matrix! {
     /// The laws hold under slow, dead and fenced shards, lost frames and acknowledgements, home failover and frames
     /// that arrive after an epoch bump.
     fn the_laws_hold_under_every_fault(topology) {
@@ -46,7 +46,7 @@ crate::shard_matrix! {
     }
 }
 
-crate::shard_matrix! {
+crate::multi::shard::model::matrix::shard_matrix! {
     /// With small batches and hot places, the laws hold under every fault.
     fn the_laws_hold_on_hot_places_under_every_fault(topology) {
         let shape = Shape { transactions: 120, localities: 3, rows: 2, max_ops: 2 };

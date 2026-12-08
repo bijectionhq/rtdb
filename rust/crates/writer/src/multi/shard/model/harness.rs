@@ -19,7 +19,7 @@
 //! Stage 1 appends the streams to home's log in arrival order (§0): versions strictly increase along each stream (V1),
 //! not along the log, and a frame carries its version as a signed offset from its log position (F2). Home refuses,
 //! definitely, only a frame whose version is not above the last one its own stream holds; another stream's later
-//! version never refuses it. This is `rtdb_writer::shard::Home`'s rule, so the model and the runtime refuse the same
+//! version never refuses it. This is `crate::multi::shard::Home`'s rule, so the model and the runtime refuse the same
 //! frames.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -230,7 +230,7 @@ struct Frame {
 enum Outcome {
     Landed,
     /// Home's definite `Stale`, which appended nothing: the shard re-admits the work, unless `fenced`, when the
-    /// refusal named an epoch that is no longer current and the shard stops (`rtdb_writer::shard::ShardWriter` learns
+    /// refusal named an epoch that is no longer current and the shard stops (`crate::multi::shard::ShardWriter` learns
     /// the same by catching up).
     Refused { fenced: bool },
 }

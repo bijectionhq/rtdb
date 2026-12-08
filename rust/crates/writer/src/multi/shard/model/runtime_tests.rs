@@ -23,7 +23,7 @@ fn has_negative_offset(recorded: &Recorded) -> bool {
     })
 }
 
-crate::shard_matrix! {
+crate::multi::shard::model::matrix::shard_matrix! {
     /// V1, V2, V3, V4, V5, V9 and L-Serial hold over a runtime run with random placements and splits that adopt their
     /// giver's tail; at N = 1 the log is today's.
     async fn the_runtime_keeps_the_laws_through_splits(topology) {
@@ -36,7 +36,7 @@ crate::shard_matrix! {
     }
 }
 
-crate::shard_matrix! {
+crate::multi::shard::model::matrix::shard_matrix! {
     /// The laws hold on the runtime under paused shards fenced while their writer lives on, dead shards failed over,
     /// lost submissions and acknowledgements, and home failover.
     async fn the_runtime_keeps_the_laws_under_every_fault(topology) {
@@ -45,7 +45,7 @@ crate::shard_matrix! {
     }
 }
 
-crate::shard_matrix! {
+crate::multi::shard::model::matrix::shard_matrix! {
     /// With small batches and hot places, the laws hold on the runtime under every fault.
     async fn the_runtime_keeps_the_laws_on_hot_places_under_every_fault(topology) {
         let shape = Shape { transactions: 64, localities: 2, rows: 2, max_ops: 1 };
@@ -54,7 +54,7 @@ crate::shard_matrix! {
     }
 }
 
-crate::shard_matrix! {
+crate::multi::shard::model::matrix::shard_matrix! {
     /// Shards merge back into home while home holds its own work, so each giver's tail lies above home's head; the
     /// laws hold across the merges, and above N = 1 some merge lands.
     async fn the_runtime_keeps_the_laws_across_merges_into_home(topology) {

@@ -431,13 +431,13 @@ async fn writer_over(database: &Database, shard: ShardId, epoch: u64, head: Head
     }).await.unwrap()
 }
 
-rtdb_testkit::shard_matrix! {
+crate::multi::shard::model::matrix::shard_matrix! {
     /// N shards write the places a random placement gives them through one home log, concurrently; above N = 1 one
     /// shard fails over between two halves of the work, its fenced writer is refused for good and its successor
-    /// carries on. The log, read back as the N-shard testkit's history (`rtdb_testkit::shard::runtime::frame_record`),
+    /// carries on. The log, read back as the N-shard model's history (`crate::multi::shard::model::runtime::frame_record`),
     /// keeps V1, V9, V3, V4, V2 and the serial fold's answers; at N = 1 it is today's.
     async fn n_shards_write_their_own_places_through_one_home_log_and_a_successor_carries_on(topology) {
-        use rtdb_testkit::shard::{history::{Ack, History}, laws, rng::{Rng, component}, runtime, workload::Shape};
+        use crate::multi::shard::model::{history::{Ack, History}, laws, rng::{Rng, component}, runtime, workload::Shape};
 
         let database = Database::new();
         let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;

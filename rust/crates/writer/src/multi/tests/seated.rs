@@ -2410,15 +2410,15 @@ async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_ho
     }
 }
 
-rtdb_testkit::shard_matrix! {
+crate::multi::shard::model::matrix::shard_matrix! {
     /// A seated database of N shards hands its log to home, whose shard writers write the places a random placement
-    /// gives them concurrently; the seated log from the handover on, read back as the N-shard testkit's history
-    /// (`rtdb_testkit::shard::runtime::frame_record`), keeps V1, V9, V3, V4, V2 and the serial fold's answers. At N = 1
+    /// gives them concurrently; the seated log from the handover on, read back as the N-shard model's history
+    /// (`crate::multi::shard::model::runtime::frame_record`), keeps V1, V9, V3, V4, V2 and the serial fold's answers. At N = 1
     /// no shard runtime is built and the writer stays today's.
     async fn a_seated_database_of_n_shards_keeps_the_laws_over_its_multiplexed_log(topology) {
         use futures::StreamExt as _;
         use rtdb_format::log_record::shard::ShardId;
-        use rtdb_testkit::shard::{history::{Ack, History}, laws, rng::{Rng, component}, runtime as recorder, workload::Shape};
+        use crate::multi::shard::model::{history::{Ack, History}, laws, rng::{Rng, component}, runtime as recorder, workload::Shape};
         use rtdb_tx::log_entry::RecordLog as _;
         use rtdb_value::coord::Version;
 
