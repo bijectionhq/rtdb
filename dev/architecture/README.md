@@ -287,6 +287,10 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-native-api` | `rtdb-store` | A protocol translator reaches stored objects only through the cell. |
 | `rtdb-ordered-index` | `rtdb-store` | Section objects are reached only through the ordered-index section media. |
 | `rtdb-ordered-index` | `tokio` | Runtime and file access go through ports the host implements. |
+| `rtdb-session` | `rtdb-fold-core` | Session reaches databases only through cell handles and ports. |
+| `rtdb-session` | `rtdb-fold-persisted` | Session reaches databases only through cell handles and ports. |
+| `rtdb-session` | `rtdb-store` | Session reaches stored objects only through the cell. |
+| `rtdb-session` | `rtdb-writer` | Session reaches databases only through cell handles and ports. |
 | `rtdb-testkit` | `rtdb-metrics` | Test support records spans at the rtdb-observe ports, never through the metrics exporter. |
 | `rtdb-source-kafka` | `rtdb-query` | A source adapter never executes queries. |
 | `rtdb-source-postgres` | `rtdb-query` | A source adapter never executes queries. |

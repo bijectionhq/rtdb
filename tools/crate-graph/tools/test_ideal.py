@@ -25,7 +25,7 @@ class Architecture(unittest.TestCase):
             'rtdb-query': package([('plan', None), ('sql', None)]),
             'rtdb-resolve': package([('sql', None), ('tx', None)]),
             'rtdb-fold-core': package([('store', None)]),
-            'rtdb-session': package([('cell', None), ('fold-persisted', None), ('store', None)]),
+            'rtdb-session': package([('cell', None)]),
             'rtdb-sql': package([('plan', None), ('query', None)]),
             'rtdb-tx': package([('eval', None), ('plan', None)]),
         })
@@ -147,6 +147,10 @@ class Architecture(unittest.TestCase):
             ('rtdb-native-api', 'rtdb-store'),
             ('rtdb-ordered-index', 'rtdb-store'),
             ('rtdb-ordered-index', 'tokio'),
+            ('rtdb-session', 'rtdb-fold-core'),
+            ('rtdb-session', 'rtdb-fold-persisted'),
+            ('rtdb-session', 'rtdb-store'),
+            ('rtdb-session', 'rtdb-writer'),
             ('rtdb-source-kafka', 'rtdb-query'),
             ('rtdb-source-postgres', 'rtdb-query'),
             ('rtdb-testkit', 'rtdb-metrics'),
@@ -171,6 +175,8 @@ class Architecture(unittest.TestCase):
                         'the layer rules alone admit a protocol test on fold reads; the forbidden edge is what refuses it')
         self.assertTrue(ideal.permits('rtdb-flight-sql', 'rtdb-store', 'dev'),
                         'the layer rules alone admit a Flight test on the store; the forbidden edge is what refuses it')
+        self.assertTrue(ideal.permits('rtdb-session', 'rtdb-writer', 'dev'),
+                        'the layer rules alone admit a session test on the writer; the forbidden edge is what refuses it')
         self.assertTrue(ideal.permits('rtdb-testkit', 'rtdb-metrics', 'normal'),
                         'the root rules alone admit test support on the metrics root; the forbidden edge is what refuses it')
 

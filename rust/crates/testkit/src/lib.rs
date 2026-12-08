@@ -7,6 +7,8 @@ pub use collection_fixture::{
     Audit, AwaitReason, Collected, DisposalProgress, EraseOutcome, FixtureCollector, FixtureDisposal,
     FixtureReclamation, LossReleaseRefusal, WriterCollectionStorage, collection_fixture,
 };
+pub mod jobs;
+pub mod lineage;
 pub mod log_cell;
 pub mod node;
 pub mod placed;

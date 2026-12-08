@@ -1,7 +1,7 @@
 //! In-memory database fixtures for tests above the cell, so a session or protocol test builds a database without
 //! naming the store, the fold's heads or its partition state.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
@@ -12,8 +12,8 @@ use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, CatalogEvent, PageCache, TableCatalog},
     history::{Restore, ShardPlacement, place_effect},
     live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer},
-    meta::FoldMeta,
-    read::DatabaseCapture,
+    meta::{FoldMeta, Visibility},
+    read::{DatabaseCapture, Read},
 };
 use rtdb_format::{
     event::{StoredEvent, StoredOperation},
@@ -21,6 +21,7 @@ use rtdb_format::{
     trie::TrieConfig,
 };
 use rtdb_query::DatabaseSnapshot;
+use rtdb_tx::transact::Declaration;
 use rtdb_store::{ObjectStore as _, memory::MemoryStore};
 use rtdb_unit_store::{ObjectStore, cache::BufferPool};
 use rtdb_value::{
@@ -166,6 +167,29 @@ impl FlushedDocs {
 
 fn docs() -> TableRef {
     TableRef::new("public", "docs")
+}
+
+/// The declaration that scopes a table's rows by the labels in `column`.
+pub fn label_visibility(column: &str) -> Declaration {
+    Declaration::Visibility(Visibility { column: column.into() })
+}
+
+/// `base` read through an empty buffer of the transaction `own`, as a transaction's read of its own writes.
+pub fn with_own_writes(base: &Read, own: TransactionKey, memory: &Arc<MemoryBudget>) -> Read {
+    let buffer = TransactionBuffer::new(base.snapshot().clone(), own, Arc::clone(memory)).unwrap();
+    rtdb_fold_persisted::read::with_own_writes(base, &buffer).unwrap()
+}
+
+/// The keys of the published objects `store` holds.
+pub async fn stored_objects(store: &Arc<dyn ObjectStore>) -> BTreeSet<ObjectKey> {
+    store.list(Some(&ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key).collect()
+}
+
+/// Deletes each of `keys` from `store`.
+pub async fn delete_objects(store: &Arc<dyn ObjectStore>, keys: &BTreeSet<ObjectKey>) {
+    for key in keys {
+        store.delete(key).await.unwrap();
+    }
 }
 
 #[cfg(test)]

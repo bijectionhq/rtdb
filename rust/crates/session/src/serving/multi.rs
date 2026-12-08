@@ -900,10 +900,7 @@ impl MultiFollower {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_core::erasure::ERASED_SINCE_BASIS;
-    use rtdb_store::ObjectStore as _;
     use std::sync::atomic::{AtomicI64, Ordering};
-    use rtdb_writer::{JobDispatcher, JobPacing, WriterHandle};
 
     use rtdb_tx::transaction_api::TRANSACT_REQUIRES;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
@@ -1020,26 +1017,14 @@ mod tests {
         scratch.handle().build_derived(&[], &cancellation).await.unwrap();
     }
 
-    struct NoWorkers;
-
-    #[async_trait]
-    impl rtdb_writer::WorkerDirectory for NoWorkers {
-        async fn workers(&self, _: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_value::names::NodeId, std::net::SocketAddr)>> {
-            Ok(Vec::new())
-        }
-    }
-
     #[tokio::test]
     async fn a_scratch_database_refuses_to_run_jobs() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let scratch = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-            .with_safe_default_protocol_versions().unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
-        let dispatcher = Arc::new(JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls)));
-        let pacing = JobPacing { every: Duration::from_secs(30), backstop: Duration::from_secs(600) };
-        assert_eq!(scratch.handle().run_jobs(dispatcher, pacing, Default::default()).await.unwrap_err().code, "rtdb/no-writer");
+        let dispatcher = Arc::new(rtdb_testkit::jobs::without_workers(cell.storage()));
+        assert_eq!(scratch.handle().run_jobs(dispatcher, rtdb_testkit::jobs::pacing(), Default::default()).await.unwrap_err().code, "rtdb/no-writer");
     }
 
     #[tokio::test]
@@ -1242,7 +1227,6 @@ mod tests {
     async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
         use rtdb_tx::transact::{Declaration, Guard, Version};
         use rtdb_tx::transaction_api::REQUIREMENT_FAILED;
-        use rtdb_fold_persisted::meta::Visibility;
         use rtdb_value::labels::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
@@ -1253,7 +1237,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let mut declared = write(1, "declaration", None);
         declared.ops = vec![Op::Declare {
-            table: TableRef::new("public", "notes"), change: Declaration::Visibility(Visibility { column: "label".into() }),
+            table: TableRef::new("public", "notes"), change: rtdb_testkit::fold::label_visibility("label"),
         }];
         assert_eq!(driver.write().transact(declared.into(), &cancel).await.unwrap().outcome, Outcome::Then);
         let labelled = |key, label, id| {
@@ -1533,12 +1517,6 @@ mod tests {
         single(key, Op::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(id)], permit_digest: None })
     }
 
-    fn no_workers(cell: &TestCell) -> JobDispatcher {
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-            .with_safe_default_protocol_versions().unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
-        JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls))
-    }
-
     async fn notes_tainted(writer: &Attachment) -> bool {
         writer.handle.coalesced_head().await.unwrap();
         let reply = writer.maintenance().applied_head().await.unwrap();
@@ -1547,7 +1525,7 @@ mod tests {
 
     /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.
     async fn rewrite_erasures(cell: &TestCell, id: Uuid, writer: &Attachment) {
-        let dispatcher = no_workers(cell);
+        let dispatcher = rtdb_testkit::jobs::without_workers(cell.storage());
         let maintenance = writer.maintenance();
         maintenance.retained_root(None).await.unwrap();
         let root = maintenance.job_root().await.unwrap();
@@ -1609,8 +1587,8 @@ mod tests {
         let notes = [TableRef::new("public", "notes")];
         let below = rtdb_cell::database_handle::read_capture::exact(&head, &writer.storage, written).await.unwrap();
         head.read(below, &notes).await.unwrap();
-        let unread = CapturedHead::from(writer.maintenance().applied_head().await.unwrap().with_lineage_erasures(rtdb_fold_core::erasure::LineageErasures::none()));
-        assert_eq!(unread.read(below, &notes).await.unwrap_err().code, rtdb_fold_core::erasure::ERASED_SINCE_BASIS);
+        let unread = rtdb_testkit::lineage::without_lineage_erasures(writer.maintenance().applied_head().await.unwrap());
+        assert_eq!(unread.read(below, &notes).await.unwrap_err().code, "rtdb/erased-since-basis");
         unread.read(unread.cut(), &notes).await.unwrap();
     }
 
@@ -1627,9 +1605,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_bases() {
-        let cell = TestCell::over(
-            Arc::new(rtdb_store::memory::MemoryStore::default()), Arc::new(|| Timestamp(10)),
-        );
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -1640,12 +1616,12 @@ mod tests {
         writer.query().check_erased_since(&basis, &cancellation).await.unwrap();
 
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
-        let deadline = rtdb_fold_core::erasure::EraseInflight::DEFAULT.deadline(t_e);
+        let deadline = rtdb_testkit::lineage::erase_deadline(t_e);
         cell.set_keeper_interval(deadline.0, deadline.0 + 1);
         writer.query().check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
         cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
         let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
-        assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
+        assert_eq!((refused.code.as_str(), refused.category), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
 
         let rebased = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
         writer.query().check_erased_since(&InflightBasis::of(&rebased), &cancellation).await
@@ -1655,9 +1631,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_the_snapshot_it_opened_at() {
-        let cell = TestCell::over(
-            Arc::new(rtdb_store::memory::MemoryStore::default()), Arc::new(|| Timestamp(10)),
-        );
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -1666,24 +1640,20 @@ mod tests {
         let opened = writer.query().write_read(&cancellation).await.unwrap();
         let predecessor = opened.tx_basis().unwrap();
         let own = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
-        let buffer = rtdb_fold_persisted::live::TransactionBuffer::new(opened.engine_read().snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
-        let basis = InflightBasis::of(&rtdb_fold_persisted::read::with_own_writes(opened.engine_read(), &buffer).unwrap());
+        let basis = InflightBasis::of(&rtdb_testkit::fold::with_own_writes(opened.engine_read(), own, &cell.memory));
 
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
-        let deadline = rtdb_fold_core::erasure::EraseInflight::DEFAULT.deadline(t_e);
+        let deadline = rtdb_testkit::lineage::erase_deadline(t_e);
         cell.set_keeper_interval(deadline.0, deadline.0 + 1);
         writer.query().check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
         cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
         let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
-        assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
+        assert_eq!((refused.code.as_str(), refused.category), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
     }
 
     #[tokio::test]
     async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_raises_it() {
-        use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
-        let cell = TestCell::over(
-            Arc::new(rtdb_store::memory::MemoryStore::default()), Arc::new(|| Timestamp(10)),
-        );
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -1693,14 +1663,14 @@ mod tests {
         let basis = InflightBasis::of(&streaming);
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
 
-        let raised = cell.with_erase_inflight(EraseInflight::new(EraseInflight::MAX, ERASE_REWRITE_BOUND).unwrap());
+        let raised = cell.with_erase_inflight(rtdb_testkit::lineage::widest_erase_inflight());
         let failed_over = Attachment::new(DatabaseHandle::open(raised.writer(id, 2).await), Arc::clone(&cell.memory));
-        let recorded = EraseInflight::DEFAULT.deadline(t_e);
+        let recorded = rtdb_testkit::lineage::erase_deadline(t_e);
         cell.set_keeper_interval(recorded.0, recorded.0 + 1);
         failed_over.query().check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
         cell.set_keeper_interval(recorded.0 + 1, recorded.0 + 2);
         let refused = failed_over.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
-        assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy),
+        assert_eq!((refused.code.as_str(), refused.category), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
             "a later raise of the cell's bound does not extend an erase recorded before it");
     }
 
@@ -1743,7 +1713,7 @@ mod tests {
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
         parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        rtdb_testkit::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let own = child.write().transact(note(3, 3, "own").into(), &cancellation).await.unwrap().basis;
@@ -1776,7 +1746,7 @@ mod tests {
         parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
         parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        rtdb_testkit::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap();
@@ -1798,7 +1768,7 @@ mod tests {
         parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
         parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        rtdb_testkit::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let written = child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap().basis;
@@ -1831,7 +1801,7 @@ mod tests {
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
         parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        rtdb_testkit::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         child.write().transact(note(4, 3, "own").into(), &cancellation).await.unwrap();
         let view = child.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
@@ -1893,7 +1863,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
-        let raw: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let raw = rtdb_testkit::fold::memory_store();
         let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -1903,17 +1873,11 @@ mod tests {
         writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         writer.maintenance().retained_root(None).await.unwrap();
         writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
-        let objects = || async {
-            raw.list(Some(&rtdb_blob::key::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
-                .collect::<BTreeSet<_>>()
-        };
         let mut stale = Some(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap());
-        let superseded = objects().await;
+        let superseded = rtdb_testkit::fold::stored_objects(&raw).await;
 
         rewrite_erasures(&cell, id, &writer).await;
-        for key in &superseded {
-            raw.delete(key).await.unwrap();
-        }
+        rtdb_testkit::fold::delete_objects(&raw, &superseded).await;
         let mut attempts = 0;
         let read = crate::restart::on_newest_root(|| {
             attempts += 1;
@@ -1935,7 +1899,6 @@ mod tests {
     #[tokio::test]
     async fn both_heads_give_a_scoped_read_the_same_label_filter() {
         use rtdb_tx::transact::Declaration;
-        use rtdb_fold_persisted::meta::Visibility;
         use rtdb_value::labels::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
@@ -1944,7 +1907,7 @@ mod tests {
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
         let declared = single(1, Op::Declare {
-            table: TableRef::new("public", "notes"), change: Declaration::Visibility(Visibility { column: "label".into() }),
+            table: TableRef::new("public", "notes"), change: rtdb_testkit::fold::label_visibility("label"),
         });
         assert_eq!(writer.write().transact(declared.into(), &cancel).await.unwrap().outcome, Outcome::Then);
         let mut labelled = write(2, "row", None);
@@ -1968,21 +1931,21 @@ mod tests {
         assert_eq!(columns[0], columns[1]);
     }
 
-    /// A writer that committed row 1 ("one") and was then superseded by a successor on another node, which writes on while
-    /// the first writer's mirror stays where it was: the first writer, the successor and the basis of row 1.
-    async fn superseded_writer() -> (TestCell, Attachment, WriterHandle, Basis) {
+    /// A writer that committed row 1 ("one"), for a successor on another node to supersede and write on while the first
+    /// writer's mirror stays where it was: the cell, the first writer and the basis of row 1.
+    async fn superseded_writer() -> (TestCell, Attachment, Basis) {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let written = writer.write().transact(note(1, 1, "one").into(), &CancellationToken::new()).await.unwrap().basis;
-        let successor = cell.writer(id, 2).await;
-        (cell, writer, successor, written)
+        (cell, writer, written)
     }
 
     #[tokio::test]
     async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_log_runs_ahead_with_row_writes() {
-        let (cell, writer, mut successor, written) = superseded_writer().await;
+        let (cell, writer, written) = superseded_writer().await;
+        let mut successor = cell.writer(Uuid::from_u128(1), 2).await;
         for key in 2..6 {
             successor.transact(note(key, i64::from(key), "later")).await.unwrap();
         }
@@ -1996,7 +1959,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_old_exact_cut_is_served_from_the_mirror_past_flushes_and_a_history_window_narrowing_in_the_tail() {
-        let (cell, writer, mut successor, written) = superseded_writer().await;
+        let (cell, writer, written) = superseded_writer().await;
+        let mut successor = cell.writer(Uuid::from_u128(1), 2).await;
         successor.set_history_window(Duration::from_micros(1)).await.unwrap();
         for key in 2..6 {
             successor.transact(note(key, i64::from(key), "later")).await.unwrap();
@@ -2029,7 +1993,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_exact_read_at_an_old_cut_takes_the_confirmed_path_past_an_erase_and_reads_the_row_erased() {
-        let (cell, writer, mut successor, written) = superseded_writer().await;
+        let (cell, writer, written) = superseded_writer().await;
+        let mut successor = cell.writer(Uuid::from_u128(1), 2).await;
         successor.transact(erase_note(2, 1)).await.unwrap();
         successor.transact(note(3, 3, "later")).await.unwrap();
 
@@ -2143,9 +2108,9 @@ mod tests {
         }
     }
 
-    fn typed_submit(writer: &WriterHandle, retry: u8, ops: Vec<rtdb_tx::adapter_request::Op>) -> rtdb_tx::adapter_request::Submit {
+    fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_tx::adapter_request::Op>) -> rtdb_tx::adapter_request::Submit {
         rtdb_tx::adapter_request::Submit {
-            database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+            database_id: rtdb_budget::kernel::log_database_id(database_id).0,
             retry_key: vec![retry; 16],
             guards: vec![],
             ops,
@@ -2154,9 +2119,13 @@ mod tests {
         }
     }
 
-    async fn submit_typed(writer: &WriterHandle, epoch: u64, retry: u8, ops: Vec<rtdb_tx::adapter_request::Op>) -> rtdb_tx::transact::Receipt {
-        let submit = typed_submit(writer, retry, ops);
-        writer.adapter_submit(epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap().0
+    /// Submits `ops` to `writer` as the typed retry `retry` at `epoch`, answering the receipt.
+    macro_rules! submit_typed {
+        ($writer:expr, $epoch:expr, $retry:expr, $ops:expr) => {{
+            let writer = $writer;
+            let submit = typed_submit(writer.database_id(), $retry, $ops);
+            writer.adapter_submit($epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap().0
+        }};
     }
 
     /// One query over `public.notes` at the place `public`.
@@ -2212,10 +2181,10 @@ mod tests {
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        submit_typed(&writer, epoch, 0, vec![notes_definition()]).await;
+        submit_typed!(&writer, epoch, 0, vec![notes_definition()]);
         for (index, (key, text)) in writes.iter().enumerate() {
             clock.fetch_add(10, Ordering::SeqCst);
-            submit_typed(&writer, epoch, index as u8 + 1, vec![note_write(key, *text)]).await;
+            submit_typed!(&writer, epoch, index as u8 + 1, vec![note_write(key, *text)]);
             if index + 1 < writes.len() {
                 clock.fetch_add(61_000_000, Ordering::SeqCst);
                 assert!(writer.flush().await.unwrap().is_some(), "a write past the flush age is flushed");
@@ -2327,8 +2296,8 @@ mod tests {
         let mut writer = cell.writer(id, 1).await;
         writer.set_history_window(Duration::from_micros(1)).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let request = |retry, text: &str| typed_submit(&writer, retry, vec![note_write(b"k", Some(text))]);
-        let defined = typed_submit(&writer, 9, vec![notes_definition()]);
+        let request = |retry, text: &str| typed_submit(writer.database_id(), retry, vec![note_write(b"k", Some(text))]);
+        let defined = typed_submit(writer.database_id(), 9, vec![notes_definition()]);
         let initial = request(1, "one");
         let second = request(2, "two");
         let third = request(3, "three");
@@ -2393,12 +2362,12 @@ mod tests {
         let mut writer = cell.writer(id, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = notes().table_ref();
-        let defined = submit_typed(&writer, epoch, 9, vec![notes_definition()]).await;
+        let defined = submit_typed!(&writer, epoch, 9, vec![notes_definition()]);
         clock.fetch_add(10, Ordering::SeqCst);
-        let first = submit_typed(&writer, epoch, 1, vec![note_write(b"k", Some("one"))]).await;
+        let first = submit_typed!(&writer, epoch, 1, vec![note_write(b"k", Some("one"))]);
         writer.flush().await.unwrap();
         clock.fetch_add(10, Ordering::SeqCst);
-        let second = submit_typed(&writer, epoch, 2, vec![note_write(b"k", Some("two"))]).await;
+        let second = submit_typed!(&writer, epoch, 2, vec![note_write(b"k", Some("two"))]);
         writer.flush().await.unwrap();
 
         let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
@@ -2464,13 +2433,13 @@ mod tests {
         let mut writer = cell.writer(id, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = notes().table_ref();
-        submit_typed(&writer, epoch, 9, vec![notes_definition()]).await;
+        submit_typed!(&writer, epoch, 9, vec![notes_definition()]);
         clock.store(110, Ordering::SeqCst);
-        let put = submit_typed(&writer, epoch, 1, vec![note_write(b"gone", Some("old"))]).await.basis.position();
+        let put = submit_typed!(&writer, epoch, 1, vec![note_write(b"gone", Some("old"))]).basis.position();
         clock.store(120, Ordering::SeqCst);
-        let deleted = submit_typed(&writer, epoch, 2, vec![note_write(b"gone", None)]).await.basis.position();
+        let deleted = submit_typed!(&writer, epoch, 2, vec![note_write(b"gone", None)]).basis.position();
         clock.store(130, Ordering::SeqCst);
-        let kept_put = submit_typed(&writer, epoch, 3, vec![note_write(b"kept", Some("live"))]).await.basis.position();
+        let kept_put = submit_typed!(&writer, epoch, 3, vec![note_write(b"kept", Some("live"))]).basis.position();
 
         let handle = DatabaseHandle::open(writer);
         let head = handle.current_head().await.unwrap();
@@ -2504,7 +2473,6 @@ mod tests {
 
     #[tokio::test]
     async fn adapter_read_reports_genesis_census_register_identity() {
-        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
         use rtdb_format::census::{CensusGroup, CensusRegister};
 
         let cell = TestCell::new(Arc::new(|| Timestamp(100)));
@@ -2513,7 +2481,7 @@ mod tests {
             CensusGroup { name: "data".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"d".to_vec()) },
             CensusGroup { name: "search".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"s".to_vec()) },
         ]).unwrap();
-        let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register.clone()).unwrap();
+        let birth = rtdb_testkit::lineage::empty_birth(register.clone());
         cell.logs().bear(id, &birth).await.unwrap();
 
         let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
@@ -2528,7 +2496,6 @@ mod tests {
 
     #[tokio::test]
     async fn adapter_read_tracks_census_register_identity_across_edits_and_historical_cuts() {
-        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
         use rtdb_format::census::{CensusGroup, CensusRegister};
 
         let clock = Arc::new(AtomicI64::new(100));
@@ -2540,7 +2507,7 @@ mod tests {
         let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
         let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
         let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }]).unwrap();
-        let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, r1.clone()).unwrap();
+        let birth = rtdb_testkit::lineage::empty_birth(r1.clone());
         cell.logs().bear(id, &birth).await.unwrap();
 
         let mut writer = cell.writer(id, 1).await;
@@ -2580,9 +2547,6 @@ mod tests {
 
     #[tokio::test]
     async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_forks() {
-        use rtdb_fold_persisted::{
-            meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root},
-        };
         use rtdb_format::census::{CensusGroup, CensusRegister};
         use rtdb_history::lineage::ForkFilter;
 
@@ -2599,7 +2563,7 @@ mod tests {
 
         let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
         let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
-        let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, r1.clone()).unwrap();
+        let birth = rtdb_testkit::lineage::empty_birth(r1.clone());
         cell.logs().bear(parent_id, &birth).await.unwrap();
 
         let mut parent = cell.writer(parent_id, 1).await;
@@ -2614,21 +2578,13 @@ mod tests {
         let cancel = CancellationToken::new();
 
         // Native fork at the pre-edit cut inherits R1.
-        let origin = parent_reader.cold_fork_point(native_before_edit, ForkFrom::Position(cut1.basis.position())).await.unwrap();
-        let cold = parent_reader.shared_birth(native_before_edit, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
-        put_birth_root(cell.storage().store().as_ref(), native_before_edit, &cold).await.unwrap();
-        cell.logs().database_log(Arc::new(cell.logs().handle(1)), native_before_edit)
-            .adopt_fork(cold.root, cold.basis).await.unwrap();
+        rtdb_testkit::lineage::adopt_native_fork(&cell, &parent_reader, native_before_edit, Some(cut1.basis.position())).await;
         let reader = Attachment::new(DatabaseHandle::open(cell.reader(native_before_edit).await), Arc::clone(&cell.memory));
         let (read, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert_eq!((read.register.version(), read.register.digest()), (r1.version(), r1.digest()));
 
         // Native fork at head inherits R2 and keeps R1 at the inherited pre-edit cut.
-        let origin = parent_reader.cold_fork_point(native_at_head, ForkFrom::Head).await.unwrap();
-        let cold = parent_reader.shared_birth(native_at_head, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
-        put_birth_root(cell.storage().store().as_ref(), native_at_head, &cold).await.unwrap();
-        cell.logs().database_log(Arc::new(cell.logs().handle(1)), native_at_head)
-            .adopt_fork(cold.root, cold.basis).await.unwrap();
+        rtdb_testkit::lineage::adopt_native_fork(&cell, &parent_reader, native_at_head, None).await;
         let reader = Attachment::new(DatabaseHandle::open(cell.reader(native_at_head).await), Arc::clone(&cell.memory));
         let (head_read, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert_eq!((head_read.register.version(), head_read.register.digest()), (r2.version(), r2.digest()));
@@ -2641,12 +2597,8 @@ mod tests {
             (filtered_before_edit, cut1, &r1),
             (filtered_after_edit, cut2, &r2),
         ] {
-            let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
             let at = rtdb_value::coord::TimedCut { basis: cut.basis, system_time: cut.system_time };
-            let birth = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, at, None).await.unwrap();
-            put_birth_root(cell.storage().store().as_ref(), child, &birth).await.unwrap();
-            cell.logs().database_log(Arc::new(cell.logs().handle(1)), child)
-                .adopt_fork(birth.root, birth.basis).await.unwrap();
+            rtdb_testkit::lineage::adopt_filtered_fork(&cell, &parent_reader, child, at, &filter).await;
             let reader = Attachment::new(DatabaseHandle::open(cell.reader(child).await), Arc::clone(&cell.memory));
             let (read, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
             assert_eq!((read.register.version(), read.register.digest()), (expected.version(), expected.digest()));
@@ -2655,7 +2607,6 @@ mod tests {
 
     #[tokio::test]
     async fn adapter_read_preserves_census_register_identity_across_restores() {
-        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
         use rtdb_format::census::{CensusGroup, CensusRegister};
 
         let clock = Arc::new(AtomicI64::new(100));
@@ -2667,7 +2618,7 @@ mod tests {
         let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
         let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
         let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }]).unwrap();
-        let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, r1.clone()).unwrap();
+        let birth = rtdb_testkit::lineage::empty_birth(r1.clone());
         cell.logs().bear(id, &birth).await.unwrap();
 
         let mut writer = cell.writer(id, 1).await;
@@ -2715,21 +2666,23 @@ mod tests {
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        submit_typed(&writer, epoch, 9, vec![notes_definition()]).await;
-        async fn put(writer: &WriterHandle, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static str) -> rtdb_tx::transact::Receipt {
-            clock.fetch_add(100, Ordering::SeqCst);
-            submit_typed(writer, epoch, retry, vec![note_write(b"k", Some(value))]).await
+        submit_typed!(&writer, epoch, 9, vec![notes_definition()]);
+        macro_rules! put {
+            ($retry:expr, $value:expr) => {{
+                clock.fetch_add(100, Ordering::SeqCst);
+                submit_typed!(&writer, epoch, $retry, vec![note_write(b"k", Some($value))])
+            }};
         }
         async fn value_at(reader: &Attachment, at: Option<u64>, cancel: &CancellationToken) -> rtdb_value::error::Result<String> {
             let (page, _) = reader.adapter_read(vec![notes_rows(1, false, None)], at, AdapterReadEvidence::None, cancel).await?;
             Ok(note_text(&answered_rows(&page).0[0].0).expect("the note has text").to_owned())
         }
 
-        let first = put(&writer, &clock, epoch, 1, "one").await;
+        let first = put!(1, "one");
         writer.flush().await.unwrap();
-        let second = put(&writer, &clock, epoch, 2, "two").await;
+        let second = put!(2, "two");
         writer.flush().await.unwrap();
-        let third = put(&writer, &clock, epoch, 3, "three").await;
+        let third = put!(3, "three");
         writer.flush().await.unwrap();
 
         let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
@@ -2767,7 +2720,7 @@ mod tests {
         assert_eq!(value_at(&reader_after_first, Some(m1), &cancel).await.unwrap(), "two");
 
         // Write above m1, then apply a second nested restore back to `first`.
-        let fourth = put(&writer, &clock, epoch, 4, "four").await;
+        let fourth = put!(4, "four");
         writer.flush().await.unwrap();
         writer.restore_to(first.system_time, None).await.unwrap();
         let m2 = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
