@@ -245,9 +245,8 @@ impl CatalogSnapshot {
             }
             crate::ReadCapture::Overlaid { capture, .. } => Self::overlaid(capture, scan_factory),
         };
-        if let Some(lease) = capture.lease() {
-            catalog = catalog.with_read_lease(Arc::clone(lease));
-        }
+        // Provider requests for this catalog's files begin only while the capture's lease admits them.
+        catalog.read_lease = capture.lease().cloned();
         Ok(catalog)
     }
 
@@ -261,8 +260,6 @@ impl CatalogSnapshot {
         self.fragment_origin = origin;
         self
     }
-    /// Provider requests for this catalog's files begin only while the lease admits them.
-    pub fn with_read_lease(mut self, lease: Arc<rtdb_unit_store::ReadLease>) -> Self { self.read_lease = Some(lease); self }
     pub(crate) fn monotonic(&self) -> &Arc<dyn rtdb_effects::Monotonic> {
         self.databases[&self.default_database].storage.monotonic()
     }
@@ -1345,11 +1342,12 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
     assert!(memory.used_bytes() > 0);
 
     let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
+    let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
         rtdb_fold_persisted::read::over_bare_snapshot(snapshot),
         Arc::clone(&storage),
         crate::open_source,
-    ))]))?.with_read_lease(Arc::clone(&lease));
+    ))]))?;
+    catalog.read_lease = Some(Arc::clone(&lease));
     assert!(Arc::ptr_eq(&lease, &catalog.read_lease().unwrap()));
 
     let held = catalog.held_view().await?;
