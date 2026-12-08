@@ -433,7 +433,10 @@ impl SourceWriter for FakeWriter {
         let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| {
             if source.kind.as_str() == UNREGISTERED_SOURCE_KIND {
-                return Err(rtdb_tx::ingest::unknown_source_kind(source.kind));
+                return Err(rtdb_tx::ingest::source_refusal(
+                    rtdb_value::error::AnomalyCategory::Unsupported, "rtdb/source-kind",
+                    format!("Source kind '{}' is not installed on this node", source.kind), rtdb_source_state::ApplyStatus::NotApplied,
+                ));
             }
             bound.insert(db, BoundSource { source, cursor });
             Ok(())

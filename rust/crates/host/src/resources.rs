@@ -113,39 +113,34 @@ pub fn source_kinds(
     effects: &rtdb_effects::Effects,
     egress: rtdb_outbound::EgressPolicy,
 ) -> Arc<dyn rtdb_tx::ingest::SourceRuntime> {
-    #[cfg(any(feature = "source-postgres", feature = "source-kafka"))]
-    {
-        let mut kinds: Vec<Arc<dyn rtdb_source::SourceKind>> = Vec::new();
-        #[cfg(feature = "source-postgres")]
-        kinds.push(Arc::new(rtdb_source_postgres::PostgresSourceKind));
-        #[cfg(feature = "source-kafka")]
-        kinds.push(Arc::new(rtdb_source_kafka::KafkaSourceKind));
-        let registry = rtdb_source::SourceKinds::new(
-            kinds,
-            Arc::clone(effects.monotonic()),
-            Arc::clone(effects.wall()),
-            Arc::clone(effects.entropy()),
-            Arc::new(LoggedIncidents),
-            Arc::new(rtdb_source::SecretVaultCredentials::new(Arc::clone(credentials))),
-            rtdb_outbound::OutboundConnector::new(Arc::new(egress)),
-            Arc::new(rtdb_source::MapperRegistry::new(std::iter::empty())),
-            rtdb_source::SupervisionPolicy::default(),
-        );
-        Arc::new(registry)
-    }
-    #[cfg(not(any(feature = "source-postgres", feature = "source-kafka")))]
-    {
-        let _ = (credentials, effects, egress);
-        Arc::new(rtdb_tx::ingest::NoopSourceRuntime)
-    }
+    // A node built without an adapter holds an empty registry: it refuses every bind as an uninstalled kind and marks
+    // an inherited binding Unrunnable(KindNotInstalled) with one incident (Pass F §1.2, M7).
+    #[allow(unused_mut)]
+    let mut kinds: Vec<Arc<dyn rtdb_source::SourceKind>> = Vec::new();
+    #[cfg(feature = "source-postgres")]
+    kinds.push(Arc::new(rtdb_source_postgres::PostgresSourceKind));
+    #[cfg(feature = "source-kafka")]
+    kinds.push(Arc::new(rtdb_source_kafka::KafkaSourceKind));
+    let registry = rtdb_source::SourceKinds::new(
+        kinds,
+        Arc::clone(effects.monotonic()),
+        Arc::clone(effects.wall()),
+        Arc::clone(effects.entropy()),
+        Arc::new(LoggedIncidents),
+        Arc::new(rtdb_source::SecretVaultCredentials::new(Arc::clone(credentials))),
+        rtdb_outbound::OutboundConnector::new(Arc::new(egress)),
+        Arc::new(rtdb_source::MapperRegistry::new(std::iter::empty())),
+        rtdb_source::SupervisionPolicy::default(),
+    );
+    Arc::new(Arc::new(registry))
 }
 
 /// The node's incident sink (Pass G incident port): each incident is logged through `tracing` at error level with its
 /// kind, code and database, which the node's log export carries to the operator.
-#[cfg(any(feature = "source-postgres", feature = "source-kafka"))]
+#[cfg(feature = "multi")]
 struct LoggedIncidents;
 
-#[cfg(any(feature = "source-postgres", feature = "source-kafka"))]
+#[cfg(feature = "multi")]
 impl rtdb_observe::IncidentSink for LoggedIncidents {
     fn record(&self, incident: rtdb_observe::Incident) {
         tracing::error!(

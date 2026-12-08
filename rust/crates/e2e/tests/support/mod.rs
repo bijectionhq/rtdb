@@ -23,7 +23,6 @@ use rtdb_fold_persisted::placed_roots::{ColdImage};
 use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
-use rtdb_tx::ingest::NoopSourceRuntime;
 use rtdb_store::register::{Db, Millis, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
@@ -258,6 +257,8 @@ impl Cell {
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
         let placed = PlacedOptions { capabilities: None, flight_peer: None, exact_replicas: None, ..Default::default() };
         let effects = rtdb_effects::system::effects();
+        // The node's source registry, as `start_node` builds it: this build installs no adapter, so it refuses every bind.
+        let sources = rtdb_host::source_kinds(&self.source_credentials()?, &effects, configuration.egress.clone());
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, effects.clone())).await?;
         let node_id = rtdb_store::register::NodeId::new(identity.node().to_string());
         let pool = Pool::new(options.pool.as_str());
@@ -274,7 +275,7 @@ impl Cell {
             registers: self.registers.clone(),
             logs: LifecycleLogs { pools: Arc::clone(&logs), parent_roots: Some(parent_roots) },
             databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
-            sources: Arc::new(NoopSourceRuntime),
+            sources,
             retries: None,
             attachments: Arc::new(server.node().clone()),
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
@@ -449,6 +450,19 @@ impl Cell {
         };
         let (keys, retirement) = keys.with_retirement::<rtdb_erasure::CondemnedSeries>();
         Ok((DomainStorage::new(domain, store, keys, Arc::clone(&keyrings), options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))))?, keyrings))
+    }
+
+    /// The domain's source credentials over the cell's key files, as each node opens them.
+    fn source_credentials(&self) -> Result<Arc<dyn rtdb_keys::secret_vault::SecretVault>> {
+        let key_home = |error: keyhome::Error| Anomaly::fault("rtdb.e2e/key-home", error.to_string());
+        let root = &self.key_files.0;
+        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key")).map_err(key_home)?);
+        Ok(Arc::new(rtdb_keys::secret_vault::KeyHomeSecretVault::new(
+            DOMAIN,
+            Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary"))),
+            Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary"))),
+            kms,
+        )?))
     }
 
     /// The domain's key home over the cell's key files, as each node opens it: segment keys and lineage secrets alike.

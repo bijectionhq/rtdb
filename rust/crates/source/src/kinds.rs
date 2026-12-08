@@ -21,6 +21,17 @@ use crate::{
     UpstreamOutage, fault::{KafkaOutage, PgOutage}, owed::probe_owes_unresumable_snapshot,
 };
 
+/// The refusal of a bind naming a kind this node's registry does not hold (Pass F §1.2 `SourceKinds`, M7): an
+/// uninstalled kind is refused at bind, `rtdb/source-kind`, and nothing is applied.
+pub(crate) fn kind_not_installed(kind: SourceKindId) -> rtdb_value::error::Anomaly {
+    rtdb_tx::ingest::source_refusal(
+        rtdb_value::error::AnomalyCategory::Unsupported,
+        "rtdb/source-kind",
+        format!("Source kind '{kind}' is not installed on this node"),
+        rtdb_source_state::ApplyStatus::NotApplied,
+    )
+}
+
 /// Result of a stateless source probe (Pass F M21, X12''', X12'''').
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProbeOutcome {

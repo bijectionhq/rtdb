@@ -554,7 +554,7 @@ impl SourceRuntime for Arc<SourceKinds> {
         mapper: &rtdb_source_state::MapperSpec,
     ) -> rtdb_value::error::Result<()> {
         let Some(adapter) = self.get(kind) else {
-            return Err(rtdb_tx::ingest::unknown_source_kind(kind));
+            return Err(crate::kinds::kind_not_installed(kind));
         };
         adapter.validate_settings(settings).map_err(|fault| {
             rtdb_tx::ingest::source_refusal(

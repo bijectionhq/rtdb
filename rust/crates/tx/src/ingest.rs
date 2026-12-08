@@ -267,59 +267,6 @@ pub trait SourceRuntime: Send + Sync {
     ) -> SourceRunHandle;
 }
 
-/// Source runtime with no installed kinds (for nodes/tests without source adapters).
-/// Refuses binds as uninstalled kind (M7) and marks started bindings `Unrunnable(KindNotInstalled)`
-/// without halting or retrying.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct NoopSourceRuntime;
-
-struct UnrunnableStatusView;
-
-impl SourceStatusView for UnrunnableStatusView {
-    fn quiet_for(&self, _after: Duration) -> bool {
-        true
-    }
-
-    fn snapshot(&self) -> SourceStatusSnapshot {
-        SourceStatusSnapshot {
-            phase: None,
-            committed_cursor: None,
-            lag_micros: None,
-            health: SourceHealthState::Unrunnable(UnrunnableReason::KindNotInstalled),
-            quarantine_count: 0,
-        }
-    }
-}
-
-impl SourceRuntime for NoopSourceRuntime {
-    fn validate(&self, kind: SourceKindId, _settings: &[u8], _mapper: &MapperSpec) -> Result<()> {
-        Err(unknown_source_kind(kind))
-    }
-
-    fn start(
-        &self,
-        _database_id: [u8; 16],
-        _binding: SourceBinding,
-        _cursor: Option<Cursor>,
-        _port: Arc<dyn IngestPort>,
-        _cancellation: CancellationToken,
-    ) -> SourceRunHandle {
-        SourceRunHandle {
-            task: tokio::spawn(async {}),
-            status: Arc::new(UnrunnableStatusView),
-        }
-    }
-}
-
-pub fn unknown_source_kind(kind: SourceKindId) -> Anomaly {
-    source_refusal(
-        AnomalyCategory::Unsupported,
-        "rtdb/source-kind",
-        format!("Source kind '{kind}' is not installed on this node"),
-        ApplyStatus::NotApplied,
-    )
-}
-
 /// Helper building an Amendment 9 compliant source refusal anomaly carrying `NOT_APPLIED` or
 /// `MAY_HAVE_APPLIED`.
 pub fn source_refusal(
