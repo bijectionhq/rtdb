@@ -8,7 +8,7 @@ use rtdb_store::directory::log_ended::{EndKind, LogEnded};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use super::{collection::{Disposal, Reclamation}, erasure::plan::ErasePlan};
+use super::collection::{Disposal, Reclamation};
 
 /// The code of a disposal the kernel awaits because a generation of the ended database's range is uncertified.
 pub(crate) const UNCERTIFIED_COVERAGE: &str = "rtdb.reclaim/uncertified-coverage";
@@ -66,8 +66,7 @@ impl Collector {
     }
 
     /// Records everything the roots of the database whose log `ended` reached as retired, marks it disposed, and runs its
-    /// first disposal pass; repeatable. Refuses [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION)
-    /// until it has resolved every predicate erase whose scope names it, including for an unborn child.
+    /// first disposal pass; repeatable.
     /// The record goes before the tombstone, so a tombstone means the record was written, and a repeat never recomputes
     /// it from roots whose pages a pass has deleted since. An id whose tombstone has already gone with the rest of its
     /// disposal is done.
@@ -149,7 +148,6 @@ impl Collector {
             }
             DisposalVerdict::Await(_) => {}
             DisposalVerdict::Retire(plan) => {
-                ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await?;
                 let parent = rtdb_unit_store::crypt::lineage::lineage(self.storage.store().as_ref(), plan.database).await?.parent();
                 Reclamation::over(&self.storage, self.time.clone()).record_disposal(plan.database).await?;
                 rtdb_unit_store::collection::CollectionRecords::new(self.storage.store().as_ref()).write_tombstone(plan.database, parent).await?;

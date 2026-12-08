@@ -1450,7 +1450,6 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
 #[tokio::test]
 async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
     use rtdb_store::directory::log_ended::LogEnded;
-    use rtdb_unit_store::crypt::PredicateVault;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1460,8 +1459,7 @@ async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
     let collector = Collector::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE));
     cell.set_keeper_interval(3_000, 3_001);
 
-    let vault = PredicateVault::new(DATABASE, cell.storage.families().predicate_keys(DATABASE));
-    vault.destroy([1; 16]).await.unwrap();
+    cell.keyrings.lineages().revoke_custody(keyhome::LineageId(DATABASE.into_bytes()), DATABASE.into_bytes(), [1; 16]).await.unwrap();
     assert_eq!(collector.retained_disposal_until(ended).await, Some(until));
     cell.storage.families().destroy(DATABASE).await.unwrap();
     assert_eq!(collector.retained_disposal_until(ended).await, None);

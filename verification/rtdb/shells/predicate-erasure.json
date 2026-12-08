@@ -19,20 +19,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "root resolution visits the newest and every registered root": "let\\s+mut\\s+catalogs\\s+=\\s+vec!\\[Arc::clone\\(\\&member\\.catalog\\)\\];\\s+for\\s+root\\s+in\\s+self\\.retained_roots\\(member\\.database\\)\\.await\\?\\s+\\{\\s+if\\s+root\\s+==\\s+member\\.root\\s+\\{\\s+continue;\\s+\\}",
-        "root resolution uses retained catalogs and the entry admission time": "for\\s+catalog\\s+in\\s+self\\.retained_catalogs\\(member\\)\\.await\\?\\s+\\{\\s+let\\s+Some\\(slug\\)\\s+=\\s+catalog\\.table_catalog\\(\\)\\.entry\\(table\\)\\.map\\(\\|entry\\|\\s+entry\\.slug\\.clone\\(\\)\\)\\s+else\\s+\\{\\s+continue\\s+\\};\\s+for\\s+descriptor\\s+in\\s+catalog\\.tries\\(table\\)\\.await\\?\\.descriptors\\(\\)\\s+\\{\\s+if\\s+descriptor\\.data\\.is_none\\(\\)\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+trie\\s+=\\s+CatalogTrie::published\\(descriptor\\)\\?;\\s+match\\s+rtdb_fold_persisted::persisted::predicate_iids_of\\(\\&buffers,\\s+\\&self\\.storage\\.options\\(\\)\\.memory,\\s+\\&cancellation,\\s+\\&slug,\\s+\\&trie,\\s+predicate,\\s+t_e\\)\\.await\\s+\\{\\s+Ok\\(found\\)\\s+=>\\s+iids\\.extend\\(found\\),",
-        "job records the scanned root cut and the matched IIDs": "let\\s+iids\\s+=\\s+self\\.predicate_iids\\(member,\\s+table,\\s+\\&predicate,\\s+entry\\.t_e\\)\\.await\\?;\\s+let\\s+resolver\\s+=\\s+if cut < entry\\.t_e && self\\.storage\\.retains_terminal_root\\(member\\.database, member\\.through\\)\\.await\\?\\s+\\{\\s*(?://[^\\n]*\\n\\s*)?Resolver::Writer\\s+\\}\\s+else\\s+\\{\\s+Resolver::Root\\s+\\{\\s+through:\\s+member\\.through,\\s+cut\\s+\\}\\s+\\};\\s+erase_ledger::record_resolution\\(sealing,\\s+domain,\\s+issuer,\\s+position,\\s+member\\.database,\\s+resolver,\\s+\\&iids\\)\\.await\\?;",
-        "key spend checks the entire scope before revoking the predicate key": "let\\s+covered:\\s+BTreeSet<Uuid>\\s+=\\s+members\\.iter\\(\\)\\s+\\.filter\\(\\|member\\|\\s+recorded\\.get\\(\\&member\\.database\\)\\.is_some_and\\(\\|through\\|\\s+\\*through\\s+>=\\s+member\\.through\\)\\)\\s+\\.map\\(\\|member\\|\\s+member\\.database\\)\\.collect\\(\\);\\s+let\\s+rooted:\\s+BTreeSet<Uuid>\\s+=\\s+members\\.iter\\(\\)\\.map\\(\\|member\\|\\s+member\\.database\\)\\.collect\\(\\);\\s+let\\s+resolutions\\s+=\\s+erase_ledger::resolutions\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+domain,\\s+issuer,\\s+position\\)\\.await\\?;\\s+let\\s+scope\\s+=\\s+entry\\.scope\\(\\);\\s+let\\s+erase\\s+=\\s+PredicateErase\\s+\\{\\s+issuer,\\s+t_e:\\s+entry\\.t_e,\\s+scope:\\s+\\&scope,\\s+resolutions:\\s+\\&resolutions\\s+\\};\\s+if\\s+!erase\\.key_spent\\(\\&rooted,\\s+\\&covered\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+self\\.predicate_vault\\(issuer\\)\\.destroy\\(key_id\\(issuer,\\s+request\\)\\)\\.await",
-        "deferred resolution near the deadline raises the incident before refusing": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.resolve_ended\\(issuer,\\s+position,\\s+\\&entry,\\s+request,\\s+ended\\)\\.await\\s+\\{\\s+if\\s+within_margin\\(time,\\s+entry\\.erase_by\\)\\.await\\s+\\{\\s+ErasureIncident::DisposalUnresolved\\s+\\{\\s+database,\\s+issuer,\\s+position,\\s+erase_by:\\s+entry\\.erase_by\\s+\\}\\.raise\\(self\\.storage\\.incidents\\(\\)\\);\\s+\\}\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+DISPOSAL_AWAITS_RESOLUTION,",
-        "disposal publishes a writer resolution even for an empty root inventory": "let\\s+iids\\s*=\\s*match\\s+ended\\s*\\{\\s*Ended::Dropped\\(drop\\)\\s+if\\s+drop\\.kind\\(\\)\\s*==\\s*EndKind::Unborn\\s*=>\\s*BTreeSet::new\\(\\),\\s*_\\s*=>\\s*\\{\\s*let\\s+predicate\\s*=\\s*self\\.open_predicate\\(issuer,\\s+position,\\s+request\\)\\.await\\?;\\s*match\\s+self\\.member\\(database\\)\\.await\\?\\s+\\{\\s+Some\\(member\\)\\s+=>\\s+self\\.predicate_iids\\(&member,\\s+erase_ledger::predicate_table\\(entry\\)\\?,\\s+\\&predicate,\\s+entry\\.t_e\\)\\.await\\?,\\s+None\\s+=>\\s+BTreeSet::new\\(\\),\\s+\\}\\s*\\}\\s*\\};\\s+let\\s+domain\\s+=\\s+self\\.storage\\.domain_name\\(\\);\\s+erase_ledger::record_resolution\\(sealing\\.as_ref\\(\\),\\s+domain,\\s+issuer,\\s+position,\\s+database,\\s+Resolver::Writer,\\s+\\&iids\\)\\.await\\?;\\s+marks\\.publish\\(\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/erasure/src/passes/collector.rs"
-      ],
-      "require": {
-        "disposal resolves predicates before the tombstone": "DisposalVerdict::Retire\\(plan\\)\\s*=>\\s*\\{\\s*ErasePlan::over\\(&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\),\\s*&self\\.time\\)\\.await\\?;"
+        "root resolution visits the newest and every registered root": "let\\s+mut\\s+catalogs\\s+=\\s+vec!\\[Arc::clone\\(\\&member\\.catalog\\)\\];\\s+for\\s+root\\s+in\\s+self\\.retained_roots\\(member\\.database\\)\\.await\\?\\s+\\{\\s+if\\s+root\\s+==\\s+member\\.root\\s+\\{\\s+continue;\\s+\\}"
       }
     },
     {
@@ -40,22 +27,10 @@
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
-        "the entry subjects include the union of recorded resolutions": "if\\s+entry\\.predicate\\.is_some\\(\\)\\s+\\{\\s+let\\s+table\\s+=\\s+predicate_table\\(\\&entry\\)\\?;\\s+let\\s+subjects\\s+=\\s+tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\);\\s+for\\s+iid\\s+in\\s+resolutions\\(store,\\s+domain,\\s+issuer,\\s+position\\)\\.await\\?\\.all\\(\\)\\s+\\{\\s+subjects\\.insert\\(iid,\\s+RESOLVED_ORDINAL\\);\\s+\\}\\s+\\}\\s+let\\s+subjects\\s+=\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+entry\\.t_e,\\s+tables,\\s+versions\\s+\\};",
-        "missing predicate key reports an incident and faults before masking": "let\\s+Some\\(predicate\\)\\s+=\\s+resolver\\.open\\(issuer,\\s+request,\\s+\\&sealed\\)\\.await\\?\\s+else\\s+\\{\\s+resolver\\.record_predicate_spent\\(\\);\\s+tracing::error!\\(metric\\s+=\\s+PREDICATE_SPENT_TOTAL,\\s+reader\\s+=\\s+%own,\\s+%issuer,\\s+position,\\s+\"A\\s+read\\s+had\\s+to\\s+resolve\\s+a\\s+predicate\\s+whose\\s+key\\s+was\\s+destroyed\\s+before\\s+its\\s+chain\\s+resolved\\s+it,\\s+and\\s+was\\s+refused\"\\);\\s+return\\s+Err\\(Anomaly::fault\\(PREDICATE_SPENT,",
+        "the entry subjects preserve both whole subjects and exact versions": "let\\s+subjects\\s+=\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+entry\\.t_e,\\s+tables,\\s+versions\\s+\\};",
         "the entry stores its recorded bound and restores that same duration": "EraseInflight::recorded\\(Duration::from_micros\\(self\\.inflight_micros\\)\\)",
         "every ledger admission records its own deadline at the retained time": "erased\\.add\\(\\&subjects\\);\\s+erased\\.record_inflight_until\\(entry\\.t_e,\\s+entry\\.inflight\\(\\)\\?\\.deadline\\(entry\\.t_e\\)\\);",
-        "the persisted resolution holds only IIDs and the optional resolver cut": "struct\\s+Resolution\\s+\\{\\s+iids:\\s+Vec<\\[u8;\\s+16\\]>,\\s+cut:\\s+Option<Timestamp>,\\s+\\}",
-        "ledger read uses the local resolution before committing the masks": "if\\s+let\\s+\\(Some\\(request\\),\\s+Some\\(resolver\\)\\)\\s+=\\s+\\(entry\\.predicate,\\s+resolver\\)\\s+\\&\\&\\s+\\*db\\s+!=\\s+own\\s+\\{\\s+let\\s+ancestors:\\s+Vec<Uuid>\\s+=\\s+chain\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|database\\|\\s+\\*database\\s+!=\\s+own\\)\\.collect\\(\\);\\s+erased\\.add\\(\\&resolve_predicate\\(store,\\s+domain,\\s+\\*db,\\s+position,\\s+\\&entry,\\s+request,\\s+own,\\s+\\&ancestors,\\s+resolver\\)\\.await\\?\\);\\s+\\}",
-        "the one ledger writer writes every owed field into the entry": "pub\\s+async\\s+fn\\s+write\\(&self,\\s+sealing:\\s+&dyn\\s+ObjectStore,\\s+owed:\\s+OwedEntry<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+write\\(\\s+sealing,\\s+&self\\.domain,\\s+self\\.database,\\s+owed\\.position,\\s+owed\\.t_e,\\s+owed\\.erase_by,\\s+owed\\.erased,\\s+owed\\.versions,\\s+&owed\\.scope,\\s+owed\\.predicate,\\s+owed\\.source_cursor,\\s+owed\\.inflight,\\s+\\)\\.await\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/multi/erase_predicate.rs"
-      ],
-      "require": {
-        "a spent predicate is absent from the reader vault": "if\\s+vault\\.destroyed\\(group\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}",
-        "a reader resolves against the captured historical head": "resolve_at\\(\\&self\\.head,\\s+\\&self\\.buffers,\\s+table,\\s+predicate\\)\\.await"
+        "the one ledger writer writes every owed field into the entry": "pub\\s+async\\s+fn\\s+write\\(&self,\\s+sealing:\\s+&dyn\\s+ObjectStore,\\s+owed:\\s+OwedEntry<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+write\\(\\s+sealing,\\s+&self\\.domain,\\s+self\\.database,\\s+owed\\.position,\\s+owed\\.t_e,\\s+owed\\.erase_by,\\s+owed\\.erased,\\s+owed\\.versions,\\s+&owed\\.scope,\\s+owed\\.source_cursor,\\s+owed\\.inflight,\\s+\\)\\.await\\s+\\}"
       }
     },
     {
@@ -156,7 +131,7 @@
       ],
       "require": {
         "the live cell bound is a fallback only for unwritten entries": "for\\s+at\\s+in\\s+\\[position,\\s+position\\.saturating_sub\\(1\\)\\]\\s+\\{\\s+if\\s+let\\s+Some\\(entry\\)\\s+=\\s+rtdb_fold_persisted::ledger::erase_ledger::written_entry\\(store,\\s+domain,\\s+database,\\s+at\\)\\.await\\?\\s+\\{\\s+return\\s+entry\\.inflight\\(\\);\\s+\\}\\s+\\}\\s+Ok\\(self\\.database\\.options\\.erase_inflight\\)",
-        "the entry captures admission time predicate scope and configured bound": "let\\s+scope:\\s+Vec<uuid::Uuid>\\s+=\\s+std::iter::once\\(database\\)\\s+\\.chain\\(rtdb_unit_store::crypt::lineage::descendants\\(store,\\s+database\\)\\.await\\?\\)\\.collect\\(\\);\\s+let\\s+source_cursor\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.source_cursor\\(\\)\\.cloned\\(\\);\\s+let\\s+publication\\s+=\\s+self\\.database\\.flush_read\\(\\)\\.publications\\(\\)\\?\\.publication\\(\\);\\s+ledger\\.write\\(publication\\.store\\.as_ref\\(\\),\\s+rtdb_fold_persisted::ledger::erase_ledger::OwedEntry\\s+\\{\\s+position,\\s+t_e:\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+erased:\\s+owed\\.erased\\(\\),\\s+versions:\\s+owed\\.versions\\(\\),\\s+scope,\\s+predicate,\\s+source_cursor,\\s+inflight:\\s+self\\.database\\.options\\.erase_inflight,\\s+\\}\\)\\.await\\s*\\}"
+        "the entry captures admission time scope and configured bound": "let\\s+scope:\\s+Vec<uuid::Uuid>\\s+=\\s+std::iter::once\\(database\\)\\s+\\.chain\\(rtdb_unit_store::crypt::lineage::descendants\\(store,\\s+database\\)\\.await\\?\\)\\.collect\\(\\);\\s+let\\s+source_cursor\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.source_cursor\\(\\)\\.cloned\\(\\);\\s+let\\s+publication\\s+=\\s+self\\.database\\.flush_read\\(\\)\\.publications\\(\\)\\?\\.publication\\(\\);\\s+ledger\\.write\\(publication\\.store\\.as_ref\\(\\),\\s+rtdb_fold_persisted::ledger::erase_ledger::OwedEntry\\s+\\{\\s+position,\\s+t_e:\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+erased:\\s+owed\\.erased\\(\\),\\s+versions:\\s+owed\\.versions\\(\\),\\s+scope,\\s+source_cursor,\\s+inflight:\\s+self\\.database\\.options\\.erase_inflight,\\s+\\}\\)\\.await\\s*\\}"
       }
     },
     {
@@ -181,14 +156,6 @@
       ],
       "require": {
         "cell configuration validates against the rewrite bound": "rtdb_fold_core::erasure::EraseInflight::new\\(erase_inflight,\\s+rtdb_fold_core::erasure::ERASE_REWRITE_BOUND\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/erasure/src/passes/collector.rs"
-      ],
-      "require": {
-        "predicate deferral exits before retiring objects and writing a tombstone": "ErasePlan::over\\(&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\),\\s*&self\\.time\\)\\.await\\?;\\s+let\\s+parent\\s+=\\s+rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s*plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s+Reclamation::over\\(&self\\.storage,\\s*self\\.time\\.clone\\(\\)\\)\\.record_disposal\\(plan\\.database\\)\\.await\\?;\\s+rtdb_unit_store::collection::CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.write_tombstone\\(plan\\.database,\\s*parent\\)\\.await\\?;"
       }
     },
     {

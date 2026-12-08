@@ -6,10 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_fold_core::erasure::ErasePredicate;
-use rtdb_fold_persisted::{
-    ledger::erase_ledger::{self, PredicateResolver},
-};
+use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_log::no_writer;
 use rtdb_source_state::{
     CredentialRef, EraseRef, Reinstated, SourcePhase, register::rebound as source_rebound, Cursor, CursorComparison, DecodeEnvironment, Frontier, HaltedReason, MapperSpec,
@@ -26,7 +23,7 @@ use rtdb_tx::{
 };
 use rtdb_value::{
     error::Result,
-    id::{EntityId, Iid, TableRef},
+    id::{Iid, TableRef},
 };
 use uuid::Uuid;
 
@@ -54,20 +51,12 @@ struct LineageErase {
     /// Where the source stood when the erase ran, `None` when it ran with no source bound.
     cursor: Option<Cursor>,
     removed: BTreeMap<TableRef, BTreeMap<Iid, u64>>,
-    /// An erase by predicate's table and predicate, while its key is not yet destroyed.
-    predicate: Option<(TableRef, ErasePredicate)>,
 }
 
 impl LineageErase {
-    /// Whether the erase removed the entity `id` of `table`, by key or by predicate. A predicate
-    /// matches an entity that did not exist when the erase ran as well, so the filter errs toward
-    /// keeping a row out.
-    fn removed(&self, table: &TableRef, id: &EntityId, iid: Iid) -> bool {
+    /// Whether the erase removed the entity `iid` of `table`.
+    fn removed(&self, table: &TableRef, iid: Iid) -> bool {
         self.removed.get(table).is_some_and(|iids| iids.contains_key(&iid))
-            || self
-                .predicate
-                .as_ref()
-                .is_some_and(|(erased, predicate)| erased == table && predicate.matches(id))
     }
 
     /// Whether a stream-phase put read at `position` was read before the erase ran.
@@ -302,7 +291,7 @@ impl SourceIngest<'_> {
                 let iid = head.snapshot().row_iid(table, id, Some(doc))?;
                 let removed_by: Vec<&LineageErase> = erases
                     .iter()
-                    .filter(|erase| erase.removed(table, id, iid))
+                    .filter(|erase| erase.removed(table, iid))
                     .collect();
                 let key = (table.clone(), iid);
                 let skip = match phase {
@@ -376,7 +365,6 @@ impl SourceIngest<'_> {
             .domain_storage
             .chain_of(self.database.options.database, ancestors)
             .await?;
-        let resolver = self.database.erasure().predicate_resolver();
         let (store, domain) = (
             self.database.store.as_ref(),
             self.database.options.domain.as_str(),
@@ -385,20 +373,6 @@ impl SourceIngest<'_> {
         for issuer in chain {
             for position in erase_ledger::listed(store, domain, issuer).await? {
                 let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
-                let predicate = match (entry.predicate, &resolver) {
-                    (Some(request), Some(resolver)) => {
-                        match erase_ledger::sealed_predicate(store, domain, issuer, request).await? {
-                            Some(sealed) => match resolver.open(issuer, request, &sealed).await? {
-                                Some(predicate) => {
-                                    Some((erase_ledger::predicate_table(&entry)?.clone(), predicate))
-                                }
-                                None => None,
-                            },
-                            None => None,
-                        }
-                    }
-                    _ => None,
-                };
                 let at = EraseRef {
                     issuer: issuer.into_bytes(),
                     position,
@@ -407,7 +381,6 @@ impl SourceIngest<'_> {
                     at,
                     cursor: entry.source_cursor.clone(),
                     removed: subjects.tables,
-                    predicate,
                 });
             }
         }

@@ -33,7 +33,6 @@ pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, Wri
 mod lineage_masks;
 pub(crate) mod erasure;
 pub use adapter_submit::EraseSite;
-mod erase_predicate;
 pub(crate) mod fork;
 pub mod adapter_submit;
 pub(crate) mod cut_evidence;
@@ -58,7 +57,6 @@ mod replay;
 pub use flush::Parked;
 use flush::FlushCut;
 pub use flush::page_cache;
-pub use erase_predicate::PREDICATE_READ_BYTES;
 pub use writer::{PlannedPublisher, WriterHandle, WriterStatus};
 
 /// How long an adapter receipt answers a retry in a deployment that names none
@@ -92,8 +90,6 @@ pub struct MultiOptions {
     pub buffer_budget: Arc<rtdb_unit_store::cache::CacheBudget>,
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
-    /// This database's erase-predicate keys, in the key home under its fork family's lineage.
-    pub predicate_keys: Arc<dyn rtdb_unit_store::crypt::ErasePredicateKeys>,
     /// The most erases of this database that may wait for their erase job before a new one is refused
     /// `Overloaded{erase}`.
     pub erase_backlog: usize,

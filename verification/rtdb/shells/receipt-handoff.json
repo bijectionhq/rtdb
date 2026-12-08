@@ -16,8 +16,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "publish stages the receipt row only where the receipt is not elsewhere": "let\\s+row\\s*=\\s*if\\s+tx\\.receipt_elsewhere\\(\\)\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{\\s*Some\\(stored\\.row\\(tx\\.receipt_namespace\\)\\?\\)\\s*\\};",
-        "the pending-erasure receipt is held only where the receipt row is written": "self\\.owed_erasure_key\\s*=\\s*\\(tx\\.receipt_namespace\\.is_none\\(\\)\\s*&&\\s*!tx\\.receipt_elsewhere\\(\\)\\)\\s*\\.then\\(\\|\\|\\s*receipt\\.key\\.clone\\(\\)\\);"
+        "publish stages the receipt row only where the receipt is not elsewhere": "let\\s+row\\s*=\\s*if\\s+tx\\.receipt_elsewhere\\(\\)\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{\\s*Some\\(stored\\.row\\(tx\\.receipt_namespace\\)\\?\\)\\s*\\};"
       }
     },
     {

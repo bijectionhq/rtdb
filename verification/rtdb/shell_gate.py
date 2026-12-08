@@ -488,10 +488,10 @@ class ShellTests(unittest.TestCase):
 
     def test_an_erase_by_unit_keeps_its_exact_versions_in_the_ledger_scope_and_masks(self):
         for shell, law, original, replacement in (
-            ("predicate-erasure", "the entry subjects include the union of recorded resolutions",
+            ("predicate-erasure", "the entry subjects preserve both whole subjects and exact versions",
              "ErasedSubjects { t_e: entry.t_e, tables, versions };",
              "ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::new(), versions };"),
-            ("predicate-erasure", "the entry captures admission time predicate scope and configured bound",
+            ("predicate-erasure", "the entry captures admission time scope and configured bound",
              "versions: owed.versions(),", "versions: &[],"),
             ("predicate-erasure", "the one ledger writer writes every owed field into the entry",
              "owed.erased, owed.versions,", "owed.erased, &[],"),
@@ -735,12 +735,10 @@ class ShellTests(unittest.TestCase):
             shell, "the unborn end requires the receipt of the expected retirement request",
             "if *receipt != request.receipt() { return Err(not_ended(db)); }", ("",),
         )
-        resolution = "ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await"
         self.check_rejected_replacements(
-            shell, "every end kind resolves predicates",
-            resolution,
-            tuple(f"if ended.kind() == EndKind::{kind} {{ return Ok(()); }}\n        {resolution}"
-                  for kind in ("UnsealedFork", "Unborn")),
+            shell, "disposal records retirement before writing the tombstone",
+            "Reclamation::over(&self.storage, self.time.clone()).record_disposal(plan.database).await?;",
+            ("",),
         )
 
     def test_placed_timed_append_requires_its_own_witness_and_a_strict_cutoff(self):
@@ -1413,15 +1411,9 @@ class ShellTests(unittest.TestCase):
             ("the retirement names the child, its reserved feed key and the order's reservation and decision",
              "reservation: order.reservation, decision: order.decision })",
              "reservation: order.decision, decision: order.decision })"),
-            ("an unborn end records, resolves, retires and tombstones like other ends",
+            ("an unborn end records, retires and tombstones like other ends",
              "EndKind::Unborn => Ok(CheckedEnding::unborn(database)),",
              "EndKind::Unborn => Ok(CheckedEnding::dropped(database, ended.end().0, None)),"),
-            ("an unborn end records, resolves, retires and tombstones like other ends",
-             "                ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await?;\n", ""),
-            ("disposal resolution walks every ancestor ledger for any ended database",
-             "        let database = ended.db();\n        let store = self.storage.store().as_ref();\n        let domain = self.storage.domain_name();\n        let mut issuer = database;",
-             "        let database = ended.db();\n        if matches!(ended, Ended::Dropped(drop) if drop.kind() == EndKind::Unborn) { return Ok(()); }\n"
-             "        let store = self.storage.store().as_ref();\n        let domain = self.storage.domain_name();\n        let mut issuer = database;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2392,8 +2384,6 @@ class ShellTests(unittest.TestCase):
              "    #[serde(skip)]\n    receipt_elsewhere: bool,\n", "    receipt_elsewhere: bool,\n"),
             ("publish stages the receipt row only where the receipt is not elsewhere",
              "let row = if tx.receipt_elsewhere() { None }", "let row = if false { None }"),
-            ("the pending-erasure receipt is held only where the receipt row is written",
-             "(tx.receipt_namespace.is_none() && !tx.receipt_elsewhere())", "tx.receipt_namespace.is_none()"),
             ("a later mark never clears an earlier one",
              "self.receipt_elsewhere = self.receipt_elsewhere || elsewhere;", "self.receipt_elsewhere = elsewhere;"),
             ("a replay of an Adopted tail restricts each transaction to the places its shard owns by the placement at the fold",
@@ -4216,25 +4206,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
-        scoped = (
-            "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into(), &self.time).await?;\n"
-            "            self.release(rooted).await?;"
-        )
-        drop_release = (
-            "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into(), &self.time).await?;\n"
-            "        self.record_loss_release(db_id).await"
-        )
         rooted = "let rooted = SuccessorRooted::read(store, self.storage.domain_name(), lost).await?;"
         self.check_rejected_replacements(
             "lost-roots", "the release refuses an unrooted successor before any release edit",
             rooted, ("let rooted = SuccessorRooted { lost: db_id };",),
-        )
-        self.check_rejected_replacements(
-            "lost-roots", "the release refuses an unrooted successor before any release edit",
-            scoped, (
-                "self.release(rooted).await?;",
-                "self.release(rooted).await?;\n            super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into(), &self.time).await?;",
-            ),
         )
         self.check_rejected_replacements(
             "lost-roots", "the unrooted successor refusal comes strictly from reclaim disposal_verdict",
@@ -4248,10 +4223,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "lost-roots", "a checked drop releases only the predecessor that names it",
-            drop_release, (
-                "self.record_loss_release(db_id).await?;\n"
-                "        super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into(), &self.time).await",
-            ),
+            "if lost.successor() != dropped.db() ||", ("if false ||",),
         )
 
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
@@ -5886,16 +5858,6 @@ class ShellTests(unittest.TestCase):
                               "*database == self.issuer || !rooted.contains(database) || covered.contains(database)"),
              coverage.replace("*database == self.issuer ||", "!rooted.contains(database) || *database == self.issuer ||"),
              coverage.replace("*database == self.issuer ||", "disposed.contains(database) || *database == self.issuer ||")),
-        )
-        self.check_rejected_replacements(
-            shell, "disposal resolves predicates before the tombstone",
-            "ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await",
-            ("ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await.ok();",),
-        )
-        self.check_rejected_replacements(
-            shell, "missing predicate key reports an incident and faults before masking",
-            "return Err(Anomaly::fault(PREDICATE_SPENT,",
-            ("return Ok(ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::new() }); //",),
         )
         self.check_rejected_replacements(
             shell, "typed endpoints must have the same variant",

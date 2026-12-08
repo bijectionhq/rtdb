@@ -64,8 +64,6 @@ pub struct TransactState {
     memory: Arc<MemoryBudget>,
     /// The notice the latest erase folded here owes, which its writer writes before acknowledging.
     owed_notice: Option<OwedNotice>,
-    /// Unscoped transaction key of the latest owed erase, for sealed predicate lookup when writing its ledger entry.
-    owed_erasure_key: Option<Vec<u8>>,
     /// How long an adapter receipt answers a retry, before the readable history window caps it.
     adapter_receipt_retention: std::time::Duration,
 }
@@ -199,7 +197,7 @@ impl Rows for View<'_> {
 impl TransactState {
     pub fn new(head: HeadState, memory: Arc<MemoryBudget>) -> Self {
         Self {
-            head, memory, owed_notice: None, owed_erasure_key: None,
+            head, memory, owed_notice: None,
             adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
         }
     }
@@ -353,11 +351,7 @@ impl TransactState {
         check_publication(&tx.receipt, tx, &tx.effects)?;
         let (taints, owed) = taints(&meta, &tx.effects, &write, position)?;
         self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
-        let has_owed = owed.is_some();
         self.taint(taints, owed)?;
-        if has_owed {
-            self.owed_erasure_key = tx.receipt_namespace.is_none().then(|| tx.receipt.key.clone());
-        }
         Ok(tx.receipt.clone())
     }
 
@@ -376,12 +370,7 @@ impl TransactState {
         }
         let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
         self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
-        let has_owed = owed.is_some();
         self.taint(taints, owed)?;
-        if has_owed {
-            self.owed_erasure_key = (tx.receipt_namespace.is_none() && !tx.receipt_elsewhere())
-                .then(|| receipt.key.clone());
-        }
         Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })
     }
 }
@@ -403,9 +392,6 @@ impl TransactState {
 
     /// The notice the latest erase folded here owes, until a later erase replaces it.
     pub fn owed_notice(&self) -> Option<&OwedNotice> { self.owed_notice.as_ref() }
-
-    /// The unscoped transaction key of the latest owed erase, for sealed predicate lookup.
-    pub fn owed_erasure_key(&self) -> Option<&[u8]> { self.owed_erasure_key.as_deref() }
 }
 
 /// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the

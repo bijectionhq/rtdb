@@ -1,8 +1,7 @@
 use super::super::{collection::Disposal, reach::BranchWalk};
-use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
 use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};
-use rtdb_unit_store::collection::{CollectionRecords, EraseUploads, RegisteredRoot, UploadTag};
+use rtdb_unit_store::collection::{CollectionRecords, RegisteredRoot};
 use rtdb_fold_persisted::catalog::root_ref;
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -12,21 +11,20 @@ use rtdb_columnar::object_keys::published_object_key;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
-use rtdb_fold_core::erasure::{ErasedSubjects, predicate::{PredicateErase, Resolver, key_id}};
+use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;
-use rtdb_store::directory::log_ended::{EndKind, Ended};
-use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_unit_store::keyrings::PublicationKeys;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, coord::Version},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, coord::Version},
     rtdb_budget::{memory::MemoryBudget, kernel::ObjectRef},
 };
+#[cfg(test)]
+use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{DISPOSAL_AWAITS_RESOLUTION, ErasureIncident, LineageSuccessors, corrupt, data_key, within_margin};
+use super::{ErasureIncident, LineageSuccessors, data_key};
 use crate::ErasureStorage as DomainStorage;
 use super::super::collection;
 
@@ -259,152 +257,6 @@ impl<'a> ErasePlan<'a> {
             walk.follow(&mut probes, database, &candidates).await?;
         }
         Ok(reached)
-    }
-
-    /// Resolves `issuer`'s predicate erase at `position` for every member of its scope with no complete resolution,
-    /// from the newest root and every named root of it the pass walks, and records each resolution; nothing wakes, so
-    /// a parked member is resolved here or by its writer once it wakes. Answers whether it recorded any.
-    pub(super) async fn resolve_predicate_roots(
-        &self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], members: &[Member], sealing: &dyn ObjectStore,
-    ) -> Result<bool> {
-        let domain = self.storage.domain_name();
-        let resolutions = erase_ledger::resolutions(self.storage.store().as_ref(), domain, issuer, position).await?;
-        let scope = entry.scope();
-        let erase = PredicateErase { issuer, t_e: entry.t_e, scope: &scope, resolutions: &resolutions };
-        let due: Vec<&Member> = members.iter().filter(|member| erase.job_resolves(member.database)).collect();
-        if due.is_empty() { return Ok(false); }
-        let predicate = self.open_predicate(issuer, position, request).await?;
-        let table = erase_ledger::predicate_table(entry)?;
-        for member in due {
-            let cut = member.catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?.map(|meta| meta.head().system_time)
-                .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
-            let iids = self.predicate_iids(member, table, &predicate, entry.t_e).await?;
-            let resolver = if cut < entry.t_e && self.storage.retains_terminal_root(member.database, member.through).await? {
-                // The exact terminal root covers everything the ended writer could have added through the erase.
-                Resolver::Writer
-            } else {
-                Resolver::Root { through: member.through, cut }
-            };
-            erase_ledger::record_resolution(sealing, domain, issuer, position, member.database, resolver, &iids).await?;
-        }
-        Ok(true)
-    }
-
-    /// The keyed iids of every entity of `table` a put at or below `t_e` holds under `predicate`, in `member`'s newest
-    /// root and every named root of it.
-    async fn predicate_iids(
-        &self, member: &Member, table: &rtdb_value::id::TableRef, predicate: &rtdb_fold_core::erasure::ErasePredicate, t_e: Timestamp,
-    ) -> Result<BTreeSet<rtdb_value::id::Iid>> {
-        let buffers = self.storage.unshared_buffers(self.storage.options().buffer_bytes);
-        let cancellation = CancellationToken::new();
-        let mut iids = BTreeSet::new();
-        for catalog in self.retained_catalogs(member).await? {
-            let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
-            for descriptor in catalog.tries(table).await?.descriptors() {
-                if descriptor.data.is_none() { continue; }
-                let trie = CatalogTrie::published(descriptor)?;
-                match rtdb_fold_persisted::persisted::predicate_iids_of(&buffers, &self.storage.options().memory, &cancellation, &slug, &trie, predicate, t_e).await {
-                    Ok(found) => iids.extend(found),
-                    // A punctured page holds only what an erase already names.
-                    Err(error) if error.code == "rtdb/unit-unreadable" => {}
-                    Err(error) => return Err(error),
-                }
-            }
-        }
-        Ok(iids)
-    }
-
-    /// Records, before the database whose log `ended` is disposed or its roots released, its resolution of every predicate erase of its chain
-    /// whose scope names it and that it has not completely resolved, so that the predicate key is never destroyed past a
-    /// database no resolution covers. Its ended head holds every version it will ever hold. An unborn child can enter
-    /// the scope through its birth root alone, so it owes an empty resolution. Refuses
-    /// [`DISPOSAL_AWAITS_RESOLUTION`] while one cannot be resolved, raising [`ErasureIncident::DisposalUnresolved`] once that erase's deadline is within
-    /// [`DEADLINE_MARGIN`](super::DEADLINE_MARGIN).
-    pub(crate) async fn resolve_before_disposal(&self, ended: Ended, time: &rtdb_log::KeeperTime) -> Result<()> {
-        let database = ended.db();
-        let store = self.storage.store().as_ref();
-        let domain = self.storage.domain_name();
-        let mut issuer = database;
-        while let Some(parent) = rtdb_unit_store::crypt::lineage::lineage(store, issuer).await?.born_of {
-            issuer = parent.database;
-            for position in erase_ledger::listed(store, domain, issuer).await? {
-                let entry = erase_ledger::entry(store, domain, issuer, position).await?;
-                let Some(request) = entry.predicate else { continue };
-                if !entry.scope().contains(&database)
-                    || erase_ledger::resolutions(store, domain, issuer, position).await?.complete(database, entry.t_e)
-                {
-                    continue;
-                }
-                if let Err(error) = self.resolve_ended(issuer, position, &entry, request, ended).await {
-                    if within_margin(time, entry.erase_by).await {
-                        ErasureIncident::DisposalUnresolved { database, issuer, position, erase_by: entry.erase_by }.raise(self.storage.incidents());
-                    }
-                    return Err(Anomaly::new(AnomalyCategory::Busy, DISPOSAL_AWAITS_RESOLUTION, format!(
-                        "{database} is not disposed until it resolves the predicate erase at {position} of {issuer} ({})", error.code)));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Records the ended `database`'s resolution of `issuer`'s predicate erase at `position`, at its head.
-    async fn resolve_ended(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], ended: Ended) -> Result<()> {
-        let database = ended.db();
-        let own = self.member(issuer).await?;
-        let own_meta = own.as_ref().and_then(|own| own.catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>().transpose())
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
-        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
-        let sealing = self.storage.units().sealing(Arc::clone(&marks),
-            EraseUploads::new(Arc::clone(self.storage.store()), issuer, position) as Arc<dyn UploadTag>);
-        let iids = match ended {
-            Ended::Dropped(drop) if drop.kind() == EndKind::Unborn => BTreeSet::new(),
-            _ => {
-                let predicate = self.open_predicate(issuer, position, request).await?;
-                match self.member(database).await? {
-                    Some(member) => self.predicate_iids(&member, erase_ledger::predicate_table(entry)?, &predicate, entry.t_e).await?,
-                    None => BTreeSet::new(),
-                }
-            }
-        };
-        let domain = self.storage.domain_name();
-        erase_ledger::record_resolution(sealing.as_ref(), domain, issuer, position, database, Resolver::Writer, &iids).await?;
-        marks.publish().await?;
-        Ok(())
-    }
-
-    /// `issuer`'s predicate of its erase under `request`, opened under its predicate key; a fault once the key is gone,
-    /// since the job only opens it for a member that still has to resolve it.
-    async fn open_predicate(&self, issuer: Uuid, position: u64, request: [u8; 32]) -> Result<rtdb_fold_core::erasure::ErasePredicate> {
-        let sealed = erase_ledger::sealed_predicate(self.storage.store().as_ref(), self.storage.domain_name(), issuer, request).await?
-            .ok_or_else(|| corrupt(format!("The erase at {position} names a sealed predicate its ledger does not hold")))?;
-        let (vault, group) = (self.predicate_vault(issuer), key_id(issuer, request));
-        if vault.destroyed(group).await? {
-            return Err(Anomaly::fault(erase_ledger::PREDICATE_SPENT,
-                format!("The predicate key of the erase at {position} was destroyed before every database of its scope resolved it")));
-        }
-        ciborium::from_reader(vault.open(group, request, &sealed).await?.as_slice()).map_err(corrupt)
-    }
-
-    pub(crate) fn predicate_vault(&self, issuer: Uuid) -> rtdb_unit_store::crypt::PredicateVault {
-        rtdb_unit_store::crypt::PredicateVault::new(issuer, self.storage.families().predicate_keys(issuer))
-    }
-
-    /// Destroys the predicate key of `issuer`'s erase at `position` once it is spent: every rooted member of its scope
-    /// covered by the job at its newest root, and every database of its scope but the issuer, disposed ones included,
-    /// with a complete resolution recorded. A complete resolution reads every root a fork can still be cut from, so after
-    /// it the keyed iids it recorded stand in for the predicate. Repeatable.
-    pub(super) async fn spend_predicate_key(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], members: &[Member]) -> Result<()> {
-        let domain = self.storage.domain_name();
-        let recorded = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain).covered(issuer, position).await?;
-        let covered: BTreeSet<Uuid> = members.iter()
-            .filter(|member| recorded.get(&member.database).is_some_and(|through| *through >= member.through))
-            .map(|member| member.database).collect();
-        let rooted: BTreeSet<Uuid> = members.iter().map(|member| member.database).collect();
-        let resolutions = erase_ledger::resolutions(self.storage.store().as_ref(), domain, issuer, position).await?;
-        let scope = entry.scope();
-        let erase = PredicateErase { issuer, t_e: entry.t_e, scope: &scope, resolutions: &resolutions };
-        if !erase.key_spent(&rooted, &covered) { return Ok(()); }
-        self.predicate_vault(issuer).destroy(key_id(issuer, request)).await
     }
 
     /// Answers a pass over `issuer`'s erases at `positions` where `issuer` has no root: done only for a disposed

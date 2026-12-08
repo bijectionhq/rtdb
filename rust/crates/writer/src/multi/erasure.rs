@@ -89,10 +89,9 @@ impl ErasureWork<'_> {
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
         let marks = self.database.options.domain_storage.masking_marks();
-        let resolver = self.database.erasure().predicate_resolver();
         let erasures = self.database.ledger_reads.refresh(
             self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, &chain, self.database.options.erase_ledger_bytes, marks.as_ref(),
-            ancestor_marks, resolver.as_ref().map(|resolver| resolver as &dyn rtdb_fold_persisted::ledger::erase_ledger::PredicateResolver),
+            ancestor_marks,
         ).await?;
         // The shards' flushes mask their files under what was read here (SHARD-v1 §8); nothing runs at N = 1.
         if let Some(sharded) = self.database.sharded.as_deref() {
@@ -192,21 +191,14 @@ impl ErasureView<'_> {
         let Some(erase_by) = rtdb_reclaim::open_deadline(self.database.state().transactions.head().meta.erase_by(position)) else {
             return Err(Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no open legal deadline")));
         };
-        let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
-        let predicate = match self.database.state().transactions.owed_erasure_key() {
-            Some(key) => {
-                let request = rtdb_fold_core::erasure::predicate::request_digest(key);
-                rtdb_fold_persisted::ledger::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
-            }
-            None => None,
-        };
+        let (store, database) = (self.database.store.as_ref(), self.database.options.database);
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(rtdb_unit_store::crypt::lineage::descendants(store, database).await?).collect();
         let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
         let publication = self.database.flush_read().publications()?.publication();
         ledger.write(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), scope,
-            predicate, source_cursor, inflight: self.database.options.erase_inflight,
+            source_cursor, inflight: self.database.options.erase_inflight,
         }).await
     }
 }

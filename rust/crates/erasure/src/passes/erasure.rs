@@ -354,9 +354,6 @@ pub enum ErasureIncident {
     /// `issuer`, disposed, has no root to scope the erases at `positions` by, while a fork child or an open fork edge
     /// still reads its files. The job refuses rather than report them done.
     IssuerUnresolved { issuer: Uuid, positions: Vec<u64> },
-    /// The disposal of `database` is still deferred within [`DEADLINE_MARGIN`] of `erase_by`, the deadline of
-    /// `issuer`'s predicate erase at `position`, which it has not resolved.
-    DisposalUnresolved { database: Uuid, issuer: Uuid, position: u64, erase_by: Timestamp },
     /// A pass of the erase at `position` of `issuer`, within [`DEADLINE_MARGIN`] of `erase_by`, lost its swap to another
     /// pass's successor ([`SUCCESSOR_MOVED`]) after `rebuilds` rebuilds, and failed without landing. `erase_by` is
     /// `None` where the erase's ledger entry could not be read, which pages as if it were within the margin.
@@ -375,12 +372,8 @@ pub enum ErasureIncident {
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
 
-/// Retryable: a disposal waits for the disposed database's resolution of a predicate erase whose scope names it.
-pub const DISPOSAL_AWAITS_RESOLUTION: &str = "rtdb.multi/disposal-awaits-resolution";
-
-/// How long before an erase's deadline work still owed to it raises an incident: a disposal waiting for its
-/// resolution, [`ErasureIncident::DisposalUnresolved`], or a dropped database's unfinished disposal,
-/// [`ErasureIncident::DropUnreadableLate`], or a pass that fails,
+/// How long before an erase's deadline work still owed to it raises an incident: a dropped database's unfinished
+/// disposal, [`ErasureIncident::DropUnreadableLate`], or a pass that fails,
 /// [`ErasureIncident::PassContended`] and [`ErasureIncident::PassFailedNearDeadline`].
 pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
@@ -413,11 +406,6 @@ impl ErasureIncident {
                 incidents.record_issuer_unresolved();
                 tracing::error!(metric = erasure_incidents::ISSUER_UNRESOLVED_TOTAL, %issuer, ?positions,
                     "An erase job cannot scope a disposed issuer's erases while a descendant still reads its files");
-            }
-            Self::DisposalUnresolved { database, issuer, position, erase_by } => {
-                incidents.record_disposal_unresolved();
-                tracing::error!(metric = erasure_incidents::DISPOSAL_UNRESOLVED_TOTAL, %database, %issuer, position, erase_by = erase_by.0,
-                    "A disposal deferred for want of a predicate erase's resolution is within the margin of the erase's deadline");
             }
             Self::PassContended { issuer, position, erase_by, rebuilds } => {
                 incidents.record_pass_contended();
@@ -563,15 +551,10 @@ impl Collector {
         for (index, &position) in positions.iter().enumerate() {
             let settled = [failed.as_slice(), unfinished.as_slice()].concat();
             *owed = Some(still_owed(&settled, &positions[index..]));
-            let (mut entry, mut subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
+            let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
             let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
             let covered = progress.covered(issuer, position).await?;
-            if let Some(request) = entry.predicate
-                && plan.resolve_predicate_roots(issuer, position, &entry, request, &members, marking.as_ref()).await?
-            {
-                (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
-            }
             let clean = progress.audited(issuer, position).await?;
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, clean, Some(record));
@@ -617,9 +600,6 @@ impl Collector {
                 crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
                     .write(issuer, position, &crate::progress::EraseProgress::Settled { at_micros }).await?;
                 record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached).await?;
-                if let Some(request) = entry.predicate {
-                    plan.spend_predicate_key(issuer, position, &entry, request, &members).await?;
-                }
             }
             marks.publish().await?;
             outcomes.insert(position, outcome);

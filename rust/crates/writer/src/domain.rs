@@ -389,7 +389,6 @@ impl DomainStorage {
             domain_storage: self.clone(),
             lineage_keys: self.lineage_keys(db_id).await?,
             token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold_persisted::catalog::database_id(db_id)),
-            predicate_keys: self.families.predicate_keys(db_id),
             erase_backlog: self.options.erase_backlog,
             erase_ledger_bytes: self.options.erase_ledger_bytes,
             adapter_receipt_retention: self.options.adapter_receipt_retention,

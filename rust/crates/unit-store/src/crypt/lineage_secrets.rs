@@ -3,7 +3,7 @@
 //! Each database's birth record contains the founder of its fork family.
 
 use rtdb_store::ObjectRead;
-use std::{future::Future, pin::Pin, sync::{Arc, Mutex}};
+use std::sync::{Arc, Mutex};
 
 use crate::passthrough::{framed, unframed};
 use keyhome::LineageSecrets as KeyHomeSecrets;
@@ -117,60 +117,6 @@ impl KeyHomeLineageSecrets {
     /// born into another family refuses.
     pub async fn found(&self, database: Uuid) -> Result<()> {
         write_birth(self.0.store.as_ref(), database, database).await
-    }
-}
-
-impl KeyHomeLineageSecrets {
-    /// `database`'s erase-predicate keys, held in the key home under its fork family's lineage.
-    pub fn predicate_keys(&self, database: Uuid) -> Arc<dyn crate::crypt::ErasePredicateKeys> {
-        Arc::new(FamilyPredicateKeys { families: Arc::clone(&self.0), database })
-    }
-}
-
-/// Passive: one database's view of its fork family's erase-predicate keys.
-struct FamilyPredicateKeys {
-    families: Arc<Families>,
-    database: Uuid,
-}
-
-type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
-
-fn predicate_key_error(error: keyhome::Error) -> Anomaly {
-    match error {
-        keyhome::Error::Unavailable(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict =>
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb/key-home", format!("The key home gives no predicate key: {error}")),
-        error => Anomaly::fault("rtdb/key-home", format!("The key home gives no predicate key: {error}")),
-    }
-}
-
-impl crate::crypt::ErasePredicateKeys for FamilyPredicateKeys {
-    fn create(&self, issuer: Uuid, predicate: [u8; 16]) -> Boxed<'_, ()> {
-        Box::pin(async move {
-            let lineage = keyhome::LineageId(self.families.founder(self.database).await?.into_bytes());
-            match self.families.keys.create_custody(lineage, issuer.into_bytes(), predicate).await {
-                Ok(()) => Ok(()),
-                Err(keyhome::Error::Punctured) => Err(crate::delivery::erased_under_view()),
-                Err(error) => Err(predicate_key_error(error)),
-            }
-        })
-    }
-
-    fn key(&self, issuer: Uuid, predicate: [u8; 16]) -> Boxed<'_, Option<zeroize::Zeroizing<[u8; 32]>>> {
-        Box::pin(async move {
-            let lineage = keyhome::LineageId(self.families.founder(self.database).await?.into_bytes());
-            match self.families.keys.custody_key(lineage, issuer.into_bytes(), predicate).await {
-                Ok(key) => Ok(key.map(|key| zeroize::Zeroizing::new(*key.as_bytes()))),
-                Err(keyhome::Error::Punctured) => Ok(None),
-                Err(error) => Err(predicate_key_error(error)),
-            }
-        })
-    }
-
-    fn destroy(&self, issuer: Uuid, predicate: [u8; 16]) -> Boxed<'_, ()> {
-        Box::pin(async move {
-            let lineage = keyhome::LineageId(self.families.founder(self.database).await?.into_bytes());
-            self.families.keys.revoke_custody(lineage, issuer.into_bytes(), predicate).await.map_err(predicate_key_error)
-        })
     }
 }
 

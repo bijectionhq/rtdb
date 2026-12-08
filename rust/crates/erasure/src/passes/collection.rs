@@ -157,8 +157,6 @@ impl ByReachability {
     }
 
     pub async fn dispose(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep> {
-        use super::erasure::DISPOSAL_AWAITS_RESOLUTION;
-
         let storage = self.bind_storage(storage);
         let time = KeeperTime::new(&pool.database(ended.db()));
         let reclamation = Reclamation::over(&storage, time.clone()).with_retirement_opt(self.retirement.as_ref());
@@ -177,7 +175,7 @@ impl ByReachability {
         }.await;
         match disposed {
             Ok(()) => {},
-            Err(error) if error.code == DISPOSAL_AWAITS_RESOLUTION || error.code == super::collector::UNCERTIFIED_COVERAGE => {
+            Err(error) if error.code == super::collector::UNCERTIFIED_COVERAGE => {
                 return Ok(DisposalStep::Deferred);
             }
             Err(error) => return Err(error),
@@ -1197,7 +1195,6 @@ impl Reclamation<'_> {
         }
         if !collection.has_final_retirement(db_id).await? {
             let rooted = SuccessorRooted::read(store, self.storage.domain_name(), lost).await?;
-            super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into(), &self.time).await?;
             self.release(rooted).await?;
         } else {
             collection.delete_root_register(db_id).await?;
@@ -1214,7 +1211,6 @@ impl Reclamation<'_> {
         if lost.successor() != dropped.db() || collection.has_final_retirement(db_id).await? || disposal(store, db_id).await? != Disposal::Undisposed {
             return Ok(());
         }
-        super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into(), &self.time).await?;
         self.record_loss_release(db_id).await
     }
 
