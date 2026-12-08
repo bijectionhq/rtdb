@@ -290,7 +290,7 @@ impl Home {
             for frame in frames {
                 state.appended = state.appended.max(frame.version);
                 if rtdb_fold_persisted::sections::is_idle_marker(&frame.record, &frame.sections) {
-                    state.mark(frame.version);
+                    state.mark(shard, frame.version);
                 } else {
                     state.content = state.content.max(frame.version);
                 }

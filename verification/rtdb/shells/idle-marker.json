@@ -108,6 +108,22 @@
       "require": {
         "a frame holding the IdleMarker section and data is refused: the shard writer asserts it before it appends": "debug_assert!\\(!rtdb_fold_persisted::sections::is_marker_with_data\\(&record,\\s*&sections\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "no stream's last marker is ever evicted": "if\\s+let\\s+Some\\(\\(&ordinal,\\s*_\\)\\)\\s*=\\s*self\\.streams\\.iter\\(\\)\\.find\\(\\|\\(_,\\s*stream\\)\\|\\s*stream\\.lsn\\(version\\)\\.is_some\\(\\)\\)\\s*\\{\\s*let\\s+last\\s*=\\s*self\\.last_markers\\.entry\\(ordinal\\)\\.or_insert\\(version\\);\\s*\\*last\\s*=\\s*\\(\\*last\\)\\.max\\(version\\);\\s*\\}[\\s\\S]*?let\\s+remembered:\\s*BTreeSet<Version>\\s*=\\s*self\\.markers\\.iter\\(\\)\\.chain\\(self\\.last_markers\\.values\\(\\)\\)\\.copied\\(\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "no stream's last marker is ever evicted: home's marker set keeps each stream's last": "let\\s+last\\s*=\\s*self\\.last_markers\\.entry\\(shard\\)\\.or_insert\\(version\\);\\s*\\*last\\s*=\\s*\\(\\*last\\)\\.max\\(version\\);[\\s\\S]*?state\\.markers\\.contains\\(&version\\)\\s*\\|\\|\\s*state\\.last_markers\\.values\\(\\)\\.any\\(\\|&last\\|\\s*last\\s*==\\s*version\\)"
+      }
     }
   ]
 }

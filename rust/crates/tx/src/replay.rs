@@ -161,6 +161,9 @@ pub struct StreamIndexes {
     streams: BTreeMap<u32, StreamIndex>,
     /// The versions of the newest idle marker frames (those holding the `IdleMarker` section) any stream holds.
     markers: BTreeSet<Version>,
+    /// Each stream's last idle marker, by stream ordinal, kept however many newer markers other streams append: no
+    /// stream's current marker is ever evicted (a fenced shard stops marking while the others go on).
+    last_markers: BTreeMap<u32, Version>,
 }
 
 impl StreamIndexes {
@@ -181,12 +184,17 @@ impl StreamIndexes {
         while self.markers.len() > MARKERS_KEPT {
             self.markers.pop_first();
         }
+        if let Some((&ordinal, _)) = self.streams.iter().find(|(_, stream)| stream.lsn(version).is_some()) {
+            let last = self.last_markers.entry(ordinal).or_insert(version);
+            *last = (*last).max(version);
+        }
     }
 
-    /// The last real version below each marker this index remembers.
+    /// The last real version below each marker this index remembers: the newest `MARKERS_KEPT` and each stream's last.
     pub fn marker_map(&self) -> MarkerMap {
-        let below = self.markers.iter().map(|&marker| {
-            let real = self.streams.values().filter_map(|stream| stream.real_below(marker, &self.markers)).max();
+        let remembered: BTreeSet<Version> = self.markers.iter().chain(self.last_markers.values()).copied().collect();
+        let below = remembered.iter().map(|&marker| {
+            let real = self.streams.values().filter_map(|stream| stream.real_below(marker, &remembered)).max();
             (marker, real.unwrap_or(Version(0)))
         }).collect();
         MarkerMap { below }
@@ -1841,6 +1849,31 @@ mod stream_index_tests {
         // A marker above every real frame of the others maps below the real frame under it.
         streams.mark(Version(8));
         assert_eq!(streams.marker_map().real(Version(10)), Version(7), "shard 1's 8 is a marker now, shard 2's 7 the last real frame");
+    }
+
+    #[test]
+    fn a_fenced_streams_last_marker_survives_later_markers_of_other_streams() {
+        use rtdb_log::frame_header::FrameStream;
+        let shard = |ordinal| FrameStream::Shard { shard: std::num::NonZeroU32::new(ordinal).unwrap(), epoch: 1, home_epoch: 7 };
+        let mut streams = StreamIndexes::default();
+        let push = |streams: &mut StreamIndexes, stream, version: u64| {
+            let coordinates = FrameCoordinates { stream, offset: 0, ordinal: 0 };
+            streams.push(Lsn(version), &coordinates).unwrap();
+        };
+        // Shard 1's real frame 5, then its last marker 6: it is fenced and marks no more.
+        push(&mut streams, shard(1), 5);
+        push(&mut streams, shard(1), 6);
+        streams.mark(Version(6));
+        // Home marks more than the window holds.
+        let later = u64::try_from(MARKERS_KEPT).unwrap() + 10;
+        for version in 7..7 + later {
+            push(&mut streams, FrameStream::Home, version);
+            streams.mark(Version(version));
+        }
+        let map = streams.marker_map();
+        assert!(map.is_marker(Version(6)), "shard 1's last marker is not evicted");
+        assert_eq!(map.real(Version(6)), Version(5), "it maps down to the last real version below it");
+        assert!(!map.is_marker(Version(7)), "a marker that is no stream's last and is past the window is evicted");
     }
 
     #[test]

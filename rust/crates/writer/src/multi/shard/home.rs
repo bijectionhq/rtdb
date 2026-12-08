@@ -94,6 +94,9 @@ struct HomeState {
     /// The versions of the newest idle marker frames appended, those holding the `IdleMarker` section (SHARD-v1 §13 A7):
     /// no version a client sees is one.
     markers: BTreeSet<Version>,
+    /// Each stream's last marker, kept however many newer markers other streams append: no stream's current marker is
+    /// ever evicted.
+    last_markers: BTreeMap<ShardId, Version>,
     /// The last version appended for each stream: the next frame of a stream lies above it (V1).
     streams: BTreeMap<ShardId, Version>,
     /// Versions granted and neither appended nor released, by shard.
@@ -138,12 +141,15 @@ fn home_slot_held() -> Anomaly {
 }
 
 impl HomeState {
-    /// Records that the frame at `version` is an idle marker (SHARD-v1 §13 A7).
-    fn mark(&mut self, version: Version) {
+    /// Records that the frame of `shard`'s stream at `version` is an idle marker (SHARD-v1 §13 A7). The newest
+    /// `MARKERS_KEPT` markers are kept, and each stream's last besides.
+    fn mark(&mut self, shard: ShardId, version: Version) {
         self.markers.insert(version);
         while self.markers.len() > MARKERS_KEPT {
             self.markers.pop_first();
         }
+        let last = self.last_markers.entry(shard).or_insert(version);
+        *last = (*last).max(version);
     }
 
     /// Forgets home's versions that will not be appended now: the gate and the begun records no longer wait on them.
@@ -504,6 +510,7 @@ impl Home {
                 appended: last,
                 content: last,
                 markers: BTreeSet::new(),
+                last_markers: BTreeMap::new(),
                 streams,
                 outstanding: BTreeMap::new(),
                 armed: BTreeSet::new(),
@@ -879,7 +886,7 @@ impl Home {
                 // A marker names no version a client sees, and raises no content, as one a stream appends.
                 for (at, sections) in versions.iter().zip(records) {
                     if rtdb_fold_persisted::sections::is_idle_marker(&Record::Beacon, sections) {
-                        state.mark(*at);
+                        state.mark(ShardId::HOME, *at);
                     }
                 }
             }
@@ -1298,7 +1305,7 @@ impl Home {
                         state.appended = state.appended.max(*version);
                         // It may have landed: every other stream covers it as if it had.
                         if rtdb_fold_persisted::sections::is_idle_marker(record, sections) {
-                            state.mark(*version);
+                            state.mark(shard, *version);
                         } else {
                             state.content = state.content.max(*version);
                         }
@@ -1344,7 +1351,7 @@ impl Home {
                 let shard = accepted[index].0.shard;
                 state.appended = state.appended.max(version);
                 if rtdb_fold_persisted::sections::is_idle_marker(&record, &sections) {
-                    state.mark(version);
+                    state.mark(shard, version);
                 } else {
                     state.content = state.content.max(version);
                 }
@@ -1772,7 +1779,10 @@ impl ShardPort for Home {
         state.streams.get(&shard).copied().unwrap_or(Version(0)) < state.content
     }
 
-    fn is_marker(&self, version: Version) -> bool { self.lock().markers.contains(&version) }
+    fn is_marker(&self, version: Version) -> bool {
+        let state = self.lock();
+        state.markers.contains(&version) || state.last_markers.values().any(|&last| last == version)
+    }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
         let state = self.lock();

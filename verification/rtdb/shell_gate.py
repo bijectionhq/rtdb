@@ -2766,6 +2766,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law + rule, original, (replacement,))
 
+    def test_no_streams_last_marker_is_ever_evicted(self):
+        shell = "idle-marker"
+        law = "no stream's last marker is ever evicted"
+        for original, replacement in (
+            ("let last = self.last_markers.entry(ordinal).or_insert(version);\n            *last = (*last).max(version);",
+             "let last = self.last_markers.entry(ordinal).or_insert(version);\n            *last = version; self.last_markers.remove(&ordinal);"),
+            ("self.markers.iter().chain(self.last_markers.values()).copied().collect();",
+             "self.markers.iter().copied().collect();"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_rejected_replacements(
+            shell, law + ": home's marker set keeps each stream's last",
+            "state.markers.contains(&version) || state.last_markers.values().any(|&last| last == version)",
+            ("state.markers.contains(&version)",),
+        )
+
     def test_is_idle_marker_reads_the_section_and_never_the_beacon_shape(self):
         shell = "idle-marker"
         law = "is_idle_marker reads the section, never the Beacon shape"
@@ -2773,7 +2789,7 @@ class ShellTests(unittest.TestCase):
             shell, law, "Record::Beacon) && sections.section(IdleMarker::NAME).is_some()",
             ("Record::Beacon) && sections.is_empty()", "Record::Beacon) && !sections.is_empty()"),
         )
-        classify = "        if rtdb_fold_persisted::sections::is_idle_marker(record, sections) {\n                            state.mark(*version);"
+        classify = "        if rtdb_fold_persisted::sections::is_idle_marker(record, sections) {\n                            state.mark(shard, *version);"
         self.check_forbidden_replacements(
             shell, law, classify,
             (classify.replace("rtdb_fold_persisted::sections::is_idle_marker(record, sections)", "matches!(record, Record::Beacon) && sections.is_empty()"),),
@@ -3082,8 +3098,8 @@ class ShellTests(unittest.TestCase):
         marks = "an idle writer marks its stream when it lags or its outcome is unknown, at a fresh grant after catching up"
         caught = "if self.uncertain {\n            self.catch_up().await?;\n        }\n        let floor = (self.clock)();"
         for law, original, replacement in (
-            (content, "state.mark(version);", "state.content = state.content.max(version);"),
-            (content, "state.mark(*version);", "state.content = state.content.max(*version);"),
+            (content, "state.mark(shard, version);", "state.content = state.content.max(version);"),
+            (content, "state.mark(shard, *version);", "state.content = state.content.max(*version);"),
             (content, "unwrap_or(Version(0)) < state.content", "unwrap_or(Version(0)) < Version(0)"),
             (marks, "if !(uncertain || self.port.lags(self.shard)) {", "if !uncertain {"),
             (marks, caught, "let floor = (self.clock)();"),
