@@ -103,6 +103,9 @@ struct HomeState {
     /// The global records home began itself ([`Home::begin_global`]) and has not yet appended or released: home's
     /// writer's batches above one of them wait in `deferred`.
     begun: BTreeSet<Version>,
+    /// Home's own armed frames whose append's outcome was lost, by version: each stays armed (the gate stays shut) until
+    /// home reads its stream back and learns whether the frame landed ([`Home::recover_lost`], V6).
+    lost_globals: BTreeMap<Version, LostGlobal>,
     /// Committed global records, in version order, until every shard has applied them.
     globals: Vec<GlobalRecord>,
     /// The highest global record each shard has applied, as its last grant ask said.
@@ -154,6 +157,67 @@ impl HomeState {
         self.begun.len() != begun
     }
 
+    /// Forgets the begun records at `versions` and leaves the gate as it is: a begun record whose append's outcome was
+    /// lost no longer defers home's own batches above it, but stays armed until home learns whether it landed
+    /// ([`Self::recovered_global`]). Returns whether a begun record left.
+    fn settle_begun(&mut self, versions: impl IntoIterator<Item = Version>) -> bool {
+        let begun = self.begun.len();
+        for version in versions {
+            self.begun.remove(&version);
+        }
+        self.begun.len() != begun
+    }
+
+    /// Folds what a frame of home's own stream changes in home's metadata once it landed: the schema admission it
+    /// carries, a `Place` into the placement map, stage 2's records and the version lease, and a restore's cap into the
+    /// predecessor. Returns whether it is a stage-2 record, which wakes a waiting grant.
+    fn fold_home_meta(&mut self, version: Version, record: &Record, sections: &rtdb_history::Entry) -> bool {
+        match admit_lazy_schemas(self.meta.clone(), sections) {
+            Ok(meta) => self.meta = meta,
+            Err(error) => tracing::error!(%error, "Home's log holds a schema admission its inventory refuses"),
+        }
+        if let Record::Shard(ShardRecord::Place { places, shard, epoch }) = record {
+            match self.meta.apply(place_effect(places, *shard, *epoch, version.0)) {
+                Ok(meta) => self.meta = meta,
+                Err(error) => tracing::error!(%error, "Home's log holds a Place its placement map refuses"),
+            }
+        }
+        // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the version lease, which a waiting
+        // grant asks again on.
+        let mut stage_2_record = false;
+        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) = record {
+            match rtdb_tx::replay::stage_2_effect(stage_2, version).and_then(|effect| self.meta.apply(effect)) {
+                Ok(meta) => self.meta = meta,
+                Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
+            }
+            if let ShardRecord::VersionLease { through_version, through_micros } = stage_2 {
+                self.own.leased(Version(*through_version), Timestamp(*through_micros));
+            }
+            stage_2_record = true;
+        }
+        if let Ok(Some(cap)) = restored_cap(sections) {
+            self.previous = Some(self.previous.map_or(cap, |previous| previous.max(cap)));
+        }
+        stage_2_record
+    }
+
+    /// Home learned the outcome of its lost frame at `version` ([`Home::recover_lost`]): `landed` is the frame read
+    /// back, or `None` where it never landed. A landed one is folded as an appended frame is and, when it ships, joins
+    /// the shipped list in version order; either way the version leaves the gate (V6).
+    fn recovered_global(&mut self, version: Version, landed: Option<CommittedFrame>) {
+        if self.lost_globals.remove(&version).is_none() {
+            return;
+        }
+        if let Some(frame) = landed {
+            self.fold_home_meta(version, &frame.record, &frame.sections);
+            if ships_to_shards(&frame.record, &frame.sections) && !self.globals.iter().any(|global| global.version == version) {
+                let at = self.globals.partition_point(|global| global.version < version);
+                self.globals.insert(at, GlobalRecord { version, record: frame.record, sections: frame.sections });
+            }
+        }
+        self.settle_home([version]);
+    }
+
     /// Records that `shard`'s stream holds a frame at `version`: that version is written, and every lower version the
     /// shard was granted and left unwritten is a hole, since home appends a stream's frames only above its last (V1).
     /// A submission whose outcome its shard did not learn keeps its versions outstanding until then, or until a fence.
@@ -173,6 +237,12 @@ impl HomeState {
             self.queue.extend(queued);
         }
     }
+}
+
+/// A frame of home's own stream that may gate and whose append's outcome was lost: where home reads it back from.
+struct LostGlobal {
+    /// The head of home's stream before the group that held the frame: the read back starts above it.
+    after: Version,
 }
 
 struct Queued {
@@ -421,6 +491,7 @@ impl Home {
                 outstanding: BTreeMap::new(),
                 armed: BTreeSet::new(),
                 begun: BTreeSet::new(),
+                lost_globals: BTreeMap::new(),
                 globals,
                 globals_applied: BTreeMap::new(),
                 forwarded: BTreeMap::new(),
@@ -640,7 +711,11 @@ impl Home {
     /// found is owed again at a fresh version. A participant whose ending is lost takes no version meanwhile, so nothing
     /// of its stream lands between. A failure leaves the endings lost: the next lost append, or a reseat, retries.
     pub(super) async fn recover_lost(self: Arc<Self>) {
-        if self.lock().slots.lost().is_empty() {
+        let nothing_lost = {
+            let state = self.lock();
+            state.slots.lost().is_empty() && state.lost_globals.is_empty()
+        };
+        if nothing_lost {
             return;
         }
         if let Err(error) = self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_history::Entry::default()], ())) }).await {
@@ -670,6 +745,19 @@ impl Home {
                 // A log that reads no stream back holds only what its appends answered: the lost one did not land.
                 Err(error) if error.code == super::SHARD_UNSUPPORTED => state.slots.not_landed(shard, slot),
                 Err(error) => tracing::warn!(%error, shard = shard.0, "Home could not read back a participant's lost ending"),
+            }
+        }
+        // V6: home's own frames that may gate, whose append's outcome was lost, are read back the same way: one found is
+        // folded and shipped, one not found never landed, and either leaves the gate.
+        let lost_globals: Vec<(Version, Version)> = self.lock().lost_globals.iter().map(|(version, lost)| (*version, lost.after)).collect();
+        for (version, after) in lost_globals {
+            let read = self.log.stream_end(ShardId::HOME, after).await;
+            let mut state = self.lock();
+            match read {
+                Ok(frames) => state.recovered_global(version, frames.into_iter().find(|frame| frame.version == version)),
+                // A log that reads no stream back holds only what its appends answered: the lost one did not land.
+                Err(error) if error.code == super::SHARD_UNSUPPORTED => state.recovered_global(version, None),
+                Err(error) => tracing::warn!(%error, version = version.0, "Home could not read back its own lost global record"),
             }
         }
         let lead = {
@@ -1200,7 +1288,14 @@ impl Home {
                             outstanding.remove(version);
                         }
                         if shard == ShardId::HOME {
-                            resumed |= state.settle_home([*version]);
+                            // V6: an armed frame may have landed, so it keeps the gate shut until home reads it back
+                            // ([`Home::recover_lost`]); a frame that gates nothing settles at once.
+                            if state.armed.contains(version) {
+                                let after = before.get(&shard).copied().unwrap_or(Version(0));
+                                state.lost_globals.insert(*version, LostGlobal { after });
+                                lost = true;
+                            }
+                            resumed |= state.settle_begun([*version]);
                         }
                     }
                 }
@@ -1240,31 +1335,7 @@ impl Home {
                 if shard == ShardId::HOME {
                     let armed = state.armed.contains(&version);
                     resumed |= state.settle_home([version]);
-                    match admit_lazy_schemas(state.meta.clone(), &sections) {
-                        Ok(meta) => state.meta = meta,
-                        Err(error) => tracing::error!(%error, "Home's log holds a schema admission its inventory refuses"),
-                    }
-                    if let Record::Shard(ShardRecord::Place { places, shard, epoch }) = &record {
-                        match state.meta.apply(place_effect(places, *shard, *epoch, version.0)) {
-                            Ok(meta) => state.meta = meta,
-                            Err(error) => tracing::error!(%error, "Home's log holds a Place its placement map refuses"),
-                        }
-                    }
-                    // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the version lease, which
-                    // a waiting grant asks again on.
-                    if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) = &record {
-                        match rtdb_tx::replay::stage_2_effect(stage_2, version).and_then(|effect| state.meta.apply(effect)) {
-                            Ok(meta) => state.meta = meta,
-                            Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
-                        }
-                        if let ShardRecord::VersionLease { through_version, through_micros } = stage_2 {
-                            state.own.leased(Version(*through_version), Timestamp(*through_micros));
-                        }
-                        committed_globals = true;
-                    }
-                    if let Ok(Some(cap)) = restored_cap(&sections) {
-                        state.previous = Some(state.previous.map_or(cap, |previous| previous.max(cap)));
-                    }
+                    committed_globals |= state.fold_home_meta(version, &record, &sections);
                     let ships = ships_to_shards(&record, &sections);
                     committed_globals |= armed || ships;
                     if ships {

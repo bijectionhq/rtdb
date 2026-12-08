@@ -23,6 +23,7 @@ use super::*;
 mod cross;
 mod exact;
 mod executor;
+mod lost_global;
 mod reads;
 mod stage2;
 mod stage2b;
