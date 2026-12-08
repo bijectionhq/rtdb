@@ -63,8 +63,7 @@ jobs:
       - run: rustup toolchain install 1.94.1 --profile minimal
       - name: Run the simulations
         run: |
-          cargo +1.94.1 test --locked -p rtdb-flight-sql --features multi --lib dst::
-          cargo +1.94.1 test --locked -p rtdb-simulation --test cell
+          cargo +1.94.1 test --locked -p rtdb-host --features hosted --test sim --test cell_media
 
   binary:
     name: Release binary

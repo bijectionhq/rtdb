@@ -46,7 +46,7 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-acceptance', 'rtdb-host', 'dev'))
         self.assertTrue(ideal.permits('rtdb-query', 'rtdb-testkit', 'dev'))
         self.assertFalse(ideal.permits('rtdb-query', 'rtdb-testkit', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-host', 'rtdb-simulation', 'build'))
+        self.assertFalse(ideal.permits('rtdb-host', 'rtdb-testkit', 'build'))
         self.assertFalse(ideal.permits('rtdb-pgwire', 'rtdb-host', 'dev'))
         self.assertFalse(ideal.permits('rtdb-testkit', 'rtdb-host', 'normal'))
         self.assertFalse(ideal.permits('rtdb-source-kafka', 'rtdb-s3', 'normal'))

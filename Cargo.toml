@@ -52,7 +52,6 @@ rtdb-unit-store = { path = "rust/crates/unit-store" }
 rtdb-identity = { path = "rust/crates/identity" }
 rtdb-identity-aws = { path = "rust/crates/identity-aws" }
 rtdb-testkit = { path = "rust/crates/testkit" }
-rtdb-simulation = { path = "rust/crates/simulation" }
 rtdb-ordered-index = { path = "rust/crates/ordered-index" }
 rtdb-observe = { path = "rust/crates/observe" }
 rtdb-net = { path = "rust/crates/net" }

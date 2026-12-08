@@ -111,11 +111,11 @@ def readiness_status(evidence):
                 historical.add(package)
             if package == "rtdb-logkeeper" and "dst" not in features:
                 covered.add(package)
-            if package in {"rtdb-writer", "rtdb-simulation"}:
+            if package == "rtdb-writer":
                 covered.add(package)
             if subcommand == "check" and package == "rtdb-flight-sql" and "multi" in features and "dst" not in features:
                 covered.add(package)
-        current = {"rtdb-writer", "rtdb-logkeeper", "rtdb-simulation", "rtdb-flight-sql"} <= covered
+        current = {"rtdb-writer", "rtdb-logkeeper", "rtdb-flight-sql"} <= covered
         previous = historical == {"rtdb-db", "rtdb-logkeeper", "rtdb-flight-sql"}
         results[field] = "pass" if READINESS_FEATURES.keys() <= covered and (current or previous) else "not_run"
     closed = f"- {PHASE_1B_CLOSED}" in evidence.get("11", "").splitlines()
@@ -524,10 +524,10 @@ class GateTests(unittest.TestCase):
         self.assertEqual(readiness_status({"2": build, "3": tests})["runtime_discovery"], "not_run")
         self.assertEqual(readiness_status({"2": commands("check", targets=old_targets)})["compilation"], "not_run")
         self.assertEqual(readiness_status({"3": commands("test", " one_test", old_targets)})["tests"], "not_run")
-        self.assertEqual(readiness_status({"3": tests.replace("--features=multi", "--features=")})["tests"], "not_run")
+        self.assertEqual(readiness_status({"3": tests.replace("--features=hosted", "--features=")})["tests"], "not_run")
         self.assertEqual(readiness_status({"3": tests.replace("Tests passed: 1", "Tests passed: 0")})["tests"], "not_run")
 
-        live_targets = {**READINESS_FEATURES, "rtdb-writer": set(), "rtdb-simulation": set()}
+        live_targets = {**READINESS_FEATURES, "rtdb-writer": set()}
         flight = {"rtdb-flight-sql": {"multi"}}
         logkeeper = {"rtdb-logkeeper": set()}
         build = "\n".join((commands("check", " --tests", live_targets), commands("check", " --tests", flight),
@@ -537,8 +537,6 @@ class GateTests(unittest.TestCase):
         self.assertEqual(readiness_status({"2": build, "3": tests, "11": closure})["runtime_discovery"], "pass")
         self.assertEqual(readiness_status({"3": tests.replace(" --lib", "")})["tests"], "not_run")
         self.assertEqual(readiness_status({"3": tests.replace("-p rtdb-writer", "-p rtdb-db --features=dst")})["tests"],
-                         "not_run")
-        self.assertEqual(readiness_status({"3": tests.replace("-p rtdb-simulation", "-p rtdb-db --features=dst")})["tests"],
                          "not_run")
 
     def test_guard_prefix_precedes_semaphore(self):

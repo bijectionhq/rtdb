@@ -60,7 +60,6 @@ rtdb-unit-store.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-cell-api.workspace = true
 rtdb-data-api.workspace = true
-rtdb-simulation.workspace = true
 logkeeper-contract = { workspace = true }
 logkeeper-testkit = { workspace = true }
 hyper-util = { version = "=0.1.18", features = ["tokio"] }

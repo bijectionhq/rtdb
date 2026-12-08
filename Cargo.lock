@@ -4801,7 +4801,6 @@ dependencies = [
  "rtdb-native-api",
  "rtdb-observe",
  "rtdb-session",
- "rtdb-simulation",
  "rtdb-testkit",
  "rtdb-trust",
  "rtdb-tx",
@@ -5812,29 +5811,6 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
-]
-
-[[package]]
-name = "rtdb-simulation"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "logkeeper",
- "logkeeper-contract",
- "logkeeper-keeper",
- "logkeeper-proto",
- "logkeeper-testkit",
- "rtdb-blob",
- "rtdb-columnar",
- "rtdb-effects",
- "rtdb-log",
- "rtdb-store",
- "rtdb-unit-store",
- "rtdb-value",
- "serde_json",
- "tempfile",
- "tokio",
 ]
 
 [[package]]

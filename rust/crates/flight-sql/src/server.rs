@@ -129,32 +129,6 @@ impl ServerDriver {
         Ok((ServerHandle { address, cancellation, status: receiver, pooled: send }, Self { listener, service, tls, pooled: Some(receive) }))
     }
 
-    #[cfg(all(test, feature = "multi"))]
-    pub(crate) fn for_dst(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
-        config.validate()?;
-        let address = config.address;
-        Self::with_incoming(config, node, authenticator, clock, address, None, None, Binding::Ordinary)
-    }
-
-    #[cfg(all(test, feature = "multi"))]
-    pub(crate) async fn run_dst(
-        self,
-        incoming: tokio::sync::mpsc::Receiver<tokio::io::DuplexStream>,
-        io: rtdb_simulation::scheduler::Io,
-        placement: u64,
-    ) -> Result<()> {
-        let cancellation = self.service.0.cancellation.clone();
-        let address = self.service.0.config.address;
-        let incoming = tokio_stream::wrappers::ReceiverStream::new(incoming).map(move |stream| Ok(ConnectionIo {
-            peer: TcpConnectInfo { local_addr: Some(address), remote_addr: Some(address) },
-            stream: FlightEgressIo::new(stream, Arc::new(FlightEgress::default())),
-            cancellation: Box::pin(cancellation.clone().cancelled_owned()),
-            proof: ConnectionProof::Anonymous, relayed: false,
-        }));
-        let service = crate::dst::ScheduledFlight::new(self.grpc_service(), io, placement);
-        self.run_incoming(incoming, service).await
-    }
-
     pub async fn run(mut self) -> Result<()> {
         let service = self.grpc_service();
         let pooled = tokio_stream::wrappers::ReceiverStream::new(self.pooled.take().expect("unstarted Flight driver")).map(io::Result::Ok);

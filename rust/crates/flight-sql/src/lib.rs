@@ -13,11 +13,6 @@ mod service;
 pub mod sessions;
 mod state;
 mod ticket;
-#[cfg(all(test, feature = "multi"))]
-mod dst;
-#[cfg(all(test, feature = "multi"))]
-#[path = "../tests/support/client.rs"]
-mod flight_client;
 
 pub use capabilities::flight_sql_capabilities;
 pub use config::{FORWARDED_PEER_HEADER, FlightConfig, FlightPeerVerifier};

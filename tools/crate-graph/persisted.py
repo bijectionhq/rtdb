@@ -28,7 +28,7 @@ import cg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-TEST_CRATES = {'rtdb-acceptance', 'rtdb-simulation', 'rtdb-testkit'}
+TEST_CRATES = {'rtdb-acceptance', 'rtdb-testkit'}
 TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support'}
 IDENT = cg.IDENT
 

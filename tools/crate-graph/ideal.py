@@ -26,14 +26,14 @@ BANDS = {
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api cell-api data-api flight-sql native-api pgwire xtdb-wire',
-    'Roots': 'acceptance cloud-identity deploy ffi host identity-issuer metrics cli simulation source-import testkit xtdb-import',
+    'Roots': 'acceptance cloud-identity deploy ffi host identity-issuer metrics cli source-import testkit xtdb-import',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
 
 INGEST_ADAPTERS = set()
 BACKENDS = {'azure', 'gcs', 's3', 'store-fs'} | INGEST_ADAPTERS
-TEST_SUPPORT = {'simulation', 'testkit'}
+TEST_SUPPORT = {'testkit'}
 TEST_ROOTS = {'acceptance'}
 UPWARD_TEST_USES = set()
 PLUGINS = {'ordered-index', 'search', 'spatial', 'vector'}
