@@ -20,7 +20,7 @@ use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::decide::LossEvidence;
 use crate::due::{Disposition, DueSet, EndDisposition};
 use crate::lifecycle::admit_fork_filter;
-use crate::lifecycle::desk::LifecycleAct;
+use crate::lifecycle::desk::{DropScope, LifecycleAct};
 use crate::name::DatabaseName;
 use crate::records::{
     ControlFamily, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, LifecycleOutcome,
@@ -70,7 +70,7 @@ impl LifecycleActs {
                 self.fork(parent, db, &child, cut_position, filter, window).await
             }
             LifecycleAct::DiscardFork { child, order } => self.discard_fork(child, order).await,
-            LifecycleAct::Drop { db, record, .. } => self.drop_database(db, record).await,
+            LifecycleAct::Drop { db, record, scope, .. } => self.drop_database(db, record, scope).await,
             LifecycleAct::Restore { db, target_position, keep_as, window, .. } => {
                 self.restore(db, target_position, keep_as, window).await
             }
@@ -261,13 +261,17 @@ impl LifecycleActs {
     }
 
     /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
-    /// report, and records the drop evidence after the seal.
-    pub async fn drop_database(&self, db: Db, record: DropRecord) -> Result<LifecycleOutcome> {
+    /// report, and records the drop evidence after the seal. A quarantined database is dropped only
+    /// in [`DropScope::EvenQuarantined`].
+    pub async fn drop_database(&self, db: Db, record: DropRecord, scope: DropScope) -> Result<LifecycleOutcome> {
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {
             self.finish_standing_seal(db, version, end_position, &dropped, vec![PostSealRecord::DropEvidence(record)]).await?;
             return Ok(LifecycleOutcome::Dropped { database: db, end_position });
+        }
+        if current.is_quarantined() && scope == DropScope::Ordinary {
+            return Err(crate::records::quarantined(db));
         }
         let decision = TerminalDecision::Dropped { end_position: lsn };
         current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;

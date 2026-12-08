@@ -497,7 +497,7 @@ mod tests {
 
     use super::*;
     use crate::due::{DuePurpose, PendingRelease, Release};
-    use crate::lifecycle::desk::LifecycleAct;
+    use crate::lifecycle::desk::{DropScope, LifecycleAct};
     use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition};
     use crate::lifecycle::restore_points::RestorePoints;
     use crate::standing::Quarantine;
@@ -1092,15 +1092,43 @@ mod tests {
         let db = Db(Uuid::from_u128(40));
         let record = DropRecord { unreadable_by_micros: 77, origin: crate::records::DropOrigin::default() };
 
-        let dropped = acts.act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone() }).await.unwrap();
+        let dropped = acts
+            .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary })
+            .await
+            .unwrap();
         assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10 });
         assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
         assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), Some(record.clone()));
 
         trace.events.lock().clear();
-        let retried = acts.act(LifecycleAct::Drop { name: name("orders"), db, record }).await.unwrap();
+        let retried = acts.act(LifecycleAct::Drop { name: name("orders"), db, record, scope: DropScope::Ordinary }).await.unwrap();
         assert_eq!(retried, dropped);
         assert_eq!(*trace.events.lock(), vec!["exact:v5", "hygiene"], "a retry seals nothing and only finishes");
+    }
+
+    #[tokio::test]
+    async fn a_quarantined_database_is_dropped_only_by_an_explicit_drop_of_the_quarantined_database() {
+        let quarantined = Standing::default()
+            .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None }))
+            .unwrap();
+        let (trace, acts, records, _) = harness((4, 10, quarantined));
+        let db = Db(Uuid::from_u128(41));
+        let record = DropRecord { unreadable_by_micros: 77, origin: crate::records::DropOrigin::default() };
+
+        let refused = acts
+            .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary })
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, rtdb_value::error::WRITER_QUARANTINED);
+        assert!(trace.events.lock().is_empty(), "a refused drop reports and seals nothing");
+        assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), None);
+
+        let dropped = acts
+            .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::EvenQuarantined })
+            .await
+            .unwrap();
+        assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10 });
+        assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
     }
 
     #[tokio::test]

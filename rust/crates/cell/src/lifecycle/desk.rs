@@ -86,6 +86,14 @@ pub trait AccessAuthorizer: Send + Sync {
     async fn admits(&self, principal: &str, name: &DatabaseName, verb: LifecycleVerb) -> Result<bool>;
 }
 
+/// Whether a drop may end a quarantined database: an ordinary drop is refused while the writer's
+/// equivocation stands unresolved, and only an operator's explicit drop of the quarantined database ends it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DropScope {
+    Ordinary,
+    EvenQuarantined,
+}
+
 /// Typed request admitted by [`LifecycleDesk`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LifecycleRequest {
@@ -121,6 +129,7 @@ pub enum LifecycleRequest {
         pool: Pool,
         db: Db,
         record: DropRecord,
+        scope: DropScope,
     },
     Restore {
         name: DatabaseName,
@@ -334,9 +343,10 @@ impl LifecycleRequest {
                 h.update(db.0.as_bytes());
                 json(&mut h, order)?;
             }
-            Self::Drop { db, record, .. } => {
+            Self::Drop { db, record, scope, .. } => {
                 h.update(db.0.as_bytes());
                 json(&mut h, record)?;
+                json(&mut h, scope)?;
             }
             Self::ClearQuarantine { db, .. } => {
                 h.update(db.0.as_bytes());
@@ -426,7 +436,7 @@ pub enum LifecycleAct {
     },
     Fork { child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
     DiscardFork { child: Db, order: ForkDiscard },
-    Drop { name: DatabaseName, db: Db, record: DropRecord },
+    Drop { name: DatabaseName, db: Db, record: DropRecord, scope: DropScope },
     Restore { name: DatabaseName, db: Db, target_position: u64, keep_as: Option<(DatabaseName, Db)>, window: Duration },
     Suspend { name: DatabaseName, db: Db, identity: SuspensionId },
     Resume { name: DatabaseName, db: Db, expected_head: ExpectedHead },
@@ -541,8 +551,8 @@ impl LifecycleDesk {
                 self.policy.check(*window)?;
                 LifecycleAct::EditHistoryWindow { name: name.clone(), db: *db, window: *window }
             }
-            LifecycleRequest::Drop { name, db, record, .. } => {
-                LifecycleAct::Drop { name: name.clone(), db: *db, record: record.clone() }
+            LifecycleRequest::Drop { name, db, record, scope, .. } => {
+                LifecycleAct::Drop { name: name.clone(), db: *db, record: record.clone(), scope: *scope }
             }
             LifecycleRequest::Restore { name, db, target_position, keep_as, history_window, .. } => {
                 let window = self.policy.resolve(*history_window)?;
