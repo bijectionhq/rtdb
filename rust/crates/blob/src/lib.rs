@@ -206,4 +206,36 @@ mod tests {
         let err = list_all(store.as_ref(), None, 10, &ReadContext::foreground()).await.unwrap_err();
         assert!(matches!(err, Error::Remote { .. }));
     }
+
+    #[tokio::test]
+    async fn a_decorated_memory_provider_reaches_the_store_through_the_decorator_in_every_space() {
+        struct Refusing(Arc<dyn BlobStore>);
+
+        #[async_trait]
+        impl BlobStore for Refusing {
+            fn namespace(&self) -> &NamespaceId { self.0.namespace() }
+            async fn create(&self, key: &ObjectKey, _: Bytes) -> Result<CreateOutcome> {
+                Err(Error::Remote { key: key.to_string(), message: "refused".into() })
+            }
+            async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> { self.0.replace(key, tag, bytes).await }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> { self.0.delete_tagged(key, tag).await }
+            async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> Result<Bytes> { self.0.read(key, range, ctx).await }
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.0.head(key, ctx).await }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> { self.0.get_tagged(key, ctx).await }
+            async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
+                self.0.list_page(prefix, continuation, limit, ctx).await
+            }
+            async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.0.stage(key, payload).await }
+            async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.0.complete(token).await }
+            async fn abort(&self, token: &UploadToken) -> Result<()> { self.0.abort(token).await }
+            async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.0.completed(token).await }
+        }
+
+        let blob = MemoryBlobStore::new("decorated");
+        let (opened, _) = blob.open_decorated(&StorageRoot::root(), |inner| Arc::new(Refusing(inner))).unwrap();
+        let key = ObjectKey::new("x").unwrap();
+        assert!(matches!(opened.registers.create(&key, Bytes::from_static(b"r")).await, Err(Error::Remote { .. })));
+        assert!(matches!(opened.immutable.create(&key, Bytes::from_static(b"i")).await, Err(Error::Remote { .. })));
+        assert!(blob.list_page(None, None, 10, &ReadContext::foreground()).await.unwrap().entries.is_empty(), "nothing reached the store");
+    }
 }

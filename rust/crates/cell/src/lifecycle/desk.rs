@@ -1491,62 +1491,73 @@ mod tests {
     #[tokio::test]
     async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_watermark_race() {
         use bytes::Bytes;
-        use rtdb_blob::key::ObjectKey;
-        use rtdb_store::{Condition, ObjectRead, ObjectStore, PutOutcome, StoredObject};
+        use rtdb_blob::{
+            BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
+            StagePayload, StorageRoot, Tag, UploadToken, error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
+        };
+        use rtdb_store::register_space::RegisterSpaceStore;
         use std::sync::atomic::AtomicBool;
 
+        /// A provider leaf that, once armed, moves the receipt watermark right after the first receipt write lands.
         struct WatermarkRacingStore {
-            inner: Arc<MemoryStore>,
-            watermark_key: String,
+            inner: Arc<dyn BlobStore>,
+            watermark_key: ObjectKey,
             watermark_bytes: Bytes,
             armed: AtomicBool,
         }
 
-        #[async_trait]
-        impl ObjectStore for WatermarkRacingStore {
-            async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> {
-                self.inner.head(key).await
-            }
-            async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
-                self.inner.read_object(key, read).await
-            }
-            async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_store::Tag)>> {
-                self.inner.get_tagged(key).await
-            }
-            async fn put_if(&self, key: &ObjectKey, data: Bytes, condition: Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<PutOutcome> {
-                let outcome = self.inner.put_if(key, data, condition, staging).await?;
-                if key.as_str().contains("/receipt/") && self.armed.swap(false, Ordering::SeqCst) {
-                    let wm = ObjectKey::new(&self.watermark_key).unwrap();
-                    self.inner.put(&wm, self.watermark_bytes.clone()).await?;
+        impl WatermarkRacingStore {
+            async fn race(&self, key: &ObjectKey) -> BlobResult<()> {
+                if key.as_str().contains("/receipt/") && self.armed.swap(false, Ordering::SeqCst)
+                    && let CreateOutcome::Occupied = self.inner.create(&self.watermark_key, self.watermark_bytes.clone()).await?
+                {
+                    let existing = self.inner.get_tagged(&self.watermark_key, &ReadContext::foreground()).await?.map(|(bytes, _)| bytes);
+                    assert_eq!(existing, Some(self.watermark_bytes.clone()), "the watermark is absent or already moved");
                 }
-                Ok(outcome)
-            }
-            async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> rtdb_blob::error::Result<bool> {
-                self.inner.delete_tagged(key, tag).await
-            }
-            async fn put_file(&self, key: &ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> {
-                self.inner.put_file(key, file, staging).await
-            }
-            async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> {
-                self.inner.list(directory).await
-            }
-            async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
-                self.inner.delete(key).await
+                Ok(())
             }
         }
 
-        let inner = Arc::new(MemoryStore::default());
-        let seed_records = ControlRecords::new(inner.clone());
+        #[async_trait]
+        impl BlobStore for WatermarkRacingStore {
+            fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+            async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> {
+                let outcome = self.inner.create(key, bytes).await?;
+                self.race(key).await?;
+                Ok(outcome)
+            }
+            async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> {
+                let outcome = self.inner.replace(key, tag, bytes).await?;
+                self.race(key).await?;
+                Ok(outcome)
+            }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<bool> { self.inner.delete_tagged(key, tag).await }
+            async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.inner.read(key, range, ctx).await }
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
+            async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
+                self.inner.list_page(prefix, continuation, limit, ctx).await
+            }
+            async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
+            async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
+            async fn abort(&self, token: &UploadToken) -> BlobResult<()> { self.inner.abort(token).await }
+            async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+        }
+
+        let blob = MemoryBlobStore::new("ns-desk");
+        let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+        let seed_records = ControlRecords::new(Arc::new(RegisterSpaceStore::new(plain.registers.clone())));
         let pool = Pool::new("p1");
         let wm_key = seed_records.receipt_watermark_key(&pool).unwrap();
         let wm_bytes = Bytes::from(rtdb_store::register::encode_envelope(1, &5_000i64).unwrap());
 
-        let racing_store = Arc::new(WatermarkRacingStore {
-            inner: inner.clone(),
-            watermark_key: wm_key.as_str().to_owned(),
+        let (racing, _) = blob.open_decorated(&StorageRoot::root(), |inner| Arc::new(WatermarkRacingStore {
+            inner,
+            watermark_key: plain.registers.qualify(&ObjectKey::new(wm_key.as_str()).unwrap()).unwrap(),
             watermark_bytes: wm_bytes,
             armed: AtomicBool::new(true),
-        });
+        })).unwrap();
+        let racing_store = Arc::new(RegisterSpaceStore::new(racing.registers));
         let records = ControlRecords::new(racing_store);
         let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
         let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));

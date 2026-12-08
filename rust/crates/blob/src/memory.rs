@@ -104,6 +104,18 @@ impl MemoryBlobStore {
         Ok((opened, retirement))
     }
 
+    /// Opens this store as [`Self::open_with_retirement`] does, with every space reaching it through `decorate`: a
+    /// test's fault-injecting or observing [`BlobStore`] decorator. Retirement reaches the store undecorated.
+    pub fn open_decorated(
+        self: &Arc<Self>,
+        root: &StorageRoot,
+        decorate: impl FnOnce(Arc<dyn BlobStore>) -> Arc<dyn BlobStore>,
+    ) -> Result<(OpenedProvider, RetirementHandle)> {
+        let (probed, retirement) = self.open_with_retirement(root)?;
+        let decorated = decorate(Arc::clone(self) as Arc<dyn BlobStore>);
+        Ok((OpenedProvider::from_probed(probed.profile, decorated, root)?, retirement))
+    }
+
     pub fn set_clock_micros(&self, now_micros: i64) {
         self.state.lock().now = now_micros;
     }

@@ -2384,66 +2384,53 @@ mod tests {
 
     #[tokio::test]
     async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delete() {
-        use std::path::Path;
         use std::sync::atomic::{AtomicBool, Ordering};
         use bytes::Bytes;
-        use rtdb_blob::key::ObjectKey;
-        use rtdb_store::{Condition, ObjectRead, ObjectStore, StoredObject, UploadStaging};
+        use rtdb_blob::{
+            BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
+            StagePayload, StorageRoot, Tag, UploadToken, error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
+        };
+        use rtdb_store::register_space::RegisterSpaceStore;
 
+        /// A provider leaf that, once armed, finishes the receipt right after the first read of it observes it.
         struct FinishBetweenReadAndDeleteStore {
-            inner: Arc<MemoryStore>,
-            receipt_key: String,
+            inner: Arc<dyn BlobStore>,
+            receipt_key: ObjectKey,
             finished_bytes: Bytes,
             armed: AtomicBool,
         }
 
         #[async_trait::async_trait]
-        impl ObjectStore for FinishBetweenReadAndDeleteStore {
-            async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> {
-                self.inner.head(key).await
-            }
-            async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
-                self.inner.read_object(key, read).await
-            }
-            async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(Bytes, Tag)>> {
-                let observed = self.inner.get_tagged(key).await?;
-                if key.as_str() == self.receipt_key
+        impl BlobStore for FinishBetweenReadAndDeleteStore {
+            fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+            async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> { self.inner.create(key, bytes).await }
+            async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<bool> { self.inner.delete_tagged(key, tag).await }
+            async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.inner.read(key, range, ctx).await }
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> {
+                let observed = self.inner.get_tagged(key, ctx).await?;
+                if key == &self.receipt_key
                     && let Some((_, ref tag)) = observed
                     && self.armed.swap(false, Ordering::SeqCst)
                 {
-                    let outcome = self
-                        .inner
-                        .put_if(key, self.finished_bytes.clone(), Condition::Matches(tag.clone()), UploadStaging::Plain)
-                        .await?;
-                    assert!(matches!(outcome, PutOutcome::Applied(_)));
+                    let outcome = self.inner.replace(key, tag, self.finished_bytes.clone()).await?;
+                    assert!(matches!(outcome, ReplaceOutcome::Replaced(_)));
                 }
                 Ok(observed)
             }
-            async fn put_if(
-                &self,
-                key: &ObjectKey,
-                bytes: Bytes,
-                condition: Condition,
-                staging: UploadStaging<'_>,
-            ) -> rtdb_blob::error::Result<PutOutcome> {
-                self.inner.put_if(key, bytes, condition, staging).await
+            async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
+                self.inner.list_page(prefix, continuation, limit, ctx).await
             }
-            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_blob::error::Result<bool> {
-                self.inner.delete_tagged(key, tag).await
-            }
-            async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> rtdb_blob::error::Result<()> {
-                self.inner.put_file(key, source, staging).await
-            }
-            async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> {
-                self.inner.list(directory).await
-            }
-            async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
-                self.inner.delete(key).await
-            }
+            async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
+            async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
+            async fn abort(&self, token: &UploadToken) -> BlobResult<()> { self.inner.abort(token).await }
+            async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
         }
 
-        let inner = Arc::new(MemoryStore::default());
-        let seed = ControlRecords::new(inner.clone());
+        let blob = MemoryBlobStore::new("ns-receipts");
+        let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+        let seed = ControlRecords::new(Arc::new(RegisterSpaceStore::new(plain.registers.clone())));
         let pool = Pool::new("p1");
         let receipt_key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
         let fingerprint = [0x42; 32];
@@ -2461,13 +2448,14 @@ mod tests {
         );
         assert!(seed.begin_receipt(&pool, &receipt_key, &initial).await.unwrap().is_ok());
 
-        let racing_store = Arc::new(FinishBetweenReadAndDeleteStore {
-            inner: inner.clone(),
-            receipt_key: reg_key.as_str().to_owned(),
+        let receipt_at = plain.registers.qualify(&ObjectKey::new(reg_key.as_str()).unwrap()).unwrap();
+        let (racing, _) = blob.open_decorated(&StorageRoot::root(), |inner| Arc::new(FinishBetweenReadAndDeleteStore {
+            inner,
+            receipt_key: receipt_at,
             finished_bytes,
             armed: AtomicBool::new(true),
-        });
-        let racing_records = ControlRecords::new(racing_store);
+        })).unwrap();
+        let racing_records = ControlRecords::new(Arc::new(RegisterSpaceStore::new(racing.registers)));
         racing_records.delete_unfinished_receipt(&pool, &receipt_key, fingerprint).await.unwrap();
 
         let kept = seed.receipts().read(&reg_key).await.unwrap().expect("finished receipt must survive conditional delete");

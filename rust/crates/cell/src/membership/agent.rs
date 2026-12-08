@@ -564,61 +564,59 @@ mod tests {
     #[tokio::test]
     async fn lost_cas_reply_adopts_own_tag_and_stays_live_on_next_renewal() {
         use bytes::Bytes;
-        use rtdb_blob::key::ObjectKey;
-        use rtdb_store::{Condition, ObjectRead, ObjectStore, StoredObject, UploadStaging};
-        use std::path::Path;
+        use rtdb_blob::{
+            BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
+            StagePayload, StorageRoot, Tag, UploadToken, error::{Error, Result as BlobResult}, key::ObjectKey,
+            memory::MemoryBlobStore,
+        };
+        use rtdb_store::register_space::RegisterSpaceStore;
 
+        /// A provider leaf that, once armed, applies the next write and loses its reply.
         struct LostReplyStore {
-            inner: Arc<MemoryStore>,
-            drop_next_put_reply: AtomicBool,
+            inner: Arc<dyn BlobStore>,
+            drop_next_put_reply: Arc<AtomicBool>,
+        }
+
+        impl LostReplyStore {
+            fn lose(&self, key: &ObjectKey) -> BlobResult<()> {
+                if self.drop_next_put_reply.swap(false, Ordering::SeqCst) {
+                    return Err(Error::Remote { key: key.as_str().to_owned(), message: "lost CAS reply".into() });
+                }
+                Ok(())
+            }
         }
 
         #[async_trait]
-        impl ObjectStore for LostReplyStore {
-            async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> {
-                self.inner.head(key).await
-            }
-            async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
-                self.inner.read_object(key, read).await
-            }
-            async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(Bytes, Tag)>> {
-                self.inner.get_tagged(key).await
-            }
-            async fn put_if(
-                &self,
-                key: &ObjectKey,
-                bytes: Bytes,
-                condition: Condition,
-                staging: UploadStaging<'_>,
-            ) -> rtdb_blob::error::Result<PutOutcome> {
-                let outcome = self.inner.put_if(key, bytes, condition, staging).await?;
-                if matches!(outcome, PutOutcome::Applied(_)) && self.drop_next_put_reply.swap(false, Ordering::SeqCst) {
-                    return Err(rtdb_blob::error::Error::Remote {
-                        key: key.as_str().to_owned(),
-                        message: "lost CAS reply".into(),
-                    });
-                }
+        impl BlobStore for LostReplyStore {
+            fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+            async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> {
+                let outcome = self.inner.create(key, bytes).await?;
+                if matches!(outcome, CreateOutcome::Created(_)) { self.lose(key)?; }
                 Ok(outcome)
             }
-            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_blob::error::Result<bool> {
-                self.inner.delete_tagged(key, tag).await
+            async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> {
+                let outcome = self.inner.replace(key, tag, bytes).await?;
+                if matches!(outcome, ReplaceOutcome::Replaced(_)) { self.lose(key)?; }
+                Ok(outcome)
             }
-            async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> rtdb_blob::error::Result<()> {
-                self.inner.put_file(key, source, staging).await
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<bool> { self.inner.delete_tagged(key, tag).await }
+            async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.inner.read(key, range, ctx).await }
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
+            async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
+                self.inner.list_page(prefix, continuation, limit, ctx).await
             }
-            async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> {
-                self.inner.list(directory).await
-            }
-            async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
-                self.inner.delete(key).await
-            }
+            async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
+            async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
+            async fn abort(&self, token: &UploadToken) -> BlobResult<()> { self.inner.abort(token).await }
+            async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
         }
 
-        let inner = Arc::new(MemoryStore::default());
-        let store = Arc::new(LostReplyStore {
-            inner: inner.clone(),
-            drop_next_put_reply: AtomicBool::new(false),
-        });
+        let drop_next_put_reply = Arc::new(AtomicBool::new(false));
+        let (opened, _) = MemoryBlobStore::new("ns-membership")
+            .open_decorated(&StorageRoot::root(), |inner| Arc::new(LostReplyStore { inner, drop_next_put_reply: Arc::clone(&drop_next_put_reply) }))
+            .unwrap();
+        let store = Arc::new(RegisterSpaceStore::new(opened.registers));
         let records = ControlRecords::new(store.clone());
         let pool = Pool::new("p1");
         let node = NodeId::new("n1");
@@ -655,7 +653,7 @@ mod tests {
                 *utilization = 0.25;
             }
         });
-        store.drop_next_put_reply.store(true, Ordering::SeqCst);
+        drop_next_put_reply.store(true, Ordering::SeqCst);
         let after_lost_reply = agent.renew_once().await;
         assert!(matches!(after_lost_reply, PresenceState::Active { ref tag, .. } if *tag == first_tag));
 

@@ -839,8 +839,11 @@ mod tests {
     use super::*;
     use crate::registers::Registers;
     use rtdb_store::memory::MemoryStore;
-    use rtdb_store::{ObjectRead, ObjectStore, StoredObject, Tag};
-    use rtdb_blob::{key::ObjectKey, error::Result as StoreResult};
+    use rtdb_store::{ObjectStore as _, register_space::RegisterSpaceStore};
+    use rtdb_blob::{
+        BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
+        StagePayload, StorageRoot, Tag, UploadToken, key::ObjectKey, error::Result as StoreResult, memory::MemoryBlobStore,
+    };
     use bytes::Bytes;
 
     fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
@@ -854,23 +857,32 @@ mod tests {
         assert_eq!(DueMarker::parse(&segment.key()).unwrap().db(), None);
     }
 
-    struct NoList(MemoryStore);
+    /// A provider leaf that refuses to list.
+    struct NoList(Arc<dyn BlobStore>);
 
     #[async_trait::async_trait]
-    impl ObjectStore for NoList {
-        async fn get_tagged(&self, key: &ObjectKey) -> StoreResult<Option<(Bytes, Tag)>> { self.0.get_tagged(key).await }
-        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, staging: rtdb_store::UploadStaging<'_>) -> StoreResult<PutOutcome> { self.0.put_if(key, bytes, condition, staging).await }
-        async fn delete(&self, key: &ObjectKey) -> StoreResult<()> { self.0.delete(key).await }
+    impl BlobStore for NoList {
+        fn namespace(&self) -> &NamespaceId { self.0.namespace() }
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> StoreResult<CreateOutcome> { self.0.create(key, bytes).await }
+        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> StoreResult<ReplaceOutcome> { self.0.replace(key, tag, bytes).await }
         async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> StoreResult<bool> { self.0.delete_tagged(key, tag).await }
-        async fn list(&self, _: Option<&ObjectKey>) -> StoreResult<Vec<StoredObject>> { panic!("listed the timer queue") }
-        async fn head(&self, key: &ObjectKey) -> StoreResult<StoredObject> { self.0.head(key).await }
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> StoreResult<Bytes> { self.0.read_object(key, read).await }
-        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> StoreResult<()> { self.0.put_file(key, file, staging).await }
+        async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> StoreResult<Bytes> { self.0.read(key, range, ctx).await }
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> StoreResult<BlobMeta> { self.0.head(key, ctx).await }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> StoreResult<Option<(Bytes, Tag)>> { self.0.get_tagged(key, ctx).await }
+        async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize, _: &ReadContext) -> StoreResult<ListPage> {
+            panic!("listed the timer queue")
+        }
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> StoreResult<UploadToken> { self.0.stage(key, payload).await }
+        async fn complete(&self, token: &UploadToken) -> StoreResult<CreateOutcome> { self.0.complete(token).await }
+        async fn abort(&self, token: &UploadToken) -> StoreResult<()> { self.0.abort(token).await }
+        async fn completed(&self, token: &UploadToken) -> StoreResult<Option<BlobMeta>> { self.0.completed(token).await }
     }
 
     #[tokio::test]
     async fn markers_of_reads_exact_subject_keys_without_listing() {
-        let registers = Registers::new(Arc::new(NoList(MemoryStore::default())));
+        let (opened, _) = MemoryBlobStore::new("ns-due-queue")
+            .open_decorated(&StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
+        let registers = Registers::new(Arc::new(RegisterSpaceStore::new(opened.registers)));
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -1017,7 +1029,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_future_summary_skips_listing_the_queue() {
-        let registers = Registers::new(Arc::new(NoList(MemoryStore::default())));
+        let (opened, _) = MemoryBlobStore::new("ns-due-queue")
+            .open_decorated(&StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
+        let registers = Registers::new(Arc::new(RegisterSpaceStore::new(opened.registers)));
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
