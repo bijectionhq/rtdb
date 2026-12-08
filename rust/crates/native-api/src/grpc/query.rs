@@ -339,11 +339,11 @@ impl NativeSessionService {
             read,
             Arc::clone(&replica.memory),
             clock,
+            ReaderScope::Unrestricted,
             self.host.node().wire_observation(replica.cpu.as_ref()),
             &call.cancellation,
         )
-        .map_err(error::anomaly)?
-        .with_reader_scope(ReaderScope::Unrestricted);
+        .map_err(error::anomaly)?;
         let parameters = request
             .params_ipc
             .map(|bytes| {
@@ -492,6 +492,7 @@ impl NativeSessionService {
                 read,
                 Arc::clone(call.memory()),
                 clock,
+                reader_scope,
                 self.host.node().wire_observation(None),
                 &call.cancellation,
             )
@@ -501,11 +502,10 @@ impl NativeSessionService {
             let clock = if exact { cut } else { clock };
             shared_plans = Some(self.host.shared_plans().clone());
             let context = self
-                .wire_context_at_read(call, &database, read, clock.into())
+                .wire_context_at_read(call, &database, read, clock.into(), reader_scope)
                 .await?;
             (context, clock)
         };
-        let context = context.with_reader_scope(reader_scope);
         let page = PageToken {
             basis: view_cut.basis,
             clock,

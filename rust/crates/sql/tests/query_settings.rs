@@ -79,8 +79,8 @@ fn settings_are_top_level_query_prefixes_and_all_duplicate_occurrences_are_plann
 async fn clock_literal_can_supply_a_calendar_date_beyond_the_microsecond_timestamp_domain() {
     let date = rtdb_value::calendar::CivilDate::from_ymd(300_000, 1, 1).unwrap();
     let clock = rtdb_value::sql_time::parse_sql_timestamp_instant("300000-01-01T00:00:00.000000999Z", "UTC").unwrap();
-    assert_eq!(query(context().with_clock(clock, true), "SELECT CURRENT_DATE", vec![]).await.unwrap(), [vec![V::DateDay(date.epoch_day() as i32)]]);
-    assert_eq!(query(context().with_clock(clock, true), "SELECT v FROM foo FOR ALL VALID_TIME FOR ALL SYSTEM_TIME", vec![]).await.unwrap().len(), 2);
+    assert_eq!(query(context().settled(rtdb_query::StatementSettings { clock: Some((clock, true)), ..Default::default() }).unwrap(), "SELECT CURRENT_DATE", vec![]).await.unwrap(), [vec![V::DateDay(date.epoch_day() as i32)]]);
+    assert_eq!(query(context().settled(rtdb_query::StatementSettings { clock: Some((clock, true)), ..Default::default() }).unwrap(), "SELECT v FROM foo FOR ALL VALID_TIME FOR ALL SYSTEM_TIME", vec![]).await.unwrap().len(), 2);
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

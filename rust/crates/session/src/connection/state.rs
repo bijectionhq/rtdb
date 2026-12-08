@@ -89,6 +89,15 @@ pub struct QueryBasis<C> {
 }
 
 impl<C> QueryBasis<C> {
+    /// What a statement at this basis reads under: its clock (observed), time zone and `SNAPSHOT_TIME` cap, unrestricted,
+    /// its answer's delivery checked against `delivery_guard`.
+    pub fn read_settings(&self, delivery_guard: Option<Arc<dyn rtdb_query::QueryDeliveryGuard>>) -> rtdb_query::ReadSettings {
+        rtdb_query::ReadSettings {
+            system_time_cap: self.snapshot_time, delivery_guard,
+            ..rtdb_query::ReadSettings::at(self.current_time, self.timezone.clone())
+        }
+    }
+
     pub fn require_applied(&self, database: &str, applied: Option<TransactionKey>) -> Result<()> {
         let requested = self.snapshot.databases.get(database).and_then(|partitions| partitions.first()).copied().flatten();
         if let Some(requested) = requested.filter(|requested| !head_covers(applied, *requested)) {

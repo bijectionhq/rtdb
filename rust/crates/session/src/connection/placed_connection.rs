@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use rtdb_cell::{LocalAttachment, LocalCatalog, PlacementToken};
 use rtdb_format::basis::decode_tx_basis;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, ReadSettings};
+use rtdb_query_scan::ReaderScope;
 use rtdb_sql::PreparedDml;
 use rtdb_tx::{scheduled_operation::ScheduledOperation, values::TxOp};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
@@ -93,13 +94,12 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
 
     fn attachment_storage(attachment: &Self::Attachment) -> &DatabaseFiles;
 
-    /// A query context over `snapshot`, with the host's configured runtime and query options, observed through the
-    /// host's configured observation; a session's statement also carries its `application_name`.
+    /// A query context over `snapshot` reading under `settings`, with the host's configured runtime and query options,
+    /// observed through the host's configured observation; a session's statement also carries its `application_name`.
     #[allow(clippy::too_many_arguments)]
     fn build_query_context(
-        &self, database: &str, held: &Arc<Self::Attachment>, snapshot: DatabaseSnapshot,
-        basis: &QueryBasis<QueryCapture<Self::Attachment>>, include_virtual_providers: bool, application_name: Option<&str>,
-        cancellation: &CancellationToken,
+        &self, database: &str, held: &Arc<Self::Attachment>, snapshot: DatabaseSnapshot, settings: ReadSettings,
+        include_virtual_providers: bool, application_name: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>>;
 
     /// Re-admit access to the databases of an already held catalog.
@@ -145,22 +145,19 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     }
 
     /// Builds a wire query context directly over the cell's admitted `read`, whose statements each open the tables they
-    /// scan, at its cut, with `current_time`.
+    /// scan, at its cut, with `current_time`, for a reader in `reader_scope`.
     async fn wire_query_context_at_read(
         &self, database: &str, principal: &Principal, read: AdmittedRead,
-        current_time: rtdb_value::instant_text::Instant, cancellation: &CancellationToken,
+        current_time: rtdb_value::instant_text::Instant, reader_scope: ReaderScope, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         let admitted = self.admit_attached(database, Right::Read, principal, cancellation).await?;
         let held = self.admitted_database(admitted, database, None)?;
         let cut = read.cut().system_time;
         let snapshot = crate::admitted_snapshot(read, Self::attachment_storage(&held))?;
-        let basis = QueryBasis {
-            snapshot: TimeBasis::default(), capture: None, resume_token: None,
-            has_await_floor: false, snapshot_time: Some(cut), current_time,
-            timezone: self.default_timezone().to_owned(),
+        let settings = ReadSettings {
+            system_time_cap: Some(cut), reader_scope, ..ReadSettings::at(current_time, self.default_timezone())
         };
-        let context = self.build_query_context(database, &held, snapshot, &basis, false, None, cancellation)?;
-        Ok(context.with_clock(current_time, false))
+        self.build_query_context(database, &held, snapshot, settings, false, None, cancellation)
     }
 
     /// After admission, waits up to `timeout` for the database's writer-confirmed head to reach or exceed `time`.
@@ -185,9 +182,9 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment>>, principal: &Principal, placement: Option<&Weak<Self::Attachment>>, linearizable: bool, include_virtual_providers: bool, application_name: Option<&str>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let admitted = self.admit_attached(database, Right::Read, principal, cancellation).await?;
         let held = self.admitted_database(admitted, database, placement)?;
-        let build = |snapshot: DatabaseSnapshot| {
+        let build = |snapshot: DatabaseSnapshot, guard| {
             basis.require_applied(database, snapshot.partitions().first().and_then(|partition| partition.tx_basis()))?;
-            self.build_query_context(database, &held, snapshot, basis, include_virtual_providers, application_name, cancellation)
+            self.build_query_context(database, &held, snapshot, basis.read_settings(Some(guard)), include_virtual_providers, application_name, cancellation)
         };
         let delivery = |attachment, inflight| {
             Arc::new(crate::serving::HeldQueryDelivery::new(
@@ -196,7 +193,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
             )) as Arc<dyn rtdb_query::QueryDeliveryGuard>
         };
         crate::open_captured_context(
-            &held, Self::attachment_storage(&held), basis.current_time, basis.capture.as_ref(),
+            &held, Self::attachment_storage(&held), basis.capture.as_ref(),
             || async {
                 let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
                 let at = if linearizable { ReadSelector::linearizable() } else { ReadSelector::as_of(time) };

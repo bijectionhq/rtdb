@@ -3,16 +3,16 @@ use std::{future::Future, sync::{Arc, Weak}};
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_query::{DatabaseSnapshot, QueryContext, QueryDeliveryGuard};
-use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{LogQueryCapture, QueryCapture, capture::admitted_snapshot};
 
 /// Opens the read session from its capture or the attachment's freshly admitted read. A log capture's statements each
 /// open the stored tables they scan from its admitted read; a transaction's read its snapshot with its own writes.
-#[allow(clippy::too_many_arguments)]
+/// `build` builds the context over the opened snapshot with the guard its answer's delivery is checked against.
 pub async fn open_captured_context<A, Open>(
-    held: &Arc<A>, storage: &DatabaseFiles, clock: Instant, capture: Option<&QueryCapture<A>>,
-    open: impl FnOnce() -> Open, build: impl FnOnce(DatabaseSnapshot) -> Result<Arc<QueryContext>>,
+    held: &Arc<A>, storage: &DatabaseFiles, capture: Option<&QueryCapture<A>>,
+    open: impl FnOnce() -> Open, build: impl FnOnce(DatabaseSnapshot, Arc<dyn QueryDeliveryGuard>) -> Result<Arc<QueryContext>>,
     delivery: impl FnOnce(Weak<A>, InflightBasis) -> Arc<dyn QueryDeliveryGuard>,
     lost_placement: impl FnOnce() -> Anomaly,
 ) -> Result<Arc<QueryContext>>
@@ -32,14 +32,12 @@ where
             } else {
                 capture.capture.clone()
             };
-            let context = build(DatabaseSnapshot::from_capture(overlaid.capture().clone(), rtdb_query::open_source))?.with_clock(clock, false);
             // Reads include the transaction's writes above its captured snapshot.
             let guard = delivery(capture.attachment.clone(), capture.inflight.clone());
-            return Ok(context.with_delivery_guard(guard));
+            return build(DatabaseSnapshot::from_capture(overlaid.capture().clone(), rtdb_query::open_source), guard);
         }
         None => Arc::new(open().await?),
     };
-    let context = build(admitted_snapshot(log_capture.read.clone(), storage)?)?.with_clock(clock, false);
     let guard = delivery(log_capture.attachment.clone(), InflightBasis::of(&log_capture.read));
-    Ok(context.with_delivery_guard(guard))
+    build(admitted_snapshot(log_capture.read.clone(), storage)?, guard)
 }

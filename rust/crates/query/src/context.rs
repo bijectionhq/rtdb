@@ -583,6 +583,41 @@ impl Observation {
     }
 }
 
+/// What a statement reads under, resolved by the session before its context is built (Pass J §3.1 `Execution`, §3.2;
+/// coordinator ruling 2026-12-08): the statement clock and whether it was pinned, the session time zone, the system-time
+/// cap every captured partition is lowered to, the redeemed snapshot token, the reader scope auth admission placed,
+/// and the guard a delivery of its answer is checked against.
+#[derive(Clone)]
+pub struct ReadSettings {
+    pub clock: rtdb_value::instant_text::Instant,
+    pub pinned: bool,
+    pub timezone: String,
+    pub system_time_cap: Option<Timestamp>,
+    pub snapshot_token: Option<Arc<str>>,
+    pub reader_scope: rtdb_query_scan::ReaderScope,
+    pub delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
+}
+
+impl ReadSettings {
+    /// An unrestricted read at the observed instant `clock` in `timezone`, with no cap, token or delivery guard.
+    pub fn at(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>) -> Self {
+        Self {
+            clock: clock.into(), pinned: false, timezone: timezone.into(), system_time_cap: None, snapshot_token: None,
+            reader_scope: rtdb_query_scan::ReaderScope::Unrestricted, delivery_guard: None,
+        }
+    }
+}
+
+/// What a statement's own `SETTING` clause changes, resolved by the session once the statement is bound against its
+/// context's catalog: a statement clock (pinned or observed), a lower system-time cap, and whether a redeemed snapshot
+/// token is cleared.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatementSettings {
+    pub clock: Option<(rtdb_value::instant_text::Instant, bool)>,
+    pub system_time_cap: Option<Timestamp>,
+    pub clears_snapshot_token: bool,
+}
+
 /// Where a query's executions are observed and its spans are parented, and the application name the spans carry.
 #[derive(Clone, Default)]
 pub(crate) struct QueryTracing {
@@ -639,7 +674,7 @@ pub struct QueryContext {
     pub(crate) operator_root: Option<Arc<Self>>,
     pub(crate) snapshot_token: Option<Arc<str>>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
-    plaintext: Option<Arc<PlaintextView>>,
+    plaintext: Arc<PlaintextView>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
     reader_scope: rtdb_query_scan::ReaderScope,
     read_ctx: rtdb_unit_store::ReadContextSlot,
@@ -674,6 +709,32 @@ fn default_session_env(timezone: &str, database: &str) -> Result<Arc<rtdb_lang::
     )
 }
 
+fn statement_instant(current_time: rtdb_value::instant_text::Instant, pinned: bool) -> rtdb_lang::StatementInstant {
+    if pinned {
+        rtdb_lang::StatementInstant::pinned(current_time)
+    } else {
+        rtdb_lang::StatementInstant::observed_instant(current_time, None)
+    }
+}
+
+/// Lowers the system-time cap of every captured database partition to `cap`; refuses below the history floor.
+fn cap_system_time(catalog: &mut CatalogSnapshot, cap: Option<Timestamp>) -> Result<()> {
+    let Some(cap) = cap else { return Ok(()); };
+    for (_, database) in catalog.database_snapshots_mut() {
+        let shared = database.is_shared();
+        for index in 0..database.partitions().len() {
+            let partition = &database.partitions()[index];
+            let effective = partition.tx_basis().map(|head| {
+                let existing = partition.system_time_cap().unwrap_or(head.system_time);
+                let next = existing.min(cap);
+                if shared { next.min(head.system_time) } else { next }
+            });
+            database.set_partition_cap(index, effective)?;
+        }
+    }
+    Ok(())
+}
+
 #[async_trait::async_trait]
 pub trait QueryDeliveryGuard: Send + Sync {
     async fn check(&self, cancellation: &CancellationToken) -> Result<()>;
@@ -691,27 +752,29 @@ impl QueryContext {
     /// A statement on a [`QueryHost::detached`] host observed through `observation`, cancelled by `parent_cancellation`
     /// alone.
     pub fn observed(catalog: CatalogSnapshot, observation: Observation, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
-        Self::hosted(catalog, QueryHost::detached(), observation, memory, current_time, timezone, options, parent_cancellation, parent_cancellation)
+        Self::hosted(catalog, QueryHost::detached(), observation, ReadSettings::at(current_time, timezone), memory, options, parent_cancellation, parent_cancellation)
     }
-    /// A statement executing with `host`'s ports, observed through `observation`. Both cancellation sources end active
-    /// pulls; cancelling a cursor leaves either parent unchanged. The query holds a child of each, so its per-row checks
-    /// never contend on a token every query shares.
+    /// A statement executing with `host`'s ports, observed through `observation`, reading under `settings`. Both
+    /// cancellation sources end active pulls; cancelling a cursor leaves either parent unchanged. The query holds a child
+    /// of each, so its per-row checks never contend on a token every query shares.
     #[allow(clippy::too_many_arguments)]
-    pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, observation: Observation, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, observation: Observation, settings: ReadSettings, memory: Arc<MemoryBudget>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
             return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
         }
         let _ = catalog.database(&catalog.default_database)?;
+        let ReadSettings { clock: current_time, pinned, timezone, system_time_cap, snapshot_token, reader_scope, delivery_guard } = settings;
+        let mut catalog = catalog;
+        cap_system_time(&mut catalog, system_time_cap)?;
         let read_ctx = rtdb_unit_store::ReadContextSlot::new(
             rtdb_unit_store::ReadContext::foreground().with_lease(catalog.read_lease()),
         );
-        let mut catalog = catalog;
         catalog.bind_read_context(read_ctx.clone());
         let spill = Arc::new(SpillRegion::new(options.spill_limit_bytes)?);
-        let current_time = current_time.into();
-        let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
-        let statement_instant = rtdb_lang::StatementInstant::observed_instant(current_time, None);
+        let statement_instant = statement_instant(current_time, pinned);
+        let monotonic = host.monotonic.clone().unwrap_or_else(|| Arc::clone(catalog.monotonic()));
+        let plaintext = PlaintextView::new(Arc::clone(&memory), monotonic, host.wall.clone());
         let Observation { observer, tracer, parent, application_name, cpu } = observation;
         let mut tracing = QueryTracing { observer, tracer, parent, application_name: None };
         if tracing.query_tracer().is_some() {
@@ -720,11 +783,21 @@ impl QueryContext {
                 Some((name, reservation))
             });
         }
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing, operator_root: None, snapshot_token: None, query_cpu: cpu, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted, read_ctx }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing, operator_root: None, snapshot_token, query_cpu: cpu, plaintext, delivery_guard, reader_scope, read_ctx }))
     }
 
-    pub fn with_timezone(mut self: Arc<Self>, timezone: impl Into<String>) -> Result<Arc<Self>> {
-        Arc::make_mut(&mut self).set_timezone(timezone.into())?;
+    /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it
+    /// states, every captured partition lowered to its cap, and a cleared snapshot token.
+    pub fn settled(mut self: Arc<Self>, settings: StatementSettings) -> Result<Arc<Self>> {
+        if settings == StatementSettings::default() { return Ok(self); }
+        let StatementSettings { clock, system_time_cap, clears_snapshot_token } = settings;
+        let context = Arc::make_mut(&mut self);
+        if clears_snapshot_token { context.snapshot_token = None; }
+        if let Some((current_time, pinned)) = clock {
+            context.current_time = current_time;
+            context.statement_instant = statement_instant(current_time, pinned);
+        }
+        cap_system_time(&mut context.catalog, system_time_cap)?;
         Ok(self)
     }
 
@@ -734,59 +807,6 @@ impl QueryContext {
         self.host.monotonic.clone().unwrap_or_else(|| Arc::clone(self.catalog.monotonic()))
     }
 
-    pub(crate) fn set_timezone(&mut self, timezone: String) -> Result<()> {
-        if self.timezone != timezone {
-            let zone = rtdb_value::zone::ZoneId::parse(&timezone)
-                .unwrap_or_else(|_| rtdb_value::zone::ZoneId::utc());
-            let session_memory = MemoryBudget::new(32 << 20);
-            self.session_env = self.session_env.with_timezone(zone, &session_memory)?;
-            self.timezone = timezone;
-        }
-        Ok(())
-    }
-
-    pub fn with_clock(mut self: Arc<Self>, current_time: rtdb_value::instant_text::Instant, pinned: bool) -> Arc<Self> {
-        Arc::make_mut(&mut self).set_current_time(current_time, pinned);
-        self
-    }
-
-    pub fn with_snapshot_token(mut self: Arc<Self>, token: Option<String>) -> Arc<Self> {
-        Arc::make_mut(&mut self).snapshot_token = token.map(Arc::from);
-        self
-    }
-
-    /// Lowers the system-time cap of every captured database partition; refuses below the history floor.
-    pub fn with_system_time_cap(mut self: Arc<Self>, cap: Option<Timestamp>) -> Result<Arc<Self>> {
-        let Some(cap) = cap else { return Ok(self); };
-        let context = Arc::make_mut(&mut self);
-        for (_, database) in context.catalog.database_snapshots_mut() {
-            let shared = database.is_shared();
-            for index in 0..database.partitions().len() {
-                let partition = &database.partitions()[index];
-                let effective = partition.tx_basis().map(|head| {
-                    let existing = partition.system_time_cap().unwrap_or(head.system_time);
-                    let next = existing.min(cap);
-                    if shared { next.min(head.system_time) } else { next }
-                });
-                database.set_partition_cap(index, effective)?;
-            }
-        }
-        Ok(self)
-    }
-
-    pub(crate) fn set_current_time(&mut self, current_time: rtdb_value::instant_text::Instant, pinned: bool) {
-        self.current_time = current_time;
-        self.statement_instant = if pinned {
-            rtdb_lang::StatementInstant::pinned(current_time)
-        } else {
-            rtdb_lang::StatementInstant::observed_instant(current_time, None)
-        };
-    }
-
-    pub fn with_delivery_guard(mut self: Arc<Self>, guard: Arc<dyn QueryDeliveryGuard>) -> Arc<Self> {
-        Arc::make_mut(&mut self).delivery_guard = Some(guard);
-        self
-    }
 
     pub fn execution_observer(&self) -> Option<&Arc<dyn rtdb_observe::ExecutionObserver>> { self.tracing.observer.as_ref() }
     /// This context with its executions' spans opened under `parent`, keeping its tracer: a statement's own derivation
@@ -808,12 +828,6 @@ impl QueryContext {
         self.tracing.query_tracer()?.start(self.tracing.parent, name, &[])
     }
 
-
-    /// Sets the explicit reader scope placed from auth admission.
-    pub fn with_reader_scope(mut self: Arc<Self>, scope: rtdb_query_scan::ReaderScope) -> Arc<Self> {
-        Arc::make_mut(&mut self).reader_scope = scope;
-        self
-    }
 
     pub fn reader_scope(&self) -> &rtdb_query_scan::ReaderScope {
         &self.reader_scope
@@ -858,10 +872,9 @@ impl QueryContext {
             .with_lease(lease.clone())
             .with_retained_owner(self.clone());
         let _read_guard = self.read_ctx.enter(active_ctx);
-        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.host.wall.clone()));
         for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
             if let Some(read) = partition.certified_read() {
-                plaintext.track_certified_read(read)?;
+                self.plaintext.track_certified_read(read)?;
             }
         }
         let work = self.owner_cancellation.run_until_cancelled(self.cancellation.run_until_cancelled(work));
@@ -870,28 +883,8 @@ impl QueryContext {
         } else {
             work.await
         }.flatten().ok_or_else(cancelled)??;
-        self.grant_delivery(&plaintext).await?;
+        self.grant_delivery().await?;
         Ok(answer)
-    }
-
-    /// Attach the exact catalog used by a read-only action to its answer transport.
-    pub async fn retain_delivery_cut(&self, cutoff: Arc<rtdb_unit_store::ReadLease>) -> Result<()> {
-        self.check_cancelled()?;
-        let plaintext = self.plaintext.as_ref().ok_or_else(|| Anomaly::new(
-            AnomalyCategory::Unavailable, "rtdb.query/no-delivery-scope", "The answer has no plaintext delivery scope",
-        ))?;
-        let catalog = self.catalog.read_lease().ok_or_else(|| Anomaly::new(
-            AnomalyCategory::Unavailable, "rtdb.query/no-delivery-lease", "The answer has no protected catalog lease",
-        ))?;
-        let lease = catalog.earlier(cutoff);
-        lease.check()?;
-        let view = self.catalog.held_view().await?;
-        for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
-            if let Some(read) = partition.certified_read() {
-                plaintext.track_certified_read(read)?;
-            }
-        }
-        plaintext.track_protected_cut(view, lease)
     }
 
     /// This context with each admitted database opened over exactly the stored tables in `scans` (Pass J §3.1: bind,
@@ -921,35 +914,26 @@ impl QueryContext {
         Ok(self)
     }
 
-    pub fn with_plaintext(mut self: Arc<Self>) -> Arc<Self> {
-        if self.plaintext.is_none() {
-            let view = PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.host.wall.clone());
-            Arc::make_mut(&mut self).plaintext = Some(view);
-        }
-        self
-    }
-
     /// Dynamic read-context source bound to this query's active [`Self::reading`] scope (Pass G §3.2).
     pub fn read_context_source(&self) -> rtdb_unit_store::ReadContextSource {
         rtdb_unit_store::ReadContextSource::dynamic(self.read_ctx.clone())
     }
 
     pub async fn delivery_grant(self: &Arc<Self>) -> Result<PlaintextDelivery> {
-        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.host.wall.clone()));
         let view = self.catalog.held_view().await?;
         let lease = self.catalog.read_lease();
         let active_ctx = rtdb_unit_store::ReadContext::foreground()
             .with_held_view(view.clone())
             .with_lease(lease.clone());
         let _read_guard = self.read_ctx.enter(active_ctx);
-        let grant = self.grant_delivery(&plaintext).await?;
+        let grant = self.grant_delivery().await?;
         Ok(grant.holding(view, lease))
     }
 
-    async fn grant_delivery(&self, plaintext: &PlaintextView) -> Result<PlaintextDelivery> {
+    async fn grant_delivery(&self) -> Result<PlaintextDelivery> {
         self.check_cancelled()?;
         let mut grant = self.owner_cancellation.run_until_cancelled(
-            self.cancellation.run_until_cancelled(plaintext.grant()),
+            self.cancellation.run_until_cancelled(self.plaintext.grant()),
         ).await.flatten().ok_or_else(cancelled)??;
         if let Some(guard) = &self.delivery_guard
             && let Some(permit) = self.owner_cancellation.run_until_cancelled(guard.release_permit(&self.cancellation))
@@ -1417,7 +1401,7 @@ mod accelerator_tests {
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, crate::open_source))])).unwrap();
         let host = QueryHost { indexes: Arc::from([Arc::new(Index) as Arc<dyn crate::IndexAccess>]), ..QueryHost::detached() };
         let cancellation = CancellationToken::new();
-        QueryContext::hosted(catalog, host, crate::Observation::unobserved(), MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &cancellation, &cancellation).unwrap()
+        QueryContext::hosted(catalog, host, crate::Observation::unobserved(), crate::ReadSettings::at(Timestamp(10), "UTC"), MemoryBudget::new(1 << 20), QueryOptions::default(), &cancellation, &cancellation).unwrap()
     }
 
     #[test]
@@ -1470,8 +1454,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), Arc::clone(&memory), rtdb_value::timestamp::Timestamp(0), "UTC",
-            QueryOptions::default(), &parent, &owner)?;
+        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC"), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
         let mut writer = context.spill.create()?;
         writer.write_frame(b"first")?;

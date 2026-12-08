@@ -150,9 +150,9 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         )?,
         Value::I64(1)
     );
-    let capped = after
-        .with_system_time_cap(Some(Timestamp(90)))?
-        .with_clock(Timestamp(100).into(), false);
+    let capped = after.settled(crate::StatementSettings {
+        clock: Some((Timestamp(100).into(), false)), system_time_cap: Some(Timestamp(90)), ..Default::default()
+    })?;
     assert_eq!(
         first_column(query.execute(capped, Vec::new()).await?).await?,
         vec![Value::I64(1)],
@@ -246,16 +246,17 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
         crate::open_source,
     );
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
-    let context = QueryContext::new(
+    let cancellation = CancellationToken::new();
+    let context = QueryContext::hosted(
         catalog,
+        crate::QueryHost::detached(),
+        crate::Observation::unobserved(),
+        crate::ReadSettings { system_time_cap: Some(Timestamp(100)), ..crate::ReadSettings::at(Timestamp(110), "UTC") },
         memory,
-        Timestamp(110),
-        "UTC",
         QueryOptions::default(),
-        &CancellationToken::new(),
-    )?
-    .with_system_time_cap(Some(Timestamp(100)))?
-    .with_clock(Timestamp(110).into(), false);
+        &cancellation,
+        &cancellation,
+    )?;
 
     for selection in [TemporalFilter::Default, TemporalFilter::All] {
         let mut scan = scan.clone();

@@ -64,7 +64,7 @@ impl ResolveContext {
         let catalog = CatalogSnapshot::overlaid(capture, rtdb_query::open_source);
         let host = QueryHost { indexes, ..QueryHost::detached() };
         let observation = rtdb_query::Observation { tracer: self.tracer.clone(), parent, ..rtdb_query::Observation::unobserved() };
-        QueryContext::hosted(catalog, host, observation, Arc::clone(&self.memory), time, timezone, self.query_options.clone(), &self.cancellation, &self.cancellation)
+        QueryContext::hosted(catalog, host, observation, rtdb_query::ReadSettings::at(time, timezone), Arc::clone(&self.memory), self.query_options.clone(), &self.cancellation, &self.cancellation)
     }
     fn transaction_span(&self, parent: Option<rtdb_observe::SpanContext>, name: &str, attributes: &[(&str, rtdb_observe::TraceValue<'_>)]) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
         self.tracer.as_ref().filter(|tracer| tracer.transaction_enabled()).and_then(|tracer| tracer.start(parent, name, attributes))

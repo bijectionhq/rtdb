@@ -14,7 +14,7 @@ fn context_on(host: rtdb_query::QueryHost, batch_rows: usize) -> Arc<QueryContex
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
     let cancellation = CancellationToken::new();
-    QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions { batch_rows,..Default::default() },&cancellation,&cancellation).unwrap()
+    QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC"), MemoryBudget::new(1 << 27), QueryOptions { batch_rows,..Default::default() }, &cancellation, &cancellation).unwrap()
 }
 async fn query(source: &str,parameters: Vec<V>,context: Arc<QueryContext>) -> Result<Vec<Vec<V>>> {
     let prepared = prepare(source,&context.catalog,&PrepareOptions::default())?;

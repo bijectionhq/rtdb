@@ -56,7 +56,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let context = context\\.with_plaintext\\(\\);\\s*let storage = self\\.0\\.storage\\.with_read_context_source\\(&context\\.0\\.read_context_source\\(\\)\\);\\s*let page = context\\.0\\.reading\\(self\\.changes_with_storage\\(request, &storage, cancellation\\)\\)\\.await\\?;\\s*Ok\\(\\(page, context\\)\\)\\s*\\}"
+        "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let storage = self\\.0\\.storage\\.with_read_context_source\\(&context\\.0\\.read_context_source\\(\\)\\);\\s*let page = context\\.0\\.reading\\(self\\.changes_with_storage\\(request, &storage, cancellation\\)\\)\\.await\\?;\\s*Ok\\(\\(page, context\\)\\)\\s*\\}"
       }
     },
     {

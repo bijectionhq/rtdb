@@ -208,7 +208,6 @@ impl PreparedQuery {
 
     pub async fn execute_arrow_columns_with_claim(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType],
                                                   text: Option<&str>, claim: Option<&mut ClaimFootprint>) -> Result<QueryCursor> {
-        let context = context.with_plaintext();
         let retention = Arc::clone(&context);
         let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
             Box::pin(self.open_arrow(context, batch, row, types, text, false, claim))
@@ -217,7 +216,6 @@ impl PreparedQuery {
     }
 
     pub async fn execute_arrow_column_rows(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType], text: Option<&str>) -> Result<QueryCursor> {
-        let context = context.with_plaintext();
         let retention = Arc::clone(&context);
         let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
             Box::pin(self.open_arrow(context, batch, row, types, text, true, None))
@@ -243,7 +241,6 @@ impl PreparedQuery {
     pub async fn execute_parameter_projection(
         &self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType], text: Option<&str>,
     ) -> Result<Option<QueryCursor>> {
-        let context = context.with_plaintext();
         measured_open(Arc::clone(&context), Box::pin(async { self.open_parameter_projection(context, arguments, types, text) })).await
     }
 
@@ -312,7 +309,6 @@ impl PreparedQuery {
     }
 
     async fn open(&self, context: Arc<QueryContext>, parameters: Vec<Value>, text: Option<&str>, fill_row_batches: bool) -> Result<QueryCursor> {
-        let context = context.with_plaintext();
         let retention = Arc::clone(&context);
         let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
             Box::pin(self.open_retained(context, parameters, text, fill_row_batches))
@@ -873,7 +869,7 @@ impl QueryCursor {
     fn from_output(schema: &Schema, input: QueryInput, context: Arc<QueryContext>, sample: Option<ExecutionSample>) -> Result<Self> {
         let runtime_schema = RuntimeSchema::fixed(schema, &context.memory)?;
         let sample = sample.or_else(|| Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query)));
-        Ok(Self { schema: Arc::clone(&runtime_schema), runtime_schema, result_arrow: None, input: Some(input), context: context.execution_child().with_plaintext(), sample, trace: None, query_span: None, plan_reservation: None })
+        Ok(Self { schema: Arc::clone(&runtime_schema), runtime_schema, result_arrow: None, input: Some(input), context: context.execution_child(), sample, trace: None, query_span: None, plan_reservation: None })
     }
     pub fn schema(&self) -> &Schema { self.schema.schema() }
     pub fn context(&self) -> &Arc<QueryContext> { &self.context }

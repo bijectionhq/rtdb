@@ -53,8 +53,9 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
         "xtdb",
         BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(governed)], storage, rtdb_query::open_source))]))?;
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
-    let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?
-        .with_reader_scope(ReaderScope::scoped(scope));
+    let cancellation = CancellationToken::new();
+    let settings = rtdb_query::ReadSettings { reader_scope: ReaderScope::scoped(scope), ..rtdb_query::ReadSettings::at(SYSTEM, "UTC") };
+    let context = QueryContext::hosted(catalog, rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
     let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {

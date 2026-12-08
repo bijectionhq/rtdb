@@ -46,7 +46,6 @@ impl NativeNearest<'_> {
         if self.filters.len() != query.filter_count() {
             return Err(native_uncovered());
         }
-        let context = context.with_plaintext();
         rtdb_budget::future::boxed(|| context.reading(self.rank(&context, query, overlay, mounted))).await
     }
 

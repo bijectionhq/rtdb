@@ -8,7 +8,7 @@ use rtdb_cell::agent::admission::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryHost};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryHost, ReadSettings};
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_fold_persisted::read::{AdmittedRead, ReadSelector};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
@@ -189,9 +189,10 @@ impl Node {
 
     pub async fn wire_query_context_at_read(
         &self, database: &str, principal: &Principal, read: AdmittedRead,
-        current_time: rtdb_value::instant_text::Instant, cancellation: &CancellationToken,
+        current_time: rtdb_value::instant_text::Instant, reader_scope: rtdb_query_scan::ReaderScope,
+        cancellation: &CancellationToken,
     ) -> Result<crate::StatementRead> {
-        PlacedSessionHost::wire_query_context_at_read(self, database, principal, read, current_time, cancellation)
+        PlacedSessionHost::wire_query_context_at_read(self, database, principal, read, current_time, reader_scope, cancellation)
             .await
             .map(crate::StatementRead::new)
     }
@@ -267,7 +268,7 @@ impl Node {
         let catalog = CatalogSnapshot::new(database.name(), snapshots)?;
         let host = QueryHost { indexes: Arc::from(Vec::new()), side_indexes: Arc::new(rtdb_query::SideIndexes::empty()), ..self.query_host() };
         // A fragment is part of a statement its origin node observes.
-        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
+        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone()), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment_retained(context, fragment).await
     }
 
@@ -387,7 +388,7 @@ impl PlacedSessionHost for Node {
         attachment.storage()
     }
 
-    fn build_query_context(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, basis: &QueryBasis<QueryCapture<Database>>, include_virtual_providers: bool,
+    fn build_query_context(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings, include_virtual_providers: bool,
         application_name: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
@@ -403,8 +404,7 @@ impl PlacedSessionHost for Node {
             });
         }
         catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
-        let context = QueryContext::hosted(catalog, self.query_host(), self.observation(held, application_name), Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
-        context.with_system_time_cap(basis.snapshot_time)
+        QueryContext::hosted(catalog, self.query_host(), self.observation(held, application_name), settings, Arc::clone(&self.factory.query_memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())
     }
 }
 

@@ -584,7 +584,6 @@ impl FeedPort<'_> {
     pub async fn changes_with_delivery(
         &self, request: Changes, context: crate::StatementRead, cancellation: &CancellationToken,
     ) -> Result<(ChangePage, crate::StatementRead)> {
-        let context = context.with_plaintext();
         let storage = self.0.storage.with_read_context_source(&context.0.read_context_source());
         let page = context.0.reading(self.changes_with_storage(request, &storage, cancellation)).await?;
         Ok((page, context))
@@ -1124,8 +1123,8 @@ mod tests {
         reader.check_retained_delivery(&cancellation).await.unwrap();
         let context = |snapshot: DatabaseSnapshot| {
             let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)])).unwrap();
-            QueryContext::new(catalog, Arc::clone(&memory), first.system_time, "UTC", QueryOptions::default(), &cancellation)
-                .unwrap().with_system_time_cap(Some(first.system_time)).unwrap().with_clock(first.system_time.into(), false)
+            let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC") };
+            QueryContext::hosted(catalog, rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation).unwrap()
         };
         let original = context(DatabaseSnapshot::new(vec![original.into_engine_read()], Arc::clone(&buffers), rtdb_query::open_source));
         let retained = context(DatabaseSnapshot::admitted(scope, Arc::clone(&buffers), rtdb_query::open_source).unwrap());

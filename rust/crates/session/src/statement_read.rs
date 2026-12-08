@@ -6,7 +6,7 @@ use rtdb_cell::database_handle::delivery::DeliveryGrant;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Binder, QualifiedTable, Schema, TableBinding};
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryCpu, QueryCursor, QueryOptions, open_source};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryCpu, QueryCursor, QueryHost, QueryOptions, ReadSettings, open_source};
 use rtdb_sql::DeferredStatementSyntax;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -80,38 +80,37 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 }
 
 impl StatementRead {
-    /// A read over a database with no partition, which holds no table, observed through `observation`.
+    /// An unrestricted read over a database with no partition, which holds no table, observed through `observation`.
     pub fn without_partitions(
         database: &str, storage: &DatabaseFiles, memory: Arc<MemoryBudget>, clock: Timestamp, observation: Observation,
         cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
-        Self::over(database, snapshot, memory, clock, observation, cancellation)
+        Self::over(database, snapshot, memory, ReadSettings::at(clock, "UTC"), observation, cancellation)
     }
 
-    /// A read over the cell's admitted `read`, whose statements each open the stored tables they scan (Pass J §3.1),
-    /// observed through `observation`.
+    /// A read over the cell's admitted `read` for a reader in `reader_scope`, whose statements each open the stored
+    /// tables they scan (Pass J §3.1), observed through `observation`.
+    #[allow(clippy::too_many_arguments)]
     pub fn admitted(
         database: &str, storage: &DatabaseFiles, read: AdmittedRead, memory: Arc<MemoryBudget>, clock: Timestamp,
-        observation: Observation, cancellation: &CancellationToken,
+        reader_scope: ReaderScope, observation: Observation, cancellation: &CancellationToken,
     ) -> Result<Self> {
-        Self::over(database, crate::admitted_snapshot(read, storage)?, memory, clock, observation, cancellation)
+        let settings = ReadSettings { reader_scope, ..ReadSettings::at(clock, "UTC") };
+        Self::over(database, crate::admitted_snapshot(read, storage)?, memory, settings, observation, cancellation)
     }
 
     fn over(
-        database: &str, snapshot: DatabaseSnapshot, memory: Arc<MemoryBudget>, clock: Timestamp, observation: Observation,
+        database: &str, snapshot: DatabaseSnapshot, memory: Arc<MemoryBudget>, settings: ReadSettings, observation: Observation,
         cancellation: &CancellationToken,
     ) -> Result<Self> {
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
-        QueryContext::observed(catalog, observation, memory, clock, "UTC", QueryOptions::default(), cancellation).map(StatementRead::new)
+        QueryContext::hosted(catalog, QueryHost::detached(), observation, settings, memory, QueryOptions::default(), cancellation, cancellation)
+            .map(StatementRead::new)
     }
 
     pub fn for_page(&self, cancellation: &CancellationToken) -> Self {
         Self(self.0.for_wire_scope_page(cancellation), self.1.clone())
-    }
-
-    pub fn with_reader_scope(self, scope: ReaderScope) -> Self {
-        Self(self.0.with_reader_scope(scope), self.1)
     }
 
     pub fn check_cancelled(&self) -> Result<()> {
@@ -124,10 +123,6 @@ impl StatementRead {
 
     pub fn timezone(&self) -> &str {
         &self.0.timezone
-    }
-
-    pub fn with_plaintext(self) -> Self {
-        Self(self.0.with_plaintext(), self.1)
     }
 
     pub async fn check_reading(&self) -> Result<()> {

@@ -1392,7 +1392,7 @@ mod tests {
         );
         let cancellation = CancellationToken::new();
         let host = crate::QueryHost { side_indexes: registry, ..crate::QueryHost::detached() };
-        let context = QueryContext::hosted(catalog, host, crate::Observation::unobserved(), MemoryBudget::new(1 << 20), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation, &cancellation)
+        let context = QueryContext::hosted(catalog, host, crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC"), MemoryBudget::new(1 << 20), QueryOptions::default(), &cancellation, &cancellation)
             .unwrap();
         let (scan, id) = system_scan("xt", "indexes", &["table", "name", "kind", "generation"]);
         let mut pages = Box::pin(catalog_pages(scan, id, context));

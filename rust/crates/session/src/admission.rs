@@ -222,7 +222,7 @@ impl Admitted<'_> {
                     ports.node.wire_observation(None),
                     cancellation,
                 )?;
-                (page, read.with_plaintext())
+                (page, read)
             }
         };
         let snapshot = ports.node.monotonic().now();

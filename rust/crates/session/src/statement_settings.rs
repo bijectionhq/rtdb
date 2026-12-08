@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use rtdb_plan::{QuerySettings, SettingValue};
-use rtdb_query::QueryContext;
+use rtdb_query::{QueryContext, StatementSettings};
 use rtdb_value::{
     error::{Anomaly, Result},
     instant_text::Instant,
@@ -80,10 +80,10 @@ pub fn resolve_settings(
     })
 }
 
-/// Applies session-resolved statement `CLOCK_TIME`, `SNAPSHOT_TIME`, and `SNAPSHOT_TOKEN` settings to `context`
-/// before handing the context to `rtdb-query`.
+/// Resolves the statement's own `CLOCK_TIME`, `SNAPSHOT_TIME`, and `SNAPSHOT_TOKEN` settings into one
+/// `StatementSettings` value and settles `context` under it before handing the context to `rtdb-query`.
 pub fn apply_statement_settings(
-    mut context: Arc<QueryContext>,
+    context: Arc<QueryContext>,
     settings: &QuerySettings,
     parameters: rtdb_eval::Parameters<'_>,
     clock_fallback: Instant,
@@ -92,27 +92,18 @@ pub fn apply_statement_settings(
         return Ok(context);
     }
     let resolved = resolve_settings(settings, parameters, &context.timezone, clock_fallback)?;
-    if let Some(token_setting) = resolved.snapshot_token {
-        match token_setting {
-            None => {
-                context = context.with_snapshot_token(None);
-            }
-            Some(token) if context.snapshot_token() == Some(token.as_str()) => {}
-            Some(_) => {
-                return Err(Anomaly::incorrect(
-                    "rtdb.session/invalid-snapshot-token",
-                    "SNAPSHOT_TOKEN must be redeemed through the session before execution",
-                ));
-            }
+    let clears_snapshot_token = match resolved.snapshot_token {
+        None => false,
+        Some(None) => true,
+        Some(Some(token)) if context.snapshot_token() == Some(token.as_str()) => false,
+        Some(Some(_)) => {
+            return Err(Anomaly::incorrect(
+                "rtdb.session/invalid-snapshot-token",
+                "SNAPSHOT_TOKEN must be redeemed through the session before execution",
+            ));
         }
-    }
-    if let Some((instant, pinned)) = resolved.clock_time {
-        context = context.with_clock(instant, pinned);
-    }
-    if let Some(cap) = resolved.snapshot_time {
-        context = context.with_system_time_cap(Some(cap))?;
-    }
-    Ok(context)
+    };
+    context.settled(StatementSettings { clock: resolved.clock_time, system_time_cap: resolved.snapshot_time, clears_snapshot_token })
 }
 
 fn setting_value<'a>(

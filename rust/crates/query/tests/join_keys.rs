@@ -21,7 +21,7 @@ fn join_context(cancel: &CancellationToken, join_build_rows: i64) -> Arc<QueryCo
 fn hosted_join_context(host: rtdb_query::QueryHost, cancel: &CancellationToken, join_build_rows: i64) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), MemoryBudget::new(1 << 26), Timestamp(0), "UTC", QueryOptions { join_build_rows, batch_rows: 1, ..Default::default() }, cancel, cancel).unwrap()
+    QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC"), MemoryBudget::new(1 << 26), QueryOptions { join_build_rows, batch_rows: 1, ..Default::default() }, cancel, cancel).unwrap()
 }
 fn numbers(id: u32, name: &str, values: &[i64]) -> Arc<Relation> {
     let field = Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };

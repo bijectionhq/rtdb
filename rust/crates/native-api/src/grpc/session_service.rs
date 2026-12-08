@@ -196,6 +196,7 @@ impl NativeSessionService {
         database: &Arc<Database>,
         read: rtdb_fold_persisted::read::AdmittedRead,
         clock: rtdb_value::instant_text::Instant,
+        reader_scope: rtdb_session::ReaderScope,
     ) -> Result<StatementRead, Status> {
         if matches!(call.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
             return Err(error::unsupported(ROW_VISIBILITY));
@@ -207,6 +208,7 @@ impl NativeSessionService {
                 call.caller.principal.as_ref(),
                 read,
                 clock,
+                reader_scope,
                 &call.cancellation,
             ))
             .await

@@ -30,7 +30,7 @@ pub async fn role_memberships(
     let read = head.read(cut, std::slice::from_ref(&memberships)).await?;
     if !read.contains_table(&memberships) { return empty(); }
     let catalog = CatalogSnapshot::new(system_database, BTreeMap::from([(system_database.to_owned(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(storage.engine_files()), rtdb_query::open_source))]))?;
-    let context = QueryContext::hosted(catalog, QueryHost::detached(), rtdb_query::Observation::unobserved(), Arc::clone(memory), now(), "UTC", QueryOptions::default(), cancellation, owner)?;
+    let context = QueryContext::hosted(catalog, QueryHost::detached(), rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(now(), "UTC"), Arc::clone(memory), QueryOptions::default(), cancellation, owner)?;
     let mut cursor = prepare_query("SELECT \"user\", \"role\" FROM xt.role_membership", &context, &Default::default())?
         .execute(context, Vec::new()).await?;
     let mut rows = Vec::new();

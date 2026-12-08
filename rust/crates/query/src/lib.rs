@@ -34,7 +34,7 @@ pub use side_index::{
 pub use accelerate::{LocatedHistoryEvent, resolve_located_point};
 mod entity_history;
 pub use entity_history::{HistoryObject, table_point_rows, uncovered_history_iids};
-pub use context::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions};
+pub use context::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};
 pub use scan::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
 pub use query_cpu::QueryCpu;
