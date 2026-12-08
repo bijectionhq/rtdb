@@ -204,6 +204,46 @@
       "require": {
         "receipt lookup waits on the actor before replying": "(?s)Self::TxStatus \\{ key, reply \\} => \\{\\s*let result = db\\.writes\\(\\)\\.tx_status\\(&key\\)\\.await;.*?pub async fn tx_status\\(&self, key: &\\[u8\\]\\) -> Result<Receipt> \\{\\s*let key = key\\.to_vec\\(\\);\\s*self\\.call_control\\(\\|reply\\| WriterControl::TxStatus \\{ key, reply \\}\\)\\.await"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/native-api/src/grpc/session_service.rs"
+      ],
+      "require": {
+        "an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session": "check_key\\(\\&request\\.key\\)\\?;\\s*let\\s+anchor\\s*=\\s*transact::status_anchor\\(\\&mut\\s+request,\\s*call\\.memory\\(\\)\\)\\?;\\s*let\\s+database\\s*=\\s*self\\.wire_attachment\\(call,\\s*Right::Write\\)\\.await\\?;\\s*let\\s+admitted\\s*=\\s*self\\.admit_attached\\(call,\\s*\\&database,\\s*Right::Write\\)\\?;\\s*match\\s+admitted\\.tx_status\\(request\\.key,\\s*anchor\\)\\.await\\.map_err\\(error::anomaly\\)\\?\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/native-api/src/transact.rs"
+      ],
+      "require": {
+        "decoding a receipt anchor reads no database": "pub\\s+fn\\s+status_anchor\\(request:\\s*\\&mut\\s+proto::TxStatusRequest,\\s*memory:\\s*\\&Arc<MemoryBudget>\\)\\s*\\->\\s*Result<Option<Anchor>,\\s*Status>\\s*\\{\\s*request\\.anchor\\.take\\(\\)\\.map\\(\\|anchor\\|\\s*decode_anchor\\(anchor,\\s*memory\\)\\)\\.transpose\\(\\)\\s*\\}\\s*fn\\s+decode_anchor\\(anchor:\\s*proto::Anchor,\\s*memory:\\s*\\&Arc<MemoryBudget>\\)\\s*\\->\\s*Result<Anchor,\\s*Status>\\s*\\{\\s*let\\s+locality\\s*=\\s*anchor\\.locality\\.ok_or_else\\(\\|\\|\\s*error::incorrect\\(\"An\\s+anchor\\s+needs\\s+a\\s+locality\\s+value\"\\)\\)\\?;\\s*Ok\\(Anchor\\s*\\{\\s*group:\\s*anchor\\.group,\\s*locality:\\s*entity\\(Some\\(locality\\),\\s*memory\\)\\?\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/admission.rs"
+      ],
+      "require": {
+        "an admitted receipt read checks its attachment before and after the read": "let\\s+ports\\s*=\\s*self\\.ports\\(\\);\\s*self\\.check_still_attached\\(\\)\\?;\\s*let\\s+receipt\\s*=\\s*self\\s*\\.transaction_writer\\(\\)\\s*\\.tx_status\\(\\&key,\\s*anchor\\.as_ref\\(\\),\\s*ports\\.cancellation\\)\\s*\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/scoped_writer.rs"
+      ],
+      "require": {
+        "the anchor chooses the shard of an unscoped receipt only; a scoped receipt is never anchored": "\\(Self::Unscoped\\(writer\\),\\s*None\\)\\s*=>\\s*writer\\.tx_status\\(key,\\s*cancellation\\)\\.await,\\s*\\(Self::Unscoped\\(writer\\),\\s*Some\\(anchor\\)\\)\\s*=>\\s*writer\\.tx_status_anchored\\(key,\\s*anchor,\\s*cancellation\\)\\.await,\\s*\\(Self::Scoped\\s*\\{\\s*writer,\\s*scope\\s*\\},\\s*None\\)\\s*=>\\s*writer\\.tx_status_scoped\\(key,\\s*\\&scope,\\s*cancellation\\)\\.await,\\s*\\(Self::Scoped\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(_\\)\\)\\s*=>\\s*Err\\(rtdb_value::error::Anomaly::incorrect\\(rtdb_tx::transact::ANCHOR_UNSUPPORTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/writes.rs"
+      ],
+      "require": {
+        "an anchored receipt is read at the shard owning the anchor's place in the current lineage": "pub\\s+async\\s+fn\\s+tx_status_anchored\\(\\&self,\\s*key:\\s*\\&\\[u8\\],\\s*anchor:\\s*\\&rtdb_tx::transaction_api::request::Anchor\\)\\s*\\->\\s*Result<OrderedReceipt>\\s*\\{\\s*let\\s+head\\s*=\\s*self\\.current_head\\(\\)\\.await\\?;\\s*let\\s+place\\s*=\\s*anchor\\.place\\(head\\.fold\\(\\)\\.snapshot\\.lineage_keys\\(\\)\\);\\s*self\\.tx_status_at\\(key,\\s*place\\)\\.await\\s*\\}"
+      }
     }
   ]
 }

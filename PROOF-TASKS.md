@@ -1642,7 +1642,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §7: the native TxStatus anchor in the view-cache shell
 
-- status: claimed RT-B 2026-12-08 06:10
+- status: written PENDING (shell-only: five rules in `shells/view-cache.json` with six mutants; the handler is `native-api/src/grpc/session_service.rs` `v1_tx_status`, not `flight-sql/src/v1.rs`, which no longer exists)
 - files: `rust/crates/flight-sql/src/v1.rs` (`v1_tx_status`), `verification/rtdb/shells/view-cache.json` (binding re-pointed mechanically to `tx_status(request.key, anchor, …)`).
 - obligation: a receipt read still passes session admission after the anchor is decoded; the anchor only chooses the shard the receipt is read at, never the admission.
 - maps-to: the view-cache shell's "Flight passes transactions and receipt reads through session admission".

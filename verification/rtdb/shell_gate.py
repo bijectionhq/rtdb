@@ -1707,6 +1707,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_an_anchored_receipt_read_passes_session_admission(self):
+        shell = "view-cache"
+        read = "an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session"
+        for law, original, replacement in (
+            (read, "match admitted.tx_status(request.key, anchor).await", "match database.tx_status(request.key, anchor).await"),
+            (read, "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let database",
+             "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let _place = self.host.node().catalog().database(&call.database).map_err(error::anomaly)?;\n        let database"),
+            ("decoding a receipt anchor reads no database",
+             "request.anchor.take().map(|anchor| decode_anchor(anchor, memory)).transpose()",
+             "request.anchor.take().map(|anchor| decode_anchor(anchor, memory)).transpose().and_then(resolve_place)"),
+            ("an admitted receipt read checks its attachment before and after the read",
+             ".tx_status(&key, anchor.as_ref(), ports.cancellation)\n            .await?;\n        self.check_still_attached()?;",
+             ".tx_status(&key, anchor.as_ref(), ports.cancellation)\n            .await?;"),
+            ("the anchor chooses the shard of an unscoped receipt only; a scoped receipt is never anchored",
+             "(Self::Scoped { .. }, Some(_)) => Err(", "(Self::Scoped { writer, scope }, Some(_)) => Ok(writer.tx_status_scoped(key, &scope, cancellation).await?).or(Err("),
+            ("an anchored receipt is read at the shard owning the anchor's place in the current lineage",
+             "self.tx_status_at(key, place).await", "self.tx_status(key).await"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_version_lease_and_the_beacon(self):
         shell = "version-lease"
         for law, original, replacement in (
