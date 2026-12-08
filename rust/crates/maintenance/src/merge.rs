@@ -22,7 +22,7 @@ use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::{HeldView, LocalFile, ObjectStore, ReadContext, ReadReservation, RetainedBytes};
+use rtdb_unit_store::{HeldView, ObjectStore, ReadContext, ReadReservation, RetainedBytes};
 use rtdb_value::{error::{BusyKind, Kind, Result}, time::EventOp, id::{Iid, StatsSeed, TableRef}, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
@@ -186,12 +186,11 @@ async fn open_metadata(
 ) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     let store = shared.as_ref();
-    let ranges = store.supports_scan_ranges(key);
     let (file, inspected) = if let Ok(count) = usize::try_from(size)
         && count > 0 && count <= retained_memory.limit_bytes()
-        && let Some(reservation) = try_reserve_input_read(store, key, count, ranges, retained_memory, memory)?
+        && let Some(reservation) = try_reserve_input_read(store, key, count, retained_memory, memory)?
     {
-        let bytes = read_input_bytes(store, key, 0, ranges, reservation, sealed, cancellation).await?;
+        let bytes = read_input_bytes(store, key, 0, reservation, sealed, cancellation).await?;
         let mut cursor = Cursor::new(bytes.as_slice());
         if publication.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
             return open_run_metadata(Cursor::new(InputBytes(bytes)), memory, publication);
@@ -243,35 +242,6 @@ fn open_run_metadata(
     Ok(InputMetadata { file: opened.file, _reservation: opened.reservation })
 }
 
-fn open_local_metadata(local: LocalFile, memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>,
-    publication: Option<(RunIndexRef, u64)>,
-) -> Result<InputMetadata> {
-    let mut file = local.into_reader();
-    if publication.is_some() || MetadataFile::has_point_prefix(&mut file)? {
-        return open_run_metadata(file, memory, publication);
-    }
-    let layout = inspect_file_reserved(&mut file, |bytes| memory.reserve(bytes))?;
-    let reservation = memory.reserve(layout.full_allocation_bound()?)?;
-    let file = open_local_arrow(file, layout, retained)?;
-    Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation })
-}
-
-fn open_local_arrow(
-    file: rtdb_unit_store::LocalFileReader, layout: rtdb_format::ipc::FileLayout, retained: &Arc<MemoryBudget>,
-) -> Result<ArrowFile> {
-    if !layout.uncompressed || retained.limit_bytes() == 0 { return ArrowFile::from_inspected_reader(file, None, layout); }
-    let retained = Arc::clone(retained);
-    // SAFETY: inspection and every mapped view use the same open immutable object.
-    unsafe {
-        ArrowFile::from_inspected_reader_with_retained_ranges(file, None, layout, move |file, range| {
-            let length = usize::try_from(range.end - range.start).map_err(crate::invalid)?;
-            let Some(charge) = retained.try_reserve(length) else { return Ok(None); };
-            let reservation = ReadReservation::funded(length, charge, None);
-            Ok(file.map_reserved_range(range, reservation).ok().map(|bytes| Bytes::from_owner(InputBytes(bytes))))
-        })
-    }
-}
-
 pub(crate) struct PrimaryReader {
     pub(crate) reader: ArrowFile,
     _opening: Arc<MemoryReservation>,
@@ -280,7 +250,6 @@ pub(crate) struct PrimaryReader {
 pub(crate) enum PrimaryData {
     File(File),
     Spilled(SpilledFile),
-    Local { file: LocalFile, retained: Arc<MemoryBudget> },
     Retained { bytes: Bytes, spill: Arc<SpillRegion> },
     Ranged(RangedInput),
 }
@@ -341,7 +310,7 @@ impl RangedInput {
                 self.store.scan_range_allocation(&self.key, count)?.retained_bytes.max(count)
             };
             let reservation = ReadReservation::funded(count, Arc::clone(&self.reusable), self.scratch.clone());
-            let bytes = futures::executor::block_on(read_input_bytes(self.store.as_ref(), &self.key, start, true, reservation, None, &self.cancellation))?;
+            let bytes = futures::executor::block_on(read_input_bytes(self.store.as_ref(), &self.key, start, reservation, None, &self.cancellation))?;
             self.window = Some(InputWindow { start, bytes: Bytes::from_owner(InputBytes(bytes)), retained_bytes, lent: None });
         }
         Ok(self.window.as_mut().expect("the window was fetched above"))
@@ -435,9 +404,8 @@ impl PrimaryData {
         if let Ok(count) = usize::try_from(size)
             && count > 0 && count <= retained.limit_bytes()
         {
-            let ranges = store.supports_scan_ranges(key);
-            if let Some(reservation) = try_reserve_input_read(store, key, count, ranges, retained, memory)? {
-                let bytes = read_input_bytes(store, key, 0, ranges, reservation, sealed, cancellation).await?;
+            if let Some(reservation) = try_reserve_input_read(store, key, count, retained, memory)? {
+                let bytes = read_input_bytes(store, key, 0, reservation, sealed, cancellation).await?;
                 return Ok(Some(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill: spill.clone() }));
             }
         }
@@ -456,13 +424,6 @@ impl PrimaryData {
                 return consume(PrimaryReader { reader, _opening: opening });
             }
             Self::Spilled(file) => file,
-            Self::Local { file: local, retained } => {
-                let mut file = local.into_reader();
-                let layout = inspect_file_reserved(&mut file, |bytes| memory.reserve(bytes))?;
-                let opening = memory.reserve(layout.opening_allocation_bound()?)?;
-                let reader = open_local_arrow(file, layout, &retained)?;
-                return consume(PrimaryReader { reader, _opening: opening });
-            }
             Self::Ranged(mut ranged) => {
                 let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
                 let opening = memory.reserve(layout.opening_allocation_bound()?)?;
@@ -566,26 +527,17 @@ impl SegmentCompactor {
             let key = input.trie().key.clone();
             let data_key = input.trie().data_key(slug)?;
             let meta_key = input.trie().metadata_key(slug)?;
-            let data_local = self.store.local_file(&data_key).await.map_err(crate::invalid)?;
-            let metadata_local = self.store.local_file(&meta_key).await.map_err(crate::invalid)?;
-            let publication = None;
             let (data_object, metadata_object) = (input.data_object(), input.metadata_object());
             // An input this node's cache lacks may come whole from a zone peer before the reads below.
-            for (local, key, expected) in [(data_local.is_some(), &data_key, &data_object), (metadata_local.is_some(), &meta_key, &metadata_object)] {
-                if !local { self.store.prefetch_sealed(key, expected).await.map_err(crate::invalid)?; }
+            for (key, expected) in [(&data_key, &data_object), (&meta_key, &metadata_object)] {
+                self.store.prefetch_sealed(key, expected).await.map_err(crate::invalid)?;
             }
-            let data_size = if data_local.is_some() { 0 } else { self.store.head(&data_key).await.map_err(crate::invalid)?.size };
-            let metadata_size = if metadata_local.is_some() { 0 } else { self.store.head(&meta_key).await.map_err(crate::invalid)?.size };
-            let data = match data_local {
-                Some(file) => PrimaryData::Local { file, retained: Arc::clone(retained_data) },
-                None => PrimaryData::cached(&self.store, &data_key, Some(&data_object), spill,
-                    data_size, &self.memory, retained_data, cancellation).await?,
-            };
-            metadata.push(match metadata_local {
-                Some(local) => open_local_metadata(local, &self.memory, retained_metadata, publication)?,
-                None => open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
-                    metadata_size, &self.memory, retained_metadata, cancellation, publication).await?,
-            });
+            let data_size = self.store.head(&data_key).await.map_err(crate::invalid)?.size;
+            let metadata_size = self.store.head(&meta_key).await.map_err(crate::invalid)?.size;
+            let data = PrimaryData::cached(&self.store, &data_key, Some(&data_object), spill,
+                data_size, &self.memory, retained_data, cancellation).await?;
+            metadata.push(open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
+                metadata_size, &self.memory, retained_metadata, cancellation, None).await?);
             let data = data.read(&self.memory, cancellation, Ok)?;
             inputs.push(InputSegment { key, data, cap: input.cap() });
         }
@@ -848,7 +800,6 @@ impl MergeOutput {
 #[cfg(test)]
 mod tests {
     use rtdb_store::ObjectStore as _;
-    use rtdb_store::ObjectRead;
     use super::*;
     use rtdb_unit_store::ReservedReads;
     use rtdb_unit_store::artefact_io::create_file;
@@ -1145,69 +1096,13 @@ mod tests {
         assert!(MemoryBudget::new(1).try_reserve(2).is_none());
     }
 
-    struct WholeInput(bytes::Bytes);
-
-    #[async_trait]
-    impl rtdb_store::ObjectStore for WholeInput {
-
-        async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> {
-            Ok(rtdb_store::StoredObject { key: key.clone(), size: self.0.len() as u64 })
-        }
-
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> {
-            let ObjectRead::FreshExact(length) = read else { unreachable!() };
-            rtdb_store::read_fresh_exact(self, key, length).await
-        }
-        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
-            let _ = key;
-            unreachable!()
-        }
-        async fn put_if(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Condition, _: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { unreachable!() }
-        async fn put_file(&self, _: &ObjectKey, _: &std::path::Path, _: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { unreachable!() }
-        async fn list(&self, _: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { unreachable!() }
-        async fn delete(&self, _: &ObjectKey) -> rtdb_blob::error::Result<()> { unreachable!() }
-    }
-
-    #[async_trait]
-    impl ObjectStore for WholeInput {
-        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-            let stored = rtdb_unit_store::StoredUnit { sha256: rtdb_store::sha256(&bytes), length: bytes.len() as u64, sealed: None };
-            self.put(name.key(), bytes).await?;
-            Ok(stored)
-        }
-        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-            let path = source.to_path_buf();
-            let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
-                .await
-                .map_err(|error| rtdb_blob::error::Error::Task(error.to_string()))??;
-            self.put_file(name.key(), source, rtdb_store::UploadStaging::Plain).await?;
-            Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl ReservedReads for WholeInput {
-        fn supports_scan_ranges(&self, _: &ObjectKey) -> bool { false }
-        fn whole_object_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_blob::error::Result<rtdb_unit_store::ObjectReadAllocation> {
-            Ok(rtdb_unit_store::ObjectReadAllocation { retained_bytes: length, scratch_bytes: length })
-        }
-        async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_blob::error::Result<rtdb_unit_store::RetainedBytes> {
-            assert!(reservation.covers(&self.whole_object_allocation(key, self.0.len())?));
-            reservation.finish(self.0.clone())
-        }
-    }
-
-    #[tokio::test]
-    async fn compaction_downloads_whole_only_inputs_under_a_complete_reservation() -> Result<()> {
-        let input = WholeInput(bytes::Bytes::from(vec![7; 2 << 20]));
-        let memory = MemoryBudget::new(4 << 20);
-        let spill = spill_region(input.0.len() as u64);
-        let file = download_spill(&input, &memory, &ObjectKey::new("input.arrow")?, &spill, input.0.len() as u64, &CancellationToken::new()).await?;
-        let mut body = Vec::new();
-        file.open().map_err(crate::invalid)?.read_to_end(&mut body).map_err(crate::invalid)?;
-        assert_eq!(body.as_slice(), input.0.as_ref());
-        assert_eq!(memory.used_bytes(), 0);
-        Ok(())
+    /// `bytes` published as a sealed unit on a memory leaf, and its key.
+    async fn published_input(bytes: Bytes) -> Result<(Arc<rtdb_unit_store::unit_store::UnitStore>, ObjectKey)> {
+        let store = rtdb_unit_store::memory::writer();
+        let key = ObjectKey::new("~objects/merge/data.arrow")?;
+        let name = rtdb_unit_store::unit_name::UnitName::new(key.clone())?;
+        store.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await?;
+        Ok((store, key))
     }
 
     #[tokio::test]
@@ -1219,16 +1114,16 @@ mod tests {
             operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(17))])),
         };
         let page = build_event_batch(&[event], Some(fields.clone()), None)?;
-        let store = WholeInput(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?.into());
-        let size = store.0.len();
-        let key = ObjectKey::new("data.arrow")?;
+        let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
+        let size = bytes.len();
+        let (store, key) = published_input(bytes).await?;
         let spill = spill_region(size as u64);
         let memory = MemoryBudget::new(8 << 20);
         let retained = memory.scope_with_limit(size);
         let cancellation = CancellationToken::new();
-        let first = PrimaryData::stored(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation).await?;
+        let first = PrimaryData::stored(store.as_ref(), &key, None, &spill, size as u64, &memory, &retained, &cancellation).await?;
         assert!(spill.check_capacity(size as u64).is_ok());
-        let second = PrimaryData::stored(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation).await?;
+        let second = PrimaryData::stored(store.as_ref(), &key, None, &spill, size as u64, &memory, &retained, &cancellation).await?;
         let mut first = first.read(&memory, &cancellation, Ok)?;
         let mut second = second.read(&memory, &cancellation, Ok)?;
         assert!(spill.check_capacity(1).is_err());
@@ -1256,20 +1151,22 @@ mod tests {
             position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
             system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::Delete,
         }], None, None)?;
-        let store = WholeInput(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?.into());
-        let spill = spill_region(store.0.len() as u64);
+        let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
+        let size = bytes.len();
+        let (store, key) = published_input(bytes).await?;
+        let spill = spill_region(size as u64);
         let memory = MemoryBudget::new(8 << 20);
         let retained = primary_data_budget(&memory);
         let cancellation = CancellationToken::new();
-        let data = PrimaryData::stored(&store, &ObjectKey::new("data.arrow")?, None, &spill, store.0.len() as u64,
+        let data = PrimaryData::stored(store.as_ref(), &key, None, &spill, size as u64,
             &memory, &retained, &cancellation).await?;
         let mut attempts = 0;
         data.read(&memory, &cancellation, |mut input| {
             attempts += 1;
             let batch = read_page(&mut input.reader, 0, &memory)?;
             if attempts == 1 {
-                assert!(spill.check_capacity(store.0.len() as u64).is_ok());
-                assert_eq!(retained.used_bytes(), store.0.len());
+                assert!(spill.check_capacity(size as u64).is_ok());
+                assert_eq!(retained.used_bytes(), size);
                 memory.reserve(memory.limit_bytes() - memory.used_bytes() + 1)?;
             }
             assert!(spill.check_capacity(1).is_err());
@@ -1280,62 +1177,9 @@ mod tests {
             Ok(())
         })?;
         assert_eq!(attempts, 2);
-        assert!(spill.check_capacity(store.0.len() as u64).is_ok());
+        assert!(spill.check_capacity(size as u64).is_ok());
         assert_eq!(memory.used_bytes(), 0);
         Ok(())
-    }
-
-    #[tokio::test]
-    async fn local_compaction_input_lends_admitted_arrow_page_bytes() -> Result<()> {
-        let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))]);
-        let event = StoredEvent {
-            position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
-            system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(17))])),
-        };
-        let page = build_event_batch(&[event], Some(fields), None)?;
-        let options = arrow_ipc::writer::IpcWriteOptions::try_new(64, false, arrow_ipc::MetadataVersion::V5).map_err(crate::invalid)?;
-        let mut writer = arrow_ipc::writer::FileWriter::try_new_with_options(Vec::new(), page.schema_ref(), options).map_err(crate::invalid)?;
-        writer.write(&page).map_err(crate::invalid)?;
-        let bytes = writer.into_inner().map_err(crate::invalid)?;
-        let directory = tempfile::tempdir().map_err(crate::invalid)?;
-        let path = directory.path().join("data.arrow");
-        std::fs::write(&path, &bytes).map_err(crate::invalid)?;
-        let length = bytes.len() as u64;
-        let open = || -> Result<rtdb_unit_store::LocalFile> {
-            let file = std::fs::File::open(&path).map_err(crate::invalid)?;
-            // SAFETY: the test writes the file once above and never changes it while either handle lives.
-            Ok(unsafe { rtdb_unit_store::LocalFile::from_immutable(file, 0..length) })
-        };
-        let (mapped, copied) = (open()?, open()?);
-
-        let memory = MemoryBudget::new(8 << 20);
-        for (file, retain) in [(mapped, true), (copied, false)] {
-            let retained = if retain { primary_data_budget(&memory) } else { memory.scope_with_limit(0) };
-            let data = PrimaryData::Local { file, retained: Arc::clone(&retained) };
-            let (batch, bound, mapped_bytes) = data.read(&memory, &CancellationToken::new(), |mut input| {
-                let bound = input.reader.page_allocation_bound(0)?;
-                let batch = read_page(&mut input.reader, 0, &memory)?;
-                let mapped_bytes = if retain { input.reader.encoded_page_size(0)? } else { 0 };
-                Ok((batch, bound, mapped_bytes))
-            })?;
-            assert_eq!(batch.as_record_batch(), &page);
-            assert_eq!(memory.used_bytes(), bound + mapped_bytes);
-            assert_eq!(retained.used_bytes(), mapped_bytes);
-            assert_eq!(retained.peak_bytes(), mapped_bytes);
-            drop(batch);
-            assert_eq!(retained.used_bytes(), 0);
-            assert_eq!(memory.used_bytes(), 0);
-        }
-        Ok(())
-    }
-
-    /// A store of the sealed units of a memory leaf read through `cache`, holding `bytes` published as the unit `key`.
-    async fn disk_cached_unit(cache: &Arc<rtdb_read_tiers::DiskCache>, key: &ObjectKey, bytes: Bytes) -> Result<Arc<dyn ObjectStore>> {
-        let units = rtdb_unit_store::memory::units().with_disk_cache(Arc::clone(cache), ObjectKey::new("db")?);
-        rtdb_unit_store::memory::publisher(&units, rtdb_budget::kernel::LineageId([4; 16]))
-            .put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone())?, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await?;
-        Ok(Arc::new(units))
     }
 
     #[tokio::test]
@@ -1450,8 +1294,8 @@ mod tests {
         }], false)?;
         let bytes = Bytes::from(metadata.write()?);
         let size = bytes.len();
-        let store: Arc<dyn ObjectStore> = Arc::new(WholeInput(bytes.clone()));
-        let key = ObjectKey::new("metadata.arrow")?;
+        let (store, key) = published_input(bytes.clone()).await?;
+        let store: Arc<dyn ObjectStore> = store;
         let memory = MemoryBudget::new(8 << 20);
         let retained = memory.scope_with_limit(size);
         let cancellation = CancellationToken::new();
@@ -1494,7 +1338,6 @@ mod tests {
 
         let memory = MemoryBudget::new(256 << 20);
         let cancellation = CancellationToken::new();
-        let key = ObjectKey::new("input.arrow")?;
         for codec in [CompressionType::LZ4_FRAME, CompressionType::ZSTD] {
             let compress = |batch: &RecordBatch| -> Result<Bytes> {
                 let options = IpcWriteOptions::default().try_with_compression(Some(codec)).map_err(crate::invalid)?;
@@ -1504,24 +1347,27 @@ mod tests {
                 assert!(!rtdb_format::ipc::inspect_file(&mut Cursor::new(bytes.as_ref()))?.uncompressed);
                 Ok(bytes)
             };
-            let data = WholeInput(compress(&page)?);
-            let metadata_store: Arc<dyn ObjectStore> = Arc::new(WholeInput(compress(&metadata_page)?));
-            let metadata_len = metadata_store.head(&key).await?.size as usize;
-            let data_budget = memory.scope_with_limit(data.0.len());
+            let data = compress(&page)?;
+            let data_len = data.len();
+            let (data, key) = published_input(data).await?;
+            let (metadata_store, metadata_key) = published_input(compress(&metadata_page)?).await?;
+            let metadata_store: Arc<dyn ObjectStore> = metadata_store;
+            let metadata_len = metadata_store.head(&metadata_key).await?.size as usize;
+            let data_budget = memory.scope_with_limit(data_len);
             let metadata_budget = memory.scope_with_limit(metadata_len);
             let spill = spill_region(0);
 
-            let input = PrimaryData::stored(&data, &key, None, &spill, data.0.len() as u64,
+            let input = PrimaryData::stored(data.as_ref(), &key, None, &spill, data_len as u64,
                 &memory, &data_budget, &cancellation).await?;
             let mut primary = input.read(&memory, &cancellation, Ok)?;
             let batch = read_page(&mut primary.reader, 0, &memory)?;
-            let metadata = open_metadata(&metadata_store, &key, None, &spill, metadata_len as u64,
+            let metadata = open_metadata(&metadata_store, &metadata_key, None, &spill, metadata_len as u64,
                 &memory, &metadata_budget, &cancellation, None).await?;
             let tasks = planner::plan(std::slice::from_ref(&metadata), &[])?;
             assert_eq!(tasks.len(), 1);
             assert_eq!(tasks[0].pages[0].page, 0);
             assert_eq!(batch.as_record_batch(), &page);
-            assert_eq!(data_budget.used_bytes(), data.0.len());
+            assert_eq!(data_budget.used_bytes(), data_len);
             drop((batch, primary, metadata));
             assert_eq!(memory.used_bytes(), 0);
         }

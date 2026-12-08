@@ -18,9 +18,6 @@ impl RangeFile for PrimaryRangeFile {
     fn view_key(&self) -> &ObjectKey { self.0.view_key() }
     fn record_cached_read(&self) { self.0.storage().record_batch_requested(); }
     fn can_read_projected(&self, page: usize) -> bool { self.0.projectable_alignment(page).is_some() }
-    fn can_group_reads(&self) -> bool {
-        self.0.storage().object_store().supports_scan_ranges(self.0.key())
-    }
 
     async fn read_grouped(
         &mut self, pages: &[usize], columns: &[String], memory: &Arc<MemoryBudget>,

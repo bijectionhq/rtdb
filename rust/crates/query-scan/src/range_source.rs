@@ -52,7 +52,6 @@ pub trait RangeFile: Send + Sync {
     fn view_key(&self) -> &rtdb_blob::key::ObjectKey;
     fn record_cached_read(&self);
     fn can_read_projected(&self, page: usize) -> bool;
-    fn can_group_reads(&self) -> bool;
 
     async fn read_grouped(
         &mut self, pages: &[usize], columns: &[String], memory: &Arc<MemoryBudget>,

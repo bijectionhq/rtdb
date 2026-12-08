@@ -265,7 +265,7 @@ pub async fn visit_trie_iids(
         } else {
             let opened = file.opened().expect("the data file is open");
             let decoder = &opened.layout.decoder;
-            let metadata = file.read_range(opened.whole(), decoder.page_metadata_range(page)?, memory).await?;
+            let metadata = file.read_range(decoder.page_metadata_range(page)?, memory).await?;
             let page_rows = decoder.page_rows(page, metadata.as_slice())?;
             if page_rows > limit - rows { return Ok(None); }
 

@@ -7,8 +7,7 @@
 //! With [`ReadTiers`], units are read through the node's disk cache and its zone's peers as stored, sealed; every other
 //! object is read from the provider alone.
 //!
-//! A unit is never offered as a local file (see `local_file`), so a scan reads its ranges through the store and opens
-//! only the frames it covers. With a [`PlaintextCache`], a whole unit's opened bytes are kept for the lease of the
+//! A scan reads a unit's ranges through the store and opens only the frames it covers. With a [`PlaintextCache`], a whole unit's opened bytes are kept for the lease of the
 //! keyring that opened them (DEC-E6).
 
 use rtdb_store::ObjectStore as _;
@@ -1548,7 +1547,6 @@ impl ObjectStore for TieredObjectStore {
 #[async_trait]
 impl ReservedReads for TieredObjectStore {
     fn keeps_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
-    fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
     fn permits_shared_read_cache(&self) -> bool { true }
 
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: crate::ReadReservation) -> Result<crate::RetainedBytes> {

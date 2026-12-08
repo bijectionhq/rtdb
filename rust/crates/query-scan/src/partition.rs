@@ -604,7 +604,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let source = &self.read.source;
         let data = &mut self.files.entries[file];
         let columns = scan_put_columns(&self.read.scan, self.visibility.label_column());
-        if !data.can_group_reads() { return Ok(None); }
         let mut candidates = [0; SCAN_BATCH_PAGES];
         let mut count = 0;
         for &index in selected.iter().take(SCAN_BATCH_PAGES) {

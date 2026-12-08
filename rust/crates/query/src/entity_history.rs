@@ -15,31 +15,14 @@ pub(crate) struct HistoryObject<'a> {
     storage: &'a BufferPool,
     key: ObjectKey,
     memory: &'a Arc<MemoryBudget>,
-    full: Option<CacheLease>,
 }
 
 impl<'a> HistoryObject<'a> {
-    pub(crate) async fn open(request: &ScanRequest<'a>, key: ObjectKey, size: i64) -> Result<Self> {
-        let storage = request.storage.as_ref();
-        let full = if storage.object_store().supports_scan_ranges(&key) {
-            None
-        } else {
-            let size = usize::try_from(size).map_err(|error| Anomaly::fault("rtdb.query/history-length", error.to_string()))?;
-            let body = storage.get_or(&key, request.memory).await?;
-            if body.as_slice().len() != size {
-                return Err(Anomaly::fault("rtdb.query/history-length", "Entity history length differs from its catalog receipt"));
-            }
-            Some(body)
-        };
-        Ok(Self { storage, key, memory: request.memory, full })
+    pub(crate) fn open(request: &ScanRequest<'a>, key: ObjectKey) -> Self {
+        Self { storage: request.storage.as_ref(), key, memory: request.memory }
     }
 
     pub(crate) async fn read(&self, range: Range<u64>) -> Result<CacheLease> {
-        if let Some(bytes) = &self.full {
-            let range = usize::try_from(range.start).ok().zip(usize::try_from(range.end).ok()).map(|(start, end)| start..end)
-                .ok_or_else(|| Anomaly::fault("rtdb.query/history-length", "Entity history range exceeds addressable memory"))?;
-            return Ok(bytes.slice(range)?);
-        }
         Ok(self.storage.scan_range(&self.key, range, self.memory).await?)
     }
 }
@@ -102,7 +85,7 @@ async fn read_history(
                 };
                 let root = HistoryRoot::decode(record.stats(), record.file_size())?;
                 let key = trie.artefact_key(&table.slug, record)?;
-                let file = HistoryObject::open(request, key, record.file_size()).await?;
+                let file = HistoryObject::open(request, key);
                 let directory = file.read(root.range()).await?;
                 let _directory = request.memory.reserve(directory.as_slice().len().saturating_mul(2).saturating_add(4096))?;
                 let ranges = entity_history::ranges(directory.as_slice(), root, entity_history::owner(&table.slug, &trie.key), Some(keys))?;

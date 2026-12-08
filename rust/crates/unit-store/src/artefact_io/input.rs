@@ -33,10 +33,10 @@ pub async fn download(store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: 
 }
 
 fn reserve_input_read(
-    store: &dyn ObjectStore, key: &ObjectKey, count: usize, ranges: bool,
+    store: &dyn ObjectStore, key: &ObjectKey, count: usize,
     retained_memory: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>,
 ) -> Result<ReadReservation> {
-    let allocation = if ranges { store.scan_range_allocation(key, count)? } else { store.whole_object_allocation(key, count)? };
+    let allocation = store.scan_range_allocation(key, count)?;
     let retained = retained_memory.reserve(allocation.retained_bytes.max(count))?;
     let scratch = (allocation.scratch_bytes > 0).then(|| memory.reserve(allocation.scratch_bytes)).transpose()?;
     Ok(ReadReservation::funded(count, retained, scratch))
@@ -44,10 +44,10 @@ fn reserve_input_read(
 
 /// Funds a retained read if both budgets have room for it, so the caller can take the download path instead.
 pub fn try_reserve_input_read(
-    store: &dyn ObjectStore, key: &ObjectKey, count: usize, ranges: bool,
+    store: &dyn ObjectStore, key: &ObjectKey, count: usize,
     retained_memory: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ReadReservation>> {
-    let allocation = if ranges { store.scan_range_allocation(key, count)? } else { store.whole_object_allocation(key, count)? };
+    let allocation = store.scan_range_allocation(key, count)?;
     let Some(retained) = retained_memory.try_reserve(allocation.retained_bytes.max(count)) else { return Ok(None) };
     let scratch = match allocation.scratch_bytes {
         0 => None,
@@ -59,16 +59,14 @@ pub fn try_reserve_input_read(
 /// Reads `reservation.length()` bytes of `key` from `position`. A read of the whole object that names `sealed`, what
 /// its catalog entry records of its stored bytes, is verified before it is opened, so it may be served by a zone peer.
 pub async fn read_input_bytes(
-    store: &dyn ObjectStore, key: &ObjectKey, position: u64, ranges: bool,
+    store: &dyn ObjectStore, key: &ObjectKey, position: u64,
     reservation: ReadReservation, sealed: Option<&ExpectedObject>, cancellation: &CancellationToken,
 ) -> Result<RetainedBytes> {
     if cancellation.is_cancelled() { return Err(closed()); }
     let bytes = if let Some(expected) = sealed.filter(|_| position == 0) {
         reservation.finish(store.read_object(key, ObjectRead::Sealed(expected)).await?)?
-    } else if ranges {
-        store.get_reserved_scan_range(key, position..position + reservation.length() as u64, reservation).await?
     } else {
-        store.get_reserved_object(key, reservation).await?
+        store.get_reserved_scan_range(key, position..position + reservation.length() as u64, reservation).await?
     };
     if cancellation.is_cancelled() { return Err(closed()); }
     Ok(bytes)
@@ -79,14 +77,12 @@ pub async fn download_to(
     size: u64, cancellation: &CancellationToken,
 ) -> Result<()> {
     if cancellation.is_cancelled() { return Err(closed()); }
-    let ranges = store.supports_scan_ranges(key);
     let mut position = 0;
     while position < size {
         if cancellation.is_cancelled() { return Err(closed()); }
-        let remaining = size - position;
-        let count = usize::try_from(if ranges { remaining.min(1024 * 1024) } else { remaining }).map_err(invalid)?;
-        let reservation = reserve_input_read(store, key, count, ranges, memory, memory)?;
-        let bytes = read_input_bytes(store, key, position, ranges, reservation, None, cancellation).await?;
+        let count = usize::try_from((size - position).min(1024 * 1024)).map_err(invalid)?;
+        let reservation = reserve_input_read(store, key, count, memory, memory)?;
+        let bytes = read_input_bytes(store, key, position, reservation, None, cancellation).await?;
         file.write_all(bytes.as_slice()).map_err(invalid)?;
         position += count as u64;
     }

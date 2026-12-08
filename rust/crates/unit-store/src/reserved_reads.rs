@@ -7,7 +7,6 @@ use async_trait::async_trait;
 
 use crate::object_store::{ObjectReadAllocation, ReadPriority, ReadReservation, RetainedBytes, ScanFetch, ScanRange, ScanRead, ScanSink};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-use crate::LocalFile;
 use rtdb_store::{ExpectedObject, ObjectStore};
 
 #[async_trait]
@@ -18,12 +17,8 @@ pub trait ReservedReads: ObjectStore {
     async fn prefetch_sealed(&self, _key: &ObjectKey, _expected: &ExpectedObject) -> Result<()> { Ok(()) }
     /// Drops any copy of the object held on this node, leaving the remote object untouched.
     async fn forget(&self, _key: &ObjectKey) -> Result<()> { Ok(()) }
-    /// The object as a file on this node's disk, for a reader that maps it rather than holding its bytes; `None` where the store keeps no local file.
-    async fn local_file(&self, _key: &ObjectKey) -> Result<Option<LocalFile>> { Ok(None) }
     /// Whether returned bytes may be reused across reads without returning to this owner.
     fn permits_shared_read_cache(&self) -> bool { false }
-    /// Whether a scan can read a slice without repeatedly loading the whole object.
-    fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
     fn authenticated_scan_alignment(&self, _key: &ObjectKey) -> Option<u64> { None }
     /// Whether this node keeps the scan ranges it reads of `key`, so that reading one again needs no provider request.
     /// A reader of such an object can read it in windows rather than spilling it to a file of its own.

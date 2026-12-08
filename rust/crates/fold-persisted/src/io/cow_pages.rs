@@ -25,17 +25,13 @@ impl ObjectPageStore {
     }
 
     async fn read_page(&self, key: ObjectKey, length: u64) -> Result<Bytes> {
-        let lease = if self.store.supports_scan_ranges(&key) {
-            if self.storage.scan_length(&key).await? != length {
-                return Err(Anomaly::fault(
-                    "rtdb.storage/cow-page-length",
-                    "Directory page length differs from its reference",
-                ));
-            }
-            self.storage.get_scan_range(&key, 0..length).await?
-        } else {
-            self.storage.get(&key).await?
-        };
+        if self.storage.scan_length(&key).await? != length {
+            return Err(Anomaly::fault(
+                "rtdb.storage/cow-page-length",
+                "Directory page length differs from its reference",
+            ));
+        }
+        let lease = self.storage.get_scan_range(&key, 0..length).await?;
         Ok(Bytes::from_owner(lease))
     }
 }

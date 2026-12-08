@@ -1,4 +1,4 @@
-use std::{io::{Read, Seek, SeekFrom}, ops::Range, path::Path, sync::Arc};
+use std::{ops::Range, path::Path, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -237,81 +237,4 @@ pub fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<
         });
     }
     Ok(range.start as usize..range.end as usize)
-}
-
-/// An object's bytes held open on this node's disk: a window of an open file, which keeps its contents through a concurrent delete.
-pub struct LocalFile { file: std::fs::File, window: Range<u64> }
-
-impl LocalFile {
-    /// An open window of a published immutable object.
-    ///
-    /// # Safety
-    /// The file must remain immutable for the lifetime of the handle and any maps made from it.
-    /// The window must lie within the file.
-    pub unsafe fn from_immutable(file: std::fs::File, window: Range<u64>) -> Self {
-        Self { file, window }
-    }
-
-    pub fn len(&self) -> u64 { self.window.end - self.window.start }
-
-    pub fn is_empty(&self) -> bool { self.window.is_empty() }
-
-    /// Maps the object's bytes.
-    pub fn map(&self) -> std::io::Result<memmap2::Mmap> {
-        self.map_range(0..self.len())
-    }
-
-    fn map_range(&self, range: Range<u64>) -> std::io::Result<memmap2::Mmap> {
-        let length = range.end.checked_sub(range.start)
-            .filter(|_| range.end <= self.len())
-            .and_then(|length| usize::try_from(length).ok())
-            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "mapping outside a local object"))?;
-        // SAFETY: published objects are immutable, and this handle keeps the file alive.
-        unsafe { memmap2::MmapOptions::new().offset(self.window.start + range.start).len(length).map(&self.file) }
-    }
-
-    /// Reads the object from its start, with a position of its own.
-    pub fn into_reader(self) -> LocalFileReader { LocalFileReader { local: self, position: 0 } }
-
-    fn read_at(&self, buf: &mut [u8], position: u64) -> std::io::Result<usize> {
-        let remaining = self.len().saturating_sub(position);
-        let count = buf.len().min(usize::try_from(remaining).unwrap_or(usize::MAX));
-        if count == 0 { return Ok(0); }
-        #[cfg(unix)]
-        return std::os::unix::fs::FileExt::read_at(&self.file, &mut buf[..count], self.window.start + position);
-        #[cfg(windows)]
-        return std::os::windows::fs::FileExt::seek_read(&self.file, &mut buf[..count], self.window.start + position);
-    }
-}
-
-/// A local object read through `Read` and `Seek`, relative to the object's own start.
-pub struct LocalFileReader { local: LocalFile, position: u64 }
-
-impl LocalFileReader {
-    /// Maps the given object-relative range under an existing reservation without moving the cursor.
-    pub fn map_reserved_range(&self, range: Range<u64>, reservation: ReadReservation) -> std::io::Result<RetainedBytes> {
-        let io_error = std::io::Error::other;
-        reservation.check_range(&range).map_err(io_error)?;
-        reservation.finish(Bytes::from_owner(self.local.map_range(range)?)).map_err(io_error)
-    }
-}
-
-impl Read for LocalFileReader {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let count = self.local.read_at(buf, self.position)?;
-        self.position += count as u64;
-        Ok(count)
-    }
-}
-
-impl Seek for LocalFileReader {
-    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
-        let target = match position {
-            SeekFrom::Start(offset) => Some(offset),
-            SeekFrom::End(offset) => self.local.len().checked_add_signed(offset),
-            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
-        };
-        self.position = target.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "seek before the start of a local object"))?;
-        Ok(self.position)
-    }
 }

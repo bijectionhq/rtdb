@@ -1225,7 +1225,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
     struct ScanStore {
         inner: Arc<MemoryStore>,
         data: ObjectKey,
-        ranged: bool,
         shares_plaintext: bool,
         reject_data_head: bool,
         reads: std::sync::Mutex<Vec<Range<u64>>>,
@@ -1275,7 +1274,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
     }
 
     impl ReservedReads for ScanStore {
-        fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { key != &self.data || self.ranged }
         fn permits_shared_read_cache(&self) -> bool { self.shares_plaintext && self.inner.permits_shared_read_cache() }
     }
 
@@ -1288,28 +1286,21 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let tail = bytes.len() - 10;
         let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
-        for ranged in [true, false] {
-            let store = Arc::new(ScanStore { inner: Arc::clone(&store), data: data.clone(), ranged, shares_plaintext: true, reject_data_head: false, reads: Default::default() });
-            let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, rtdb_effects::system::monotonic()));
-            let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
-            scan.access.restrict([events[1].iid].into());
-            let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            let [rtdb_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
-                panic!("Expected a projected Arrow column");
-            };
-            let values = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
-            assert_eq!(values.values().as_ref(), &[2]);
-            assert_eq!(page.len, 1);
-            assert!(cursor.next_batch().await.unwrap().is_none());
-
-            let expected = if ranged {
-                vec![tail as u64..bytes.len() as u64, footer as u64..tail as u64, decoder.page_range(1).unwrap()]
-            } else {
-                vec![0..bytes.len() as u64]
-            };
-            assert_eq!(*store.reads.lock().unwrap(), expected);
-        }
+        let store = Arc::new(ScanStore { inner: Arc::clone(&store), data: data.clone(), shares_plaintext: true, reject_data_head: false, reads: Default::default() });
+        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, rtdb_effects::system::monotonic()));
+        let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
+        scan.access.restrict([events[1].iid].into());
+        let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        let [rtdb_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
+            panic!("Expected a projected Arrow column");
+        };
+        let values = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
+        assert_eq!(values.values().as_ref(), &[2]);
+        assert_eq!(page.len, 1);
+        assert!(cursor.next_batch().await.unwrap().is_none());
+        let expected = vec![tail as u64..bytes.len() as u64, footer as u64..tail as u64, decoder.page_range(1).unwrap()];
+        assert_eq!(*store.reads.lock().unwrap(), expected);
     }
 
     #[tokio::test]
@@ -1323,7 +1314,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
 
         for point in [true, false] {
-            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: data.clone(), ranged: true, shares_plaintext: true,
+            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: data.clone(), shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
             let storage = Arc::new(BufferPool::new(observed.clone(), 1 << 20, rtdb_effects::system::monotonic()));
             let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
@@ -1348,7 +1339,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let record = snapshot.trie_catalog().iter_tries(&table).find(|trie| trie.state == TrieState::Live).unwrap();
         let index = record.run_index.unwrap();
         let key = ObjectKey::new(snapshot.table_entry(&table).unwrap().slug.metadata_key(&record.key)).unwrap();
-        let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
+        let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), shares_plaintext: true,
             reject_data_head: true, reads: Default::default() });
         let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20, rtdb_effects::system::monotonic()));
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
@@ -1383,7 +1374,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let snapshot = state.value().snapshot();
         let data = inner.list(None).await.unwrap().into_iter()
             .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
-        let observed = Arc::new(ScanStore { inner, data, ranged: true, shares_plaintext: false,
+        let observed = Arc::new(ScanStore { inner, data, shares_plaintext: false,
             reject_data_head: true, reads: Default::default() });
         let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20, rtdb_effects::system::monotonic()));
         let (scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
@@ -1426,7 +1417,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
                 inner.delete(&key).await.unwrap();
                 inner.put(&key, damaged.into()).await.unwrap();
             }
-            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
+            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
             let directory = tempfile::tempdir().unwrap();
             let cache = rtdb_read_tiers::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic()).unwrap();
@@ -1814,7 +1805,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         inner.put(&ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
 
-        let store = Arc::new(ScanStore { inner, data, ranged: true, shares_plaintext: true, reject_data_head: false, reads: Default::default() });
+        let store = Arc::new(ScanStore { inner, data, shares_plaintext: true, reject_data_head: false, reads: Default::default() });
         let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, rtdb_effects::system::monotonic()));
         let snapshot = state.value().snapshot();
         let live_trie = snapshot.trie_catalog().trie(&table, &trie).unwrap();

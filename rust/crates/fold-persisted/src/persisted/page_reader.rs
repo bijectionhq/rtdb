@@ -59,11 +59,6 @@ impl VersionedFile {
 pub struct OpenedLayout {
     pub layout: Arc<CachedLayout>,
     _opening: Arc<MemoryReservation>,
-    whole: Option<CacheLease>,
-}
-
-impl OpenedLayout {
-    pub fn whole(&self) -> Option<&CacheLease> { self.whole.as_ref() }
 }
 
 #[derive(Clone, Copy)]
@@ -100,7 +95,7 @@ impl PageReader {
         {
             self.check_directory_length(layout.file_size)?;
             let opening = memory.reserve(layout._reservation.bytes())?;
-            self.opened = Some(OpenedLayout { layout, _opening: opening, whole: None });
+            self.opened = Some(OpenedLayout { layout, _opening: opening });
             return Ok(self);
         }
         let mut query_charge = None;
@@ -129,7 +124,7 @@ impl PageReader {
         });
         if shared { self.storage.insert_view(self.view_key(), VIEW_LAYOUT, Arc::clone(&layout)); }
         self.opened = Some(OpenedLayout {
-            layout, _opening: query_charge.expect("the directory reserves its layout"), whole: None,
+            layout, _opening: query_charge.expect("the directory reserves its layout"),
         });
         Ok(self)
     }
@@ -141,7 +136,7 @@ impl PageReader {
             decoder: Arc::clone(&point.decoder), file_size, builder_bound: OnceLock::new(),
             _reservation: Arc::clone(point.reservation()), _dictionaries: Vec::new(), directory: Some(Arc::clone(&point.pages)),
         });
-        self.opened = Some(OpenedLayout { layout, _opening: opening, whole: None });
+        self.opened = Some(OpenedLayout { layout, _opening: opening });
         Ok(self)
     }
 
@@ -162,17 +157,12 @@ impl PageReader {
     pub async fn read_page(&self, page: usize, priority: ReadPriority, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
         let opened = self.opened.as_ref().expect("the data file is open");
         let range = opened.layout.decoder.page_range(page)?;
-        let bytes = match &opened.whole {
-            Some(whole) => self.read_range(Some(whole), range, memory).await?,
-            None => {
-                let version = self.publication.as_ref().map(|publication| &publication.version);
-                if let Some(directory) = &opened.layout.directory {
-                    let frame = FrameRange { range, digest: directory.digest(page)? };
-                    self.storage.scan_frame(&self.key, opened.layout.file_size, version, frame, priority, memory).await?
-                } else {
-                    self.storage.scan_known_range(&self.key, opened.layout.file_size, version, range, priority, memory).await?
-                }
-            }
+        let version = self.publication.as_ref().map(|publication| &publication.version);
+        let bytes = if let Some(directory) = &opened.layout.directory {
+            let frame = FrameRange { range, digest: directory.digest(page)? };
+            self.storage.scan_frame(&self.key, opened.layout.file_size, version, frame, priority, memory).await?
+        } else {
+            self.storage.scan_known_range(&self.key, opened.layout.file_size, version, range, priority, memory).await?
         };
         opened.layout.verify_page(page, &bytes)?;
         Ok(bytes)
@@ -184,27 +174,17 @@ impl PageReader {
 
     pub async fn open(&mut self, memory: &Arc<MemoryBudget>) -> Result<&OpenedLayout> {
         if self.opened.is_none() {
-            let whole = if self.storage.object_store().supports_scan_ranges(&self.key) {
-                None
-            } else {
-                Some(match (&self.publication, self.published_size) {
-                    (Some(publication), Some(size)) => self.storage.scan_versioned_range(
-                        &self.key, &publication.version, size, 0..size, memory).await?,
-                    _ => self.storage.get_or(&self.key, memory).await?,
-                })
-            };
-            let (layout, opening) = self.open_layout(whole.as_ref(), memory).await?;
-            self.opened = Some(OpenedLayout { layout, _opening: opening, whole });
+            let (layout, opening) = self.open_layout(memory).await?;
+            self.opened = Some(OpenedLayout { layout, _opening: opening });
         }
         Ok(self.opened.as_ref().expect("the data file is open"))
     }
 
     pub fn open_cached_layout(&mut self, memory: &Arc<MemoryBudget>) -> bool {
         if self.opened.is_some() { return true; }
-        if !self.storage.object_store().supports_scan_ranges(&self.key) { return false; }
         let Some(layout) = self.storage.view::<CachedLayout>(self.view_key(), VIEW_LAYOUT) else { return false; };
         let Some(opening) = memory.try_reserve(layout._reservation.bytes()) else { return false; };
-        self.opened = Some(OpenedLayout { layout, _opening: opening, whole: None });
+        self.opened = Some(OpenedLayout { layout, _opening: opening });
         true
     }
 
@@ -212,7 +192,7 @@ impl PageReader {
         self.open(memory).await?;
         let opened = self.opened.as_ref().expect("the data file is open");
         let decoder = &opened.layout.decoder;
-        let metadata = self.read_range(opened.whole.as_ref(), decoder.page_metadata_range(page)?, memory).await?;
+        let metadata = self.read_range(decoder.page_metadata_range(page)?, memory).await?;
         decoder.page_rows(page, metadata.as_slice())
     }
 
@@ -287,7 +267,7 @@ impl PageReader {
         let reader = &opened.layout.decoder;
         let page_range = reader.page_range(page)?;
         let metadata_range = reader.page_metadata_range(page)?;
-        let metadata = self.read_range(None, metadata_range.clone(), memory).await?;
+        let metadata = self.read_range(metadata_range.clone(), memory).await?;
         let Some(plan) = reader.plan_projected_page(page, metadata.as_slice(), projection, memory)? else { return Ok(None); };
         let ranges = plan.ranges().cloned().collect::<Vec<_>>();
         let mut groups = Vec::<(std::ops::Range<u64>, std::ops::Range<usize>)>::new();
@@ -308,7 +288,7 @@ impl PageReader {
         let Some(body_charge) = memory.try_reserve(plan.body_length()) else { return Ok(None); };
         let mut body = vec![0; plan.body_length()];
         for (range, members) in groups {
-            let bytes = self.read_range(None, range.clone(), memory).await?;
+            let bytes = self.read_range(range.clone(), memory).await?;
             for index in members {
                 let selected = &ranges[index];
                 let start = usize::try_from(selected.start - range.start).map_err(|error| invalid("page-range", error))?;
@@ -375,12 +355,7 @@ impl PageReader {
         Ok((batch, charge))
     }
 
-    pub async fn read_range(&self, whole: Option<&CacheLease>, range: std::ops::Range<u64>, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        if let Some(whole) = whole {
-            let start = usize::try_from(range.start).map_err(|error| invalid("page-range", error))?;
-            let end = usize::try_from(range.end).map_err(|error| invalid("page-range", error))?;
-            return Ok(whole.slice(start..end)?);
-        }
+    pub async fn read_range(&self, range: std::ops::Range<u64>, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
         let length = self.published_size
             .or_else(|| self.opened.as_ref().map(|opened| opened.layout.file_size));
         Ok(match (length, &self.publication) {
@@ -391,21 +366,20 @@ impl PageReader {
         })
     }
 
-    async fn open_layout(&self, whole: Option<&CacheLease>, memory: &Arc<MemoryBudget>) -> Result<(Arc<CachedLayout>, Arc<MemoryReservation>)> {
+    async fn open_layout(&self, memory: &Arc<MemoryBudget>) -> Result<(Arc<CachedLayout>, Arc<MemoryReservation>)> {
         if let Some(cached) = self.storage.view::<CachedLayout>(self.view_key(), VIEW_LAYOUT) {
             let opening = memory.reserve(cached._reservation.bytes())?;
             return Ok((cached, opening));
         }
-        let file_size = match (whole, self.published_size) {
-            (Some(bytes), _) => bytes.as_slice().len() as u64,
-            (None, Some(size)) => size,
-            (None, None) => self.storage.scan_length(&self.key).await?,
+        let file_size = match self.published_size {
+            Some(size) => size,
+            None => self.storage.scan_length(&self.key).await?,
         };
         let tail = file_size.checked_sub(10).ok_or_else(|| invalid("file-size", "Arrow file is shorter than its footer"))?;
-        let trailer = self.read_range(whole, tail..file_size, memory).await?;
+        let trailer = self.read_range(tail..file_size, memory).await?;
         let length = arrow_footer_length(trailer.as_slice())?;
         let footer = tail.checked_sub(length as u64).ok_or_else(|| invalid("file-size", "Arrow footer exceeds its file"))?;
-        let bytes = self.read_range(whole, footer..tail, memory).await?;
+        let bytes = self.read_range(footer..tail, memory).await?;
         let length = bytes.as_slice().len();
         let bound = length.checked_mul(16).and_then(|bytes| bytes.checked_add(65_536))
             .ok_or_else(|| invalid("file-layout-size", "Arrow footer allocation exceeds addressable memory"))?;
@@ -413,7 +387,7 @@ impl PageReader {
         let mut decoder = PageDecoder::from_footer(bytes.as_slice(), footer, None)?;
         let mut dictionaries = Vec::new();
         for index in 0..decoder.dictionary_count() {
-            let bytes = self.read_range(whole, decoder.dictionary_range(index)?, memory).await?;
+            let bytes = self.read_range(decoder.dictionary_range(index)?, memory).await?;
             let bound = decoder.dictionary_bound(index, bytes.as_slice())?;
             dictionaries.push(memory.reserve(bound)?);
             decoder.load_dictionary(index, page_buffer(bytes))?;
@@ -534,7 +508,6 @@ pub async fn read_point_directory(
         let charge = memory.reserve(cached.0.reservation().bytes())?;
         return Ok(Some((Arc::clone(&cached.0), charge)));
     }
-    if publication.is_none() && !storage.object_store().supports_scan_ranges(key) { return Ok(None); }
     let bound = PointDirectory::allocation_bound(index.prefix_length as usize)?;
     let charge = memory.reserve(bound)?;
     let bytes = storage.scan_known_range(key, length, publication.as_ref().map(|file| &file.version), 0..u64::from(index.prefix_length),
@@ -561,10 +534,8 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
             _reservation: memory.reserve(cached.bound)?, key: view_key.clone(), view });
     }
     let (lease, cache_owned) = match (length, &publication, index) {
-        (Some(length), version, _) if version.is_some() || storage.object_store().supports_scan_ranges(&key) => (
+        (Some(length), version, _) => (
             storage.scan_known_range(&key, length, version.as_ref().map(|file| &file.version), 0..length, priority, memory).await?, false),
-        (Some(length), _, Some(_)) => (
-            storage.get_exact_or(&key, usize::try_from(length).map_err(|error| invalid("file-size", error))?, memory).await?, false),
         _ => match storage.get(&key).await {
             Ok(lease) => (lease, true),
             Err(rtdb_blob::error::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
