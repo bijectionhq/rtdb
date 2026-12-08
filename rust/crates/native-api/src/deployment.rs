@@ -84,10 +84,6 @@ fn deployment_route(deployments: Option<&dyn DeploymentLifecycle>) -> Result<&dy
     deployments.ok_or_else(|| error::unsupported("admin.deployments"))
 }
 
-/// A workload grant may create the deployment it names, and nothing else: a delete or a drop needs the host's
-/// `DeploymentAdminAuthority`, even of a deployment the grant created.
-pub fn workload_may(action: &str) -> bool { action == MANAGED_CREATE }
-
 pub fn decode_admin_body<M: Message + Default>(bytes: Bytes) -> Result<M, Status> {
     M::decode(bytes).map_err(|_| error::incorrect("Invalid deployment administration request"))
 }
@@ -103,12 +99,6 @@ pub fn deployment_id(bytes: &[u8]) -> Result<[u8; 16], Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_workload_grant_may_create_but_never_delete_a_deployment_even_one_it_created() {
-        assert!(workload_may(MANAGED_CREATE));
-        assert!(!workload_may(DELETE));
-    }
 
     #[test]
     fn a_deployment_id_is_sixteen_nonzero_bytes() {

@@ -14,8 +14,7 @@ service Admin {
   rpc CreateDeployment(CreateDeploymentRequest) returns (Deployment);
   // Afterwards the name serves nothing, and disposal deletes what no live root reaches. A retry answers the same
   // ErasureProof for 24 hours; after that, a deleted deployment is refused NOT_FOUND. Only a principal the host's
-  // deployment administration grant admits may delete: a workload grant may create, never delete or drop, even a
-  // deployment it created.
+  // deployment administration grant admits may delete, even a deployment it created.
   rpc DeleteDeployment(DeleteDeploymentRequest) returns (ErasureProof);
   // Root edits run at the cell control listener over HTTP/2 with a control-pool client certificate.
   rpc RegisterGrantRoot(RegisterGrantRootRequest) returns (GrantRootsEdited);
@@ -26,7 +25,6 @@ message CreateDeploymentRequest {
   // Born parked under this name, at the tier's default history window.
   string deployment = 1;
   // The owner's 16-byte nonzero UUID, under which the database is born. When omitted, the control process picks one.
-  // A workload grant's create names it.
   optional bytes database_id = 2;
 }
 message Deployment {
