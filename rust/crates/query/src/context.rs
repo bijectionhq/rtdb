@@ -8,7 +8,6 @@ use std::sync::{Arc, OnceLock};
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_fold_persisted::read::{AdmittedRead, DatabaseCapture as PersistedDatabaseCapture, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
-use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -204,7 +203,6 @@ pub struct CatalogSnapshot {
     pub(crate) default_database: String,
     databases: Arc<BTreeMap<String, DatabaseSnapshot>>,
     transaction_scoped: bool,
-    restricted_table: Option<(QualifiedTable, Option<CandidateIids>)>,
     pub(crate) virtual_providers: crate::VirtualProviders,
     pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
@@ -228,7 +226,7 @@ impl CatalogSnapshot {
     }
 
     fn holding(default_database: String, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Self {
-        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricted_table: None, virtual_providers: crate::VirtualProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
+        Self { default_database, databases: Arc::new(databases), transaction_scoped, virtual_providers: crate::VirtualProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
     }
 
     pub fn from_read_capture(
@@ -334,20 +332,13 @@ impl CatalogSnapshot {
 
     fn table_name_sources<'a>(&'a self, database: &'a str) -> Result<impl Iterator<Item = (&'a str, &'a str)>> {
         let snapshot = self.database(database)?;
-        let ordinary = self.restricted_table.is_none();
-        let stored = snapshot.partitions.iter().filter(move |_| ordinary).flat_map(Snapshot::table_names)
+        let stored = snapshot.partitions.iter().flat_map(Snapshot::table_names)
             .filter(|name| !TableRef::retired_owned_schema(&name.schema))
             .map(|name| (name.schema.as_str(), name.table.as_str()));
         let virtual_catalog = VirtualCatalog::rtdb();
-        let system = virtual_catalog.entries().iter().filter(move |_| ordinary)
+        let system = virtual_catalog.entries().iter()
             .map(|spec| -> (&'a str, &'a str) { spec.name() });
-        let owned = self.restricted_table.iter()
-            .filter(move |(admitted, _)| {
-                admitted.database == database && (virtual_catalog.lookup(&admitted.table).is_some()
-                    || snapshot.partitions.iter().any(|part| part.contains_table(&admitted.table)))
-            })
-            .map(|(admitted, _)| (admitted.table.schema.as_str(), admitted.table.table.as_str()));
-        Ok(stored.chain(system).chain(owned))
+        Ok(stored.chain(system))
     }
 
     /// Funds the logical field tree and join scratch for just this table.
@@ -391,21 +382,8 @@ impl CatalogSnapshot {
     pub fn database(&self, name: &str) -> Result<&DatabaseSnapshot> {
         self.databases.get(name).ok_or_else(|| Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {name}")))
     }
-    pub(crate) fn admits_range_event_positions(&self, name: &QualifiedTable) -> bool {
-        matches!(&self.restricted_table,
-            Some((table, None)) if table == name)
-    }
-    pub(crate) fn ranked_candidates(&self, name: &QualifiedTable) -> Option<&CandidateIids> {
-        match self.restricted_table.as_ref() {
-            Some((table, Some(iids))) if table == name => Some(iids),
-            _ => None,
-        }
-    }
     pub(crate) fn permits_table(&self, name: &QualifiedTable) -> bool {
-        match &self.restricted_table {
-            Some((admitted, _)) => admitted == name,
-            None => !TableRef::retired_owned_schema(&name.table.schema),
-        }
+        !TableRef::retired_owned_schema(&name.table.schema)
     }
     fn binding(&self, database: &str, table: &TableRef) -> Result<Option<TableBinding>> {
         let name = QualifiedTable { database: database.to_owned(), table: table.clone() };
@@ -435,13 +413,6 @@ impl Catalog for CatalogSnapshot {
     fn databases(&self) -> BTreeSet<String> { self.databases.keys().cloned().collect() }
     fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> { self.binding(&name.database, &name.table) }
     fn tables(&self, database: &str) -> Result<Vec<TableBinding>> {
-        if let Some((admitted, _)) = &self.restricted_table {
-            return if admitted.database == database {
-                Ok(self.table(admitted)?.into_iter().collect())
-            } else {
-                Ok(Vec::new())
-            };
-        }
         let names = self.table_name_sources(database)?.collect::<BTreeSet<_>>();
         names.into_iter().map(|(schema, table)| {
             self.binding(database, &TableRef::new(schema, table))?.ok_or_else(|| invalid("missing-table", "Enumerated table has no binding"))
@@ -463,13 +434,10 @@ fn include_table_oid(oid: &mut Option<i32>, snapshot: &Snapshot, table: &TableRe
 
 impl CatalogSnapshot {
     /// Whether `database` lists `table` among the relations `table_name_sources` enumerates.
-    fn lists_relation(&self, database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
+    fn lists_relation(&self, _database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
         let stored = || snapshot.partitions.iter().any(|partition| partition.contains_table(table));
         let system = VirtualCatalog::rtdb().lookup(table).is_some();
-        match &self.restricted_table {
-            Some((admitted, _)) => admitted.database == database && admitted.table == *table && (system || stored()),
-            None => system || !TableRef::retired_owned_schema(&table.schema) && stored(),
-        }
+        system || !TableRef::retired_owned_schema(&table.schema) && stored()
     }
 
     /// The pg_catalog OID of a relation `database` lists.
@@ -827,25 +795,6 @@ impl QueryContext {
 
     pub fn reader_scope(&self) -> &rtdb_query_scan::ReaderScope {
         &self.reader_scope
-    }
-
-
-    /// Restricts an ordinary ranked verifier to one visible table and its funded candidate IIDs.
-    /// Requires a catalog without any prior relation selection.
-    pub fn for_ranked_candidates(self: Arc<Self>, table: QualifiedTable, iids: CandidateIids) -> Result<Arc<Self>> {
-        if self.catalog.restricted_table.is_some() || !self.catalog.permits_table(&table) {
-            return Err(invalid("scan-iid-scope", "Ranked candidates require an ordinary table in the held catalog"));
-        }
-        Ok(self.with_table_selection(table, Some(iids)))
-    }
-
-    fn with_table_selection(mut self: Arc<Self>, table: QualifiedTable, selection: Option<CandidateIids>) -> Arc<Self> {
-        let context = Arc::make_mut(&mut self);
-        context.catalog.restricted_table = Some((table, selection));
-        context.catalog.virtual_providers = crate::VirtualProviders::default();
-        context.catalog.fragmenter = None;
-        context.host.side_indexes = Arc::new(crate::SideIndexes::empty());
-        self
     }
 
 

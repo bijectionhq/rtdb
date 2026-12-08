@@ -9,7 +9,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, id::Iid}, rtdb_budget::memory::MemoryBudget};
 
-use crate::accelerate::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
+use crate::point_read::{LocatedHistoryEvent, PointRowLocation, ResolvedPointRow, ScanRequest};
 
 pub(crate) struct HistoryObject<'a> {
     storage: &'a BufferPool,
@@ -45,13 +45,13 @@ impl<'a> HistoryObject<'a> {
 }
 
 #[cfg(test)]
-pub(crate) async fn table_point_rows(request: &ScanRequest<'_>, keys: &BTreeSet<Iid>) -> Result<Option<Vec<ResolvedSearchRow>>> {
+pub(crate) async fn table_point_rows(request: &ScanRequest<'_>, keys: &BTreeSet<Iid>) -> Result<Option<Vec<ResolvedPointRow>>> {
     table_point_rows_with_pages(request, keys, None).await
 }
 
 pub(crate) async fn table_point_rows_with_pages(
     request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, pages: Option<&rtdb_query_scan::PointPages>,
-) -> Result<Option<Vec<ResolvedSearchRow>>> {
+) -> Result<Option<Vec<ResolvedPointRow>>> {
     let table = &request.scan.table.name.table;
     if rtdb_value::id::TableRef::retired_owned_schema(&table.schema)
         || !request.bounds.system_time.is_point() || !request.bounds.valid_time.is_point() {
@@ -69,7 +69,7 @@ pub(crate) async fn table_point_rows_with_pages(
 
 async fn read_history(
     request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, read_ahead: bool, pages: Option<&rtdb_query_scan::PointPages>,
-) -> Result<Option<Vec<ResolvedSearchRow>>> {
+) -> Result<Option<Vec<ResolvedPointRow>>> {
     let table = &request.scan.table.name.table;
     let mut charge = request.memory.reserve(4096usize.saturating_add(keys.len().saturating_mul(480)))?;
     let mut histories = BTreeMap::<Iid, Vec<LocatedHistoryEvent<()>>>::new();
@@ -115,7 +115,7 @@ async fn read_history(
                         let (header, origin) = page.event(row)?;
                         if trie.hides(&header) { continue; }
                         visit(LocatedHistoryEvent { header, origin, witness: None,
-                            location: SearchRowLocation::Persisted { trie: trie.key.clone(), page: range.page, row: range.first_row + row as u32 } },
+                            location: PointRowLocation::Persisted { trie: trie.key.clone(), page: range.page, row: range.first_row + row as u32 } },
                             page.entity_key(row))?;
                     }
                 }
@@ -154,7 +154,7 @@ async fn read_history(
                 charge_history(&mut charge, count, retained_keys)?;
                 if !same_identity(&mut identities, header.iid, key.map(<[u8]>::to_vec)) { return Ok(None); }
                 let origin = batch.origin(source.row)?;
-                histories.entry(iid).or_default().push(LocatedHistoryEvent { header, origin, witness: None, location: SearchRowLocation::Live(source) });
+                histories.entry(iid).or_default().push(LocatedHistoryEvent { header, origin, witness: None, location: PointRowLocation::Live(source) });
             }
         }
     }

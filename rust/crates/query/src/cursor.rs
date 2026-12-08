@@ -99,7 +99,7 @@ impl PreparedQuery {
         let physical = match (mode, catalog) {
             (Some(rtdb_plan::ExplainMode::Plan), Some(catalog)) => {
                 PhysicalNode::lower_with_scan_paths(Arc::clone(&relation), &|scan| {
-                    crate::accelerate::access_path::AccessPathSelection::planned(scan, catalog)
+                    crate::point_read::access_path::AccessPathSelection::planned(scan, catalog)
                 })
             }
             _ => PhysicalNode::lower(Arc::clone(&relation)),

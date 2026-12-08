@@ -1,17 +1,19 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use futures::StreamExt;
-use rtdb_fold_persisted::{catalog::TrieState, snapshot::Snapshot};
 use rtdb_fold_core::temporal::ResolvedRow;
-use rtdb_unit_store::cache::BufferPool;
+use rtdb_fold_persisted::{catalog::TrieState, snapshot::Snapshot};
 use rtdb_plan::Scan;
 use rtdb_query_scan::{PointPages, PointRowRead, ScanCounts, ScanObservation, gather_with_funded_columns};
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, timestamp::Timestamp};
 
 use crate::{context::Execution, invalid};
 
+use super::{PointRowLocation, PointTemporalBasis, ResolvedPointRow};
+
 /// One partition's scan as its point read resolves and gathers named IIDs through the intrinsic entity history.
-pub(crate) struct ScanVerifier<'a> {
+pub(crate) struct PointGatherer<'a> {
     pub(crate) scan: &'a Scan,
     pub(crate) execution: &'a Execution,
     pub(crate) pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>,
@@ -20,25 +22,32 @@ pub(crate) struct ScanVerifier<'a> {
     pub(crate) observation: Arc<dyn ScanObservation>,
 }
 
-impl crate::accelerate::CandidateVerifier for ScanVerifier<'_> {
+impl PointTemporalBasis for PointGatherer<'_> {
     fn temporal_basis(&self, exclusive_cap: Timestamp) -> Result<Option<rtdb_fold_core::temporal::basis::Basis>> {
-        self.execution.context.catalog.database(&self.scan.table.name.database)?
+        self.execution
+            .context
+            .catalog
+            .database(&self.scan.table.name.database)?
             .for_window(exclusive_cap)
     }
 }
 
-impl ScanVerifier<'_> {
+impl PointGatherer<'_> {
     /// Whether an erase of the database's lineage hides `row`: a resolved version at or below its iid's `t_e` leaves
     /// the entity absent at this cut, since every version older than it is erased too.
-    pub(super) fn erased(&self, row: &crate::accelerate::ResolvedSearchRow) -> bool {
-        self.partition.lineage_erasures().table(&self.scan.table.name.table)
+    pub(super) fn erased(&self, row: &ResolvedPointRow) -> bool {
+        self.partition
+            .lineage_erasures()
+            .table(&self.scan.table.name.table)
             .is_some_and(|masks| masks.erases(row.version.iid, row.version.system_from, row.version.ordinal()))
     }
 
-    pub(crate) async fn gather_search_rows(&self, scan: &Scan, rows: &[crate::accelerate::ResolvedSearchRow],
-        point_pages: Option<&PointPages>)
-        -> Result<rtdb_columnar::ColumnBatch> {
-        use crate::accelerate::SearchRowLocation;
+    pub(crate) async fn gather_point_rows(
+        &self,
+        scan: &Scan,
+        rows: &[ResolvedPointRow],
+        point_pages: Option<&PointPages>,
+    ) -> Result<rtdb_columnar::ColumnBatch> {
         use futures::TryStreamExt;
 
         let table = &scan.table.name.table;
@@ -46,7 +55,7 @@ impl ScanVerifier<'_> {
         let _scratch = memory.reserve(4096usize.saturating_add(rows.len().saturating_mul(768)))?;
         let mut inputs = BTreeMap::<_, BTreeSet<u32>>::new();
         for row in rows {
-            if let SearchRowLocation::Persisted { trie, page, .. } = &row.location {
+            if let PointRowLocation::Persisted { trie, page, .. } = &row.location {
                 inputs.entry(trie.clone()).or_default().insert(*page);
             }
         }
@@ -68,9 +77,9 @@ impl ScanVerifier<'_> {
                 pages = missing;
                 if pages.is_empty() { return Ok(loaded); }
             }
-            let entry = entry.ok_or_else(|| invalid("search-row", "Resolved search row has no table entry"))?;
+            let entry = entry.ok_or_else(|| invalid("point-row", "Resolved point row has no table entry"))?;
             let record = self.partition.trie_catalog().trie(table, &trie).filter(|entry| entry.state == TrieState::Live)
-                .ok_or_else(|| invalid("search-row", "Resolved search row has no live source in this snapshot"))?;
+                .ok_or_else(|| invalid("point-row", "Resolved point row has no live source in this snapshot"))?;
             let source = self.execution.context.catalog.database(&scan.table.name.database)?.source_for(self.storage);
             source.point_rows(PointRowRead {
                 slug: &entry.slug, trie: record, pages: &pages, put_columns, memory,
@@ -88,20 +97,25 @@ impl ScanVerifier<'_> {
         let mut resolved = Vec::with_capacity(rows.len());
         for row in rows {
             let (batch, position) = match &row.location {
-                SearchRowLocation::Persisted { trie, page, row } => (located[&(trie.clone(), *page)], *row),
-                SearchRowLocation::Live(source) => {
+                PointRowLocation::Persisted { trie, page, row } => (located[&(trie.clone(), *page)], *row),
+                PointRowLocation::Live(source) => {
                     let batch = sources.len() as u32;
                     sources.push(Arc::clone(&source.batch));
-                    (batch, u32::try_from(source.row).map_err(|error| invalid("search-row", error))?)
+                    (batch, u32::try_from(source.row).map_err(|error| invalid("point-row", error))?)
                 }
             };
             let source = &sources[batch as usize];
             let header = source.header(position as usize)?;
             if header.version() != row.version || header.op != EventOp::Put
-                || (row.origin.is_some() && source.view().origin(position as usize)? != row.origin) {
-                return Err(invalid("search-row", "Resolved search location names a different version"));
+                || (row.origin.is_some() && source.view().origin(position as usize)? != row.origin)
+            {
+                return Err(invalid("point-row", "Resolved point location names a different version"));
             }
-            resolved.push(ResolvedRow { source: (batch, position), valid_time: row.visibility.valid_time, system_time: row.visibility.system_time });
+            resolved.push(ResolvedRow {
+                source: (batch, position),
+                valid_time: row.visibility.valid_time,
+                system_time: row.visibility.system_time,
+            });
         }
         let result = gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |_| Ok(None))?;
         self.observation.record_scan(ScanCounts {
@@ -112,4 +126,3 @@ impl ScanVerifier<'_> {
         Ok(result)
     }
 }
-

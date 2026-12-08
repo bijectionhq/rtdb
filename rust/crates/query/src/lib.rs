@@ -1,4 +1,4 @@
-mod accelerate;
+mod point_read;
 pub mod side_index;
 pub mod capture;
 pub use capture::{CommittedCapture, OverlaidCapture, ReadCapture, ReadLease};

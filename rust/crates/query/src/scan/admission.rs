@@ -1,35 +1,16 @@
-use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_plan::{Scan, access::TableKeys};
-use rtdb_query_scan::CandidateIids;
-use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 use std::collections::BTreeSet;
 
-use crate::{CatalogSnapshot, invalid};
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_plan::{Scan, access::TableKeys};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid};
+
+use crate::CatalogSnapshot;
 
 use super::ScanParameters;
 
-#[derive(Clone, Copy)]
-pub(crate) enum IidAdmission<'a> {
-    Nominate,
-    Fixed,
-    Candidates(&'a CandidateIids),
-}
+pub(crate) struct ScanAdmission;
 
-impl IidAdmission<'_> {
-    pub(crate) fn candidates(&self) -> Option<&CandidateIids> {
-        match self {
-            Self::Candidates(iids) => Some(iids),
-            Self::Nominate | Self::Fixed => None,
-        }
-    }
-}
-
-pub(crate) struct ScanAdmission<'a> {
-    pub(crate) scan: Scan,
-    pub(crate) iids: IidAdmission<'a>,
-}
-
-impl<'a> ScanAdmission<'a> {
+impl ScanAdmission {
     pub(crate) fn require_table(catalog: &CatalogSnapshot, scan: &Scan) -> Result<()> {
         if catalog.permits_table(&scan.table.name) {
             Ok(())
@@ -50,45 +31,13 @@ impl<'a> ScanAdmission<'a> {
         catalog: &CatalogSnapshot,
         partitions: &[Snapshot],
         parameters: rtdb_eval::Parameters<'_>,
-        candidates: Option<&'a CandidateIids>,
-    ) -> Result<Self> {
-        let iids = match (scan.access.points(), candidates) {
-            (Some(_), Some(_)) => return Err(invalid("scan-iid-scope", "A ranked candidate scan already has a fixed IID scope")),
-            (Some(_), None) => IidAdmission::Fixed,
-            (None, Some(iids)) => IidAdmission::Candidates(iids),
-            (None, None) => IidAdmission::Nominate,
-        };
+    ) -> Result<Scan> {
         Self::require_table(catalog, &scan)?;
-        if matches!(iids, IidAdmission::Nominate) && let Some(iids) = Self::inferred_iids(&scan, partitions, parameters)
+        if scan.access.points().is_none()
+            && let Some(iids) = Self::inferred_iids(&scan, partitions, parameters)
         {
             scan.access.restrict(iids);
         }
-        Ok(Self { scan, iids })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-    use rtdb_unit_store::cache::BufferPool;
-    use rtdb_store::memory::MemoryStore;
-
-    use super::*;
-    use crate::scan::tests::{descriptor_scan, live_table};
-
-    #[test]
-    fn scan_admission_rejects_two_fixed_iid_scopes() {
-        let (state, table, events) = live_table();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
-        let snapshot = state.value().snapshot();
-        let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage);
-        scan.access.restrict([events[0].iid].into());
-        let admit = |scan, restricted| ScanAdmission::normalize(
-            scan, &execution.context.catalog, std::slice::from_ref(&snapshot), execution.parameters.as_parameters(), restricted,
-        );
-
-        let candidates = CandidateIids::from_sorted(&[events[0].iid], &execution.context.memory).unwrap();
-        assert!(matches!(admit(scan.clone(), None).unwrap().iids, IidAdmission::Fixed));
-        assert!(admit(scan, Some(&candidates)).is_err());
+        Ok(scan)
     }
 }

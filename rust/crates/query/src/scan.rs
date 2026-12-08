@@ -62,20 +62,20 @@ use rtdb_query_operators::Predicates;
 use crate::{DatabaseSnapshot, QueryContext, context::Execution, invalid};
 
 #[cfg(test)]
-use crate::accelerate::verifier::ScanVerifier;
+use crate::point_read::{PointOutcome, PointRead, gather::PointGatherer};
 
 pub(crate) async fn primary_point_events(
-    request: &crate::accelerate::ScanRequest<'_>, slug: &TableSlug, trie: &CatalogTrie, keys: Option<IidScope<'_>>, max_rows: usize,
+    request: &crate::point_read::ScanRequest<'_>, slug: &TableSlug, trie: &CatalogTrie, keys: Option<IidScope<'_>>, max_rows: usize,
     read_ahead: bool, reuse: Option<&PointPages>,
-    mut visit: impl FnMut(crate::accelerate::LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool> + Send,
+    mut visit: impl FnMut(crate::point_read::LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool> + Send,
 ) -> Result<Option<usize>> {
     let source = request.read.source_for(request.storage);
     source.point_events(PointEventRead {
         slug, trie, keys, max_rows, read_ahead, reuse, memory: request.memory,
         check_cancelled: &|| if request.cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) },
-    }, &mut |event, key| visit(crate::accelerate::LocatedHistoryEvent {
+    }, &mut |event, key| visit(crate::point_read::LocatedHistoryEvent {
         header: event.header, origin: event.origin, witness: None,
-        location: crate::accelerate::SearchRowLocation::Persisted { trie: trie.key.clone(), page: event.page, row: event.row },
+        location: crate::point_read::PointRowLocation::Persisted { trie: trie.key.clone(), page: event.page, row: event.row },
     }, key)).await
 }
 
@@ -170,7 +170,7 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
     let basis = context.catalog.database(database)?.for_window(bounds.system_time.upper())?;
     let policy = ScanPolicy {
         basis,
-        range_event_positions: context.catalog.admits_range_event_positions(&scan.table.name),
+        range_event_positions: false,
         bypass_temporal_pruning: context.options.bypass_temporal_pruning,
     };
     let source = context.catalog.database(database)?.source_for(&storage);
@@ -973,7 +973,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_descriptor_lifetime(snapshot, table, Arc::new(MemoryStore::default()), None).await;
     }
 
-    fn catalogued<'a>(request: &crate::accelerate::ScanRequest<'a>, trie: &TrieKey) -> &'a CatalogTrie {
+    fn catalogued<'a>(request: &crate::point_read::ScanRequest<'a>, trie: &TrieKey) -> &'a CatalogTrie {
         request.snapshot.trie_catalog().trie(&request.scan.table.name.table, trie).expect("the fixture catalogues its trie")
     }
 
@@ -1352,19 +1352,19 @@ use rtdb_query_operators::expression_execution::OuterRows;
             reject_data_head: true, reads: Default::default() });
         let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20, rtdb_effects::system::monotonic()));
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None,
+        let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None,
             partition: &snapshot, storage: &storage, observation: execution.scan_observation() };
         let at = Interval::at(Timestamp(150)).unwrap();
         let keys = [events[1].iid].into();
         let slug = &snapshot.table_entry(&scan.table.name.table).unwrap().slug;
-        let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot,
+        let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot,
             storage: &storage, bounds: TemporalBounds { valid_time: at, system_time: at }, memory: &memory,
             cancellation: &execution.context.cancellation,
-            verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
+            basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         assert_eq!(primary_point_events(&request, slug, record, Some(IidScope::Set(&keys)), 0, false, None,
             |_, _| panic!("An over-budget page must not be opened")).await.unwrap(), None);
         let rows = crate::entity_history::table_point_rows(&request, &keys).await.unwrap().unwrap();
-        let columns = verifier.gather_search_rows(&scan, &rows, None).await.unwrap();
+        let columns = verifier.gather_point_rows(&scan, &rows, None).await.unwrap();
         assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
         assert_eq!(observed.reads.lock().unwrap().as_slice(), [0..u64::from(index.prefix_length)]);
 
@@ -1387,11 +1387,11 @@ use rtdb_query_operators::expression_execution::OuterRows;
             reject_data_head: true, reads: Default::default() });
         let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20, rtdb_effects::system::monotonic()));
         let (scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None,
+        let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None,
             partition: &snapshot, storage: &storage, observation: execution.scan_observation() };
         let at = Interval::at(Timestamp(150)).unwrap();
         let keys = [events[1].iid].into();
-        let read = PointRead { verifier: &verifier, database: execution.context.catalog.database("xtdb").unwrap() };
+        let read = PointRead { gatherer: &verifier, database: execution.context.catalog.database("xtdb").unwrap() };
         for reads in 1..=2 {
             let PointOutcome::Batch(batch) = read.read(TemporalBounds { valid_time: at, system_time: at }, &keys).await.unwrap()
                 else { panic!("Expected an admitted point batch"); };
@@ -1512,13 +1512,13 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store.clone(), 8 << 20, rtdb_effects::system::monotonic()));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
+        let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
         let point = Interval::at(Timestamp(150)).unwrap();
-        let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
+        let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
             cancellation: &execution.context.cancellation,
-            verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
+            basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let mut reader = PageReader::new(&storage, key.clone());
         let bad = reader.open(&memory).await.unwrap().layout.decoder.page_range(1).unwrap().start as usize;
         assert!(reader.open_cached_layout(&memory));
@@ -1607,13 +1607,13 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
         let snapshot = state.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
+        let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
         let point = Interval::at(Timestamp(150)).unwrap();
-        let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
+        let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
             cancellation: &execution.context.cancellation,
-            verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
+            basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let keys = [events[0].iid].into();
         let scope = Some(IidScope::Set(&keys));
         for cached in [false, true] {
@@ -1628,7 +1628,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             }).await.unwrap(), None);
             let mut recorded = Vec::new();
             assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, usize::MAX, false, None, |event, key| {
-                let crate::accelerate::SearchRowLocation::Persisted { trie: actual, page, row } = event.location else {
+                let crate::point_read::PointRowLocation::Persisted { trie: actual, page, row } = event.location else {
                     panic!("Expected a persisted point location");
                 };
                 assert_eq!(actual, trie);
@@ -1663,13 +1663,13 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
         let snapshot = state.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
+        let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
         let point = Interval::at(Timestamp(190)).unwrap();
-        let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
+        let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
             cancellation: &execution.context.cancellation,
-            verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
+            basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let keys = [events[0].iid].into();
         let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(Timestamp(150)));
         let mut visited = Vec::new();
@@ -1711,18 +1711,18 @@ use rtdb_query_operators::expression_execution::OuterRows;
         for read_ahead in [false, true] {
             let storage = Arc::new(BufferPool::new(store.clone(), 16 << 20, rtdb_effects::system::monotonic()));
             let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table.clone(), storage.clone());
-            let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
+            let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
                 storage: &storage, observation: execution.scan_observation() };
             let point = Interval::at(Timestamp(150)).unwrap();
-            let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
+            let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
                 bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
                 cancellation: &execution.context.cancellation,
-                verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
+                basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
             let keys = [events[0].iid].into();
             let read = || async {
                 let mut visited = Vec::new();
                 primary_point_events(&request, &entry.slug, catalogued(&request, &trie), Some(IidScope::Set(&keys)), usize::MAX, read_ahead, None, |event, _| {
-                    let crate::accelerate::SearchRowLocation::Persisted { page, row, .. } = event.location else { panic!("Expected a persisted point location") };
+                    let crate::point_read::PointRowLocation::Persisted { page, row, .. } = event.location else { panic!("Expected a persisted point location") };
                     visited.push((event.header.iid, page, row));
                     Ok(true)
                 }).await.unwrap();
@@ -1749,13 +1749,13 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
+        let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
         let point = Interval::at(Timestamp(150)).unwrap();
-        let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
+        let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
             cancellation: &execution.context.cancellation,
-            verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
+            basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let keys = [events[0].iid].into();
         assert!(crate::entity_history::table_point_rows(&request, &keys).await.is_err(), "a missing data file must not read as an inapplicable fast path");
     }
@@ -1769,12 +1769,12 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
+        let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
-        let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
+        let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL }, memory: &memory,
             cancellation: &execution.context.cancellation,
-            verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
+            basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let before = memory.used_bytes();
         let mut visited = Vec::new();
         assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), None, 2, false, None, |event, _| {
@@ -1819,12 +1819,12 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let snapshot = state.value().snapshot();
         let live_trie = snapshot.trie_catalog().trie(&table, &trie).unwrap();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
+        let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
-        let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
+        let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL }, memory: &memory,
             cancellation: &execution.context.cancellation,
-            verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
+            basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
 
         let inspected = primary_point_events(&request, &entry.slug, live_trie, None, 32, false, None, |_, _| {
             panic!("An over-limit page must never reach the visitor");
