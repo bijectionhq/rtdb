@@ -215,6 +215,9 @@ impl AdmittedSchemas {
         Ok((!schemas.is_empty()).then_some(SchemaAdmitted(schemas)))
     }
 
+    /// The admitted schemas as their snapshot section.
+    pub fn section(&self) -> Result<Section> { Ok(Framed::encode(&self.0)?.into_untyped()) }
+
     pub fn apply(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
         inventory.require_reads(&admission)?;
         let mut admitted = self.clone();
@@ -231,9 +234,7 @@ impl Register<SchemaInventory> for AdmittedSchemas {
         self.apply(section.decode()?, inventory)
     }
 
-    fn snapshot(&self) -> Result<Section> {
-        Ok(Framed::encode(&self.0)?.into_untyped())
-    }
+    fn snapshot(&self, _: &SchemaInventory) -> Result<Section> { self.section() }
 
     fn restore(snapshot: &Section, inventory: &SchemaInventory) -> Result<Self> {
         let admitted = snapshot.decode()?;
@@ -303,7 +304,7 @@ mod tests {
         let record = initial.admissions(&inventory).unwrap().unwrap();
         let section = Framed::encode(&record).unwrap().into_untyped();
         let folded = (initial,).fold(&section, &inventory).unwrap().unwrap();
-        let snapshots = Entry::new(folded.snapshots().unwrap()).unwrap();
+        let snapshots = Entry::new(folded.snapshots(&inventory).unwrap()).unwrap();
         assert_eq!(<(AdmittedSchemas,)>::restore(&snapshots, &inventory).unwrap(), folded);
         assert_eq!(<(AdmittedSchemas, AdmittedSchemas)>::families().unwrap_err().code, "rtdb.history/duplicate-claim");
     }

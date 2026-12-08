@@ -9,7 +9,9 @@ pub trait Register<C>: Sized {
     const SNAPSHOT: &'static str;
 
     fn fold(&self, section: &Section, context: &C) -> Result<Self>;
-    fn snapshot(&self) -> Result<Section>;
+    /// The register's snapshot section, read in `context` as it folds: a register whose state is not yet complete
+    /// in that context refuses.
+    fn snapshot(&self, context: &C) -> Result<Section>;
     fn restore(snapshot: &Section, context: &C) -> Result<Self>;
 }
 
@@ -17,7 +19,7 @@ pub trait RegisterSet<C>: Sized {
     fn families() -> Result<BTreeSet<&'static str>>;
     fn snapshot_families() -> Result<BTreeSet<&'static str>>;
     fn fold(&self, section: &Section, context: &C) -> Result<Option<Self>>;
-    fn snapshots(&self) -> Result<Vec<Section>>;
+    fn snapshots(&self, context: &C) -> Result<Vec<Section>>;
     fn restore(snapshots: &Entry, context: &C) -> Result<Self>;
 }
 
@@ -25,7 +27,7 @@ impl<C> RegisterSet<C> for () {
     fn families() -> Result<BTreeSet<&'static str>> { Ok(BTreeSet::new()) }
     fn snapshot_families() -> Result<BTreeSet<&'static str>> { Ok(BTreeSet::new()) }
     fn fold(&self, _: &Section, _: &C) -> Result<Option<Self>> { Ok(None) }
-    fn snapshots(&self) -> Result<Vec<Section>> { Ok(Vec::new()) }
+    fn snapshots(&self, _: &C) -> Result<Vec<Section>> { Ok(Vec::new()) }
     fn restore(_: &Entry, _: &C) -> Result<Self> { Ok(()) }
 }
 
@@ -72,9 +74,9 @@ macro_rules! registers {
                 )+)))
             }
 
-            fn snapshots(&self) -> Result<Vec<Section>> {
+            fn snapshots(&self, context: &C) -> Result<Vec<Section>> {
                 <Self as RegisterSet<C>>::snapshot_families()?;
-                Ok(vec![$(self.$field.snapshot()?,)+])
+                Ok(vec![$(self.$field.snapshot(context)?,)+])
             }
 
             fn restore(snapshots: &Entry, context: &C) -> Result<Self> {

@@ -422,7 +422,7 @@ impl Register<SourceFoldContext> for SourceRegister {
         self.apply_section(&decoded, *context)
     }
 
-    fn snapshot(&self) -> Result<Section> {
+    fn snapshot(&self, _context: &SourceFoldContext) -> Result<Section> {
         Ok(Framed::encode(self)?.into_untyped())
     }
 
@@ -621,7 +621,7 @@ mod tests {
             .unwrap()
             .into_untyped();
         let folded = reg.fold(&section, &ctx(5)).unwrap();
-        let snap = folded.snapshot().unwrap();
+        let snap = folded.snapshot(&ctx(5)).unwrap();
         let restored = SourceRegister::restore(&snap, &ctx(5)).unwrap();
         assert_eq!(restored, folded);
     }

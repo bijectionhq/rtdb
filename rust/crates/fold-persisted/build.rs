@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("CENSUS_REGISTER_EDIT", "census.proto", "CensusRegisterEdit"),
         ("CENSUS_SNAPSHOT", "census.proto", "CensusSnapshot"),
         ("CENSUS_FOLD_SNAPSHOT", "census.proto", "CensusFoldSnapshot"),
+        ("LIVE_ROWS_SNAPSHOT", "census.proto", "LiveRowsSnapshot"),
         ("CATALOG_PUBLISH", "catalog.proto", "CatalogPublish"),
         ("ROOT_PUBLISH", "catalog.proto", "RootPublish"),
         ("REMOVED", "catalog.proto", "Removed"),

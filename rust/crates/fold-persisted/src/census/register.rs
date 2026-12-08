@@ -1,8 +1,9 @@
 //! The census register a database head composes in its host registers (Pass B §3.4, TB-37; DEVIATIONS 1 and 2): the
-//! live aggregate and its timeline, the declaration history, a filtered fork's birth census and the persisted census
-//! pages that hold the rows. It keeps no row map: the rows live in the pages `persisted` names, and the fold driver
-//! installs the aggregate it recounts from them ([`CensusHostRegister::with_fold`]) until the index head's live rows
-//! let the register derive it.
+//! declaration history, a filtered fork's birth census and the persisted census pages that hold the rows. Its tallies
+//! are the entry's index fold's: the [`crate::history::IndexHead`] owns the live rows ([`super::LiveRows`]), which the
+//! fold driver recounts under a new declaration and installs ([`crate::history::DbHead::with_live`]). A register
+//! whose newest declaration the live rows are not yet counted under refuses to snapshot, and a snapshot restored over
+//! live rows counted under another declaration is refused.
 
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ use rtdb_format::{census::CensusRegister, schema::{Framed, Schema, SchemaId}};
 use rtdb_history::{Register, Section};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use super::{Aggregate, CensusFold, CensusSummary, CounterTotal, FilteredBirthCensus, GroupTotals, Moment, Totals};
+use super::{Aggregate, CounterTotal, FilteredBirthCensus, GroupTotals, Moment, Totals};
 use crate::{
     history::IndexHead,
     meta::CensusRegisterAt,
@@ -25,7 +26,6 @@ use crate::{
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CensusHostRegister {
-    pub(crate) summary: CensusSummary,
     pub(crate) history: Arc<Vec<CensusRegisterAt>>,
     pub(crate) filtered_birth: Option<Arc<FilteredBirthCensus>>,
     pub(crate) persisted: Vec<PersistedCensus>,
@@ -36,7 +36,6 @@ impl Default for CensusHostRegister {
     fn default() -> Self {
         let register = CensusRegister::ungrouped();
         Self {
-            summary: CensusFold::empty(register.clone()).summary(),
             history: Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register }]),
             filtered_birth: None,
             persisted: Vec::new(),
@@ -45,33 +44,27 @@ impl Default for CensusHostRegister {
 }
 
 impl CensusHostRegister {
-    pub fn aggregate(&self) -> &Aggregate { &self.summary.aggregate }
-
     /// The declaration in force at the head: the newest of the history.
     pub fn register(&self) -> &CensusRegister { self.register_at(u64::MAX) }
 
-    /// The declaration in force at log position `position`.
+    /// The declaration in force at log position `position`; the oldest before it. The history is never empty: the
+    /// default holds genesis's, a decode refuses an empty one, and an edit replaces only the newest.
     pub fn register_at(&self, position: u64) -> &CensusRegister {
-        self.history.iter().rev().find(|entry| entry.at <= position)
-            .map_or_else(|| self.summary.aggregate.register(), |entry| &entry.register)
+        let entry = self.history.iter().rev().find(|entry| entry.at <= position);
+        &entry.unwrap_or(&self.history[0]).register
     }
-
-    pub fn time(&self) -> Timestamp { self.summary.time }
-
-    pub fn moment_time(&self) -> Timestamp { self.summary.moment_time }
 
     pub fn filtered_birth(&self) -> Option<&FilteredBirthCensus> { self.filtered_birth.as_deref() }
 
     /// The persisted census pages that hold the rows, one per shard.
     pub fn persisted(&self) -> &[PersistedCensus] { &self.persisted }
 
-    /// This register with the live aggregate `fold` the driver recounted, under the declaration in force at the head.
-    pub fn with_fold(mut self, fold: &CensusFold) -> Result<Self> {
-        if fold.aggregate().register() != self.register() {
+    /// Refuses unless `index`'s live rows are counted under the declaration in force at the head.
+    pub(crate) fn require_counted(&self, index: &IndexHead) -> Result<()> {
+        if index.live().aggregate().register() != self.register() {
             return Err(register_mismatch());
         }
-        self.summary = fold.summary();
-        Ok(self)
+        Ok(())
     }
 
     /// This register with a filtered fork's birth census.
@@ -113,24 +106,24 @@ impl Register<IndexHead> for CensusHostRegister {
         Ok(next)
     }
 
-    fn snapshot(&self) -> Result<Section> { Ok(Framed::encode(self)?.into_untyped()) }
+    fn snapshot(&self, index: &IndexHead) -> Result<Section> {
+        self.require_counted(index)?;
+        Ok(Framed::encode(self)?.into_untyped())
+    }
 
-    fn restore(snapshot: &Section, _: &IndexHead) -> Result<Self> { snapshot.decode() }
+    fn restore(snapshot: &Section, index: &IndexHead) -> Result<Self> {
+        let register: Self = snapshot.decode()?;
+        register.require_counted(index)?;
+        Ok(register)
+    }
 }
 
 impl Schema for CensusHostRegister {
     const NAME: &'static str = CENSUS_FOLD_SNAPSHOT_NAME;
     const ID: SchemaId = CENSUS_FOLD_SNAPSHOT_ID;
 
-    /// Refuses between a declaration edit and the recount under it: the aggregate must be under the newest declaration.
     fn encode(&self) -> Result<Vec<u8>> {
-        if self.summary.aggregate.register() != self.register() {
-            return Err(register_mismatch());
-        }
         Ok(proto::CensusFoldSnapshot {
-            time: Some(self.summary.time.0),
-            moment_time: Some(self.summary.moment_time.0),
-            aggregate: Some(aggregate_to_proto(&self.summary.aggregate)),
             history: self.history.iter().map(|entry| proto::CensusDeclarationAt {
                 at: Some(entry.at),
                 time: Some(entry.time.0),
@@ -145,19 +138,15 @@ impl Schema for CensusHostRegister {
         }.encode_to_vec())
     }
 
-    /// Refuses any absent field, a declaration history that is empty or out of position order, and an aggregate under
-    /// another declaration than the newest entry's.
+    /// Refuses any absent field and a declaration history that is empty or out of position order.
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::CensusFoldSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?;
-        let aggregate = aggregate_from_proto(snapshot.aggregate.ok_or_else(|| invalid("The census snapshot requires its aggregate"))?)?;
         let history = snapshot.history.into_iter().map(|entry| Ok(CensusRegisterAt {
             at: entry.at.ok_or_else(|| invalid("A census declaration entry requires its position"))?,
             time: Timestamp(entry.time.ok_or_else(|| invalid("A census declaration entry requires its time"))?),
             register: declaration_from_proto(entry.register.ok_or_else(|| invalid("A census declaration entry requires its register"))?)?,
         })).collect::<Result<Vec<_>>>()?;
-        if !history.windows(2).all(|pair| pair[0].at < pair[1].at)
-            || history.last().is_none_or(|last| &last.register != aggregate.register())
-        {
+        if history.is_empty() || !history.windows(2).all(|pair| pair[0].at < pair[1].at) {
             return Err(register_mismatch());
         }
         let filtered_birth = snapshot.filtered_birth.map(|birth| Ok::<_, Anomaly>(Arc::new(FilteredBirthCensus {
@@ -166,11 +155,6 @@ impl Schema for CensusHostRegister {
             aggregate: aggregate_from_proto(birth.aggregate.ok_or_else(|| invalid("A birth census requires its aggregate"))?)?,
         }))).transpose()?;
         Ok(Self {
-            summary: CensusSummary {
-                time: Timestamp(snapshot.time.ok_or_else(|| invalid("The census snapshot requires its time"))?),
-                moment_time: Timestamp(snapshot.moment_time.ok_or_else(|| invalid("The census snapshot requires its moment time"))?),
-                aggregate,
-            },
             history: Arc::new(history),
             filtered_birth,
             persisted: persisted_from_proto(snapshot.persisted)?,
@@ -178,7 +162,7 @@ impl Schema for CensusHostRegister {
     }
 }
 
-fn aggregate_to_proto(aggregate: &Aggregate) -> proto::CensusAggregate {
+pub(super) fn aggregate_to_proto(aggregate: &Aggregate) -> proto::CensusAggregate {
     proto::CensusAggregate {
         register: Some(declaration_to_proto(&aggregate.register)),
         totals: aggregate.totals.iter().map(|group| proto::CensusGroupTotals {
@@ -197,7 +181,7 @@ fn aggregate_to_proto(aggregate: &Aggregate) -> proto::CensusAggregate {
 
 /// The aggregate a protobuf message carries: one totals entry per group plus the ungrouped remainder, one per counter,
 /// each moment 16 bytes.
-fn aggregate_from_proto(aggregate: proto::CensusAggregate) -> Result<Aggregate> {
+pub(super) fn aggregate_from_proto(aggregate: proto::CensusAggregate) -> Result<Aggregate> {
     let register = declaration_from_proto(aggregate.register.ok_or_else(|| invalid("A census aggregate requires its register"))?)?;
     let moment = |bytes: Vec<u8>| bytes.try_into().map(Moment).map_err(|_| invalid("A census moment has 16 bytes"));
     let totals = aggregate.totals.into_iter().map(|group| {
@@ -225,7 +209,7 @@ fn aggregate_from_proto(aggregate: proto::CensusAggregate) -> Result<Aggregate> 
 
 fn register_mismatch() -> Anomaly { super::register_mismatch() }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+pub(super) fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::incorrect("rtdb.census/invalid-snapshot", message)
 }
 
@@ -239,42 +223,33 @@ mod tests {
     }
 
     #[test]
-    fn a_census_register_round_trips_its_protobuf_snapshot_with_moments_history_and_birth() {
-        let mut fold = CensusFold::empty(CensusRegister::ungrouped());
-        fold.advance_at(Timestamp(5), Timestamp(7)).unwrap();
-        let register = CensusHostRegister::default().with_fold(&fold).unwrap().with_filtered_birth(FilteredBirthCensus {
+    fn a_census_register_round_trips_its_protobuf_snapshot_with_history_birth_and_pages() {
+        let register = CensusHostRegister::default().with_filtered_birth(FilteredBirthCensus {
             position: 3, time: Timestamp(4), aggregate: Aggregate::empty(CensusRegister::ungrouped()),
         });
         let register = CensusHostRegister {
             persisted: vec![PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [9; 32] }],
             ..register
         };
-        let decoded = CensusHostRegister::try_decode(&register.encode().unwrap()).unwrap();
-        assert_eq!(decoded, register);
-        assert_eq!(decoded.moment_time(), Timestamp(7));
+        assert_eq!(CensusHostRegister::try_decode(&register.encode().unwrap()).unwrap(), register);
     }
 
     #[test]
-    fn an_edit_must_name_the_declaration_it_replaces_and_an_aggregate_must_match_the_newest() {
+    fn an_edit_must_name_the_declaration_it_replaces_and_is_in_force_from_its_position() {
         let mut register = CensusHostRegister::default();
         let stale = CensusRegisterEdit { previous: 9, declaration: grouped() };
         assert_eq!(register.edit(stale, 4, Timestamp(1)).unwrap_err().code, "rtdb.census/register-mismatch");
         register.edit(CensusRegisterEdit { previous: 1, declaration: grouped() }, 4, Timestamp(1)).unwrap();
         assert_eq!(register.register_at(3), &CensusRegister::ungrouped());
         assert_eq!(register.register_at(4), &grouped());
-        let ungrouped = CensusFold::empty(CensusRegister::ungrouped());
-        assert_eq!(register.clone().with_fold(&ungrouped).unwrap_err().code, "rtdb.census/register-mismatch");
-        let installed = register.with_fold(&CensusFold::empty(grouped())).unwrap();
-        assert_eq!(CensusHostRegister::try_decode(&installed.encode().unwrap()).unwrap(), installed);
+        assert_eq!(register.register(), &grouped());
+        assert_eq!(CensusHostRegister::try_decode(&register.encode().unwrap()).unwrap(), register);
     }
 
     #[test]
-    fn a_register_awaiting_its_recount_refuses_to_snapshot_and_a_mismatched_snapshot_is_refused() {
-        let mut register = CensusHostRegister::default();
-        register.edit(CensusRegisterEdit { previous: 1, declaration: grouped() }, 4, Timestamp(1)).unwrap();
-        assert_eq!(register.encode().unwrap_err().code, "rtdb.census/register-mismatch");
+    fn an_empty_declaration_history_is_refused() {
         let mut snapshot = proto::CensusFoldSnapshot::decode(CensusHostRegister::default().encode().unwrap().as_slice()).unwrap();
-        snapshot.history[0].register = Some(declaration_to_proto(&grouped()));
+        snapshot.history.clear();
         assert_eq!(CensusHostRegister::try_decode(&snapshot.encode_to_vec()).unwrap_err().code, "rtdb.census/register-mismatch");
     }
 }

@@ -46,7 +46,7 @@ use rtdb_history::{
     lineage::{ForkMaterialized, ForkPinned, ForkReleased, Restored, fork_pins::{ForkPins, PinnedRoot}},
 };
 use crate::{
-    census::CensusHostRegister,
+    census::{CensusFold, CensusHostRegister, LiveRows},
     sections::{
         CatalogPublish, FlushCut, HistoryPin, HistoryPinReleased, HistoryWindow, IdleMarker, LineageMask, Punctured, Removed,
         RootPublish, SketchesDropped, TxBatch,
@@ -64,7 +64,8 @@ use event_listener::Event;
 use parking_lot::RwLock;
 
 /// The read-relevant registers of a database's head, folded first in every entry (Pass B §3.4): the head cut and
-/// witness, lineage, definitions, retention, admitted schemas, erasure and catalog, and the rows the head reads.
+/// witness, lineage, definitions, retention, admitted schemas, erasure and catalog, the rows the head reads and the
+/// live rows its census counts.
 /// Each register is the one the writer's fold installs, folded by the same register operations, and snapshots as its
 /// own protobuf section.
 ///
@@ -81,6 +82,7 @@ pub struct IndexHead {
     admitted: AdmittedSchemas,
     erasure: Erasure,
     catalog: CatalogHead,
+    live: LiveRows,
     limits: crate::meta::FoldMetaLimits,
 }
 
@@ -189,6 +191,7 @@ impl IndexHead {
         Retention::NAME,
         Erasure::NAME,
         CatalogHead::NAME,
+        LiveRows::NAME,
     ];
 
     /// The head of a database that has folded nothing, reading `rows`.
@@ -203,6 +206,7 @@ impl IndexHead {
             admitted: AdmittedSchemas::default(),
             erasure: Erasure::default(),
             catalog: CatalogHead::default(),
+            live: LiveRows::default(),
             limits: crate::meta::FoldMetaLimits::default(),
         }
     }
@@ -211,6 +215,9 @@ impl IndexHead {
 
     /// The rows this head reads.
     pub fn rows(&self) -> &IndexRows { &self.rows }
+
+    /// The live rows this head's census counts, as its fold driver last installed them.
+    pub fn live(&self) -> &LiveRows { &self.live }
 
     /// This head reading `rows` instead, its registers unchanged.
     pub(crate) fn with_rows(&self, rows: IndexRows) -> Self { Self { rows: Arc::new(rows), ..self.clone() } }
@@ -413,13 +420,14 @@ impl IndexHead {
 
     fn snapshots(&self) -> Result<Vec<Section>> {
         Ok(vec![
-            self.admitted.snapshot()?,
+            self.admitted.section()?,
             Framed::encode(&self.witness)?.into_untyped(),
             Framed::encode(&self.lineage)?.into_untyped(),
             Framed::encode(&self.definitions)?.into_untyped(),
             Framed::encode(&self.retention)?.into_untyped(),
             Framed::encode(&self.erasure)?.into_untyped(),
             Framed::encode(&self.catalog)?.into_untyped(),
+            Framed::encode(&self.live)?.into_untyped(),
         ])
     }
 
@@ -436,6 +444,7 @@ impl IndexHead {
             admitted: AdmittedSchemas::restore(admitted_snapshot, inventory)?,
             erasure: snapshot(snapshots)?,
             catalog: snapshot(snapshots)?,
+            live: snapshot(snapshots)?,
             limits: crate::meta::FoldMetaLimits::default(),
         })
     }
@@ -460,6 +469,17 @@ impl Head<HostRegisters> {
 
     /// The SHARD-v1 placement map, absent in a database of one shard.
     pub fn shard_placement(&self) -> &ShardPlacement { &self.rest.2 }
+
+    /// The census recount hook: this head counting `census`, the live rows its fold driver recounted from the
+    /// persisted census pages an entry names (a declaration edit, a lineage mask, a restore) or carried through a
+    /// transaction. Refuses a census counted under another declaration than the one in force at the head.
+    pub fn with_live(mut self, census: CensusFold) -> Result<Self> {
+        if census.aggregate().register() != self.census().register() {
+            return Err(crate::census::register_mismatch());
+        }
+        Arc::make_mut(&mut self.index).live = LiveRows::new(census);
+        Ok(self)
+    }
 
     /// Folds one frame at `cut`: its entry as [`Head::fold`] does, then its SHARD-v1 record into the placement map at
     /// the frame's version. A beacon's record folds nothing. A refusal anywhere leaves this head standing.
@@ -541,7 +561,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
 
     pub fn snapshots(&self) -> Result<Entry> {
         let mut sections = self.index.snapshots()?;
-        sections.extend(self.rest.snapshots()?);
+        sections.extend(self.rest.snapshots(&self.index)?);
         Entry::new(sections)
     }
 
@@ -703,7 +723,7 @@ mod tests {
             Ok(Self(index.admitted().schemas().any(|(family, id)| family == Entry::NAME && id == Entry::ID)))
         }
 
-        fn snapshot(&self) -> Result<Section> {
+        fn snapshot(&self, _: &IndexHead) -> Result<Section> {
             Ok(Section::from_parts(Self::SNAPSHOT.into(), Entry::ID, vec![u8::from(self.0)]))
         }
 
@@ -818,15 +838,30 @@ mod tests {
         assert_eq!(folded.rest().1.register(), &edit.declaration);
         assert_eq!(folded.rest().1.register_at(0), &rtdb_format::census::CensusRegister::ungrouped());
         assert_eq!(folded.rest().1.persisted(), census.entries.as_slice());
-        assert!(folded.snapshots().is_err(), "a head awaiting its census recount is not snapshotted");
-        let recounted = crate::census::CensusFold::empty(edit.declaration.clone());
-        let folded = Head { rest: (folded.rest.0.clone(), folded.rest.1.clone().with_fold(&recounted).unwrap(), folded.rest.2.clone()), ..folded };
+        assert_eq!(folded.snapshots().unwrap_err().code, "rtdb.census/register-mismatch", "a head awaiting its census recount is not snapshotted");
+        let stale = crate::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped());
+        assert_eq!(folded.clone().with_live(stale).unwrap_err().code, "rtdb.census/register-mismatch");
+        let mut recounted = crate::census::CensusFold::empty(edit.declaration.clone());
+        recounted.advance_at(Timestamp(5), Timestamp(7)).unwrap();
+        let folded = folded.with_live(recounted).unwrap();
+        assert_eq!(folded.index().live().aggregate().register(), &edit.declaration);
+        assert_eq!(folded.index().live().moment_time(), Timestamp(7));
 
         let snapshots = folded.snapshots().unwrap();
         let restored = DbHead::restore(folded.index().cut(), rows(), &snapshots, &inventory).unwrap();
         assert_eq!(restored.index().history_window(), folded.index().history_window());
         assert_eq!(restored.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: 4, root: [9; 32] }));
+        assert_eq!(restored.index().live(), folded.index().live());
         assert_eq!(restored.rest(), folded.rest());
+
+        let uncounted = Entry::new(snapshots.sections().iter()
+            .filter(|section| section.family() != LiveRows::NAME).cloned()
+            .chain([Framed::encode(&LiveRows::default()).unwrap().into_untyped()]).collect()).unwrap();
+        assert_eq!(
+            DbHead::restore(folded.index().cut(), rows(), &uncounted, &inventory).unwrap_err().code,
+            "rtdb.census/register-mismatch",
+            "a census register restored over live rows counted under another declaration is refused",
+        );
 
         // TB-6: a TxBatch section on an untimed entry is refused, while a timed entry advances system time.
         let tx = Entry::single(&TxBatch { payload: vec![1, 2, 3], objects: Vec::new() }).unwrap();

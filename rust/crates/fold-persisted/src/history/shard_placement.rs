@@ -271,7 +271,7 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
         Err(Anomaly::incorrect("rtdb.history/invalid-fold", format!("The placement map claims no section family {}", section.family())))
     }
 
-    fn snapshot(&self) -> Result<Section> { Ok(Framed::encode(self)?.into_untyped()) }
+    fn snapshot(&self, _: &crate::history::IndexHead) -> Result<Section> { Ok(Framed::encode(self)?.into_untyped()) }
 
     fn restore(snapshot: &Section, _: &crate::history::IndexHead) -> Result<Self> { snapshot.decode() }
 }

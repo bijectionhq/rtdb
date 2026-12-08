@@ -8,7 +8,7 @@ Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.
 `rtdb-format` owns per-family `Schema`/`SchemaId`/`SchemaAdmitted` framing, trie encodings, copy-on-write page decoding, and plaintext log record encoding.
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `FoldMeta`.
 `IndexHead` owns the rows a head reads (`IndexRows`: the live index over the resident files of the folded catalog, and that catalog); the installed `HeadState` is that index head beside `FoldMeta`, whose registers stay at genesis until the fold switches to `DbHead`.
-`DbHead = Head<HostRegisters>` composes the index head with the host registers: the source register (rewound by the `SourceSection::Rewind` every restore entry carries), the census register (declaration history, live aggregate and persisted census pages, recounted by the fold driver) and the SHARD-v1 placement map, which folds the frame's `Record::Shard` through `DbHead::fold_frame`.
+`DbHead = Head<HostRegisters>` composes the index head with the host registers: the source register (rewound by the `SourceSection::Rewind` every restore entry carries), the census register (declaration history, a filtered fork's birth census and persisted census pages, deriving its tallies from the live rows `IndexHead` owns, which the fold driver recounts and installs through `DbHead::with_live`) and the SHARD-v1 placement map, which folds the frame's `Record::Shard` through `DbHead::fold_frame`.
 
 ## Recovery and restore
 

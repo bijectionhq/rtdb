@@ -89,13 +89,20 @@ message FilteredBirthCensusEntry {
   optional CensusAggregate aggregate = 3;
 }
 
-// Snapshot of the host census register (Pass B §3.4): the live aggregate and its timeline, the declaration history,
-// a filtered fork's birth census and the persisted census pages that hold the rows.
+// Snapshot of the host census register (Pass B §3.4): the declaration history, a filtered fork's birth census and the
+// persisted census pages that hold the rows. The live aggregate is the index head's (LiveRowsSnapshot).
 message CensusFoldSnapshot {
-  optional sint64 time = 1;
-  optional sint64 moment_time = 2;
-  optional CensusAggregate aggregate = 3;
+  reserved 1, 2, 3;
+  reserved "time", "moment_time", "aggregate";
   repeated CensusDeclarationAt history = 4;
   optional FilteredBirthCensusEntry filtered_birth = 5;
   repeated PersistedCensusEntry persisted = 6;
+}
+
+// Snapshot of the live rows an index head counts (Pass B §3.4): the census summary over them, its time and moment time.
+// The rows live in the persisted census pages.
+message LiveRowsSnapshot {
+  optional sint64 time = 1;
+  optional sint64 moment_time = 2;
+  optional CensusAggregate aggregate = 3;
 }

@@ -1,8 +1,10 @@
 mod fold;
+mod live;
 mod register;
 mod timeline;
 
 pub use fold::CensusFold;
+pub use live::LiveRows;
 pub use register::CensusHostRegister;
 pub(crate) use fold::{CensusSummary, Row, RowId};
 pub use timeline::RowTimeline;
@@ -261,7 +263,7 @@ impl Aggregate {
     }
 }
 
-fn register_mismatch() -> Anomaly {
+pub(crate) fn register_mismatch() -> Anomaly {
     Anomaly::fault("rtdb.census/register-mismatch", "The census counters do not match the register declaration")
 }
 

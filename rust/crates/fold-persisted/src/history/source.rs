@@ -34,8 +34,8 @@ impl rtdb_history::Register<super::IndexHead> for Source {
         Ok(Self { register: <SourceRegister as rtdb_history::Register<SourceFoldContext>>::fold(&self.register, section, &context(index))? })
     }
 
-    fn snapshot(&self) -> Result<rtdb_history::Section> {
-        <SourceRegister as rtdb_history::Register<SourceFoldContext>>::snapshot(&self.register)
+    fn snapshot(&self, index: &super::IndexHead) -> Result<rtdb_history::Section> {
+        <SourceRegister as rtdb_history::Register<SourceFoldContext>>::snapshot(&self.register, &context(index))
     }
 
     fn restore(snapshot: &rtdb_history::Section, index: &super::IndexHead) -> Result<Self> {

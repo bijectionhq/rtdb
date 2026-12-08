@@ -17,21 +17,21 @@
   "rtdb.fold.CensusFoldSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CensusHostRegister",
-   "schema_id": "proto:f6ea6c6df4e2afbd256670d32d2101cb581d1411b56292f321e0791178d42184",
+   "schema_id": "proto:9453c65dfa117483463115cbaf47bbe187053694bf3beee0cdba321e6daaf14e",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CensusFoldSnapshot"
   },
   "rtdb.fold.CensusRegisterEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "CensusRegisterEdit",
-   "schema_id": "proto:f6ea6c6df4e2afbd256670d32d2101cb581d1411b56292f321e0791178d42184",
+   "schema_id": "proto:9453c65dfa117483463115cbaf47bbe187053694bf3beee0cdba321e6daaf14e",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CensusRegisterEdit"
   },
   "rtdb.fold.CensusSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CensusSnapshot",
-   "schema_id": "proto:f6ea6c6df4e2afbd256670d32d2101cb581d1411b56292f321e0791178d42184",
+   "schema_id": "proto:9453c65dfa117483463115cbaf47bbe187053694bf3beee0cdba321e6daaf14e",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CensusSnapshot"
   },
@@ -104,6 +104,13 @@
    "schema_id": "proto:56edeb2ad6fe22674014fc14468d000b7dda5f1def605705174af1163fa29f5e",
    "ancestors": [],
    "proto_scope": "rtdb.fold.LineageSnapshot"
+  },
+  "rtdb.fold.LiveRowsSnapshot": {
+   "crate": "rtdb-fold-persisted",
+   "type": "LiveRows",
+   "schema_id": "proto:9453c65dfa117483463115cbaf47bbe187053694bf3beee0cdba321e6daaf14e",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.LiveRowsSnapshot"
   },
   "rtdb.fold.Punctured": {
    "crate": "rtdb-fold-persisted",
@@ -2841,12 +2848,9 @@
    "rtdb.fold.CensusDeclarationAt.at=1",
    "rtdb.fold.CensusDeclarationAt.register=3",
    "rtdb.fold.CensusDeclarationAt.time=2",
-   "rtdb.fold.CensusFoldSnapshot.aggregate=3",
    "rtdb.fold.CensusFoldSnapshot.filtered_birth=5",
    "rtdb.fold.CensusFoldSnapshot.history=4",
-   "rtdb.fold.CensusFoldSnapshot.moment_time=2",
    "rtdb.fold.CensusFoldSnapshot.persisted=6",
-   "rtdb.fold.CensusFoldSnapshot.time=1",
    "rtdb.fold.CensusGroup.name=1",
    "rtdb.fold.CensusGroup.schema=3",
    "rtdb.fold.CensusGroup.selector=5",
@@ -2953,6 +2957,9 @@
    "rtdb.fold.ListKindEntry.timestamp_tz_range=5",
    "rtdb.fold.ListType.element=2",
    "rtdb.fold.ListType.kind=1",
+   "rtdb.fold.LiveRowsSnapshot.aggregate=3",
+   "rtdb.fold.LiveRowsSnapshot.moment_time=2",
+   "rtdb.fold.LiveRowsSnapshot.time=1",
    "rtdb.fold.LogicalField.name=1",
    "rtdb.fold.LogicalField.type=2",
    "rtdb.fold.LogicalFields.fields=1",
@@ -4015,6 +4022,7 @@
    "rtdb.fold.LineageSnapshot",
    "rtdb.fold.ListKindEntry",
    "rtdb.fold.ListType",
+   "rtdb.fold.LiveRowsSnapshot",
    "rtdb.fold.LogicalField",
    "rtdb.fold.LogicalFields",
    "rtdb.fold.LogicalTypeEntry",

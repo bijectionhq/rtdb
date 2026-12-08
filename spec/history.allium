@@ -79,6 +79,9 @@ entity HistoryFold {
     -- Host registers folded beside the index head (Pass B §3.4): the source register's last rewind and the SHARD-v1 placement map's version.
     source_rewound_at: Version?
     placement_version: Version
+    -- The census declaration in force at the head and the one the index head's live rows are counted under (Pass B §3.4, TB-37).
+    census_declared: Integer
+    census_counted: Integer
 
     invariant FoldMatchesImagePlusSuffix {
         -- Checkpoint + suffix law: installing any complete root image and replaying its admitted suffix yields the exact fold of the prefix.
@@ -207,6 +210,17 @@ rule TransactionEntryLeadsWithItsMetadata {
 
     ensures:
         fold.head.version = frame.version
+}
+
+rule CensusCountsTheIndexHeadsLiveRows {
+    -- The index head owns the live rows its census counts; the host census register holds the declaration history, a filtered fork's birth census and the persisted census pages, and derives its tallies from the entry's index fold.
+    -- A declaration edit leaves the head awaiting its recount: the fold driver recounts the live rows from the persisted census pages the entry names and installs them, and a recount under another declaration than the one in force is refused.
+    -- A head awaiting its recount takes no snapshot, and a census register restored over live rows counted under another declaration is refused.
+    when: CensusRecounted(fold, declaration)
+    requires: declaration = fold.census_declared
+
+    ensures:
+        fold.census_counted = declaration
 }
 
 rule ShardRecordFoldsPlacement {
