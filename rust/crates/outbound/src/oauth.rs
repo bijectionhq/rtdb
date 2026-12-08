@@ -274,7 +274,8 @@ mod tests {
         };
         assert_eq!(
             TokenSource::new(cfg, http, Arc::clone(det.effects().monotonic()))
-                .unwrap_err()
+                .err()
+                .unwrap()
                 .code,
             "rtdb/outbound-tls"
         );

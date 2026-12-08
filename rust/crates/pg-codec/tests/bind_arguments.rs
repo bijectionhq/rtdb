@@ -6,12 +6,14 @@ use rtdb_pg_codec::{CellEncoder, Format, PgType, decode, decode_argument};
 use rtdb_value::value::Value;
 
 #[test]
-fn text_float_arguments_accept_jvm_spellings_at_their_declared_width() {
+fn text_float_arguments_accept_standard_spellings_and_refuse_jvm_hex_floats() {
     let memory = MemoryBudget::new(1 << 20);
     for (input, expected) in [
-        (b"\t0x1.00000100000001p0f ".as_slice(), 0x3f80_0001),
-        (b"+0x1p-149", 1),
+        (b" 1.5 ".as_slice(), 1.5f32.to_bits()),
+        (b"-0.0", (-0.0f32).to_bits()),
         (b"inf", f32::INFINITY.to_bits()),
+        (b"Infinity", f32::INFINITY.to_bits()),
+        (b"-Infinity", f32::NEG_INFINITY.to_bits()),
     ] {
         let (field, array, _charge) = decode_argument("f", PgType::Float4, Format::Text, input, &memory).unwrap();
         assert_eq!(field.data_type(), &DataType::Float32);
@@ -20,16 +22,20 @@ fn text_float_arguments_accept_jvm_spellings_at_their_declared_width() {
         assert!(matches!(decoded.value(), Value::F32(value) if value.to_bits() == expected));
     }
 
-    let input = b" \t-0x0.0p0D\r";
+    let input = b" \t-0.0\r";
     let (field, array, _charge) = decode_argument("d", PgType::Float8, Format::Text, input, &memory).unwrap();
     assert_eq!(field.data_type(), &DataType::Float64);
     assert_eq!(array.as_primitive::<Float64Type>().value(0).to_bits(), (-0.0f64).to_bits());
     let decoded = decode(PgType::Float8, Format::Text, input, &memory).unwrap();
     assert!(matches!(decoded.value(), Value::F64(value) if value.to_bits() == (-0.0f64).to_bits()));
 
-    let (_, array, _charge) = decode_argument("a", PgType::Float4s, Format::Text, b"{0x1p-149F,NULL}", &memory).unwrap();
+    // JVM hex-float literals and type suffixes are no longer accepted (native float parsing).
+    assert!(decode_argument("f", PgType::Float4, Format::Text, b"0x1.000001p0f", &memory).is_err());
+    assert!(decode_argument("d", PgType::Float8, Format::Text, b"-0x0.0p0D", &memory).is_err());
+
+    let (_, array, _charge) = decode_argument("a", PgType::Float4s, Format::Text, b"{1.25,NULL}", &memory).unwrap();
     let child = array.as_list::<i32>().values().as_primitive::<Float32Type>();
-    assert_eq!(child.iter().map(|value| value.map(f32::to_bits)).collect::<Vec<_>>(), [Some(1), None]);
+    assert_eq!(child.iter().map(|value| value.map(f32::to_bits)).collect::<Vec<_>>(), [Some(1.25f32.to_bits()), None]);
 }
 
 #[test]

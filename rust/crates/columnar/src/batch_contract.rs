@@ -486,7 +486,8 @@ fn selecting_a_list_with_an_unreadable_child_preserves_its_read_error() {
 fn column_batch_from_funded_retains_allocation_owners_until_drop() {
     use arrow_schema::{DataType, Field, Schema};
     let memory = MemoryBudget::new(1 << 20);
-    let mut builder = crate::FundedInt64Builder::new(&memory, 4).unwrap();
+    let credit = rtdb_budget::credit::Credit::with_chunk(&memory, 0);
+    let mut builder = crate::FundedInt64Builder::with_capacity(&credit, 4).unwrap();
     builder.append_value(10).unwrap();
     builder.append_null().unwrap();
     builder.append_value(30).unwrap();

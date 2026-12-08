@@ -1348,7 +1348,7 @@ pub fn gather_cells(children: Vec<Option<StoredVector>>, cells: &Arc<Vec<(usize,
     Ok(Column::Selected(SelectedColumn::new(children, Arc::clone(cells))))
 }
 
-fn joined_nullable(children: &[Option<StoredVector>], cells: &[(usize, usize)],
+pub(crate) fn joined_nullable(children: &[Option<StoredVector>], cells: &[(usize, usize)],
     field: &ArrowField, logical: &Option<LogicalType>) -> Result<Option<Column>> {
     let Some(logical) = logical else { return Ok(None) };
     if matches!(field.data_type(), DataType::Union(..)) { return Ok(None); }
@@ -1373,7 +1373,7 @@ fn joined_nullable(children: &[Option<StoredVector>], cells: &[(usize, usize)],
     }
 }
 
-fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, usize)], name: &str) -> Result<Option<Column>> {
+pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, usize)], name: &str) -> Result<Option<Column>> {
     enum Layout<'a> { Missing, Scalar(i8, &'a dyn Array), Union(&'a UnionArray, Vec<Option<i8>>) }
     let mut logicals = Vec::with_capacity(children.len());
     for child in children {
@@ -2167,8 +2167,12 @@ fn pack_evaluated_cells<T: Borrow<Value>>(
             end += 1;
         }
         let run = &values[start..end];
-        let funded = crate::values_funded::copy_funded_column_slice(&ty, run, memory)?;
-        let array = Arc::clone(funded.array());
+        let array = if ty == LogicalType::Null {
+            Arc::new(NullArray::new(run.len())) as ArrayRef
+        } else {
+            let funded = crate::values_funded::copy_funded_column_slice(&ty, run, memory)?;
+            Arc::clone(funded.array())
+        };
         let custody = memory.reserve(field.size())?;
         if start == 0 && end == values.len() {
             return Ok((Column::Arrow { array, field, logical: Some(ty) }, custody));

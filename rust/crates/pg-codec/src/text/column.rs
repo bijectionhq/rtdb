@@ -129,35 +129,16 @@ where
     T::Native: std::str::FromStr,
     <T::Native as std::str::FromStr>::Err: std::fmt::Display,
 {
-    let start = builder.len();
-    let mut first = None;
-    let mut has_null = false;
     visit_array(text, |item| {
         if let Some(item) = item {
             let value = item.parse().map_err(invalid)?;
-            first.get_or_insert(value);
             builder.append_value(value);
         } else {
-            has_null = true;
             builder.append_null();
         }
         Ok(())
     })?;
-    fill_integer_nulls(builder, start, first.filter(|_| has_null));
     Ok(())
-}
-
-pub(super) fn fill_integer_nulls<T: ArrowPrimitiveType>(
-    builder: &mut PrimitiveBuilder<T>, start: usize, first: Option<T::Native>,
-) {
-    // Packed lists gather null slots from offset zero in each row's compact value buffer.
-    if let Some(first) = first {
-        for index in start..builder.len() {
-            if builder.validity_slice().is_some_and(|bits| !arrow_buffer::bit_util::get_bit(bits, index)) {
-                builder.values_slice_mut()[index] = first;
-            }
-        }
-    }
 }
 
 fn list<'a, B: ArrayBuilder>(

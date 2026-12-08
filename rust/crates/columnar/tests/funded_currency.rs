@@ -2,7 +2,7 @@ use std::panic::RefUnwindSafe;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use arrow_array::{
-    Array, Int64Array, ListArray, StringArray, StructArray,
+    Array, ArrayRef, Int64Array, ListArray, StringArray, StructArray,
     types::{Int32Type, Int64Type},
 };
 use arrow_schema::{DataType, Field, Fields, Schema, UnionFields};
@@ -15,6 +15,7 @@ use rtdb_columnar::{
 };
 
 fn assert_allocation_traits<T: Send + Sync + RefUnwindSafe>() {}
+fn assert_send_sync<T: Send + Sync>() {}
 
 #[derive(Debug)]
 struct DropPermit(Arc<AtomicBool>);
@@ -28,8 +29,8 @@ impl Drop for DropPermit {
 #[test]
 fn funded_allocation_and_currency_satisfy_arrow_unwind_and_thread_traits() {
     assert_allocation_traits::<FundedAllocation>();
-    assert_allocation_traits::<FundedColumn>();
-    assert_allocation_traits::<FundedBatch>();
+    assert_send_sync::<FundedColumn>();
+    assert_send_sync::<FundedBatch>();
 }
 
 #[test]

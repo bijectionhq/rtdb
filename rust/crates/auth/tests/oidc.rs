@@ -206,11 +206,13 @@ async fn oidc_checks_configured_audience_and_ignores_custom_issuer_claims() {
 }
 
 fn provisioning_grant(version: u32) -> Value {
+    let db_id = [1u8; 16];
+    let grant_id = [2u8; 16];
     json!({
-        "version": version, "audience": "rtdb", "database": "tenant", "database_id": [1; 16], "grant_id": [2; 16],
+        "version": version, "audience": "rtdb", "database": "tenant", "database_id": db_id, "grant_id": grant_id,
         "expires_at_micros": 300_000_000,
-        "scope": {"audience": "rtdb", "pool": "pool", "database_id": [1; 16], "writer_epoch": 3, "ops": ["read", "submit"], "expiry": 300_000_000},
-        "store_provisioning": {"role": "install-declarations", "database_id": [1; 16], "writer_epoch": 3,
+        "scope": {"audience": "rtdb", "pool": "pool", "database_id": db_id, "writer_epoch": 3, "ops": ["read", "submit"], "expiry": 300_000_000},
+        "store_provisioning": {"role": "install-declarations", "database_id": db_id, "writer_epoch": 3,
             "scope": {"reads": ["sys.catalog"], "writes": ["sys.catalog"]}},
     })
 }

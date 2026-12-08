@@ -269,7 +269,7 @@ mod tests {
         assert_eq!(memory.used_bytes(), 0);
 
         let two = RecordBatch::try_from_iter([("p", Arc::new(Int64Array::from(vec![1, 2])) as ArrayRef)]).unwrap();
-        let err = ArgumentBatch::admit(two, &memory, ArgumentLimits::single_row()).unwrap_err();
+        let err = ArgumentBatch::admit(two, &memory, ArgumentLimits::single_row()).err().unwrap();
         assert_eq!(err.limit(), Some(LimitKind::RowCount));
         assert_eq!(memory.used_bytes(), 0);
 
@@ -281,7 +281,7 @@ mod tests {
             wide,
             &memory,
             ArgumentLimits { max_columns: 1, max_rows: 1 },
-        ).unwrap_err();
+        ).err().unwrap();
         assert_eq!(err.limit(), Some(LimitKind::BatchSize));
         assert_eq!(memory.used_bytes(), 0);
     }

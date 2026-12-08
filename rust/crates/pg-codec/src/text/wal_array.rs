@@ -12,7 +12,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 
 use super::{
-    column::{fill_integer_nulls, float_array_text_layout, vector_components, vector_width},
+    column::{float_array_text_layout, vector_components, vector_width},
     float, float32, invalid, visit_array,
 };
 
@@ -422,14 +422,9 @@ fn append_integers<T: ArrowPrimitiveType>(
     builder: &mut PrimitiveBuilder<T>,
     values: Vec<Option<T::Native>>,
 ) {
-    let start = builder.len();
-    let first = values.iter().flatten().next().copied();
-    let mut has_null = false;
     for value in values {
-        has_null |= value.is_none();
         builder.append_option(value);
     }
-    fill_integer_nulls(builder, start, first.filter(|_| has_null));
 }
 
 fn overflow() -> rtdb_value::error::Anomaly {

@@ -623,29 +623,47 @@ fn build_list(
     {
         return Ok(col);
     }
-    let mut flat = Vec::new();
-    let mut offsets = FundedBufferBuilder::<i32>::with_capacity(credit, values.len().saturating_add(1))?;
-    offsets.append(0)?;
     let fixed = match kind {
         ListKind::FixedSizeList(size) => Some(*size as usize),
         ListKind::TimestampTzRange => Some(2),
         _ => None,
     };
+    let total_children = values.iter().map(Borrow::borrow).try_fold(0usize, |total, value| {
+        let add = match value {
+            Value::Set(children) => children.len(),
+            Value::List(children) | Value::FixedSizeList(children) => children.len(),
+            Value::TimestampTzRange { .. } => 2,
+            Value::Map { entries, .. } => entries.len(),
+            _ => fixed.unwrap_or(0),
+        };
+        total.checked_add(add).ok_or_else(layout_error)
+    })?;
+    let mut flat = try_funded_vec_with_capacity(total_children, credit.allocator())?;
+    let mut offsets = FundedBufferBuilder::<i32>::with_capacity(credit, values.len().saturating_add(1))?;
+    offsets.append(0)?;
     for value in values.iter().map(Borrow::borrow) {
         match value {
-            Value::Set(children) => flat.extend(children.iter().map(Cow::Borrowed)),
-            Value::List(children) | Value::FixedSizeList(children) => flat.extend(children.iter()),
+            Value::Set(children) => {
+                for child in children {
+                    try_push(&mut flat, Cow::Borrowed(child))?;
+                }
+            }
+            Value::List(children) | Value::FixedSizeList(children) => {
+                for child in children.iter() {
+                    try_push(&mut flat, child)?;
+                }
+            }
             Value::TimestampTzRange { lower, upper } => {
-                flat.push(Cow::Owned(Value::Timestamp {
+                try_push(&mut flat, Cow::Owned(Value::Timestamp {
                     value: *lower,
                     unit: TimeUnit::Microsecond,
                     timezone: Some("UTC".to_owned()),
-                }));
-                flat.push(Cow::Owned(Value::Timestamp {
+                }))?;
+                try_push(&mut flat, Cow::Owned(Value::Timestamp {
                     value: *upper,
                     unit: TimeUnit::Microsecond,
                     timezone: Some("UTC".to_owned()),
-                }));
+                }))?;
             }
             Value::Map { entries, .. } => {
                 for (key, value) in entries {
@@ -655,15 +673,17 @@ fn build_list(
                             "Arrow map keys cannot be null",
                         ));
                     }
-                    flat.push(Cow::Owned(Value::Struct(StructFields::from([
+                    try_push(&mut flat, Cow::Owned(Value::Struct(StructFields::from([
                         ("key".to_owned(), key.clone()),
                         ("value".to_owned(), value.clone()),
-                    ]))));
+                    ]))))?;
                 }
             }
             _ => {
                 if let Some(size) = fixed {
-                    flat.extend((0..size).map(|_| Cow::Borrowed(&Value::Undefined)));
+                    for _ in 0..size {
+                        try_push(&mut flat, Cow::Borrowed(&Value::Undefined))?;
+                    }
                 }
             }
         }

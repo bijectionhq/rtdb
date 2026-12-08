@@ -110,5 +110,6 @@ fn scope_reset_releases_direct_charges_and_keeps_live_allocator_charges() {
     scope.reset().unwrap();
     assert_eq!(memory.used_bytes(), vec_bytes);
     drop(vec);
+    drop(scope);
     assert_eq!(memory.used_bytes(), 0);
 }

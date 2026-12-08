@@ -408,7 +408,7 @@ pub fn select_batch(
             if batch.num_columns() == 0 {
                 return FundedBatch::zero_columns(Arc::clone(batch.schema()), indices.len());
             }
-            let credit = Credit::new(budget);
+            let credit = Credit::with_chunk(budget, 0);
             let mut idx_builder = FundedUInt32Builder::with_capacity(&credit, indices.len())?;
             idx_builder.append_slice(indices)?;
             let idx_col = idx_builder.finish()?;

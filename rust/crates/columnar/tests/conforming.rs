@@ -535,7 +535,7 @@ fn declared_schema_metadata_is_reserved_before_exact_or_adapted_clones() {
         let source = FundedBatch::admit_raw(source, &memory).unwrap();
         let error = conform_batch(source, &target, &memory).err().unwrap();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
+        assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Busy);
         assert_eq!(memory.used_bytes(), 0);
     }
 }

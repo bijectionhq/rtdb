@@ -211,12 +211,12 @@ fn interval_and_oid_binary_output_follow_the_pinned_textual_writers() {
 }
 
 #[test]
-fn text_arrays_keep_quoted_null_distinct_and_binary_null_read_is_unsupported() {
+fn text_arrays_keep_quoted_null_distinct_across_text_and_binary() {
     let value = Value::list(vec![Value::Utf8("NULL".into()), Value::Null, Value::Utf8("a,\"b\\c".into())]);
     let text = output(PgType::Texts, Format::Text, &value);
     assert_eq!(read_text(1009, std::str::from_utf8(&text).unwrap()).unwrap(), value);
     let binary = output(PgType::Texts, Format::Binary, &value);
-    assert!(decode(PgType::Texts, Format::Binary, &binary, &MemoryBudget::new(1 << 20)).is_err());
+    assert_eq!(decode(PgType::Texts, Format::Binary, &binary, &MemoryBudget::new(1 << 20)).unwrap().value(), &value);
     assert!(encode_value(PgType::Int8s, Format::Binary, &Value::list(vec![Value::Null]), &SessionEnvironment::default()).is_err());
 }
 

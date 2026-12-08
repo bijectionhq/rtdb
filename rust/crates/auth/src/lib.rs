@@ -1363,7 +1363,7 @@ mod tests {
             ConnectionProof::Anonymous,
             None,
             Timestamp(10),
-        ).await.unwrap_err();
+        ).await.err().unwrap();
         assert_eq!(err.code, CHAIN_REQUIRES_KEY.name);
         assert_eq!(err.kind, Kind::Forbidden(ForbiddenKind::NoMatchingRule));
 
@@ -1382,7 +1382,7 @@ mod tests {
             ConnectionProof::Anonymous,
             None,
             Timestamp(10),
-        ).await.unwrap_err();
+        ).await.err().unwrap();
         assert_eq!(no_rule.kind, Kind::Forbidden(ForbiddenKind::NoMatchingRule));
     }
 
