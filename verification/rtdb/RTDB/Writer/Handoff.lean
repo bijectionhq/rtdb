@@ -118,7 +118,7 @@ theorem retry_scope {Result : Type} (receipts : Core.Resolve.Receipt.State Resul
     {pos : Core.Pos} {expiry : Core.Time} {result : Result} {writes : List (Core.TableRef × Core.Iid)}
     (stored : receipts original.key = some (.intact pos expiry body result writes))
     (within : now < expiry) :
-    Core.Resolve.Receipt.admit receipts repeated now body = .original pos result ∧
+    Core.Resolve.Receipt.answer receipts repeated now body = .original pos result ∧
       ∀ p next affected, Core.Resolve.Receipt.record receipts repeated now body p next affected = receipts := by
   have same : repeated.key = original.key := by
     cases firstKey : original.key

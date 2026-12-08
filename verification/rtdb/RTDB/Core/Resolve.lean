@@ -160,7 +160,7 @@ private theorem admit_iff (projection : TouchProjection) (h : List (Option (Entr
 def entryTouches (key : KeyOf) (guard : Guard) (entry : Option (Entry V)) : Bool :=
   entryTouchesWithEraseRanges (.iidsOnly key) guard entry
 
-def admit (key : KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
+def allow (key : KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
     Except Refusal Unit :=
   admitWithEraseRanges (.iidsOnly key) h floor guards
 
@@ -777,12 +777,12 @@ theorem guards_only_validated_exactly_when_admitted (port : ProgramPort S V) (m 
     (guards : List Guard) :
     prepareSubmission port m keyOf h floor t key (.guardsOnly guards) =
       .ok (.validated ⟨h.length, lastBatchTime h, t⟩) ↔
-      Guard.admit keyOf h floor guards = .ok () :=
+      Guard.allow keyOf h floor guards = .ok () :=
   guards_only_validated_after_range_admission port m (.iidsOnly keyOf) h floor t key guards
 
 theorem write_free_selection_validates_at_confirmed_cut (port : ProgramPort S V) (m : Machine S (Batch V))
     (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
-    (guards : List Guard) (program : ProposedOp V) (admitted : Guard.admit keyOf h floor guards = .ok ())
+    (guards : List Guard) (program : ProposedOp V) (admitted : Guard.allow keyOf h floor guards = .ok ())
     (writeFree : runProgram port (fold m (h.filterMap id)) program = .ok []) :
     prepareSubmission port m keyOf h floor t key (.guardedWrite guards program) =
       .ok (.validated ⟨h.length, lastBatchTime h, t⟩) :=
@@ -944,7 +944,7 @@ inductive Decision (Result : Type) where
   | unverifiable (pos : Pos)
   deriving DecidableEq, Repr
 
-def admit (s : State Result) (ticket : Ticket) (t : Time) (body : Digest) : Decision Result :=
+def answer (s : State Result) (ticket : Ticket) (t : Time) (body : Digest) : Decision Result :=
   match s ticket.key with
   | none => if ticket.expiresAt ≤ t then .expired else .execute
   | some record =>
@@ -955,7 +955,7 @@ def admit (s : State Result) (ticket : Ticket) (t : Time) (body : Digest) : Deci
 
 def record (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
     (pos : Pos) (result : Result) (writes : List (TableRef × Iid)) : State Result :=
-  match admit s ticket t body with
+  match answer s ticket t body with
   | .execute => fun k => if k = ticket.key then some (.intact pos ticket.expiresAt body result writes) else s k
   | _ => s
 
@@ -985,60 +985,60 @@ theorem first_execution_records_receipt (s : State Result) (ticket : Ticket) (t 
     (body : Digest) (pos : Pos) (result : Result) (writes : List (TableRef × Iid))
     (unused : s ticket.key = none) (openWindow : t < ticket.expiresAt) :
     record s ticket t body pos result writes ticket.key = some (.intact pos ticket.expiresAt body result writes) := by
-  simp [record, admit, unused, Int.not_le.mpr openWindow]
+  simp [record, answer, unused, Int.not_le.mpr openWindow]
 
 theorem record_preserves_existing (s : State Result) (ticket : Ticket) (t : Time)
     (body : Digest) (pos : Pos) (result : Result) (writes : List (TableRef × Iid))
     (known : s ticket.key = some saved) : record s ticket t body pos result writes = s := by
   by_cases expired : saved.expiresAt ≤ t
-  · simp [record, admit, known, expired]
+  · simp [record, answer, known, expired]
   · cases saved with
-    | redacted => simp [record, admit, known, expired]
+    | redacted => simp [record, answer, known, expired]
     | intact _ _ original _ _ =>
-      by_cases same : body = original <;> simp [record, admit, known, expired, same]
+      by_cases same : body = original <;> simp [record, answer, known, expired, same]
 
 theorem reply_identifies_committed_receipt (s : State Result) (ticket : Ticket) (t : Time)
-    (body : Digest) (reply : admit s ticket t body = .original pos result) :
+    (body : Digest) (reply : answer s ticket t body = .original pos result) :
     ∃ expires writes, s ticket.key = some (.intact pos expires body result writes) := by
   cases known : s ticket.key with
   | none =>
-    by_cases expired : ticket.expiresAt ≤ t <;> simp [admit, known, expired] at reply
+    by_cases expired : ticket.expiresAt ≤ t <;> simp [answer, known, expired] at reply
   | some saved =>
     cases saved with
     | redacted _ expires _ =>
-      by_cases expired : expires ≤ t <;> simp [admit, known, Record.expiresAt, expired] at reply
+      by_cases expired : expires ≤ t <;> simp [answer, known, Record.expiresAt, expired] at reply
     | intact savedPos expires savedBody savedResult writes =>
       by_cases expired : expires ≤ t
-      · simp [admit, known, Record.expiresAt, expired] at reply
+      · simp [answer, known, Record.expiresAt, expired] at reply
       · by_cases sameBody : body = savedBody
         · subst savedBody
-          simp [admit, known, Record.expiresAt, expired] at reply
+          simp [answer, known, Record.expiresAt, expired] at reply
           obtain ⟨rfl, rfl⟩ := reply
           exact ⟨expires, writes, rfl⟩
-        · simp [admit, known, Record.expiresAt, expired, sameBody] at reply
+        · simp [answer, known, Record.expiresAt, expired, sameBody] at reply
 
 theorem retry_one_effect (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
     (original : s ticket.key = some (.intact pos expires body result writes)) (openWindow : t < expires) :
-    admit s ticket t body = .original pos result ∧
+    answer s ticket t body = .original pos result ∧
       ∀ p next affected, record s ticket t body p next affected = s := by
-  have retry : admit s ticket t body = .original pos result := by
-    simp [admit, original, Record.expiresAt, Int.not_le.mpr openWindow]
+  have retry : answer s ticket t body = .original pos result := by
+    simp [answer, original, Record.expiresAt, Int.not_le.mpr openWindow]
   exact ⟨retry, fun _ _ _ => by simp [record, retry]⟩
 
 theorem retry_conflict_preserves_receipt (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
     (original : s ticket.key = some (.intact pos expires originalBody result writes))
     (openWindow : t < expires) (different : body ≠ originalBody) :
-    admit s ticket t body = .conflict ∧
+    answer s ticket t body = .conflict ∧
       ∀ p next affected, record s ticket t body p next affected = s := by
-  have refused : admit s ticket t body = .conflict := by
-    simp [admit, original, Record.expiresAt, Int.not_le.mpr openWindow, different]
+  have refused : answer s ticket t body = .conflict := by
+    simp [answer, original, Record.expiresAt, Int.not_le.mpr openWindow, different]
   exact ⟨refused, fun _ _ _ => by simp [record, refused]⟩
 
 theorem retry_expired_refused (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
     (expired : (s ticket.key).elim ticket.expiresAt Record.expiresAt ≤ t) :
-    admit s ticket t body = .expired ∧ ∀ p result writes, record s ticket t body p result writes = s := by
-  have refused : admit s ticket t body = .expired := by
-    cases existing : s ticket.key <;> simp_all [admit]
+    answer s ticket t body = .expired ∧ ∀ p result writes, record s ticket t body p result writes = s := by
+  have refused : answer s ticket t body = .expired := by
+    cases existing : s ticket.key <;> simp_all [answer]
   exact ⟨refused, fun _ _ _ => by simp [record, refused]⟩
 
 abbrev RetryUnverifiableDefinite (admission : Digest → Decision Result)
@@ -1049,10 +1049,10 @@ abbrev RetryUnverifiableDefinite (admission : Digest → Decision Result)
 
 theorem retry_unverifiable_definite (s : State Result) (ticket : Ticket) (t : Time)
     (redacted : s ticket.key = some (.redacted pos expires result)) (openWindow : t < expires) :
-    RetryUnverifiableDefinite (admit s ticket t) (record s ticket t) s pos := by
+    RetryUnverifiableDefinite (answer s ticket t) (record s ticket t) s pos := by
   intro body
-  have refused : admit s ticket t body = .unverifiable pos := by
-    simp [admit, redacted, Record.expiresAt, Int.not_le.mpr openWindow]
+  have refused : answer s ticket t body = .unverifiable pos := by
+    simp [answer, redacted, Record.expiresAt, Int.not_le.mpr openWindow]
   exact ⟨refused, fun _ _ _ => by simp [record, refused]⟩
 
 theorem erase_redacts_receipt (s : State Result) (scope : EraseScope) (bound : Pos)

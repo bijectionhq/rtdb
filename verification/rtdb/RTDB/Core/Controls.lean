@@ -280,7 +280,7 @@ private def redacted : Resolve.Receipt.State Unit := fun _ => some (.redacted 3 
 private def ticket : Resolve.Receipt.Ticket := ⟨⟨"principal", "retry"⟩, 10⟩
 
 private def redactedRetryClaimsSuccess (body : Digest) : Resolve.Receipt.Decision Unit :=
-  match Resolve.Receipt.admit redacted ticket 9 body with
+  match Resolve.Receipt.answer redacted ticket 9 body with
   | .unverifiable pos => .original pos ()
   | decision => decision
 

@@ -28,7 +28,7 @@ theorem provisioned_retry_keeps_first_outcome
       some (.intact pos expires body result writes))
     (openWindow : now < expires) :
     let ticket : Resolve.Receipt.Ticket := ⟨authorKey encode retry retryKey, retryExpiry⟩
-    Resolve.Receipt.admit receipts ticket now body = .original pos result ∧
+    Resolve.Receipt.answer receipts ticket now body = .original pos result ∧
       ∀ p received affected, Resolve.Receipt.record receipts ticket now body p received affected = receipts := by
   let ticket : Resolve.Receipt.Ticket := ⟨authorKey encode retry retryKey, retryExpiry⟩
   have samePrincipal := ((shared.aAuth retryCap retry retryAccepted).1.trans retryProvisioned).trans
