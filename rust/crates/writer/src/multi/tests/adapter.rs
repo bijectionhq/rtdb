@@ -90,16 +90,16 @@ fn family_place(name: &[u8]) -> Vec<u8> {
 }
 
 /// A put of the adapter row named `name` at its [`family_place`], carrying `units`.
-fn put_in_family(name: &[u8], value: &[u8], units: &[&[u8]]) -> adapter::Op {
+fn put_in_family(name: &[u8], value: &[u8], units: &[&[u8]]) -> adapter::Mutation {
     let mut op = adapter_put(name, value, units);
-    if let adapter::Op::Put { row, .. } = &mut op {
+    if let adapter::Mutation::Put { row, .. } = &mut op {
         row.place = family_place(name);
     }
     op
 }
 
-fn delete_in_family(name: &[u8]) -> adapter::Op {
-    adapter::Op::Delete { table: adapter_table(), place: family_place(name), id: name.to_vec() }
+fn delete_in_family(name: &[u8]) -> adapter::Mutation {
+    adapter::Mutation::Delete { table: adapter_table(), place: family_place(name), id: name.to_vec() }
 }
 
 /// The census group `name` of the adapter rows `selector` admits.
@@ -1300,7 +1300,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     let row = RowAddress { table: key.table.clone(), row_key: key.bytes.to_vec() };
     let request = submission(&cell, &writer, 1, vec![], vec![
         put_value(b"seat", b"standing"),
-        adapter::Op::RowDeadline(adapter::RowDeadlineEdit {
+        adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
             address: adapter::RowDeadlineAddress { key: key.clone(), role: "expire".into() },
             edit: Edit::Set { at_micros: 10_000 },
         }),
@@ -1379,7 +1379,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
 
     let row_key = deadline_key(b"seat");
     let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
-    let edit_op = |role: &str, edit: Edit| adapter::Op::RowDeadline(adapter::RowDeadlineEdit {
+    let edit_op = |role: &str, edit: Edit| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
         address: adapter::RowDeadlineAddress { key: row_key.clone(), role: role.into() },
         edit,
     });

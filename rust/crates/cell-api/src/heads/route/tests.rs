@@ -358,14 +358,14 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         database_id: rtdb_budget::kernel::log_database_id(parent.into_bytes()).0,
         retry_key: vec![1; 16], guards: Vec::new(),
         ops: vec![
-            rtdb_tx::adapter_request::Op::Define(rtdb_tx::typed::model::TableDef {
+            rtdb_tx::adapter_request::Mutation::Define(rtdb_tx::typed::model::TableDef {
                 table: table.clone(),
                 columns: vec![rtdb_tx::typed::model::ColumnDef {
                     name: "v".to_owned(), ty: rtdb_tx::typed::model::ColumnType::Utf8, nullable: true, backfill: None,
                 }],
                 indexes: Vec::new(), valid_time: false, expires: false,
             }),
-            rtdb_tx::adapter_request::Op::Put {
+            rtdb_tx::adapter_request::Mutation::Put {
                 table,
                 row: rtdb_tx::adapter_request::PutRow {
                     id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
@@ -753,14 +753,14 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         database_id: rtdb_budget::kernel::log_database_id(db.into_bytes()).0,
         retry_key: vec![1; 16], guards: Vec::new(),
         ops: vec![
-            rtdb_tx::adapter_request::Op::Define(rtdb_tx::typed::model::TableDef {
+            rtdb_tx::adapter_request::Mutation::Define(rtdb_tx::typed::model::TableDef {
                 table: table.clone(),
                 columns: vec![rtdb_tx::typed::model::ColumnDef {
                     name: "v".to_owned(), ty: rtdb_tx::typed::model::ColumnType::Utf8, nullable: true, backfill: None,
                 }],
                 indexes: Vec::new(), valid_time: false, expires: false,
             }),
-            rtdb_tx::adapter_request::Op::Put {
+            rtdb_tx::adapter_request::Mutation::Put {
                 table,
                 row: rtdb_tx::adapter_request::PutRow {
                     id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),

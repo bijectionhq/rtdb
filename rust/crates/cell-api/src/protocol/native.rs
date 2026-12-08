@@ -228,7 +228,7 @@ pub fn lower_data_submit(
 /// writer by these ([`tx::erases_only`]), as the writer classifies the submit it lowers.
 pub fn lower_submit_branches(
     request: &proto::SubmitRequest,
-) -> Result<(Vec<tx::Op>, Option<tx::Alternative>), DataSubmitError> {
+) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
     use proto::alternative::Condition;
 
     let invalid = || invalid_request_status("invalid adapter submission");
@@ -290,7 +290,7 @@ fn permit(digest: &[u8]) -> Result<[u8; 32], Status> {
 }
 
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
-fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<Row>>) -> Result<tx::Op, Status> {
+fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<Row>>) -> Result<tx::Mutation, Status> {
     use proto::commit_term::Term;
     use rtdb_tx::typed::model::{EXPIRES, VALID_FROM, VALID_TO};
 
@@ -328,7 +328,7 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<Row>>) -> Result<t
             }
         }
     }
-    Ok(tx::Op::Put { table, row: put_row })
+    Ok(tx::Mutation::Put { table, row: put_row })
 }
 
 fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEdit, Status> {
@@ -354,28 +354,28 @@ fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEd
 fn lower_mutations(
     mutations: &[proto::Mutation],
     rows: &BTreeMap<TableName, Vec<Row>>,
-) -> Result<Vec<tx::Op>, DataSubmitError> {
+) -> Result<Vec<tx::Mutation>, DataSubmitError> {
     use proto::mutation::Op;
 
     mutations
         .iter()
         .map(|mutation| match &mutation.op {
-            Some(Op::Define(def)) => Ok(tx::Op::Define(typed_wire::definition(def)?)),
-            Some(Op::DropTable(drop)) => Ok(tx::Op::Drop {
+            Some(Op::Define(def)) => Ok(tx::Mutation::Define(typed_wire::definition(def)?)),
+            Some(Op::DropTable(drop)) => Ok(tx::Mutation::DropTable {
                 table: typed_wire::table(drop.table.as_ref())?,
                 permit: permit(&drop.permit_digest)?,
             }),
             Some(Op::Put(put)) => Ok(lower_put(put, rows)?),
-            Some(Op::Delete(row)) => Ok(tx::Op::Delete {
+            Some(Op::Delete(row)) => Ok(tx::Mutation::Delete {
                 table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
             }),
-            Some(Op::Add(add)) => Ok(tx::Op::Add(lower_add(add)?)),
-            Some(Op::Erase(erase)) => Ok(tx::Op::Erase(tx::EraseUnits {
+            Some(Op::Add(add)) => Ok(tx::Mutation::Add(lower_add(add)?)),
+            Some(Op::Erase(erase)) => Ok(tx::Mutation::Erase(tx::EraseUnits {
                 units: erase.units.iter().map(|unit| unit.to_vec()).collect(),
                 permit: permit(&erase.permit_digest)?,
                 hold: erase.hold.as_ref().map(|hold| tx::Hold { id: hold.id.to_vec(), place: hold.place.to_vec() }),
             })),
-            Some(Op::RowDeadline(edit)) => Ok(tx::Op::RowDeadline(lower_row_deadline(edit)?)),
+            Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
         })

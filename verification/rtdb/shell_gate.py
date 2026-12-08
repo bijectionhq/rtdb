@@ -6047,7 +6047,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "suspension", "transaction admission requires erase only operations", classify,
             # (a) any submit containing an erase classifies as erasure, which lets its writes through;
-            (classify.replace(shared, "submit.all_ops().any(|op| matches!(op, rtdb_tx::adapter_request::Op::Erase(_)))"),
+            (classify.replace(shared, "submit.all_ops().any(|op| matches!(op, rtdb_tx::adapter_request::Mutation::Erase(_)))"),
              # (b) an erase-only submit classifies as a write, which blocks erasure;
              classify.replace("if erase_only { RequestKind::Erasure }", "if erase_only { RequestKind::Write }"),
              # an otherwise branch would pass as erasure;
@@ -6055,7 +6055,7 @@ class ShellTests(unittest.TestCase):
              # the writer classifies by a predicate of its own, which diverges from the wake's (the conditions, the
              # empty submit and the alternative branch are bound on the shared function itself).
              classify.replace(shared, "!submit.ops.is_empty() && submit.all_adds().next().is_none() && "
-                                      "submit.all_ops().all(|op| matches!(op, rtdb_tx::adapter_request::Op::Erase(_)))")),
+                                      "submit.all_ops().all(|op| matches!(op, rtdb_tx::adapter_request::Mutation::Erase(_)))")),
         )
         default = "let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };"
         self.check_rejected_replacements(
@@ -6283,14 +6283,14 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             # A client put on a suspended database classified as erasure-derived: a submit with any erase derives;
             ("crate::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref());",
-             "submit.all_ops().any(|op| matches!(op, Op::Erase(_)));"),
+             "submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));"),
             # an otherwise branch derives;
             ("let erase_only = request.otherwise.is_empty() && crate::adapter_request::erases_only(",
              "let erase_only = crate::adapter_request::erases_only("),
             # or any submit derives.
             ("if !erase_only { return None; }", "let _ = erase_only;"),
             # Held copies derived without a hold.
-            ("if submit.all_ops().any(|op| matches!(op, Op::Erase(erase) if erase.hold.is_some())) {", "if true {"),
+            ("if submit.all_ops().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {", "if true {"),
             # Every put in an erase-only record is derived, whatever its table.
             ("!matches!(effect, Effect::Put { table, .. } if derived.contains(table))", "!matches!(effect, Effect::Put { .. })"),
             # The defect: no put is ever derived, so the backstop refuses the erase's change entries and held copies.
@@ -6352,7 +6352,7 @@ class ShellTests(unittest.TestCase):
         law = "a submit erases only when it has an operation and every operation of either branch erases"
         for original, replacement in (
             # Any submit containing an erase, a write beside it included, would wake and be admitted for erasure;
-            ("every().all(|op| matches!(op, Op::Erase(_)))", "every().any(|op| matches!(op, Op::Erase(_)))"),
+            ("every().all(|op| matches!(op, Mutation::Erase(_)))", "every().any(|op| matches!(op, Mutation::Erase(_)))"),
             # the alternative's operations unread;
             ("let every = || ops.iter().chain(on_false);", "let every = || ops.iter();"),
             # an adding condition, or a submit with no operation, taken for erasure;
@@ -6370,7 +6370,7 @@ class ShellTests(unittest.TestCase):
              "let (ops, alternative) = lower_submit_branches(&request).ok().filter(|_| !request.mutations.is_empty())?;"),
             # the wake classifies by a predicate of its own;
             ("rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
-             "(!ops.is_empty() && ops.iter().all(|op| matches!(op, rtdb_tx::adapter_request::Op::Erase(_)))).then_some(WriterPurpose::Erasure)"),
+             "(!ops.is_empty() && ops.iter().all(|op| matches!(op, rtdb_tx::adapter_request::Mutation::Erase(_)))).then_some(WriterPurpose::Erasure)"),
             # or reads the frame some other way than the writer's lowering.
             ("let (ops, alternative) = lower_submit_branches(&request).ok()?;",
              "let (ops, alternative) = (Vec::new(), None::<rtdb_tx::adapter_request::Alternative>);"),

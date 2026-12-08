@@ -290,7 +290,7 @@ mod tests {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
         use rtdb_store::register::Cell;
         use crate::test_support::placed_cell::PlacedCell;
-        use rtdb_tx::adapter_request::{Op, PutRow, Submit, Term};
+        use rtdb_tx::adapter_request::{Mutation, PutRow, Submit, Term};
         use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
@@ -412,14 +412,14 @@ mod tests {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
             ops: vec![
-                Op::Define(TableDef {
+                Mutation::Define(TableDef {
                     table: table.clone(),
                     columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
                     indexes: Vec::new(),
                     valid_time: false,
                     expires: false,
                 }),
-                Op::Put {
+                Mutation::Put {
                     table,
                     row: PutRow {
                         id: b"seat".to_vec(),
@@ -580,7 +580,7 @@ mod tests {
         use crate::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
         use rtdb_value::coord::TerminalCut;
         use crate::test_support::placed_cell::PlacedCell;
-        use rtdb_tx::adapter_request::{Op, PutRow, Submit, Term};
+        use rtdb_tx::adapter_request::{Mutation, PutRow, Submit, Term};
         use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
@@ -627,14 +627,14 @@ mod tests {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
             ops: vec![
-                Op::Define(TableDef {
+                Mutation::Define(TableDef {
                     table: table.clone(),
                     columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
                     indexes: Vec::new(),
                     valid_time: false,
                     expires: false,
                 }),
-                Op::Put {
+                Mutation::Put {
                     table,
                     row: PutRow {
                         id: b"seat".to_vec(),
@@ -764,7 +764,7 @@ mod tests {
         };
         use rtdb_log::deadline::row::{Armed, Slot};
         use crate::test_support::placed_cell::PlacedCell;
-        use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Op, PutRow, Submit, Term};
+        use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term};
         use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
@@ -821,7 +821,7 @@ mod tests {
         let row_key = rtdb_format::place::row_key(b"home", b"seat");
         let key = Key { table: table.table_ref(), bytes: Bytes::from(row_key.clone()) };
         let row = RowAddress { table: table.table_ref(), row_key };
-        let edit_op = |role: &str, edit: Edit| Op::RowDeadline(adapter::RowDeadlineEdit {
+        let edit_op = |role: &str, edit: Edit| Mutation::RowDeadline(adapter::RowDeadlineEdit {
             address: adapter::RowDeadlineAddress { key: key.clone(), role: role.into() },
             edit,
         });
@@ -832,14 +832,14 @@ mod tests {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![1; 16], guards: vec![], alternative: None,
             ops: vec![
-                Op::Define(TableDef {
+                Mutation::Define(TableDef {
                     table: table.clone(),
                     columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
                     indexes: Vec::new(),
                     valid_time: false,
                     expires: false,
                 }),
-                Op::Put {
+                Mutation::Put {
                     table,
                     row: PutRow {
                         id: b"seat".to_vec(),

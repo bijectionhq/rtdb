@@ -85,7 +85,7 @@ inductive Kind where
   | publication
   deriving DecidableEq
 
-/-- A typed submit's operation (`adapter_request::Op`), by what the classification reads. -/
+/-- A typed submit's operation (`adapter_request::Mutation`), by what the classification reads. -/
 inductive Op where
   | erase (hold : Bool)
   | add

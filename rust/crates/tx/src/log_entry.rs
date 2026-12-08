@@ -397,7 +397,7 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
 pub(crate) fn erasure_derived_tables(
     request: &crate::transact::GuardedWrite, effects: &[Effect],
 ) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
-    use crate::{adapter_request::Op, typed::{index::{self, Index}, model::{TableName, held_table}}};
+    use crate::{adapter_request::Mutation, typed::{index::{self, Index}, model::{TableName, held_table}}};
     let (_, submit) = request.adapter_submit()?;
     let erase_only = request.otherwise.is_empty() && crate::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref());
     if !erase_only { return None; }
@@ -407,7 +407,7 @@ pub(crate) fn erasure_derived_tables(
         }
         _ => None,
     }).collect();
-    if submit.all_ops().any(|op| matches!(op, Op::Erase(erase) if erase.hold.is_some())) {
+    if submit.all_ops().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {
         let held = held_table();
         tables.insert(held.table.table_ref());
         tables.extend(Index::ALL.map(|kind| kind.of(&held.table)));

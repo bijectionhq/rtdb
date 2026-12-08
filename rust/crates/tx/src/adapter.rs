@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
-use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Lineage, Op, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
+use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use crate::adapter_request::{IndexWrite, UnitVersion};
 use crate::typed::{cells, index, model::{held_table, hold_unit, ColumnType, Row, TableDef, TableName, ValidTime, Value}};
 use rtdb_format::place::row_key;
@@ -209,7 +209,7 @@ fn conditional_assertions(view: &impl Predecessor, head: Head, assertions: &[Gua
     Ok(passed.then(Vec::new))
 }
 
-fn selected<'a>(view: &impl Predecessor, head: Head, submit: &'a Submit) -> Result<(Branch, Vec<Write>, &'a [Op]), Refusal> {
+fn selected<'a>(view: &impl Predecessor, head: Head, submit: &'a Submit) -> Result<(Branch, Vec<Write>, &'a [Mutation]), Refusal> {
     let mut checks = Vec::with_capacity(submit.guards.len());
     for (index, guard) in submit.guards.iter().enumerate() {
         match guard_conflict(view, head, guard, index) {
@@ -469,7 +469,7 @@ fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>,
     Ok(())
 }
 
-fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops: &[Op], identity: BatchIdentity<'_>) -> Result<BatchOutcome, Refusal> {
+fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops: &[Mutation], identity: BatchIdentity<'_>) -> Result<BatchOutcome, Refusal> {
     let mut overlay = Overlay { view, defs: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
     let mut writes = Vec::with_capacity(initial.len());
     for write in initial { append(&mut overlay, &mut writes, write)?; }
@@ -480,7 +480,7 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         let mut emitted = Vec::new();
         match op {
-            Op::Define(def) => {
+            Mutation::Define(def) => {
                 // Guests define `app` tables and the kernel its own `sys` tables; the built-in `sys.held` is never redefined.
                 if def.table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
                 def.validate().map_err(|_| Refusal::InvalidMutation { mutation })?;
@@ -506,24 +506,24 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
                     None => emitted.push(Write::Define { def: def.clone(), lineage: Lineage::Fresh }),
                 }
             }
-            Op::Drop { table, .. } => {
+            Mutation::DropTable { table, .. } => {
                 let current = overlay.defined(table)?;
                 if *table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
                 emitted.extend(index_drops(&current, None));
                 emitted.push(Write::Drop(table.clone()));
             }
-            Op::Put { table, row } => {
+            Mutation::Put { table, row } => {
                 let def = overlay.defined(table)?;
                 emitted.push(Write::Put { table: table.clone(), row: identity.row(&def, row, mutation)? });
             }
-            Op::Delete { table, place, id } => {
+            Mutation::Delete { table, place, id } => {
                 overlay.defined(table)?;
                 let key = row_key(place, id);
                 if overlay.row(table, &key)?.is_some() {
                     emitted.push(Write::Delete { table: table.clone(), key });
                 }
             }
-            Op::Add(add) => {
+            Mutation::Add(add) => {
                 let def = overlay.defined(&add.table)?;
                 int64_column(&def, &add.column, mutation)?;
                 if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
@@ -541,7 +541,7 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
                     emitted.push(Write::Put { table: add.table.clone(), row: added_row(current.as_ref(), add, before + delta) });
                 }
             }
-            Op::Erase(erase) => {
+            Mutation::Erase(erase) => {
                 // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
                 if !view.family_root() { return Err(Refusal::InvalidMutation { mutation }); }
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
@@ -564,7 +564,7 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
                 }
                 erasures.push(erasure_id(identity.position, ordinal));
             }
-            Op::RowDeadline(edit) => {
+            Mutation::RowDeadline(edit) => {
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
             }
         }

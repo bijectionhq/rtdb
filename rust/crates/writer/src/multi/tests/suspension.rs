@@ -21,10 +21,10 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
         retry_key: vec![5; 16],
         guards: vec![],
         ops: vec![
-            rtdb_tx::adapter_request::Op::Erase(rtdb_tx::adapter_request::EraseUnits {
+            rtdb_tx::adapter_request::Mutation::Erase(rtdb_tx::adapter_request::EraseUnits {
                 units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None,
             }),
-            rtdb_tx::adapter_request::Op::Delete {
+            rtdb_tx::adapter_request::Mutation::Delete {
                 table: rtdb_tx::typed::model::TableName { schema: "public".into(), name: "notes".into() },
                 place: b"tenant".to_vec(), id: b"a".to_vec(),
             },
@@ -45,16 +45,16 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
 /// with the epoch still checked; a grant without erase rights, a mixed submit and a write stay refused.
 #[tokio::test]
 async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() {
-    use rtdb_tx::adapter_request::{EraseUnits, Op, Submit};
+    use rtdb_tx::adapter_request::{EraseUnits, Mutation, Submit};
     let cell = Cell::new();
     let (writer, fence) = suspended_writer(&cell).await;
     let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
-    let typed = |ops: Vec<Op>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
+    let typed = |ops: Vec<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
         database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
         retry_key: vec![6; 16], guards: vec![], ops, alternative: None, within: None,
     });
-    let erase = || Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None });
-    let delete = || Op::Delete {
+    let erase = || Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None });
+    let delete = || Mutation::Delete {
         table: rtdb_tx::typed::model::TableName { schema: "public".into(), name: "notes".into() },
         place: b"tenant".to_vec(), id: b"a".to_vec(),
     };
@@ -185,7 +185,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
         database_id,
         retry_key: vec![9; 16],
         guards: vec![],
-        ops: vec![rtdb_tx::adapter_request::Op::Erase(rtdb_tx::adapter_request::EraseUnits {
+        ops: vec![rtdb_tx::adapter_request::Mutation::Erase(rtdb_tx::adapter_request::EraseUnits {
             units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None,
         })],
         alternative: None,

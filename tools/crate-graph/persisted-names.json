@@ -5555,6 +5555,13 @@
    "Method::trust",
    "Metric::wgs84-fixed-latitude-equirectangular-v1",
    "Metric::wgs84-linear-geodesic-v1",
+   "Mutation::Add",
+   "Mutation::Define",
+   "Mutation::Delete",
+   "Mutation::DropTable",
+   "Mutation::Erase",
+   "Mutation::Put",
+   "Mutation::RowDeadline",
    "NameGone::Dropped",
    "NameGone::Lost",
    "NameGone::Moved",
@@ -5570,13 +5577,6 @@
    "NotFoundKind::missing-object",
    "NotFoundKind::not-found",
    "NotFoundKind::table",
-   "Op::Add",
-   "Op::Define",
-   "Op::Delete",
-   "Op::Drop",
-   "Op::Erase",
-   "Op::Put",
-   "Op::RowDeadline",
    "OrderKey::Binary",
    "OrderKey::Bool",
    "OrderKey::Day",
@@ -8574,6 +8574,18 @@
     "error.code rtdb.catalog/fold-meta"
    ],
    "reason": "bx-image (Pass B \u00a73.4): the root image is the head's register snapshots (Head::snapshots), so the CBOR FoldMetaWire encoding and its rtdb.catalog/fold-meta encode fault are deleted; the head's cut is recorded as the new rtdb.fold.HeadCutSnapshot family, and a register restored at its absent state is refused rtdb.history/absent-snapshot"
+  },
+  {
+   "names": [
+    "serde.variant Op::Add",
+    "serde.variant Op::Define",
+    "serde.variant Op::Delete",
+    "serde.variant Op::Drop",
+    "serde.variant Op::Erase",
+    "serde.variant Op::Put",
+    "serde.variant Op::RowDeadline"
+   ],
+   "reason": "ex-transact-2: the adapter batch's adapter_request::Op is renamed Mutation (Op::Drop -> Mutation::DropTable) to match rtdb.data.v1 Mutation.op and pass A \u00a72 'Mutation'; variant order is unchanged, so the bincode record bytes are unchanged"
   }
  ]
 }

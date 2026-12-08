@@ -95,8 +95,8 @@ fn table() -> TableName {
     TableName::new("app", "rows").unwrap()
 }
 
-fn define() -> adapter::Op {
-    adapter::Op::Define(TableDef {
+fn define() -> adapter::Mutation {
+    adapter::Mutation::Define(TableDef {
         table: table(),
         columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: Vec::new(),
@@ -105,8 +105,8 @@ fn define() -> adapter::Op {
     })
 }
 
-fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Op {
-    adapter::Op::Put {
+fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
+    adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
             id: id.to_vec(),
@@ -120,12 +120,12 @@ fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Op {
     }
 }
 
-fn delete(id: &[u8]) -> adapter::Op {
-    adapter::Op::Delete { table: table(), place: PLACE.to_vec(), id: id.to_vec() }
+fn delete(id: &[u8]) -> adapter::Mutation {
+    adapter::Mutation::Delete { table: table(), place: PLACE.to_vec(), id: id.to_vec() }
 }
 
-fn erase(unit: &[u8]) -> adapter::Op {
-    adapter::Op::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None })
+fn erase(unit: &[u8]) -> adapter::Mutation {
+    adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None })
 }
 
 /// Each event of the page as (position, id, kind).

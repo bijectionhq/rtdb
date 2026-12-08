@@ -126,14 +126,14 @@ fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
 /// origin, the record's own erase-only submit, so the erase records while suspended; a client's put never is.
 #[test]
 fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_unbroken() {
-    use crate::adapter_request::{EraseUnits, Hold, Op as TypedOp, Submit};
+    use crate::adapter_request::{EraseUnits, Hold, Mutation as AdapterMutation, Submit};
     use crate::typed::{index::{self, Index}, model::{TableName, held_table}};
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let held = held_table();
-    let typed = |ops: Vec<TypedOp>| GuardedWrite::adapter([4; 32], Submit {
+    let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
         database_id: [1; 32], retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None,
     });
-    let erase = |hold: bool| TypedOp::Erase(EraseUnits {
+    let erase = |hold: bool| AdapterMutation::Erase(EraseUnits {
         units: [b"subject".to_vec()].into(), permit: [7; 32],
         hold: hold.then(|| Hold { id: b"hold".to_vec(), place: b"home".to_vec() }),
     });
@@ -155,7 +155,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(notes.table_ref())]), "a put of the erased table");
     assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(TableRef::new("public", "other$changes"))]),
         "the change entry of a table the record does not erase");
-    let client = TypedOp::Put { table: held.table.clone(), row: crate::adapter_request::PutRow {
+    let client = AdapterMutation::Put { table: held.table.clone(), row: crate::adapter_request::PutRow {
         id: b"a".to_vec(), place: b"home".to_vec(), units: Default::default(),
         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
     } };

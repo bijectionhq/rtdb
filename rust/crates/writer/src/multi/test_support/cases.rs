@@ -191,9 +191,9 @@ macro_rules! writer_case_helpers {
         }
 
         /// A put of the adapter row `id` holding `value`, carrying `units`.
-        pub(super) fn adapter_put(id: &[u8], value: &[u8], units: &[&[u8]]) -> rtdb_tx::adapter_request::Op {
+        pub(super) fn adapter_put(id: &[u8], value: &[u8], units: &[&[u8]]) -> rtdb_tx::adapter_request::Mutation {
             use rtdb_tx::adapter_request as adapter;
-            adapter::Op::Put {
+            adapter::Mutation::Put {
                 table: adapter_table(),
                 row: adapter::PutRow {
                     id: id.to_vec(),
@@ -220,7 +220,7 @@ macro_rules! writer_case_helpers {
                 database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: vec![retry; 16],
                 guards: vec![],
-                ops: vec![adapter::Op::Define(adapter_definition()), adapter_put(key, b"kept", &[])],
+                ops: vec![adapter::Mutation::Define(adapter_definition()), adapter_put(key, b"kept", &[])],
                 alternative: None,
                 within: None,
             };
@@ -264,7 +264,7 @@ macro_rules! typed_submission_fixture {
         const DEFINE_RETRY: u8 = 0xd0;
 
         /// A submission of `ops` under `guards`, with the cell clock moved just after the writer's head.
-        fn submission(cell: &Cell, writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
+        fn submission(cell: &Cell, writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> adapter::Submit {
             let next = writer.head().cut().system_time.0.max(0) + 1;
             cell.reach(next);
             adapter::Submit {
@@ -277,26 +277,26 @@ macro_rules! typed_submission_fixture {
             }
         }
 
-        fn define() -> adapter::Op {
-            adapter::Op::Define(adapter_definition())
+        fn define() -> adapter::Mutation {
+            adapter::Mutation::Define(adapter_definition())
         }
 
-        fn put_value(id: &[u8], value: &[u8]) -> adapter::Op {
+        fn put_value(id: &[u8], value: &[u8]) -> adapter::Mutation {
             adapter_put(id, value, &[])
         }
 
         /// A put of `id` whose version carries the erasure unit `unit`.
-        fn put_unit(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Op {
+        fn put_unit(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
             adapter_put(id, value, &[unit])
         }
 
-        fn delete(id: &[u8]) -> adapter::Op {
-            adapter::Op::Delete { table: adapter_table(), place: ADAPTER_PLACE.to_vec(), id: id.to_vec() }
+        fn delete(id: &[u8]) -> adapter::Mutation {
+            adapter::Mutation::Delete { table: adapter_table(), place: ADAPTER_PLACE.to_vec(), id: id.to_vec() }
         }
 
         /// A bounded add of `delta` to the counter column of the adapter row `id`.
-        fn add(id: &[u8], delta: i64, min: i64, max: i64, overflow: adapter::Overflow) -> adapter::Op {
-            adapter::Op::Add(adapter::BoundedAdd {
+        fn add(id: &[u8], delta: i64, min: i64, max: i64, overflow: adapter::Overflow) -> adapter::Mutation {
+            adapter::Mutation::Add(adapter::BoundedAdd {
                 table: adapter_table(),
                 place: ADAPTER_PLACE.to_vec(),
                 id: id.to_vec(),
@@ -309,8 +309,8 @@ macro_rules! typed_submission_fixture {
         }
 
         /// Erases every version that carries `unit`.
-        fn erase_unit(unit: &[u8]) -> adapter::Op {
-            adapter::Op::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [7; 32], hold: None })
+        fn erase_unit(unit: &[u8]) -> adapter::Mutation {
+            adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [7; 32], hold: None })
         }
 
         /// The adapter rows at [`ADAPTER_PLACE`] that `filter` selects.

@@ -7,7 +7,7 @@ use rtdb_store::register::{Db, Pool};
 use crate::due::RowDeadlineDue;
 use rtdb_tx::{
     adapter::{BatchOutcome, SubmitFrame},
-    adapter_request::{Branch, Op, RowDeadlineEdit, RowDeadlineEdited},
+    adapter_request::{Branch, Mutation, RowDeadlineEdit, RowDeadlineEdited},
     transact::{Effect, TransactionRecord},
 };
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::EntityId};
@@ -38,7 +38,7 @@ impl DeadlineEdits {
             Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_frame)?.on_false,
         };
         let edits = row_deadlines.iter().map(|receipt| {
-            let Some(Op::RowDeadline(edit)) = ops.get(receipt.mutation_ordinal as usize) else { return Err(invalid_frame()); };
+            let Some(Mutation::RowDeadline(edit)) = ops.get(receipt.mutation_ordinal as usize) else { return Err(invalid_frame()); };
             Ok((edit.clone(), receipt.clone()))
         }).collect::<Result<Vec<_>>>()?;
         Ok(Some(Self { edits, deleted }))

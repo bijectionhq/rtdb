@@ -448,7 +448,7 @@ def addOutcome (port : ProgramPort S V) (s : S) (ordinal : Nat) (add : CounterAd
     (delta : Int) : Run V :=
   ⟨addWrites port s add current delta, [⟨ordinal, delta⟩]⟩
 
-/-- `materialize`'s `Op::Add` arm: refuse inverted bounds, read the evolving counter, judge headroom or refusal
+/-- `materialize`'s `Mutation::Add` arm: refuse inverted bounds, read the evolving counter, judge headroom or refusal
 on it, then record the outcome. -/
 def addStep (port : ProgramPort S V) (s : S) (ordinal : Nat) (add : CounterAdd) : Except ProgramRefusal (Run V) :=
   if add.maximum.toInt < add.minimum.toInt then .error (.counterOutOfBounds add.cell)

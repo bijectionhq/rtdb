@@ -77,12 +77,12 @@ fn defined() -> View {
     View { definitions: [(table(), Defined::fresh(def()))].into(), ..View::default() }
 }
 
-fn submit(ops: Vec<Op>) -> Submit {
+fn submit(ops: Vec<Mutation>) -> Submit {
     Submit { database_id: DATABASE_ID.0, retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None }
 }
 
-fn put(id: &[u8], owner: &str) -> Op {
-    Op::Put {
+fn put(id: &[u8], owner: &str) -> Mutation {
+    Mutation::Put {
         table: table(),
         row: PutRow {
             id: id.to_vec(),
@@ -126,7 +126,7 @@ fn a_put_into_an_undefined_table_refuses_and_a_defined_one_writes_the_row() {
 
 #[test]
 fn a_definition_in_the_batch_admits_puts_after_it() {
-    let ops = vec![Op::Define(def()), put(b"a", "ada")];
+    let ops = vec![Mutation::Define(def()), put(b"a", "ada")];
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(ops)) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
     assert!(matches!(&writes[1], Write::Put { .. }));
@@ -158,7 +158,7 @@ fn an_unchanged_guard_conflicts_with_a_later_image_its_predicate_matches() {
 
 #[test]
 fn a_clamped_add_applies_what_fits_and_a_refusing_add_refuses_past_its_bound() {
-    let add = |overflow| Op::Add(BoundedAdd {
+    let add = |overflow| Mutation::Add(BoundedAdd {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: 7, min: 0, max: 5, overflow,
     });
     let BatchOutcome::Writes { adds, writes, .. } = outcome(&defined(), &submit(vec![add(Overflow::Clamp)])) else { panic!("writes") };
@@ -200,7 +200,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
         table: table(), version: VersionAt { system_from: Timestamp(at), ordinal: 0 }, row, origin: 2,
     };
     view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"subject"]), 40)];
-    let erase = Op::Erase(EraseUnits {
+    let erase = Mutation::Erase(EraseUnits {
         units: [b"subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), place: b"home".to_vec() }),
     });
     let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
@@ -221,9 +221,9 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
 fn a_put_carrying_more_than_sixty_four_units_refuses_and_sixty_four_write() {
     let units = |count: usize| (0..count).map(|unit| format!("unit-{unit}").into_bytes()).collect();
     let carrying = |count| {
-        let Op::Put { table, mut row } = put(b"a", "ada") else { unreachable!("a put") };
+        let Mutation::Put { table, mut row } = put(b"a", "ada") else { unreachable!("a put") };
         row.units = units(count);
-        Op::Put { table, row }
+        Mutation::Put { table, row }
     };
     assert!(matches!(decide(&defined(), &submit(vec![carrying(64)])), Ok(Resolution::Append(_))));
     assert_eq!(decide(&defined(), &submit(vec![carrying(65)])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
@@ -231,7 +231,7 @@ fn a_put_carrying_more_than_sixty_four_units_refuses_and_sixty_four_write() {
 
 #[test]
 fn an_erase_at_a_fork_refuses_and_at_the_family_root_erases() {
-    let erase = Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
     let forked = View { forked: true, ..defined() };
     assert_eq!(decide(&forked, &submit(vec![erase.clone()])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
     assert!(matches!(decide(&defined(), &submit(vec![erase])), Ok(Resolution::Append(_))));
@@ -251,9 +251,9 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         valid_time: false,
         expires: false,
     };
-    let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Op::Define(parts.clone())])) else { panic!("writes") };
+    let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
-    assert_eq!(decide(&View::default(), &submit(vec![Op::Define(crate::typed::model::held_table())])).unwrap_err(),
+    assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(crate::typed::model::held_table())])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 0 }, "sys.held is built in");
 
     let row = Row {
@@ -294,7 +294,7 @@ fn a_put_writes_its_ordered_index_entries_an_erase_erases_those_of_its_versions_
     view.unit_versions = vec![UnitVersion {
         table: table(), version: VersionAt { system_from: Timestamp(50), ordinal: 0 }, row: erased.clone(), origin: 2,
     }];
-    let erase = Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     let index_writes: Vec<&Write> = writes.iter().filter(|write| matches!(write, Write::Index(_))).collect();
     assert_eq!(index_writes, vec![&Write::Index(IndexWrite::Erase {
@@ -302,13 +302,13 @@ fn a_put_writes_its_ordered_index_entries_an_erase_erases_those_of_its_versions_
     })], "only the erased version's entry is erased");
     assert_ne!(entry(&erased), entry(&survivor), "a version with the same values and no erased unit keeps its own entry");
 
-    let drop = Op::Drop { table: table(), permit: [4; 32] };
+    let drop = Mutation::DropTable { table: table(), permit: [4; 32] };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![drop])) else { panic!("writes") };
     assert_eq!(writes, vec![Write::Index(IndexWrite::Drop { table: table(), index: "by_owner".to_owned() }), Write::Drop(table())]);
 
     let mut evolved = indexed.clone();
     evolved.indexes[0].kind = crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned(), "balance".to_owned()] };
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Op::Define(evolved)])) else { panic!("writes") };
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(evolved)])) else { panic!("writes") };
     assert!(matches!(writes.as_slice(), [Write::Index(IndexWrite::Drop { .. }), Write::Define { lineage: Lineage::Evolves { .. }, .. }]),
         "a changed index drops its entries and is declared anew");
 }
@@ -323,7 +323,7 @@ fn with_count(backfill: Option<Value>) -> TableDef {
 fn an_evolving_definition_adds_its_columns_at_the_batchs_position_and_keeps_earlier_ones() {
     let view = View { definitions: [(table(), Defined { def: def(), added: [("balance".to_owned(), 2)].into() })].into(), ..View::default() };
     let next = with_count(Some(Value::Int64(0)));
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Op::Define(next.clone())])) else { panic!("writes") };
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(next.clone())])) else { panic!("writes") };
     assert_eq!(writes, vec![Write::Define {
         def: next, lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: ["count".to_owned()].into() },
     }]);
@@ -332,15 +332,15 @@ fn an_evolving_definition_adds_its_columns_at_the_batchs_position_and_keeps_earl
 #[test]
 fn a_redefine_changing_a_backfill_is_refused_and_one_omitting_it_keeps_it() {
     let view = View { definitions: [(table(), Defined { def: with_count(Some(Value::Int64(0))), added: [("count".to_owned(), 2)].into() })].into(), ..View::default() };
-    assert_eq!(decide(&view, &submit(vec![Op::Define(with_count(Some(Value::Int64(1))))])).unwrap_err(),
+    assert_eq!(decide(&view, &submit(vec![Mutation::Define(with_count(Some(Value::Int64(1))))])).unwrap_err(),
         Refusal::IncompatibleDefinition { mutation: 0 });
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Op::Define(with_count(None))])) else { panic!("writes") };
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(with_count(None))])) else { panic!("writes") };
     assert!(writes.is_empty(), "omitting the backfill keeps it, so the definition is unchanged");
 }
 
 #[test]
 fn a_column_added_after_a_put_to_its_table_in_the_same_batch_is_refused() {
-    let ops = vec![put(b"a", "ada"), Op::Define(with_count(Some(Value::Int64(0))))];
+    let ops = vec![put(b"a", "ada"), Mutation::Define(with_count(Some(Value::Int64(0))))];
     assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 1 });
 }
 
@@ -348,15 +348,15 @@ fn a_column_added_after_a_put_to_its_table_in_the_same_batch_is_refused() {
 fn a_batch_s_definitions_take_effect_at_its_start_so_a_put_then_define_of_one_table_is_refused_and_other_orders_are_unchanged() {
     let mut noted = def();
     noted.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
-    let ops = vec![put(b"a", "ada"), Op::Define(noted.clone())];
+    let ops = vec![put(b"a", "ada"), Mutation::Define(noted.clone())];
     assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 1 });
 
-    let ops = vec![Op::Define(noted), put(b"a", "ada")];
+    let ops = vec![Mutation::Define(noted), put(b"a", "ada")];
     let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(ops)) else { panic!("writes") };
     assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { .. }, .. }, Write::Put { .. }]), "{writes:?}");
 
     let other = TableDef { table: TableName::new("app", "ledger").unwrap(), ..def() };
-    let ops = vec![put(b"a", "ada"), Op::Define(other.clone())];
+    let ops = vec![put(b"a", "ada"), Mutation::Define(other.clone())];
     let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(ops)) else { panic!("writes") };
     assert_eq!(writes, vec![
         Write::Put { table: table(), row: row(b"a", "ada", &[]) },

@@ -102,15 +102,15 @@ fn units(json: &Json) -> BTreeSet<Vec<u8>> {
     json.as_array().map(|units| units.iter().map(bytes).collect()).unwrap_or_default()
 }
 
-fn step(json: &Json) -> adapter::Op {
+fn step(json: &Json) -> adapter::Mutation {
     if let Some(delete) = json.get("delete") {
-        return adapter::Op::Delete { table: table(), place: bytes(&delete["place"]), id: bytes(&delete["id"]) };
+        return adapter::Mutation::Delete { table: table(), place: bytes(&delete["place"]), id: bytes(&delete["id"]) };
     }
     if let Some(erase) = json.get("erase") {
-        return adapter::Op::Erase(adapter::EraseUnits { units: units(&erase["units"]), permit: [9; 32], hold: None });
+        return adapter::Mutation::Erase(adapter::EraseUnits { units: units(&erase["units"]), permit: [9; 32], hold: None });
     }
     if let Some(define) = json.get("define") {
-        return adapter::Op::Define(definition(define["extra"].as_str()));
+        return adapter::Mutation::Define(definition(define["extra"].as_str()));
     }
     let put = &json["put"];
     let valid = put.get("valid").filter(|valid| !valid.is_null()).map(valid_time);
@@ -120,7 +120,7 @@ fn step(json: &Json) -> adapter::Op {
             columns.insert(name.to_owned(), Term::Value(value(&column(name), cell)));
         }
     }
-    adapter::Op::Put {
+    adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
             id: bytes(&put["id"]),
@@ -149,12 +149,12 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         let writer = cell.writer(db, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
-        let submit = |retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>| adapter::Submit {
+        let submit = |retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>| adapter::Submit {
             database_id, retry_key: vec![retry; 16], guards, ops, alternative: None, within: None,
         };
 
         clock.store(1, Ordering::SeqCst);
-        let defined = writer.adapter_submit(epoch, [4; 32], submit(1, Vec::new(), vec![adapter::Op::Define(definition(None))]),
+        let defined = writer.adapter_submit(epoch, [4; 32], submit(1, Vec::new(), vec![adapter::Mutation::Define(definition(None))]),
             adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0;
         let mut positions = vec![defined.basis.position()];
         for (index, json) in case["steps"].as_array().expect("steps").iter().enumerate() {

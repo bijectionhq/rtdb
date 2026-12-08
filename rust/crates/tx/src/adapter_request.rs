@@ -175,12 +175,13 @@ pub struct EraseUnits {
     pub hold: Option<Hold>,
 }
 
+/// One mutation of an application's guarded batch ([`Submit`]), as `rtdb.data.v1` names it (`Mutation.op`).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum Op {
+pub enum Mutation {
     /// Create a table, or replace it and drop its rows when the definition differs. A guest defines `app` tables; the
     /// kernel defines its own `sys` tables, `sys.held` excepted.
     Define(TableDef),
-    Drop { table: TableName, permit: [u8; 32] },
+    DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8> },
     Add(BoundedAdd),
@@ -237,7 +238,7 @@ pub enum Condition {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Alternative {
     pub condition: Condition,
-    pub on_false: Vec<Op>,
+    pub on_false: Vec<Mutation>,
 }
 
 /// The per-submit byte, mutation and guard limits owned by the write path.
@@ -352,7 +353,7 @@ pub struct Submit {
     pub database_id: [u8; 32],
     pub retry_key: Vec<u8>,
     pub guards: Vec<Guard>,
-    pub ops: Vec<Op>,
+    pub ops: Vec<Mutation>,
     pub alternative: Option<Alternative>,
     pub within: Option<HistoryWindow>,
 }
@@ -369,7 +370,7 @@ impl Submit {
     pub fn all_guards(&self) -> impl Iterator<Item = &Guard> { self.guards.iter().chain(self.conditional_guards()) }
 
     /// Every operation of either branch.
-    pub fn all_ops(&self) -> impl Iterator<Item = &Op> {
+    pub fn all_ops(&self) -> impl Iterator<Item = &Mutation> {
         self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))
     }
 
@@ -380,7 +381,7 @@ impl Submit {
             _ => &[],
         };
         condition.iter().chain(self.all_ops().filter_map(|op| match op {
-            Op::Add(add) => Some(add),
+            Mutation::Add(add) => Some(add),
             _ => None,
         }))
     }
@@ -392,21 +393,21 @@ impl Submit {
         tables.extend(self.all_adds().map(|add| add.table.clone()));
         for op in self.all_ops() {
             match op {
-                Op::Define(def) => { tables.insert(def.table.clone()); }
-                Op::Drop { table, .. } | Op::Put { table, .. } | Op::Delete { table, .. } => { tables.insert(table.clone()); }
-                Op::Add(_) | Op::Erase(_) | Op::RowDeadline(_) => {}
+                Mutation::Define(def) => { tables.insert(def.table.clone()); }
+                Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } => { tables.insert(table.clone()); }
+                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RowDeadline(_) => {}
             }
         }
         tables
     }
 
     /// Whether either branch erases by unit, which reads every typed table's versions of the erased units.
-    pub fn erases(&self) -> bool { self.all_ops().any(|op| matches!(op, Op::Erase(_))) }
+    pub fn erases(&self) -> bool { self.all_ops().any(|op| matches!(op, Mutation::Erase(_))) }
 
     /// The units either branch erases.
     pub fn erased_units(&self) -> BTreeSet<Vec<u8>> {
         self.all_ops().filter_map(|op| match op {
-            Op::Erase(erase) => Some(erase.units.iter().cloned()),
+            Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
             _ => None,
         }).flatten().collect()
     }
@@ -416,14 +417,14 @@ impl Submit {
         let mut rows: BTreeSet<_> = self.all_adds().map(|add| (add.table.clone(), row_key(&add.place, &add.id))).collect();
         for op in self.all_ops() {
             match op {
-                Op::Put { table, row } => { rows.insert((table.clone(), row_key(&row.place, &row.id))); }
-                Op::Delete { table, place, id } => { rows.insert((table.clone(), row_key(place, id))); }
-                Op::RowDeadline(edit) => {
+                Mutation::Put { table, row } => { rows.insert((table.clone(), row_key(&row.place, &row.id))); }
+                Mutation::Delete { table, place, id } => { rows.insert((table.clone(), row_key(place, id))); }
+                Mutation::RowDeadline(edit) => {
                     if let Some(table) = TableName::new(&edit.address.key.table.schema, &edit.address.key.table.table) {
                         rows.insert((table, edit.address.key.bytes.to_vec()));
                     }
                 }
-                Op::Define(_) | Op::Drop { .. } | Op::Add(_) | Op::Erase(_) => {}
+                Mutation::Define(_) | Mutation::DropTable { .. } | Mutation::Add(_) | Mutation::Erase(_) => {}
             }
         }
         rows
@@ -434,13 +435,13 @@ impl Submit {
 /// erase, and its condition adds nothing. This is the one classification of erasure: the writer admits a submit as
 /// [`crate::request::RequestKind::Erasure`] by it, and pool ingress wakes a parked suspended database for a submit by
 /// it, so a submit the writer would record while suspended always wakes the database to record it.
-pub fn erases_only(ops: &[Op], alternative: Option<&Alternative>) -> bool {
+pub fn erases_only(ops: &[Mutation], alternative: Option<&Alternative>) -> bool {
     let (adds, on_false) = match alternative {
         Some(alternative) => (matches!(alternative.condition, Condition::Adds(_)), alternative.on_false.as_slice()),
         None => (false, &[][..]),
     };
     let every = || ops.iter().chain(on_false);
-    !adds && every().next().is_some() && every().all(|op| matches!(op, Op::Erase(_)))
+    !adds && every().next().is_some() && every().all(|op| matches!(op, Mutation::Erase(_)))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -712,13 +713,13 @@ pub enum IndexWrite {
 mod tests {
     use super::*;
 
-    fn erase() -> Op { Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None }) }
+    fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None }) }
 
-    fn delete() -> Op {
-        Op::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, place: b"p".to_vec(), id: b"a".to_vec() }
+    fn delete() -> Mutation {
+        Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, place: b"p".to_vec(), id: b"a".to_vec() }
     }
 
-    fn guarded(on_false: Vec<Op>) -> Alternative {
+    fn guarded(on_false: Vec<Mutation>) -> Alternative {
         let predicate = Predicate {
             table: TableName { schema: "public".into(), name: "notes".into() },
             places: [b"p".to_vec()].into(), families: BTreeSet::new(), valid: crate::typed::filter::ValidSelect::All, filter: None,
@@ -726,7 +727,7 @@ mod tests {
         Alternative { condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate }]).unwrap()), on_false }
     }
 
-    fn adds(on_false: Vec<Op>) -> Alternative {
+    fn adds(on_false: Vec<Mutation>) -> Alternative {
         let add = BoundedAdd {
             table: TableName { schema: "public".into(), name: "notes".into() },
             place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: 1, min: 0, max: 10, overflow: Overflow::Refuse,

@@ -1162,9 +1162,9 @@ fn notes() -> rtdb_tx::typed::model::TableName {
     rtdb_tx::typed::model::TableName { schema: "public".into(), name: "notes".into() }
 }
 
-fn notes_definition() -> rtdb_tx::adapter_request::Op {
+fn notes_definition() -> rtdb_tx::adapter_request::Mutation {
     use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef};
-    rtdb_tx::adapter_request::Op::Define(TableDef {
+    rtdb_tx::adapter_request::Mutation::Define(TableDef {
         table: notes(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
         indexes: Vec::new(),
@@ -1174,10 +1174,10 @@ fn notes_definition() -> rtdb_tx::adapter_request::Op {
 }
 
 /// A put of the note `id` at the place `public`, or its delete when `text` is `None`.
-fn note_write(id: &[u8], text: Option<&str>) -> rtdb_tx::adapter_request::Op {
-    use rtdb_tx::adapter_request::{Op, PutRow, Term};
+fn note_write(id: &[u8], text: Option<&str>) -> rtdb_tx::adapter_request::Mutation {
+    use rtdb_tx::adapter_request::{Mutation, PutRow, Term};
     match text {
-        Some(text) => Op::Put {
+        Some(text) => Mutation::Put {
             table: notes(),
             row: PutRow {
                 id: id.to_vec(),
@@ -1189,11 +1189,11 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_tx::adapter_request::Op {
                 columns: [("text".to_owned(), Term::Value(rtdb_tx::typed::model::Value::Utf8(text.into())))].into(),
             },
         },
-        None => Op::Delete { table: notes(), place: b"public".to_vec(), id: id.to_vec() },
+        None => Mutation::Delete { table: notes(), place: b"public".to_vec(), id: id.to_vec() },
     }
 }
 
-fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_tx::adapter_request::Op>) -> rtdb_tx::adapter_request::Submit {
+fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_tx::adapter_request::Mutation>) -> rtdb_tx::adapter_request::Submit {
     rtdb_tx::adapter_request::Submit {
         database_id: rtdb_budget::kernel::log_database_id(database_id).0,
         retry_key: vec![retry; 16],

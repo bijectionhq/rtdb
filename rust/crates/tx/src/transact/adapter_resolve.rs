@@ -767,7 +767,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             let mut erased = erasures.iter();
             let mut deadlines = row_deadlines.iter();
             for (ordinal, op) in ops.iter().enumerate() {
-                if let adapter::Op::Add(spec) = op {
+                if let adapter::Mutation::Add(spec) = op {
                     let add = adds.next().ok_or_else(invalid_record)?;
                     let refuses = spec.overflow == adapter::Overflow::Refuse;
                     if add.mutation_ordinal as usize != ordinal
@@ -777,12 +777,12 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                         return Err(invalid_record());
                     }
                 }
-                if matches!(op, adapter::Op::Erase(_))
+                if matches!(op, adapter::Mutation::Erase(_))
                     && erased.next() != Some(&adapter::erasure_id(applied.cut.through, u32::try_from(ordinal).map_err(|_| invalid_record())?))
                 {
                     return Err(invalid_record());
                 }
-                if let adapter::Op::RowDeadline(edit) = op {
+                if let adapter::Mutation::RowDeadline(edit) = op {
                     let expected = crate::adapter::row_deadline_receipt(edit, ordinal, frame.fingerprint(), receipt.system_time, applied.cut.through)
                         .map_err(|_| invalid_record())?;
                     if deadlines.next() != Some(&expected) { return Err(invalid_record()); }

@@ -2525,12 +2525,12 @@ mod transact_kind_tests {
 
     fn table() -> TableName { TableName { schema: "public".into(), name: "notes".into() } }
 
-    fn erase() -> adapter::Op {
-        adapter::Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None })
+    fn erase() -> adapter::Mutation {
+        adapter::Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None })
     }
 
-    fn delete() -> adapter::Op {
-        adapter::Op::Delete { table: table(), place: b"tenant".to_vec(), id: b"a".to_vec() }
+    fn delete() -> adapter::Mutation {
+        adapter::Mutation::Delete { table: table(), place: b"tenant".to_vec(), id: b"a".to_vec() }
     }
 
     fn add() -> BoundedAdd {
@@ -2540,7 +2540,7 @@ mod transact_kind_tests {
         }
     }
 
-    fn submit(ops: Vec<adapter::Op>, alternative: Option<Alternative>) -> GuardedWrite {
+    fn submit(ops: Vec<adapter::Mutation>, alternative: Option<Alternative>) -> GuardedWrite {
         GuardedWrite::adapter([4; 32], adapter::Submit {
             database_id: [1; 32], retry_key: vec![9; 16], guards: Vec::new(), ops, alternative, within: None,
         })
