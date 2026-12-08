@@ -6,7 +6,7 @@ use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_observe::CatalogRows;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryHost, QueryOptions};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
@@ -30,7 +30,7 @@ pub async fn role_memberships(
     let read = head.read(cut, std::slice::from_ref(&memberships)).await?;
     if !read.contains_table(&memberships) { return empty(); }
     let catalog = CatalogSnapshot::new(system_database, BTreeMap::from([(system_database.to_owned(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(storage.engine_files()), rtdb_query::open_source))]))?;
-    let context = QueryContext::with_owner(catalog, Arc::clone(memory), now(), "UTC", QueryOptions::default(), cancellation, owner)?;
+    let context = QueryContext::hosted(catalog, QueryHost::detached(), Arc::clone(memory), now(), "UTC", QueryOptions::default(), cancellation, owner)?;
     let mut cursor = prepare_query("SELECT \"user\", \"role\" FROM xt.role_membership", &context, &Default::default())?
         .execute(context, Vec::new()).await?;
     let mut rows = Vec::new();

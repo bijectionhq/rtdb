@@ -8,7 +8,7 @@ use rtdb_cell::agent::admission::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryHost};
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_fold_persisted::read::{AdmittedRead, ReadSelector};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
@@ -203,6 +203,17 @@ impl Node {
         PlacedSessionHost::wire_await_time(self, database, principal, time, timeout, cancellation).await
     }
 
+    /// The ports this node's statements execute with: its effects, wall clock, indexes and side indexes.
+    fn query_host(&self) -> QueryHost {
+        QueryHost {
+            entropy: self.factory.entropy.clone(),
+            monotonic: Some(Arc::clone(&self.factory.monotonic)),
+            wall: Some(Arc::clone(&self.factory.clock)),
+            indexes: Arc::clone(&self.factory.indexes),
+            side_indexes: Arc::clone(&self.factory.side_indexes),
+        }
+    }
+
     /// Waits for this node's copy to reach the delegated fragment's transaction basis.
     /// The evaluator checks the exact snapshot it captures after the wait.
     pub async fn scan_fragment(&self, fragment: &rtdb_query_scan::ScanFragment, catch_up: Duration, cancellation: &CancellationToken) -> Result<Vec<u8>> {
@@ -230,9 +241,8 @@ impl Node {
             .with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::from_capture(read, rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots)?;
-        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
-            .with_effects(self.factory.entropy.clone(), Some(Arc::clone(&self.factory.monotonic)))
-            .with_wall(Arc::clone(&self.factory.clock));
+        let host = QueryHost { indexes: Arc::from(Vec::new()), side_indexes: Arc::new(rtdb_query::SideIndexes::empty()), ..self.query_host() };
+        let context = QueryContext::hosted(catalog, host, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment_retained(context, fragment).await
     }
 
@@ -368,13 +378,9 @@ impl PlacedSessionHost for Node {
             });
         }
         catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
-        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
-            .with_effects(self.factory.entropy.clone(), Some(Arc::clone(&self.factory.monotonic)))
-            .with_wall(Arc::clone(&self.factory.clock));
+        let context = QueryContext::hosted(catalog, self.query_host(), Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         let context = context.with_system_time_cap(basis.snapshot_time)?;
-        Ok(context.with_indexes(Arc::clone(&self.factory.indexes))
-            .with_side_indexes(Arc::clone(&self.factory.side_indexes))
-            .with_query_cpu(held.query_cpu_tracker()))
+        Ok(context.with_query_cpu(held.query_cpu_tracker()))
     }
 }
 

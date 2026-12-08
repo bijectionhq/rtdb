@@ -576,6 +576,31 @@ impl QueryTracing {
     pub fn query_tracer(&self) -> Option<&Arc<dyn rtdb_observe::Tracer>> { self.tracer.as_ref().filter(|tracer| tracer.query_enabled()) }
 }
 
+/// The ports a host's statements execute with, fixed when the host is assembled and stated when a context is built
+/// (Pass J §3.1, I07-06): a context never gains or swaps one afterwards.
+#[derive(Clone)]
+pub struct QueryHost {
+    pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
+    /// The clock deadlines and delivery are measured on; absent, the default database's buffer pool's.
+    pub monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
+    pub wall: Option<Arc<dyn rtdb_effects::WallClock>>,
+    /// The access paths scans consult before opening; see `IndexAccess`.
+    pub indexes: Arc<[Arc<dyn crate::IndexAccess>]>,
+    pub side_indexes: Arc<crate::SideIndexes>,
+}
+
+impl QueryHost {
+    /// A host with no effects, no wall clock and no derived index: the bare engine a tool or test runs.
+    pub fn detached() -> Self {
+        Self { entropy: None, monotonic: None, wall: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()) }
+    }
+
+    /// A detached host drawing entropy and monotonic time from `effects`.
+    pub fn of_effects(effects: &rtdb_effects::Effects) -> Self {
+        Self { entropy: Some(Arc::clone(effects.entropy())), monotonic: Some(Arc::clone(effects.monotonic())), ..Self::detached() }
+    }
+}
+
 #[derive(Clone)]
 pub struct QueryContext {
     pub catalog: CatalogSnapshot,
@@ -584,9 +609,7 @@ pub struct QueryContext {
     pub timezone: String,
     pub session_env: Arc<rtdb_lang::SessionEnv>,
     pub statement_instant: rtdb_lang::StatementInstant,
-    pub(crate) entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
-    pub(crate) monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
-    pub(crate) wall: Option<Arc<dyn rtdb_effects::WallClock>>,
+    pub(crate) host: QueryHost,
     pub options: QueryOptions,
     pub cancellation: CancellationToken,
     pub(crate) owner_cancellation: CancellationToken,
@@ -594,8 +617,6 @@ pub struct QueryContext {
     pub(crate) tracing: QueryTracing,
     pub(crate) operator_root: Option<Arc<Self>>,
     pub(crate) snapshot_token: Option<Arc<str>>,
-    pub(crate) indexes: Arc<[Arc<dyn crate::IndexAccess>]>,
-    pub(crate) side_indexes: Arc<crate::SideIndexes>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
     plaintext: Option<Arc<PlaintextView>>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
@@ -642,12 +663,15 @@ pub trait QueryDeliveryGuard: Send + Sync {
 }
 
 impl QueryContext {
+    /// A statement on a [`QueryHost::detached`] host, cancelled by `parent_cancellation` alone.
     pub fn new(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
-        Self::with_owner(catalog, memory, current_time, timezone, options, parent_cancellation, parent_cancellation)
+        Self::hosted(catalog, QueryHost::detached(), memory, current_time, timezone, options, parent_cancellation, parent_cancellation)
     }
-    /// Both cancellation sources end active pulls; cancelling a cursor leaves either parent unchanged.
-    /// The query holds a child of each, so its per-row checks never contend on a token every query shares.
-    pub fn with_owner(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    /// A statement executing with `host`'s ports. Both cancellation sources end active pulls; cancelling a cursor
+    /// leaves either parent unchanged. The query holds a child of each, so its per-row checks never contend on a token
+    /// every query shares.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
             return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
         }
@@ -662,14 +686,7 @@ impl QueryContext {
         let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
         let statement_instant = rtdb_lang::StatementInstant::observed_instant(current_time, None);
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, wall: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, snapshot_token: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted, read_ctx }))
-    }
-
-    pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_lang::SessionEnv>) -> Arc<Self> {
-        let context = Arc::make_mut(&mut self);
-        context.timezone = session_env.timezone_str().to_owned();
-        context.session_env = session_env;
-        self
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, snapshot_token: None, query_cpu: None, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted, read_ctx }))
     }
 
     pub fn with_timezone(mut self: Arc<Self>, timezone: impl Into<String>) -> Result<Arc<Self>> {
@@ -677,38 +694,10 @@ impl QueryContext {
         Ok(self)
     }
 
-    pub fn with_statement_instant(mut self: Arc<Self>, instant: rtdb_lang::StatementInstant) -> Arc<Self> {
-        let context = Arc::make_mut(&mut self);
-        context.current_time = instant.as_instant();
-        context.statement_instant = instant;
-        self
-    }
-
-    pub fn with_side_indexes(mut self: Arc<Self>, side_indexes: Arc<crate::SideIndexes>) -> Arc<Self> {
-        Arc::make_mut(&mut self).side_indexes = side_indexes;
-        self
-    }
-
-    pub fn side_indexes(&self) -> &Arc<crate::SideIndexes> { &self.side_indexes }
-
-    pub fn with_effects(
-        mut self: Arc<Self>,
-        entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
-        monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
-    ) -> Arc<Self> {
-        let context = Arc::make_mut(&mut self);
-        context.entropy = entropy;
-        context.monotonic = monotonic;
-        self
-    }
-
-    pub fn with_wall(mut self: Arc<Self>, wall: Arc<dyn rtdb_effects::WallClock>) -> Arc<Self> {
-        Arc::make_mut(&mut self).wall = Some(wall);
-        self
-    }
+    pub fn side_indexes(&self) -> &Arc<crate::SideIndexes> { &self.host.side_indexes }
 
     fn effective_monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> {
-        self.monotonic.clone().unwrap_or_else(|| Arc::clone(self.catalog.monotonic()))
+        self.host.monotonic.clone().unwrap_or_else(|| Arc::clone(self.catalog.monotonic()))
     }
 
     pub(crate) fn set_timezone(&mut self, timezone: String) -> Result<()> {
@@ -771,11 +760,6 @@ impl QueryContext {
         Arc::make_mut(&mut self).tracing.observer = observer;
         self
     }
-    /// Scans opened from this context consult these before opening; see `IndexAccess`.
-    pub fn with_indexes(mut self: Arc<Self>, indexes: Arc<[Arc<dyn crate::IndexAccess>]>) -> Arc<Self> {
-        Arc::make_mut(&mut self).indexes = indexes;
-        self
-    }
     /// Applies explicit span parentage to subsequently opened executions without thread-local context.
     pub fn with_tracer(mut self: Arc<Self>, tracer: Option<Arc<dyn rtdb_observe::Tracer>>, parent: Option<rtdb_observe::SpanContext>) -> Arc<Self> {
         let tracing = &mut Arc::make_mut(&mut self).tracing;
@@ -830,13 +814,13 @@ impl QueryContext {
         context.catalog.restricted_table = Some((table, selection));
         context.catalog.virtual_providers = crate::VirtualProviders::default();
         context.catalog.fragmenter = None;
-        context.indexes = Default::default();
+        context.host.indexes = Arc::from(Vec::new());
         self
     }
 
 
     pub(crate) fn indexes_for<'a>(&'a self, _database: &str, partition: &Snapshot) -> Result<crate::accelerate::IndexSet<'a>> {
-        let indexes = if partition.trie_catalog().fork_capped() { &[][..] } else { &self.indexes[..] };
+        let indexes = if partition.trie_catalog().fork_capped() { &[][..] } else { &self.host.indexes[..] };
         Ok(crate::accelerate::IndexSet { indexes })
     }
 
@@ -854,7 +838,7 @@ impl QueryContext {
             .with_lease(lease.clone())
             .with_retained_owner(self.clone());
         let _read_guard = self.read_ctx.enter(active_ctx);
-        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.wall.clone()));
+        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.host.wall.clone()));
         for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
             if let Some(read) = partition.certified_read() {
                 plaintext.track_certified_read(read)?;
@@ -919,7 +903,7 @@ impl QueryContext {
 
     pub fn with_plaintext(mut self: Arc<Self>) -> Arc<Self> {
         if self.plaintext.is_none() {
-            let view = PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.wall.clone());
+            let view = PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.host.wall.clone());
             Arc::make_mut(&mut self).plaintext = Some(view);
         }
         self
@@ -931,7 +915,7 @@ impl QueryContext {
     }
 
     pub async fn delivery_grant(self: &Arc<Self>) -> Result<PlaintextDelivery> {
-        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.wall.clone()));
+        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.host.wall.clone()));
         let view = self.catalog.held_view().await?;
         let lease = self.catalog.read_lease();
         let active_ctx = rtdb_unit_store::ReadContext::foreground()
@@ -983,8 +967,8 @@ impl QueryContext {
         })
     }
 
-    pub fn entropy(&self) -> Option<&dyn rtdb_effects::Entropy> { self.entropy.as_deref() }
-    pub fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { self.monotonic.as_deref() }
+    pub fn entropy(&self) -> Option<&dyn rtdb_effects::Entropy> { self.host.entropy.as_deref() }
+    pub fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { self.host.monotonic.as_deref() }
 
     pub fn check_cancelled(&self) -> Result<()> {
         if self.cancellation.is_cancelled() || self.owner_cancellation.is_cancelled() { return Err(cancelled()); }
@@ -1411,8 +1395,9 @@ mod accelerator_tests {
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let reads = partitions.into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect();
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, crate::open_source))])).unwrap();
-        QueryContext::new(catalog, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
-            .with_indexes(Arc::from([Arc::new(Index) as Arc<dyn crate::IndexAccess>]))
+        let host = QueryHost { indexes: Arc::from([Arc::new(Index) as Arc<dyn crate::IndexAccess>]), ..QueryHost::detached() };
+        let cancellation = CancellationToken::new();
+        QueryContext::hosted(catalog, host, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &cancellation, &cancellation).unwrap()
     }
 
     #[test]
@@ -1465,7 +1450,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::with_owner(catalog, Arc::clone(&memory), rtdb_value::timestamp::Timestamp(0), "UTC",
+        let context = QueryContext::hosted(catalog, QueryHost::detached(), Arc::clone(&memory), rtdb_value::timestamp::Timestamp(0), "UTC",
             QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
         let mut writer = context.spill.create()?;
@@ -1496,8 +1481,8 @@ impl ExpressionContext for QueryContext {
     fn statement_instant(&self) -> rtdb_lang::StatementInstant { self.statement_instant }
     fn current_time(&self) -> rtdb_value::instant_text::Instant { self.current_time }
     fn timezone(&self) -> &str { &self.timezone }
-    fn entropy(&self) -> Option<&dyn rtdb_effects::Entropy> { self.entropy.as_deref() }
-    fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { self.monotonic.as_deref() }
+    fn entropy(&self) -> Option<&dyn rtdb_effects::Entropy> { self.host.entropy.as_deref() }
+    fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { self.host.monotonic.as_deref() }
     fn catalog(&self) -> Option<&dyn rtdb_lang::PgCatalogLookup> { Some(&self.catalog) }
     fn snapshot_token(&self) -> Option<&str> { self.snapshot_token() }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }

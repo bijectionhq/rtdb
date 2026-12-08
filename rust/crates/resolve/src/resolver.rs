@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_query::{CatalogSnapshot, OverlaidCapture, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
+use rtdb_query::{CatalogSnapshot, OverlaidCapture, PreparedQuery, QueryContext, QueryCursor, QueryHost, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Result},
@@ -56,13 +56,15 @@ pub struct ResolveContext {
 impl ResolveContext {
     fn query_context(&self, read: Read, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
         let capture = OverlaidCapture::single(self.database.clone(), read, Arc::clone(&self.storage))?;
-        self.query_context_over(&capture, time, timezone, parent)
+        self.query_context_over(&capture, time, timezone, parent, Arc::clone(&self.indexes))
     }
-    /// [`Self::query_context`] of the overlaid read `capture`: across shards (SHARD-v1 §4), every shard's part.
-    fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
+    /// [`Self::query_context`] of the overlaid read `capture`, its scans consulting `indexes`: across shards
+    /// (SHARD-v1 §4), every shard's part.
+    fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>, indexes: Arc<[Arc<dyn rtdb_query::IndexAccess>]>) -> Result<Arc<QueryContext>> {
         let catalog = CatalogSnapshot::overlaid(capture, rtdb_query::open_source);
-        Ok(QueryContext::new(catalog, Arc::clone(&self.memory), time, timezone, self.query_options.clone(), &self.cancellation)?
-            .with_indexes(Arc::clone(&self.indexes)).with_tracer(self.tracer.clone(), parent))
+        let host = QueryHost { indexes, ..QueryHost::detached() };
+        Ok(QueryContext::hosted(catalog, host, Arc::clone(&self.memory), time, timezone, self.query_options.clone(), &self.cancellation, &self.cancellation)?
+            .with_tracer(self.tracer.clone(), parent))
     }
     fn transaction_span(&self, parent: Option<rtdb_observe::SpanContext>, name: &str, attributes: &[(&str, rtdb_observe::TraceValue<'_>)]) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
         self.tracer.as_ref().filter(|tracer| tracer.transaction_enabled()).and_then(|tracer| tracer.start(parent, name, attributes))

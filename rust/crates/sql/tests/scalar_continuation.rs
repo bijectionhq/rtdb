@@ -9,16 +9,15 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
-fn context() -> Arc<QueryContext> {
+fn context() -> Arc<QueryContext> { context_on(rtdb_query::QueryHost::detached()) }
+fn context_on(host: rtdb_query::QueryHost) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-    QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
+    let cancellation = CancellationToken::new();
+    QueryContext::hosted(catalog,host,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions::default(),&cancellation,&cancellation).unwrap()
 }
 async fn query_with(source: &str,arguments: Vec<V>,effects: Option<&rtdb_effects::Effects>) -> Result<Vec<Vec<V>>> {
-    let mut context = context();
-    if let Some(effects) = effects {
-        context = context.with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
-    }
+    let context = context_on(effects.map_or_else(rtdb_query::QueryHost::detached, rtdb_query::QueryHost::of_effects));
     let result = async {
         let Statement::Query(relation) = prepare(source,&context.catalog,&PrepareOptions::default())?.statement else { panic!() };
         let mut cursor = PreparedQuery::new(relation)?.execute(Arc::clone(&context),arguments).await?;

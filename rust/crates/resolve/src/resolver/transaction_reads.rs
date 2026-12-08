@@ -29,11 +29,11 @@ impl<'a> TransactionReads<'a> {
 
     pub(super) fn read(&self, writes: &TransactionWrites<'_>) -> Result<Read> { with_own_writes(&self.base, &writes.buffer) }
 
-    /// The context a statement of the transaction reads in at `time`: the base with the transaction's own writes over
-    /// it where `writes` is given. Across shards it reads every shard's part as one database, each part serving the
+    /// The context a statement of the transaction reads in at `time`, its scans consulting `indexes`: the base with
+    /// the transaction's own writes over it where `writes` is given. Across shards it reads every shard's part as one database, each part serving the
     /// rows its shard owns with the transaction's own writes over every part, so each of them is read once, on the
     /// shard owning its place.
-    pub(super) fn context_with(&self, writes: Option<&TransactionWrites<'_>>, time: Timestamp) -> Result<Arc<QueryContext>> {
+    pub(super) fn context_with(&self, writes: Option<&TransactionWrites<'_>>, time: Timestamp, indexes: Arc<[Arc<dyn rtdb_query::IndexAccess>]>) -> Result<Arc<QueryContext>> {
         let storage = Arc::clone(&self.context.storage);
         let capture = match (&self.shards, writes) {
             (None, Some(writes)) => DatabaseCapture::from_read(self.read(writes)?, storage)?,
@@ -49,7 +49,7 @@ impl<'a> TransactionReads<'a> {
             }
         };
         let capture = OverlaidCapture::new(self.context.database.clone(), capture);
-        self.context.query_context_over(&capture, time, &self.options.default_tz, self.trace_parent)
+        self.context.query_context_over(&capture, time, &self.options.default_tz, self.trace_parent, indexes)
     }
 
     /// Whether the read with the transaction's own writes holds `table`: across shards, whether any part does, since a
@@ -62,7 +62,7 @@ impl<'a> TransactionReads<'a> {
     }
 
     pub(super) async fn open_query(&self, writes: &TransactionWrites<'_>, time: Timestamp, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let context = self.context_with(Some(writes), time)?;
+        let context = self.context_with(Some(writes), time, Arc::clone(&self.context.indexes))?;
         open_read_query(context, sql, arguments, self.claim_reads.as_deref()).await
     }
 
@@ -80,8 +80,7 @@ impl<'a> TransactionReads<'a> {
             if let Some(reads) = &self.claim_reads { reads.record_iids(table, &iids); }
             return Ok(None);
         }
-        let context = self.context_with(Some(writes), writes.tx_key().system_time)?
-            .with_indexes(Arc::from([]));
+        let context = self.context_with(Some(writes), writes.tx_key().system_time, Arc::from([]))?;
         let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
             .ok_or_else(|| Anomaly::fault("rtdb.tx/insert-table", "Insert table disappeared from its ordered snapshot"))?;
         let columns = names.iter().copied().enumerate().map(|(index, name)| Field {

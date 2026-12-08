@@ -9,10 +9,12 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
-fn context(batch_rows: usize) -> Arc<QueryContext> {
+fn context(batch_rows: usize) -> Arc<QueryContext> { context_on(rtdb_query::QueryHost::detached(), batch_rows) }
+fn context_on(host: rtdb_query::QueryHost, batch_rows: usize) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-    QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions { batch_rows,..Default::default() },&CancellationToken::new()).unwrap()
+    let cancellation = CancellationToken::new();
+    QueryContext::hosted(catalog,host,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions { batch_rows,..Default::default() },&cancellation,&cancellation).unwrap()
 }
 async fn query(source: &str,parameters: Vec<V>,context: Arc<QueryContext>) -> Result<Vec<Vec<V>>> {
     let prepared = prepare(source,&context.catalog,&PrepareOptions::default())?;
@@ -66,7 +68,7 @@ fn window_order_effects_complete_before_partition_type_admission() {
     ).unwrap();
     let effects = det.effects();
     det.block_on(async move {
-        let context = context(1).with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+        let context = context_on(rtdb_query::QueryHost::of_effects(&effects), 1);
         let start = effects.monotonic().now();
         let result = query("SELECT ROW_NUMBER() OVER(PARTITION BY x ORDER BY PG_SLEEP(60.0)) FROM (VALUES ($1)) t(x)",vec![V::Set(vec![V::I64(1)])],Arc::clone(&context)).await;
         assert_eq!(result.unwrap_err().code,"xtdb.expression/set-equality");

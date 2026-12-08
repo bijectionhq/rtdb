@@ -749,7 +749,7 @@ fn catalog_pages(
                 }
                 for (index, declaration) in declarations.values().enumerate() {
                     context.check_cancelled_at(index)?;
-                    let options = match context.side_indexes.spec(&declaration.kind) {
+                    let options = match context.side_indexes().spec(&declaration.kind) {
                         Some(codec) => codec.render(&declaration.spec)?,
                         None => BTreeMap::new(),
                     };
@@ -1390,9 +1390,10 @@ mod tests {
             }])
             .unwrap(),
         );
-        let context = QueryContext::new(catalog, MemoryBudget::new(1 << 20), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new())
-            .unwrap()
-            .with_side_indexes(registry);
+        let cancellation = CancellationToken::new();
+        let host = crate::QueryHost { side_indexes: registry, ..crate::QueryHost::detached() };
+        let context = QueryContext::hosted(catalog, host, MemoryBudget::new(1 << 20), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation, &cancellation)
+            .unwrap();
         let (scan, id) = system_scan("xt", "indexes", &["table", "name", "kind", "generation"]);
         let mut pages = Box::pin(catalog_pages(scan, id, context));
         let page = pages.next().await.unwrap().unwrap();

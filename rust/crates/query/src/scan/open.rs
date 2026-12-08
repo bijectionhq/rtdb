@@ -298,7 +298,7 @@ impl ScanCursor {
                 None => parts.push_back(ScanPart::Local(projection.open(read, primary, Arc::clone(&observation), join_filter.clone()))),
             }
         }
-        let restoring_indexes = if accelerate && !execution.context.indexes.is_empty() {
+        let restoring_indexes = if accelerate && !execution.context.host.indexes.is_empty() {
             database_partitions.iter().filter(|partition| partition.trie_catalog().fork_capped())
                 .map(|partition| partition.trie_catalog().restoring_indexes().remaining() as u64).sum()
         } else { 0 };

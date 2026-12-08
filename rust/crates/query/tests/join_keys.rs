@@ -15,9 +15,13 @@ fn context(cancel: &CancellationToken) -> Arc<QueryContext> {
 }
 
 fn join_context(cancel: &CancellationToken, join_build_rows: i64) -> Arc<QueryContext> {
+    hosted_join_context(rtdb_query::QueryHost::detached(), cancel, join_build_rows)
+}
+
+fn hosted_join_context(host: rtdb_query::QueryHost, cancel: &CancellationToken, join_build_rows: i64) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), "UTC", QueryOptions { join_build_rows, batch_rows: 1, ..Default::default() }, cancel).unwrap()
+    QueryContext::hosted(catalog, host, MemoryBudget::new(1 << 26), Timestamp(0), "UTC", QueryOptions { join_build_rows, batch_rows: 1, ..Default::default() }, cancel, cancel).unwrap()
 }
 fn numbers(id: u32, name: &str, values: &[i64]) -> Arc<Relation> {
     let field = Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
@@ -423,7 +427,7 @@ fn cancelling_a_suspended_build_key_releases_the_input_and_spool() {
         let right_key = Expr::call(rtdb_plan::ScalarId::Str, vec![right.schema().fields()[0].expression()]).unwrap();
         let condition = Expr::binary(BinaryOp::Eq, key, right_key);
         let cancel = CancellationToken::new();
-        let context = context(&cancel).with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+        let context = hosted_join_context(rtdb_query::QueryHost::of_effects(&effects), &cancel, i64::MAX);
         let query = join(left, right, JoinKind::Inner, condition);
         let mut cursor = query.execute(Arc::clone(&context), vec![]).await.unwrap();
         let (result, ()) = tokio::join!(cursor.next_batch(), async { tokio::task::yield_now().await; cancel.cancel(); });

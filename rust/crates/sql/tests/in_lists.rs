@@ -10,9 +10,13 @@ use rtdb_value::{error::Result, logical::TimeUnit, timestamp::Timestamp, value::
 use tokio_util::sync::CancellationToken;
 
 fn context(cancellation: &CancellationToken, spill_limit_bytes: u64) -> Arc<QueryContext> {
+    context_on(rtdb_query::QueryHost::detached(), cancellation, spill_limit_bytes)
+}
+
+fn context_on(host: rtdb_query::QueryHost, cancellation: &CancellationToken, spill_limit_bytes: u64) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows: 1, spill_limit_bytes, ..Default::default() }, cancellation).unwrap()
+    QueryContext::hosted(catalog, host, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows: 1, spill_limit_bytes, ..Default::default() }, cancellation, cancellation).unwrap()
 }
 
 async fn query_at(context: Arc<QueryContext>, sql: &str, arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
@@ -35,8 +39,7 @@ async fn query_at(context: Arc<QueryContext>, sql: &str, arguments: Vec<V>) -> R
 }
 async fn query(sql: &str, arguments: Vec<V>) -> Result<Vec<Vec<V>>> { query_at(context(&CancellationToken::new(), 1 << 27), sql, arguments).await }
 async fn query_with(sql: &str, arguments: Vec<V>, effects: &rtdb_effects::Effects) -> Result<Vec<Vec<V>>> {
-    let ctx = context(&CancellationToken::new(), 1 << 27)
-        .with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+    let ctx = context_on(rtdb_query::QueryHost::of_effects(effects), &CancellationToken::new(), 1 << 27);
     query_at(ctx, sql, arguments).await
 }
 
@@ -179,8 +182,7 @@ fn cancelled_candidate_construction_and_spill_failure_release_partial_owners() {
     let effects = det.effects();
     det.block_on(async move {
         let cancellation = CancellationToken::new();
-        let context = context(&cancellation, 1 << 27)
-            .with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+        let context = context_on(rtdb_query::QueryHost::of_effects(&effects), &cancellation, 1 << 27);
         let mut query = Box::pin(query_at(Arc::clone(&context), "SELECT 1 IN (1,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(60.0),NULL),9))", vec![]));
         poll_fn(|cx| { assert!(query.as_mut().poll(cx).is_pending()); Poll::Ready(()) }).await;
         assert!(context.memory.used_bytes() > 0);

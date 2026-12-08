@@ -11,10 +11,9 @@ use tokio_util::sync::CancellationToken;
 async fn query_with(source: &str, effects: Option<&rtdb_effects::Effects>) -> Result<Vec<Vec<Value>>> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
-    let mut context = QueryContext::new(catalog, MemoryBudget::new(1 << 25), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new())?;
-    if let Some(effects) = effects {
-        context = context.with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
-    }
+    let host = effects.map_or_else(rtdb_query::QueryHost::detached, rtdb_query::QueryHost::of_effects);
+    let cancellation = CancellationToken::new();
+    let context = QueryContext::hosted(catalog, host, MemoryBudget::new(1 << 25), Timestamp(0), "UTC", QueryOptions::default(), &cancellation, &cancellation)?;
     let prepared = PreparedQuery::from_prepared(prepare(source, &context.catalog, &PrepareOptions::default())?, &context.memory)?;
     let mut cursor = prepared.execute(context, vec![]).await?;
     let mut rows = Vec::new();
