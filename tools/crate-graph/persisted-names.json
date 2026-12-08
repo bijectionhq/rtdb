@@ -873,8 +873,6 @@
    "rtdb.query/list-result",
    "rtdb.query/min-max-setter",
    "rtdb.query/missing-monotonic",
-   "rtdb.query/no-delivery-lease",
-   "rtdb.query/no-delivery-scope",
    "rtdb.query/no-partition",
    "rtdb.query/partition-table-oid",
    "rtdb.query/percentile-rank",
@@ -6571,6 +6569,13 @@
     "serde.variant EraseForm::Scope"
    ],
    "reason": "erase-legacy: the Request::Erasure kernel family (rtdb_reclaim::erase::decide::{ErasureRequest, EraseForm, PlacedEraseRow, PendingEraseState, ErasureDecision, decide_erasure}, tx transact::decide::erasure and its rtdb.erasure-request.v1 admission record) is deleted: its only producer, WriterHandle::submit_erasure, had no caller after the byte adapter erase was removed in 9aa3679e45 (owner ruling 2026-12-08, Remove 5, then restate); every erase is a typed submit (Request::Write) erasing by unit"
+  },
+  {
+   "names": [
+    "error.code rtdb.query/no-delivery-lease",
+    "error.code rtdb.query/no-delivery-scope"
+   ],
+   "reason": "f7def628aa: retain_delivery_cut was unused; the plaintext scope is held from construction"
   }
  ]
 }
