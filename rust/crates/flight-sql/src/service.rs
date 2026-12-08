@@ -18,7 +18,8 @@ use uuid::Uuid;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
 use rtdb_native_api::flight::wire;
-use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
+use rtdb_session::admission::login;
+use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication}, server::{Binding, ServerStatus}, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
@@ -158,7 +159,7 @@ impl Call {
         } else { None };
         if let Some(cutoff) = &cutoff {
             let wire = cutoff.wire_nanos().ok_or_else(|| Status::unavailable("Flight answer deadline cannot be routed"))?;
-            headers.insert(crate::GATEWAY_ANSWER_DEADLINE_HEADER, wire.to_string().parse().map_err(arrow)?);
+            headers.insert(rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER, wire.to_string().parse().map_err(arrow)?);
         }
         Ok((headers, cutoff))
     }
@@ -344,7 +345,7 @@ impl Service {
         let memory = if route.adapter_watch {
             if transport.is_none_or(|transport| !transport.origin.proof.is_keyed() || transport.origin.relayed)
                 || request.metadata().contains_key(FORWARDED_PEER_HEADER)
-                || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER)
+                || request.metadata().contains_key(rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER)
             {
                 return Err(Status::permission_denied("A watch session requires a direct TLS client certificate"));
             }
@@ -377,19 +378,19 @@ impl Service {
             }
             Ok(())
         };
-        let credentials = Credentials::parse(request)?;
+        let credentials = login::Credentials::parse(request.metadata().as_ref())?;
         let cookie = auth::cookie(request); let bearer = credentials.bearer();
-        let capability_chain = auth::capability_chain(request.metadata())?;
+        let capability_chain = login::capability_chain(request.metadata().as_ref())?;
         if capability_chain.is_some() && (!pool_adapter || cookie.is_some() || forwarded_peer.is_some()) {
-            return Err(auth::unauthenticated("A capability chain requires a direct pool adapter request"));
+            return Err(login::unauthenticated("A capability chain requires a direct pool adapter request"));
         }
         if pool_adapter && (cookie.is_some() || (credentials.raw().is_none() && capability_chain.is_none()) || forwarded_peer.is_some()) {
-            return Err(auth::unauthenticated("Pool adapter requests require their own credentials"));
+            return Err(login::unauthenticated("Pool adapter requests require their own credentials"));
         }
-        if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !auth::equal(cookie.as_bytes(), bearer.as_bytes()) { return Err(auth::unauthenticated("the session cookie and bearer token name different sessions")); } }
+        if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !auth::equal(cookie.as_bytes(), bearer.as_bytes()) { return Err(login::unauthenticated("the session cookie and bearer token name different sessions")); } }
         let (session, minted, lease) = if let Some(id) = bearer.or(cookie) {
             if forwarded_peer.is_some() {
-                return Err(auth::unauthenticated("Forwarded peer proof is for a new session"));
+                return Err(login::unauthenticated("Forwarded peer proof is for a new session"));
             }
             let id = id.to_owned();
             let found = if route.session_close {
@@ -416,12 +417,12 @@ impl Service {
                 return Err(Status::permission_denied("The exact-read Flight session only admits session close on Flight SQL"));
             }
             if let Some(raw) = credentials.raw() {
-                if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.keyring.credential_mac(raw))) { return Err(auth::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
+                if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.keyring.credential_mac(raw))) { return Err(login::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
             }
             let verified = self.0.cancellation.run_until_cancelled(session.caller.principal.revalidate(self.0.node.now())).await.ok_or_else(cancelled)?;
             if let Err(error) = verified {
                 self.retire_session(&session);
-                return Err(auth::auth_error(error));
+                return Err(login::auth_error(error));
             }
             admit_principal(&session.caller.principal, session.fresh_replica)?;
             (session, false, Some(lease))
@@ -431,16 +432,16 @@ impl Service {
                 .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-xtdb-database"));
             let (peer, verified_attachment, fresh_replica, exact_writer) = if let Some(proof) = forwarded_peer {
                 let verifier = self.0.forwarded_peer.as_ref()
-                    .ok_or_else(|| auth::unauthenticated("This listener does not accept forwarded peers"))?;
-                let proof = proof.to_str().map_err(|_| auth::unauthenticated("Invalid forwarded peer proof"))?;
+                    .ok_or_else(|| login::unauthenticated("This listener does not accept forwarded peers"))?;
+                let proof = proof.to_str().map_err(|_| login::unauthenticated("Invalid forwarded peer proof"))?;
                 let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
-                if let Some(peer) = verifier.verify_exact_writer(proof, &attachment).map_err(auth::auth_error)? {
+                if let Some(peer) = verifier.verify_exact_writer(proof, &attachment).map_err(login::auth_error)? {
                     if !route.handshake {
                         return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
                     }
                     (Some(peer.to_string()), Some(attachment), false, true)
                 } else {
-                    let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(auth::auth_error)?;
+                    let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(login::auth_error)?;
                     if fresh_replica && !route.handshake {
                         return Err(Status::permission_denied("A replica route requires its fresh Flight handshake"));
                     }
@@ -500,8 +501,8 @@ impl Service {
             attachment.serving().authorize_provisioned(session.caller.principal.user_id()).map_err(status)?;
         }
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
-        let delivery_route = request.metadata().get(crate::GATEWAY_ANSWER_DEADLINE_HEADER);
-        let isolated_watch = delivery_route.is_some_and(|header| header == crate::ISOLATED_WATCH_FORWARD);
+        let delivery_route = request.metadata().get(rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER);
+        let isolated_watch = delivery_route.is_some_and(|header| header == rtdb_session::admission::origin::ISOLATED_WATCH_FORWARD);
         let trace_parent = request.metadata().get("traceparent")
             .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),

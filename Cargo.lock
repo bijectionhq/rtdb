@@ -4601,7 +4601,6 @@ dependencies = [
  "arrow-schema",
  "async-stream",
  "async-trait",
- "base64 0.22.1",
  "bytes",
  "futures",
  "hmac 0.12.1",
@@ -5540,6 +5539,7 @@ dependencies = [
  "bytes",
  "ciborium",
  "futures",
+ "http 1.5.0",
  "parking_lot",
  "rtdb-auth",
  "rtdb-budget",
@@ -5573,8 +5573,11 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "tonic",
+ "tower",
  "tracing",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

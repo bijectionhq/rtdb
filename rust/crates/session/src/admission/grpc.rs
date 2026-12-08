@@ -1,0 +1,419 @@
+//! The one admission in front of every gRPC service on the shared HTTP/2 listener (Pass N §2 `Admission`, §3.3).
+//!
+//! The listener's accepted connection publishes its [`Connection`] as tonic connect info, so every request carries it in
+//! its extensions. [`Admission`] reads it with the request's `authorization` and `x-rtdb-capability-chain` headers, logs
+//! the caller in once, reserves the call's memory and inserts the resulting [`Admitted`] into the request extensions.
+//! A service is reachable on the listener only as an [`AdmittedService`], which only [`AdmissionLayer::admit`] builds,
+//! so no gRPC service is served un-admitted. Flight SQL keeps its own session admission and is not wrapped.
+
+use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}};
+
+use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_effects::WallClock;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_util::sync::CancellationToken;
+use tonic::{Status, body::Body};
+use tower::{Layer, Service, util::BoxCloneSyncService};
+
+use super::{
+    chain::ChainAdmission,
+    login::{self, Credentials},
+    origin::{Connection, GATEWAY_ANSWER_DEADLINE_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin},
+};
+
+type BoxFuture<T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
+
+/// How admission treats one RPC path.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Route {
+    /// A call a direct client makes, under the concurrent-call limit.
+    Ordinary,
+    /// A writer call, which a pool member may also relay on its client's behalf.
+    Writer,
+    /// A long-lived watch session: a direct keyed TLS connection only, charged to the bounded watch memory scope and
+    /// outside the concurrent-call limit.
+    Watch,
+}
+
+/// The routes a gRPC service serves, and how it renders an admission refusal.
+pub trait AdmittedRoutes {
+    /// The route of `path`; `None` for a path the service does not serve, which it answers itself.
+    fn route(path: &str) -> Option<Route>;
+
+    /// The status an admission refusal answers with on this service's wire.
+    fn refusal(status: Status) -> Status {
+        status
+    }
+}
+
+/// One admitted call: who it is for, the connection it arrived on, and the memory and cancellation it runs under.
+/// Only [`Admission`] builds one; a handler reads it from its request extensions with [`Admitted::of`].
+#[derive(Clone)]
+pub struct Admitted {
+    principal: Arc<Principal>,
+    connection: Connection,
+    routed_delivery: bool,
+    memory: Arc<MemoryBudget>,
+    scope: Arc<CallScope>,
+}
+
+struct CallScope {
+    cancellation: CancellationToken,
+    _reservation: Arc<MemoryReservation>,
+    _permit: Option<OwnedSemaphorePermit>,
+}
+
+impl Drop for CallScope {
+    fn drop(&mut self) {
+        self.cancellation.cancel();
+    }
+}
+
+impl Admitted {
+    /// The admission of the call `request` carries; a request that reached a handler without one is a wiring fault.
+    pub fn of<T>(request: &tonic::Request<T>) -> Result<Self, Status> {
+        request.extensions().get::<Self>().cloned().ok_or_else(|| Status::internal("The call reached its handler unadmitted"))
+    }
+
+    pub fn principal(&self) -> &Arc<Principal> {
+        &self.principal
+    }
+
+    pub fn connection(&self) -> &Connection {
+        &self.connection
+    }
+
+    pub fn origin(&self) -> RequestOrigin {
+        self.connection.origin
+    }
+
+    /// Whether a gateway routes this call's answers, so each answer is fenced by a routed cutoff.
+    pub fn routed_delivery(&self) -> bool {
+        self.routed_delivery
+    }
+
+    /// The memory scope the call charges: the node's, or the bounded watch scope for a watch session.
+    pub fn memory(&self) -> &Arc<MemoryBudget> {
+        &self.memory
+    }
+
+    /// Cancelled when the listener stops or the last holder of the call's admission drops.
+    pub fn cancellation(&self) -> &CancellationToken {
+        &self.scope.cancellation
+    }
+}
+
+struct Inner {
+    authenticator: Arc<Authenticator>,
+    chains: Option<ChainAdmission>,
+    memory: Arc<MemoryBudget>,
+    watch_memory: Arc<MemoryBudget>,
+    permits: Arc<Semaphore>,
+    wall: Arc<dyn WallClock>,
+    cancellation: CancellationToken,
+}
+
+/// The admission installed once in front of the gRPC services of one listener.
+#[derive(Clone)]
+pub struct AdmissionLayer(Arc<Inner>);
+
+/// The bounded memory scope every watch session of one listener shares.
+pub const WATCH_MEMORY_BYTES: usize = 256 * 1024 * 1024;
+
+impl AdmissionLayer {
+    /// `trust_roots` absent: the listener admits no capability chain. `cancellation` stops every admitted call.
+    pub fn new(
+        authenticator: Arc<Authenticator>,
+        trust_roots: Option<Arc<dyn TrustRootLookup>>,
+        memory: &Arc<MemoryBudget>,
+        wall: Arc<dyn WallClock>,
+        cancellation: CancellationToken,
+        maximum_concurrent_calls: usize,
+    ) -> Self {
+        Self(Arc::new(Inner {
+            chains: trust_roots.map(|roots| ChainAdmission::new(Arc::clone(&authenticator), roots)),
+            authenticator,
+            memory: Arc::clone(memory),
+            watch_memory: memory.scope_with_limit(WATCH_MEMORY_BYTES),
+            permits: Arc::new(Semaphore::new(maximum_concurrent_calls)),
+            wall,
+            cancellation,
+        }))
+    }
+
+    /// The chain admission a call reuses for a further chain it presents (a watch subscription's).
+    pub fn chains(&self) -> Option<&ChainAdmission> {
+        self.0.chains.as_ref()
+    }
+
+    /// `service` behind this admission, as the one form a gRPC service is served in.
+    pub fn admit<S>(&self, service: S) -> AdmittedService
+    where
+        S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
+            + AdmittedRoutes
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        S::Future: Send + 'static,
+    {
+        AdmittedService(BoxCloneSyncService::new(self.layer(service)))
+    }
+
+    async fn admission(&self, headers: &http::HeaderMap, connection: Option<&Connection>, route: Route) -> Result<Admitted, Status> {
+        let inner = &self.0;
+        if inner.cancellation.is_cancelled() {
+            return Err(Status::unavailable("The listener is stopping"));
+        }
+        let connection = connection.cloned().ok_or_else(|| Status::unavailable("The call arrived on no accepted connection"))?;
+        let origin = connection.origin;
+        if origin.relayed && route != Route::Writer {
+            return Err(Status::permission_denied("The peer relay serves only writer calls"));
+        }
+        let delivery_route = headers.get(GATEWAY_ANSWER_DEADLINE_HEADER);
+        let (memory, permit) = match route {
+            Route::Watch => {
+                if !origin.proof.is_keyed() || origin.relayed || delivery_route.is_some() {
+                    return Err(Status::permission_denied("A watch session requires a direct TLS client certificate"));
+                }
+                (&inner.watch_memory, None)
+            }
+            Route::Ordinary | Route::Writer => {
+                let permit = Arc::clone(&inner.permits).try_acquire_owned()
+                    .map_err(|_| Status::resource_exhausted("The concurrent-call limit is reached"))?;
+                (&inner.memory, Some(permit))
+            }
+        };
+        let header_bytes = headers.iter().fold(4096usize, |bytes, (key, value)| {
+            bytes.saturating_add(key.as_str().len().saturating_add(value.len()).saturating_mul(16))
+        });
+        let reservation = memory.reserve(header_bytes).map_err(|error| match route {
+            Route::Watch => Status::resource_exhausted("The watch-session memory limit is reached"),
+            Route::Ordinary | Route::Writer => Status::resource_exhausted(error.message.unwrap_or_default()),
+        })?;
+        let credentials = Credentials::parse(headers)?;
+        let chain = login::capability_chain(headers)?;
+        let peer = origin.remote.map(|address| address.ip().to_string());
+        let logging_in = async {
+            match chain {
+                Some(raw) => {
+                    let chains = inner.chains.as_ref()
+                        .ok_or_else(|| login::unauthenticated("capability chains require configured trust roots"))?;
+                    let bearer = chains.bearer(credentials.chain_login(peer.as_deref())?).await.map_err(login::auth_error)?;
+                    chains.admit(raw, origin.proof, bearer, inner.wall.now()).await.map_err(login::auth_error)
+                }
+                None if credentials.raw().is_none() => Err(login::unauthenticated("Pool requests require their own credentials")),
+                None => login::configured(&inner.authenticator, &credentials, peer.as_deref(), "gRPC").await,
+            }
+        };
+        let principal = inner.cancellation.run_until_cancelled(logging_in).await
+            .ok_or_else(|| Status::unavailable("The listener is stopping"))??;
+        if let Some(capability) = principal.capability()
+            && origin.proof.key() != Some(capability.subject_key())
+        {
+            return Err(Status::permission_denied("The capability does not match the connection key"));
+        }
+        let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
+        Ok(Admitted {
+            principal,
+            connection,
+            routed_delivery,
+            memory: Arc::clone(memory),
+            scope: Arc::new(CallScope {
+                cancellation: inner.cancellation.child_token(),
+                _reservation: reservation,
+                _permit: permit,
+            }),
+        })
+    }
+}
+
+impl<S> Layer<S> for AdmissionLayer {
+    type Service = Admission<S>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        Admission { layer: self.clone(), inner }
+    }
+}
+
+/// One gRPC service behind the listener's admission.
+#[derive(Clone)]
+pub struct Admission<S> {
+    layer: AdmissionLayer,
+    inner: S,
+}
+
+impl<S> Service<http::Request<Body>> for Admission<S>
+where
+    S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible> + AdmittedRoutes + Clone + Send + 'static,
+    S::Future: Send + 'static,
+{
+    type Response = http::Response<Body>;
+    type Error = Infallible;
+    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, mut request: http::Request<Body>) -> Self::Future {
+        let layer = self.layer.clone();
+        let mut inner = self.inner.clone();
+        Box::pin(async move {
+            let Some(route) = S::route(request.uri().path()) else { return inner.call(request).await };
+            let admitted = layer.admission(request.headers(), request.extensions().get::<Connection>(), route).await;
+            match admitted {
+                Ok(admitted) => {
+                    request.extensions_mut().insert(admitted);
+                    inner.call(request).await
+                }
+                Err(status) => Ok(S::refusal(status).into_http()),
+            }
+        })
+    }
+}
+
+/// A gRPC service as the listener serves it: behind its admission.
+#[derive(Clone)]
+pub struct AdmittedService(BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>);
+
+impl Service<http::Request<Body>> for AdmittedService {
+    type Response = http::Response<Body>;
+    type Error = Infallible;
+    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.0.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+        self.0.call(request)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{net::SocketAddr, time::Duration};
+
+    use rtdb_auth::AuthConfig;
+    use rtdb_cell::database_handle::delivery::egress::ConnectionEgress;
+    use rtdb_crypto::ConnectionProof;
+
+    use super::*;
+
+    /// A service that answers OK with whether it saw an admission, routing `/t.T/Watch` as a watch and `/t.T/Write`
+    /// as a writer call.
+    #[derive(Clone)]
+    struct Probe;
+
+    impl AdmittedRoutes for Probe {
+        fn route(path: &str) -> Option<Route> {
+            match path {
+                "/t.T/Watch" => Some(Route::Watch),
+                "/t.T/Write" => Some(Route::Writer),
+                "/t.T/Read" => Some(Route::Ordinary),
+                _ => None,
+            }
+        }
+    }
+
+    impl Service<http::Request<Body>> for Probe {
+        type Response = http::Response<Body>;
+        type Error = Infallible;
+        type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+
+        fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+            let admitted = request.extensions().get::<Admitted>().is_some();
+            Box::pin(async move {
+                let mut response = http::Response::new(Body::empty());
+                response.headers_mut().insert("x-admitted", if admitted { "1" } else { "0" }.parse().unwrap());
+                Ok(response)
+            })
+        }
+    }
+
+    async fn layer() -> AdmissionLayer {
+        let memory = MemoryBudget::new(1 << 24);
+        let authenticator = Authenticator::open_native(
+            AuthConfig::SingleRootUser { password: None }, Arc::clone(&memory), rtdb_effects::system::wall(), Duration::from_secs(1), 1024,
+        ).await.unwrap();
+        AdmissionLayer::new(authenticator, None, &memory, rtdb_effects::system::wall(), CancellationToken::new(), 4)
+    }
+
+    fn request(path: &str, relayed: bool, proof: ConnectionProof) -> http::Request<Body> {
+        let mut request = http::Request::builder().uri(path).body(Body::empty()).unwrap();
+        request.headers_mut().insert("authorization", "Basic eHRkYjo=".parse().unwrap());
+        request.extensions_mut().insert(Connection {
+            origin: RequestOrigin { proof, remote: Some(SocketAddr::from(([127, 0, 0, 1], 9))), relayed },
+            egress: Arc::new(ConnectionEgress::default()),
+        });
+        request
+    }
+
+    fn admitted(response: &http::Response<Body>) -> bool {
+        response.headers().get("x-admitted").is_some_and(|value| value == "1")
+    }
+
+    #[tokio::test]
+    async fn a_trusted_login_is_admitted_and_reaches_the_service() {
+        let mut service = layer().await.admit(Probe);
+        let response = service.call(request("/t.T/Read", false, ConnectionProof::Anonymous)).await.unwrap();
+        assert!(admitted(&response));
+    }
+
+    #[tokio::test]
+    async fn a_path_the_service_does_not_route_passes_through_unadmitted() {
+        let mut service = layer().await.admit(Probe);
+        let response = service.call(request("/t.T/Other", true, ConnectionProof::Anonymous)).await.unwrap();
+        assert!(!admitted(&response) && response.headers().get("x-admitted").is_some());
+    }
+
+    #[tokio::test]
+    async fn a_relayed_connection_serves_only_writer_calls() {
+        let mut service = layer().await.admit(Probe);
+        let refused = service.call(request("/t.T/Read", true, ConnectionProof::Anonymous)).await.unwrap();
+        assert!(refused.headers().get("x-admitted").is_none());
+        let written = service.call(request("/t.T/Write", true, ConnectionProof::Anonymous)).await.unwrap();
+        assert!(admitted(&written));
+    }
+
+    #[tokio::test]
+    async fn a_watch_session_requires_a_keyed_direct_connection() {
+        let mut service = layer().await.admit(Probe);
+        let refused = service.call(request("/t.T/Watch", false, ConnectionProof::Anonymous)).await.unwrap();
+        assert!(refused.headers().get("x-admitted").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_request_without_credentials_or_chain_is_refused() {
+        let mut service = layer().await.admit(Probe);
+        let mut bare = request("/t.T/Read", false, ConnectionProof::Anonymous);
+        bare.headers_mut().remove("authorization");
+        let refused = service.call(bare).await.unwrap();
+        assert!(refused.headers().get("x-admitted").is_none());
+        assert_eq!(refused.headers().get("grpc-status").unwrap(), &(tonic::Code::Unauthenticated as i32).to_string());
+    }
+
+    #[tokio::test]
+    async fn a_request_on_no_accepted_connection_is_refused() {
+        let mut service = layer().await.admit(Probe);
+        let mut orphan = http::Request::builder().uri("/t.T/Read").body(Body::empty()).unwrap();
+        orphan.headers_mut().insert("authorization", "Basic eHRkYjo=".parse().unwrap());
+        let refused = service.call(orphan).await.unwrap();
+        assert!(refused.headers().get("x-admitted").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_capability_chain_without_trust_roots_is_refused() {
+        let mut service = layer().await.admit(Probe);
+        let mut chained = request("/t.T/Read", false, ConnectionProof::Anonymous);
+        chained.headers_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, "chain".parse().unwrap());
+        let refused = service.call(chained).await.unwrap();
+        assert!(refused.headers().get("x-admitted").is_none());
+    }
+}

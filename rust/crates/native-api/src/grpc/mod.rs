@@ -2,7 +2,8 @@
 //! service implementation, and single-listener HTTP/2 gRPC path router (`GrpcPathRouter`, Pass N §3.3).
 //!
 //! `GrpcPathRouter` routes requests by gRPC service prefix (`/rtdb.v1.Rtdb/`,
-//! `/rtdb.data.v1.Data/`, `/rtdb.cell.v1.Cell/`, or Flight SQL) on one HTTP/2 listener.
+//! `/rtdb.data.v1.Data/`, `/rtdb.cell.v1.Cell/`, or Flight SQL) on one HTTP/2 listener; every gRPC service is served
+//! behind the listener's admission (`rtdb_session::admission::grpc`).
 //! An unassembled service is absent (`None`) and answers with typed `UNIMPLEMENTED`
 //! carrying `rtdb-error-bin` (Amendment 9).
 
@@ -28,6 +29,7 @@ use tonic::body::Body;
 use tonic::server::{Grpc, NamedService, UnaryService};
 use tonic::{Request, Response, Status};
 use tonic_prost::ProstCodec;
+use rtdb_session::admission::grpc::AdmittedService;
 use tower::Service;
 
 pub const NATIVE_SERVICE_NAME: &str = "rtdb.v1.Rtdb";
@@ -203,26 +205,35 @@ impl<P: NativePort> Service<http::Request<Body>> for NativeGrpcService<P> {
     }
 }
 
-/// Multiplexes assembled gRPC services (`rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, Flight SQL)
-/// onto one HTTP/2 listener by gRPC path prefix. An unassembled service is absent.
+/// The gRPC services one listener serves beside Flight SQL, each behind the listener's admission. The root assembles
+/// what is served; an unassembled service is absent.
 #[derive(Clone, Default)]
-pub struct GrpcPathRouter<N, D, C, F> {
-    pub native: Option<N>,
-    pub data: Option<D>,
-    pub cell: Option<C>,
-    pub flight_sql: Option<F>,
+pub struct GrpcServices {
+    pub native: Option<AdmittedService>,
+    pub data: Option<AdmittedService>,
+    pub cell: Option<AdmittedService>,
 }
 
-impl<N, D, C, F> Service<http::Request<Body>> for GrpcPathRouter<N, D, C, F>
+/// Multiplexes the assembled gRPC services (`rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1`) and Flight SQL onto one HTTP/2
+/// listener by gRPC path prefix. A path of an absent service is answered `UNIMPLEMENTED` with `rtdb-error-bin`.
+#[derive(Clone)]
+pub struct GrpcPathRouter<F> {
+    services: GrpcServices,
+    flight_sql: F,
+}
+
+impl<F> GrpcPathRouter<F> {
+    pub fn new(services: GrpcServices, flight_sql: F) -> Self {
+        Self { services, flight_sql }
+    }
+}
+
+impl<F, B> Service<http::Request<B>> for GrpcPathRouter<F>
 where
-    N: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible> + Clone + Send + 'static,
-    N::Future: Send + 'static,
-    D: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible> + Clone + Send + 'static,
-    D::Future: Send + 'static,
-    C: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible> + Clone + Send + 'static,
-    C::Future: Send + 'static,
     F: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible> + Clone + Send + 'static,
     F::Future: Send + 'static,
+    B: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
+    B::Error: Into<tonic::codegen::StdError>,
 {
     type Response = http::Response<Body>;
     type Error = Infallible;
@@ -232,35 +243,33 @@ where
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, req: http::Request<Body>) -> Self::Future {
+    fn call(&mut self, req: http::Request<B>) -> Self::Future {
+        let req = req.map(Body::new);
         let path = req.uri().path();
-        if path.starts_with("/rtdb.v1.Rtdb/")
-            && let Some(mut svc) = self.native.clone()
-        {
-            return Box::pin(svc.call(req));
+        let admitted = if path.starts_with("/rtdb.v1.Rtdb/") {
+            Some(self.services.native.clone())
+        } else if path.starts_with("/rtdb.data.v1.Data/") {
+            Some(self.services.data.clone())
+        } else if path.starts_with("/rtdb.cell.v1.Cell/") {
+            Some(self.services.cell.clone())
+        } else {
+            None
+        };
+        let flight_sql = path.starts_with("/arrow.flight.protocol.FlightService/");
+        match admitted {
+            Some(Some(mut service)) => Box::pin(async move { service.call(req).await }),
+            None if flight_sql => {
+                let mut flight_sql = self.flight_sql.clone();
+                Box::pin(async move { flight_sql.call(req).await })
+            }
+            Some(None) | None => Box::pin(async move {
+                let status = crate::error::anomaly(Anomaly::from_code(
+                    Code::new("rtdb.native-api/service-absent", Kind::Unsupported),
+                    "Requested gRPC service is not assembled on this listener",
+                ));
+                Ok(status.into_http())
+            }),
         }
-        if path.starts_with("/rtdb.data.v1.Data/")
-            && let Some(mut svc) = self.data.clone()
-        {
-            return Box::pin(svc.call(req));
-        }
-        if path.starts_with("/rtdb.cell.v1.Cell/")
-            && let Some(mut svc) = self.cell.clone()
-        {
-            return Box::pin(svc.call(req));
-        }
-        if path.starts_with("/arrow.flight.protocol.FlightService/")
-            && let Some(mut svc) = self.flight_sql.clone()
-        {
-            return Box::pin(svc.call(req));
-        }
-        Box::pin(async move {
-            let status = crate::error::anomaly(Anomaly::from_code(
-                Code::new("rtdb.native-api/service-absent", Kind::Unsupported),
-                "Requested gRPC service is not assembled on this listener",
-            ));
-            Ok(status.into_http())
-        })
     }
 }
 
@@ -268,38 +277,22 @@ where
 mod tests {
     use super::*;
 
-    #[derive(Clone)]
-    struct StubNative;
-    #[async_trait]
-    impl NativePort for StubNative {
-        async fn transact(&self, _: proto::TransactRequest) -> Result<proto::Receipt> {
-            Ok(proto::Receipt::default())
-        }
-        async fn tx_status(&self, _: proto::TxStatusRequest) -> Result<proto::Receipt> {
-            Ok(proto::Receipt::default())
-        }
-        async fn query(&self, _: proto::QueryRequest) -> Result<ArrowFrame> {
-            Ok(ArrowFrame::default())
-        }
-        async fn changes(&self, _: proto::ChangesRequest) -> Result<ArrowFrame> {
-            Ok(ArrowFrame::default())
-        }
-    }
-
     #[tokio::test]
     async fn unassembled_service_in_router_returns_unimplemented_with_rtdb_error_bin() {
-        let native = NativeGrpcService::new(Arc::new(StubNative));
-        let mut router = GrpcPathRouter {
-            native: Some(native.clone()),
-            data: Option::<NativeGrpcService<StubNative>>::None,
-            cell: Option::<NativeGrpcService<StubNative>>::None,
-            flight_sql: Option::<NativeGrpcService<StubNative>>::None,
-        };
+        let flight_sql = tower::service_fn(|_: http::Request<Body>| async {
+            Ok::<_, Infallible>(http::Response::new(Body::empty()))
+        });
+        let mut router = GrpcPathRouter::new(GrpcServices::default(), flight_sql);
         let req = http::Request::builder()
             .uri("/rtdb.cell.v1.Cell/Heads")
             .body(Body::empty())
             .unwrap();
         let resp = router.call(req).await.unwrap();
         assert!(resp.headers().contains_key("rtdb-error-bin"));
+        let flight = http::Request::builder()
+            .uri("/arrow.flight.protocol.FlightService/Handshake")
+            .body(Body::empty())
+            .unwrap();
+        assert!(!router.call(flight).await.unwrap().headers().contains_key("rtdb-error-bin"));
     }
 }

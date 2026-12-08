@@ -1,74 +1,17 @@
 use std::sync::Arc;
-use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
-use rtdb_auth::{
-    AccountIdentity, Authenticator, CAPABILITY_CHAIN_HEADER,
-    MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal,
-};
+use rtdb_auth::{Authenticator, Principal};
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallTime;
-use rtdb_value::error::{Anomaly, AnomalyCategory};
 use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
 use uuid::Uuid;
-use zeroize::Zeroizing;
-use rtdb_session::admission::chain::{ChainAdmission, ChainLogin};
+use rtdb_session::admission::chain::ChainAdmission;
+use rtdb_session::admission::login::{self, Credentials, unauthenticated};
 use rtdb_session::connection::{Caller, CallerOwner};
 use crate::sessions::FlightSessionKeyring;
 
 pub(crate) const COOKIE: &str = "arrow_flight_session_id";
 
-pub(crate) fn capability_chain(metadata: &tonic::metadata::MetadataMap) -> Result<Option<&[u8]>, Status> {
-    let mut values = metadata.get_all(CAPABILITY_CHAIN_HEADER).iter();
-    let Some(value) = values.next() else { return Ok(None); };
-    if values.next().is_some() { return Err(unauthenticated("more than one capability chain header")); }
-    let bytes = value.as_encoded_bytes();
-    if bytes.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES {
-        return Err(unauthenticated("capability chain header exceeds 7168 bytes"));
-    }
-    Ok(Some(bytes))
-}
-
-fn decode_pair(encoded: &str, scheme: &str) -> Result<(Zeroizing<String>, Zeroizing<String>), Status> {
-    let malformed = || unauthenticated(format!("malformed {scheme} credentials"));
-    let bytes = Zeroizing::new(
-        STANDARD
-            .decode(encoded)
-            .or_else(|_| STANDARD_NO_PAD.decode(encoded))
-            .map_err(|_| malformed())?,
-    );
-    let decoded = std::str::from_utf8(&bytes).map_err(|_| malformed())?;
-    let (user, secret) = decoded.split_once(':').filter(|(user, _)| !user.is_empty()).ok_or_else(malformed)?;
-    Ok((Zeroizing::new(user.into()), Zeroizing::new(secret.into())))
-}
-
-pub(crate) enum Credentials<'a> { None, Basic { raw: &'a str, user: Zeroizing<String>, secret: Zeroizing<String> }, Client { raw: &'a str, id: Zeroizing<String>, secret: Zeroizing<String> }, Bearer(&'a str) }
-impl<'a> Credentials<'a> {
-    pub fn parse<T>(request: &'a Request<T>) -> Result<Self, Status> {
-        let mut values = request.metadata().get_all("authorization").iter();
-        let Some(value) = values.next() else { return Ok(Self::None); };
-        if values.next().is_some() { return Err(unauthenticated("more than one authorization header")); }
-        let raw = value.to_str().map_err(|_| unauthenticated("invalid authorization header"))?;
-        let trimmed = raw.trim();
-        let (scheme, encoded) = match trimmed.split_once(' ') {
-            Some((scheme, value)) => (scheme, value.trim()),
-            None => (trimmed, ""),
-        };
-        if scheme.eq_ignore_ascii_case("basic") {
-            let (user, secret) = decode_pair(encoded, "Basic")?;
-            return Ok(Self::Basic { raw, user, secret });
-        }
-        if scheme.eq_ignore_ascii_case("client") {
-            let (id, secret) = decode_pair(encoded, "Client")?;
-            return Ok(Self::Client { raw, id, secret });
-        }
-        if scheme.eq_ignore_ascii_case("bearer") && !encoded.is_empty() {
-            return Ok(Self::Bearer(encoded));
-        }
-        Err(unauthenticated("unsupported authorization scheme"))
-    }
-    pub fn raw(&self) -> Option<&str> { match self { Self::Basic { raw, .. } | Self::Client { raw, .. } => Some(raw), _ => None } }
-    pub fn bearer(&self) -> Option<&str> { if let Self::Bearer(id) = self { Some(id) } else { None } }
-}
 pub(crate) fn cookie<T>(request: &Request<T>) -> Option<&str> {
     request.metadata().get_all("cookie").iter().filter_map(|value| value.to_str().ok()).flat_map(|value| value.split(';')).filter_map(|part| part.trim().split_once('=')).find_map(|(name, value)| (name == COOKIE && !value.is_empty()).then_some(value))
 }
@@ -94,67 +37,24 @@ impl Authentication {
         let Some(chains) = chains else {
             return Err(unauthenticated("capability chains require configured trust roots"));
         };
-        let login = match credentials {
-            Credentials::None => ChainLogin::KeyOnly,
-            Credentials::Bearer(_) => return Err(unauthenticated("unknown session")),
-            Credentials::Basic { user, secret, .. } => ChainLogin::Password { user, secret, peer },
-            Credentials::Client { id, secret, .. } => ChainLogin::ClientCredentials { id, secret, peer },
-        };
-        let bearer = chains.bearer(login).await.map_err(auth_error)?;
-        let principal = chains.admit(raw, proof, bearer, now).await.map_err(auth_error)?;
+        let bearer = chains.bearer(credentials.chain_login(peer)?).await.map_err(login::auth_error)?;
+        let principal = chains.admit(raw, proof, bearer, now).await.map_err(login::auth_error)?;
         Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(Uuid::new_v4()), principal, mac: None }))
     }
-    fn trust(&self, user: Option<&str>, peer: Option<&str>) -> Result<Arc<Principal>, Status> {
-        let account = match self.authenticator.trust_outcome(user, peer).map_err(auth_error)? {
-            MethodOutcome::Named(name) => AccountIdentity::Local(name),
-            MethodOutcome::Proved(account) => account,
-            MethodOutcome::NoRule => return Err(unauthenticated("authentication required")),
-        };
-        self.authenticator.configured(account).map_err(auth_error)
-    }
-
     pub async fn authenticate(&self, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
-        let principal = match credentials {
-            Credentials::None => self.trust(None, peer)?,
-            Credentials::Bearer(_) => return Err(unauthenticated("unknown session")),
-            Credentials::Basic { user, secret, .. } => match self.authenticator.method_for(Some(user), peer) {
-                Some(Method::Trust) => self.trust(Some(user), peer)?,
-                Some(Method::Password) => self.authenticator.verify_password(user, secret).await.map_err(auth_error)?,
-                Some(Method::ClientCredentials) => return Err(unauthenticated("send client credentials as `authorization: Client <base64(client-id:client-secret)>`")),
-                Some(Method::DeviceAuth) => return Err(Status::unimplemented("device authorisation isn't supported over Flight SQL")),
-                None => return Err(unauthenticated(format!("no authentication record found for user: {}", user.as_str()))),
-            },
-            Credentials::Client { id, secret, .. } => {
-                let principal = self.authenticator.verify_client_credentials(id, secret).await.map_err(auth_error)?;
-                if self.authenticator.method_for(principal.user_id(), peer) != Some(Method::ClientCredentials) { return Err(unauthenticated(format!("Client credentials authentication failed for client: {}", id.as_str()))); }
-                principal
-            }
-        };
+        let principal = login::configured(&self.authenticator, credentials, peer, "Flight SQL").await?;
         let owner = if matches!(credentials, Credentials::None) { CallerOwner::Anonymous } else { CallerOwner::Authenticated(Uuid::new_v4()) };
         Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keyring.credential_mac(raw)) }))
     }
 }
-pub(crate) fn auth_error(error: Anomaly) -> Status { match error.category() { AnomalyCategory::Fault => Status::internal("authentication failed"), AnomalyCategory::Unsupported => Status::unimplemented(error.message.unwrap_or_default()), _ => unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into())) } }
-pub(crate) fn unauthenticated(message: impl Into<String>) -> Status { Status::unauthenticated(message) }
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use rtdb_auth::Method;
+    use rtdb_session::admission::login::auth_error;
+    use rtdb_value::error::{Anomaly, AnomalyCategory};
+    use zeroize::Zeroizing;
 
-    #[test]
-    fn a_capability_chain_header_is_single_and_bounded() {
-        let mut metadata = tonic::metadata::MetadataMap::new();
-        assert_eq!(capability_chain(&metadata).unwrap(), None);
-        let largest = "a".repeat(MAX_CAPABILITY_CHAIN_HEADER_BYTES);
-        metadata.insert(CAPABILITY_CHAIN_HEADER, largest.parse().unwrap());
-        assert_eq!(capability_chain(&metadata).unwrap(), Some(largest.as_bytes()));
-        metadata.append(CAPABILITY_CHAIN_HEADER, "{}".parse().unwrap());
-        assert!(capability_chain(&metadata).is_err());
-        let oversized = "a".repeat(MAX_CAPABILITY_CHAIN_HEADER_BYTES + 1);
-        metadata.remove(CAPABILITY_CHAIN_HEADER);
-        metadata.insert(CAPABILITY_CHAIN_HEADER, oversized.parse().unwrap());
-        assert!(capability_chain(&metadata).is_err());
-    }
+    use super::*;
 
     #[tokio::test]
     async fn oidc_client_credentials_ignore_custom_claims_and_authenticate_account() {
@@ -192,7 +92,7 @@ mod tests {
         }), memory.clone(), rtdb_effects::system::wall(), Arc::new(Issuer(memory))).await.unwrap();
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
-        let credentials = Credentials::parse(&request).unwrap();
+        let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
         let caller = Authentication::new(authenticator).authenticate(&credentials, None).await.unwrap();
         assert_eq!(caller.principal.user_id(), Some("client"));
         assert!(caller.principal.configured_account().is_some());
@@ -208,7 +108,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
-        let credentials = Credentials::parse(&request).unwrap();
+        let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
         for password in [None, Some(Secret::new("secret"))] {
             let http = Arc::new(NativeHttp::new(memory.clone(), Duration::from_secs(1), 1024).unwrap());
             let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), rtdb_effects::system::wall(), http).await.unwrap();
@@ -232,19 +132,19 @@ mod tests {
     #[test]
     fn verifiable_credentials_preserve_raw_header_and_empty_secret() {
         let mut request = Request::new(()); request.metadata_mut().insert("authorization", "  bAsIc dXNlcjo=  ".parse().unwrap());
-        let Credentials::Basic { raw, user, secret } = Credentials::parse(&request).unwrap() else { panic!("basic credentials"); };
+        let Credentials::Basic { raw, user, secret } = Credentials::parse(request.metadata().as_ref()).unwrap() else { panic!("basic credentials"); };
         assert_eq!(raw, "  bAsIc dXNlcjo=  "); assert_eq!(&*user, "user"); assert!(secret.is_empty());
         request.metadata_mut().insert("authorization", "Client aWQ6c2VjcmV0OnRhaWw".parse().unwrap());
-        let Credentials::Client { id, secret, .. } = Credentials::parse(&request).unwrap() else { panic!("client credentials"); };
+        let Credentials::Client { id, secret, .. } = Credentials::parse(request.metadata().as_ref()).unwrap() else { panic!("client credentials"); };
         assert_eq!(&*id, "id"); assert_eq!(&*secret, "secret:tail");
     }
     #[test]
     fn duplicate_auth_headers_and_empty_id_are_rejected() {
         let mut request = Request::new(()); request.metadata_mut().append("authorization", "Basic Og==".parse().unwrap());
-        let err = Credentials::parse(&request).err().unwrap();
+        let err = Credentials::parse(request.metadata().as_ref()).err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "malformed Basic credentials"));
         request.metadata_mut().append("authorization", "Bearer token".parse().unwrap());
-        let err = Credentials::parse(&request).err().unwrap();
+        let err = Credentials::parse(request.metadata().as_ref()).err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "more than one authorization header"));
     }
 
@@ -252,15 +152,15 @@ mod tests {
     fn authorization_parsing_matches_xtdb_whitespace_and_error_messages() {
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Basic   dXNlcjpwdw".parse().unwrap());
-        let Credentials::Basic { user, secret, .. } = Credentials::parse(&request).ok().unwrap() else { panic!("basic") };
+        let Credentials::Basic { user, secret, .. } = Credentials::parse(request.metadata().as_ref()).ok().unwrap() else { panic!("basic") };
         assert_eq!((user.as_str(), secret.as_str()), ("user", "pw"));
         request.metadata_mut().insert("authorization", "Bearer   tok-1".parse().unwrap());
-        let Credentials::Bearer(token) = Credentials::parse(&request).ok().unwrap() else { panic!("bearer") };
+        let Credentials::Bearer(token) = Credentials::parse(request.metadata().as_ref()).ok().unwrap() else { panic!("bearer") };
         assert_eq!(token, "tok-1");
         let parse_err = |header: &str| -> Status {
             let mut request = Request::new(());
             request.metadata_mut().insert("authorization", header.parse().unwrap());
-            Credentials::parse(&request).err().unwrap()
+            Credentials::parse(request.metadata().as_ref()).err().unwrap()
         };
         for (header, expected) in [
             ("Basic", "malformed Basic credentials"),
@@ -333,11 +233,11 @@ mod tests {
     fn credential_parsing_trims_scheme_separator_and_matches_xtdb_errors() {
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "  bAsIc   dXNlcjpwYXNz  ".parse().unwrap());
-        let Credentials::Basic { raw, user, secret } = Credentials::parse(&request).unwrap() else { panic!("basic credentials"); };
+        let Credentials::Basic { raw, user, secret } = Credentials::parse(request.metadata().as_ref()).unwrap() else { panic!("basic credentials"); };
         assert_eq!((raw, user.as_str(), secret.as_str()), ("  bAsIc   dXNlcjpwYXNz  ", "user", "pass"));
 
         request.metadata_mut().insert("authorization", "  Bearer   sess-1  ".parse().unwrap());
-        assert_eq!(Credentials::parse(&request).unwrap().bearer(), Some("sess-1"));
+        assert_eq!(Credentials::parse(request.metadata().as_ref()).unwrap().bearer(), Some("sess-1"));
 
         for (header, expected) in [
             ("Basic", "malformed Basic credentials"),
@@ -354,7 +254,7 @@ mod tests {
             ("", "unsupported authorization scheme"),
         ] {
             request.metadata_mut().insert("authorization", header.parse().unwrap());
-            let error = Credentials::parse(&request).err().unwrap();
+            let error = Credentials::parse(request.metadata().as_ref()).err().unwrap();
             assert_eq!((error.code(), error.message()), (tonic::Code::Unauthenticated, expected), "{header:?}");
         }
     }
@@ -400,11 +300,11 @@ mod tests {
 
         let mut basic_req = Request::new(());
         basic_req.metadata_mut().insert("authorization", "Basic YWxpY2U6c2VjcmV0".parse().unwrap());
-        let basic = Credentials::parse(&basic_req).unwrap();
+        let basic = Credentials::parse(basic_req.metadata().as_ref()).unwrap();
 
         let mut client_req = Request::new(());
         client_req.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
-        let client = Credentials::parse(&client_req).unwrap();
+        let client = Credentials::parse(client_req.metadata().as_ref()).unwrap();
 
         let no_rules = oidc(Vec::new()).await;
         let error = no_rules.authenticate(&Credentials::None, None).await.err().unwrap();

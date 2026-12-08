@@ -20,8 +20,4 @@ pub use ingest::IngestMode;
 pub use server::{ServerDriver, ServerHandle, ServerStatus};
 pub use sessions::{FlightSessionKeyring, FlightSessionSweeper, FlightSessions};
 
-/// Private Flight gateway request marker and response cutoff.
-pub const GATEWAY_ANSWER_DEADLINE_HEADER: &str = "x-rtdb-answer-deadline";
-/// The gateway's private confirmation that this request has an isolated socket.
-pub const ISOLATED_WATCH_FORWARD: &str = "isolated-watch";
 

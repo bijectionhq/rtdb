@@ -1,4 +1,4 @@
-use std::{convert::Infallible, future::Future, io, net::SocketAddr, pin::Pin, sync::Arc, task::{Context, Poll}};
+use std::{future::Future, io, net::SocketAddr, pin::Pin, sync::Arc, task::{Context, Poll}};
 #[cfg(feature = "multi")]
 use std::net::IpAddr;
 use arrow_flight::flight_service_server::FlightServiceServer;
@@ -15,7 +15,8 @@ use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream},
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
 use tokio_stream::wrappers::TcpListenerStream;
 use tokio_util::sync::CancellationToken;
-use tonic::{body::Body, codegen::{Service as HttpService, http}, server::NamedService, transport::server::{Connected, TcpConnectInfo}};
+use tonic::{service::Routes, transport::server::{Connected, TcpConnectInfo}};
+use rtdb_native_api::grpc::{GrpcPathRouter, GrpcServices};
 use crate::{FlightPorts, FlightTransport, service::Service};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -61,6 +62,7 @@ impl ServerHandle {
 pub struct ServerDriver {
     listener: Option<TcpListener>, service: Service, tls: Option<TlsAcceptor>,
     pooled: Option<mpsc::Receiver<AcceptedFlight>>,
+    grpc: GrpcServices,
 }
 
 pub(crate) enum Binding {
@@ -123,7 +125,13 @@ impl ServerDriver {
         let (sender, receiver) = watch::channel(ServerStatus::default());
         let service = Service::new(node, authenticator, transport, ports, clock, cancellation.clone(), sender, binding)?;
         let (send, receive) = mpsc::channel(32);
-        Ok((ServerHandle { address, cancellation, status: receiver, pooled: send }, Self { listener, service, tls, pooled: Some(receive) }))
+        Ok((ServerHandle { address, cancellation, status: receiver, pooled: send }, Self { listener, service, tls, pooled: Some(receive), grpc: GrpcServices::default() }))
+    }
+
+    /// Serves `services` beside Flight SQL on this listener's connections, routed by gRPC path (Pass N §3.3).
+    pub fn with_grpc(mut self, services: GrpcServices) -> Self {
+        self.grpc = services;
+        self
     }
 
     pub async fn run(mut self) -> Result<()> {
@@ -164,22 +172,22 @@ impl ServerDriver {
         }
     }
 
-    fn grpc_service(&self) -> FlightServiceServer<Service> {
-        FlightServiceServer::new(self.service.clone())
+    fn grpc_service(&self) -> GrpcPathRouter<FlightServiceServer<Service>> {
+        let flight_sql = FlightServiceServer::new(self.service.clone())
             .max_decoding_message_size(self.service.request_bytes())
-            .max_encoding_message_size(self.service.0.transport.maximum_message_bytes)
+            .max_encoding_message_size(self.service.0.transport.maximum_message_bytes);
+        GrpcPathRouter::new(self.grpc.clone(), flight_sql)
     }
 
-    async fn run_incoming<I, S>(self, incoming: impl Stream<Item = io::Result<I>> + Send + 'static, service: S) -> Result<()>
+    async fn run_incoming<I>(self, incoming: impl Stream<Item = io::Result<I>> + Send + 'static, service: GrpcPathRouter<FlightServiceServer<Service>>) -> Result<()>
     where
         I: AsyncRead + AsyncWrite + Connected<ConnectInfo = Connection> + Send + Unpin + 'static,
-        S: HttpService<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
-            + NamedService + Clone + Send + Sync + 'static,
-        S::Future: Send + 'static,
     {
         let cancellation = self.service.0.cancellation.clone();
         let mut http = tonic::transport::Server::builder().http2_max_header_list_size(8192);
-        let server = http.add_service(service);
+        // Every path reaches the one router; tonic's own routing only dispatches by service name.
+        let routes = Routes::default().into_axum_router().fallback_service(service);
+        let server = http.add_routes(Routes::from(routes));
         let serving = server.serve_with_incoming_shutdown(incoming, cancellation.clone().cancelled_owned());
         tokio::pin!(serving);
         let mut sweep = tokio::time::interval(self.service.0.transport.sweep_interval);

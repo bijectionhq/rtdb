@@ -29,7 +29,6 @@ futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 prost.workspace = true
-base64.workspace = true
 sha2.workspace = true
 subtle.workspace = true
 uuid.workspace = true
@@ -41,9 +40,9 @@ tonic = "=0.14.5"
 tokio-stream = { version = "=0.1.19", features = ["net"] }
 async-stream.workspace = true
 hmac = "=0.12.1"
-zeroize.workspace = true
 
 [dev-dependencies]
+zeroize.workspace = true
 arrow-ipc.workspace = true
 async-trait.workspace = true
 rtdb-unit-store.workspace = true
