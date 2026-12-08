@@ -210,6 +210,7 @@ rule TransactionEntryLeadsWithItsMetadata {
     -- A definition takes effect at the transaction's start, so the head folds the definitions section ahead of the batch's rows.
     -- The leader builds the sections from the staged write that resolved them, so a hold names its publication row by the oid and iid that write keyed it at.
     -- A replay takes the metadata back from the sections, stages the record under the carried floor, and refuses the entry when its staging builds other sections.
+    -- A source step's canonical request is the source admission tag, whose first byte no protobuf key takes, then the family's source admission message: its receipt key and retry fingerprint, which admission checks against the record's; its fingerprint digests the family's source step message (an ingest's, the batch it was prepared from), whose source values are the source family's own section encoding, and its admission weight is that message's length.
     -- A source step's binding names no owner: its owner is the database whose log holds it, and a step that names another database is refused when it is decided.
     -- A cross-shard share carries its transaction's whole record, its metadata included.
     -- A record is the tx outcome/retry family's protobuf message, owned by the tx subsystem, with no version byte: the batch section embeds it and its schema identity is derived over the record's descriptor, so a change to the record is a new schema the leader admits before it writes one.

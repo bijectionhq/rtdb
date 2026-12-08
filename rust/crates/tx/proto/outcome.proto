@@ -1120,3 +1120,116 @@ message SubmitFrame {
     TimeRefusal refused = 11;
   }
 }
+
+// ---- A source step's request: what its record carries, and what its retry fingerprint and admission weight read.
+// A step's source values (its binding, cursor, frontier, halt reason, reinstated entities) are carried in the source
+// family's own section encoding (rtdb-source-state's `rtdb.source.SourceSectionEnvelope` bytes), so each is encoded
+// by its owner alone.
+
+// A source step's canonical request, after its admission tag: its receipt key and retry fingerprint.
+message SourceAdmission {
+  optional bytes key = 1;
+  optional bytes fingerprint = 2;
+}
+
+message UpstreamId {
+  message Postgres {
+    optional string system_id = 1;
+    optional string database = 2;
+  }
+  message Kafka {
+    optional string cluster_id = 1;
+    optional string topic_id = 2;
+  }
+  oneof kind {
+    Postgres postgres = 1;
+    Kafka kafka = 2;
+  }
+}
+
+message SourceLane {
+  oneof kind {
+    Empty single = 1;
+    sint32 partition = 2;
+  }
+}
+
+message SourceMark {
+  optional uint64 at = 1;
+  oneof tier {
+    uint64 snapshot = 2;
+    Empty stream = 3;
+  }
+}
+
+message SourcePosition {
+  optional UpstreamId upstream = 1;
+  optional SourceLane lane = 2;
+  optional SourceMark mark = 3;
+}
+
+// A row a mapper produces for an upstream change.
+message SourceWrite {
+  message Put {
+    optional TableRef table = 1;
+    optional EntityId id = 2;
+    optional Fields doc = 3;
+    optional sint64 valid_from = 4;
+    optional sint64 valid_to = 5;
+  }
+  message Delete {
+    optional TableRef table = 1;
+    optional EntityId id = 2;
+    optional sint64 valid_from = 3;
+    optional sint64 valid_to = 4;
+  }
+  oneof kind {
+    Put put = 1;
+    Delete delete = 2;
+  }
+}
+
+message IngestRow {
+  optional SourcePosition position = 1;
+  optional SourceWrite write = 2;
+}
+
+// A payload-free quarantine record; its refusal code is the code's stable name.
+message QuarantineRow {
+  optional UpstreamId upstream = 1;
+  optional SourceLane lane = 2;
+  optional SourceMark mark = 3;
+  optional string refusal_code = 4;
+  repeated string field_path = 5;
+  optional TableRef target_table = 6;
+  optional string upstream_type = 7;
+}
+
+// An ingest batch as its retry identity reads it, before any filtering: its binding position, end cursor and fixed
+// frontier as the source family's advance section (no reinstated entities), its rows and its quarantine rows.
+message IngestBatch {
+  optional bytes advance = 1;
+  repeated IngestRow rows = 2;
+  repeated QuarantineRow quarantine = 3;
+}
+
+// A source step as its retry fingerprint and admission weight read it: a binding as its owner and the source family's
+// bind section, a halt as its halt section, an ingest as its advance section and the rows it writes.
+message SourceStep {
+  message Bind {
+    optional bytes owner = 1;
+    optional bytes section = 2;
+  }
+  message Ingest {
+    optional bytes advance = 1;
+    repeated SourceWrite rows = 2;
+  }
+  oneof kind {
+    Bind bind = 1;
+    Empty unbind = 2;
+    uint64 restart = 3;
+    bytes halt = 4;
+    uint64 lease_released = 5;
+    Ingest ingest = 6;
+  }
+}

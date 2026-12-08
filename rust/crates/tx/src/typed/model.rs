@@ -469,12 +469,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_definition_round_trips_through_the_positional_encoding_with_and_without_column_backfills() {
+    fn a_definition_round_trips_through_the_family_message_with_and_without_column_backfills() {
+        use prost::Message as _;
         let mut def = held_table();
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(0)) });
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
-        let bytes = crate::transact::encoding::encode(&def).unwrap();
-        let decoded: TableDef = crate::transact::encoding::decode(&bytes).unwrap();
+        let bytes = crate::family::typed::table_def(&def).encode_to_vec();
+        let decoded = crate::family::typed::table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
         assert_eq!(decoded, def);
     }
 

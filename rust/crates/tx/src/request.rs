@@ -15,13 +15,13 @@ use rtdb_value::{
     error::{Anomaly, OutcomeEffect, Result},
     id::TableRef,
 };
-use serde::Serialize;
+use prost::Message as _;
 use sha2::{Digest, Sha256};
 
 use crate::{
     ingest::{IngestBatch, SourceWrite},
     ledger::SubmitRefusal,
-    transact::{Receipt, GuardedWrite, TxKey, encoding},
+    transact::{Receipt, GuardedWrite, TxKey},
 };
 
 /// The admission kind of a request, for writer admission checks: each [`Request`] family's own kind, and
@@ -125,14 +125,12 @@ pub struct SourceRetry {
 }
 
 impl SourceRetry {
+    /// An ingest's retry identity: its key, and the digest of its batch before any filtering (`rtdb.tx.IngestBatch`).
     pub fn ingest(batch: &IngestBatch) -> Result<Self> {
-        Self::new(ingest_key(batch.bound_at, &batch.end), b"ingest", batch)
+        Self::new(ingest_key(batch.bound_at, &batch.end), b"ingest", crate::family::source::ingest_batch(batch)?.encode_to_vec())
     }
 
-    fn new(key: Vec<u8>, kind: &[u8], body: &impl Serialize) -> Result<Self> {
-        let bytes = encoding::encode(body).map_err(|error| {
-            Anomaly::incorrect("rtdb/transaction-encoding", error.to_string())
-        })?;
+    fn new(key: Vec<u8>, kind: &[u8], bytes: Vec<u8>) -> Result<Self> {
         let mut digest = Sha256::new();
         digest.update(b"rtdb/source-step/v1\0");
         digest.update(kind);
@@ -164,49 +162,23 @@ impl SourceStep {
         }))
     }
 
+    /// The step's retry identity: its key, and the digest of its `rtdb.tx.SourceStep` message (an ingest's, of the batch
+    /// it was prepared from).
     pub fn retry(&self) -> Result<SourceRetry> {
-        match self {
-            Self::Bind {
-                retry_key,
-                owner,
-                kind,
-                settings,
-                credential,
-                decode_env,
-                mapper,
-                refusal_policy,
-                cursor,
-                frontier,
-                upstream,
-                from_start,
-            } => SourceRetry::new(
-                bind_key(retry_key),
-                b"bind",
-                &(
-                    owner,
-                    kind,
-                    settings,
-                    credential,
-                    decode_env,
-                    mapper,
-                    refusal_policy,
-                    cursor,
-                    frontier,
-                    upstream,
-                    from_start,
-                ),
-            ),
-            Self::Unbind { retry_key } => SourceRetry::new(unbind_key(retry_key), b"unbind", &()),
-            Self::Restart { bound_at } => SourceRetry::new(restart_key(*bound_at), b"restart", bound_at),
-            Self::Halt { bound_at, reason } => SourceRetry::new(halt_key(*bound_at), b"halt", &(bound_at, reason)),
-            Self::LeaseReleased { generation } => {
-                SourceRetry::new(lease_released_key(*generation), b"lease-released", generation)
+        let (key, kind): (_, &[u8]) = match self {
+            Self::Bind { retry_key, .. } => (bind_key(retry_key), b"bind"),
+            Self::Unbind { retry_key } => (unbind_key(retry_key), b"unbind"),
+            Self::Restart { bound_at } => (restart_key(*bound_at), b"restart"),
+            Self::Halt { bound_at, .. } => (halt_key(*bound_at), b"halt"),
+            Self::LeaseReleased { generation } => (lease_released_key(*generation), b"lease-released"),
+            Self::Ingest(ingest) => {
+                return Ok(SourceRetry {
+                    key: ingest.retry.key.clone(),
+                    fingerprint: ingest.retry.fingerprint,
+                });
             }
-            Self::Ingest(ingest) => Ok(SourceRetry {
-                key: ingest.retry.key.clone(),
-                fingerprint: ingest.retry.fingerprint,
-            }),
-        }
+        };
+        SourceRetry::new(key, kind, crate::family::source::source_step(self)?.encode_to_vec())
     }
 
     pub(crate) fn rows(&self) -> &[SourceWrite] {
@@ -226,46 +198,9 @@ impl SourceStep {
         })
     }
 
+    /// The bytes the step is admitted with: the length of its `rtdb.tx.SourceStep` message.
     pub fn admission_bytes(&self) -> Result<u64> {
-        let length = match self {
-            Self::Bind {
-                retry_key,
-                owner,
-                kind,
-                settings,
-                credential,
-                decode_env,
-                mapper,
-                refusal_policy,
-                cursor,
-                frontier,
-                upstream,
-                from_start,
-            } => encoding::encode(&(
-                retry_key,
-                owner,
-                kind,
-                settings,
-                credential,
-                decode_env,
-                mapper,
-                refusal_policy,
-                cursor,
-                frontier,
-                upstream,
-                from_start,
-            )),
-            Self::Unbind { retry_key } => encoding::encode(retry_key),
-            Self::Restart { bound_at } => encoding::encode(bound_at),
-            Self::Halt { bound_at, reason } => encoding::encode(&(bound_at, reason)),
-            Self::LeaseReleased { generation } => encoding::encode(generation),
-            Self::Ingest(ingest) => {
-                encoding::encode(&(&ingest.end, &ingest.frontier_fixed, &ingest.rows, &ingest.reinstated))
-            }
-        }
-        .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?
-        .len();
-        Ok(u64::try_from(length).unwrap_or(u64::MAX))
+        Ok(u64::try_from(crate::family::source::source_step(self)?.encoded_len()).unwrap_or(u64::MAX))
     }
 }
 

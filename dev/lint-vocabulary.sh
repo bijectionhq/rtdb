@@ -41,8 +41,9 @@ if [[ -n $continuity_hits ]]; then
   failed=1
 fi
 
-# The transaction record, the adapter frame, the replication admission and the catalog pages are positional bincode:
-# a field skipped while serializing shifts every field after it, and the value no longer decodes. In the crates whose
+# The replication admission, the catalog pages and a write intent's fingerprint are positional bincode (a
+# transaction's record, canonical request and submit frame are the tx family's protobuf): a field skipped while
+# serializing shifts every field after it, and the value no longer decodes or digests as it did. In the crates whose
 # types those encodings reach, a field may be skipped only where its type is encoded self-describingly alone, as named
 # below by file and field.
 positional_crates=(tx budget value columnar format plan sql query spatial lang eval keys unit-store metrics fold-core fold-persisted maintenance)

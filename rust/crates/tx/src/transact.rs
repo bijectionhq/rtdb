@@ -19,7 +19,6 @@ pub use adapter_resolve::{ADAPTER_CLOCK_REFUSED, ADAPTER_RECEIPT_RETENTION, adap
 mod candidate;
 mod outcome;
 pub(crate) mod decide;
-pub mod encoding;
 mod entry;
 pub use entry::{Metadata, MetadataSections};
 pub mod db_writer;

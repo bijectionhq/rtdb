@@ -1,4 +1,7 @@
+use prost::Message as _;
+
 use crate::{
+    family::proto,
     ingest::{SourceWrite, source_not_running},
     request::{SourceRetry, SourceStep},
 };
@@ -6,13 +9,9 @@ use rtdb_source_state::register::{SourceSection, rebound as source_rebound};
 
 use super::*;
 
+/// A source step's canonical request is this tag, then its `rtdb.tx.SourceAdmission` message: its receipt key and retry
+/// fingerprint. 0xff names wire type 7, which no protobuf key takes, so no client's canonical request begins with it.
 const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.source-step.v1\0";
-
-#[derive(Serialize, Deserialize)]
-struct SourceAdmission {
-    key: Vec<u8>,
-    fingerprint: [u8; 32],
-}
 
 pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
     let source_namespace = Some(crate::request::receipt_namespace());
@@ -21,10 +20,10 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         .as_ref()
         .and_then(|request| request.as_bytes().strip_prefix(ADMISSION_DOMAIN))
         .ok_or_else(invalid_record)?;
-    let admitted: SourceAdmission = encoding::decode(payload).map_err(|_| invalid_record())?;
+    let admitted = proto::SourceAdmission::decode(payload).map_err(|_| invalid_record())?;
     if tx.receipt_namespace != source_namespace
-        || tx.receipt.key != admitted.key
-        || tx.fingerprint != admitted.fingerprint
+        || admitted.key.as_deref() != Some(tx.receipt.key.as_slice())
+        || admitted.fingerprint.as_deref() != Some(tx.fingerprint.as_slice())
         || tx.receipt.erasure.is_some()
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
@@ -67,12 +66,10 @@ pub(crate) fn decide_source(
         adapter: None,
         not_after: None,
     };
-    let admission = SourceAdmission {
-        key: retry.key.key.clone(),
-        fingerprint: retry.fingerprint,
-    };
-    let encoded = encoding::encode(&admission)
-        .map_err(|error| Anomaly::fault("rtdb/transaction-encoding", error.to_string()))?;
+    let encoded = proto::SourceAdmission {
+        key: Some(retry.key.key.clone()),
+        fingerprint: Some(retry.fingerprint.to_vec()),
+    }.encode_to_vec();
     let request = CanonicalRequest([ADMISSION_DOMAIN, &encoded].concat());
     let tx = ResolvedTransact {
         fingerprint: retry.fingerprint,

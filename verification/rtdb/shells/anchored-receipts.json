@@ -31,14 +31,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/encoding.rs"
-      ],
-      "require": {
-        "the positional encoding is bincode's default varint options": "fn\\s+options\\(\\)\\s+\\->\\s+impl\\s+Options\\s+\\{\\s*bincode::DefaultOptions::new\\(\\)\\s*\\}[\\s\\S]*?pub\\s+fn\\s+encode<T:\\s+Serialize\\s+\\+\\s+\\?Sized>\\(value:\\s+\\&T\\)\\s+\\->\\s+Result<Vec<u8>,\\s+bincode::Error>\\s+\\{\\s*options\\(\\)\\.serialize\\(value\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-core/src/temporal/time_map.rs"
       ],
       "require": {
