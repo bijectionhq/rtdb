@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 fn context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::new(state.map(|state| vec![state.value().snapshot()]).unwrap_or_default().into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect(), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, Arc::clone(memory), Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
 
@@ -435,7 +435,7 @@ async fn prepared_temporal_cast_schema_rebinds_to_execution_timezone() {
     let memory = MemoryBudget::new(1 << 26);
     let initial = context(None,&memory);
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
     let later = QueryContext::new(catalog,Arc::clone(&memory),Timestamp(100),"Europe/Paris",QueryOptions::default(),&CancellationToken::new()).unwrap();
     let statement = PreparedSql::prepare("SELECT CAST('1970-01-01Z' AS TIMESTAMPTZ) AS value",&initial,PrepareOptions::default()).unwrap();
     let expected = LogicalType::Scalar(ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
@@ -458,7 +458,7 @@ async fn cancelling_a_large_sorted_series_stops_it_promptly() {
     let memory = MemoryBudget::new(1 << 30);
     let token = CancellationToken::new();
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", QueryOptions::default(), &token).unwrap();
     let prepared = PreparedSql::prepare("FROM GENERATE_SERIES(1,10000000) AS system(_id) ORDER BY _id", &context, PrepareOptions::default()).unwrap();
     let canceller = { let token = token.clone(); tokio::spawn(async move { tokio::time::sleep(std::time::Duration::from_millis(2000)).await; token.cancel(); }) };
@@ -1267,7 +1267,7 @@ async fn a_column_join_returns_the_row_joins_rows_in_its_order() {
     let mut results = Vec::new();
     for build_rows in [100_000, 50] {
         let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let options = QueryOptions { join_build_rows: build_rows, ..QueryOptions::default() };
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", options, &CancellationToken::new()).unwrap();
         for suffix in ["", " LIMIT 5000"] {

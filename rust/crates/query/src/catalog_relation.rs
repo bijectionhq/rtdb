@@ -1187,7 +1187,7 @@ mod tests {
             Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())),
             crate::open_source,
         );
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let options = QueryOptions { batch_rows, ..Default::default() };
         QueryContext::new(catalog, MemoryBudget::new(memory), rtdb_value::timestamp::Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()
     }
@@ -1379,7 +1379,7 @@ mod tests {
         );
         let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let database = DatabaseSnapshot::from_read(Read::new(snapshot, None), pool, crate::open_source);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let registry = Arc::new(
             crate::SideIndexes::new([crate::SideIndexPlugin {
                 descriptor: KindDescriptor { id: KindId::literal("search"), format: FormatGeneration::new(1).unwrap(), owner: OwnerPolicy::Trie },

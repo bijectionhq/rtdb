@@ -1168,7 +1168,7 @@ mod template_tests {
     fn catalog() -> crate::CatalogSnapshot {
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let database = crate::DatabaseSnapshot::without_partitions(storage, crate::open_source);
-        crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap()
+        crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap()
     }
 
     /// `$1` as `a`, extended with `a IS NULL` as `b`, under two stacked filters and a reordering projection.

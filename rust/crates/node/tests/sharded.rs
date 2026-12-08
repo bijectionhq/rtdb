@@ -68,7 +68,7 @@ async fn read_notes(read: AdmittedRead, files: &DatabaseFiles, placed: &Placed) 
     let memory = Arc::clone(&placed.cell.memory);
     let cut = read.cut();
     let snapshot = rtdb_session::admitted_snapshot(read, files).unwrap();
-    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".to_owned(), snapshot)].into(), false).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".to_owned(), snapshot)].into()).unwrap();
     let prepared = rtdb_sql::prepare_in("SELECT note FROM orders ORDER BY _id", &catalog, &Default::default(), &memory).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
         .unwrap();

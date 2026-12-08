@@ -159,7 +159,7 @@ mod tests {
 
     fn query_context() -> Arc<QueryContext> {
         let memory = MemoryBudget::new(1 << 24);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source))]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source))])).unwrap();
         QueryContext::new(catalog, memory, Timestamp(0), "UTC", QueryOptions { list_batch_rows: 3, ..Default::default() }, &CancellationToken::new()).unwrap()
     }
 

@@ -18,6 +18,7 @@ use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_cell::database_handle::transaction::ResolvedEffects;
 use rtdb_keys::claim_reads::ClaimReads;
+use rtdb_query::OverlaidCapture;
 use rtdb_sql::PreparedDml;
 use rtdb_tx::resolution::{ResolvedWrite, ShardBase};
 use rtdb_tx::scheduled_operation::{ScheduledOperation, ScheduledWrite};
@@ -48,12 +49,13 @@ pub trait PlacedWriteHost: ServingAttachment {
     fn open_across(&self, shards: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch>;
     async fn apply_batch(batch: &mut Self::Batch, operation: ScheduledOperation<PreparedDml>) -> Result<()>;
     /// What a read inside the write reads: across shards, every part with the batch's writes over it.
-    fn batch_read(batch: &Self::Batch) -> Result<PlacedBatchRead>;
+    fn batch_read(&self, batch: &Self::Batch) -> Result<PlacedBatchRead>;
     async fn finish_batch(&self, batch: Self::Batch) -> Result<ResolvedWrite>;
 }
 
 pub struct PlacedBatchRead {
-    pub read: DatabaseRead,
+    /// The write's one database with the batch's writes over its read (Pass J §3.1).
+    pub capture: OverlaidCapture,
     pub inflight: InflightBasis,
     pub current_time: Timestamp,
     pub claim_reads: Arc<ClaimReads>,
@@ -123,9 +125,11 @@ impl<A: PlacedWriteHost> OpenWriteBackend for PlacedWrite<A> {
     }
 
     fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<A>>> {
-        let PlacedBatchRead { read, inflight, current_time, claim_reads } = A::batch_read(&self.staged.batch)?;
+        let database = self.attachment.upgrade().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable,
+            "rtdb.multi/transaction-attachment", "The database was detached during the transaction"))?;
+        let PlacedBatchRead { capture, inflight, current_time, claim_reads } = database.batch_read(&self.staged.batch)?;
         let capture = TransactionCapture {
-            attachment: self.attachment.clone(), read, inflight, current_time, claim_reads,
+            attachment: self.attachment.clone(), capture, inflight, current_time, claim_reads,
         };
         Ok(QueryBasis {
             snapshot: rtdb_value::position::TimeBasis::default(), current_time: capture.current_time.into(),

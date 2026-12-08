@@ -71,7 +71,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     };
     let old = database(&[]);
     let reopened = database(&[(table.clone(), keys[1], erase_mark)]);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), old)]), false)?;
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), old)]))?;
     let context = QueryContext::new(
         catalog,
         memory,
@@ -106,7 +106,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         .await?;
     assert!(before.next_batch().await?.is_some());
 
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), reopened)]), false)?;
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), reopened)]))?;
     let after = QueryContext::new(
         catalog,
         Arc::clone(&context.memory),
@@ -199,7 +199,7 @@ async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keep
         storage,
         crate::open_source,
     );
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
     let context = QueryContext::new(catalog, memory, Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new())?;
     let query = PreparedQuery::new(Arc::new(Relation::scan(scan)?))?;
     assert_eq!(first_column(query.execute(context, Vec::new()).await?).await?, vec![Value::I64(2)],
@@ -245,7 +245,7 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
         storage,
         crate::open_source,
     );
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
     let context = QueryContext::new(
         catalog,
         memory,

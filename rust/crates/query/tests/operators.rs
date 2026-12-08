@@ -15,7 +15,7 @@ fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }
 fn field(id: u32, name: &str, ty: LogicalType) -> Field { Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty } }
 fn query_context(options: QueryOptions) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 24, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(100), "UTC", options, &CancellationToken::new()).unwrap()
 }
 
@@ -380,21 +380,16 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
 }
 
 #[test]
-fn transaction_catalog_contains_exactly_one_database_and_resolving_partition() {
+fn an_overlaid_catalog_holds_exactly_its_one_database_and_resolves_within_it() {
     let state = rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
-    let snapshot = state.value().snapshot();
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
-    for partitions in [vec![], vec![snapshot.clone(), snapshot.clone()]] {
-        let databases = BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(partitions.into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect(), Arc::clone(&storage), rtdb_query::open_source))]);
-        let error = match CatalogSnapshot::new("xtdb", databases, true) { Ok(_) => panic!("transaction catalog accepted a sibling partition"), Err(error) => error };
-        assert_eq!(error.code, "rtdb.query/transaction-partition-scope");
-    }
-    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], storage, rtdb_query::open_source);
-    assert!(CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database.clone())]), true).is_ok());
-    let error = match CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database.clone()), ("other".into(), database)]), true) {
-        Ok(_) => panic!("transaction catalog accepted another database"), Err(error) => error,
-    };
-    assert_eq!(error.code, "rtdb.query/transaction-catalog-scope");
+    let read = rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot());
+    let overlaid = rtdb_query::OverlaidCapture::single("xtdb", read, storage).unwrap();
+    let catalog = CatalogSnapshot::overlaid(&overlaid, rtdb_query::open_source);
+    assert!(rtdb_plan::Catalog::transaction_scoped(&catalog));
+    assert_eq!(catalog.database_names().collect::<Vec<_>>(), vec!["xtdb"]);
+    assert_eq!(catalog.database("xtdb").unwrap().partitions().len(), 1);
+    assert!(catalog.database("other").is_err());
 }
 
 #[tokio::test]

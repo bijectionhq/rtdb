@@ -99,7 +99,7 @@ impl StatementRead {
     fn over(
         database: &str, snapshot: DatabaseSnapshot, memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
     ) -> Result<Self> {
-        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?;
+        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
         QueryContext::new(catalog, memory, clock, "UTC", QueryOptions::default(), cancellation).map(StatementRead::new)
     }
 

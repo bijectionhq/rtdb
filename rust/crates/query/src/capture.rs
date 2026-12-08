@@ -11,12 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
-use rtdb_fold_persisted::history::ShardPlacement;
-use rtdb_fold_persisted::read::{
-    DatabaseCapture, NonEmpty, Partition, Read, basis_for_window, partition_share::PartitionShare,
-    temporal_basis_for_read,
-};
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_fold_persisted::read::{DatabaseCapture, NonEmpty, Partition, Read};
 use rtdb_query_scan::ReaderScope;
 pub use rtdb_unit_store::ReadLease;
 use rtdb_unit_store::cache::BufferPool;
@@ -97,116 +92,68 @@ impl CommittedCapture {
     }
 }
 
-/// Exactly one database read with a writer suffix or a transaction's own writes (`NonEmpty<Partition>`).
+/// Exactly one database read with a writer suffix or a transaction's own writes: one [`DatabaseCapture`], whose
+/// partitions are its one read, or across shards (SHARD-v1 §4) each shard's part serving the rows that shard owns.
 #[derive(Clone)]
 pub struct OverlaidCapture {
     database: String,
-    cut: Cut,
-    basis: TemporalBasis,
-    cap: Option<Timestamp>,
-    partitions: NonEmpty<Partition>,
-    storage: Arc<BufferPool>,
+    capture: DatabaseCapture,
 }
 
 impl OverlaidCapture {
-    pub fn new(
-        database: impl Into<String>,
-        cut: Cut,
-        basis: TemporalBasis,
-        cap: Option<Timestamp>,
-        partitions: NonEmpty<Partition>,
-        storage: Arc<BufferPool>,
-    ) -> Self {
-        Self {
-            database: database.into(),
-            cut,
-            basis,
-            cap,
-            partitions,
-            storage,
-        }
+    pub fn new(database: impl Into<String>, capture: DatabaseCapture) -> Self {
+        Self { database: database.into(), capture }
     }
 
-    /// Single-partition overlaid capture, as used by index-time transaction resolution.
+    /// Single-partition overlaid capture, as index-time transaction resolution reads at one shard.
     pub fn single(database: impl Into<String>, read: Read, storage: Arc<BufferPool>) -> Result<Self> {
-        let cut = read.cut();
-        let basis = temporal_basis_for_read(&read)?;
-        let cap = read.snapshot().system_time_cap();
-        Ok(Self {
-            database: database.into(),
-            cut,
-            basis,
-            cap,
-            partitions: NonEmpty::single(Partition::whole(read)),
-            storage,
-        })
-    }
-
-    /// Cross-shard overlaid capture, as used by a read-write session transaction spanning shards.
-    pub fn sharded(
-        database: impl Into<String>,
-        cut: Cut,
-        basis: TemporalBasis,
-        cap: Option<Timestamp>,
-        placement: &ShardPlacement,
-        reads: Vec<(ShardId, Read)>,
-        storage: Arc<BufferPool>,
-    ) -> Result<Self> {
-        let parts: Vec<Partition> = reads
-            .into_iter()
-            .flat_map(|(shard, read)| {
-                PartitionShare::shares_of(shard, placement)
-                    .into_iter()
-                    .map(move |share| Partition::new(read.clone(), share))
-            })
-            .collect();
-        let partitions = NonEmpty::try_from_vec(parts).ok_or_else(|| {
-            Anomaly::fault("rtdb.shard/no-part", "An overlaid capture holds no partition")
-        })?;
-        Ok(Self {
-            database: database.into(),
-            cut,
-            basis,
-            cap,
-            partitions,
-            storage,
-        })
+        Ok(Self::new(database, DatabaseCapture::from_read(read, storage)?))
     }
 
     pub fn database(&self) -> &str {
         &self.database
     }
 
+    pub fn capture(&self) -> &DatabaseCapture {
+        &self.capture
+    }
+
     pub fn cut(&self) -> Cut {
-        self.cut
+        self.capture.cut()
     }
 
     pub fn basis(&self) -> TemporalBasis {
-        self.basis
+        self.capture.basis()
     }
 
     pub fn cap(&self) -> Option<Timestamp> {
-        self.cap
+        self.capture.cap()
     }
 
     pub fn partitions(&self) -> &NonEmpty<Partition> {
-        &self.partitions
+        self.capture.partitions()
     }
 
     pub fn storage(&self) -> &Arc<BufferPool> {
-        &self.storage
+        self.capture.storage()
+    }
+
+    /// Whether the read holds a committed transaction basis; an empty database's read holds none and takes no cap.
+    pub fn has_basis(&self) -> bool {
+        self.capture.partitions().first().snapshot().tx_basis().is_some()
+    }
+
+    /// Lowers the system-time cap of every partition; refuses below the history floor.
+    pub fn with_system_time_cap(self, cap: Option<Timestamp>) -> Result<Self> {
+        Ok(Self { database: self.database, capture: self.capture.with_system_time_cap(cap)? })
     }
 
     pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
-        let cap = match (self.cap, extra_cap) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
-        self.basis.cut().map(|cut| cap.map_or(cut, |cap| cap.min(cut)))
+        self.capture.system_limit(extra_cap)
     }
 
     pub fn for_window(&self, exclusive_cap: Timestamp) -> Result<TemporalBasis> {
-        basis_for_window(self.basis, exclusive_cap)
+        self.capture.for_window(exclusive_cap)
     }
 }
 

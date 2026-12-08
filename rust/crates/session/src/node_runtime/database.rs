@@ -127,13 +127,13 @@ impl crate::connection::PlacedWriteHost for Database {
         batch.apply(operation.into_operation()).await
     }
 
-    fn batch_read(batch: &Self::Batch) -> Result<crate::connection::PlacedBatchRead> {
+    fn batch_read(&self, batch: &Self::Batch) -> Result<crate::connection::PlacedBatchRead> {
         let read = match batch.shard_reads()? {
             Some(shards) => DatabaseRead::across(shards)?,
-            None => batch.read()?.into(),
+            None => DatabaseRead::from(batch.read()?),
         };
         Ok(crate::connection::PlacedBatchRead {
-            read,
+            capture: rtdb_query::OverlaidCapture::new(self.name.clone(), read.into_capture(&self.storage)?),
             inflight: rtdb_cell::database_handle::read_progress::InflightBasis::of(batch.base()),
             current_time: batch.system_time()?,
             claim_reads: Arc::clone(batch.claim_reads()),

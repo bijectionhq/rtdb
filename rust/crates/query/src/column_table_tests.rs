@@ -31,7 +31,7 @@ fn execution(batch_rows: usize, arguments: Vec<Value>) -> Execution {
 fn execution_with_budget(batch_rows: usize, arguments: Vec<Value>, memory: Arc<MemoryBudget>) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog =
-        CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(
         catalog,
         memory,

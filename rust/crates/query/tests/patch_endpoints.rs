@@ -20,7 +20,7 @@ fn relation(from: PatchEndpoint,to: PatchEndpoint,empty: bool) -> Arc<Relation> 
 }
 async fn run(from: PatchEndpoint,to: PatchEndpoint,arguments: Vec<V>,clock: Instant,zone: &str,empty: bool) -> Result<Vec<Vec<V>>> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false)?;
+    let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]))?;
     let context = QueryContext::new(catalog,MemoryBudget::new(1 << 27),clock,zone,QueryOptions::default(),&CancellationToken::new())?;
     let result = async {
         let mut cursor = PreparedQuery::new(relation(from,to,empty))?.execute(Arc::clone(&context),arguments).await?;

@@ -1010,7 +1010,7 @@ mod tests {
 
     fn empty_catalog() -> Result<crate::CatalogSnapshot> {
         let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
-        crate::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), database)]), false)
+        crate::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), database)]))
     }
 
     fn parameter_values() -> Result<Arc<Relation>> {
@@ -1170,7 +1170,7 @@ mod tests {
 
         let memory = MemoryBudget::new(1 << 20);
         let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
-        let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
+        let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(10), "UTC", crate::QueryOptions::default(),
             &tokio_util::sync::CancellationToken::new())?;
         let runtime = RuntimeSchema::fixed(&Schema::new(vec![])?, &memory)?;

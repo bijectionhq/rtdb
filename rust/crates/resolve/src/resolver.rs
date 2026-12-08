@@ -1,12 +1,11 @@
 use rtdb_tx::transaction_api::submission::is_reserved_write_schema;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
+use rtdb_query::{CatalogSnapshot, OverlaidCapture, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Result},
@@ -56,11 +55,12 @@ pub struct ResolveContext {
 
 impl ResolveContext {
     fn query_context(&self, read: Read, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
-        self.query_context_over(DatabaseSnapshot::from_read(read, Arc::clone(&self.storage), rtdb_query::open_source), time, timezone, parent)
+        let capture = OverlaidCapture::single(self.database.clone(), read, Arc::clone(&self.storage))?;
+        self.query_context_over(&capture, time, timezone, parent)
     }
-    /// [`Self::query_context`] of a database read as `snapshot`: across shards (SHARD-v1 §4), every shard's part.
-    fn query_context_over(&self, snapshot: DatabaseSnapshot, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
-        let catalog = CatalogSnapshot::new(self.database.clone(), BTreeMap::from([(self.database.clone(), snapshot)]), true)?;
+    /// [`Self::query_context`] of the overlaid read `capture`: across shards (SHARD-v1 §4), every shard's part.
+    fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
+        let catalog = CatalogSnapshot::overlaid(capture, rtdb_query::open_source);
         Ok(QueryContext::new(catalog, Arc::clone(&self.memory), time, timezone, self.query_options.clone(), &self.cancellation)?
             .with_indexes(Arc::clone(&self.indexes)).with_tracer(self.tracer.clone(), parent))
     }

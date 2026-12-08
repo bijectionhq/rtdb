@@ -75,41 +75,6 @@ impl DatabaseSnapshot {
         Ok(Self { admitted: Some(admitted), ..Self::from_capture(unloaded, scan_factory) })
     }
 
-    /// A database read across shards at one version (SHARD-v1 §4): each read with the rows it serves.
-    pub fn sharded(
-        parts: Vec<(Read, PartitionShare)>, storage: Arc<BufferPool>,
-        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
-    ) -> Self {
-        let scan_source = scan_factory(&storage);
-        let basis = parts.first().and_then(|(read, _)| temporal_basis_for_read(read).ok());
-        let (partitions, shares): (Vec<Snapshot>, Vec<PartitionShare>) =
-            parts.into_iter().map(|(read, share)| (read.into_snapshot(), share)).unzip();
-        Self { partitions, shares, basis, storage, scan_factory, scan_source, admitted: None }
-    }
-
-    /// [`Self::sharded`] of each shard's read at one version, every read serving the rows its shard owns by `placement`:
-    /// one partition per share ([`PartitionShare::shares_of`]), so no row is read twice where a split left one file in
-    /// two catalogs.
-    pub fn across_shards(
-        placement: &rtdb_fold_persisted::history::ShardPlacement, reads: Vec<(rtdb_format::log_record::shard::ShardId, Read)>,
-        storage: Arc<BufferPool>, scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
-    ) -> Self {
-        let parts = reads.into_iter().flat_map(|(shard, read)| {
-            PartitionShare::shares_of(shard, placement).into_iter().map(move |share| (read.clone(), share))
-        }).collect();
-        Self::sharded(parts, storage, scan_factory)
-    }
-
-    /// Whether this is one read a transaction resolves against: its one partition, or a read across shards at one
-    /// version (SHARD-v1 §4), each partition serving its shard's share of the rows.
-    fn resolves_one_read(&self) -> bool {
-        match self.partitions.len() {
-            0 => false,
-            1 => true,
-            _ => self.shares.iter().all(|share| matches!(share, PartitionShare::Shard { .. })),
-        }
-    }
-
     /// The rows the partition at `index` serves.
     pub fn share(&self, index: usize) -> &PartitionShare { self.shares.get(index).unwrap_or(&PartitionShare::Whole) }
 
@@ -248,50 +213,38 @@ pub struct CatalogSnapshot {
 }
 
 impl CatalogSnapshot {
-    pub fn new(default_database: impl Into<String>, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Result<Self> {
+    /// A committed read of `databases`, `default_database` among them.
+    pub fn new(default_database: impl Into<String>, databases: BTreeMap<String, DatabaseSnapshot>) -> Result<Self> {
         let default_database = default_database.into();
         if !databases.contains_key(&default_database) { return Err(invalid("missing-default-database", "Default database has no pinned snapshot")); }
-        if transaction_scoped && databases.len() != 1 { return Err(invalid("transaction-catalog-scope", "An index-time query must contain exactly its transaction's database")); }
-        if transaction_scoped && databases.get(&default_database).is_none_or(|database| !database.resolves_one_read()) {
-            return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
-        }
-        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, restricted_table: None, virtual_providers: crate::VirtualProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() })
+        Ok(Self::holding(default_database, databases, false))
+    }
+
+    /// An overlaid read: exactly one database, read with a writer suffix or a transaction's own writes, which
+    /// `capture` holds by construction (Pass J §3.1).
+    pub fn overlaid(capture: &crate::OverlaidCapture, scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>) -> Self {
+        let database = DatabaseSnapshot::from_capture(capture.capture().clone(), scan_factory);
+        Self::holding(capture.database().to_owned(), BTreeMap::from([(capture.database().to_owned(), database)]), true)
+    }
+
+    fn holding(default_database: String, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Self {
+        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricted_table: None, virtual_providers: crate::VirtualProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
     }
 
     pub fn from_read_capture(
         capture: &crate::ReadCapture,
         scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     ) -> Result<Self> {
-        let (default_database, databases, transaction_scoped) = match capture {
+        let mut catalog = match capture {
             crate::ReadCapture::Committed { capture, .. } => {
-                let dbs = capture
+                let databases = capture
                     .databases()
                     .map(|(name, db)| (name.to_owned(), DatabaseSnapshot::from_capture(db.clone(), scan_factory)))
                     .collect();
-                (capture.default_database().to_owned(), dbs, false)
+                Self::new(capture.default_database(), databases)?
             }
-            crate::ReadCapture::Overlaid { capture, .. } => {
-                let storage = Arc::clone(capture.storage());
-                let scan_source = scan_factory(&storage);
-                let (partitions, shares): (Vec<Snapshot>, Vec<PartitionShare>) = capture
-                    .partitions()
-                    .iter()
-                    .map(|part| (part.snapshot().clone(), part.share().clone()))
-                    .unzip();
-                let db = DatabaseSnapshot {
-                    partitions,
-                    shares,
-                    basis: Some(capture.basis()),
-                    storage,
-                    scan_factory,
-                    scan_source,
-                    admitted: None,
-                };
-                let name = capture.database().to_owned();
-                (name.clone(), BTreeMap::from([(name, db)]), true)
-            }
+            crate::ReadCapture::Overlaid { capture, .. } => Self::overlaid(capture, scan_factory),
         };
-        let mut catalog = Self::new(default_database, databases, transaction_scoped)?;
         if let Some(lease) = capture.lease() {
             catalog = catalog.with_read_lease(Arc::clone(lease));
         }
@@ -1237,7 +1190,7 @@ mod apply_argument_tests {
 
     fn execution() -> Execution {
         let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
         let parameters = rtdb_eval::parameters::BoundParameters::infer(vec![Value::I64(7), Value::I64(8)], &memory).unwrap();
@@ -1408,7 +1361,7 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
         rtdb_fold_persisted::read::over_bare_snapshot(snapshot),
         Arc::clone(&storage),
         crate::open_source,
-    ))]), false)?.with_read_lease(Arc::clone(&lease));
+    ))]))?.with_read_lease(Arc::clone(&lease));
     assert!(Arc::ptr_eq(&lease, &catalog.read_lease().unwrap()));
 
     let held = catalog.held_view().await?;
@@ -1457,7 +1410,7 @@ mod accelerator_tests {
     fn context(partitions: Vec<Snapshot>) -> Arc<QueryContext> {
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let reads = partitions.into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect();
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, crate::open_source))]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, crate::open_source))])).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
             .with_indexes(Arc::from([Arc::new(Index) as Arc<dyn crate::IndexAccess>]))
     }
@@ -1508,7 +1461,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
 
     assert_eq!(crate::QueryOptions::default().spill_limit_bytes, crate::QueryOptions::UNLIMITED_SPILL);
     for cancel_owner in [false, true] {
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source))]), false)?;
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source))]))?;
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);

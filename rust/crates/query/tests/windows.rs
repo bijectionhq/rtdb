@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 fn context(spill_limit_bytes: u64) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), "UTC", QueryOptions { batch_rows: 1, sort_memory_bytes: 1, spill_limit_bytes, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 

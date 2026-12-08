@@ -1,9 +1,9 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_persisted::read::{Read, with_own_writes, with_own_writes_over};
+use rtdb_fold_persisted::read::{DatabaseCapture, Read, temporal_basis_for_read, with_own_writes, with_own_writes_over};
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_observe::SpanContext;
-use rtdb_query::{DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor};
+use rtdb_query::{OverlaidCapture, PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx::resolution::ShardBase;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp, value::Value};
@@ -35,18 +35,21 @@ impl<'a> TransactionReads<'a> {
     /// shard owning its place.
     pub(super) fn context_with(&self, writes: Option<&TransactionWrites<'_>>, time: Timestamp) -> Result<Arc<QueryContext>> {
         let storage = Arc::clone(&self.context.storage);
-        let snapshot = match (&self.shards, writes) {
-            (None, Some(writes)) => DatabaseSnapshot::from_read(self.read(writes)?, storage, rtdb_query::open_source),
-            (None, None) => DatabaseSnapshot::from_read(self.base.clone(), storage, rtdb_query::open_source),
+        let capture = match (&self.shards, writes) {
+            (None, Some(writes)) => DatabaseCapture::from_read(self.read(writes)?, storage)?,
+            (None, None) => DatabaseCapture::from_read(self.base.clone(), storage)?,
             (Some(shards), writes) => {
                 let reads = shards.parts.iter().map(|(shard, part)| Ok((*shard, match writes {
                     Some(writes) => with_own_writes_over(part, &writes.buffer)?,
                     None => part.clone(),
                 }))).collect::<Result<Vec<_>>>()?;
-                DatabaseSnapshot::across_shards(&shards.placement, reads, storage, rtdb_query::open_source)
+                let basis = temporal_basis_for_read(&reads.first()
+                    .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part"))?.1)?;
+                DatabaseCapture::from_sharded(shards.cut, basis, None, &shards.placement, reads, storage)?
             }
         };
-        self.context.query_context_over(snapshot, time, &self.options.default_tz, self.trace_parent)
+        let capture = OverlaidCapture::new(self.context.database.clone(), capture);
+        self.context.query_context_over(&capture, time, &self.options.default_tz, self.trace_parent)
     }
 
     /// Whether the read with the transaction's own writes holds `table`: across shards, whether any part does, since a

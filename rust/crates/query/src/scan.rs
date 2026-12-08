@@ -734,7 +734,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     pub(super) fn descriptor_scan(snapshot: Snapshot, table: TableRef, storage: Arc<BufferPool>) -> (Scan, Execution, Arc<MemoryBudget>) {
         let database = DatabaseSnapshot::from_read(rtdb_fold_persisted::read::over_bare_snapshot(snapshot), storage, crate::open_source);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let field = Field { id: ColumnId(0), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: binding.columns["v"].clone() };
         let scan = Scan {
@@ -3272,7 +3272,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let database = DatabaseSnapshot::from_read(rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         assert!(!binding.columns.contains_key("_rtdb_archive_tx_from"));
         assert!(!binding.columns.contains_key("_rtdb_archive_tx_to"));
@@ -3301,7 +3301,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert!(leaves[0].path().as_slice().is_empty());
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let database = DatabaseSnapshot::from_read(rtdb_fold_persisted::read::over_bare_snapshot(snapshot), storage, crate::open_source);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let time = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
         let columns = [

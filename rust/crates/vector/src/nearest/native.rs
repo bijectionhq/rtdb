@@ -376,7 +376,7 @@ mod reply_tests {
         let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::new(
                 Arc::new(rtdb_store::memory::MemoryStore::default()),
                 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false)?;
+        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into())?;
         QueryContext::new(
             catalog,
             MemoryBudget::new(1 << 20),

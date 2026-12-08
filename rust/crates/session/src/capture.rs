@@ -1,10 +1,9 @@
 use std::sync::{Arc, Weak};
 
-use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_fold_persisted::read::AdmittedRead;
 use rtdb_keys::claims::Claim;
-use rtdb_query::DatabaseSnapshot;
+use rtdb_query::{DatabaseSnapshot, OverlaidCapture};
 use rtdb_query_scan::ReaderScope;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -44,29 +43,16 @@ impl AdmittedQuery {
     }
 }
 
-/// The engine's database over `read`, a read whose tables are already resident (Pass J D4): its one partition at one
-/// shard, and across shards each shard's part serving the rows that shard owns.
-pub fn database_snapshot(read: DatabaseRead, storage: &DatabaseFiles) -> Result<DatabaseSnapshot> {
-    Ok(DatabaseSnapshot::from_capture(read.into_capture(storage)?, rtdb_query::open_source))
-}
-
 /// The engine's database over an admitted read, whose statements each open the tables they scan.
 pub fn admitted_snapshot(read: AdmittedRead, storage: &DatabaseFiles) -> Result<DatabaseSnapshot> {
     DatabaseSnapshot::admitted(read, Arc::clone(storage.engine_files()), rtdb_query::open_source)
 }
 
-/// Caps `read` at `system_time` when it holds a committed transaction basis, leaving empty databases uncapped.
-pub(crate) fn cap_database_read(read: DatabaseRead, system_time: Timestamp) -> Result<DatabaseRead> {
-    if read.tx_basis().is_none() {
-        return Ok(read);
-    }
-    read.with_system_time_cap(Some(system_time))
-}
-
-/// A read inside a read-write transaction: the snapshot its first statement read, with its own writes so far.
+/// A read inside a read-write transaction: the snapshot its first statement read, with its own writes so far, as the
+/// overlaid capture of its one database (Pass J §3.1).
 pub struct TransactionCapture<A> {
     pub attachment: Weak<A>,
-    pub read: DatabaseRead,
+    pub capture: OverlaidCapture,
     /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
     pub inflight: rtdb_cell::database_handle::read_progress::InflightBasis,
     pub claim_reads: Arc<rtdb_keys::claim_reads::ClaimReads>,
@@ -76,7 +62,7 @@ pub struct TransactionCapture<A> {
 
 impl<A> std::fmt::Debug for TransactionCapture<A> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TransactionCapture").field("cut", &self.read.cut()).finish_non_exhaustive()
+        f.debug_struct("TransactionCapture").field("cut", &self.capture.cut()).finish_non_exhaustive()
     }
 }
 

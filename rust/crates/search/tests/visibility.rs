@@ -51,9 +51,7 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
     let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
     let catalog = CatalogSnapshot::new(
         "xtdb",
-        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(governed)], storage, rtdb_query::open_source))]),
-        false,
-    )?;
+        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(governed)], storage, rtdb_query::open_source))]))?;
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?
         .with_reader_scope(ReaderScope::scoped(scope));
@@ -111,7 +109,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
             snapshot.clone()
         };
         let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], Arc::clone(&storage), rtdb_query::open_source);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
         QueryContext::new(
             catalog,
             Arc::clone(&memory),
@@ -177,7 +175,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
                 snapshot
             };
             let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], storage, rtdb_query::open_source);
-            let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
+            let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
             let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
             let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?;
             let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;

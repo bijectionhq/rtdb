@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 fn context(options: QueryOptions) -> Arc<QueryContext> {
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
     let database = DatabaseSnapshot::without_partitions(storage, rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()
 }
 
@@ -166,7 +166,7 @@ async fn scan_resolves_each_database_at_its_captured_cut() -> Result<()> {
             ),
         );
     }
-    let catalog = CatalogSnapshot::new("xtdb", databases, false)?;
+    let catalog = CatalogSnapshot::new("xtdb", databases)?;
     let sql = "SELECT (SELECT COUNT(*) FROM xtdb.public.docs) AS current_count, \
                        (SELECT COUNT(*) FROM archive.public.docs) AS archive_count";
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;

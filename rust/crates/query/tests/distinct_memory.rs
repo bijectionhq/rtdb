@@ -12,7 +12,7 @@ fn field(id: u32, name: &str, ty: LogicalType) -> Field { Field { id: ColumnId(i
 
 fn context(memory_bytes: usize) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let options = QueryOptions { batch_rows: 64, ..Default::default() };
     QueryContext::new(catalog, MemoryBudget::new(memory_bytes), Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()
 }

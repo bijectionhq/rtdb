@@ -229,7 +229,7 @@ impl Node {
         let read = AdmittedRead::Cut(admitted.catalog().clone()).unloaded(Arc::clone(database.storage.engine_files()))?
             .with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::from_capture(read, rtdb_query::open_source))]);
-        let catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
+        let catalog = CatalogSnapshot::new(database.name(), snapshots)?;
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
             .with_effects(self.factory.entropy.clone(), Some(Arc::clone(&self.factory.monotonic)))
             .with_wall(Arc::clone(&self.factory.clock));
@@ -356,7 +356,7 @@ impl PlacedSessionHost for Node {
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
-        let mut catalog = CatalogSnapshot::new(database, snapshots, false)?;
+        let mut catalog = CatalogSnapshot::new(database, snapshots)?;
         if include_virtual_providers {
             catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {
                 auth: Some(Arc::new(runtime::NodeAuthVirtualRelation::new(

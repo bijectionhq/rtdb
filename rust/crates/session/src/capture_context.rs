@@ -5,7 +5,7 @@ use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_query::{DatabaseSnapshot, QueryContext, QueryDeliveryGuard};
 use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant};
 
-use crate::{LogQueryCapture, QueryCapture, capture::{admitted_snapshot, cap_database_read, database_snapshot}};
+use crate::{LogQueryCapture, QueryCapture, capture::admitted_snapshot};
 
 /// Opens the read session from its capture or the attachment's freshly admitted read. A log capture's statements each
 /// open the stored tables they scan from its admitted read; a transaction's read its snapshot with its own writes.
@@ -27,8 +27,12 @@ where
         }
         Some(QueryCapture::Transaction(capture)) => {
             if !std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(held)) { return Err(lost_placement()); }
-            let read = cap_database_read(capture.read.clone(), capture.current_time)?;
-            let context = build(database_snapshot(read, storage)?)?.with_clock(clock, false);
+            let overlaid = if capture.capture.has_basis() {
+                capture.capture.clone().with_system_time_cap(Some(capture.current_time))?
+            } else {
+                capture.capture.clone()
+            };
+            let context = build(DatabaseSnapshot::from_capture(overlaid.capture().clone(), rtdb_query::open_source))?.with_clock(clock, false);
             // Reads include the transaction's writes above its captured snapshot.
             let guard = delivery(capture.attachment.clone(), capture.inflight.clone());
             return Ok(context.with_delivery_guard(guard));
