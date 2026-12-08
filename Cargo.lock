@@ -6126,7 +6126,6 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",
- "rtdb-metrics",
  "rtdb-observe",
  "rtdb-ordered-index",
  "rtdb-plan",

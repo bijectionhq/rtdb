@@ -266,7 +266,7 @@ The only incoming edges to other Roots are the exceptions below.
 - `rtdb-cli` may use `rtdb-deploy` for deployment rendering.
 - `rtdb-cli`, `rtdb-ffi` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
 - `rtdb-host` may use `rtdb-cloud-identity` to wire cloud credential ports into provider leaves.
-- Roots may use `rtdb-metrics` to install or inspect the concrete observation implementation.
+- Roots other than `rtdb-testkit` may use `rtdb-metrics` to install or inspect the concrete observation implementation; `rtdb-testkit` records spans through its own recorder at the `rtdb-observe` port (see [Forbidden edges](#forbidden-edges)).
 - The `rtdb-node`, `rtdb-acceptance` and `rtdb-e2e` test harnesses may use other Roots through dev-dependencies to exercise real assembly.
 
 ## Upward test dependencies
@@ -287,6 +287,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-native-api` | `rtdb-store` | A protocol translator reaches stored objects only through the cell. |
 | `rtdb-ordered-index` | `rtdb-store` | Section objects are reached only through the ordered-index section media. |
 | `rtdb-ordered-index` | `tokio` | Runtime and file access go through ports the host implements. |
+| `rtdb-testkit` | `rtdb-metrics` | Test support records spans at the rtdb-observe ports, never through the metrics exporter. |
 | `rtdb-source-kafka` | `rtdb-query` | A source adapter never executes queries. |
 | `rtdb-source-postgres` | `rtdb-query` | A source adapter never executes queries. |
 

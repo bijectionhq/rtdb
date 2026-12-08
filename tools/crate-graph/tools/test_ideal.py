@@ -149,6 +149,7 @@ class Architecture(unittest.TestCase):
             ('rtdb-ordered-index', 'tokio'),
             ('rtdb-source-kafka', 'rtdb-query'),
             ('rtdb-source-postgres', 'rtdb-query'),
+            ('rtdb-testkit', 'rtdb-metrics'),
         })
         for src, dst in ideal.FORBIDDEN:
             for kind in (None, 'build', 'dev'):
@@ -170,6 +171,8 @@ class Architecture(unittest.TestCase):
                         'the layer rules alone admit a protocol test on fold reads; the forbidden edge is what refuses it')
         self.assertTrue(ideal.permits('rtdb-flight-sql', 'rtdb-store', 'dev'),
                         'the layer rules alone admit a Flight test on the store; the forbidden edge is what refuses it')
+        self.assertTrue(ideal.permits('rtdb-testkit', 'rtdb-metrics', 'normal'),
+                        'the root rules alone admit test support on the metrics root; the forbidden edge is what refuses it')
 
     def test_an_allowlist_entry_cannot_exempt_a_forbidden_edge(self):
         packages = {name: {'dependencies': []} for name in ideal.MAP}

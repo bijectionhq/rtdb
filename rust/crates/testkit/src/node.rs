@@ -58,12 +58,3 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
     };
     Node::open_with_memory(options, services, memory, assembly).await
 }
-
-pub fn trace_recording(
-    memory: Arc<MemoryBudget>,
-    capacity: usize,
-    query: bool,
-    transaction: bool,
-) -> Result<(Arc<rtdb_metrics::TraceRecorder>, rtdb_metrics::TraceReceiver)> {
-    rtdb_metrics::TraceRecorder::new(memory, capacity, query, transaction, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), rtdb_effects::system::entropy())
-}

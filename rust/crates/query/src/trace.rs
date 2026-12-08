@@ -178,7 +178,7 @@ mod tests {
     #[tokio::test]
     async fn tracing_cursor_test_accumulates_only_supplied_pull_durations() {
         let context = query_context();
-        let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 4, true, true).unwrap();
+        let (tracer, mut receiver) = rtdb_testkit::trace::trace_recording(Arc::clone(&context.memory), 4, true, true).unwrap();
         let parent = tracer.start(None, "rtdb.query", &[]).unwrap();
         let context = context.traced(Some(tracer.clone()), Some(parent.context()));
         let mut trace = CursorTrace::new(&context, "output", "query.cursor.output", true).unwrap();
@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn query_tracing_disabled_with_a_parent_leaves_reservation_peak_at_zero() {
         let parent = SpanContext { trace_id: [1; 16], span_id: [1; 8] };
-        let (tracer, _receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 4, false, true).unwrap();
+        let (tracer, _receiver) = rtdb_testkit::trace::trace_recording(MemoryBudget::new(1 << 20), 4, false, true).unwrap();
         let context = query_context().traced(Some(tracer), Some(parent));
 
         assert!(!operator_evidence_enabled(&context));
@@ -206,7 +206,7 @@ mod tests {
 
     #[tokio::test]
     async fn trace_preserves_skipping_whole_series_pages() {
-        let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 8, true, false).unwrap();
+        let (tracer, mut receiver) = rtdb_testkit::trace::trace_recording(MemoryBudget::new(1 << 20), 8, true, false).unwrap();
         let context = query_context().traced(Some(tracer.clone()), None);
         let query = QueryTrace::start(&context, None).unwrap();
         let context = context.traced(Some(tracer.clone()), Some(query.context()));
@@ -248,7 +248,7 @@ mod tests {
         ]).unwrap());
 
         for enabled in [false, true] {
-            let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 8, enabled, false).unwrap();
+            let (tracer, mut receiver) = rtdb_testkit::trace::trace_recording(MemoryBudget::new(1 << 20), 8, enabled, false).unwrap();
             let context = query_context().traced(Some(tracer.clone()), None);
             let query = QueryTrace::start(&context, None);
             let context = context.traced(Some(tracer.clone()), query.as_ref().map(QueryTrace::context));
@@ -282,7 +282,7 @@ mod tests {
 
     #[tokio::test]
     async fn query_trace_reports_spill_region_peak_after_files_close() {
-        let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 4, true, false).unwrap();
+        let (tracer, mut receiver) = rtdb_testkit::trace::trace_recording(MemoryBudget::new(1 << 20), 4, true, false).unwrap();
         let context = query_context().traced(Some(tracer.clone()), None);
         let query = QueryTrace::start(&context, None).unwrap();
         let mut writer = context.spill.create().unwrap();
@@ -301,7 +301,7 @@ mod tests {
 
     #[tokio::test]
     async fn plain_explain_retains_report_and_submission_text_without_operator_spans() {
-        let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 8, true, false).unwrap();
+        let (tracer, mut receiver) = rtdb_testkit::trace::trace_recording(MemoryBudget::new(1 << 20), 8, true, false).unwrap();
         let context = query_context().traced(Some(tracer.clone()), None);
         let mut cursor = {
             let source = String::from("EXPLAIN SELECT 1 AS n");
