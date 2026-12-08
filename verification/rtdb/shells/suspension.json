@@ -98,7 +98,7 @@
         "a suspended scan starts at or above the fence": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(fence\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+retry_from\\.unwrap_or_else\\(\\|\\|\\s+self\\.database\\.drop_limit\\(\\)\\.0\\)\\.max\\(fence\\.position\\)\\s+\\}",
         "a rolled scan succeeds only through its requested end": "self\\.erasures_only_between\\(from,\\s+end\\)\\.await\\s+\\{\\s+Ok\\(Some\\(through\\)\\)\\s+if\\s+through\\s+>=\\s+end\\s+=>\\s+SegmentReading::Erasure\\s+\\{\\s+from,\\s+end\\s+\\},",
         "a suspended scan supplies the transaction classifier and treats a gap as unread": "(?s)let from = next\\(state\\.stream\\.lsn\\(Version\\(after\\)\\)\\.unwrap_or\\(Lsn\\(0\\)\\)\\)\\?;\\s*if from < floor \\{ return Ok\\(None\\); \\}\\s*match self\\.database\\.db_log\\.find_tx\\(from\\.\\.=head, \\|lsn, bytes\\|\\s*commits_beyond_erasure\\(&self\\.database\\.db_log\\.decode\\(lsn, bytes\\)\\?\\)\\s*\\)\\.await \\{\\s*Ok\\(None\\) => Ok\\(Some\\(read\\)\\),.*?Err\\(error\\) => suspended_scan_error\\(error\\),.*?FindTxError::Scan\\(ScanError::Gap \\| ScanError::Regressed\\) => Ok\\(None\\),",
-        "writer scope is checked against the held admission and the live writer seat": "pub\\s+async\\s+fn\\s+require_scope\\([\\s\\S]*?let\\s+admission\\s*=\\s*self\\.seat\\.admission\\.suspension;[\\s\\S]*?if seat\\.has_head_lease\\(\\)\\.is_some\\(\\) && self\\.authority\\(\\)\\.is_ok\\(\\) \\{\\s*return admission\\.require_scope\\(&log\\.db, seat\\.epoch\\.0, writer_epoch\\);\\s*\\}\\s*let \\(recorded_epoch, owns_head\\) = seat\\.writer\\.observe_head\\(log\\)\\.await[\\s\\S]*?let current_epoch = if owns_head \\{ seat\\.epoch\\.0 \\} else \\{ recorded_epoch \\};\\s*admission\\.require_scope\\(&log\\.db, current_epoch, writer_epoch\\)\\?;\\s*if !owns_head \\|\\| seat\\.stand\\(\\)\\.fence_seen\\(\\) \\{\\s*return Err\\(rtdb_log::no_writer\\(\\)\\);\\s*\\}\\s*self\\.authority\\(\\)"
+        "writer scope is checked against the held admission and the live writer seat": "pub\\s+async\\s+fn\\s+require_scope\\([\\s\\S]*?let\\s+admission\\s*=\\s*self\\.seat\\.admission\\.suspension;[\\s\\S]*?if seat\\.has_head_lease\\(\\)\\.is_some\\(\\) && self\\.authority\\(\\)\\.is_ok\\(\\) \\{\\s*return admission\\.require_scope_for\\(&log\\.db, seat\\.epoch\\.0, writer_epoch, kind\\);\\s*\\}\\s*let \\(recorded_epoch, owns_head\\) = seat\\.writer\\.observe_head\\(log\\)\\.await[\\s\\S]*?let current_epoch = if owns_head \\{ seat\\.epoch\\.0 \\} else \\{ recorded_epoch \\};\\s*admission\\.require_scope_for\\(&log\\.db, current_epoch, writer_epoch, kind\\)\\?;\\s*if !owns_head \\|\\| seat\\.stand\\(\\)\\.fence_seen\\(\\) \\{\\s*return Err\\(rtdb_log::no_writer\\(\\)\\);\\s*\\}\\s*self\\.authority\\(\\)"
       },
       "forbid": {
         "the writer reads no suspension or directory register": "directory_registers|suspensions\\s*\\(",
@@ -250,6 +250,46 @@
       ],
       "require": {
         "a terminal seal checks admission after rereading the head": "let\\s+\\(head, epoch\\)\\s*=\\s*log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*replayed\\(decision,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.control_records\\(\\)\\.suspension_admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;\\s*if\\s+fence_only\\(\\&head\\.value,\\s+expected_end\\)\\.is_some\\(\\)\\s+\\{\\s+super::super::keep_parked_fence\\(registers,\\s+cell,\\s+log,\\s+\\&head,\\s+epoch\\)\\.await\\?;\\s+\\}\\s*let\\s+ending\\s*=\\s*ending\\(registers,\\s*cell,\\s*log,\\s*decision\\)\\.await\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(ending\\.clone\\(\\)\\);\\s*match\\s+log\\.seal\\(head\\.version,\\s*next\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a granted erasure passes a suspended scope only under erase rights": "pub\\(super\\)\\s+async\\s+fn\\s+require_granted_scope\\(&self,\\s+request:\\s+&Transact,\\s+epoch:\\s+u64,\\s+erases:\\s+bool\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.require_scope_admitting\\(epoch,\\s+None,\\s+granted_kind\\(request,\\s+erases\\)\\)\\.await\\s+\\}\\s+async\\s+fn\\s+require_transaction_order\\(&self,\\s+request:\\s+&Transact,\\s+order:\\s+TransactionOrder<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+let\\s+TransactionOrder::Granted\\s+\\{\\s+epoch,\\s+expiry,\\s+erases\\s+\\}\\s+=\\s+order\\s+\\{\\s+self\\.require_granted_scope\\(request,\\s+epoch,\\s+erases\\)\\.await\\?;[\\s\\S]*?let\\s+order\\s+=\\s+TransactionOrder::Granted\\s+\\{\\s+epoch,\\s+expiry,\\s+erases:\\s+false\\s+\\};[\\s\\S]*?TransactionOrder::Granted\\s+\\{\\s+epoch,\\s+expiry:\\s+grant\\.expiry,\\s+erases:\\s+grant\\.erases\\s+\\}[\\s\\S]*?pub\\(super\\)\\s+fn\\s+granted_kind\\(request:\\s+&Transact,\\s+erases:\\s+bool\\)\\s+->\\s+RequestKind\\s+\\{\\s+match\\s+transact_kind\\(request\\)\\s+\\{\\s+RequestKind::Erasure\\s+if\\s+erases\\s+=>\\s+RequestKind::Erasure,\\s+_\\s+=>\\s+RequestKind::Write,\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a granted shard erasure passes a suspended scope only under erase rights": "Some\\(grant\\)\\s+=>\\s+\\{\\s+let\\s+kind\\s+=\\s+super::super::writer::granted_kind\\(&transact,\\s+grant\\.erases\\);\\s+self\\.shard_granted\\(epoch,\\s+grant\\.expiry,\\s+kind\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/grant.rs"
+      ],
+      "require": {
+        "a suspended scope admits the erasure kind on its epoch alone": "pub\\s+fn\\s+require_scope_for\\(self,\\s+db:\\s+&DbRef,\\s+current_epoch:\\s+u64,\\s+writer_epoch:\\s+u64,\\s+kind:\\s+rtdb_tx::request::RequestKind\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+match\\s+kind\\s+\\{\\s+rtdb_tx::request::RequestKind::Erasure\\s+=>\\s+self\\.require_epoch\\(db,\\s+current_epoch,\\s+writer_epoch\\),\\s+_\\s+=>\\s+self\\.require_scope\\(db,\\s+current_epoch,\\s+writer_epoch\\),\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/suspension.rs"
+      ],
+      "require": {
+        "an ungranted scope check is the write kind": "pub\\s+async\\s+fn\\s+require_scope_in_pool\\(&self,\\s+writer_epoch:\\s+u64,\\s+pool:\\s+Option<&str>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.require_scope_admitting\\(writer_epoch,\\s+pool,\\s+rtdb_tx::request::RequestKind::Write\\)\\.await\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/data-api/src/adapter.rs"
+      ],
+      "require": {
+        "a capability erases under the write right and a workload grant never erases": "fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_tx::adapter_request::SubmitGrant>\\s+\\{[\\s\\S]*?\\(Some\\(cap\\),\\s+_\\)\\s+=>\\s+Some\\(SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Write\\),\\s+\\}\\),\\s+\\(None,\\s+Some\\(grant\\)\\)\\s+=>\\s+Some\\(SubmitGrant\\s+\\{\\s+expiry:\\s+grant\\.expires_at,\\s+erases:\\s+false\\s+\\}\\),\\s+\\(None,\\s+None\\)\\s+=>\\s+None,[\\s\\S]*?\\.adapter_submit\\(writer\\.epoch\\.0,\\s+principal,\\s+submit,\\s+seal,\\s+submit_grant\\(&call\\.principal\\),\\s+&call\\.cancellation\\)"
       }
     }
   ]

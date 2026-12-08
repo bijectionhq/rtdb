@@ -4517,6 +4517,59 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
+    def test_a_granted_erasure_passes_a_suspended_scope_only_under_erase_rights(self):
+        law = "a granted erasure passes a suspended scope only under erase rights"
+        kind = "RequestKind::Erasure if erases => RequestKind::Erasure,\n        _ => RequestKind::Write,"
+        self.check_rejected_replacements(
+            "suspension", law, kind,
+            # A granted erase-only submit whose grant lacks erase rights would pass the suspended scope;
+            ("RequestKind::Erasure => RequestKind::Erasure,\n        _ => RequestKind::Write,",
+             # every granted transaction, writes included, would pass it.
+             "RequestKind::Erasure if erases => RequestKind::Erasure,\n        _ => RequestKind::Erasure,"),
+        )
+        for original, replacement in (
+            # The grant's rights are ignored: a grant without erase rights erases.
+            ("self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await",
+             "self.require_scope_admitting(epoch, None, granted_kind(request, true)).await"),
+            # The granted order checks the write kind's scope: a suspension blocks the granted erasure.
+            ("self.require_granted_scope(request, epoch, erases).await?;", "self.require_scope(epoch).await?;"),
+            # The adapter's grant is dropped on the way to the decision, or a serving grant erases.
+            ("erases: grant.erases }", "erases: true }"),
+            ("TransactionOrder::Granted { epoch, expiry, erases: false };",
+             "TransactionOrder::Granted { epoch, expiry, erases: true };"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "suspension", "a granted shard erasure passes a suspended scope only under erase rights",
+            "granted_kind(&transact, grant.erases);", ("granted_kind(&transact, true);",),
+        )
+        epoch_only = "rtdb_tx::request::RequestKind::Erasure => self.require_epoch(db, current_epoch, writer_epoch),"
+        self.check_rejected_replacements(
+            "suspension", "a suspended scope admits the erasure kind on its epoch alone", epoch_only,
+            # Erasure still refused while suspended (the defect), or its epoch unchecked.
+            ("rtdb_tx::request::RequestKind::Erasure => self.require_scope(db, current_epoch, writer_epoch),",
+             "rtdb_tx::request::RequestKind::Erasure => Ok(()),"),
+        )
+        self.check_rejected_replacements(
+            "suspension", "a suspended scope admits the erasure kind on its epoch alone",
+            "_ => self.require_scope(db, current_epoch, writer_epoch),",
+            ("_ => self.require_epoch(db, current_epoch, writer_epoch),",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "an ungranted scope check is the write kind",
+            "self.require_scope_admitting(writer_epoch, pool, rtdb_tx::request::RequestKind::Write).await",
+            # Every scoped call, a write's included, would pass a suspended scope.
+            ("self.require_scope_admitting(writer_epoch, pool, rtdb_tx::request::RequestKind::Erasure).await",),
+        )
+        for original, replacement in (
+            # A capability without the write right, or any workload grant, would carry erase rights.
+            ("erases: cap.rights().contains(Right::Write),", "erases: true,"),
+            ("expiry: grant.expires_at, erases: false }", "expiry: grant.expires_at, erases: true }"),
+        ):
+            self.check_rejected_replacements(
+                "suspension", "a capability erases under the write right and a workload grant never erases",
+                original, (replacement,))
+
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (
             ("suspension", "reads check the writer scope after capturing each chunk",

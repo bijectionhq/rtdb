@@ -62,9 +62,9 @@ impl DatabaseHandle {
     }
 
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal, grant_expiry: Option<Timestamp>,
+        &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal, grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
     ) -> Result<(AdapterReceipt, Option<WriterSeal>)> {
-        let (receipt, seal) = self.writes.adapter_submit(epoch, principal, submit, seal, grant_expiry).await?;
+        let (receipt, seal) = self.writes.adapter_submit(epoch, principal, submit, seal, grant).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter,
         }, seal))

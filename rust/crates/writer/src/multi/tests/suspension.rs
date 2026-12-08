@@ -40,6 +40,38 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
     assert!(writer.write_view().erasures_only_since(fence).await.unwrap().is_some());
 }
 
+/// A granted (capability-bearing) submit is ordered through `TransactionOrder::Granted`, whose scope check refused every
+/// granted submit while suspended: an erase-only submit under a grant that carries erase rights is admitted past it,
+/// with the epoch still checked; a grant without erase rights, a mixed submit and a write stay refused.
+#[tokio::test]
+async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() {
+    use rtdb_tx::adapter_request::{EraseUnits, Op, Submit};
+    let cell = Cell::new();
+    let (writer, fence) = suspended_writer(&cell).await;
+    let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
+    let typed = |ops: Vec<Op>| rtdb_tx::transact::Transact::adapter([4; 32], Submit {
+        database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+        retry_key: vec![6; 16], guards: vec![], ops, alternative: None, within: None,
+    });
+    let erase = || Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None });
+    let delete = || Op::Delete {
+        table: rtdb_tx::typed::model::TableName { schema: "public".into(), name: "notes".into() },
+        place: b"tenant".to_vec(), id: b"a".to_vec(),
+    };
+    writer.require_granted_scope(&typed(vec![erase()]), epoch.0, true).await
+        .expect("an erase-only granted submit under erase rights is admitted while suspended");
+    assert_eq!(writer.require_granted_scope(&typed(vec![erase()]), epoch.0 + 1, true).await.unwrap_err().code,
+        WRITER_EPOCH_STALE, "the scope is still checked");
+    assert_eq!(writer.require_granted_scope(&typed(vec![erase()]), epoch.0, false).await.unwrap_err().code,
+        SUSPENDED, "a grant without erase rights");
+    assert_eq!(writer.require_granted_scope(&typed(vec![erase(), delete()]), epoch.0, true).await.unwrap_err().code,
+        SUSPENDED, "a mixed submit is a write");
+    assert_eq!(writer.require_granted_scope(&put(4, 4, "after"), epoch.0, true).await.unwrap_err().code,
+        SUSPENDED, "a native write");
+    assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code, SUSPENDED, "an ungranted scoped call is unchanged");
+    assert_eq!(writer.head().cut().basis.position(), fence);
+}
+
 #[tokio::test]
 async fn reads_while_suspended_are_served() {
     let cell = Cell::new();

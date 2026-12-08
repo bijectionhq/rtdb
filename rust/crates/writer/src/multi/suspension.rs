@@ -39,6 +39,14 @@ impl WriterCore {
     }
 
     pub async fn require_scope_in_pool(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
+        self.require_scope_admitting(writer_epoch, pool, rtdb_tx::request::RequestKind::Write).await
+    }
+
+    /// The scope check for a request of `kind`: every kind but [`rtdb_tx::request::RequestKind::Erasure`] is refused
+    /// while the database is suspended ([`WriterAdmission::require_scope_for`]); the epoch is checked for every kind.
+    pub(super) async fn require_scope_admitting(
+        &self, writer_epoch: u64, pool: Option<&str>, kind: rtdb_tx::request::RequestKind,
+    ) -> Result<()> {
         self.require_locally_clear()?;
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let log = &seat.log;
@@ -50,15 +58,15 @@ impl WriterCore {
         // A database of shards (SHARD-v1 §3): the scope names home's writer epoch, under which home appends for every
         // shard and the keepers fence its appends; this database holds no writer of its own.
         if let Some(sharded) = self.sharded.as_deref() {
-            return admission.require_scope(&log.db, sharded.home().home_epoch().0, writer_epoch);
+            return admission.require_scope_for(&log.db, sharded.home().home_epoch().0, writer_epoch, kind);
         }
         if seat.has_head_lease().is_some() && self.authority().is_ok() {
-            return admission.require_scope(&log.db, seat.epoch.0, writer_epoch);
+            return admission.require_scope_for(&log.db, seat.epoch.0, writer_epoch, kind);
         }
         let (recorded_epoch, owns_head) = seat.writer.observe_head(log).await.map_err(rtdb_log::log_error)?;
         // An in-place segment roll advances the register version while retaining the writer's epoch.
         let current_epoch = if owns_head { seat.epoch.0 } else { recorded_epoch };
-        admission.require_scope(&log.db, current_epoch, writer_epoch)?;
+        admission.require_scope_for(&log.db, current_epoch, writer_epoch, kind)?;
         if !owns_head || seat.stand().fence_seen() {
             return Err(rtdb_log::no_writer());
         }

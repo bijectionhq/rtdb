@@ -79,7 +79,7 @@ enum Submission {
         principal: [u8; 32],
         submit: Box<rtdb_tx::adapter_request::Submit>,
         seal: rtdb_tx::adapter_request::SubmitSeal,
-        grant_expiry: Option<Timestamp>,
+        grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
         reply: Reply<(Receipt, Option<rtdb_log::writer_seal::WriterSeal>)>,
     },
     BindSource {
@@ -120,7 +120,9 @@ impl Scope {
 enum TransactionOrder<'a> {
     Local,
     Scoped(ScopedTransact<'a>),
-    Granted { epoch: u64, expiry: Timestamp },
+    /// A grant's transaction: its scope names `epoch`, it expires at `expiry`, and `erases` is whether the grant
+    /// carries erase rights, which a suspended database requires of a granted erasure (`granted_kind`).
+    Granted { epoch: u64, expiry: Timestamp, erases: bool },
 }
 
 impl<'a> TransactionOrder<'a> {
@@ -161,9 +163,15 @@ impl WriterCore {
         self.write_view().project_receipt(receipt, order.scope()).await
     }
 
-    async fn require_transaction_order(&self, order: TransactionOrder<'_>) -> Result<()> {
-        if let TransactionOrder::Granted { epoch, expiry } = order {
-            self.require_scope(epoch).await?;
+    /// A granted transaction's scope: the grant's writer epoch, and, unless the transaction is a granted erasure
+    /// ([`granted_kind`]), an unsuspended database. A suspension never blocks the right to erasure.
+    pub(super) async fn require_granted_scope(&self, request: &Transact, epoch: u64, erases: bool) -> Result<()> {
+        self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await
+    }
+
+    async fn require_transaction_order(&self, request: &Transact, order: TransactionOrder<'_>) -> Result<()> {
+        if let TransactionOrder::Granted { epoch, expiry, erases } = order {
+            self.require_granted_scope(request, epoch, erases).await?;
             if Timestamp(self.options.wall.now().as_micros()) >= expiry {
                 return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
                     "The workload grant expired before the writer decision"));
@@ -182,7 +190,7 @@ impl WriterCore {
         } else {
             self.refresh_for_write().await?;
         }
-        self.require_transaction_order(order).await?;
+        self.require_transaction_order(request, order).await?;
         let scope = order.scope();
         let claims = self
             .custody
@@ -198,7 +206,7 @@ impl WriterCore {
             }
             planned => planned?,
         };
-        if let Err(error) = self.require_transaction_order(order).await {
+        if let Err(error) = self.require_transaction_order(request, order).await {
             return Err(match planned {
                 Planned::Answer(_) => error,
                 Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
@@ -352,9 +360,9 @@ impl WriterHandle {
     /// An applied submit ends its own batch and keeps its original seal before replying.
     /// An Exact request returns the kept seal.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal, grant_expiry: Option<Timestamp>,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal, grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
     ) -> Result<(Receipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
-        self.request(|reply| Submission::AdapterSubmit { epoch, principal, submit: Box::new(submit), seal, grant_expiry, reply }).await
+        self.request(|reply| Submission::AdapterSubmit { epoch, principal, submit: Box::new(submit), seal, grant, reply }).await
     }
 
     /// Binds the database's external source between ordered writes.
@@ -855,14 +863,14 @@ impl Writer {
                         continue;
                     }
                     Submission::ServingSubmit { request, epoch, expiry, reply } => {
-                        match database.shard_granted(epoch, expiry).await {
+                        match database.shard_granted(epoch, expiry, granted_kind(&request, false)).await {
                             Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: *request, expiry }, ShardReply::Receipt(reply)),
                             Err(error) => drop(reply.send(Err(error))),
                         }
                         continue;
                     }
-                    Submission::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
-                        let request = match database.shard_adapter(epoch, Transact::adapter(principal, *submit), grant_expiry).await {
+                    Submission::AdapterSubmit { epoch, principal, submit, seal, grant, reply } => {
+                        let request = match database.shard_adapter(epoch, Transact::adapter(principal, *submit), grant).await {
                             Ok(request) => request,
                             Err(error) => {
                                 let _ = reply.send(Err(error));
@@ -922,7 +930,9 @@ impl Writer {
                     let _ = work.reply.send(result);
                 }
                 Submission::ServingSubmit { request, epoch, expiry, reply } => {
-                    let result = Box::pin(database.apply_serial_transaction(&request, TransactionOrder::Granted { epoch, expiry })).await;
+                    // A serving grant carries no erase rights: it is admitted as a write.
+                    let order = TransactionOrder::Granted { epoch, expiry, erases: false };
+                    let result = Box::pin(database.apply_serial_transaction(&request, order)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -950,11 +960,12 @@ impl Writer {
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
-                Submission::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
+                Submission::AdapterSubmit { epoch, principal, submit, seal, grant, reply } => {
                     let result = Box::pin(async {
-                        let receipt = match grant_expiry {
-                            Some(expiry) => database.apply_serial_transaction(
-                                &Transact::adapter(principal, *submit), TransactionOrder::Granted { epoch, expiry },
+                        let receipt = match grant {
+                            Some(grant) => database.apply_serial_transaction(
+                                &Transact::adapter(principal, *submit),
+                                TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases },
                             ).await?,
                             None => database.writes().adapter_submit(epoch, principal, *submit).await?,
                         };
@@ -2646,6 +2657,16 @@ pub(super) fn transact_kind(request: &Transact) -> RequestKind {
     if erase_only { RequestKind::Erasure } else { RequestKind::Write }
 }
 
+/// The request kind a granted transaction's scope is checked as: the erasure kind only for a transaction that is
+/// erasure by its own operations ([`transact_kind`]) under a grant that carries erase rights; every other granted
+/// transaction is [`RequestKind::Write`], refused while the database is suspended. The epoch is checked either way.
+pub(super) fn granted_kind(request: &Transact, erases: bool) -> RequestKind {
+    match transact_kind(request) {
+        RequestKind::Erasure if erases => RequestKind::Erasure,
+        _ => RequestKind::Write,
+    }
+}
+
 #[cfg(test)]
 mod transact_kind_tests {
     use rtdb_tx::adapter_request::{self as adapter, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, Overflow};
@@ -2699,6 +2720,15 @@ mod transact_kind_tests {
         assert_eq!(transact_kind(&submit(vec![delete()], guarded(vec![erase()]))), RequestKind::Write, "the primary writes");
         let adds = Some(Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![add()]).unwrap()), on_false: vec![erase()] });
         assert_eq!(transact_kind(&submit(vec![erase()], adds)), RequestKind::Write, "a condition that adds writes");
+    }
+
+    #[test]
+    fn a_granted_transaction_is_the_erasure_kind_only_when_it_erases_under_a_grant_that_erases() {
+        assert_eq!(granted_kind(&submit(vec![erase()], None), true), RequestKind::Erasure, "an erase-only submit under erase rights");
+        assert_eq!(granted_kind(&submit(vec![erase()], None), false), RequestKind::Write, "a grant without erase rights");
+        assert_eq!(granted_kind(&submit(vec![erase(), delete()], None), true), RequestKind::Write, "a mixed submit");
+        assert_eq!(granted_kind(&submit(vec![delete()], None), true), RequestKind::Write, "a write under erase rights");
+        assert_eq!(granted_kind(&submit(Vec::new(), None), true), RequestKind::Write, "an empty submit");
     }
 
     #[test]

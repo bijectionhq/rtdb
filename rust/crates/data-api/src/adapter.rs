@@ -561,6 +561,22 @@ where
     call.authorize_tables(&reads, &writes)
 }
 
+/// The grant a granted submit carries to its writer decision. A capability carries erase rights iff it grants
+/// [`Right::Write`], the right that admits the adapter's erasure verbs; a workload grant carries none, since it never
+/// admits an erase by unit ([`authorize_submit_tables`]). A suspended database admits a granted erase-only submit only
+/// under a grant that erases.
+fn submit_grant(principal: &Principal) -> Option<rtdb_tx::adapter_request::SubmitGrant> {
+    use rtdb_tx::adapter_request::SubmitGrant;
+    match (principal.capability(), principal.workload()) {
+        (Some(cap), _) => Some(SubmitGrant {
+            expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),
+            erases: cap.rights().contains(Right::Write),
+        }),
+        (None, Some(grant)) => Some(SubmitGrant { expiry: grant.expires_at, erases: false }),
+        (None, None) => None,
+    }
+}
+
 #[async_trait::async_trait]
 impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit {
     async fn bind_writer(&self, call: &AdapterWriteCall<D>) -> Outcome<WriterBinding> {
@@ -587,9 +603,7 @@ impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit {
             proto::SealKind::Exact => rtdb_tx::adapter_request::SubmitSeal::Exact,
         };
         let (receipt, exact) = call.adapter()
-            .adapter_submit(writer.epoch.0, principal, submit, seal,
-                call.principal.capability().map(|cap| rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()))
-                    .or_else(|| call.principal.workload().map(|grant| grant.expires_at)), &call.cancellation).await
+            .adapter_submit(writer.epoch.0, principal, submit, seal, submit_grant(&call.principal), &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         match receipt_submit(writer.database, &receipt)? {
             SubmitResult::Applied(applied) => {
@@ -1621,7 +1635,6 @@ mod tests {
 
     use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport};
     use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, AdapterReadEvidence, AdapterReader, AdapterRows};
-    use rtdb_value::timestamp::Timestamp;
 
     use super::*;
 
@@ -1675,7 +1688,7 @@ mod tests {
 
         async fn adapter_submit(
             &self, _: u64, _: [u8; 32], _: rtdb_tx::adapter_request::Submit, _: rtdb_tx::adapter_request::SubmitSeal,
-            _: Option<Timestamp>, _: &CancellationToken,
+            _: Option<rtdb_tx::adapter_request::SubmitGrant>, _: &CancellationToken,
         ) -> rtdb_value::error::Result<(rtdb_tx::adapter_request::AdapterReceipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
             unreachable!()
         }

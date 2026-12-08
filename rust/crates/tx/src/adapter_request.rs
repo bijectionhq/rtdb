@@ -28,6 +28,15 @@ pub struct AdapterHandoff {
     pub last_writer: [u8; 32],
 }
 
+/// The grant a granted adapter submission carries to its writer decision: the instant the grant expires, and whether it
+/// carries erase rights. A suspended database admits a granted submit only when its operations erase and nothing else
+/// and its grant carries erase rights (`rtdb_writer` `granted_kind`); the scope is checked either way.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SubmitGrant {
+    pub expiry: Timestamp,
+    pub erases: bool,
+}
+
 /// The writer evidence requested with an adapter submission.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SubmitSeal {

@@ -743,10 +743,10 @@ impl Adapter for Attachment {
 
     async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal,
-        grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
+        grant: Option<rtdb_tx::adapter_request::SubmitGrant>, cancellation: &CancellationToken,
     ) -> Result<(rtdb_tx::adapter_request::AdapterReceipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, seal, grant_expiry))
+            cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, seal, grant))
                 .await.ok_or_else(interrupted)?
         }).await
     }

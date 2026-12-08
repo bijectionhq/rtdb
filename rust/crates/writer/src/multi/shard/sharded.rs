@@ -939,9 +939,11 @@ impl WriterCore {
     /// it has not expired. No shard decision reads a wall clock. The expiry is judged conservatively on the keepers'
     /// witnessed time, so the grant is refused once the witnessed upper bound reaches it. A grant is never honoured past
     /// its expiry, even where the witnessed interval only straddles it.
-    pub(crate) async fn shard_granted(&self, epoch: u64, expiry: rtdb_value::timestamp::Timestamp) -> Result<()> {
+    pub(crate) async fn shard_granted(
+        &self, epoch: u64, expiry: rtdb_value::timestamp::Timestamp, kind: rtdb_tx::request::RequestKind,
+    ) -> Result<()> {
         self.home_writer_epoch()?;
-        self.require_scope(epoch).await?;
+        self.require_scope_admitting(epoch, None, kind).await?;
         if self.keeper_time().await?.upper() >= expiry {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
                 "The workload grant expired before the writer decision"));
@@ -954,12 +956,13 @@ impl WriterCore {
     /// home's writer epoch, or it is refused [`ADAPTER_FENCED`](rtdb_value::error::ADAPTER_FENCED) as today's writer
     /// refuses an epoch it no longer holds.
     pub(crate) async fn shard_adapter(
-        &self, epoch: u64, transact: Transact, grant_expiry: Option<rtdb_value::timestamp::Timestamp>,
+        &self, epoch: u64, transact: Transact, grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
     ) -> Result<ShardRequest> {
-        match grant_expiry {
-            Some(expiry) => {
-                self.shard_granted(epoch, expiry).await?;
-                Ok(ShardRequest::Granted { transact, expiry })
+        match grant {
+            Some(grant) => {
+                let kind = super::super::writer::granted_kind(&transact, grant.erases);
+                self.shard_granted(epoch, grant.expiry, kind).await?;
+                Ok(ShardRequest::Granted { transact, expiry: grant.expiry })
             }
             None => {
                 let home_epoch = self.home_writer_epoch()?;

@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use rtdb_cell::AdapterLifecycle;
-use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_tx::adapter_request::{AdapterHandoff, AdapterReceipt, SubmitSeal}};
+use {rtdb_value::error::Result, rtdb_tx::adapter_request::{AdapterHandoff, AdapterReceipt, SubmitGrant, SubmitSeal}};
 use tokio_util::sync::CancellationToken;
 
 use crate::feeds::AdapterReader;
@@ -16,7 +16,7 @@ pub trait Adapter: AdapterReader {
     /// An Exact request returns the original seal of its batch.
     async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: SubmitSeal,
-        grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
+        grant: Option<SubmitGrant>, cancellation: &CancellationToken,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::writer_seal::WriterSeal>)>;
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.

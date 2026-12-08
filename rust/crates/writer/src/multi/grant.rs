@@ -36,6 +36,15 @@ impl WriterAdmission {
         self.require_unsuspended(db)
     }
 
+    /// [`Self::require_scope`] for a request of `kind`: a suspension never blocks the right to erasure, so the erasure
+    /// kind is checked against the epoch alone, and every other kind is also refused while suspended.
+    pub fn require_scope_for(self, db: &DbRef, current_epoch: u64, writer_epoch: u64, kind: rtdb_tx::request::RequestKind) -> Result<()> {
+        match kind {
+            rtdb_tx::request::RequestKind::Erasure => self.require_epoch(db, current_epoch, writer_epoch),
+            _ => self.require_scope(db, current_epoch, writer_epoch),
+        }
+    }
+
     pub fn require_drop_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
         let drop_epoch = match self {
             Self::Suspended { scope, .. } => scope.writer_epoch,
