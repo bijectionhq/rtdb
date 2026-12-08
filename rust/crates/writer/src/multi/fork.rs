@@ -124,7 +124,7 @@ impl Forks<'_> {
             Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(&store), staging.clone()),
             None => Arc::clone(&store),
         };
-        let tag = rtdb_unit_store::collection::WriterUploadTag::new(tag_store, child, Some(0));
+        let tag = rtdb_unit_store::collection::WriterUploadTag::new(tag_store, child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
         let memory = &self.database.catalogs.memory;
         let meta = head.meta.materialized_through(fork.at).truncate_census_registers(cut.basis.position());
         let mut birth_census = census::MaterializedCensus::new(&meta, cut);
@@ -197,7 +197,7 @@ impl Forks<'_> {
             Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(&self.database.store), staging.clone()),
             None => Arc::clone(&self.database.store),
         };
-        let tag = rtdb_unit_store::collection::WriterUploadTag::new(tag_store, child, Some(0));
+        let tag = rtdb_unit_store::collection::WriterUploadTag::new(tag_store, child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
         let (keys, output) = units.publication(tag);
         let (root, _) = write_root(&head.image()?, head.catalog(), rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;

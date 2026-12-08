@@ -795,7 +795,7 @@ impl WriterCore {
             opened.extend(self.state().streams.heads().map(|(ordinal, _)| ShardId(ordinal)));
         }
         opened.remove(&ShardId::HOME);
-        let publications: Publications = self.flush_read().publications();
+        let publications: Publications = self.flush_read().publications()?;
         let chain = self.flush_read().chain_from();
         let retention = self.options.adapter_receipt_retention;
         let runtime = self.shard_runtime()?;
@@ -1139,7 +1139,7 @@ impl WriterCore {
                     issuer: issuer.into(), erase: Version(erase),
                 })?.into_untyped();
                 self.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;
-                let publication = self.flush_read().publications().publication();
+                let publication = self.flush_read().publications()?.publication();
                 rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
                 publication.keys.publish().await?;
             }

@@ -2520,7 +2520,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let written = one.transact(&[shard_delete(b"a", Place::At([0x50, 0, 0, 0]))]).await.remove(0).unwrap().basis.position();
     let home_written = runtime.home_writer.transact(&[shard_delete(b"b", Place::Home)]).await.remove(0).unwrap().basis.position();
 
-    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
         Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
     // The files are masked under the ledgers as the database read them, and held unrooted at that mark.
     let mark = rtdb_fold_core::erasure::LedgerMark(vec![([7; 16], Some(4))]);
@@ -2589,7 +2589,7 @@ async fn a_shard_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
     let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options.limits).unwrap();
     let mut one = ShardWriter::open(runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap()).await.unwrap();
     let written = one.transact(&[shard_delete(b"a", Place::At([0x50, 0, 0, 0]))]).await.remove(0).unwrap().basis.position();
-    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
         Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
     flush.flush(&mut one, Version(written)).await.unwrap();
     // A batch touch of `docs` no file covers leaves the shard's last write past what any flush wrote.
@@ -2618,7 +2618,7 @@ async fn home_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     let mut runtime = writer.shard_runtime().unwrap();
     let written = runtime.home_writer.transact(&[shard_delete(b"b", Place::Home)]).await.remove(0).unwrap().basis.position();
-    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
         Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
     // A batch touch of `docs` no file covers leaves home's last write past what any flush wrote.
     let head = runtime.home_writer.head().clone();
@@ -2664,7 +2664,7 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     erased.extend_inherited(&inherited);
     let erased = Arc::new(erased);
 
-    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
         Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
     flush.erasures(Arc::clone(&erased), None);
     let before = writer.db_log.head().await.unwrap();

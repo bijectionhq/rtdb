@@ -43,7 +43,8 @@ impl ErasureView<'_> {
             head,
             buffers: Arc::clone(&self.database.buffers),
             predicate_keys: Arc::clone(&self.database.options.predicate_keys),
-            writer: self.database.write_state.writer.is_some().then(|| self.database.flush_read().publications()),
+            // A writer seated under no epoch publishes nothing (Pass L invariant 11).
+            writer: self.database.write_state.writer.as_ref().and_then(|_| self.database.flush_read().publications().ok()),
             domain: self.database.options.domain.clone(),
             database: self.database.options.database,
             incidents: Arc::clone(self.database.options.domain_storage.incidents()),

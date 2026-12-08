@@ -31,6 +31,7 @@ use crate::{
     ObjectStore,
     crypt::{lineage, lineage_secrets},
     passthrough::{Passthrough, delete_missing_ok},
+    publication::WriterEpoch,
     unit_name::KeyFamily,
 };
 
@@ -974,15 +975,16 @@ pub trait UploadTag: Send + Sync {
     async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_blob::error::Result<()>;
 }
 
-/// Writer-epoch upload claimer for `database` under `epoch`; with no epoch, every upload is refused.
+/// Writer-epoch upload claimer for `database` under `epoch`. The epoch is not optional: a publication without a writer
+/// epoch cannot be constructed, and fork birth names [`WriterEpoch::GENESIS`] explicitly (Pass L invariant 11).
 pub struct WriterUploadTag {
     store: Arc<dyn ObjectStore>,
     database: Uuid,
-    epoch: Option<u64>,
+    epoch: WriterEpoch,
 }
 
 impl WriterUploadTag {
-    pub fn new(store: Arc<dyn ObjectStore>, database: Uuid, epoch: Option<u64>) -> Arc<Self> {
+    pub fn new(store: Arc<dyn ObjectStore>, database: Uuid, epoch: WriterEpoch) -> Arc<Self> {
         Arc::new(Self { store, database, epoch })
     }
 }
@@ -990,9 +992,8 @@ impl WriterUploadTag {
 #[async_trait]
 impl UploadTag for WriterUploadTag {
     async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_blob::error::Result<()> {
-        let epoch = self.epoch.ok_or_else(|| StorageError::Task(format!("{key} is uploaded only under a writer's epoch")))?;
         CollectionRecords::new(self.store.as_ref())
-            .claim(self.database, Claimant::WriterEpoch(epoch), Some(ring), key.clone())
+            .claim(self.database, Claimant::WriterEpoch(self.epoch.as_u64()), Some(ring), key.clone())
             .await
             .map(|_| ())
             .map_err(|error| StorageError::Task(error.to_string()))

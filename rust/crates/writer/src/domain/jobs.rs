@@ -202,7 +202,7 @@ impl DomainStorage {
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.
     fn publication(&self, db_id: Uuid, root: JobRoot, lineage: LineageId) -> JobPublication {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
-        let tag = rtdb_unit_store::collection::WriterUploadTag::new(Arc::clone(&self.store), db_id, Some(root.epoch));
+        let tag = rtdb_unit_store::collection::WriterUploadTag::new(Arc::clone(&self.store), db_id, rtdb_unit_store::publication::WriterEpoch::new(root.epoch));
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 

@@ -23,6 +23,7 @@ use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::collection::{CollectionRecords, Retirement, UploadTag, WriterUploadTag};
+use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
@@ -350,7 +351,7 @@ impl FlushWriter<'_> {
             head.live().freeze(cut.hi)?.masking_erased(&erased, &self.database.flush_cut.memory)?,
             Arc::new(head.with_staged_allocations()?),
             head.snapshot().stats_seed(),
-            self.database.flush_read().publications(),
+            self.database.flush_read().publications()?,
             Arc::clone(&self.database.flush_cut.memory),
             Arc::clone(&self.database.store),
             self.database.options.database,
@@ -474,7 +475,7 @@ impl FlushWriter<'_> {
                     issuer: issuer.into(), erase: rtdb_value::coord::Version(erase),
                 })?.into_untyped();
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
-                let publication = self.database.flush_read().publications().publication();
+                let publication = self.database.flush_read().publications()?.publication();
                 rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
                 publication.keys.publish().await?;
             }
@@ -512,7 +513,7 @@ impl FlushWriter<'_> {
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let chain = self.database.flush_read().chain_at(through).await?;
-        let publication = self.database.flush_read().publications().publication();
+        let publication = self.database.flush_read().publications()?.publication();
         let through_lsn = state.stream.own_lsn(through)?;
         let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, through_lsn, t_through, chain, reader_lease_floor, writer_history_floor, &publication).await?;
         self.database.flush_read().advance_restorable_floor(
@@ -917,18 +918,17 @@ impl FlushRead<'_> {
     }
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
-    pub(super) fn publications(&self) -> Publications {
-        self.publications_tagged(self.database.seat.epoch.map(|writer_epoch| writer_epoch.epoch.0))
+    /// A database seated under no writer epoch has no publications (Pass L invariant 11): refused `rtdb/no-writer`.
+    pub(super) fn publications(&self) -> Result<Publications> {
+        Ok(self.publications_under(self.database.seat.epoch.ok_or_else(no_writer)?))
     }
 
     /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no
     /// writer seated.
     pub(super) fn publications_under(&self, writer_epoch: AppendAuthority) -> Publications {
-        self.publications_tagged(Some(writer_epoch.epoch.0))
-    }
-
-    fn publications_tagged(&self, epoch: Option<u64>) -> Publications {
-        let tag = WriterUploadTag::new(Arc::clone(&self.database.store), self.database.options.database, epoch);
+        let tag = WriterUploadTag::new(
+            Arc::clone(&self.database.store), self.database.options.database, WriterEpoch::new(writer_epoch.epoch.0),
+        );
         Publications { units: self.database.options.units.clone(), tag }
     }
 

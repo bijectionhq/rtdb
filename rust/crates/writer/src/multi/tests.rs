@@ -226,7 +226,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         head.live().freeze(key).unwrap(),
         Arc::new(head.with_staged_allocations().unwrap()),
         head.snapshot().stats_seed(),
-        writer.flush_read().publications(),
+        writer.flush_read().publications().unwrap(),
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         Arc::clone(&writer.store),
         DATABASE,
@@ -781,7 +781,7 @@ async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced
     writer.apply_transaction(&put(1, 1, "rooted")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let upload = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
-    writer.flush_read().publications().publication().store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(upload.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
+    writer.flush_read().publications().unwrap().publication().store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(upload.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
     assert_eq!(rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap()[&upload][0].claimant,
         rtdb_unit_store::collection::Claimant::WriterEpoch(writer.authority().unwrap().epoch.0),
         "claimed before it was uploaded");
@@ -2945,7 +2945,7 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
     let keys = Arc::new(PublicationKeys::new(Arc::clone(&keyrings), lineage));
     let sealing = UnitStore::open(Arc::clone(&raw), Arc::clone(&keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap()
-        .sealing(Arc::clone(&keys), rtdb_unit_store::collection::WriterUploadTag::new(Arc::clone(&raw), DATABASE, Some(0)));
+        .sealing(Arc::clone(&keys), rtdb_unit_store::collection::WriterUploadTag::new(Arc::clone(&raw), DATABASE, rtdb_unit_store::publication::WriterEpoch::GENESIS));
     let orphan = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(orphan.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
@@ -3465,7 +3465,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let rooted = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     let file = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
     // Uploaded under a writer epoch that has since ended, so only the unrooted publication keeps it.
-    let (keys, sealing) = writer.options.units.publication(rtdb_unit_store::collection::WriterUploadTag::new(cell.store.clone(), DATABASE, Some(0)));
+    let (keys, sealing) = writer.options.units.publication(rtdb_unit_store::collection::WriterUploadTag::new(cell.store.clone(), DATABASE, rtdb_unit_store::publication::WriterEpoch::GENESIS));
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(file.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
     rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).claim_log_tail(DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();

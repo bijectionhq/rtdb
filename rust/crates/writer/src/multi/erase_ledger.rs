@@ -167,7 +167,7 @@ impl ErasureView<'_> {
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(rtdb_unit_store::crypt::lineage::descendants(store, database).await?).collect();
         let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
-        let publication = self.database.flush_read().publications().publication();
+        let publication = self.database.flush_read().publications()?.publication();
         rtdb_fold_persisted::ledger::erase_ledger::write(
             publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), owed.versions(), &scope,
             predicate, source_cursor, self.database.options.erase_inflight,

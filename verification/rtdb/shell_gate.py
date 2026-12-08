@@ -1874,7 +1874,7 @@ class ShellTests(unittest.TestCase):
         written = "a shard's files are frozen masked under the erasures last handed, and their mark is merged into the unrooted mark by its earliest"
         rooted = "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow"
         appended = "                self.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;\n"
-        recorded = ("                let publication = self.flush_read().publications().publication();\n"
+        recorded = ("                let publication = self.flush_read().publications()?.publication();\n"
                     "                rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;\n")
         for law, original, replacement in (
             (written, "let frozen = live.freeze(hi)?.masking_erased(&erased, &self.memory)?;", "let frozen = live.freeze(hi)?;"),
