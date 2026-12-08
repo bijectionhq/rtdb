@@ -232,7 +232,8 @@ impl<'a> EraseProgressRecords<'a> {
             match record {
                 EraseProgress::Landed { landing } => { landed.insert(landing); }
                 EraseProgress::Judged { landing } => { judged.insert(landing); }
-                EraseProgress::Covered { .. } | EraseProgress::Audited { .. } => {}
+                EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::Swept { .. }
+                | EraseProgress::Settled { .. } => {}
             }
         }
         Ok(landed.difference(&judged).cloned().collect())

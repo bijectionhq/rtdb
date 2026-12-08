@@ -50,7 +50,7 @@ impl SourceCredentials for MemorySourceCredentials {
     ) -> Result<TypedCredential, SourceFault> {
         self.entries
             .lock()
-            .get(&(kind, reference.as_str().to_owned()))
+            .get(&(kind, reference.key_home_name().to_owned()))
             .cloned()
             .ok_or_else(|| {
                 let ev = match kind {
@@ -200,14 +200,14 @@ struct MemoryJsonDecoder;
 impl Decoder for MemoryJsonDecoder {
     fn decode(&self, record: &RawRecord) -> Result<DecodedRow, DecodeError> {
         let key = match &record.key {
-            Some(bytes) => Some(decode_schemaless_json(bytes).map_err(DecodeError::Refused)?),
+            Some(bytes) => Some(decode_schemaless_json(bytes).map_err(DecodeError::Refusal)?),
             None => None,
         };
         let fields = match &record.value {
-            Some(bytes) => match decode_schemaless_json(bytes).map_err(DecodeError::Refused)? {
+            Some(bytes) => match decode_schemaless_json(bytes).map_err(DecodeError::Refusal)? {
                 Value::Struct(fields) => fields,
                 _ => {
-                    return Err(DecodeError::Refused(rtdb_record_decode::Refusal::new(
+                    return Err(DecodeError::Refusal(rtdb_record_decode::Refusal::new(
                         RefusalCode::SchemaMismatch,
                         "MemoryJsonDecoder expects a JSON object value",
                     )));

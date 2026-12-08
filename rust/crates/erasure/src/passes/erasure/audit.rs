@@ -57,7 +57,7 @@ impl EraseAudit {
     pub fn passed(&self) -> bool { *self == Self::default() }
 
     /// Whether the audit found an erased version still reachable, rather than only running out of budget.
-    pub failed(&self) -> bool {
+    pub fn failed(&self) -> bool {
         self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
             || self.value_bearing_records > 0
     }

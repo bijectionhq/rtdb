@@ -545,8 +545,8 @@ fn format_db_id(id: [u8; 16]) -> String {
     out
 }
 
-/// Implements the writer-declared [`SourceRuntime`] port on `Arc<SourceKinds>` (Pass F §1.1, §1.2, M1).
-impl SourceRuntime for Arc<SourceKinds> {
+/// Implements the writer-declared [`SourceRuntime`] port on `SourceKinds`; each run holds its own shared copy of the registry (Pass F §1.1, §1.2, M1).
+impl SourceRuntime for SourceKinds {
     fn validate(
         &self,
         kind: rtdb_source_state::SourceKindId,
@@ -595,8 +595,8 @@ impl SourceRuntime for Arc<SourceKinds> {
             Arc::clone(self.monotonic()),
             Arc::clone(self.wall()),
         ));
-        let status_view: Arc<dyn rtdb_tx::ingest::SourceStatusView> = Arc::clone(&status);
-        let kinds = Arc::clone(self);
+        let status_view: Arc<dyn rtdb_tx::ingest::SourceStatusView> = status.clone();
+        let kinds = Arc::new(self.clone());
         let task = tokio::spawn(async move {
             let SourceBinding::Owned(owned) = binding else {
                 return;

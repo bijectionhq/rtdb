@@ -6053,6 +6053,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-keys",
+ "rtdb-lang",
  "rtdb-observe",
  "rtdb-pg-codec",
  "rtdb-plan",

@@ -353,7 +353,9 @@ impl ExpressionBinder<'_, '_> {
             && op == BinaryOp::Eq
             && matches!(array.kind, ast::ExprKind::Parameter { .. })
             && let Expr::Column { id, data_type } = &needle
-            && id_domain(data_type).is_some()
+            && matches!(data_type, LogicalType::Scalar(
+                ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 | ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Uuid
+            ))
             && input
                 .relational_schema()
                 .ok()

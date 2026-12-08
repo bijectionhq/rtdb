@@ -444,20 +444,10 @@ fn flatten_into(
 }
 
 fn value_to_entity_id(value: &Value) -> Result<EntityId, Refusal> {
-    match value {
-        Value::I64(v) => Ok(EntityId::I64(*v)),
-        Value::I32(v) => Ok(EntityId::I64(i64::from(*v))),
-        Value::I16(v) => Ok(EntityId::I64(i64::from(*v))),
-        Value::I8(v) => Ok(EntityId::I64(i64::from(*v))),
-        Value::Utf8(s) => Ok(EntityId::Utf8(s.clone())),
-        Value::Uuid(u) => Ok(EntityId::Uuid(*u)),
-        Value::Keyword(k) => Ok(EntityId::Keyword(k.clone())),
-        Value::Uri(u) => Ok(EntityId::Uri(u.clone())),
-        other => Err(Refusal::new(
-            RefusalCode::MissingId,
-            format!("Unsupported _id value type {other:?}"),
-        )),
-    }
+    value.entity_id().map_err(|_| Refusal::new(
+        RefusalCode::MissingId,
+        format!("Unsupported _id value type {value:?}"),
+    ))
 }
 
 fn value_to_timestamp(value: &Value) -> Result<Timestamp, Refusal> {

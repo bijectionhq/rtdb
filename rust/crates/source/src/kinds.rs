@@ -124,6 +124,7 @@ pub trait SourceKind: Send + Sync {
 ///
 /// Built once by the root with every required service as a constructor argument; has no `with_*`
 /// builders so status, incidents, clock, entropy, egress, credentials, and mappers are always wired.
+#[derive(Clone)]
 pub struct SourceKinds {
     kinds: BTreeMap<SourceKindId, Arc<dyn SourceKind>>,
     monotonic: Arc<dyn Monotonic>,

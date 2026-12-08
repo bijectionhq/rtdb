@@ -64,7 +64,7 @@ pub fn quarantine_write(row: &QuarantineRow, valid_from: Timestamp) -> SourceWri
 
     SourceWrite::Put {
         table: quarantine_table(),
-        id: EntityId::Utf8(id_key),
+        id: EntityId::String(id_key),
         doc,
         valid_from,
         valid_to: None,

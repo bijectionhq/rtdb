@@ -371,11 +371,11 @@ impl ExpressionBinder<'_, '_> {
                 if *negated { Expr::unary(UnaryOp::Not, predicate) } else { predicate }
             }
             ast::ExprKind::Like { expr, pattern, escape, case_insensitive, negated } => {
-                let escape = escape
-                    .as_ref()
-                    .map(|e| self.expr_bound(e, input, replacements))
-                    .transpose()?
-                    .map(Box::new);
+                let escape = match escape.as_deref().map(|e| self.expr_bound(e, input, replacements)).transpose()? {
+                    None => None,
+                    Some(Expr::Literal(Value::Utf8(text))) if text.chars().count() == 1 => text.chars().next(),
+                    Some(_) => return Err(error("LIKE ESCAPE requires a single-character string literal")),
+                };
                 Expr::Like {
                     expr: Box::new(self.expr_bound(expr, input, replacements)?),
                     pattern: Box::new(self.expr_bound(pattern, input, replacements)?),

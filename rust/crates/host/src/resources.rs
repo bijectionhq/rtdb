@@ -132,7 +132,7 @@ pub fn source_kinds(
         Arc::new(rtdb_source::MapperRegistry::new(std::iter::empty())),
         rtdb_source::SupervisionPolicy::default(),
     );
-    Arc::new(Arc::new(registry))
+    Arc::new(registry)
 }
 
 /// The node's incident sink (Pass G incident port): each incident is logged through `tracing` at error level with its
