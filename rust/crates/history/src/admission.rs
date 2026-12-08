@@ -17,10 +17,23 @@ pub struct SchemaInventory {
 struct FamilySchemas {
     write: SchemaId,
     ancestors: HashSet<SchemaId>,
+    /// Read like any family, but admitted only where a path that first writes it says so ([`SchemaInventory::add_lazy`]).
+    lazy: bool,
 }
 
 impl SchemaInventory {
     pub fn add<S: Schema>(&mut self) -> Result<()> {
+        self.insert::<S>(false)
+    }
+
+    /// Registers a family this build reads and writes, but whose admission an open does not append: the path that
+    /// first writes it appends it ([`AdmittedSchemas::lazy_admissions`]), so a database that never writes it never
+    /// admits it and its bytes stay unchanged.
+    pub fn add_lazy<S: Schema>(&mut self) -> Result<()> {
+        self.insert::<S>(true)
+    }
+
+    fn insert<S: Schema>(&mut self, lazy: bool) -> Result<()> {
         let MapEntry::Vacant(slot) = self.families.entry(S::NAME) else {
             return Err(Anomaly::incorrect("rtdb.history/duplicate-claim", format!("Two schemas claim {}", S::NAME)));
         };
@@ -28,7 +41,7 @@ impl SchemaInventory {
         if ancestors.len() != S::ANCESTORS.len() || ancestors.contains(&S::ID) {
             return Err(invalid(format!("Duplicate schema identity in the lineage of {}", S::NAME)));
         }
-        slot.insert(FamilySchemas { write: S::ID, ancestors });
+        slot.insert(FamilySchemas { write: S::ID, ancestors, lazy });
         Ok(())
     }
 
@@ -36,8 +49,14 @@ impl SchemaInventory {
         self.families.get(family).is_some_and(|schemas| schemas.write == id || schemas.ancestors.contains(&id))
     }
 
+    /// The write schemas an open admits: every family but the lazy ones.
     pub fn write_schemas(&self) -> impl Iterator<Item = (&'static str, SchemaId)> + '_ {
-        self.families.iter().map(|(&family, schemas)| (family, schemas.write))
+        self.families.iter().filter(|(_, schemas)| !schemas.lazy).map(|(&family, schemas)| (family, schemas.write))
+    }
+
+    /// The write schemas of the lazy families, admitted by the path that first writes them.
+    pub fn lazy_write_schemas(&self) -> impl Iterator<Item = (&'static str, SchemaId)> + '_ {
+        self.families.iter().filter(|(_, schemas)| schemas.lazy).map(|(&family, schemas)| (family, schemas.write))
     }
 
     pub fn advertised(&self) -> AdvertisedSchemas {
@@ -181,6 +200,16 @@ impl AdmittedSchemas {
     pub fn admissions(&self, candidate: &SchemaInventory) -> Result<Option<SchemaAdmitted>> {
         candidate.require_reads(&self.0)?;
         let schemas: BTreeMap<_, _> = candidate.write_schemas().filter(|(family, schema)| {
+            self.0.0.get(*family) != Some(schema)
+        }).map(|(family, schema)| (family.into(), schema)).collect();
+        Ok((!schemas.is_empty()).then_some(SchemaAdmitted(schemas)))
+    }
+
+    /// The admission of every lazy family `candidate` writes that this database has not admitted at its write schema,
+    /// if any: what the first path to write one appends, once.
+    pub fn lazy_admissions(&self, candidate: &SchemaInventory) -> Result<Option<SchemaAdmitted>> {
+        candidate.require_reads(&self.0)?;
+        let schemas: BTreeMap<_, _> = candidate.lazy_write_schemas().filter(|(family, schema)| {
             self.0.0.get(*family) != Some(schema)
         }).map(|(family, schema)| (family.into(), schema)).collect();
         Ok((!schemas.is_empty()).then_some(SchemaAdmitted(schemas)))

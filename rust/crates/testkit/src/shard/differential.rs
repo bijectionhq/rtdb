@@ -515,7 +515,8 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 /// `IdleMarker` section (the design partner's ruling, 2026-12-08), which only those two write, so it is told from the
 /// bare park, tip-seal and lease beacons, and from every other sections entry, by that section alone
 /// (`rtdb_fold_persisted::sections::is_idle_marker`). At N = 1 no shard runtime runs, so no frame on any stream carries
-/// it: this check asserts zero idle markers.
+/// it: this check asserts zero idle markers, and no `SchemaAdmitted` for the `IdleMarker` family either, which a
+/// database admits only at its first shard.
 ///
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
@@ -563,6 +564,12 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
             OpenedBody::Sections(sections) => {
                 if rtdb_fold_persisted::sections::is_idle_marker(&Record::Beacon, &sections) {
                     broken.push(format!("frame at {position}: an IdleMarker section at N = 1"));
+                }
+                // The schema is admitted at a database's first shard (`Home::place`), never at an open: N = 1 admits none.
+                if let Some(admission) = sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()?
+                    && admission.schemas().any(|(family, _)| family == <rtdb_fold_persisted::sections::IdleMarker as rtdb_format::schema::Schema>::NAME)
+                {
+                    broken.push(format!("frame at {position}: a SchemaAdmitted for IdleMarker at N = 1"));
                 }
                 if let Some(rtdb_fold_persisted::sections::RootPublish(publish)) = sections.decode_section()? {
                     let root = rtdb_fold_persisted::catalog::roots::root(DATABASE, &publish);

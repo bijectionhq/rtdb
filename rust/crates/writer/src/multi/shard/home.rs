@@ -259,7 +259,8 @@ impl HomeResume {
         }
         home_frames.sort_by_key(|(version, ..)| *version);
         let mut meta = meta;
-        for (version, record, _) in &home_frames {
+        for (version, record, sections) in &home_frames {
+            meta = admit_lazy_schemas(meta, sections)?;
             match record {
                 Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
                     meta = meta.apply(place_effect(places, *shard, *epoch, version.0))?;
@@ -301,6 +302,14 @@ impl HomeResume {
             self.last_commit_ts = self.last_commit_ts.max(tx.commit_ts());
         }
         Ok(())
+    }
+}
+
+/// `meta` with the schema admission `sections` carry folded in, as a replay folds it; `meta` itself where they carry none.
+fn admit_lazy_schemas(meta: FoldMeta, sections: &rtdb_history::Entry) -> Result<FoldMeta> {
+    match sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? {
+        Some(admission) => meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::host_inventory()),
+        None => Ok(meta),
     }
 }
 
@@ -489,9 +498,25 @@ impl Home {
         Ok(PendingGlobal { home: Arc::clone(self), version, record: Some(record), sections })
     }
 
-    /// Gives `places` to `shard` under `epoch` with a global `Place` record (SHARD-v1 §9 step 3).
+    /// Gives `places` to `shard` under `epoch` with a global `Place` record (SHARD-v1 §9 step 3). The first `Place` of a
+    /// database, the one that first runs a shard, is preceded by the admission of the lazy schema families
+    /// ([`Self::admit_shard_schemas`]), so a database that never places keeps its bytes.
     pub async fn place(self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64) -> Result<Bound> {
+        self.admit_shard_schemas().await?;
         self.begin_global(Record::Shard(ShardRecord::Place { places, shard, epoch }))?.commit().await
+    }
+
+    /// Appends the `SchemaAdmitted` of the lazy families this build writes ( `rtdb.fold.IdleMarker`) the first time the
+    /// database runs a shard, before any marker can be written, and never again: home's metadata holds the admission
+    /// from its landing on, and from a resume's frames. A database of one stream never places, so never admits it.
+    async fn admit_shard_schemas(self: &Arc<Self>) -> Result<()> {
+        let admission = {
+            let state = self.lock();
+            state.meta.admitted_schemas().lazy_admissions(&rtdb_fold_persisted::catalog::roots::host_inventory())?
+        };
+        let Some(admission) = admission else { return Ok(()) };
+        let sections = rtdb_history::Entry::new(vec![rtdb_format::schema::Framed::encode(&admission)?.into_untyped()])?;
+        self.begin_record(Record::Beacon, sections, false)?.commit().await.map(drop)
     }
 
     /// Fences `shard` after its writer died (SHARD-v1 §9, stage 1): a unilateral `Place` of every place it owns to the
@@ -1129,6 +1154,10 @@ impl Home {
                 if shard == ShardId::HOME {
                     let armed = state.armed.contains(&version);
                     resumed |= state.settle_home([version]);
+                    match admit_lazy_schemas(state.meta.clone(), &sections) {
+                        Ok(meta) => state.meta = meta,
+                        Err(error) => tracing::error!(%error, "Home's log holds a schema admission its inventory refuses"),
+                    }
                     if let Record::Shard(ShardRecord::Place { places, shard, epoch }) = &record {
                         match state.meta.apply(place_effect(places, *shard, *epoch, version.0)) {
                             Ok(meta) => state.meta = meta,

@@ -25,7 +25,7 @@ CONST_ID_RE = re.compile(r'\bconst\s+ID\s*:\s*(?:[A-Za-z0-9_:]+::)?SchemaId\s*=\
 CONST_ANCESTORS_RE = re.compile(r'\bconst\s+ANCESTORS\s*:[^=]+=\s*&\[([\s\S]*?)\];')
 ANCESTOR_ID_RE = re.compile(r'\bid\s*:\s*([^,}]+)')
 HAND_NUMBERED_ID_RE = re.compile(r'\bSchemaId\s*\(\s*\[')
-INVENTORY_ADD_RE = re.compile(r'\.add::<\s*([^>]+)\s*>\s*\(\s*\)')
+INVENTORY_ADD_RE = re.compile(r'\.add(?:_lazy)?::<\s*([^>]+)\s*>\s*\(\s*\)')
 PROTO_PKG_RE = re.compile(r'^\s*package\s+([A-Za-z0-9_.]+)\s*;', re.M)
 PROTO_MSG_RE = re.compile(r'\bmessage\s+([A-Za-z_]\w*)\s*\{')
 

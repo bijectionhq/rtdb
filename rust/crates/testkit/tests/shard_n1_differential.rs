@@ -29,7 +29,8 @@ async fn n1_frames_keyring_names_and_units_equal_the_pre_shard_build() {
 /// frame is a marker on another shard's stream; no record is one of the multi-shard protocol's (`Slot`, `Settle`, `Apply`,
 /// `Void`, `Place`, `Prepare`, `Stream`, `VersionLease`, `Adopted`); no root lists shard roots; no frame carries an
 /// `IdleMarker` section, so no A7 idle marker is written on any stream (`is_idle_marker` reads that section alone, so
-/// the park and seal-tip beacons and every `TxBatch` entry are never taken for one); and every `Beacon` is a genesis
+/// the park and seal-tip beacons and every `TxBatch` entry are never taken for one), and no frame admits the
+/// `IdleMarker` schema (it is admitted at a database's first shard, never at an open); and every `Beacon` is a genesis
 /// frame, a sections entry's carrier, or an untimed control beacon on home's stream (see `differential::n1_structure`).
 /// It holds for every workload, the parked one whose root is published among them, whatever the bytes.
 #[tokio::test]

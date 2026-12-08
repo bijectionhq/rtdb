@@ -135,7 +135,8 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::FlushCut>().expect("unique schema family");
     inventory.add::<crate::sections::SketchesDropped>().expect("unique schema family");
     inventory.add::<crate::sections::TxBatch>().expect("unique schema family");
-    inventory.add::<crate::sections::IdleMarker>().expect("unique schema family");
+    // Read by every build, admitted only at a database's first shard (`Home::place`): N = 1 never writes it.
+    inventory.add_lazy::<crate::sections::IdleMarker>().expect("unique schema family");
     inventory.add::<crate::history::IndexHeadSnapshot>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceSection>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceRegister>().expect("unique schema family");

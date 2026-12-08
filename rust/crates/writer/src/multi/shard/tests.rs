@@ -849,6 +849,40 @@ async fn an_idle_shard_covers_its_stream_with_a_marker_above_another_shard_s_lat
     assert_eq!(database.log.frames().len(), frames);
 }
 
+/// The positions of `database`'s home log frames that admit the `IdleMarker` schema.
+fn idle_marker_admissions(database: &Database) -> Vec<usize> {
+    use rtdb_format::schema::Schema;
+    database.log.frames().iter().enumerate().filter(|(_, (_, frame))| {
+        frame.sections.decode_section::<rtdb_history::admission::SchemaAdmitted>().unwrap().is_some_and(|admission| {
+            admission.schemas().any(|(family, id)| family == rtdb_fold_persisted::sections::IdleMarker::NAME && id == rtdb_fold_persisted::sections::IdleMarker::ID)
+        })
+    }).map(|(index, _)| index).collect()
+}
+
+#[tokio::test]
+async fn the_first_split_admits_the_idle_marker_schema_once_before_the_first_marker() {
+    let database = Database::new();
+    assert!(idle_marker_admissions(&database).is_empty(), "a database that never places admits nothing");
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let admitted = idle_marker_admissions(&database);
+    assert_eq!(admitted.len(), 1, "the first Place admits the IdleMarker schema once");
+    let places = database.log.frames().iter().position(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Place { .. }))).unwrap();
+    assert!(admitted[0] < places, "the admission precedes the first Place");
+
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    assert_eq!(idle_marker_admissions(&database), admitted, "a later Place admits nothing again");
+
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    home.transact(&[delete(b"a", Place::Home)]).await.remove(0).unwrap();
+    one.transact(&[delete(b"b", ONE)]).await.remove(0).unwrap();
+    assert!(home.mark_idle().await.unwrap());
+    let first_marker = database.log.frames().iter()
+        .position(|(_, frame)| rtdb_fold_persisted::sections::is_idle_marker(&frame.record, &frame.sections)).unwrap();
+    assert!(admitted[0] < first_marker, "the admission lands before the first marker is written");
+    assert_eq!(idle_marker_admissions(&database), admitted, "writing a marker admits nothing");
+}
+
 #[tokio::test]
 async fn an_idle_shard_closes_the_holes_of_a_lost_submission_with_a_marker_frame() {
     let database = Database::new();
