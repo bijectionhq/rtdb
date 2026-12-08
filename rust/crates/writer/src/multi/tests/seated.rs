@@ -3195,6 +3195,25 @@ async fn a_read_at_two_shards_bounded_to_one_place_reads_that_shard_alone() {
     assert_eq!(read.heads[0].head.cut().basis.position(), placed, "the published head holds the shard's write");
 }
 
+/// The merged feed's progress is its fresh read's version over `every_shard` (placement), so a stopped owner holds it
+/// back: the feed is refused Busy rather than paged past versions that shard may still write, and a follower proves
+/// nothing through it.
+#[tokio::test]
+async fn a_stopped_owner_holds_back_the_feed_s_progress() {
+    use rtdb_value::coord::Version;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, writer, _, _, _) = two_shards_written(&cell, &log).await;
+    let mut stopped = WriterCore::shard_reads(&writer).unwrap();
+    let running = stopped.every_shard();
+    stopped.readers.remove(&rtdb_format::log_record::shard::ShardId(1));
+    assert_eq!(stopped.every_shard(), running, "the feed's shard set is placement's, not the running writers'");
+    assert_eq!(stopped.fresh(&stopped.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
+        "no feed progress, hence no page, past a stopped owner");
+    assert_eq!(stopped.provable_through(&stopped.every_shard()), Version(0));
+}
+
 #[tokio::test]
 async fn an_unbounded_read_at_two_shards_reads_every_shard_at_one_version() {
     use rtdb_format::log_record::shard::ShardId;
