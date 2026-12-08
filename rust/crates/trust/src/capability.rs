@@ -45,6 +45,8 @@ pub const MAX_DELEGATIONS: usize = 7;
 pub const MAX_LINKS: usize = MAX_DELEGATIONS + 1;
 pub const MAX_COVERAGE_RANGES: usize = 16;
 pub const MAX_CHAIN_BYTES: usize = 16 * 1024;
+/// The most keys a threshold rule names, and so the most signatures a root-signed link carries.
+pub const MAX_KEYS: usize = 32;
 const MAX_ROOTS: usize = 32;
 const MAX_LABELS: usize = 256;
 const MAX_LABEL_BYTES: usize = 1024;
@@ -162,25 +164,168 @@ pub enum AccessTarget<'a> {
     FeedOf { id: [u8; 16], birth_key: &'a [u8] },
 }
 
-/// A root's signature rule: one key signs every first link and rotation.
-/// Threshold (k-of-n) roots and multi-signature links are deleted.
+/// A root's signature rule over the links and rotations it signs: one key under `Single`, or any `k` distinct keys of
+/// a `Threshold` rule's `n`. Every rule is valid by construction.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum RootRule {
     Single { key: PublicKey },
+    Threshold(ThresholdRule),
 }
 
 impl RootRule {
-    pub fn valid(&self) -> bool {
+    /// The one content `signed` carries when its signatures satisfy this rule: exactly one signature by the key of a
+    /// `Single` rule, or between `k` and `n` signatures by distinct keys of a `Threshold` rule, all over the same
+    /// canonical content.
+    pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {
         match self {
-            Self::Single { .. } => true,
+            Self::Single { key } => match signed.signatures() {
+                [one] => one.verify(key).ok(),
+                _ => None,
+            },
+            Self::Threshold(rule) => rule.verify(signed.signatures()),
         }
     }
+}
 
-    pub(crate) fn verify_cose<T: Signable>(&self, signed: &Signed<T>) -> Option<T> {
-        match self {
-            Self::Single { key } => signed.verify(key).ok(),
+/// A k-of-n rule: `2 <= n <= MAX_KEYS` distinct keys, held in ascending SPKI order, of which `1 <= k <= n` must sign.
+/// One key is the `Single` rule, so a threshold rule always names at least two.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "ThresholdWire", into = "ThresholdWire")]
+pub struct ThresholdRule {
+    k: usize,
+    keys: Vec<PublicKey>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ThresholdWire {
+    k: usize,
+    keys: Vec<PublicKey>,
+}
+
+impl TryFrom<ThresholdWire> for ThresholdRule {
+    type Error = Anomaly;
+
+    fn try_from(wire: ThresholdWire) -> Result<Self> {
+        Self::new(wire.k, wire.keys)
+    }
+}
+
+impl From<ThresholdRule> for ThresholdWire {
+    fn from(rule: ThresholdRule) -> Self {
+        Self { k: rule.k, keys: rule.keys }
+    }
+}
+
+impl ThresholdRule {
+    pub fn new(k: usize, mut keys: Vec<PublicKey>) -> Result<Self> {
+        keys.sort_by(|a, b| a.spki().cmp(b.spki()));
+        let distinct = keys.windows(2).all(|pair| pair[0].digest() != pair[1].digest());
+        if !(2..=MAX_KEYS).contains(&keys.len()) || k == 0 || k > keys.len() || !distinct {
+            return Err(invalid_transition());
         }
+        Ok(Self { k, keys })
+    }
+
+    pub fn k(&self) -> usize {
+        self.k
+    }
+
+    pub fn keys(&self) -> &[PublicKey] {
+        &self.keys
+    }
+
+    /// The content at least `k` and at most `n` signatures carry, each by a distinct key of the rule.
+    /// A second signature by a key that already signed is refused, as is a signature by no key of the rule, or one
+    /// over different content.
+    fn verify<T: Signable + PartialEq>(&self, signatures: &[Signed<T>]) -> Option<T> {
+        if signatures.len() < self.k || signatures.len() > self.keys.len() {
+            return None;
+        }
+        let mut signers = BTreeSet::new();
+        let mut content: Option<T> = None;
+        for signed in signatures {
+            let (signer, value) = self
+                .keys
+                .iter()
+                .enumerate()
+                .find_map(|(index, key)| signed.verify(key).ok().map(|value| (index, value)))?;
+            if !signers.insert(signer) {
+                return None;
+            }
+            match &content {
+                Some(prior) if *prior != value => return None,
+                Some(_) => {}
+                None => content = Some(value),
+            }
+        }
+        content
+    }
+}
+
+/// A value its root's rule signs: a chain's first link or a rotation statement.
+/// One COSE_Sign1 under a `Single` root; under a `Threshold` root, between `k` and `n` of them over the same canonical
+/// content. The signatures are held in ascending byte order with no two equal, so one set has one encoding.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RootSigned<T: Signable> {
+    signatures: Vec<Signed<T>>,
+}
+
+impl<T: Signable> From<Signed<T>> for RootSigned<T> {
+    fn from(signed: Signed<T>) -> Self {
+        Self { signatures: vec![signed] }
+    }
+}
+
+impl<T: Signable> RootSigned<T> {
+    pub fn new(mut signatures: Vec<Signed<T>>) -> Result<Self> {
+        signatures.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+        let repeated = signatures.windows(2).any(|pair| pair[0] == pair[1]);
+        if signatures.is_empty() || signatures.len() > MAX_KEYS || repeated {
+            return Err(invalid_capability());
+        }
+        Ok(Self { signatures })
+    }
+
+    pub fn signatures(&self) -> &[Signed<T>] {
+        &self.signatures
+    }
+
+    /// One signature encodes as its COSE_Sign1 bytes, the single-key form; several as an array of them.
+    fn encode(&self, encoder: &mut Encoder<Vec<u8>>) -> std::result::Result<(), encode::Error<Infallible>> {
+        match self.signatures.as_slice() {
+            [one] => {
+                encoder.bytes(one.as_bytes())?;
+            }
+            several => {
+                encoder.array(several.len() as u64)?;
+                for signed in several {
+                    encoder.bytes(signed.as_bytes())?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Decodes the canonical form only: an array holds at least two signatures, in strictly ascending byte order.
+    fn decode(decoder: &mut Decoder<'_>) -> Option<Self> {
+        if decoder.datatype().ok()? == minicbor::data::Type::Bytes {
+            return Some(Signed::<T>::from_bytes(decoder.bytes().ok()?).ok()?.into());
+        }
+        let count = usize::try_from(decoder.array().ok()??).ok()?;
+        if !(2..=MAX_KEYS).contains(&count) {
+            return None;
+        }
+        let mut signatures: Vec<Signed<T>> = Vec::with_capacity(count);
+        for _ in 0..count {
+            let signed = Signed::<T>::from_bytes(decoder.bytes().ok()?).ok()?;
+            if signatures.last().is_some_and(|prior| prior.as_bytes() >= signed.as_bytes()) {
+                return None;
+            }
+            signatures.push(signed);
+        }
+        Some(Self { signatures })
     }
 }
 
@@ -344,7 +489,6 @@ impl RootSet {
                 root.version > 0
                     && root.version <= self.version
                     && root.ceiling.valid()
-                    && root.rule.valid()
                     && (id.as_str() != ASSIGNMENT_ROOT || root.ceiling.coverage == Coverage::Pool)
             })
     }
@@ -355,7 +499,7 @@ impl RootSet {
         next.version = version;
         match transition {
             RootTransition::Register { id, ceiling, rule } => {
-                if self.roots.contains_key(&id) || !ceiling.valid() || !rule.valid() {
+                if self.roots.contains_key(&id) || !ceiling.valid() {
                     return Err(invalid_transition());
                 }
                 next.roots.insert(id, Root { version, ceiling, rule });
@@ -378,7 +522,6 @@ impl RootSet {
                 let current = self.roots.get(&rotation.root_id).ok_or_else(invalid_transition)?;
                 if rotation.ceiling != current.ceiling
                     || rotation.rule == current.rule
-                    || !rotation.rule.valid()
                     || !rotation.authorized_by(&current.rule, &cell, &pool)
                 {
                     return Err(invalid_transition());
@@ -526,26 +669,48 @@ pub struct Chain {
     pool: PoolName,
     root: RootRef,
     root_version: u64,
-    delegations: Vec<Signed<Delegation>>,
-    leaf: Signed<Leaf>,
+    links: Links,
+}
+
+/// A chain's signed links. The root's rule signs the first link, with one signature under a `Single` root and `k` to
+/// `n` under a `Threshold` root; each delegate then signs the next link with its one key.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Links {
+    Leaf(RootSigned<Leaf>),
+    Delegated { first: RootSigned<Delegation>, rest: Vec<Signed<Delegation>>, leaf: Signed<Leaf> },
+}
+
+/// What admission carries from one link to the next: the parent's content digest, ceiling, expiry and access.
+struct Parent {
+    digest: [u8; 32],
+    ceiling: RootCeiling,
+    expiry: i64,
+    access: Option<Access>,
 }
 
 impl Chain {
+    /// A one-link chain: the root signs the leaf.
     pub fn single_leaf(
-        cell: CellName, pool: PoolName, root: RootRef, root_version: u64, leaf: Signed<Leaf>,
+        cell: CellName, pool: PoolName, root: RootRef, root_version: u64, leaf: impl Into<RootSigned<Leaf>>,
     ) -> Result<Self> {
-        Self::new(cell, pool, root, root_version, Vec::new(), leaf)
+        Self::build(cell, pool, root, root_version, Links::Leaf(leaf.into()))
     }
 
-    pub fn new(
+    /// A delegated chain: the root signs `first`, and each delegate signs the next of `rest` and then the leaf.
+    pub fn delegated(
         cell: CellName,
         pool: PoolName,
         root: RootRef,
         root_version: u64,
-        delegations: Vec<Signed<Delegation>>,
+        first: impl Into<RootSigned<Delegation>>,
+        rest: Vec<Signed<Delegation>>,
         leaf: Signed<Leaf>,
     ) -> Result<Self> {
-        let chain = Self { cell, pool, root, root_version, delegations, leaf };
+        Self::build(cell, pool, root, root_version, Links::Delegated { first: first.into(), rest, leaf })
+    }
+
+    fn build(cell: CellName, pool: PoolName, root: RootRef, root_version: u64, links: Links) -> Result<Self> {
+        let chain = Self { cell, pool, root, root_version, links };
         if !chain.well_formed() {
             return Err(invalid_capability());
         }
@@ -569,11 +734,14 @@ impl Chain {
     }
 
     pub fn delegation_count(&self) -> usize {
-        self.delegations.len()
+        match &self.links {
+            Links::Leaf(_) => 0,
+            Links::Delegated { rest, .. } => 1 + rest.len(),
+        }
     }
 
     fn well_formed(&self) -> bool {
-        self.root_version > 0 && self.delegations.len() <= MAX_DELEGATIONS
+        self.root_version > 0 && self.delegation_count() <= MAX_DELEGATIONS
     }
 
     /// Whether every link of a chain under `root` must carry an access field: exactly the assignment root's chains do.
@@ -581,19 +749,26 @@ impl Chain {
         matches!(root, RootRef::Operator(id) if id.as_str() == ASSIGNMENT_ROOT)
     }
 
-    /// The chain's CBOR: [cell, pool, root, root_version, [delegation COSE_Sign1 bytes...], leaf COSE_Sign1 bytes].
-    /// Every link carries exactly one signature.
+    /// The chain's CBOR: [cell, pool, root, root_version, [delegation links...], leaf link].
+    /// A link the root signs is its one COSE_Sign1's bytes, or under a threshold root an array of two or more in
+    /// ascending byte order; a link a delegate signs is its one COSE_Sign1's bytes.
     pub fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
         encoder.array(6).expect("Vec write");
         encoder.str(self.cell.as_str()).and_then(|e| e.str(self.pool.as_str())).expect("Vec write");
         encode_root_ref(&mut encoder, &self.root).expect("Vec write");
         encoder.u64(self.root_version).expect("Vec write");
-        encoder.array(self.delegations.len() as u64).expect("Vec write");
-        for link in &self.delegations {
-            encoder.bytes(link.as_bytes()).expect("Vec write");
+        encoder.array(self.delegation_count() as u64).expect("Vec write");
+        match &self.links {
+            Links::Leaf(leaf) => leaf.encode(&mut encoder).expect("Vec write"),
+            Links::Delegated { first, rest, leaf } => {
+                first.encode(&mut encoder).expect("Vec write");
+                for link in rest {
+                    encoder.bytes(link.as_bytes()).expect("Vec write");
+                }
+                encoder.bytes(leaf.as_bytes()).expect("Vec write");
+            }
         }
-        encoder.bytes(self.leaf.as_bytes()).expect("Vec write");
         encoder.into_writer()
     }
 
@@ -614,15 +789,21 @@ impl Chain {
             if delegation_count > MAX_DELEGATIONS {
                 return None;
             }
-            let mut delegations = Vec::with_capacity(delegation_count);
-            for _ in 0..delegation_count {
-                delegations.push(Signed::<Delegation>::from_bytes(decoder.bytes().ok()?).ok()?);
-            }
-            let leaf = Signed::<Leaf>::from_bytes(decoder.bytes().ok()?).ok()?;
+            let links = if delegation_count == 0 {
+                Links::Leaf(RootSigned::decode(&mut decoder)?)
+            } else {
+                let first = RootSigned::decode(&mut decoder)?;
+                let mut rest = Vec::with_capacity(delegation_count - 1);
+                for _ in 1..delegation_count {
+                    rest.push(Signed::<Delegation>::from_bytes(decoder.bytes().ok()?).ok()?);
+                }
+                let leaf = Signed::<Leaf>::from_bytes(decoder.bytes().ok()?).ok()?;
+                Links::Delegated { first, rest, leaf }
+            };
             if decoder.position() != bytes.len() {
                 return None;
             }
-            Self::new(cell, pool, root, root_version, delegations, leaf).ok()
+            Self::build(cell, pool, root, root_version, links).ok()
         })()
         .ok_or_else(invalid_capability)?;
         if parsed.encode_cbor().as_slice() != bytes {
@@ -644,73 +825,57 @@ impl Chain {
         Sha256::digest(self.encode_cbor()).into()
     }
 
-    /// A child link's `parent_digest`: SHA-256 of its parent link's COSE_Sign1 bytes.
-    pub fn link_digest<T: Signable>(link: &Signed<T>) -> [u8; 32] {
-        Sha256::digest(link.as_bytes()).into()
+    /// A child link's `parent_digest`: SHA-256 of the parent link's domain and canonical signed content, so the parent
+    /// has one digest however many signatures it carries.
+    pub fn link_digest<T: Signable>(content: &T) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(T::DOMAIN.as_bytes());
+        hash.update([0u8]);
+        hash.update(content.encode_cbor());
+        hash.finalize().into()
     }
 
     pub fn verify(&self, roots: &RootSet, proved_key: KeyDigest, now: Timestamp) -> Result<Leaf> {
         if !self.well_formed() {
             return Err(invalid_capability());
         }
-        let (observed_version, mut ceiling, root_rule) = roots.resolve(&self.root).ok_or_else(invalid_capability)?;
+        let (observed_version, ceiling, root_rule) = roots.resolve(&self.root).ok_or_else(invalid_capability)?;
         if self.root_version != observed_version {
             return Err(invalid_capability());
         }
         let assigned = Self::assigned(&self.root);
-        let mut parent_digest = [0u8; 32];
-        let mut expiry = i64::MAX;
-        let mut delegate: Option<PublicKey> = None;
-        let mut parent_access: Option<Access> = None;
+        let mut parent = Parent { digest: [0u8; 32], ceiling, expiry: i64::MAX, access: None };
 
-        for (index, signed) in self.delegations.iter().enumerate() {
-            let link = match &delegate {
-                None if index == 0 => root_rule.verify_cose(signed).ok_or_else(invalid_capability)?,
-                Some(key) => signed.verify(key).map_err(|_| invalid_capability())?,
-                None => return Err(invalid_capability()),
-            };
-            if link.cell != self.cell
-                || link.pool != self.pool
-                || link.root != self.root
-                || link.root_version != self.root_version
-                || link.parent_digest != parent_digest
-                || !ceiling.coverage.contains(&link.coverage)
-                || !link.rights.is_subset_of(ceiling.rights)
-                || link.expires_at.0 > expiry
-                || link.expires_at.0 <= now.0
-                || !access_narrows(assigned, parent_access, link.access)
-            {
-                return Err(invalid_capability());
+        let leaf = match &self.links {
+            Links::Leaf(leaf) => root_rule.verify(leaf).ok_or_else(invalid_capability)?,
+            Links::Delegated { first, rest, leaf } => {
+                let first = root_rule.verify(first).ok_or_else(invalid_capability)?;
+                let mut delegate = self.admit_delegation(first, &mut parent, assigned, now)?;
+                for signed in rest {
+                    let link = signed.verify(&delegate).map_err(|_| invalid_capability())?;
+                    delegate = self.admit_delegation(link, &mut parent, assigned, now)?;
+                }
+                leaf.verify(&delegate).map_err(|_| invalid_capability())?
             }
-            parent_digest = Self::link_digest(signed);
-            ceiling = RootCeiling { coverage: link.coverage, rights: link.rights };
-            expiry = link.expires_at.0;
-            parent_access = link.access;
-            delegate = Some(link.delegate);
-        }
-
-        let leaf = match &delegate {
-            None => root_rule.verify_cose(&self.leaf).ok_or_else(invalid_capability)?,
-            Some(key) => self.leaf.verify(key).map_err(|_| invalid_capability())?,
         };
 
         if leaf.cell != self.cell
             || leaf.pool != self.pool
             || leaf.root != self.root
             || leaf.root_version != self.root_version
-            || leaf.parent_digest != parent_digest
+            || leaf.parent_digest != parent.digest
             || leaf.subject_key != proved_key
-            || !ceiling.coverage.contains(&leaf.coverage)
-            || !leaf.rights.is_subset_of(ceiling.rights)
-            || leaf.expires_at.0 > expiry
+            || !parent.ceiling.coverage.contains(&leaf.coverage)
+            || !leaf.rights.is_subset_of(parent.ceiling.rights)
+            || leaf.expires_at.0 > parent.expiry
             || leaf.expires_at.0 <= now.0
-            || !access_narrows(assigned, parent_access, leaf.access)
+            || !access_narrows(assigned, parent.access, leaf.access)
         {
             return Err(invalid_capability());
         }
 
         if matches!(self.root, RootRef::PoolSigner)
-            && (!self.delegations.is_empty()
+            && (self.delegation_count() != 0
                 || !matches!(leaf.coverage, Coverage::Database { .. })
                 || leaf.expires_at.0.saturating_sub(now.0) > DUE_TICKET_MICROS)
         {
@@ -718,6 +883,32 @@ impl Chain {
         }
 
         Ok(leaf)
+    }
+
+    /// Admits one verified delegation under `parent` and makes it the parent of the next link; returns its delegate.
+    fn admit_delegation(
+        &self, link: Delegation, parent: &mut Parent, assigned: bool, now: Timestamp,
+    ) -> Result<PublicKey> {
+        if link.cell != self.cell
+            || link.pool != self.pool
+            || link.root != self.root
+            || link.root_version != self.root_version
+            || link.parent_digest != parent.digest
+            || !parent.ceiling.coverage.contains(&link.coverage)
+            || !link.rights.is_subset_of(parent.ceiling.rights)
+            || link.expires_at.0 > parent.expiry
+            || link.expires_at.0 <= now.0
+            || !access_narrows(assigned, parent.access, link.access)
+        {
+            return Err(invalid_capability());
+        }
+        *parent = Parent {
+            digest: Self::link_digest(&link),
+            ceiling: RootCeiling { coverage: link.coverage, rights: link.rights },
+            expiry: link.expires_at.0,
+            access: link.access,
+        };
+        Ok(link.delegate)
     }
 }
 
@@ -1061,6 +1252,12 @@ pub(crate) fn encode_rule(
         RootRule::Single { key } => {
             encoder.array(2)?.u8(0)?.bytes(key.spki())?;
         }
+        RootRule::Threshold(rule) => {
+            encoder.array(3)?.u8(1)?.u64(rule.k as u64)?.array(rule.keys.len() as u64)?;
+            for key in &rule.keys {
+                encoder.bytes(key.spki())?;
+            }
+        }
     }
     Ok(())
 }
@@ -1069,6 +1266,22 @@ pub(crate) fn decode_rule(decoder: &mut Decoder<'_>) -> Option<RootRule> {
     let count = decoder.array().ok()??;
     match (decoder.u8().ok()?, count) {
         (0, 2) => Some(RootRule::Single { key: PublicKey::from_spki(decoder.bytes().ok()?).ok()? }),
+        (1, 3) => {
+            let k = usize::try_from(decoder.u64().ok()?).ok()?;
+            let key_count = usize::try_from(decoder.array().ok()??).ok()?;
+            if key_count > MAX_KEYS {
+                return None;
+            }
+            let mut keys = Vec::with_capacity(key_count);
+            for _ in 0..key_count {
+                let key = PublicKey::from_spki(decoder.bytes().ok()?).ok()?;
+                if keys.last().is_some_and(|prior: &PublicKey| prior.spki() >= key.spki()) {
+                    return None;
+                }
+                keys.push(key);
+            }
+            Some(RootRule::Threshold(ThresholdRule::new(k, keys).ok()?))
+        }
         _ => None,
     }
 }

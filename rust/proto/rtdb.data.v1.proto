@@ -39,8 +39,13 @@ package rtdb.data.v1;
 // a pool node, which presents the pool certificate. Each request authenticates
 // separately using a capability chain rooted at a grant root registered via
 // rtdb.admin.v1 (x-rtdb-capability-chain, bound to the SHA-256 of the TLS
-// client key's DER SubjectPublicKeyInfo). Every root is a single key and every
-// link carries one COSE_Sign1 signature. A chain under the pool's `assignment`
+// client key's DER SubjectPublicKeyInfo). A root's rule signs the chain's first
+// link: a single root with one COSE_Sign1 signature, carried as its bytes, and
+// a threshold (k-of-n) root with k to n signatures by distinct keys of the
+// rule, carried as an array of two or more in ascending byte order. Each later
+// link carries one signature by its parent's delegate. A link's parent_digest
+// is SHA-256 of the parent's signing domain, a zero byte and its deterministic
+// CBOR content, whatever signatures it carries. A chain under the pool's `assignment`
 // root carries an access field (Read 1, Write 2, Shape 4, Recover 8) on every
 // link, never wider than its parent's: Read admits reads and feeds, Write
 // appends, Shape feeds of its interval, forks and splits, and Recover

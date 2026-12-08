@@ -63,7 +63,8 @@ message RegisterGrantRootRequest {
   // The next version of this pool's root set.
   uint64 version = 2;
   string root_id = 3;
-  // UTF-8 JSON signature rule and scope, as used by rtdb.adapter.v1.
+  // UTF-8 JSON signature rule and scope, as rtdb.cell.v1 GrantRoot reads them:
+  // {"kind":"single","key":K} or {"kind":"threshold","k":k,"keys":[K...]}.
   bytes rule = 4;
   bytes maximum_scope = 5;
 }

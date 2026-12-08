@@ -220,8 +220,10 @@ message GrantRoot {
   string root_id = 1;
   // The pool version that installed this root's current definition.
   uint64 version = 2;
-  // UTF-8 JSON signature rule and scope, encoded as at the top of this file.
-  // The rule is always {"kind":"single","key":{...}}; threshold rules are deleted.
+  // UTF-8 JSON signature rule and scope. The rule is {"kind":"single","key":K}
+  // or {"kind":"threshold","k":k,"keys":[K...]}: a threshold rule names 2 to 32
+  // distinct keys in ascending SubjectPublicKeyInfo order, of which 1 <= k <= n
+  // must sign each first link and rotation.
   bytes rule = 3;
   bytes maximum_scope = 4;
 }

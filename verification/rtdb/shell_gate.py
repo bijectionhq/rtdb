@@ -1959,6 +1959,63 @@ class ShellTests(unittest.TestCase):
             ("        let mut ask = Ask::of(request, floor, false);\n        ask.framed = true;\n",
              "        let ask = Ask { framed: true, ..Ask::of(request, floor, false) };\n"))
 
+    def test_a_threshold_root_needs_k_distinct_signers(self):
+        shell = "threshold-root"
+        for law, original, replacements in (
+            ("a threshold root needs k distinct signers",
+             "if signatures.len() < self.k || signatures.len() > self.keys.len() {",
+             # Fewer than k signatures admitted, or more than n.
+             ("if signatures.is_empty() || signatures.len() > self.keys.len() {",
+              "if signatures.len() < self.k {")),
+            ("a threshold root needs k distinct signers",
+             "            if !signers.insert(signer) {\n                return None;\n            }\n",
+             # The defect: one key signing twice, with distinct ECDSA bytes, counts as two signers.
+             ("            signers.insert(signer);\n",)),
+            ("a threshold root needs k distinct signers",
+             "                Some(prior) if *prior != value => return None,\n",
+             # Signers of different content counted toward one link.
+             ("                Some(_) if false => return None,\n",)),
+            ("a threshold root needs k distinct signers",
+             ".find_map(|(index, key)| signed.verify(key).ok().map(|value| (index, value)))?;",
+             # Every signature attributed to the first key, so distinct signers are never told apart.
+             (".find_map(|(_, key)| signed.verify(key).ok().map(|value| (0, value)))?;",)),
+            ("a single root admits exactly one signature, by its key",
+             "[one] => one.verify(key).ok(),",
+             # A single root accepting extra, unchecked signatures.
+             ("[one, ..] => one.verify(key).ok(),",)),
+            ("a single root admits exactly one signature, by its key",
+             "Self::Threshold(rule) => rule.verify(signed.signatures()),",
+             ("Self::Threshold(rule) => signed.signatures().first().and_then(|one| one.verify(&rule.keys()[0]).ok()),",)),
+            ("a threshold rule names 2 to MAX_KEYS distinct keys of which 1 <= k <= n sign",
+             "if !(2..=MAX_KEYS).contains(&keys.len()) || k == 0 || k > keys.len() || !distinct {",
+             ("if !(2..=MAX_KEYS).contains(&keys.len()) || k > keys.len() || !distinct {",
+              "if !(1..=MAX_KEYS).contains(&keys.len()) || k == 0 || k > keys.len() || !distinct {",
+              "if !(2..=MAX_KEYS).contains(&keys.len()) || k == 0 || k > keys.len() {")),
+            ("a chain's first link is verified under its root's rule, and each later link under its parent's delegate",
+             "Links::Leaf(leaf) => root_rule.verify(leaf).ok_or_else(invalid_capability)?,",
+             ("Links::Leaf(leaf) => leaf.signatures()[0].verify(&ceiling_key).map_err(|_| invalid_capability())?,",)),
+            ("a chain's first link is verified under its root's rule, and each later link under its parent's delegate",
+             "let first = root_rule.verify(first).ok_or_else(invalid_capability)?;",
+             ("let first = first.signatures()[0].verify(&ceiling_key).map_err(|_| invalid_capability())?;",)),
+            ("a rotation is signed under the root's current rule",
+             "rule.verify(&signed).is_some_and(|statement| statement == expected)",
+             ("rule.verify(&signed).is_some()",)),
+            ("a rotation transition is authorized by the root's current rule",
+             "|| !rotation.authorized_by(&current.rule, &cell, &pool)",
+             ("|| !rotation.authorized_by(&rotation.rule, &cell, &pool)",)),
+            ("a link's parent digest is the parent's domain and canonical content, whatever its signatures",
+             "        hash.update(T::DOMAIN.as_bytes());\n",
+             ("",)),
+            ("each admitted delegation becomes the parent by its content digest",
+             "digest: Self::link_digest(&link),",
+             ("digest: Sha256::digest(link.encode_cbor()).into(),",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+        self.check_forbidden_replacements(
+            shell, "a root-signed link never has its signatures taken one at a time against a single key",
+            "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
+            ("pub(crate) fn verify_cose<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",))
+
     def test_home_s_shared_log_is_trimmed_below_the_stage_1_trim_point_after_each_flush_round(self):
         shell = "home-trim"
         trimmed = "home's shared log is trimmed below the stage-1 trim point after each flush round"

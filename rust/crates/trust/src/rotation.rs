@@ -3,7 +3,7 @@ use rtdb_crypto::signed::{Signable, Signed};
 use rtdb_value::names::{CellName, PoolName, RootId};
 use serde::{Deserialize, Serialize};
 
-use crate::capability::{RootCeiling, RootRule, decode_ceiling, decode_rule, encode_ceiling, encode_rule};
+use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -12,13 +12,14 @@ pub struct Rotation {
     pub version: u64,
     pub ceiling: RootCeiling,
     pub rule: RootRule,
-    /// The COSE_Sign1 bytes of the rotation statement, signed by the current root key.
-    pub signature: Vec<u8>,
+    /// The COSE_Sign1 bytes of the rotation statement under the root's current rule: one signature under a `Single`
+    /// rule, or `k` to `n` by distinct keys under a `Threshold` rule.
+    pub signatures: Vec<Vec<u8>>,
 }
 
 impl Rotation {
     pub fn statement(&self, cell: &CellName, pool: &PoolName) -> Option<RotationStatement> {
-        if self.version == 0 || !self.ceiling.valid() || !self.rule.valid() {
+        if self.version == 0 || !self.ceiling.valid() {
             return None;
         }
         Some(RotationStatement {
@@ -35,10 +36,18 @@ impl Rotation {
         let Some(expected) = self.statement(cell, pool) else {
             return false;
         };
-        let Ok(signed) = Signed::<RotationStatement>::from_bytes(&self.signature) else {
+        let Ok(signatures) = self
+            .signatures
+            .iter()
+            .map(|bytes| Signed::<RotationStatement>::from_bytes(bytes))
+            .collect::<rtdb_value::error::Result<Vec<_>>>()
+        else {
             return false;
         };
-        rule.verify_cose(&signed).is_some_and(|statement| statement == expected)
+        let Ok(signed) = RootSigned::new(signatures) else {
+            return false;
+        };
+        rule.verify(&signed).is_some_and(|statement| statement == expected)
     }
 }
 
@@ -83,7 +92,7 @@ impl Signable for RotationStatement {
         let version = decoder.u64().ok()?;
         let ceiling = decode_ceiling(&mut decoder)?;
         let rule = decode_rule(&mut decoder)?;
-        if decoder.position() != bytes.len() || version == 0 || !ceiling.valid() || !rule.valid() {
+        if decoder.position() != bytes.len() || version == 0 || !ceiling.valid() {
             return None;
         }
         Some(Self { cell, pool, root_id, version, ceiling, rule })

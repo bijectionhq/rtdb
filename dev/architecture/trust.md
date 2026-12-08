@@ -14,9 +14,13 @@ No application-specific issuer topology and no Store-writer fence grant live in 
 
 ## Capability chains
 
-A chain is a COSE_Sign1 link per hop under one grant root, with exactly one signature per link: threshold roots and multi-signature links are deleted.
+A chain is a COSE_Sign1 link per hop under one grant root.
+A root's rule is `Single { key }` or `Threshold(ThresholdRule)`, a k-of-n rule over 2 to 32 distinct keys, valid by construction.
+The rule signs the chain's first link and every rotation of the root: one signature under a single rule, carried as its bare COSE_Sign1 bytes, and k to n by distinct keys under a threshold rule, carried as an array of two or more in ascending byte order; a duplicate signer is refused.
+Each later link carries one signature by its parent's delegate.
+A link's `parent_digest` is SHA-256 of the parent's signing domain, a zero byte and its deterministic CBOR content, so it does not depend on how many signatures the parent carries.
 A leaf binds the SHA-256 of the client key's DER SubjectPublicKeyInfo.
-The pool's `assignment` root is a single key whose maximum scope is the pool.
+The pool's `assignment` root's maximum scope is the pool.
 Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4, Recover 8), appended to the signed link as a tenth CBOR element, never wider than its parent's.
 `rtdb_trust::access::Access` narrows the leaf's rights per verb: Read keeps reads and feeds, Write keeps appends and handoff, Shape keeps feeds of the assigned interval, forks and splits, and Recover keeps lifecycle Create, Fork and Restore.
 A feed-key interval leaf admits a database request only when the named database's birth feed key lies inside it.

@@ -5755,6 +5755,7 @@
    "RootRef::operator",
    "RootRef::pool_signer",
    "RootRule::single",
+   "RootRule::threshold",
    "RouteRefusal::gone",
    "RouteRefusal::no-writer",
    "RouteRefusal::not-here",
@@ -6653,12 +6654,6 @@
     "error.code rtdb.query/no-delivery-scope"
    ],
    "reason": "f7def628aa: retain_delivery_cut was unused; the plaintext scope is held from construction"
-  },
-  {
-   "names": [
-    "serde.variant RootRule::threshold"
-   ],
-   "reason": "8eb4e62d21 (trust: single-key roots) retires the RootRule threshold variant; no persisted root names it (no production data)"
   },
   {
    "names": [

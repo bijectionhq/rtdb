@@ -134,17 +134,53 @@ value CapabilityLink {
     root_id: String
     rights: Set<Right>
     access: Set<Access>?
+    signer_keys: Set<String>
     -- Signed as nine CBOR elements, with access appended as a tenth element only when present.
+    -- signer_keys are the keys whose COSE_Sign1 signatures the link carries, one per signature.
 }
 
-rule RootsAreSingleKey {
-    -- Every grant root, the pool signer included, verifies one signature with one key: each link and each rotation carries exactly one COSE_Sign1 signature.
-    -- Threshold (k-of-n) roots and multi-signature links are deleted, with no fallback.
-    when: RootRegistered(root)
-    requires: root.rule.kind == "single"
+value RootRule {
+    kind: String
+    k: Integer
+    keys: Set<String>
+    -- kind is "single" (one key, k = 1) or "threshold" (k of the keys).
+}
+
+rule RootRuleIsValidAtConstruction {
+    -- A single rule names one key; a threshold rule names 2 to 32 distinct keys, held in ascending SubjectPublicKeyInfo order, and 1 <= k <= n.
+    -- One key is the single rule, so no threshold rule names exactly one; the pool signer's rule is always single.
+    when: RootRuleBuilt(rule)
+    requires: (rule.kind == "single" and rule.keys.count == 1 and rule.k == 1)
+        or (rule.kind == "threshold" and rule.keys.count >= 2 and rule.keys.count <= 32 and rule.k >= 1 and rule.k <= rule.keys.count)
 
     ensures:
-        root.registered = true
+        rule.valid = true
+}
+
+rule ThresholdRootNeedsKDistinctSigners {
+    -- A root's rule signs a chain's first link and every rotation of that root.
+    -- Under a single rule the link carries exactly one signature, by the rule's key, encoded as the bare COSE_Sign1 bytes.
+    -- Under a threshold rule it carries between k and n signatures, each by a distinct key of the rule, all over byte-identical content, encoded as an array of two or more COSE_Sign1 byte strings in strictly ascending byte order.
+    -- A second signature by a key that already signed is refused, even when its bytes differ, as ECDSA signatures do.
+    -- Every later link carries exactly one signature, by its parent's delegate.
+    when: RootSignedLinkVerified(rule, link)
+    requires: link.signer_keys.count >= rule.k
+        and link.signer_keys.count <= rule.keys.count
+        and rule.keys.contains_all(link.signer_keys)
+        and link.signature_count == link.signer_keys.count
+
+    ensures:
+        link.admitted = true
+}
+
+rule ParentDigestIsTheCanonicalContent {
+    -- A link's parent_digest is SHA-256 of the parent's signing domain, one zero byte and the parent's deterministic CBOR content.
+    -- It covers what the signers signed and none of their signatures, so a parent has one digest however many signatures it carries.
+    when: ChainVerified(chain, link, parent)
+    requires: link.parent_digest == sha256(parent.domain, 0, parent.content)
+
+    ensures:
+        link.admitted = true
 }
 
 rule AssignmentRootCoversThePool {

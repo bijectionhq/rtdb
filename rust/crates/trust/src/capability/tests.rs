@@ -52,23 +52,20 @@ fn delegated_chain(
     leaf_expiry: i64,
 ) -> Chain {
     let root = RootRef::Operator(root_id("custodian"));
-    let first = Signed::sign(
-        &Delegation {
-            cell: cell(),
-            pool: pool(),
-            root: root.clone(),
-            root_version: 1,
-            parent_digest: [0; 32],
-            delegate: delegate_signer.public_key().clone(),
-            coverage: first_coverage,
-            rights: first_rights,
-            expires_at: Timestamp(first_expiry),
-            access: None,
-        },
-        root_signer,
-    )
-    .unwrap();
+    let first = Delegation {
+        cell: cell(),
+        pool: pool(),
+        root: root.clone(),
+        root_version: 1,
+        parent_digest: [0; 32],
+        delegate: delegate_signer.public_key().clone(),
+        coverage: first_coverage,
+        rights: first_rights,
+        expires_at: Timestamp(first_expiry),
+        access: None,
+    };
     let parent_digest = Chain::link_digest(&first);
+    let first = Signed::sign(&first, root_signer).unwrap();
     let leaf = Signed::sign(
         &Leaf {
             cell: cell(),
@@ -85,7 +82,7 @@ fn delegated_chain(
         delegate_signer,
     )
     .unwrap();
-    Chain::new(cell(), pool(), root, 1, vec![first], leaf).unwrap()
+    Chain::delegated(cell(), pool(), root, 1, first, Vec::new(), leaf).unwrap()
 }
 
 #[test]
@@ -184,7 +181,7 @@ fn refuses_coverage_rights_and_expiry_widening_across_links() {
 }
 
 #[test]
-fn a_chain_has_one_signature_per_link_and_at_most_eight_links() {
+fn a_delegate_signs_each_later_link_and_a_chain_has_at_most_eight_links() {
     let root = RootRef::Operator(root_id("custodian"));
     let mut delegations = Vec::new();
     let mut parent = [0u8; 32];
@@ -192,24 +189,20 @@ fn a_chain_has_one_signature_per_link_and_at_most_eight_links() {
     let single_roots = register_root(single(&current_key), Coverage::Pool, RightSet::only(Right::Read));
     for hop in 0..MAX_DELEGATIONS {
         let next_key = signer(20 + hop as u8);
-        let link = Signed::sign(
-            &Delegation {
-                cell: cell(),
-                pool: pool(),
-                root: root.clone(),
-                root_version: 1,
-                parent_digest: parent,
-                delegate: next_key.public_key().clone(),
-                coverage: Coverage::Pool,
-                rights: RightSet::only(Right::Read),
-                expires_at: Timestamp(100),
-                access: None,
-            },
-            &current_key,
-        )
-        .unwrap();
+        let link = Delegation {
+            cell: cell(),
+            pool: pool(),
+            root: root.clone(),
+            root_version: 1,
+            parent_digest: parent,
+            delegate: next_key.public_key().clone(),
+            coverage: Coverage::Pool,
+            rights: RightSet::only(Right::Read),
+            expires_at: Timestamp(100),
+            access: None,
+        };
         parent = Chain::link_digest(&link);
-        delegations.push(link);
+        delegations.push(Signed::sign(&link, &current_key).unwrap());
         current_key = next_key;
     }
     let final_leaf = Signed::sign(
@@ -228,25 +221,232 @@ fn a_chain_has_one_signature_per_link_and_at_most_eight_links() {
         &current_key,
     )
     .unwrap();
-    let eight_links = Chain::new(cell(), pool(), root.clone(), 1, delegations.clone(), final_leaf.clone()).unwrap();
+    let first = delegations[0].clone();
+    let rest = delegations[1..].to_vec();
+    let eight_links =
+        Chain::delegated(cell(), pool(), root.clone(), 1, first.clone(), rest.clone(), final_leaf.clone()).unwrap();
+    assert_eq!(eight_links.delegation_count(), MAX_DELEGATIONS);
     assert!(eight_links.verify(&single_roots, SUBJECT_KEY, Timestamp(10)).is_ok());
     assert_eq!(Chain::decode_cbor(&eight_links.encode_cbor()).unwrap(), eight_links);
-    delegations.push(delegations[0].clone());
-    assert!(Chain::new(cell(), pool(), root, 1, delegations, final_leaf).is_err());
+    let mut nine = rest;
+    nine.push(delegations[1].clone());
+    assert!(Chain::delegated(cell(), pool(), root, 1, first, nine, final_leaf).is_err());
+}
+
+fn threshold(k: usize, signers: &[&PoolSigner]) -> RootRule {
+    RootRule::Threshold(ThresholdRule::new(k, signers.iter().map(|s| s.public_key().clone()).collect()).unwrap())
+}
+
+fn custodian_leaf(rights: RightSet) -> Leaf {
+    Leaf {
+        cell: cell(),
+        pool: pool(),
+        root: RootRef::Operator(root_id("custodian")),
+        root_version: 1,
+        parent_digest: [0; 32],
+        subject_key: SUBJECT_KEY,
+        coverage: Coverage::Pool,
+        rights,
+        expires_at: Timestamp(100),
+        access: None,
+    }
+}
+
+fn root_signed_leaf(leaf: &Leaf, signers: &[&PoolSigner]) -> Result<Chain> {
+    let signatures = signers.iter().map(|s| Signed::sign(leaf, *s).unwrap()).collect();
+    Chain::single_leaf(cell(), pool(), leaf.root.clone(), 1, RootSigned::new(signatures)?)
 }
 
 #[test]
-fn a_threshold_root_rule_no_longer_decodes() {
-    let k1 = signer(1);
-    let rule = serde_json::json!({
-        "kind": "threshold",
-        "k": 1,
-        "keys": [serde_json::to_value(k1.public_key()).unwrap()],
-    });
-    assert!(serde_json::from_value::<RootRule>(rule).is_err());
+fn a_threshold_root_admits_k_distinct_signers_and_refuses_k_minus_one() {
+    let (k1, k2, k3) = (signer(1), signer(2), signer(3));
+    let roots = register_root(threshold(2, &[&k1, &k2, &k3]), Coverage::Pool, RightSet::only(Right::Read));
+    let leaf = custodian_leaf(RightSet::only(Right::Read));
+
+    let one = root_signed_leaf(&leaf, &[&k2]).unwrap();
+    assert!(one.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_err());
+
+    for pair in [[&k1, &k2], [&k3, &k1], [&k2, &k3]] {
+        let two = root_signed_leaf(&leaf, &pair).unwrap();
+        assert_eq!(Chain::decode_cbor(&two.encode_cbor()).unwrap(), two);
+        assert_eq!(two.verify(&roots, SUBJECT_KEY, Timestamp(10)).unwrap(), leaf);
+    }
+    let all = root_signed_leaf(&leaf, &[&k1, &k2, &k3]).unwrap();
+    assert!(all.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_ok());
+
+    let outsider = signer(4);
+    let with_outsider = root_signed_leaf(&leaf, &[&k1, &outsider]).unwrap();
+    assert!(with_outsider.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_err());
+
+    let other = Signed::sign(&custodian_leaf(RightSet::only(Right::Read).with(Right::ReadFootprint)), &k2).unwrap();
+    let split = RootSigned::new(vec![Signed::sign(&leaf, &k1).unwrap(), other]).unwrap();
+    let split = Chain::single_leaf(cell(), pool(), leaf.root.clone(), 1, split).unwrap();
+    assert!(split.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_err());
+}
+
+struct P256Signer {
+    key: aws_lc_rs::signature::EcdsaKeyPair,
+    public: PublicKey,
+}
+
+impl P256Signer {
+    fn generate() -> Self {
+        use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+        let key = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING).unwrap();
+        let public = PublicKey::from_raw(SignatureAlgorithm::EcdsaP256Sha256, key.public_key().as_ref()).unwrap();
+        Self { key, public }
+    }
+}
+
+impl Signer for P256Signer {
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
+        Ok(self.sign_cose(message)?.to_vec())
+    }
+
+    fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
+        let signature = self
+            .key
+            .sign(&aws_lc_rs::rand::SystemRandom::new(), message)
+            .map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not sign"))?;
+        signature.as_ref().try_into().map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not sign"))
+    }
+
+    fn public_key(&self) -> &PublicKey {
+        &self.public
+    }
+}
+
+#[test]
+fn a_threshold_root_refuses_a_duplicate_signer() {
+    let leaf = custodian_leaf(RightSet::only(Right::Read));
+    let once = Signed::sign(&leaf, &signer(1)).unwrap();
+    assert!(RootSigned::new(vec![once.clone(), once]).is_err());
+
+    let p256 = P256Signer::generate();
+    let k2 = signer(2);
+    let roots = register_root(
+        RootRule::Threshold(ThresholdRule::new(2, vec![p256.public_key().clone(), k2.public_key().clone()]).unwrap()),
+        Coverage::Pool,
+        RightSet::only(Right::Read),
+    );
+    let first = Signed::sign(&leaf, &p256).unwrap();
+    let second = Signed::sign(&leaf, &p256).unwrap();
+    assert_ne!(first, second, "ECDSA signs the same content twice with different bytes");
+    let duplicate = RootSigned::new(vec![first.clone(), second]).unwrap();
+    let duplicate = Chain::single_leaf(cell(), pool(), leaf.root.clone(), 1, duplicate).unwrap();
+    assert!(duplicate.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_err());
+
+    let distinct = RootSigned::new(vec![first, Signed::sign(&leaf, &k2).unwrap()]).unwrap();
+    let distinct = Chain::single_leaf(cell(), pool(), leaf.root.clone(), 1, distinct).unwrap();
+    assert!(distinct.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_ok());
+}
+
+#[test]
+fn a_threshold_rule_is_valid_by_construction_and_canonical() {
+    let (k1, k2, k3) = (signer(1), signer(2), signer(3));
+    assert!(ThresholdRule::new(0, vec![k1.public_key().clone(), k2.public_key().clone()]).is_err());
+    assert!(ThresholdRule::new(3, vec![k1.public_key().clone(), k2.public_key().clone()]).is_err());
+    assert!(ThresholdRule::new(1, vec![k1.public_key().clone()]).is_err(), "one key is the single rule");
+    assert!(ThresholdRule::new(1, vec![k1.public_key().clone(), k1.public_key().clone()]).is_err());
+    let many = (0..=MAX_KEYS as u8).map(|seed| signer(100 + seed).public_key().clone()).collect();
+    assert!(ThresholdRule::new(1, many).is_err());
+
+    let keys = |signers: [&PoolSigner; 3]| signers.map(|s| s.public_key().clone()).to_vec();
+    let forward = ThresholdRule::new(2, keys([&k1, &k2, &k3])).unwrap();
+    let backward = ThresholdRule::new(2, keys([&k3, &k2, &k1])).unwrap();
+    assert_eq!(forward, backward);
+    let rule = RootRule::Threshold(forward);
+    let json = serde_json::to_value(&rule).unwrap();
+    assert_eq!(json["kind"], "threshold");
+    assert_eq!(serde_json::from_value::<RootRule>(json).unwrap(), rule);
+    let invalid = serde_json::json!({"kind": "threshold", "k": 3, "keys": [k1.public_key(), k2.public_key()]});
+    assert!(serde_json::from_value::<RootRule>(invalid).is_err());
+
     let mut encoder = Encoder::new(Vec::new());
-    encoder.array(3).unwrap().u8(1).unwrap().u64(1).unwrap().array(1).unwrap().bytes(k1.public_key().spki()).unwrap();
-    assert!(decode_rule(&mut Decoder::new(&encoder.into_writer())).is_none());
+    encode_rule(&mut encoder, &rule).unwrap();
+    assert_eq!(decode_rule(&mut Decoder::new(&encoder.into_writer())), Some(rule));
+    let mut one_key = Encoder::new(Vec::new());
+    one_key.array(3).unwrap().u8(1).unwrap().u64(1).unwrap().array(1).unwrap().bytes(k1.public_key().spki()).unwrap();
+    assert!(decode_rule(&mut Decoder::new(&one_key.into_writer())).is_none());
+}
+
+#[test]
+fn a_single_root_admits_exactly_its_one_signature_in_the_single_key_encoding() {
+    let k1 = signer(1);
+    let k2 = signer(2);
+    let roots = register_root(single(&k1), Coverage::Pool, RightSet::only(Right::Read));
+    let leaf = custodian_leaf(RightSet::only(Right::Read));
+    let signed = Signed::sign(&leaf, &k1).unwrap();
+    let chain = Chain::single_leaf(cell(), pool(), leaf.root.clone(), 1, signed.clone()).unwrap();
+    assert_eq!(chain.verify(&roots, SUBJECT_KEY, Timestamp(10)).unwrap(), leaf);
+
+    let mut expected = Encoder::new(Vec::new());
+    expected.array(6).unwrap().str("cell").unwrap().str("pool").unwrap();
+    encode_root_ref(&mut expected, &leaf.root).unwrap();
+    expected.u64(1).unwrap().array(0).unwrap().bytes(signed.as_bytes()).unwrap();
+    assert_eq!(chain.encode_cbor(), expected.into_writer());
+
+    let two = root_signed_leaf(&leaf, &[&k1, &k2]).unwrap();
+    assert!(two.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_err());
+    let mut one_in_an_array = Encoder::new(Vec::new());
+    one_in_an_array.array(6).unwrap().str("cell").unwrap().str("pool").unwrap();
+    encode_root_ref(&mut one_in_an_array, &leaf.root).unwrap();
+    one_in_an_array.u64(1).unwrap().array(0).unwrap().array(1).unwrap().bytes(signed.as_bytes()).unwrap();
+    assert!(Chain::decode_cbor(&one_in_an_array.into_writer()).is_err());
+}
+
+#[test]
+fn a_threshold_root_signs_the_first_delegation_and_its_digest_ignores_how_many_signed() {
+    let (k1, k2) = (signer(1), signer(2));
+    let delegate = signer(3);
+    let roots = register_root(threshold(2, &[&k1, &k2]), Coverage::Pool, RightSet::only(Right::Read));
+    let root = RootRef::Operator(root_id("custodian"));
+    let first = Delegation {
+        cell: cell(),
+        pool: pool(),
+        root: root.clone(),
+        root_version: 1,
+        parent_digest: [0; 32],
+        delegate: delegate.public_key().clone(),
+        coverage: Coverage::Pool,
+        rights: RightSet::only(Right::Read),
+        expires_at: Timestamp(100),
+        access: None,
+    };
+    let leaf = Leaf { parent_digest: Chain::link_digest(&first), ..custodian_leaf(RightSet::only(Right::Read)) };
+    let signed_first =
+        RootSigned::new(vec![Signed::sign(&first, &k1).unwrap(), Signed::sign(&first, &k2).unwrap()]).unwrap();
+    let signed_leaf = Signed::sign(&leaf, &delegate).unwrap();
+    let chain = Chain::delegated(cell(), pool(), root.clone(), 1, signed_first, Vec::new(), signed_leaf.clone()).unwrap();
+    assert_eq!(Chain::decode_cbor(&chain.encode_cbor()).unwrap(), chain);
+    assert!(chain.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_ok());
+
+    let one_signer =
+        Chain::delegated(cell(), pool(), root, 1, Signed::sign(&first, &k1).unwrap(), Vec::new(), signed_leaf).unwrap();
+    assert!(one_signer.verify(&roots, SUBJECT_KEY, Timestamp(10)).is_err());
+}
+
+#[test]
+fn a_threshold_rotation_needs_k_distinct_signers_of_the_current_rule() {
+    let (k1, k2, k3) = (signer(1), signer(2), signer(3));
+    let ceiling = RootCeiling { coverage: Coverage::Pool, rights: RightSet::only(Right::Read) };
+    let set = register_root(threshold(2, &[&k1, &k2, &k3]), Coverage::Pool, RightSet::only(Right::Read));
+    let rotation = |signers: &[&PoolSigner]| {
+        let mut rotation = Rotation {
+            root_id: root_id("custodian"),
+            version: 2,
+            ceiling: ceiling.clone(),
+            rule: single(&k3),
+            signatures: Vec::new(),
+        };
+        let statement = rotation.statement(&cell(), &pool()).unwrap();
+        rotation.signatures = signers.iter().map(|s| Signed::sign(&statement, *s).unwrap().into_bytes()).collect();
+        RootTransition::Rotate { cell: cell(), pool: pool(), rotation }
+    };
+    assert!(set.apply(rotation(&[&k1])).is_err());
+    assert!(set.apply(rotation(&[&k1, &k1])).is_err());
+    let rotated = set.apply(rotation(&[&k2, &k1])).unwrap();
+    assert_eq!(rotated.root(&root_id("custodian")).unwrap().rule(), &single(&k3));
 }
 
 fn assignment_roots(key: &PoolSigner) -> RootSet {
@@ -267,22 +467,18 @@ fn assigned_chain(
     leaf_access: Option<Access>,
 ) -> Chain {
     let root = RootRef::Operator(root_id(crate::access::ASSIGNMENT_ROOT));
-    let first = Signed::sign(
-        &Delegation {
-            cell: cell(),
-            pool: pool(),
-            root: root.clone(),
-            root_version: 1,
-            parent_digest: [0; 32],
-            delegate: process.public_key().clone(),
-            coverage: range(&[10], &[20]),
-            rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter),
-            expires_at: Timestamp(100),
-            access: delegation_access,
-        },
-        root_signer,
-    )
-    .unwrap();
+    let first = Delegation {
+        cell: cell(),
+        pool: pool(),
+        root: root.clone(),
+        root_version: 1,
+        parent_digest: [0; 32],
+        delegate: process.public_key().clone(),
+        coverage: range(&[10], &[20]),
+        rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter),
+        expires_at: Timestamp(100),
+        access: delegation_access,
+    };
     let leaf = Signed::sign(
         &Leaf {
             cell: cell(),
@@ -299,7 +495,7 @@ fn assigned_chain(
         process,
     )
     .unwrap();
-    Chain::new(cell(), pool(), root, 1, vec![first], leaf).unwrap()
+    Chain::delegated(cell(), pool(), root, 1, Signed::sign(&first, root_signer).unwrap(), Vec::new(), leaf).unwrap()
 }
 
 #[test]
@@ -406,10 +602,10 @@ fn root_set_transitions_enforce_product_order_widening_and_cose_rotation() {
         version: 3,
         ceiling: widened_ceiling,
         rule: single(&k2),
-        signature: Vec::new(),
+        signatures: Vec::new(),
     };
     let statement = rotation.statement(&cell(), &pool()).unwrap();
-    rotation.signature = Signed::sign(&statement, &k1).unwrap().into_bytes();
+    rotation.signatures = vec![Signed::sign(&statement, &k1).unwrap().into_bytes()];
     let rotated = widened
         .apply(RootTransition::Rotate { cell: cell(), pool: pool(), rotation })
         .unwrap();
