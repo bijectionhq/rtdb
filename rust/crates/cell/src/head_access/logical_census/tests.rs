@@ -124,7 +124,7 @@ async fn recount_parked_docs(
     assert_eq!(view.head.version, head.version);
     let time = view.cut.time_micros.map_or(snapshot.cut().system_time, Timestamp);
     let table = TableRef::new("public", "docs");
-    let key_id = snapshot.snapshot.lineage_keys().table(&table);
+    let key_id = snapshot.snapshot().lineage_keys().table(&table);
     let iids = ids.iter().map(|&id| (id, key_id.of(&EntityId::Integer(id)))).collect::<Vec<_>>();
     let points = iids.iter().map(|&(_, iid)| ReadKey::Point { table: table.clone(), iid }).collect();
     let mut budget = Admission::read(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();

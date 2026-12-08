@@ -160,7 +160,7 @@ impl Running {
 
     /// The identity keys of `table` in `name` at its writer's head.
     pub async fn iids(&self, name: &str, table: &TableRef) -> TableIids {
-        self.serving(name).maintenance().applied_head().await.unwrap().snapshot.iids(table)
+        self.serving(name).maintenance().applied_head().await.unwrap().snapshot().iids(table)
     }
 
     /// Flushes `name`'s head into a published root, so later reads find its rows in published files.

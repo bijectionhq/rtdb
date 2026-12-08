@@ -53,15 +53,15 @@ impl CapturedHead {
     }
 
     pub fn tables(&self) -> BTreeSet<TableRef> {
-        self.0.snapshot.tables()
+        self.0.snapshot().tables()
     }
 
     pub fn contains_table(&self, table: &TableRef) -> bool {
-        self.0.snapshot.contains_table(table)
+        self.0.snapshot().contains_table(table)
     }
 
     pub fn table_shape(&self, table: &TableRef) -> (Option<i32>, StructFields<LogicalType>) {
-        let snapshot = &self.0.snapshot;
+        let snapshot = self.0.snapshot();
         let oid = snapshot.table_entry(table).map(|entry| entry.oid as i32);
         (oid, snapshot.column_types(table))
     }
@@ -69,8 +69,8 @@ impl CapturedHead {
     /// How `table`'s rows are keyed, which places a read's predicates bound it to; a table this head cannot key is
     /// home's, so a read of it is routed to home.
     pub fn row_iids(&self, table: &TableRef) -> rtdb_keys::lineage::RowIids {
-        self.0.snapshot.row_iids(table).unwrap_or_else(|_| {
-            rtdb_keys::lineage::RowIids::new(self.0.snapshot.iids(table), rtdb_value::id::PlacementClass::Home)
+        self.0.snapshot().row_iids(table).unwrap_or_else(|_| {
+            rtdb_keys::lineage::RowIids::new(self.0.snapshot().iids(table), rtdb_value::id::PlacementClass::Home)
         })
     }
 
@@ -88,7 +88,7 @@ impl CapturedHead {
     }
 
     pub fn history_floor(&self) -> rtdb_value::timestamp::Timestamp {
-        self.0.catalog.fold().read_floor()
+        self.0.catalog().fold().read_floor()
     }
 
     pub fn has_label_history(&self) -> bool {
@@ -245,8 +245,8 @@ impl EraseBasis for DatabaseRead {
 const UNKNOWN_RESIDENCY_TABLES: usize = 64;
 
 fn all_tables(head: &HeadState) -> Result<Vec<TableRef>> {
-    let tables: Vec<TableRef> = head.catalog.tables().cloned().collect();
-    within_residency(tables.iter().filter(|table| !head.catalog.is_resident(table)).count(), UNKNOWN_RESIDENCY_TABLES)?;
+    let tables: Vec<TableRef> = head.catalog().tables().cloned().collect();
+    within_residency(tables.iter().filter(|table| !head.catalog().is_resident(table)).count(), UNKNOWN_RESIDENCY_TABLES)?;
     Ok(tables)
 }
 
@@ -299,7 +299,7 @@ pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -
     head.check_not_undone(basis.position())?;
     if basis > current.basis {
         if head.fold().meta.restores().iter().any(|restore| restore.at == basis.position())
-            && basis.position() <= head.fold().catalog.at().0
+            && basis.position() <= head.fold().catalog().at().0
         {
             let system_time = storage.recorded_time(head, basis.position()).await?.unwrap_or(rtdb_value::timestamp::Timestamp::MIN);
             return Ok(Cut { basis, system_time });

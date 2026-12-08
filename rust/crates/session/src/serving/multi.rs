@@ -1558,7 +1558,7 @@ mod tests {
     async fn notes_tainted(writer: &Attachment) -> bool {
         writer.handle.coalesced_head().await.unwrap();
         let reply = writer.maintenance().applied_head().await.unwrap();
-        reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
+        reply.catalog().tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
     }
 
     /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.

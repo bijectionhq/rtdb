@@ -980,7 +980,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
         "system-time": "2020-01-01T00:00:00Z",
     }));
     let receipt = placed.put("xtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
-    let latest = placed.head("xtdb").await.snapshot.tx_basis().unwrap();
+    let latest = placed.head("xtdb").await.snapshot().tx_basis().unwrap();
     assert_eq!(latest.system_time, receipt.system_time);
     let error = node.query_context("xtdb", &basis_at(1_609_459_200_000_000), placed::principal().as_ref(), &cancellation).await.err().unwrap();
     let latest_time = rtdb_value::instant_text::Instant::from(latest.system_time).to_iso_string().unwrap();
@@ -1675,7 +1675,7 @@ async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_ba
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
 
-    assert!(placed.head("xtdb").await.snapshot.trie_entries(&TableRef::new("public", "orders")).iter().all(|trie| trie.key.level() == 0));
+    assert!(placed.head("xtdb").await.snapshot().trie_entries(&TableRef::new("public", "orders")).iter().all(|trie| trie.key.level() == 0));
 
     let warm = "SELECT _id FROM orders WHERE customer = 'a' ORDER BY priority, _id LIMIT 1";
     assert_eq!(rows(session.query_sql(warm, vec![]).await.unwrap()).await, [vec![Value::I64(1)]]);

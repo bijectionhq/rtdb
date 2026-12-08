@@ -577,8 +577,8 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                         root, storage.store(), Arc::clone(storage.page_cache()),
                         rtdb_fold_persisted::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default()), lineage_keys.clone(),
                     ).await?;
-                    if !head.catalog.shard_roots().is_empty() {
-                        broken.push(format!("frame at {position}: its root lists {} shard roots at N = 1", head.catalog.shard_roots().len()));
+                    if !head.catalog().shard_roots().is_empty() {
+                        broken.push(format!("frame at {position}: its root lists {} shard roots at N = 1", head.catalog().shard_roots().len()));
                     }
                 }
             }

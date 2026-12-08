@@ -66,11 +66,11 @@ async fn installed_head() -> HeadState {
     let empty = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store,
         PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
-    let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
+    let registered = empty.catalog().with_allocations_of(&registry()).unwrap();
     let flushed = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap()
         .step(Version(3), &flush(docs(), 2, 10)).unwrap()
         .step(Version(4), &flush(other(), 2, 11)).unwrap();
-    let delta = flushed.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty.catalog, rtdb_value::coord::Lsn(4)).unwrap();
+    let delta = flushed.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty.catalog(), rtdb_value::coord::Lsn(4)).unwrap();
     for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
     HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)),
         LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys()).await.unwrap()
@@ -88,7 +88,7 @@ fn buffers() -> Arc<BufferPool> {
 #[tokio::test]
 async fn an_admitted_read_opens_only_the_tables_a_statement_scans() {
     let head = installed_head().await;
-    assert!(head.snapshot.trie_entries(&docs()).is_empty() && head.snapshot.trie_entries(&other()).is_empty());
+    assert!(head.snapshot().trie_entries(&docs()).is_empty() && head.snapshot().trie_entries(&other()).is_empty());
     let admitted = admitted(head);
 
     let opened = admitted.open(&[docs()], buffers()).await.unwrap();

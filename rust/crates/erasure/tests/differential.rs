@@ -121,9 +121,9 @@ async fn documents(head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<Mem
         let order = |event: &StoredEvent| (event.system_from, event.position.map(|position| (position.transaction.0, position.ordinal)));
         if latest.get(&event.iid).is_none_or(|current| order(&event) >= order(current)) { latest.insert(event.iid, event); }
     };
-    if let Some(entry) = head.snapshot.table_entry(table) {
+    if let Some(entry) = head.snapshot().table_entry(table) {
         let cancellation = CancellationToken::new();
-        let mut tries = head.snapshot.trie_entries(table);
+        let mut tries = head.snapshot().trie_entries(table);
         tries.sort_by_key(|trie| trie.key.through());
         for trie in tries {
             visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
@@ -132,7 +132,7 @@ async fn documents(head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<Mem
             }).await.unwrap();
         }
     }
-    for segment in head.snapshot.iter_segments(table) {
+    for segment in head.snapshot().iter_segments(table) {
         for row in segment.ordered_events().unwrap() { offer(row.source.event().unwrap()); }
     }
     latest.into_iter().filter_map(|(iid, event)| match event.operation {

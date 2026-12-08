@@ -88,7 +88,7 @@ impl<'a> RangeErasures<'a> {
     }
 
     pub fn iid(&self, id: &EntityId) -> Iid {
-        self.head.snapshot.iids(self.table).of(id)
+        self.head.snapshot().iids(self.table).of(id)
     }
 
     pub fn time(&self, iid: Iid) -> Option<Timestamp> {
@@ -127,7 +127,7 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
             head.check_not_undone(position)?;
             if position == current.basis.position() {
                 current
-            } else if position > current.basis.position().max(head.fold().catalog.at().0) {
+            } else if position > current.basis.position().max(head.fold().catalog().at().0) {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
             } else {
                 let system_time = storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN);

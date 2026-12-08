@@ -153,7 +153,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     let placement = PlacementAt { database: child_id, version: 1_000, segment: 0 };
     placed.node.attach_multi("child".into(), Arc::clone(&serving), placement, permit).await.unwrap();
 
-    let child_catalog = Arc::clone(serving.maintenance().applied_head().await.unwrap().snapshot.trie_catalog_ref());
+    let child_catalog = Arc::clone(serving.maintenance().applied_head().await.unwrap().snapshot().trie_catalog_ref());
     let inherited = child_catalog.iter_tries(&orders()).flat_map(|trie| trie.derived_files())
         .any(|(record, _)| record.kind() == ORDERED_KIND);
     assert!(inherited, "the child's root records its parent's packs");

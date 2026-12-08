@@ -242,7 +242,7 @@
         "rust/crates/cell/src/database_handle/writes.rs"
       ],
       "require": {
-        "an anchored receipt is read at the shard owning the anchor's place in the current lineage": "pub\\s+async\\s+fn\\s+tx_status_anchored\\(\\&self,\\s*key:\\s*\\&\\[u8\\],\\s*anchor:\\s*\\&rtdb_tx::transaction_api::request::Anchor\\)\\s*\\->\\s*Result<OrderedReceipt>\\s*\\{\\s*let\\s+head\\s*=\\s*self\\.current_head\\(\\)\\.await\\?;\\s*let\\s+place\\s*=\\s*anchor\\.place\\(head\\.fold\\(\\)\\.snapshot\\.lineage_keys\\(\\)\\);\\s*self\\.tx_status_at\\(key,\\s*place\\)\\.await\\s*\\}"
+        "an anchored receipt is read at the shard owning the anchor's place in the current lineage": "pub\\s+async\\s+fn\\s+tx_status_anchored\\(\\&self,\\s*key:\\s*\\&\\[u8\\],\\s*anchor:\\s*\\&rtdb_tx::transaction_api::request::Anchor\\)\\s*\\->\\s*Result<OrderedReceipt>\\s*\\{\\s*let\\s+head\\s*=\\s*self\\.current_head\\(\\)\\.await\\?;\\s*let\\s+place\\s*=\\s*anchor\\.place\\(head\\.fold\\(\\)\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\);\\s*self\\.tx_status_at\\(key,\\s*place\\)\\.await\\s*\\}"
       }
     }
   ]

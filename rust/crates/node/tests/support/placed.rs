@@ -297,7 +297,7 @@ impl Placed {
 
     /// The tries of `name`'s applied head whose leaves are resident.
     pub async fn trie_catalog(&self, name: &str) -> Arc<TrieCatalog> {
-        Arc::clone(self.head(name).await.snapshot.trie_catalog_ref())
+        Arc::clone(self.head(name).await.snapshot().trie_catalog_ref())
     }
 
     pub async fn stop(self) {

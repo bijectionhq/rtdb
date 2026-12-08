@@ -89,7 +89,7 @@ pub async fn read_applied_batches(
         through: if upper == current.basis.position() { current.system_time } else { storage.batch_time(head, upper).await? },
     };
     let tables = if tables.is_empty() {
-        head.fold().snapshot.tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
+        head.fold().snapshot().tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
     } else {
         tables.iter().cloned().collect()
     };

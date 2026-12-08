@@ -73,7 +73,7 @@ mod tests {
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold_persisted::history::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
         let meta = head.meta.restored(restore).unwrap().advance(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }).unwrap();
-        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(meta), ..head });
+        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(head.with_meta(Arc::new(meta)));
         let memory = MemoryBudget::new(1 << 20);
         let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None };
         let request = Changes {
@@ -101,7 +101,8 @@ mod tests {
         use crate::{feeds::{ChangeImages, ChangeOrder, Changes}};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold_persisted::history::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
-        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
+        let meta = Arc::new(head.meta.restored(restore).unwrap());
+        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(head.with_meta(meta));
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_value::labels::LabelScope::default();
         let database_id = head.cut().basis.database_id();
@@ -123,7 +124,8 @@ mod tests {
     async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold_persisted::history::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
-        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
+        let meta = Arc::new(head.meta.restored(restore).unwrap());
+        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(head.with_meta(meta));
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_value::labels::LabelScope::default();
         let tip = head.cut();

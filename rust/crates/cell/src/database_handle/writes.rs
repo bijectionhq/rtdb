@@ -9,7 +9,7 @@ impl DatabaseHandle {
     async fn kernel_request(&self, request: OrderedTransaction) -> Result<rtdb_tx::transact::Transact> {
         if request.anchor().is_none() { return Ok(request.into_kernel_request()); }
         let head = self.current_head().await?;
-        Ok(request.anchored(head.fold().snapshot.lineage_keys()))
+        Ok(request.anchored(head.fold().snapshot().lineage_keys()))
     }
 
     pub async fn transact(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
@@ -41,7 +41,7 @@ impl DatabaseHandle {
     /// §7, §11 F8), read as [`Self::tx_status_at`].
     pub async fn tx_status_anchored(&self, key: &[u8], anchor: &rtdb_tx::transaction_api::request::Anchor) -> Result<OrderedReceipt> {
         let head = self.current_head().await?;
-        let place = anchor.place(head.fold().snapshot.lineage_keys());
+        let place = anchor.place(head.fold().snapshot().lineage_keys());
         self.tx_status_at(key, place).await
     }
 

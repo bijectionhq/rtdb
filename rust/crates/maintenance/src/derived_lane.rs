@@ -206,7 +206,7 @@ impl DerivedLane {
     }
 
     async fn retire_uncovered(&self, snapshot: &PartitionValue) -> Result<()> {
-        let base = snapshot.head()?.catalog.at();
+        let base = snapshot.head()?.catalog().at();
         let retirements = uncovered_records(snapshot, &self.builders);
         for (table, list) in retirements {
             if list.is_empty() {
@@ -563,7 +563,7 @@ async fn execute_job(
     cancellation: &CancellationToken,
 ) -> Result<()> {
     let snapshot = snapshots.snapshot();
-    let base = snapshot.head()?.catalog.at();
+    let base = snapshot.head()?.catalog().at();
     let entry = snapshot.table_catalog().require_entry(&job.table)?.clone();
     let view = HeldView::new(snapshot.clone());
     let read_ctx = ReadContext::foreground().with_held_view(view);

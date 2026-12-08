@@ -90,7 +90,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
         assert!(declared.committed(), "{:?}", declared.error());
 
         // A customer whose place shard 1 takes, and one home keeps.
-        let keyed = placed.head("xtdb").await.snapshot.row_iids(&orders).unwrap();
+        let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
         let place = |customer: i64| keyed.place(&EntityId::Integer(customer));
         let far = (1..10_000).find(|customer| on_shard_one(place(*customer))).expect("a customer placed on shard 1");
         let near = (1..10_000).find(|customer| matches!(place(*customer), Place::At(_)) && !on_shard_one(place(*customer)))
@@ -174,7 +174,7 @@ async fn an_idle_database_s_head_is_its_last_real_version_and_a_follower_at_leas
         let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
         let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
         assert!(declared.committed(), "{:?}", declared.error());
-        let keyed = placed.head("xtdb").await.snapshot.row_iids(&orders).unwrap();
+        let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
         let place = |customer: i64| keyed.place(&EntityId::Integer(customer));
         let far = (1..10_000).find(|customer| on_shard_one(place(*customer))).expect("a customer placed on shard 1");
         let near = (1..10_000).find(|customer| matches!(place(*customer), Place::At(_)) && !on_shard_one(place(*customer)))
@@ -228,7 +228,7 @@ async fn a_follower_opened_from_a_pre_split_root_reads_past_the_split() {
         let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
         let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
         assert!(declared.committed(), "{:?}", declared.error());
-        let keyed = placed.head("xtdb").await.snapshot.row_iids(&orders).unwrap();
+        let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
         let place = |customer: i64| keyed.place(&EntityId::Integer(customer));
         let far = (1..10_000).find(|customer| on_shard_one(place(*customer))).expect("a customer placed on shard 1");
         let near = (1..10_000).find(|customer| matches!(place(*customer), Place::At(_)) && !on_shard_one(place(*customer)))
@@ -244,7 +244,7 @@ async fn a_follower_opened_from_a_pre_split_root_reads_past_the_split() {
 
         let follower = placed.cell.logs().reader(placed.database_id("xtdb")).await
             .expect("a follower replays home's log from before the split through every frame after it");
-        assert!(follower.head().catalog.shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
+        assert!(follower.head().catalog().shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
             "the follower applied the root of roots home published after the split");
         placed.stop().await;
     }).await.unwrap();
@@ -264,7 +264,7 @@ async fn home_s_witness_floor_keeps_advancing_after_a_split() {
         let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
         let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
         assert!(declared.committed(), "{:?}", declared.error());
-        let keyed = placed.head("xtdb").await.snapshot.row_iids(&orders).unwrap();
+        let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
         let place = |customer: i64| keyed.place(&EntityId::Integer(customer));
         let far = (1..10_000).find(|customer| on_shard_one(place(*customer))).expect("a customer placed on shard 1");
         drop(session);
@@ -278,7 +278,7 @@ async fn home_s_witness_floor_keeps_advancing_after_a_split() {
         }
         let follower = placed.cell.logs().reader(placed.database_id("xtdb")).await
             .expect("a follower replays home's log from before the split through the root of roots");
-        assert!(follower.head().catalog.shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
+        assert!(follower.head().catalog().shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
             "the follower applied the root of roots home published after the split, which names the witness floor home folded");
         let floor = follower.head().meta.witnessed_lo();
         assert!(floor.is_some_and(|floor| split_floor.is_none_or(|before| floor > before)),
@@ -331,7 +331,7 @@ async fn session_dml_spanning_shards(shards: u32) {
         assert!(declared.committed(), "{:?}", declared.error());
 
         // A customer placed on each shard, home's first.
-        let keyed = placed.head("xtdb").await.snapshot.row_iids(&orders).unwrap();
+        let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
         let customers: Vec<i64> = (0..shards)
             .map(|shard| (1..10_000).find(|customer| owner(keyed.place(&EntityId::Integer(*customer)), shards) == shard)
                 .expect("a customer placed on every shard"))
@@ -418,7 +418,7 @@ async fn placed_orders(placed: &Placed, shards: u32) -> (Session, Vec<i64>) {
     let declare = sql("CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)");
     let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
     assert!(declared.committed(), "{:?}", declared.error());
-    let keyed = placed.head("xtdb").await.snapshot.row_iids(&orders).unwrap();
+    let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
     let customers: Vec<i64> = (0..shards)
         .map(|shard| (1..10_000).find(|customer| owner(keyed.place(&EntityId::Integer(*customer)), shards) == shard)
             .expect("a customer placed on every shard"))
@@ -569,7 +569,7 @@ async fn an_update_moving_rows_across_four_shards_commits_as_one_cross_shard_tra
 
 /// Customers at `count` distinct places of the shard `shard` of `shards`, by `orders`' keys in `placed`'s head.
 async fn customers_on(placed: &Placed, shard: u32, shards: u32, count: usize) -> Vec<i64> {
-    let keyed = placed.head("xtdb").await.snapshot.row_iids(&TableRef::new("public", "orders")).unwrap();
+    let keyed = placed.head("xtdb").await.snapshot().row_iids(&TableRef::new("public", "orders")).unwrap();
     let mut places = BTreeSet::new();
     (1..10_000).filter(|customer| {
         let place = keyed.place(&EntityId::Integer(*customer));

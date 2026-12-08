@@ -49,7 +49,7 @@ const PUBLICATION_READ_BYTES: u64 = 1 << 20;
 async fn scoped_hold_publication(
     head: &CapturedHead, storage: &DatabaseFiles, hold: &ScopedHold, at: Cut, labels: &LabelScope,
 ) -> Result<Option<StoredEvent>> {
-    let Some(table) = head.fold().snapshot.table_catalog().table_of(hold.publication.table) else { return Ok(None) };
+    let Some(table) = head.fold().snapshot().table_catalog().table_of(hold.publication.table) else { return Ok(None) };
     let Some(visibility) = visibility_at(head, table, at.system_time) else {
         return Ok(None);
     };

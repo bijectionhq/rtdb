@@ -254,7 +254,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     assert_eq!(shared.len(), groups.len() * 4, "every member of a group shares its file: {shared:?}");
     assert!(shared.iter().any(|key| key.level() == 2 && key.recency().is_none()), "the level-2 partition group's members share one search file: {shared:?}");
     let docs = TableRef::new("public", "docs");
-    let snapshot = placed.head("xtdb").await.snapshot;
+    let snapshot = placed.head("xtdb").await.into_snapshot();
     let slug = &snapshot.table_entry(&docs).unwrap().slug;
     let mut expected_files = std::collections::BTreeMap::new();
     for trie in snapshot.trie_catalog().current_tries(&docs) {
@@ -350,7 +350,7 @@ async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
     let settled: Vec<_> = catalog.current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty());
     let store = Arc::clone(placed.cell.buffers.object_store());
-    let slug = placed.head("xtdb").await.snapshot.table_entry(&docs).unwrap().slug.clone();
+    let slug = placed.head("xtdb").await.snapshot().table_entry(&docs).unwrap().slug.clone();
     for trie in settled {
         let record = trie.artefacts.iter().find(|record| record.kind() == "search").unwrap_or_else(|| panic!("{} was published without its search file", trie.key));
         let key = rtdb_blob::key::ObjectKey::new(slug.artefact_key(&trie.key, "search", &record.artefact_id(), record.definition_version()).unwrap()).unwrap();
