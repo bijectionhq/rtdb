@@ -5012,6 +5012,8 @@
    "Dml::Insert",
    "Dml::Patch",
    "Dml::Update",
+   "DropScope::EvenQuarantined",
+   "DropScope::Ordinary",
    "Due::By",
    "Due::Now",
    "DueItemState::Backing",
