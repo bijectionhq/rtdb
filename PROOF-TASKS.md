@@ -1520,7 +1520,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §3: shard writers run as their own tasks behind a routing pipeline
 
-- status: todo
+- status: claimed RT-A 2026-12-08T12:20
 - files: `rust/crates/writer/src/multi/shard/lane.rs` (`Routes::{owner, dispatch, open, close}`, `Lane::{spawn, halt, rest}`, `drive`), `rust/crates/writer/src/multi/shard/sharded.rs` (`Sharded::{dispatch, transact, resume, rest, enforce_trim}` and every topology operation's `rest`), `rust/crates/writer/src/multi/writer.rs` (`run`: the per-turn `resume`, the trim branch, `Command::Transact` dispatch).
 - obligation: (a) every dispatched request is answered exactly once: by its writer, by a `Moved` past `REROUTES`, or by the queue's drop when the runtime is dropped at a park; none is applied twice, and a rerouted request is applied only by the writer home's placement map names after the rerouting writer caught up; (b) a lane stops only between two batches, so a topology operation, a flush or a park sees no batch in flight and every writer's state at an acknowledged head; (c) requests a lane did not take stay in its queue across a rest and are taken by the next lane over it, or routed to the new owner when the shard was merged; (d) no task waits on another task's progress: a grant waits on home only, the router never waits on a lane, and a rest waits only for batches in flight, so the runtime is deadlock-free; (e) per-stream order (V1) and home's epoch checks (V9) are those of `Home::append_group`, unchanged by concurrent submitters; (f) at N = 1 no lane, router or trim branch exists.
 - maps-to: SHARD-v1 §3 (routing, one serial writer per shard), requirement 4 (N shards write N batches at once), V1, V9.
