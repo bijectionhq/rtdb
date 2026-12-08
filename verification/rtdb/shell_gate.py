@@ -2005,6 +2005,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_an_abandoned_slot_s_refused_settle_that_does_not_land_is_reported(self):
+        shell = "shard-cross-settle"
+        law = "an abandoned slot's refused Settle that does not land is warned of, and leaves the writer uncertain unless home refused it definitely"
+        lost = "\"A refused Settle of an abandoned slot did not land\");\n                "
+        for original, replacement in (
+            ("self.uncertain = true;", "self.uncertain = false;"),
+            (lost + "self.uncertain |= !is_definite(&error);", lost + "self.uncertain |= false;"),
+            ("Ok(None) => {\n                tracing::warn!(shard = self.shard.0, slot = slot.0, \"Home appended no refused Settle of an abandoned slot\");",
+             "Ok(None) => {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_global_record_gate_holds_for_other_shards_and_never_for_home(self):
         shell = "global-gate"
         grant_wait = ("                let held = state.slots.holds(ask.shard);\n"
