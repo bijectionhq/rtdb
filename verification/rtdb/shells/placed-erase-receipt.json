@@ -35,7 +35,8 @@
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
-        "the entry supplies its original page names for key publication": "(?s)let written = entry\\(units, domain, issuer, position\\)\\.await\\?;\\s*let mut keys = vec!\\[entry_key\\(domain, issuer, position\\)\\?\\];.*?keys\\.push\\(page_key\\(domain, issuer, position, table, page\\)\\?\\);\\s*\\}\\s*\\}\\s*units\\.publish_stored_names\\(keys\\)\\.await\\?;"
+        "the entry supplies its original page names for key publication": "(?s)let written = entry\\(units, domain, issuer, position\\)\\.await\\?;\\s*let mut keys = vec!\\[entry_key\\(domain, issuer, position\\)\\?\\];.*?keys\\.push\\(page_key\\(domain, issuer, position, table, page\\)\\?\\);\\s*\\}\\s*\\}\\s*units\\.publish_stored_names\\(keys\\)\\.await\\?;",
+        "an erase's sealed ledger entry is create only and preserves a racing winner": "ciborium::into_writer\\(&Entry\\s*\\{\\s*tables,\\s*t_e,\\s*erase_by,\\s*scope,\\s*predicate,\\s*source_cursor,\\s*inflight_micros\\s*\\},\\s*&mut\\s+bytes\\)\\.map_err\\(corrupt\\)\\?;\\s*match\\s+put_unit\\(sealing,\\s*entry_key\\(domain,\\s*issuer,\\s*position\\)\\?,\\s*Bytes::from\\(bytes\\)\\)\\.await\\s*\\{\\s*(?://[^\\n]*\\s*)*Ok\\(\\(\\)\\)\\s*\\|\\s*Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s*=>\\s*Ok\\(\\(\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(error\\.into\\(\\)\\),\\s*\\}\\s*\\}"
       }
     },
     {
@@ -44,6 +45,25 @@
       ],
       "require": {
         "republishing authenticates each stored unit and writes to the original keyring": "(?s)let sealed = self\\.inner\\.read_object\\(&key, ObjectRead::Fresh, &ctx\\)\\.await\\?;\\s*let seal = UnitHeader::parse\\(&key, &sealed\\)\\?\\.seal;\\s*self\\.open\\(&key, &sealed\\)\\.await\\?;\\s*match rings.entry\\(seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.entry\\(seal\\.object\\).*?self\\.keys\\.publish_names\\(ring, &names\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/adapter.rs"
+      ],
+      "require": {
+        "the receipt returns the bound from its ledger entry": "let\\s+Some\\(entry\\)\\s*=\\s*rtdb_fold_persisted::ledger::erase_ledger::written_entry\\(site\\.store\\.as_ref\\(\\),\\s*&site\\.domain,\\s*site\\.database,\\s*position\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::new\\(AnomalyCategory::NotFound,\\s*\\\"rtdb\\.adapter/unknown-erasure\\\",[^;]*;\\s*\\};\\s*let\\s+erased\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*erased,\\s*system_time:\\s*entry\\.t_e\\s*\\};\\s*let\\s+\\(target,\\s*erase_by\\)\\s*=\\s*\\(rtdb_fold_core::erasure::purge_target\\(entry\\.t_e\\),\\s*entry\\.erase_by\\);"
+      },
+      "forbid": {
+        "the erase status never recomputes the legal deadline": "legal_erase_by\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/progress.rs"
+      ],
+      "require": {
+        "an erase-job progress fact is create only under its value digest and preserves a racing winner": "let\\s+key\\s*=\\s*self\\.record_key\\(issuer,\\s*position,\\s*&digest\\)\\?;\\s*match\\s+erase_ledger::put_unit\\(self\\.store,\\s*key,\\s*Bytes::from\\(bytes\\)\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*\\|\\s*Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s*=>\\s*Ok\\(\\(\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(error\\.into\\(\\)\\),\\s*\\}"
       }
     }
   ]

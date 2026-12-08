@@ -1326,6 +1326,50 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
+    def test_a_purge_receipt_states_the_bound_its_ledger_entry_recorded(self):
+        law = "the receipt returns the bound from its ledger entry"
+        bound = "(rtdb_fold_core::erasure::purge_target(entry.t_e), entry.erase_by)"
+        self.check_rejected_replacements("placed-erase-receipt", law, bound, (
+            "(rtdb_fold_core::erasure::purge_target(entry.t_e), rtdb_fold_core::erasure::legal_erase_by(entry.t_e))",
+            "(rtdb_fold_core::erasure::purge_target(observed), entry.erase_by)",
+        ))
+        self.check_rejected_replacements("placed-erase-receipt", law, "system_time: entry.t_e };", ("system_time: observed };",))
+        self.check_rejected_replacements(
+            "placed-erase-receipt", law,
+            "written_entry(site.store.as_ref(), &site.domain, site.database, position).await?",
+            ("written_entry(site.store.as_ref(), &site.domain, site.database, position + 1).await?",),
+        )
+        self.check_rejected_replacements(
+            "placed-erase-receipt", law,
+            "return Err(Anomaly::new(AnomalyCategory::NotFound, \"rtdb.adapter/unknown-erasure\"",
+            ("return Err(Anomaly::new(AnomalyCategory::Busy, \"rtdb.adapter/unknown-erasure\"",),
+        )
+        self.check_forbidden_replacements(
+            "placed-erase-receipt", "the erase status never recomputes the legal deadline",
+            "let observed = head.cut().system_time;",
+            ("let observed = head.cut().system_time; let _ = rtdb_fold_core::erasure::legal_erase_by(observed);",),
+        )
+
+    def test_a_racing_erase_record_write_adopts_the_winner(self):
+        law = "an erase's sealed ledger entry is create only and preserves a racing winner"
+        adopt = ("        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),\n"
+                 "        Err(error) => Err(error.into()),\n    }\n}\n\n/// Passive: one database's read of its lineage chain's erase ledgers")
+        self.check_rejected_replacements("placed-erase-receipt", law, adopt, (
+            adopt.replace("Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(())", "Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(())"),
+            adopt.replace("Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),\n", ""),
+        ))
+        self.check_rejected_replacements(
+            "placed-erase-receipt", law,
+            "match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {",
+            ("match put_unit(sealing, entry_key(domain, issuer, position + 1)?, Bytes::from(bytes)).await {",),
+        )
+        self.check_rejected_replacements(
+            "placed-erase-receipt",
+            "an erase-job progress fact is create only under its value digest and preserves a racing winner",
+            "Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),",
+            ("Ok(()) => Ok(()),",),
+        )
+
     def test_an_unborn_discard_needs_its_own_retirement_receipt_and_resolution(self):
         shell = "fork-discard-fence"
         for law, original, replacement in (
