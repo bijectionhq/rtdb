@@ -29,9 +29,12 @@ fn slot_state(slot: Option<&Slot>) -> key_state::KeyState {
 }
 
 /// Ordinary, always-compiled in-memory [`KeyService`] with no fault hooks.
-#[derive(Default)]
+///
+/// A clone is another handle on the same keys, as each process of a memory cell opens its own service over the
+/// cell's one set of key media.
+#[derive(Clone, Default)]
 pub struct LocalKeyService {
-    keys: Mutex<BTreeMap<ServiceGeneration, Slot>>,
+    keys: Arc<Mutex<BTreeMap<ServiceGeneration, Slot>>>,
 }
 
 impl LocalKeyService {
@@ -212,6 +215,24 @@ mod tests {
         assert_eq!(LeaseClock::now(&clock), std::time::Duration::ZERO);
         clock.advance(std::time::Duration::from_secs(3));
         assert_eq!(LeaseClock::now(&clock), std::time::Duration::from_secs(3));
+    }
+
+    struct Condemned;
+    impl RetirementGrant for Condemned {
+        fn condemned_series(&self) -> rtdb_budget::kernel::DatabaseId {
+            rtdb_budget::kernel::DatabaseId([1; 32])
+        }
+    }
+
+    #[tokio::test]
+    async fn a_clone_of_a_local_key_service_sees_the_keys_the_original_creates_and_destroys() {
+        let original = LocalKeyService::new();
+        let (opened, retirement) = original.clone().with_retirement::<Condemned>();
+        let generation = ServiceGeneration { domain: rtdb_budget::kernel::DatabaseId([1; 32]), generation: 7 };
+        original.create(generation).await.unwrap();
+        assert_eq!(opened.state(generation).await.unwrap(), GenerationState::Live);
+        retirement.destroy_generation(generation).await.unwrap();
+        assert_eq!(original.state(generation).await.unwrap(), GenerationState::Destroyed);
     }
 
     #[test]
