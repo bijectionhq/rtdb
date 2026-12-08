@@ -84,13 +84,13 @@ rtdb-native-api = { path = "rust/crates/native-api" }
 rtdb-flight-sql = { path = "rust/crates/flight-sql" }
 rtdb-tls = { path = "rust/crates/tls" }
 rtdb-trust = { path = "rust/crates/trust" }
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
-logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
-logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
-logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
-logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
-keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "59a3a35921d078428f36d25642694c5d865648c2" }
+logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "59a3a35921d078428f36d25642694c5d865648c2" }
+logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "59a3a35921d078428f36d25642694c5d865648c2" }
+logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "59a3a35921d078428f36d25642694c5d865648c2" }
+logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "59a3a35921d078428f36d25642694c5d865648c2" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "59a3a35921d078428f36d25642694c5d865648c2" }
+keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "59a3a35921d078428f36d25642694c5d865648c2" }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-deploy = { path = "rust/crates/deploy" }
 rtdb-edge = { path = "rust/crates/edge" }
@@ -146,7 +146,7 @@ tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "signal"] }
 tokio-util = { version = "0.7", features = ["rt"] }
-aws-sdk-s3 = { version = "=1.155.0", default-features = false, features = ["default-https-client", "http-1x", "rt-tokio", "rustls"] }
+aws-sdk-s3 = { version = "=1.155.0", default-features = false, features = ["default-https-client", "http-1x", "rt-tokio"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 url = "2"
 zeroize = "=1.9.1"

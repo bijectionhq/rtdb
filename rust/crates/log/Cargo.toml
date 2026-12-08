@@ -23,7 +23,6 @@ futures.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 logkeeper-contract.workspace = true
-ring = "0.17"
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 uuid.workspace = true

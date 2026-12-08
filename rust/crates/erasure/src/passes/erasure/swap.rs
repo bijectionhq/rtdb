@@ -321,7 +321,7 @@ fn add_edit(edits: &mut BTreeMap<ObjectKey, ObjectErasure>, object: ObjectKey, s
 /// A name for one landing of an erase's punctures, unique among its landings.
 fn rand_landing() -> Result<[u8; 16]> {
     let mut landing = [0; 16];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut landing)
+    rtdb_crypto::symmetric::fill_random(&mut landing)
         .map_err(|_| Anomaly::fault("rtdb.multi/erase-job", "Could not draw a landing name"))?;
     Ok(landing)
 }

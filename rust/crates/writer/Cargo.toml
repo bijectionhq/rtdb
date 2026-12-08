@@ -25,7 +25,6 @@ ciborium.workspace = true
 futures.workspace = true
 keyhome.workspace = true
 prost.workspace = true
-ring = "0.17"
 rtdb-columnar.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true

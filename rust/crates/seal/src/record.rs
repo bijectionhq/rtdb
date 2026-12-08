@@ -1,5 +1,5 @@
 use aes_siv::{KeyInit, siv::Aes256Siv};
-use ring::hkdf;
+use rtdb_crypto::symmetric::hkdf_sha256;
 use rtdb_effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
@@ -21,14 +21,6 @@ pub enum NonceMode<'a> {
     Derived,
     /// Randomized SIV: mixes 16 random bytes from `entropy` into the header and AAD.
     Random(&'a dyn Entropy),
-}
-
-struct SivKeyLength;
-
-impl hkdf::KeyType for SivKeyLength {
-    fn len(&self) -> usize {
-        64
-    }
 }
 
 /// Single-value authenticated encryption construction (AES-256-SIV) typed by [`KeySource`].
@@ -135,11 +127,7 @@ fn wrap_binding<Inner: KeySource>(binding: &Binding) -> Binding {
 }
 
 fn siv<S: KeySource>(key: &KeyMaterial<S>) -> Result<Aes256Siv> {
-    let mut derived = Zeroizing::new([0u8; 64]);
-    let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, b"rtdb/seal/record/v1");
-    let prk = salt.extract(key.expose());
-    prk.expand(&[S::DOMAIN.as_bytes()], SivKeyLength)
-        .and_then(|okm| okm.fill(derived.as_mut()))
+    let derived = hkdf_sha256::<64>(b"rtdb/seal/record/v1", key.expose(), &[S::DOMAIN.as_bytes()])
         .map_err(|_| invalid_record())?;
     Ok(Aes256Siv::new((&*derived).into()))
 }

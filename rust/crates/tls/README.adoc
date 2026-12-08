@@ -14,4 +14,3 @@ JKS and PKCS#12 stores are never decoded at runtime: an operator converts them t
 `validation` owns certificate path validation and rustls verifier construction, inbound and outbound.
 `PeerChainVerifier` validates a peer chain through webpki against pinned anchors.
 The possession-only client verifier yields a connection's proved key without validating a chain.
-`validation::native` installs the same webpki path validator on an OpenSSL client context.

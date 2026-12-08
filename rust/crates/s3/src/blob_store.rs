@@ -31,6 +31,7 @@ use aws_sdk_s3::{
 };
 use base64::Engine as _;
 use bytes::Bytes;
+use sha2::{Digest, Sha256};
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
@@ -711,7 +712,7 @@ impl BlobStore for S3BlobStore {
 
                 let upload_result: Result<(Vec<(i32, String)>, [u8; 32], u64)> = async {
                     let mut parts = Vec::new();
-                    let mut hasher = ring::digest::Context::new(&ring::digest::SHA256);
+                    let mut hasher = Sha256::new();
                     let mut total_size = 0u64;
                     match payload {
                         StagePayload::Bytes(bytes) => {
@@ -749,8 +750,7 @@ impl BlobStore for S3BlobStore {
                             }
                         }
                     }
-                    let mut digest = [0u8; 32];
-                    digest.copy_from_slice(hasher.finish().as_ref());
+                    let digest: [u8; 32] = hasher.finalize().into();
                     Ok((parts, digest, total_size))
                 }
                 .await;

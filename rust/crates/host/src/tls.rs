@@ -198,9 +198,7 @@ mod grant_rotation_tests {
         assert!(admitted.rights_on(target, now_wall).unwrap().contains(rtdb_trust::rights::Right::Read));
         assert_eq!(after.issue_database_chain(&cell, &pool_name, db, birth_key.clone(), subject_key, now_wall).unwrap(), ticket);
 
-        let prk = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"rtdb/due-ticket-key/v1").extract(&old_tls);
-        let mut seed = zeroize::Zeroizing::new([0; 32]);
-        prk.expand(&[b"cell/pool"], ring::hkdf::HKDF_SHA256).unwrap().fill(seed.as_mut()).unwrap();
+        let seed = rtdb_crypto::symmetric::hkdf_sha256::<32>(b"rtdb/due-ticket-key/v1", &old_tls, &[b"cell/pool"]).unwrap();
         for version in [0, current.version()] {
             if let Ok(forged) = PoolSigner::new(version, &seed).issue(&cell, &pool_name, db, birth_key.clone(), subject_key, now) {
                 assert!(after.admit(&forged, subject_key, now_wall).is_err());

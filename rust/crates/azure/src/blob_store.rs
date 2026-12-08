@@ -19,7 +19,7 @@ use base64::Engine as _;
 use bytes::Bytes;
 use chrono::Utc;
 use reqwest::{Client, Method, Response, header::HeaderMap};
-use ring::hmac;
+use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
@@ -248,9 +248,8 @@ fn sign_shared_key(
         h("range"),
     );
 
-    let signing_key = hmac::Key::new(hmac::HMAC_SHA256, &key_bytes);
-    let sig = hmac::sign(&signing_key, string_to_sign.as_bytes());
-    let b64_sig = base64::engine::general_purpose::STANDARD.encode(sig.as_ref());
+    let sig = HmacSha256::new(&key_bytes).sign(string_to_sign.as_bytes());
+    let b64_sig = base64::engine::general_purpose::STANDARD.encode(sig);
     Ok(format!("SharedKey {account}:{b64_sig}"))
 }
 

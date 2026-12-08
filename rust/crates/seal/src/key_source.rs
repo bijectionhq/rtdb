@@ -1,9 +1,9 @@
 use std::{fmt, marker::PhantomData};
 
 use bytes::Bytes;
-use ring::digest::{Context, SHA256};
 use rtdb_effects::Entropy;
 use rtdb_value::error::Result;
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
@@ -165,11 +165,8 @@ impl Binding {
 /// Derives a domain-separated subsalt `SHA-256(domain || record_salt)` so public openings never
 /// reveal an underlying record salt (RESTORE-OPEN-v2 / SUBSALT-HIDING, Amendment 4).
 pub fn derive_subsalt(domain: &'static [u8], record_salt: &[u8]) -> [u8; 32] {
-    let mut ctx = Context::new(&SHA256);
+    let mut ctx = Sha256::new();
     ctx.update(domain);
     ctx.update(record_salt);
-    ctx.finish()
-        .as_ref()
-        .try_into()
-        .expect("SHA-256 produces 32 bytes")
+    ctx.finalize().into()
 }

@@ -5,15 +5,11 @@ use std::{
 };
 
 use bytes::Bytes;
-use ring::{
-    aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
-    digest::{Context, SHA256},
-    hkdf, hmac,
-};
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
+use rtdb_crypto::symmetric::{Aes256Gcm, HmacSha256, hkdf_sha256};
 use rtdb_effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
-use zeroize::Zeroizing;
+use sha2::{Digest, Sha256};
 
 use crate::{Binding, KeyMaterial, KeySource, Sealed};
 
@@ -47,15 +43,15 @@ pub fn derive_unit_salt(
     plaintext_sha256: &[u8; 32],
     layout_digest: &[u8; 32],
 ) -> [u8; 16] {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, salt_key);
-    let mut ctx = hmac::Context::with_key(&key);
+    let key = HmacSha256::new(salt_key);
+    let mut ctx = key.context();
     ctx.update(b"rtdb/unit/salt/v1\0");
     ctx.update(&(unit_name.len() as u64).to_be_bytes());
     ctx.update(unit_name);
     ctx.update(plaintext_sha256);
     ctx.update(layout_digest);
     let mut salt = [0u8; 16];
-    salt.copy_from_slice(&ctx.sign().as_ref()[..16]);
+    salt.copy_from_slice(&ctx.sign()[..16]);
     salt
 }
 
@@ -71,21 +67,9 @@ pub trait FrameKeyProvider<S: KeySource> {
     fn chunk_key(&self, page: u32, of: ChunkOf, salt: &[u8; 16]) -> Result<Option<KeyMaterial<S>>>;
 }
 
-struct Len32;
-
-impl hkdf::KeyType for Len32 {
-    fn len(&self) -> usize {
-        32
-    }
-}
-
 impl<S: KeySource> FrameKeyProvider<S> for KeyMaterial<S> {
     fn chunk_key(&self, _page: u32, _of: ChunkOf, salt: &[u8; 16]) -> Result<Option<KeyMaterial<S>>> {
-        let mut derived = Zeroizing::new([0u8; 32]);
-        hkdf::Salt::new(hkdf::HKDF_SHA256, salt)
-            .extract(self.expose())
-            .expand(&[b"rtdb/seal/frames/v1", S::DOMAIN.as_bytes()], Len32)
-            .and_then(|okm| okm.fill(derived.as_mut()))
+        let derived = hkdf_sha256::<32>(salt, self.expose(), &[b"rtdb/seal/frames/v1", S::DOMAIN.as_bytes()])
             .map_err(|_| invalid_frame("HKDF refused a frame key"))?;
         Ok(Some(KeyMaterial::new(*derived)))
     }
@@ -339,7 +323,7 @@ impl FrameHeader {
 
     /// Canonical digest of the chunk table for deterministic salt derivation.
     pub fn layout_digest(layout: &PageLayout) -> Result<[u8; 32]> {
-        let mut ctx = Context::new(&SHA256);
+        let mut ctx = Sha256::new();
         ctx.update(&(layout.page_count() as u64).to_be_bytes());
         for chunks in layout.pages() {
             ctx.update(&(chunks.len() as u64).to_be_bytes());
@@ -348,7 +332,7 @@ impl FrameHeader {
                 ctx.update(&of_code(chunk.of).to_be_bytes());
             }
         }
-        Ok(ctx.finish().as_ref().try_into().expect("SHA-256 produces 32 bytes"))
+        Ok(ctx.finalize().into())
     }
 }
 
@@ -392,7 +376,7 @@ impl Frames {
     ) -> Result<std::result::Result<([u8; 32], u64), LeaseStopped>> {
         let salt = resolve_salt(salt_mode)?;
         let header = FrameHeader::build(layout, salt)?;
-        let mut digest = Context::new(&SHA256);
+        let mut digest = Sha256::new();
         let io = |error: std::io::Error| Anomaly::fault("rtdb.seal/io", error.to_string());
         let encoded = header.encode();
         sink.write_all(&encoded).map_err(io)?;
@@ -410,11 +394,7 @@ impl Frames {
         if source.read(&mut [0u8]).map_err(io)? != 0 {
             return Err(invalid_frame("The stream source is longer than its page layout"));
         }
-        let digest: [u8; 32] = digest
-            .finish()
-            .as_ref()
-            .try_into()
-            .expect("SHA-256 produces 32 bytes");
+        let digest: [u8; 32] = digest.finalize().into();
         Ok(Ok((digest, header.sealed_length())))
     }
 
@@ -469,10 +449,10 @@ fn resolve_salt(mode: SaltMode<'_>) -> Result<[u8; 16]> {
     }
 }
 
-fn chunk_nonce(chunk: usize) -> Nonce {
+fn chunk_nonce(chunk: usize) -> [u8; 12] {
     let mut nonce = [0u8; 12];
     nonce[4..].copy_from_slice(&(chunk as u64).to_be_bytes());
-    Nonce::assume_unique_for_key(nonce)
+    nonce
 }
 
 fn chunk_aad<S: KeySource>(header: &FrameHeader, binding: &Binding, chunk: usize) -> Vec<u8> {
@@ -484,12 +464,6 @@ fn chunk_aad<S: KeySource>(header: &FrameHeader, binding: &Binding, chunk: usize
     aad
 }
 
-fn chunk_cipher<S: KeySource>(material: &KeyMaterial<S>) -> Result<LessSafeKey> {
-    let key = UnboundKey::new(&AES_256_GCM, material.expose())
-        .map_err(|_| invalid_frame("AES-256-GCM refused a chunk key"))?;
-    Ok(LessSafeKey::new(key))
-}
-
 fn seal_chunk<S: KeySource>(
     material: &KeyMaterial<S>,
     header: &FrameHeader,
@@ -497,8 +471,8 @@ fn seal_chunk<S: KeySource>(
     chunk: usize,
     buffer: &mut Vec<u8>,
 ) -> Result<()> {
-    chunk_cipher(material)?
-        .seal_in_place_append_tag(chunk_nonce(chunk), Aad::from(chunk_aad::<S>(header, binding, chunk)), buffer)
+    Aes256Gcm::new(material.expose())
+        .seal_in_place_append_tag(chunk_nonce(chunk), &chunk_aad::<S>(header, binding, chunk), buffer)
         .map_err(|_| invalid_frame("AES-256-GCM refused a frame chunk"))
 }
 
@@ -521,8 +495,8 @@ fn open_chunks<S: KeySource>(
             .chunk_key(entry.page, entry.of, &header.salt)?
             .ok_or_else(|| invalid_frame("Frame key unavailable"))?;
         let mut buffer = bytes.to_vec();
-        let opened = chunk_cipher(&material)?
-            .open_in_place(chunk_nonce(chunk), Aad::from(chunk_aad::<S>(header, binding, chunk)), &mut buffer)
+        let opened = Aes256Gcm::new(material.expose())
+            .open(chunk_nonce(chunk), &chunk_aad::<S>(header, binding, chunk), &mut buffer)
             .map_err(|_| invalid_frame("A frame chunk failed authentication"))?;
         plaintext.extend_from_slice(opened);
         rest = tail;
@@ -534,10 +508,7 @@ fn open_chunks<S: KeySource>(
 }
 
 fn sha256(bytes: &[u8]) -> [u8; 32] {
-    ring::digest::digest(&SHA256, bytes)
-        .as_ref()
-        .try_into()
-        .expect("SHA-256 produces 32 bytes")
+    Sha256::digest(bytes).into()
 }
 
 fn invalid_frame(message: &str) -> Anomaly {

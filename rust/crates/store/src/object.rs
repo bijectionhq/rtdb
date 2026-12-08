@@ -5,6 +5,7 @@ use bytes::Bytes;
 
 use rtdb_value::position::PhysicalObjectPublication;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+use sha2::{Digest, Sha256};
 
 /// What a write requires of the object its key holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,9 +90,7 @@ pub enum TaggedRead {
 }
 
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
-    let mut digest = [0; 32];
-    digest.copy_from_slice(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref());
-    digest
+    Sha256::digest(bytes).into()
 }
 
 /// What a catalog records of a published object: the digest of its bytes as stored and, where it records it, its
@@ -112,7 +111,7 @@ pub fn file_sha256(path: &Path) -> Result<([u8; 32], u64)> {
 }
 
 pub fn reader_sha256(file: &mut impl Read, path: &Path) -> Result<([u8; 32], u64)> {
-    let mut context = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut context = Sha256::new();
     let mut buffer = vec![0; 1 << 20];
     let mut length = 0;
     loop {
@@ -121,9 +120,7 @@ pub fn reader_sha256(file: &mut impl Read, path: &Path) -> Result<([u8; 32], u64
         context.update(&buffer[..read]);
         length += read as u64;
     }
-    let mut digest = [0; 32];
-    digest.copy_from_slice(context.finish().as_ref());
-    Ok((digest, length))
+    Ok((context.finalize().into(), length))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

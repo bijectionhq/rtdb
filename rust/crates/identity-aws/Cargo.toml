@@ -10,7 +10,7 @@ publish.workspace = true
 async-trait.workspace = true
 aws-config = { version = "=1.13.0" }
 aws-credential-types = "1"
-aws-sdk-acmpca = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"] }
+aws-sdk-acmpca = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sigv4 = "1"
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
 base64.workspace = true

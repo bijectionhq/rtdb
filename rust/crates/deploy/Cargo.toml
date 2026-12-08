@@ -10,7 +10,7 @@ description = "RTDB deployment assembly: the configuration document, the real pr
 [dependencies]
 async-trait.workspace = true
 aws-config = "=1.13.0"
-aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"] }
+aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-s3.workspace = true
 bytes.workspace = true
 futures.workspace = true

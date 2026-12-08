@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 rtdb-blob.workspace = true
+rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
@@ -19,7 +20,6 @@ async-trait.workspace = true
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls", "stream"] }
 base64.workspace = true
 bytes.workspace = true
-ring = "0.17"
 uuid.workspace = true
 quick-xml = { version = "=0.39.4", features = ["serialize"] }
 

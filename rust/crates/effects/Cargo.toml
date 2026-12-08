@@ -11,7 +11,7 @@ deterministic = ["tokio/test-util"]
 
 [dependencies]
 libc = "0.2"
-ring = "0.17"
+rtdb-crypto.workspace = true
 rtdb-value.workspace = true
 tokio.workspace = true
 

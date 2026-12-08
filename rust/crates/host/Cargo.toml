@@ -55,7 +55,7 @@ mimalloc = { version = "=0.1.52", default-features = false }
 async-trait.workspace = true
 chrono.workspace = true
 aws-config = { version = "=1.13.0", optional = true }
-aws-sdk-cloudwatch = { version = "=1.136.0", optional = true }
+aws-sdk-cloudwatch = { version = "=1.136.0", default-features = false, features = ["default-https-client", "rt-tokio"], optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true
 serde.workspace = true
@@ -113,7 +113,6 @@ logkeeper-testkit.workspace = true
 prost.workspace = true
 prost-types.workspace = true
 rcgen = "=0.14.10"
-ring = "0.17"
 rtdb-adapter-api.workspace = true
 rtdb-cell-api.workspace = true
 rtdb-columnar.workspace = true

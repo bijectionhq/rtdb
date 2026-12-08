@@ -10,8 +10,6 @@ use rustls::{
 };
 use webpki::{EndEntityCert, KeyUsage, VerifiedPath};
 
-pub mod native;
-
 pub type PeerAdmission = Arc<dyn Fn(&CertificateDer<'_>) -> Result<(), Error> + Send + Sync>;
 
 pub type ServerPathValidation = Arc<

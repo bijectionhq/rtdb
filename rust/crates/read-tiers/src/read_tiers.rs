@@ -15,6 +15,7 @@ use rtdb_blob::{
     read_reservation::{ReadReservation, RetainedBytes, ScanRange, ScanRead},
     store::BlobStore,
 };
+use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::{disk_cache::DiskCache, peer_cache::MAX_PEER_RANGE_BYTES};
@@ -80,7 +81,7 @@ impl ReadTiers {
             return Ok(false);
         };
         let mut file = tokio::fs::File::from_std(staged.reopen()?);
-        let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+        let mut digest = Sha256::new();
         let mut at = 0;
         while at < length {
             let end = length.min(at + MAX_PEER_RANGE_BYTES as u64);
@@ -94,7 +95,7 @@ impl ReadTiers {
             at = end;
         }
         file.flush().await.map_err(|error| Error::io(staged.path(), error))?;
-        if digest.finish().as_ref() != sha256 {
+        if digest.finalize().as_slice() != sha256 {
             tracing::warn!(target: "rtdb_cache::read_tiers", %key, "A zone peer's copy does not match its digest; reading the provider");
             return Ok(false);
         }

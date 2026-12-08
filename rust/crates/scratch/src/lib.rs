@@ -17,7 +17,6 @@ use std::{
     },
 };
 
-use ring::rand::{SecureRandom, SystemRandom};
 use rtdb_budget::page_layout::{FIXED_PAGE_BYTES, PageLayout};
 use rtdb_effects::Entropy;
 use rtdb_seal::{
@@ -39,18 +38,17 @@ impl KeySource for EphemeralScratchKey {
     const DOMAIN: &'static str = "rtdb/scratch/ephemeral/v1";
 }
 
-struct OsEntropy(SystemRandom);
+struct OsEntropy;
 
 impl OsEntropy {
     fn new() -> Self {
-        Self(SystemRandom::new())
+        Self
     }
 }
 
 impl Entropy for OsEntropy {
     fn fill_bytes(&self, dest: &mut [u8]) -> RtdbResult<()> {
-        self.0
-            .fill(dest)
+        rtdb_crypto::symmetric::fill_random(dest)
             .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))
     }
 

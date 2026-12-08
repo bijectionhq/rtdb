@@ -4,21 +4,16 @@
 
 use std::{sync::Arc, time::Duration};
 
-use ring::rand::{SecureRandom, SystemRandom};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{CpuMeter, Effects, Entropy, Monotonic, Pause, Tick, WallClock, WallTime};
 
 /// Production passive host effects backed by OS wall time, Tokio monotonic time, OS CSPRNG, and thread CPU time.
-pub struct SystemEffects {
-    random: SystemRandom,
-}
+pub struct SystemEffects;
 
 impl SystemEffects {
     pub fn new() -> Self {
-        Self {
-            random: SystemRandom::new(),
-        }
+        Self
     }
 }
 
@@ -54,7 +49,7 @@ impl WallClock for SystemEffects {
 
 impl Entropy for SystemEffects {
     fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
-        self.random.fill(dest).map_err(|_| {
+        rtdb_crypto::symmetric::fill_random(dest).map_err(|_| {
             Anomaly::fault(
                 "rtdb.effects/entropy",
                 "Could not draw random bytes from the OS entropy source",
