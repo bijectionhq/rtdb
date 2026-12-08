@@ -1,0 +1,57 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+      ],
+      "require": {
+        "the erasures a ledger read hands are held whole with the mark they stand at, and take_unrooted takes the flush's mark": "pub\\(crate\\)\\s+fn\\s+erasures\\(&self,\\s*erased:\\s*Arc<LineageErasures>,\\s*mark:\\s*Option<LedgerMark>\\)\\s*\\{\\s*\\*self\\.erased\\.lock\\(\\)[^;]*=\\s*\\(erased,\\s*mark\\);\\s*\\}[\\s\\S]*?pub\\(crate\\)\\s+fn\\s+take_unrooted\\(&self\\)\\s*->\\s*Option<LedgerMark>\\s*\\{\\s*self\\.unrooted\\.lock\\(\\)[^;]*\\.take\\(\\)\\s*\\}",
+        "a shard's files are frozen masked under the erasures last handed, and their mark is merged into the unrooted mark by its earliest": "let\\s*\\(erased,\\s*mark\\)\\s*=\\s*self\\.erased\\.lock\\(\\)[^;]*\\.clone\\(\\);\\s*(?://[^\\n]*\\n\\s*)*let\\s+frozen\\s*=\\s*live\\.freeze\\(hi\\)\\?\\.masking_erased\\(&erased,\\s*&self\\.memory\\)\\?;\\s*if\\s+let\\s+Some\\(mark\\)\\s*=\\s*mark\\s*\\{\\s*let\\s+mut\\s+unrooted\\s*=\\s*self\\.unrooted\\.lock\\(\\)[^;]*;\\s*\\*unrooted\\s*=\\s*Some\\(unrooted\\.take\\(\\)\\.map_or_else\\(\\|\\|\\s*mark\\.clone\\(\\),\\s*\\|held\\|\\s*held\\.earliest\\(&mark\\)\\)\\);\\s*\\}\\s*let\\s+stores\\s*=[^;]*;\\s*let\\s+records\\s*=\\s*flush_cut\\(&frozen,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure.rs"
+      ],
+      "require": {
+        "a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded": "if\\s+let\\s+Some\\(sharded\\)\\s*=\\s*self\\.database\\.sharded\\.as_deref\\(\\)\\s*\\{\\s*sharded\\.erasures\\(Arc::clone\\(&erasures\\),\\s*self\\.database\\.ledger_reads\\.read_mark\\(\\)\\);\\s*\\}",
+        "masked_under merges a mark into the database's unrooted mark by its earliest": "pub\\(crate\\)\\s+fn\\s+masked_under\\(&mut\\s+self,\\s*mark:\\s*&rtdb_fold_core::erasure::LedgerMark\\)\\s*\\{\\s*self\\.database\\.flush_cut\\.unrooted\\s*=\\s*Some\\(match\\s+self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*\\{\\s*Some\\(unrooted\\)\\s*=>\\s*unrooted\\.earliest\\(mark\\),\\s*None\\s*=>\\s*mark\\.clone\\(\\),\\s*\\}\\);\\s*\\}",
+        "cover_unrooted takes the unrooted mark and runs every issuer whose newest entry needs masking past it": "let\\s+Some\\(mark\\)\\s*=\\s*self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};[\\s\\S]*?for\\s+issuer\\s+in\\s+chain\\s*\\{[\\s\\S]*?if\\s+rtdb_reclaim::needs_masking\\(newest,\\s*mark\\.newest\\(\\*issuer\\.as_bytes\\(\\)\\)\\)\\s*\\{[\\s\\S]*?run_erasures\\(&time,\\s*issuer\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut": "self\\.sharded_or_refuse\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let\\s+mut\\s+root\\s*=\\s*self\\.sharded_or_refuse\\(\\)\\?\\.flush_all\\(\\)\\.await\\?;\\s*root\\s*=\\s*self\\.cut_overtaken_roots\\(root\\)\\.await\\?;\\s*self\\.shards_rooted\\(\\)\\.await;",
+        "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow": "async\\s+fn\\s+shards_rooted\\(&mut\\s+self\\)\\s*\\{\\s*if\\s+let\\s+Some\\(mark\\)\\s*=\\s*self\\.sharded\\.as_deref\\(\\)\\.and_then\\(Sharded::take_unrooted\\)\\s*\\{\\s*self\\.erasure_work\\(\\)\\.masked_under\\(&mark\\);\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.erasure_work\\(\\)\\.cover_unrooted\\(\\)\\.await\\s*\\{[^}]*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.shard_punctures\\(\\)\\.await",
+        "each puncture is appended on home's stream before it is recorded as logged": "for\\s+erase\\s+in\\s+rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures\\([^;]*?\\.await\\?\\s*\\{\\s*let\\s+section\\s*=\\s*Framed::encode\\(&Punctured\\s*\\{[^}]*\\}\\)\\?\\.into_untyped\\(\\);\\s*self\\.sharded_or_refuse\\(\\)\\?\\.append_home_sections\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;\\s*let\\s+publication\\s*=[^;]*;\\s*rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/erasure/ledger_mark.rs"
+      ],
+      "require": {
+        "earliest is the issuer-wise min of two marks, None lowest": "pub\\s+fn\\s+earliest\\(&self,\\s*other:\\s*&Self\\)\\s*->\\s*Self\\s*\\{[\\s\\S]*?Self\\(issuers\\.into_iter\\(\\)\\.map\\(\\|db\\|\\s*\\(db,\\s*self\\.newest\\(db\\)\\.min\\(other\\.newest\\(db\\)\\)\\)\\)\\.collect\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/physical.rs"
+      ],
+      "require": {
+        "an erase needs masking past a mark iff its newest entry is above it": "pub\\s+fn\\s+needs_masking\\(newest_entry:\\s*Option<u64>,\\s*masked_through:\\s*Option<u64>\\)\\s*->\\s*bool\\s*\\{\\s*newest_entry\\s*>\\s*masked_through\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "at N = 1 today's cut masks its upload under the ledgers it read and holds their mark": "self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let\\s+erased\\s*=\\s*self\\.database\\.ledger_reads\\.current\\(\\);\\s*let\\s+mark\\s*=\\s*self\\.database\\.ledger_reads\\.mark\\(\\);\\s*self\\.database\\.erasure_work\\(\\)\\.masked_under\\(&mark\\);[\\s\\S]*?head\\.live\\(\\)\\.freeze\\(cut\\.hi\\)\\?\\.masking_erased\\(&erased,"
+      }
+    }
+  ]
+}

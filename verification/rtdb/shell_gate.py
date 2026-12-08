@@ -1712,6 +1712,36 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_each_shard_s_flush_masks_its_files_and_home_logs_the_chain_s_punctures(self):
+        # RTDB.Multi.ShardFlushErasure laws and Controls.
+        shell = "shard-flush-erasure"
+        written = "a shard's files are frozen masked under the erasures last handed, and their mark is merged into the unrooted mark by its earliest"
+        rooted = "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow"
+        appended = "                self.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;\n"
+        recorded = ("                let publication = self.flush_read().publications().publication();\n"
+                    "                rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;\n")
+        for law, original, replacement in (
+            (written, "let frozen = live.freeze(hi)?.masking_erased(&erased, &self.memory)?;", "let frozen = live.freeze(hi)?;"),
+            (written, "|held| held.earliest(&mark)", "|_| mark.clone()"),
+            (written, "        if let Some(mark) = mark {\n            let mut unrooted", "        if let Some(mark) = None::<LedgerMark> {\n            let mut unrooted"),
+            ("the erasures a ledger read hands are held whole with the mark they stand at, and take_unrooted takes the flush's mark",
+             "= (erased, mark);", "= (erased, None);"),
+            ("a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded",
+             "sharded.erasures(Arc::clone(&erasures), self.database.ledger_reads.read_mark());", "let _ = sharded;"),
+            ("masked_under merges a mark into the database's unrooted mark by its earliest",
+             "Some(unrooted) => unrooted.earliest(mark),", "Some(_) => mark.clone(),"),
+            ("a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut",
+             "self.erasure_work().refresh_ledgers_now().await?;\n        let mut root = self.sharded_or_refuse()?.flush_all().await?;",
+             "let mut root = self.sharded_or_refuse()?.flush_all().await?;"),
+            (rooted, "            self.erasure_work().masked_under(&mark);\n", "            let _ = mark;\n"),
+            ("each puncture is appended on home's stream before it is recorded as logged", appended + recorded, recorded + appended),
+            ("earliest is the issuer-wise min of two marks, None lowest",
+             "self.newest(db).min(other.newest(db))", "self.newest(db).max(other.newest(db))"),
+            ("an erase needs masking past a mark iff its newest entry is above it",
+             "newest_entry > masked_through", "newest_entry > masked_through && false"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_reader_reads_under_the_epoch_its_writer_holds_now(self):
         shell = "reader-epoch"
         for law, original, replacement in (
