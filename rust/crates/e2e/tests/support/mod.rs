@@ -444,7 +444,7 @@ impl Cell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
         let (keys, retirement) = keys.with_retirement::<rtdb_reclaim::CondemnedSeries>();
-        Ok((DomainStorage::new(domain, store, keys, Arc::clone(&keyrings), options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))))?, keyrings))
+        Ok((DomainStorage::new(domain, store, keys, Arc::clone(&keyrings), options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement, rtdb_unit_store::retirement::ObjectRetirement::Store))))?, keyrings))
     }
 
     /// The domain's source credentials over the cell's key files, as each node opens them.

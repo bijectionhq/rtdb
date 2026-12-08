@@ -60,8 +60,12 @@ impl Certification {
 pub enum OpenedObjects {
     /// One object store holding the domain's objects.
     Store(Arc<dyn rtdb_unit_store::ObjectStore>),
-    /// A provider leaf (S3, Azure, GCS) opened at the domain's root.
-    Provider(rtdb_blob::OpenedProvider),
+    /// A provider leaf (S3, Azure, GCS) opened at the domain's root, with the retirement handle
+    /// moved only to pass D's collector (Pass L §3.1, invariant 9).
+    Provider {
+        opened: rtdb_blob::OpenedProvider,
+        retirement: Arc<rtdb_blob::RetirementHandle>,
+    },
 }
 
 /// A storage domain's media: its objects and its key home's services.

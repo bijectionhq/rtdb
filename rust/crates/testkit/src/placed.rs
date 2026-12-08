@@ -80,7 +80,7 @@ impl TestCell {
         let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_reclaim::CondemnedSeries>();
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, options,
-            Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))),
+            Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement, rtdb_unit_store::retirement::ObjectRetirement::Store))),
         ).unwrap().with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
         let logs = LogCell::new(storage, store).with_limits(LIMITS);
         logs.set_keeper_interval(0, 1);

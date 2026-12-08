@@ -48,7 +48,6 @@ use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
 use rtdb_unit_store::collection::{Claim, Claimant, CollectionRecords, FinalRetirement, Retirement, RootRegister, Tombstone};
-use rtdb_unit_store::passthrough::delete_missing_ok;
 use rtdb_unit_store::crypt::{lineage, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
@@ -135,25 +134,35 @@ pub struct Reclamation<'a> {
 /// holding Pass L's non-`Clone` [`rtdb_keys::KeyRetirement`] capability by value for disposal key-series destruction.
 pub struct ByReachability {
     retirement: Option<rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>>,
+    objects: rtdb_unit_store::retirement::ObjectRetirement,
 }
 
 impl ByReachability {
-    /// Production disposer/collector holding the key service's sole retirement capability by value (Pass D X13-p).
-    pub fn new(retirement: rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>) -> Self {
-        Self { retirement: Some(retirement) }
+    /// Production disposer/collector holding the key service's sole retirement capability and the
+    /// storage domain's object retirement handle by value (Pass D X13-p, Pass L §3.1).
+    pub fn new(
+        retirement: rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>,
+        objects: rtdb_unit_store::retirement::ObjectRetirement,
+    ) -> Self {
+        Self { retirement: Some(retirement), objects }
     }
 
     /// Test fixture constructor when no database key-series retirement handle is owned by the fixture.
     pub fn without_retirement() -> Self {
-        Self { retirement: None }
+        Self { retirement: None, objects: rtdb_unit_store::retirement::ObjectRetirement::Store }
+    }
+
+    fn bind_storage(&self, storage: &ErasureStorage) -> ErasureStorage {
+        storage.clone().with_object_retirement(self.objects.clone())
     }
 
     pub async fn dispose(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep> {
         use super::erasure::DISPOSAL_AWAITS_RESOLUTION;
 
+        let storage = self.bind_storage(storage);
         let time = KeeperTime::new(&pool.database(ended.db()));
-        let reclamation = Reclamation::over(storage, time.clone()).with_retirement_opt(self.retirement.as_ref());
-        let collector = Collector::over(storage, time);
+        let reclamation = Reclamation::over(&storage, time.clone()).with_retirement_opt(self.retirement.as_ref());
+        let collector = Collector::over(&storage, time);
         if let Some(until) = collector.retained_disposal_until(ended).await {
             return Ok(DisposalStep::Remaining { until });
         }
@@ -182,8 +191,9 @@ impl ByReachability {
     }
 
     pub async fn collect_parked(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
+        let storage = self.bind_storage(storage);
         let log = pool.database(db);
-        let reclamation = Reclamation::over(storage, KeeperTime::new(&log)).with_retirement_opt(self.retirement.as_ref());
+        let reclamation = Reclamation::over(&storage, KeeperTime::new(&log)).with_retirement_opt(self.retirement.as_ref());
         reclamation.collect_db(&log).await?;
         let Some(lost) = reclamation.lost_predecessor(db).await? else { return Ok(()) };
         let Some(ended) = pool.lost_end(lost).await? else { return Ok(()) };
@@ -196,11 +206,13 @@ impl ByReachability {
     }
 
     pub async fn close_fork_edge(&self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid) -> Result<()> {
-        Reclamation::over(storage, KeeperTime::new(parent)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
+        let storage = self.bind_storage(storage);
+        Reclamation::over(&storage, KeeperTime::new(parent)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
     }
 
     pub async fn audit(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid) -> Result<()> {
-        let audit = Reclamation::over(storage, time.clone()).audit(db).await?;
+        let storage = self.bind_storage(storage);
+        let audit = Reclamation::over(&storage, time.clone()).audit(db).await?;
         report(storage.domain().as_str(), db, &audit);
         Ok(())
     }
@@ -216,11 +228,13 @@ impl ByReachability {
     pub async fn collect(
         &self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>,
     ) -> Result<()> {
-        Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head).await.map(drop)
+        let storage = self.bind_storage(storage);
+        Reclamation::over(&storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head).await.map(drop)
     }
 
     pub async fn run_erasures(&self, storage: &ErasureStorage, time: &KeeperTime, issuer: Uuid) -> Result<()> {
-        Collector::over(storage, time.clone()).run_erasures(issuer).await.map(drop)
+        let storage = self.bind_storage(storage);
+        Collector::over(&storage, time.clone()).run_erasures(issuer).await.map(drop)
     }
 
     pub fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
@@ -607,8 +621,8 @@ impl Reclamation<'_> {
         if let Some(head) = head {
             let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
             collected.deleted += root_objects::retire_root_objects(
-                self.storage.store(), self.storage.domain_name(), self.storage.object_names(db).await?, cache, db,
-                self.witnessed_lower(db).await, head,
+                self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(),
+                self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head,
             ).await?;
         }
         Ok(collected)
@@ -738,7 +752,7 @@ impl Reclamation<'_> {
                     continue;
                 }
             }
-            delete_missing_ok(store, &key).await?;
+            self.storage.object_retirement().retire(store, &key).await?;
             if let Some(claims) = claims.get(&key) { collection.release_claims(claims).await?; }
             deleted.insert(key);
         }
@@ -978,7 +992,7 @@ impl Reclamation<'_> {
                 Err(error) => return Err(error.into()),
             }
         }
-        delete_missing_ok(self.storage.store().as_ref(), key).await?;
+        self.storage.object_retirement().retire(self.storage.store().as_ref(), key).await?;
         Ok(punctured)
     }
 

@@ -1,0 +1,60 @@
+use std::sync::Arc;
+
+use bytes::Bytes;
+use rtdb_blob::{
+    BlobStore as _, ReadContext, RetentionHolds as _, StorageRoot,
+    error::Error,
+    key::ObjectKey,
+    memory::MemoryBlobStore,
+};
+use rtdb_store::memory::MemoryStore;
+use rtdb_unit_store::retirement::{OBJECT_HELD, ObjectRetirement};
+use rtdb_value::{error::AnomalyCategory, timestamp::Timestamp};
+
+#[tokio::test]
+async fn provider_retirement_erases_units_immutable_objects_and_registers_in_their_spaces() {
+    let blob = MemoryBlobStore::new("test-ns");
+    let root = StorageRoot::parse("data/test-domain").unwrap();
+    let (opened, handle) = blob.open_with_retirement(&root).unwrap();
+    let ((), spaces) = opened.open_units(|_, _, _| Ok::<(), Error>(())).unwrap();
+    let retirement = ObjectRetirement::Provider(Arc::new(handle));
+    let store = MemoryStore::default();
+    let ctx = ReadContext::foreground();
+
+    let unit_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000000001/u0").unwrap();
+    let imm_key = ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/0001").unwrap();
+    let reg_key = ObjectKey::new("collection/00000000-0000-0000-0000-000000000001/roots").unwrap();
+
+    let full_unit = ObjectKey::new(format!("data/test-domain/units/{unit_key}")).unwrap();
+    blob.create(&full_unit, Bytes::from_static(b"unit")).await.unwrap();
+    spaces.immutable.create(&imm_key, Bytes::from_static(b"root")).await.unwrap();
+    spaces.registers.create(&reg_key, Bytes::from_static(b"reg")).await.unwrap();
+
+    retirement.retire(&store, &unit_key).await.unwrap();
+    retirement.retire(&store, &imm_key).await.unwrap();
+    retirement.retire(&store, &reg_key).await.unwrap();
+
+    assert!(matches!(blob.head(&full_unit, &ctx).await, Err(Error::MissingObject(_))));
+    assert!(matches!(spaces.immutable.read(&imm_key, None, &ctx).await, Err(Error::MissingObject(_))));
+    assert!(spaces.registers.get_tagged(&reg_key, &ctx).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn provider_retirement_refuses_held_objects_as_unavailable() {
+    let blob = MemoryBlobStore::new("test-ns");
+    let root = StorageRoot::parse("data/test-domain").unwrap();
+    let (_opened, handle) = blob.open_with_retirement(&root).unwrap();
+    let retirement = ObjectRetirement::Provider(Arc::new(handle));
+    let store = MemoryStore::default();
+    let ctx = ReadContext::foreground();
+
+    let unit_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000000001/held").unwrap();
+    let full_unit = ObjectKey::new(format!("data/test-domain/units/{unit_key}")).unwrap();
+    blob.create(&full_unit, Bytes::from_static(b"held")).await.unwrap();
+    let meta = blob.head(&full_unit, &ctx).await.unwrap();
+    blob.place_hold(&full_unit, meta.version.as_ref().unwrap(), Timestamp(999_999)).await.unwrap();
+
+    let err = retirement.retire(&store, &unit_key).await.unwrap_err();
+    assert_eq!(err.code, OBJECT_HELD.name);
+    assert_eq!(err.category(), AnomalyCategory::Unavailable);
+}

@@ -21,6 +21,7 @@ pub mod provider_publication;
 mod reserved_reads;
 pub mod collection;
 pub mod receipt_seals;
+pub mod retirement;
 pub mod seal_archive;
 
 pub use rtdb_blob::io_region;

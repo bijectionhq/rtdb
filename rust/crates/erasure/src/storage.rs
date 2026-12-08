@@ -17,6 +17,7 @@ use rtdb_unit_store::{
     cache::BufferPool,
     collection::CollectionRecords,
     crypt::{KeyService, StorageDomain, lineage_secrets::KeyHomeLineageSecrets},
+    retirement::ObjectRetirement,
     unit_store::UnitStore,
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -69,6 +70,7 @@ pub struct ErasureStorage {
     reclaim_registers: Registers,
     incidents: Arc<ReclaimIncidents>,
     parked_floor: Arc<dyn ParkedFloorReader>,
+    object_retirement: ObjectRetirement,
 }
 
 impl ErasureStorage {
@@ -94,7 +96,17 @@ impl ErasureStorage {
             reclaim_registers,
             incidents,
             parked_floor,
+            object_retirement: ObjectRetirement::Store,
         }
+    }
+
+    pub fn with_object_retirement(mut self, object_retirement: ObjectRetirement) -> Self {
+        self.object_retirement = object_retirement;
+        self
+    }
+
+    pub fn object_retirement(&self) -> &ObjectRetirement {
+        &self.object_retirement
     }
 
     pub fn domain(&self) -> StorageDomain {

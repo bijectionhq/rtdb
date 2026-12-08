@@ -25,7 +25,8 @@ use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
 /// is the key of `db`'s lineage.
 pub(super) async fn retire_root_objects(
-    store: &Arc<dyn ObjectStore>, domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
+    store: &Arc<dyn ObjectStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement,
+    domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
     witnessed: Option<Timestamp>, head: &Versioned<Head>,
 ) -> Result<usize> {
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
@@ -112,7 +113,7 @@ pub(super) async fn retire_root_objects(
         if let ColdRoot::Root(root) = root && protected.contains(&(root.root_publish.through.0, root.root_publish.root)) {
             continue;
         }
-        delete_missing_ok(store.as_ref(), key).await?;
+        retirement.retire(store.as_ref(), key).await?;
         deleted += 1;
     }
     Ok(deleted)

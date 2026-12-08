@@ -1188,6 +1188,7 @@
    "rtdb.storage/memory-limit",
    "rtdb.storage/message-too-large",
    "rtdb.storage/missing-object",
+   "rtdb.storage/object-held",
    "rtdb.storage/permission-denied",
    "rtdb.storage/plaintext-delivery-expired",
    "rtdb.storage/probe-refused",

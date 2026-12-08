@@ -48,7 +48,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "held disposal defers before releasing or retiring roots": "let\\s+collector\\s+=\\s+Collector::over\\(storage,\\s+time\\);\\s+if\\s+let\\s+Some\\(until\\)\\s+=\\s+collector\\.retained_disposal_until\\(ended\\)\\.await\\s+\\{\\s+return\\s+Ok\\(DisposalStep::Remaining\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+let\\s+disposed\\s+=\\s+async\\s+\\{"
+        "held disposal defers before releasing or retiring roots": "let\\s+collector\\s+=\\s+Collector::over\\(\\&storage,\\s+time\\);\\s+if\\s+let\\s+Some\\(until\\)\\s+=\\s+collector\\.retained_disposal_until\\(ended\\)\\.await\\s+\\{\\s+return\\s+Ok\\(DisposalStep::Remaining\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+let\\s+disposed\\s+=\\s+async\\s+\\{"
       }
     },
     {
@@ -172,7 +172,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "collection keeps every retired page still reached by another root": "for\\s+key\\s+in\\s+retired\\s+\\{\\s+family\\.refresh\\(db\\)\\.await\\?;\\s+match\\s+family\\.decide\\(db,\\s+\\&key,\\s+at,\\s+\\&no_claims,\\s+false,\\s+ReachReaders::OtherThan\\(db\\)\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+RemovalDecision::Keep\\(KeepReason::UnsettledRetirement\\s+\\|\\s+KeepReason::UnknownCoverage\\)\\s+=>\\s+\\{\\s+left\\s+=\\s+true;\\s+break;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+\\{\\s+left\\s+=\\s+true;\\s+continue;\\s+\\}\\s+\\}\\s+delete_missing_ok\\(store,\\s+\\&key\\)\\.await\\?;",
+        "collection keeps every retired page still reached by another root": "for\\s+key\\s+in\\s+retired\\s+\\{\\s+family\\.refresh\\(db\\)\\.await\\?;\\s+match\\s+family\\.decide\\(db,\\s+\\&key,\\s+at,\\s+\\&no_claims,\\s+false,\\s+ReachReaders::OtherThan\\(db\\)\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+RemovalDecision::Keep\\(KeepReason::UnsettledRetirement\\s+\\|\\s+KeepReason::UnknownCoverage\\)\\s+=>\\s+\\{\\s+left\\s+=\\s+true;\\s+break;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+\\{\\s+left\\s+=\\s+true;\\s+continue;\\s+\\}\\s+\\}\\s+self\\.storage\\.object_retirement\\(\\)\\.retire\\(store,\\s+\\&key\\)\\.await\\?;",
         "collection keeps every swept page still reached by a current root": "for\\s+key\\s+in\\s+listed\\s+\\{\\s+family\\.refresh\\(db_id\\)\\.await\\?;\\s+match\\s+family\\.decide\\(db_id,\\s+\\&key,\\s+None,\\s+\\&no_claims,\\s+true,\\s+ReachReaders::Any\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+RemovalDecision::Keep\\(KeepReason::ReachableBy\\(_\\)\\)\\s+=>\\s+\\{\\s+kept\\s+=\\s+true;\\s+reached\\.push\\(key\\);\\s+continue;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+\\{\\s+kept\\s+=\\s+true;\\s+continue;\\s+\\}\\s+\\}\\s+if\\s+!collection\\.is_disposed\\(db_id\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb/not\\-disposed\",\\s+\"A\\s+disposed\\s+database\\s+id\\s+is\\s+no\\s+longer\\s+marked\\s+disposed\"\\)\\);\\s+\\}\\s+let\\s+punctured\\s+=\\s+self\\.puncture_then_delete\\(family,\\s+db_id,\\s+\\&key,\\s+seals\\.get\\(\\&key\\)\\.copied\\(\\)\\)\\.await\\?;"
       }
     },

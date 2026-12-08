@@ -62,7 +62,7 @@ pub(crate) async fn seals(
 
 /// Removes the seals beside `record_key`, once their punctures are done and before the record goes.
 pub(crate) async fn remove_seals(store: &dyn ObjectStore, record_key: &ObjectKey) -> Result<()> {
-    super::delete_missing_ok(store, seals_record(record_key)?.key()).await
+    rtdb_unit_store::passthrough::delete_missing_ok(store, seals_record(record_key)?.key()).await
 }
 
 fn encode_seals(seals: &[(ObjectKey, UnitSeal)]) -> Result<Bytes> {

@@ -154,7 +154,10 @@ pub async fn domain_media(
             local.directory.join("objects").join(domain.as_str()),
             Arc::clone(effects.monotonic()),
         )?)),
-        Deployment::Cloud(cloud) => OpenedObjects::Provider(cloud_objects(&cloud.objects, &root, effects).await?),
+        Deployment::Cloud(cloud) => {
+            let (opened, retirement) = cloud_objects(&cloud.objects, &root, effects).await?;
+            OpenedObjects::Provider { opened, retirement }
+        }
     };
     Ok(DomainMedia {
         storage: StorageMedia {
@@ -169,8 +172,10 @@ pub async fn domain_media(
     })
 }
 
-/// A cloud domain's objects at their provider, under the domain's root.
-async fn cloud_objects(objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects) -> Result<rtdb_blob::OpenedProvider> {
+/// A cloud domain's objects at their provider, under the domain's root, together with its retirement handle.
+async fn cloud_objects(
+    objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects,
+) -> Result<(rtdb_blob::OpenedProvider, Arc<rtdb_blob::RetirementHandle>)> {
     let io = rtdb_blob::IoRegion::new();
     let wall = Arc::clone(effects.wall());
     match objects {
@@ -179,8 +184,11 @@ async fn cloud_objects(objects: &CloudObjects, root: &rtdb_blob::StorageRoot, ef
             let mut config = rtdb_s3::S3Config::new(location.bucket.clone());
             config.prefix = location.prefix.clone();
             config.region = aws.region().map(|region| region.as_ref().to_owned());
-            let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
-            Ok(config.open(creds, io, root).await?)
+            let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
+                Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
+            let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
+            let retirement = config.open_retirement(creds, io, root).await?;
+            Ok((opened, Arc::new(retirement)))
         }
         CloudObjects::Azure(azure) => {
             let mut config = rtdb_azure::AzureConfig::new(azure.storage_account.clone(), azure.container.clone());
@@ -189,13 +197,17 @@ async fn cloud_objects(objects: &CloudObjects, root: &rtdb_blob::StorageRoot, ef
             config.storage_account_endpoint = azure.storage_account_endpoint.clone();
             let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> =
                 Arc::new(rtdb_cloud_identity::AzureManagedIdentitySource::new(azure.user_managed_identity_client_id.clone(), wall)?);
-            Ok(config.open(creds, io, root).await?)
+            let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
+            let retirement = config.open_retirement(creds, io, root).await?;
+            Ok((opened, Arc::new(retirement)))
         }
         CloudObjects::Gcs(gcs) => {
             let mut config = rtdb_gcs::GcsConfig::new(gcs.project_id.clone(), gcs.bucket.clone());
             config.prefix = gcs.prefix.clone();
             let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(rtdb_cloud_identity::GcpAdcSource::default_adc(wall)?);
-            Ok(config.open(creds, io, root).await?)
+            let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
+            let retirement = config.open_retirement(creds, io, root).await?;
+            Ok((opened, Arc::new(retirement)))
         }
     }
 }
