@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::atomic::Ordering};
 
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_store::memory::MemoryStore;
-use rtdb_tx::transact::{Cell as TxCell, Op, Receipt, Row, Transact, Window};
+use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Effects, Receipt, Row, RowEffect, Transact, Window};
 use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
 
@@ -607,7 +607,7 @@ async fn a_fork_childs_read_of_one_table_loads_only_that_tables_files() {
     let mut parent = cell.writer(DATABASE, 1).await;
     let notes = TableRef::new("public", "notes");
     let mut note = put(2, 2, "a note");
-    let Op::Put { table: noted, .. } = &mut note.ops[0] else { unreachable!() };
+    let RowEffect::Put { table: noted, .. } = &mut note.then.rows[0] else { unreachable!() };
     *noted = notes.clone();
     parent.apply_transaction(&put(1, 1, "a doc")).await.unwrap();
     parent.apply_transaction(&note).await.unwrap();
@@ -825,7 +825,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let rollup_keyrings = output_keyrings(&built);
     assert_eq!(writer.flush_writer().accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
 
-    let erased = writer.apply_transaction(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
+    let erased = writer.apply_transaction(&request(3, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
     writer.apply_transaction(&put(4, 4, "after")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let tainted = |writer: &WriterCore| {
@@ -1042,7 +1042,7 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
     assert!(sketches(&writer).is_some_and(|hlls| !hlls.is_empty()), "the flush sketched the subject's values");
 
     writer.apply_transaction(&put(3, 3, "before the erase")).await.unwrap();
-    writer.apply_transaction(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
+    writer.apply_transaction(&request(4, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "the erase dropped every sketch of its table");
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "a tail from before the erase adds no sketch");
@@ -1236,7 +1236,7 @@ async fn a_fork_childs_cap_rewrite_of_an_inherited_file_is_offered_once_and_then
     }
     let cut = parent.head().cut().system_time;
     let mut elsewhere = put(2, 2, "after the cut, in another table");
-    let Op::Put { table: written, .. } = &mut elsewhere.ops[0] else { unreachable!() };
+    let RowEffect::Put { table: written, .. } = &mut elsewhere.then.rows[0] else { unreachable!() };
     *written = TableRef::new("public", "other");
     parent.apply_transaction(&elsewhere).await.unwrap();
 
@@ -2146,7 +2146,7 @@ async fn scoped_validation_uses_the_serial_path_without_appending() {
     let before = log.head().await.unwrap();
     let pipeline = crate::WriterHandle::new(writer);
     let mut request = put(1, 1, "validation");
-    request.ops.clear();
+    request.then = Effects::default();
     let labels = rtdb_value::labels::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
 
     let receipt = pipeline.transact_scoped(request, labels, [7; 32]).await.unwrap();
@@ -2317,7 +2317,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let put_doc = |key: u8, id: i64, fields: Vec<(&str, Value)>| {
-        request(key, Op::Put {
+        request(key, RowEffect::Put {
             table: table(),
             rows: vec![Row {
                 id: EntityId::Integer(id),
@@ -2367,20 +2367,20 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     assert_recount(&writer).await;
 
     // Adding ordered, compound, and ranked secondary indexes on a populated table updates index_bytes immediately.
-    writer.apply_transaction(&request(3, Op::Declare {
+    writer.apply_transaction(&request(3, CatalogEffect::Declare {
         table: table(),
         change: Declaration::Index(IndexDefinition { name: "by_tag".into(), column: "tag".into(), additional_columns: Vec::new() }),
     })).await.unwrap();
     assert!(writer.head().meta.census_aggregate().ungrouped().index_bytes > 0);
     assert_recount(&writer).await;
 
-    writer.apply_transaction(&request(4, Op::Declare {
+    writer.apply_transaction(&request(4, CatalogEffect::Declare {
         table: table(),
         change: Declaration::Index(IndexDefinition { name: "by_tag_extra".into(), column: "tag".into(), additional_columns: vec!["extra".into()] }),
     })).await.unwrap();
     assert_recount(&writer).await;
 
-    writer.apply_transaction(&request(5, Op::Declare {
+    writer.apply_transaction(&request(5, CatalogEffect::Declare {
         table: table(),
         change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
             name: "body_search".into(),
@@ -2399,12 +2399,12 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     ])).await.unwrap();
     assert_recount(&writer).await;
 
-    writer.apply_transaction(&request(7, Op::Delete {
+    writer.apply_transaction(&request(7, RowEffect::Delete {
         table: table(), ids: vec![EntityId::Integer(2)], valid: None,
     })).await.unwrap();
     assert_recount(&writer).await;
 
-    writer.apply_transaction(&request(8, Op::Declare {
+    writer.apply_transaction(&request(8, CatalogEffect::Declare {
         table: table(), change: Declaration::DropIndex("by_tag".into()),
     })).await.unwrap();
     assert_recount(&writer).await;
@@ -3241,7 +3241,7 @@ async fn an_admitted_schema_reaches_the_root() {
 }
 
 fn ttl(key: u8, micros: u64) -> Transact {
-    request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Ttl(Some(micros)) })
+    request(key, CatalogEffect::Declare { table: table(), change: rtdb_tx::transact::Declaration::Ttl(Some(micros)) })
 }
 
 /// A table `docs` placed by `column` (or unplaced, for `None`) with a TTL of one second, and a put of row 1 into it at
@@ -3252,7 +3252,7 @@ async fn ttl_put_to_placed_table(column: Option<&str>) -> (crate::test_support::
     let mut writer = cell.writer(DATABASE, 1).await;
     cell.at(500);
     if let Some(column) = column {
-        let place = Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Place(
+        let place = CatalogEffect::Declare { table: table(), change: rtdb_tx::transact::Declaration::Place(
             rtdb_value::id::PlacementClass::PlaceBy { column: column.into() }) };
         writer.apply_transaction(&request(1, place)).await.unwrap();
     }

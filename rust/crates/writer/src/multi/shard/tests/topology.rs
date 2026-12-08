@@ -340,7 +340,7 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
 
 fn declare(key: &[u8], table: &TableRef) -> Transact {
     Transact {
-        ops: vec![Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) }],
+        then: vec![CatalogEffect::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) }].into(),
         ..delete(key, Place::Home)
     }
 }

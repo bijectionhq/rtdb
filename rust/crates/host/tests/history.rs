@@ -7,7 +7,7 @@ use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_tx::transact::{Op, ValidTime, ValidTimeBound};
+use rtdb_tx::transact::{RowEffect, ValidTime, ValidTimeBound};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{error::Result, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
 
@@ -48,7 +48,7 @@ async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_sp
     let placed = placed().await;
     let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     let docs = TableRef::new("public", "docs");
-    let put = |value: &str, from: i64| Op::Put {
+    let put = |value: &str, from: i64| RowEffect::Put {
         table: docs.clone(), rows: vec![placed::row(document(1, [("v", Value::Utf8(value.into()))]), valid_from(from))], if_absent: false,
     };
     let receipt = placed.transact("xtdb", vec![put("a", 1_577_836_800_000_000), put("b", 1_609_459_200_000_000)]).await;

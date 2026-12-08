@@ -61,7 +61,7 @@ use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_format::derived::KindId;
-use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact, Window};
+use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Receipt, Row, RowEffect, Transact, Window};
 use rtdb_session::{AdapterAttachment, feeds::AdapterReadEvidence};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
@@ -983,7 +983,7 @@ impl Node {
 
     /// Erases the `docs` entities `ids`, every version of them, as one transaction.
     pub async fn erase(&self, db: Db, ids: &[i64]) -> Result<()> {
-        self.transact(db, Op::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None },
+        self.transact(db, RowEffect::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None },
             uuid::Uuid::new_v4().into_bytes()).await.map(drop)
     }
 
@@ -1002,17 +1002,17 @@ impl Node {
         let AdapterWriter::Local { catalog, hold } = target else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-local", "The erase's writer is on another node"));
         };
-        let op = Op::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None };
+        let op = RowEffect::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None };
         let erased = self.transact_on(&catalog, op, uuid::Uuid::new_v4().into_bytes(), Vec::new()).await.map(drop);
         drop(hold);
         erased
     }
 
-    async fn transact(&self, db: Db, op: Op, key: [u8; 16]) -> Result<Receipt> {
+    async fn transact(&self, db: Db, op: impl Into<Effects>, key: [u8; 16]) -> Result<Receipt> {
         self.transact_requiring(db, op, key, Vec::new()).await
     }
 
-    async fn transact_requiring(&self, db: Db, op: Op, key: [u8; 16], require: Vec<String>) -> Result<Receipt> {
+    async fn transact_requiring(&self, db: Db, op: impl Into<Effects>, key: [u8; 16], require: Vec<String>) -> Result<Receipt> {
         match self.wake(db).await? {
             Verdict::Accept { .. } => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
@@ -1020,7 +1020,7 @@ impl Node {
         self.transact_on(&catalog_name(DatabaseId::from(db.0)), op, key, require).await
     }
 
-    async fn transact_on(&self, catalog: &str, op: Op, key: [u8; 16], require: Vec<String>) -> Result<Receipt> {
+    async fn transact_on(&self, catalog: &str, op: impl Into<Effects>, key: [u8; 16], require: Vec<String>) -> Result<Receipt> {
         let database = self.server.node().catalog().database(catalog)?;
         let writer = database.serving().write();
         let request = Transact {
@@ -1031,8 +1031,7 @@ impl Node {
             require,
             window: Window::default(),
             guards: vec![],
-            ops: vec![op],
-            otherwise: vec![],
+            then: op.into(), otherwise: Effects::default(),
             requires: vec![],
         };
         writer.transact(request.into(), &CancellationToken::new()).await.map(rtdb_cell::database_handle::transaction::OrderedReceipt::into_kernel_receipt)
@@ -1041,7 +1040,7 @@ impl Node {
     /// Declares the search index `name` over `docs.v`.
     pub async fn declare_search(&self, db: Db, name: &str) -> Result<()> {
         let spec = rtdb_search::SearchSpec::named("english_stop", true)?.encode();
-        let op = Op::Declare {
+        let op = CatalogEffect::Declare {
             table: docs(),
             change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
                 name: name.into(),
@@ -1198,13 +1197,13 @@ fn nonce() -> [u8; 32] {
 pub fn now_micros() -> i64 { chrono::Utc::now().timestamp_micros() }
 
 /// `rows` put into `docs` as one operation.
-fn put_op(rows: &[(i64, &str)]) -> Op {
+fn put_op(rows: &[(i64, &str)]) -> RowEffect {
     let rows = rows.iter().map(|(id, v)| Row {
         id: EntityId::Integer(*id),
         valid: None,
         cells: StructFields::from([("v".into(), TxCell::Value(Value::Utf8((*v).into())))]),
     }).collect();
-    Op::Put { table: docs(), rows, if_absent: false }
+    RowEffect::Put { table: docs(), rows, if_absent: false }
 }
 
 /// A system time strictly between the writes before and after it.

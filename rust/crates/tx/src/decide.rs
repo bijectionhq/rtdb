@@ -242,7 +242,7 @@ mod tests {
     use crate::{
         request::{PublicationRequest, Request, RequestKind, SourceStep},
         transact::{
-            Cell, HeadState, Op, Row, Transact, TransactState,
+            Cell, Effects, HeadState, Row, RowEffect, Transact, TransactState,
             Window,
         },
         transaction_api::settlement::Outcome,
@@ -301,7 +301,7 @@ mod tests {
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
-            ops: vec![Op::Put {
+            then: Effects::rows(vec![RowEffect::Put {
                 table: TableRef::new("public", "docs"),
                 rows: vec![Row {
                     id: EntityId::Integer(id),
@@ -309,8 +309,8 @@ mod tests {
                     cells: StructFields::from([("v".into(), Cell::Value(Value::I64(id)))]),
                 }],
                 if_absent: false,
-            }],
-            otherwise: Vec::new(),
+            }]),
+            otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: None,
             request_digest: None,
@@ -472,21 +472,21 @@ mod tests {
     }
 
     /// A transaction's definitions take effect at its start (Pass B §3.4): its entry carries them as one definitions
-    /// section ahead of its batch, a declaration made after a put of another table included, and the batch carries no
+    /// section ahead of its batch, a declaration of a table it puts no row to included, and the batch carries no
     /// metadata effect; a replica splices them back and folds the definitions the leader folded.
     #[tokio::test]
     async fn a_transaction_s_entry_carries_its_definitions_ahead_of_its_batch_and_a_replica_folds_them_as_the_leader_did() {
         use rtdb_format::schema::Schema;
         use rtdb_fold_persisted::{history::TableDefinitions, meta::FoldMetaEffect, sections::TxBatch};
-        use crate::transact::{Declaration, Effect, TransactionRecord};
+        use crate::transact::{CatalogEffect, Declaration, Effect, TransactionRecord};
 
         let (_store, buffers, memory, state) = setup();
         let claims = NoClaims;
         let docs = TableRef::new("public", "docs");
         let other = TableRef::new("public", "other");
         let mut write = put_doc(31, 7);
-        write.ops.insert(0, Op::Declare { table: docs.clone(), change: Declaration::Erasable });
-        write.ops.push(Op::Declare { table: other.clone(), change: Declaration::Erasable });
+        write.then.catalog.push(CatalogEffect::Declare { table: docs.clone(), change: Declaration::Erasable });
+        write.then.catalog.push(CatalogEffect::Declare { table: other.clone(), change: Declaration::Erasable });
         let request = Request::Write(Box::new(write));
         let frame = Frame::at(Version(1)).granted(Ok(Timestamp(10))).with_commit_ts(Timestamp(10));
         let Dispatched::Decided(prepared, _) =

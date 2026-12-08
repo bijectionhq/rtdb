@@ -64,8 +64,10 @@ pub struct Transact {
     pub require: Vec<String>,
     pub window: Window,
     pub guards: Vec<Guard>,
-    pub ops: Vec<Op>,
-    pub otherwise: Vec<Op>,
+    /// What the write applies when every guard holds.
+    pub then: Effects,
+    /// What the write applies when a guard fails.
+    pub otherwise: Effects,
     #[serde(default)]
     pub requires: Vec<Guard>,
     #[serde(default)]
@@ -99,8 +101,8 @@ impl Transact {
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
-            ops: Vec::new(),
-            otherwise: Vec::new(),
+            then: Effects::default(),
+            otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission { principal, submit }),
             request_digest: None,
@@ -108,17 +110,18 @@ impl Transact {
         }
     }
 
-    /// Whether the request only validates: no adapter submission and no operations in either arm.
+    /// Whether the request only validates: no adapter submission and no effects in either branch.
     /// It answers at the acquired basis and publishes no record.
     pub fn validates_only(&self) -> bool {
-        self.adapter.is_none() && self.otherwise.is_empty() && self.ops.is_empty()
+        self.adapter.is_none() && self.otherwise.is_empty() && self.then.is_empty()
     }
 
     /// An ordinary write, including a session write carrying its pre-resolution intent fingerprint.
     pub fn is_row_or_catalog_write(&self) -> bool {
         self.adapter.is_none()
             && !self.validates_only()
-            && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::Declare { .. }))
+            && [&self.then, &self.otherwise].into_iter().flat_map(|branch| &branch.rows)
+                .all(|effect| matches!(effect, RowEffect::Put { .. } | RowEffect::Delete { .. }))
     }
 
     pub fn claims(&self) -> impl Iterator<Item = &Claim> {
@@ -165,17 +168,16 @@ impl Transact {
         Ok(u64::try_from(self.canonical_request()?.as_bytes().len()).unwrap_or(u64::MAX))
     }
 
-    /// The tables the request's ops write rows into: those whose level-0 backlog weighs on its admission.
+    /// The tables the request's `then` branch declares or writes rows into: those whose level-0 backlog weighs on its
+    /// admission.
     pub fn tables(&self) -> BTreeSet<TableRef> {
-        self.ops.iter().map(|op| match op {
-            Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. }
-            | Op::ErasePlaced { table, .. } | Op::DeletePlaced { table, .. } | Op::Declare { table, .. } => table.clone(),
-        }).chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.tables().into_iter().map(|table| table.table_ref())))
+        self.then.tables().cloned()
+            .chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.tables().into_iter().map(|table| table.table_ref())))
             .collect()
     }
 
     pub fn uses_erasure(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::ErasePlaced { .. }))
+        self.then.erases() || self.otherwise.erases()
             || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
     }
 
@@ -297,70 +299,102 @@ pub struct Row {
     pub cells: StructFields<Cell>,
 }
 
-/// Typed row mutation effect produced by write resolution (Pass E §2, §3.6).
+/// A typed row effect of a guarded write, keyed by `(table, _id)` (Pass E §2, §3.6).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum RowEffect {
     Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
     Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
+    /// Deletes rows of a table placed by a column other than `_id` over `valid`, each named by its `_id` and the
+    /// locality value that places it (SHARD-v1 §7), as [`RowEffect::Delete`] deletes a home table's rows by `_id`. A
+    /// row assigned a new locality value moves: its transaction deletes it here at its old place and puts it at its new
+    /// one.
     DeletePlaced { table: TableRef, rows: Vec<PlacedEntity>, valid: Option<ValidTime> },
+    /// `permit_digest` is the adapter erase's permit, kept in the erase record for audit and never judged.
     Erase { table: TableRef, ids: Vec<EntityId>, permit_digest: Option<[u8; 32]> },
+    /// Erases rows of a table placed by a column other than `_id`, each named by its `_id` and the locality value that
+    /// places it (SHARD-v1 §7), as [`RowEffect::Erase`] erases a home table's rows by `_id`. `permit_digest` is as
+    /// there.
     ErasePlaced { table: TableRef, rows: Vec<PlacedEntity>, permit_digest: Option<[u8; 32]> },
 }
 
-/// Typed catalog mutation effect produced by write resolution (Pass E §2, §3.6).
+/// A typed catalog effect of a guarded write (Pass E §2, §3.6).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum CatalogEffect {
     Declare { table: TableRef, change: Declaration },
 }
 
-impl From<RowEffect> for Op {
-    fn from(effect: RowEffect) -> Self {
-        match effect {
-            RowEffect::Put { table, rows, if_absent } => Self::Put { table, rows, if_absent },
-            RowEffect::Delete { table, ids, valid } => Self::Delete { table, ids, valid },
-            RowEffect::DeletePlaced { table, rows, valid } => Self::DeletePlaced { table, rows, valid },
-            RowEffect::Erase { table, ids, permit_digest } => Self::Erase { table, ids, permit_digest },
-            RowEffect::ErasePlaced { table, rows, permit_digest } => Self::ErasePlaced { table, rows, permit_digest },
+impl RowEffect {
+    /// The table whose rows the effect writes.
+    pub fn table(&self) -> &TableRef {
+        match self {
+            Self::Put { table, .. } | Self::Delete { table, .. } | Self::DeletePlaced { table, .. }
+            | Self::Erase { table, .. } | Self::ErasePlaced { table, .. } => table,
+        }
+    }
+
+    pub fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. } | Self::ErasePlaced { .. }) }
+}
+
+impl CatalogEffect {
+    /// The table the effect declares.
+    pub fn table(&self) -> &TableRef {
+        match self {
+            Self::Declare { table, .. } => table,
         }
     }
 }
 
-impl From<CatalogEffect> for Op {
-    fn from(effect: CatalogEffect) -> Self {
-        match effect {
-            CatalogEffect::Declare { table, change } => Self::Declare { table, change },
-        }
+/// The effects one branch of a guarded write applies: its catalog effects, then its row effects (Pass E §2, §3.2).
+/// A definition takes effect at the transaction's start, so the decision applies every catalog effect before any row
+/// effect, each list in order.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Effects {
+    pub catalog: Vec<CatalogEffect>,
+    pub rows: Vec<RowEffect>,
+}
+
+impl Effects {
+    /// A branch of row effects alone.
+    pub fn rows(rows: Vec<RowEffect>) -> Self { Self { catalog: Vec::new(), rows } }
+
+    /// A branch of catalog effects alone.
+    pub fn catalog(catalog: Vec<CatalogEffect>) -> Self { Self { catalog, rows: Vec::new() } }
+
+    pub fn is_empty(&self) -> bool { self.catalog.is_empty() && self.rows.is_empty() }
+
+    /// The tables the branch declares or writes rows into, catalog effects' first.
+    pub fn tables(&self) -> impl Iterator<Item = &TableRef> {
+        self.catalog.iter().map(CatalogEffect::table).chain(self.rows.iter().map(RowEffect::table))
+    }
+
+    pub fn erases(&self) -> bool { self.rows.iter().any(RowEffect::is_erase) }
+}
+
+/// Several branches as one: their catalog effects, then their row effects, each in the order given.
+impl FromIterator<Effects> for Effects {
+    fn from_iter<I: IntoIterator<Item = Effects>>(branches: I) -> Self {
+        branches.into_iter().fold(Self::default(), |mut joined, branch| {
+            joined.catalog.extend(branch.catalog);
+            joined.rows.extend(branch.rows);
+            joined
+        })
     }
 }
 
-/// Row and catalog operations of an ordinary transaction request; writer-only operations
-/// (`EraseVersions`, `AdapterSubmission`) cannot be represented here.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum Op {
-    Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
-    Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
-    /// `permit_digest` is the adapter erase's permit, kept in the erase record for audit and never judged.
-    Erase {
-        table: TableRef,
-        ids: Vec<EntityId>,
-        permit_digest: Option<[u8; 32]>,
-    },
-    Declare { table: TableRef, change: Declaration },
-    /// Erases rows of a table placed by a column other than `_id`, each named by its `_id` and the locality value that
-    /// places it (SHARD-v1 §7), as [`Op::Erase`] erases a home table's rows by `_id`. `permit_digest` is as there.
-    ErasePlaced {
-        table: TableRef,
-        rows: Vec<PlacedEntity>,
-        permit_digest: Option<[u8; 32]>,
-    },
-    /// Deletes rows of a table placed by a column other than `_id` over `valid`, each named by its `_id` and the
-    /// locality value that places it (SHARD-v1 §7), as [`Op::Delete`] deletes a home table's rows by `_id`. A row
-    /// assigned a new locality value moves: its transaction deletes it here at its old place and puts it at its new one.
-    DeletePlaced {
-        table: TableRef,
-        rows: Vec<PlacedEntity>,
-        valid: Option<ValidTime>,
-    },
+impl From<RowEffect> for Effects {
+    fn from(effect: RowEffect) -> Self { Self::rows(vec![effect]) }
+}
+
+impl From<CatalogEffect> for Effects {
+    fn from(effect: CatalogEffect) -> Self { Self::catalog(vec![effect]) }
+}
+
+impl From<Vec<RowEffect>> for Effects {
+    fn from(rows: Vec<RowEffect>) -> Self { Self::rows(rows) }
+}
+
+impl From<Vec<CatalogEffect>> for Effects {
+    fn from(catalog: Vec<CatalogEffect>) -> Self { Self::catalog(catalog) }
 }
 
 /// A row of a placed table named by its `_id` and the locality value whose place keys it.

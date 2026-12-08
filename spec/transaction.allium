@@ -3,7 +3,10 @@
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes
 -- (NOT_APPLIED | MAY_HAVE_APPLIED).
--- Writer-only operations (version-level erase, adapter submissions) are typed apart from wire Op.
+-- Writer-only operations (version-level erase, adapter submissions) are typed apart from RowEffect and CatalogEffect.
+-- Each branch of a guarded write (then, otherwise) is typed Effects: its CatalogEffects apply before its RowEffects,
+-- each list in order, so a definition takes effect at the transaction's start.
+-- A native branch that declares a table after writing rows of it is refused rtdb/definition-after-rows (NOT_APPLIED).
 -- Contains no route-advertisement rule and no wire/expression header.
 
 use "./history.allium" as history

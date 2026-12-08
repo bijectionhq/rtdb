@@ -30,7 +30,7 @@ mod fixtures;
 
 use fixtures::placed::TestCell;
 use rtdb_store::memory::MemoryStore;
-use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime, Window};
+use rtdb_tx::transact::{Cell, Effects, Receipt, Row, RowEffect, Transact, ValidTime, Window};
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -226,12 +226,14 @@ impl Placed {
         database
     }
 
-    /// Commits `ops` to `name` as one `rtdb.v1.Transact` through its writer, under a retry key of its own.
-    pub async fn transact(&self, name: &str, ops: Vec<Op>) -> Receipt {
+    /// Commits `effects` to `name` as one guarded write through its writer, under a retry key of its own: their
+    /// declarations, then their rows.
+    pub async fn transact(&self, name: &str, effects: impl IntoIterator<Item = impl Into<Effects>>) -> Receipt {
         let key = self.keys.fetch_add(1, Ordering::Relaxed).to_be_bytes().repeat(2);
         let request = Transact {
-            key, require: Vec::new(), window: Window { not_before: None, before: None, not_after: None }, guards: Vec::new(), ops,
-            otherwise: Vec::new(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
+            key, require: Vec::new(), window: Window { not_before: None, before: None, not_after: None }, guards: Vec::new(),
+            then: effects.into_iter().map(Into::into).collect(),
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
         };
         self.serving(name).write().transact(request.into(), &CancellationToken::new()).await.unwrap().into_kernel_receipt()
     }
@@ -244,12 +246,12 @@ impl Placed {
     /// [`Self::put`], valid over `valid` when it is given.
     pub async fn put_valid(&self, name: &str, table: &str, documents: Vec<StructFields<Value>>, valid: Option<ValidTime>) -> Receipt {
         let rows = documents.into_iter().map(|document| row(document, valid)).collect();
-        self.transact(name, vec![Op::Put { table: TableRef::new("public", table), rows, if_absent: false }]).await
+        self.transact(name, vec![RowEffect::Put { table: TableRef::new("public", table), rows, if_absent: false }]).await
     }
 
     /// Deletes `ids` from `public.<table>` of `name`, from the transaction on or over `valid`.
     pub async fn delete(&self, name: &str, table: &str, ids: Vec<EntityId>, valid: Option<ValidTime>) -> Receipt {
-        self.transact(name, vec![Op::Delete { table: TableRef::new("public", table), ids, valid }]).await
+        self.transact(name, vec![RowEffect::Delete { table: TableRef::new("public", table), ids, valid }]).await
     }
 
     /// The writer serving `name`.

@@ -14,7 +14,7 @@ use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::{SqlArguments, TxOp};
-use rtdb_tx::transact::{Cell, Op, Row, ValidTime, ValidTimeBound};
+use rtdb_tx::transact::{Cell, Row, RowEffect, ValidTime, ValidTimeBound};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 
@@ -58,7 +58,7 @@ impl Fixture {
         Ok(())
     }
     /// Commits `ops` through the writer, as a placed attachment takes writes.
-    async fn transact(&self, ops: Vec<Op>) {
+    async fn transact(&self, ops: Vec<RowEffect>) {
         let receipt = self.placed.transact("xtdb", ops).await;
         assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
     }
@@ -78,13 +78,13 @@ impl Fixture {
             let valid = from.map(|from| ValidTime::new(ValidTimeBound::Instant(Timestamp(from)), ValidTimeBound::Instant(to.map_or(Timestamp::MAX, Timestamp))).unwrap());
             Row { id: id.expect("a row names its _id"), valid, cells }
         }).collect();
-        self.transact(vec![Op::Put { table: TableRef::new("public", table), rows, if_absent: false }]).await;
+        self.transact(vec![RowEffect::Put { table: TableRef::new("public", table), rows, if_absent: false }]).await;
     }
     async fn delete(&self, table: &str, ids: Vec<Value>) {
-        self.transact(vec![Op::Delete { table: TableRef::new("public", table), ids: ids.into_iter().map(entity_id).collect(), valid: None }]).await;
+        self.transact(vec![RowEffect::Delete { table: TableRef::new("public", table), ids: ids.into_iter().map(entity_id).collect(), valid: None }]).await;
     }
     async fn erase(&self, table: &str, ids: Vec<Value>) {
-        self.transact(vec![Op::Erase { table: TableRef::new("public", table), ids: ids.into_iter().map(entity_id).collect(), permit_digest: None }]).await;
+        self.transact(vec![RowEffect::Erase { table: TableRef::new("public", table), ids: ids.into_iter().map(entity_id).collect(), permit_digest: None }]).await;
     }
     async fn flush(&self) {
         self.placed.flush("xtdb").await;

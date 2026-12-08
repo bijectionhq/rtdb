@@ -175,7 +175,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     );
     assert_eq!(writer.drop_limit(), drop_limit, "the empty suspension scan leaves the ordinary drop limit in force");
     let subject = || vec![EntityId::Binary(adapter_key(b"subject"))];
-    let refused = writer.apply_transaction(&request(9, Op::Erase {
+    let refused = writer.apply_transaction(&request(9, RowEffect::Erase {
         table: adapter_table().table_ref(), ids: subject(), permit_digest: None,
     })).await.unwrap_err();
     assert_eq!(refused.code, SUSPENDED, "a native erase is a write; only an erase-only typed submit is the erasure kind");

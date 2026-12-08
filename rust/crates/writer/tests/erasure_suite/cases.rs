@@ -29,7 +29,7 @@ macro_rules! writer_case_helpers {
         }
 
         pub(crate) fn erase(key: u8, id: i64) -> Transact {
-            request(key, Op::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
+            request(key, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
         }
 
         /// How many `docs` rows `writer`'s head reads, resolved through the same reads a transaction makes.
@@ -118,7 +118,7 @@ macro_rules! writer_case_helpers {
             TableRef::new("public", "docs")
         }
 
-        pub(crate) fn request(key: u8, op: Op) -> Transact {
+        pub(crate) fn request(key: u8, op: impl Into<Effects>) -> Transact {
             Transact {
                 adapter: None,
                 request_digest: None,
@@ -127,8 +127,7 @@ macro_rules! writer_case_helpers {
                 require: vec![],
                 window: Window::default(),
                 guards: vec![],
-                ops: vec![op],
-                otherwise: vec![],
+                then: op.into(), otherwise: Effects::default(),
                 requires: vec![],
             }
         }
@@ -136,7 +135,7 @@ macro_rules! writer_case_helpers {
         pub(crate) fn put(key: u8, id: i64, text: &str) -> Transact {
             request(
                 key,
-                Op::Put {
+                RowEffect::Put {
                     table: table(),
                     rows: vec![Row {
                         id: EntityId::Integer(id),
@@ -159,7 +158,7 @@ macro_rules! writer_case_helpers {
 
         pub(crate) fn put_subject(key: u8, flush: usize) -> Transact {
             let mut transact = put(key, i64::from(key) + 1_000, "kept");
-            let Op::Put { rows, .. } = &mut transact.ops[0] else { unreachable!() };
+            let RowEffect::Put { rows, .. } = &mut transact.then.rows[0] else { unreachable!() };
             rows.push(Row {
                 id: EntityId::String(SUBJECT.into()),
                 valid: None,
@@ -169,7 +168,7 @@ macro_rules! writer_case_helpers {
         }
 
         pub(crate) fn erasable(key: u8) -> Transact {
-            request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
+            request(key, CatalogEffect::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
         }
     };
 }

@@ -43,7 +43,8 @@ use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::transact::{
-    Cell, Declaration, Guard, Op as Write_, Receipt, Row, Transact, TransactState, TransactionRecord, Version as RowVersion, Window,
+    CatalogEffect, Cell, Declaration, Effects, Guard, Receipt, Row, RowEffect, Transact, TransactState, TransactionRecord,
+    Version as RowVersion, Window,
 };
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_unit_store::ObjectStore;
@@ -141,18 +142,18 @@ impl Write {
             StructFields::from([("v".to_owned(), Cell::Value(Value::I64(1)))])
         };
         let row = Row { id: id.clone(), valid: None, cells };
-        let put = Write_::Put { table: table.clone(), rows: vec![row], if_absent: false };
+        let put = RowEffect::Put { table: table.clone(), rows: vec![row], if_absent: false };
         let (guards, otherwise) = if self.placed {
-            (Vec::new(), Vec::new())
+            (Vec::new(), Effects::default())
         } else {
             (
                 vec![Guard::Version { table: table.clone(), id: id.clone(), valid_at: None, expect: RowVersion::Absent }],
-                vec![Write_::Delete { table, ids: vec![id], valid: None }],
+                RowEffect::Delete { table, ids: vec![id], valid: None }.into(),
             )
         };
         Transact {
             key: [KEY_TAG, &self.txn.0.to_be_bytes()[..]].concat(), require: Vec::new(), window: Window::default(), guards,
-            ops: vec![put], otherwise, requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
+            then: put.into(), otherwise, requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
             anchor: self.key().place,
         }
     }
@@ -183,10 +184,10 @@ pub fn workload(shape: Shape, rng: &mut Rng) -> Vec<Write> {
 pub fn declare_orders() -> Transact {
     Transact {
         key: DECLARE_KEY.to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(),
-        ops: vec![Write_::Declare {
+        then: CatalogEffect::Declare {
             table: orders().table, change: Declaration::Place(PlacementClass::PlaceBy { column: "customer".into() }),
-        }],
-        otherwise: Vec::new(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Place::Home,
+        }.into(),
+        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Place::Home,
     }
 }
 

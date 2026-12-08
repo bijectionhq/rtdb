@@ -159,8 +159,8 @@ fn effects(view: &View<'_>, step: &SourceStep, cut: Cut, key: &[u8]) -> Result<V
             generation: *generation,
         },
         SourceStep::Ingest(ingest) => {
-            let writes = ingest.rows.iter().map(ingest_op).collect::<Result<Vec<_>>>()?;
-            candidate.execute(&writes, key)?;
+            let writes = ingest.rows.iter().map(ingest_effect).collect::<Result<Vec<_>>>()?;
+            candidate.execute(&Effects::rows(writes), key)?;
             candidate.check_constraints()?;
             FoldMetaEffect::AdvanceSource {
                 bound_at: ingest.bound_at,
@@ -174,7 +174,7 @@ fn effects(view: &View<'_>, step: &SourceStep, cut: Cut, key: &[u8]) -> Result<V
     Ok(candidate.into_effects())
 }
 
-fn ingest_op(write: &SourceWrite) -> Result<Op> {
+fn ingest_effect(write: &SourceWrite) -> Result<RowEffect> {
     fn valid(from: Timestamp, to: Option<Timestamp>) -> Result<Option<ValidTime>> {
         Ok(Some(ValidTime::Literal(Interval::new(from, to.unwrap_or(Timestamp::MAX))?)))
     }
@@ -185,7 +185,7 @@ fn ingest_op(write: &SourceWrite) -> Result<Op> {
             doc,
             valid_from,
             valid_to,
-        } => Op::Put {
+        } => RowEffect::Put {
             table: table.clone(),
             rows: vec![Row {
                 id: id.clone(),
@@ -202,7 +202,7 @@ fn ingest_op(write: &SourceWrite) -> Result<Op> {
             id,
             valid_from,
             valid_to,
-        } => Op::Delete {
+        } => RowEffect::Delete {
             table: table.clone(),
             ids: vec![id.clone()],
             valid: valid(*valid_from, *valid_to)?,

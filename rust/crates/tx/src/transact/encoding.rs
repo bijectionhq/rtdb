@@ -65,12 +65,12 @@ mod tests {
         }
     }
 
-    /// A placed delete takes a new tag after every earlier effect's and operation's, so a record or request written
-    /// before it decodes as it did, and one that deletes no placed row encodes as it did (SHARD-v1 §7, N = 1).
+    /// A placed delete's staged effect takes a new tag after every earlier effect's, so a record written before it
+    /// decodes as it did, and its row effect round-trips beside the delete by `_id` (SHARD-v1 §7, N = 1).
     #[test]
     fn a_placed_delete_takes_the_next_tags_and_round_trips() {
         use rtdb_value::{id::{EntityId, Iid}, time::Interval};
-        use super::super::{Op, PlacedEntity};
+        use super::super::{PlacedEntity, RowEffect};
 
         let table = TableRef::new("public", "orders");
         let effect = Effect::DeletePlaced { table: table.clone(), id: EntityId::Integer(1), iid: Iid([7; 16]), valid: Interval::ALL };
@@ -81,11 +81,11 @@ mod tests {
         assert_eq!(encode(&Effect::Delete { table: table.clone(), id: EntityId::Integer(1), valid: Interval::ALL }).unwrap()[0], 1,
             "a delete keeps its tag");
 
-        let op = Op::DeletePlaced { table: table.clone(), rows: vec![PlacedEntity { id: EntityId::Integer(1), locality: EntityId::Integer(9) }], valid: None };
+        let op = RowEffect::DeletePlaced { table: table.clone(), rows: vec![PlacedEntity { id: EntityId::Integer(1), locality: EntityId::Integer(9) }], valid: None };
         let encoded = encode(&op).unwrap();
-        let erase_placed = Op::ErasePlaced { table: table.clone(), rows: Vec::new(), permit_digest: None };
-        assert_eq!(encoded[0], encode(&erase_placed).unwrap()[0] + 1, "the operation's tag follows ErasePlaced's");
-        assert_eq!(format!("{:?}", decode::<Op>(&encoded).unwrap()), format!("{op:?}"));
+        let delete = RowEffect::Delete { table: table.clone(), ids: Vec::new(), valid: None };
+        assert_eq!(encoded[0], encode(&delete).unwrap()[0] + 1, "the placed delete's row effect tag follows Delete's");
+        assert_eq!(format!("{:?}", decode::<RowEffect>(&encoded).unwrap()), format!("{op:?}"));
 
         let reindex = Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(Interval::ALL, 24)])] };
         let encoded = encode(&reindex).unwrap();

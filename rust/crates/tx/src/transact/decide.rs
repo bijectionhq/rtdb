@@ -65,7 +65,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     }
 
     let head = view.cut;
-    let validation = request.ops.is_empty() && request.otherwise.is_empty();
+    let validation = request.then.is_empty() && request.otherwise.is_empty();
     if validation {
         if !features.contains(&LINEARIZABLE) { return Err(feature_required(LINEARIZABLE)); }
     } else if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {
@@ -133,8 +133,8 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         return Err(feature_required(TRANSACT_REQUIRES));
     }
     let ranked_index = crate::transaction_api::RANKED_INDEX_DECLARATIONS;
-    if !features.contains(&ranked_index) && request.ops.iter().chain(&request.otherwise)
-        .any(|op| matches!(op, Op::Declare { change: Declaration::SideIndex(_), .. }))
+    if !features.contains(&ranked_index) && request.then.catalog.iter().chain(&request.otherwise.catalog)
+        .any(|effect| matches!(effect, CatalogEffect::Declare { change: Declaration::SideIndex(_), .. }))
     {
         return Err(feature_required(ranked_index));
     }
@@ -165,12 +165,12 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     }
     if failed.is_empty() {
         let mut then = Candidate::new(view, cut, scope)?;
-        then.execute(&request.ops, &request.key)?;
+        then.execute(&request.then, &request.key)?;
         for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| guard.after()) {
             if !evaluate(guard, &then)? { failed.push(i); }
         }
         if failed.is_empty() {
-            if !request.ops.is_empty() { then.check_constraints()?; }
+            if !request.then.is_empty() { then.check_constraints()?; }
             return Ok((Outcome::Then, then.into_effects()));
         }
     }

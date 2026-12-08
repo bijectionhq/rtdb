@@ -45,12 +45,12 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transact::Window;
+    use crate::transact::{Effects, Window};
 
     fn request(digest: Option<[u8; 32]>) -> Transact {
         Transact {
-            key: vec![7; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops: Vec::new(),
-            otherwise: Vec::new(), requires: Vec::new(), adapter: None, request_digest: digest, request_memory: None, anchor: Default::default(),
+            key: vec![7; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: digest, request_memory: None, anchor: Default::default(),
         }
     }
 

@@ -10,7 +10,7 @@ use rtdb_query::QueryCursor;
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::{TxOp};
 use rtdb_format::derived::KindId;
-use rtdb_tx::transact::{Cell, Declaration, Op, Receipt, Row, ValidTime};
+use rtdb_tx::transact::{CatalogEffect, Cell, Declaration, Effects, Receipt, Row, RowEffect, ValidTime};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 
@@ -98,17 +98,17 @@ fn instant(year: i32, month: u32, day: u32, hour: u32) -> Timestamp {
 fn valid(from: Timestamp, to: Option<Timestamp>) -> Option<ValidTime> {
     Some(ValidTime::Literal(Interval::new(from, to.unwrap_or(Timestamp::MAX)).unwrap()))
 }
-fn put(table: &str, documents: Vec<StructFields<Value>>, valid: Option<ValidTime>) -> Op {
-    Op::Put { table: TableRef::new("public", table), rows: documents.into_iter().map(|document| placed::row(document, valid)).collect(), if_absent: false }
+fn put(table: &str, documents: Vec<StructFields<Value>>, valid: Option<ValidTime>) -> Effects {
+    RowEffect::Put { table: TableRef::new("public", table), rows: documents.into_iter().map(|document| placed::row(document, valid)).collect(), if_absent: false }.into()
 }
 /// Declares the search index `name` over `columns` of `public.<table>`, analysed `simple`.
-fn search_index(table: &str, name: &str, columns: &[&str], history: bool) -> Op {
+fn search_index(table: &str, name: &str, columns: &[&str], history: bool) -> Effects {
     let spec = rtdb_search::SearchSpec {
         analyzer: rtdb_text::Analyzer::Simple,
         history,
     }
     .encode();
-    Op::Declare {
+    CatalogEffect::Declare {
         table: TableRef::new("public", table),
         change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
             name: name.into(),
@@ -118,6 +118,7 @@ fn search_index(table: &str, name: &str, columns: &[&str], history: bool) -> Op 
             spec,
         }),
     }
+    .into()
 }
 
 #[tokio::test]
@@ -229,7 +230,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
             let body: Vec<_> = (0..2).map(|_| words[next() % words.len()]).collect();
             let year = 2020 + (next() % 4) as i32;
             let operation = match next() % 6 {
-                0 => Op::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(id)], valid: valid(instant(year, 1, 1, 0), Some(instant(year + 1, 1, 1, 0))) },
+                0 => RowEffect::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(id)], valid: valid(instant(year, 1, 1, 0), Some(instant(year + 1, 1, 1, 0))) }.into(),
                 1 => put("docs", vec![doc(id, [("body", Value::I64((next() % 100) as i64))])], valid(instant(year, 1, 1, 0), None)),
                 _ => put("docs", vec![doc(id, [("body", text(&body.join(" ")))])], valid(instant(year, 1, 1, 0), Some(instant(year + 1, 6, 1, 0)))),
             };
@@ -476,7 +477,7 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     let operations = entities.iter().enumerate().map(|(offset, id)| {
         let end = instant(1970, 1, 5, if offset % 2 == 1 { 1 } else { 12 });
         put("docs", vec![doc(*id, [("body", text("invoice"))])], valid(instant(1970, 1, 1, 0), Some(end)))
-    }).collect();
+    }).collect::<Vec<_>>();
     assert!(committed(&placed.transact("xtdb", operations).await));
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
@@ -653,7 +654,7 @@ async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_ret
             let year = 2020 + (next() % 3) as i32;
             let from = valid(instant(year, 1, 1, 0), None);
             let operation = match next() % 7 {
-                0 => Op::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(id)], valid: valid(instant(year, 1, 1, 0), Some(instant(year + 1, 1, 1, 0))) },
+                0 => RowEffect::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(id)], valid: valid(instant(year, 1, 1, 0), Some(instant(year + 1, 1, 1, 0))) }.into(),
                 1 => put("docs", vec![doc(id, [("body", Value::I64((next() % 100) as i64))])], from),
                 2 => put("docs", vec![doc(id, [("title", text("untitled"))])], from),
                 _ => put("docs", vec![doc(id, [("body", text(&body.join(" ")))])], from),
@@ -703,7 +704,7 @@ async fn an_index_without_history_answers_past_queries_as_scanning_does_with_no_
         let operations = (0..60usize).flat_map(|id| [(1, 0), (7, 1)].map(|(month, half)| {
             let body = format!("{} {}", words[(id + round + half) % 4], words[(id * 3 + round) % 4]);
             put("docs", vec![doc(id as i64, [("body", text(&body))])], valid(instant(2020 + round as i32, month, 1, 0), None))
-        })).collect();
+        })).collect::<Vec<_>>();
         systems.push(placed.transact("xtdb", operations).await.system_time);
         placed.flush("xtdb").await;
         placed.compact_all("xtdb").await;
@@ -743,7 +744,7 @@ async fn resolved_document_scores_are_unmoved_by_compaction() {
         for id in 0..60 {
             let body: Vec<_> = (0..1 + next() % 5).map(|_| words[next() % words.len()]).collect();
             let operation = match next() % 8 {
-                0 => Op::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(id)], valid: None },
+                0 => RowEffect::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(id)], valid: None }.into(),
                 1 => put("docs", vec![doc(id, [("body", Value::I64((next() % 100) as i64))])], None),
                 2 => put("docs", vec![doc(id, [("title", text("untitled"))])], None),
                 _ => put("docs", vec![doc(id, [("body", text(&body.join(" ")))])], None),

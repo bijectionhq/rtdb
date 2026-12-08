@@ -13,7 +13,7 @@ use rtdb_log::frame_header::FrameStream;
 use rtdb_store::memory::MemoryStore;
 use rtdb_tx::{
     system_time::TimeReq,
-    transact::{Op, Receipt, Transact, TransactState, Window},
+    transact::{CatalogEffect, Effects, Receipt, RowEffect, Transact, TransactState, Window},
 };
 use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
@@ -163,8 +163,8 @@ fn delete(key: &[u8], anchor: Place) -> Transact {
         require: Vec::new(),
         window: Window::default(),
         guards: Vec::new(),
-        ops: vec![Op::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(key.to_vec())], valid: None }],
-        otherwise: Vec::new(),
+        then: vec![RowEffect::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(key.to_vec())], valid: None }].into(),
+        otherwise: Effects::default(),
         requires: Vec::new(),
         adapter: None,
         request_digest: None,
@@ -399,7 +399,7 @@ async fn a_home_only_write_anchored_at_another_shard_s_place_is_refused_definite
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let declare = Transact {
-        ops: vec![Op::Declare { table: TableRef::new("public", "orders"), change: Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        then: vec![CatalogEffect::Declare { table: TableRef::new("public", "orders"), change: Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
         ..delete(b"declare", ONE)
     };
     let refused = home.transact(&[declare]).await;
@@ -420,7 +420,7 @@ async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anc
     let orders = TableRef::new("public", "orders");
     let class = PlacementClass::PlaceBy { column: "_id".into() };
     let declare = Transact {
-        ops: vec![Op::Declare { table: orders.clone(), change: Declaration::Place(class.clone()) }], ..delete(b"declare", Place::Home)
+        then: vec![CatalogEffect::Declare { table: orders.clone(), change: Declaration::Place(class.clone()) }].into(), ..delete(b"declare", Place::Home)
     };
     home.transact(&[declare]).await.remove(0).unwrap();
     let (away, own) = {
@@ -429,12 +429,12 @@ async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anc
         ((0..).find(|id| owner(*id) == ShardId(1)).unwrap(), (0..).find(|id| owner(*id) == ShardId::HOME).unwrap())
     };
     let put = |key: &[u8], ids: &[i64]| Transact {
-        ops: vec![Op::Put {
+        then: vec![RowEffect::Put {
             table: orders.clone(), if_absent: false,
             rows: ids.iter().map(|id| Row {
                 id: EntityId::Integer(*id), valid: None, cells: Default::default(),
             }).collect(),
-        }],
+        }].into(),
         ..delete(key, Place::Home)
     };
 
@@ -444,7 +444,7 @@ async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anc
     assert_eq!(error.context.get("shard"), Some(&1u32.into()));
     assert!(refused[1].is_ok(), "the refusal is the misrouted request's alone: {:?}", refused[1]);
     let delete_away = Transact {
-        ops: vec![Op::Delete { table: orders.clone(), ids: vec![EntityId::Integer(away)], valid: None }], ..delete(b"delete", Place::Home)
+        then: vec![RowEffect::Delete { table: orders.clone(), ids: vec![EntityId::Integer(away)], valid: None }].into(), ..delete(b"delete", Place::Home)
     };
     assert_eq!(home.transact(&[delete_away]).await[0].as_ref().unwrap_err().code, SHARD_MISROUTED,
         "a delete by _id of a table placed by _id lies at its id's place");
@@ -644,7 +644,7 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
         writers.push(database.writer_on(ShardId(shard), epoch, Arc::clone(&database.home) as Arc<dyn ShardPort>).await);
     }
     let declare = Transact {
-        ops: vec![Op::Declare { table: docs.clone(), change: rtdb_tx::transact::Declaration::Place(class.clone()) }],
+        then: vec![CatalogEffect::Declare { table: docs.clone(), change: rtdb_tx::transact::Declaration::Place(class.clone()) }].into(),
         ..delete(b"declare", Place::Home)
     };
     writers[0].transact(&[declare]).await.remove(0).unwrap();
@@ -670,7 +670,7 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
         for (shard, anchor) in anchors.iter().enumerate() {
             let (reply, answer) = tokio::sync::oneshot::channel();
             let request = Transact {
-                ops: vec![Op::Delete { table: docs.clone(), ids: vec![EntityId::Integer(ids[shard][usize::from(round)])], valid: None }],
+                then: vec![RowEffect::Delete { table: docs.clone(), ids: vec![EntityId::Integer(ids[shard][usize::from(round)])], valid: None }].into(),
                 ..delete(&[u8::try_from(shard).unwrap(), round], *anchor)
             };
             routes.dispatch(Job { request: ShardRequest::Plain(request), hops: 0, reply: Reply::Receipt(reply) });
@@ -1019,11 +1019,11 @@ fn timed_declaration(before: i64) -> Transact {
         require: Vec::new(),
         window: Window { not_before: None, before: Some(Timestamp(before)), not_after: None },
         guards: Vec::new(),
-        ops: vec![Op::Declare {
+        then: vec![CatalogEffect::Declare {
             table: TableRef::new("public", "orders"),
             change: rtdb_tx::transact::Declaration::Place(rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }),
-        }],
-        otherwise: Vec::new(),
+        }].into(),
+        otherwise: Effects::default(),
         requires: Vec::new(),
         adapter: None,
         request_digest: None,

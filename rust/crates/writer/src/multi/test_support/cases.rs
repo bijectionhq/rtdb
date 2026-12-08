@@ -27,7 +27,7 @@ macro_rules! writer_case_helpers {
         }
 
         pub(super) fn erase(key: u8, id: i64) -> Transact {
-            request(key, Op::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
+            request(key, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
         }
 
         /// How many `docs` rows `writer`'s head reads, resolved through the same reads a transaction makes.
@@ -115,7 +115,7 @@ macro_rules! writer_case_helpers {
             TableRef::new("public", "docs")
         }
 
-        pub(super) fn request(key: u8, op: Op) -> Transact {
+        pub(super) fn request(key: u8, op: impl Into<Effects>) -> Transact {
             Transact {
                 adapter: None,
                 request_digest: None,
@@ -124,8 +124,7 @@ macro_rules! writer_case_helpers {
                 require: vec![],
                 window: Window::default(),
                 guards: vec![],
-                ops: vec![op],
-                otherwise: vec![],
+                then: op.into(), otherwise: Effects::default(),
                 requires: vec![],
             }
         }
@@ -133,7 +132,7 @@ macro_rules! writer_case_helpers {
         pub(super) fn put(key: u8, id: i64, text: &str) -> Transact {
             request(
                 key,
-                Op::Put {
+                RowEffect::Put {
                     table: table(),
                     rows: vec![Row {
                         id: EntityId::Integer(id),
@@ -156,7 +155,7 @@ macro_rules! writer_case_helpers {
 
         pub(super) fn put_subject(key: u8, flush: usize) -> Transact {
             let mut transact = put(key, i64::from(key) + 1_000, "kept");
-            let Op::Put { rows, .. } = &mut transact.ops[0] else { unreachable!() };
+            let RowEffect::Put { rows, .. } = &mut transact.then.rows[0] else { unreachable!() };
             rows.push(Row {
                 id: EntityId::String(SUBJECT.into()),
                 valid: None,
@@ -209,11 +208,11 @@ macro_rules! writer_case_helpers {
         }
 
         pub(super) fn erasable(key: u8) -> Transact {
-            request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
+            request(key, CatalogEffect::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
         }
 
         /// Writes the adapter row `key` under retry key `retry`, defining the adapter table in the same submission: an
-        /// adapter row is keyed by its place and its binary id, which no native `Op::Put` names.
+        /// adapter row is keyed by its place and its binary id, which no native `RowEffect::Put` names.
         pub(super) async fn put_adapter_key(writer: &mut WriterCore, retry: u8, key: &'static [u8]) {
             use rtdb_tx::adapter_request as adapter;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;

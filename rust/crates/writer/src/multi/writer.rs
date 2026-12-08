@@ -2619,7 +2619,7 @@ mod transact_kind_tests {
         use rtdb_value::id::EntityId;
         use super::super::tests::{put, request, table as native_table};
         assert_eq!(transact_kind(&put(1, 1, "native")), RequestKind::Write);
-        let native_erase = request(2, rtdb_tx::transact::Op::Erase {
+        let native_erase = request(2, rtdb_tx::transact::RowEffect::Erase {
             table: native_table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
         });
         assert_eq!(transact_kind(&native_erase), RequestKind::Write, "a native erase goes through the erasure request");

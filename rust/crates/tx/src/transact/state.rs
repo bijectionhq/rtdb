@@ -540,39 +540,45 @@ pub(super) fn read_keys(
             constrained(meta, &table.table_ref(), &mut keys);
         }
     }
-    for op in request.ops.iter().chain(&request.otherwise) {
-        match op {
-            Op::Put { table, rows: put, .. } => {
-                let column = rows(table).locality_column().map(str::to_owned);
-                keys.extend(put.iter().filter_map(|row| {
-                    let locality = column.as_deref().and_then(|column| match row.cells.get(column) {
-                        Some(Cell::Value(value)) => value.owned_entity_id().ok(),
-                        _ => None,
-                    });
-                    written(table, &row.id, locality.as_ref())
-                }));
-                constrained(meta, table, &mut keys);
+    for branch in [&request.then, &request.otherwise] {
+        for effect in &branch.catalog {
+            match effect {
+                CatalogEffect::Declare {
+                    table,
+                    change: Declaration::Schema(_)
+                        | Declaration::Index(_)
+                        | Declaration::SideIndex(_)
+                        | Declaration::DropIndex(_)
+                        | Declaration::Visibility(_)
+                        | Declaration::Place(_),
+                } => {
+                    keys.insert(whole_table(table));
+                }
+                CatalogEffect::Declare { .. } => {}
             }
-            Op::Delete { table, ids, .. } | Op::Erase { table, ids, .. } => {
-                keys.extend(ids.iter().filter_map(|id| written(table, id, None)));
-                constrained(meta, table, &mut keys);
+        }
+        for effect in &branch.rows {
+            match effect {
+                RowEffect::Put { table, rows: put, .. } => {
+                    let column = rows(table).locality_column().map(str::to_owned);
+                    keys.extend(put.iter().filter_map(|row| {
+                        let locality = column.as_deref().and_then(|column| match row.cells.get(column) {
+                            Some(Cell::Value(value)) => value.owned_entity_id().ok(),
+                            _ => None,
+                        });
+                        written(table, &row.id, locality.as_ref())
+                    }));
+                    constrained(meta, table, &mut keys);
+                }
+                RowEffect::Delete { table, ids, .. } | RowEffect::Erase { table, ids, .. } => {
+                    keys.extend(ids.iter().filter_map(|id| written(table, id, None)));
+                    constrained(meta, table, &mut keys);
+                }
+                RowEffect::ErasePlaced { table, rows: erased, .. } | RowEffect::DeletePlaced { table, rows: erased, .. } => {
+                    keys.extend(erased.iter().filter_map(|row| written(table, &row.id, Some(&row.locality))));
+                    constrained(meta, table, &mut keys);
+                }
             }
-            Op::ErasePlaced { table, rows: erased, .. } | Op::DeletePlaced { table, rows: erased, .. } => {
-                keys.extend(erased.iter().filter_map(|row| written(table, &row.id, Some(&row.locality))));
-                constrained(meta, table, &mut keys);
-            }
-            Op::Declare {
-                table,
-                change: Declaration::Schema(_)
-                    | Declaration::Index(_)
-                    | Declaration::SideIndex(_)
-                    | Declaration::DropIndex(_)
-                    | Declaration::Visibility(_)
-                    | Declaration::Place(_),
-            } => {
-                keys.insert(whole_table(table));
-            }
-            Op::Declare { .. } => {}
         }
     }
     keys

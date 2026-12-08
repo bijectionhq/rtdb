@@ -351,7 +351,7 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     assert_eq!(visible_docs(&child).await, 3, "the inherited row, the child's kept row and its unflushed subject");
 
     cell.at(3_000);
-    parent.transact(request(3, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
+    parent.transact(request(3, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     cell.past_lease();
     child.refresh().await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the parent's erase hides the child's unflushed version before any job runs");
@@ -526,12 +526,12 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
     child.retained_root(None).await.unwrap();
     let before_the_drop = child.applied_head().await.unwrap().cut();
     let held = visible_docs_at(&child, before_the_drop).await;
-    child.transact(request(3, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Drop })).await.unwrap();
+    child.transact(request(3, CatalogEffect::Declare { table: table(), change: rtdb_tx::transact::Declaration::Drop })).await.unwrap();
     child.retained_root(None).await.unwrap();
     drop(child);
 
     cell.at(3_000);
-    parent.transact(request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
+    parent.transact(request(4, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     parent.retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(CHILD).await, before_the_drop).await, held - 1,
         "the dropped table's history as of before the drop no longer reads the erased row");
@@ -850,7 +850,7 @@ fn put_many(key: u8, ids: std::ops::RangeInclusive<i64>) -> Transact {
         valid: None,
         cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8(format!("row {id}"))))]),
     }).collect();
-    request(key, Op::Put { table: table(), rows, if_absent: false })
+    request(key, RowEffect::Put { table: table(), rows, if_absent: false })
 }
 
 /// A sealed data object a root publishes, as stored: its key, its seal and its pages.
@@ -1303,7 +1303,7 @@ fn put_ids(key: u8, ids: &[EntityId]) -> Transact {
         valid: None,
         cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8("kept".into())))]),
     }).collect();
-    request(key, Op::Put { table: table(), rows, if_absent: false })
+    request(key, RowEffect::Put { table: table(), rows, if_absent: false })
 }
 
 /// Each id type an erase can name, as `matching` ids an erase selects and one it leaves.
@@ -1325,7 +1325,7 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.transact(put_ids(1, &[matching.clone(), vec![kept.clone()]].concat())).await.unwrap();
         writer.retained_root(None).await.unwrap();
-        writer.transact(request(2, Op::Erase { table: table(), ids: matching.clone(), permit_digest: None })).await.unwrap();
+        writer.transact(request(2, RowEffect::Erase { table: table(), ids: matching.clone(), permit_digest: None })).await.unwrap();
         writer.retained_root(None).await.unwrap();
         assert_eq!(visible_docs(&writer).await, 1, "{kind}: only the row the erase left reads");
 
@@ -1999,7 +1999,7 @@ async fn an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let written = writer.transact(put_ids(1, &[EntityId::Integer(1), EntityId::Integer(2)])).await.unwrap();
     let written = rtdb_value::coord::TimedCut { basis: written.basis, system_time: written.system_time };
-    writer.transact(request(2, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap();
+    writer.transact(request(2, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap();
     assert_eq!(visible_docs_at(&writer, written).await, 1, "the erased row reads absent as of the write that put it");
 }
 
@@ -2249,9 +2249,9 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
 /// ordered before its re-insert at the same system time, and row 2's after its put.
 fn erase_then_reinsert(key: u8) -> Transact {
     let mut transact = erase(key, 1);
-    transact.ops.extend(put(key, 1, "re-inserted after its erase").ops);
-    transact.ops.extend(put(key, 2, "put before its erase").ops);
-    transact.ops.extend(erase(key, 2).ops);
+    transact.then.rows.extend(put(key, 1, "re-inserted after its erase").then.rows);
+    transact.then.rows.extend(put(key, 2, "put before its erase").then.rows);
+    transact.then.rows.extend(erase(key, 2).then.rows);
     transact
 }
 

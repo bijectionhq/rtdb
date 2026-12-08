@@ -128,7 +128,7 @@ impl<'a> Candidate<'a> {
     }
 
     /// Keys the delete of `id`'s row of `table` (SHARD-v1 §7), and returns the iid its effect deletes a row of a table
-    /// placed by another column at: the place of `locality`, the locality value its [`Op::DeletePlaced`] names; without
+    /// placed by another column at: the place of `locality`, the locality value its [`RowEffect::DeletePlaced`] names; without
     /// one, the iid an earlier write of this decision keyed the row at, and otherwise refused
     /// [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home table's row, and one of a table placed by id, are keyed as
     /// [`Self::key_placed`] keys them, and deleted by `_id`.
@@ -148,7 +148,7 @@ impl<'a> Candidate<'a> {
     }
 
     /// Keys the erase of `id`'s row of `table` (SHARD-v1 §7). A row of a table placed by another column is keyed at the
-    /// place of `locality`, the locality value its [`Op::ErasePlaced`] names; without one it is keyed only where an
+    /// place of `locality`, the locality value its [`RowEffect::ErasePlaced`] names; without one it is keyed only where an
     /// earlier write of this decision keyed it, and otherwise refused [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home
     /// table's row, and one of a table placed by id, are keyed as [`Self::key_placed`] keys them.
     fn key_placed_erase(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<()> {
@@ -230,10 +230,15 @@ impl<'a> Candidate<'a> {
         self.own.entry((table.clone(), id.clone())).or_default()
     }
 
-    pub(super) fn execute(&mut self, ops: &[Op], _request_key: &[u8]) -> Result<()> {
+    /// Applies a branch's catalog effects, then its row effects (Pass E §3.2): a definition takes effect at the
+    /// transaction's start.
+    pub(super) fn execute(&mut self, effects: &Effects, _request_key: &[u8]) -> Result<()> {
         let cut = self.terms();
-        for op in ops {
-            self.execute_op(op, cut)?;
+        for effect in &effects.catalog {
+            self.execute_catalog(effect)?;
+        }
+        for effect in &effects.rows {
+            self.execute_row(effect, cut)?;
         }
         self.fold_tallies()
     }
@@ -242,7 +247,8 @@ impl<'a> Candidate<'a> {
         let cut = self.terms();
         for op in ops {
             match op {
-                super::adapter_resolve::LoweredOp::Op(op) => self.execute_op(op, cut)?,
+                super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect)?,
+                super::adapter_resolve::LoweredOp::Row(effect) => self.execute_row(effect, cut)?,
                 super::adapter_resolve::LoweredOp::EraseVersions { table, id, versions, .. } => {
                     self.erase_definition(table)?;
                     self.remember(table, id)?;
@@ -260,9 +266,9 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()
     }
 
-    fn execute_op(&mut self, op: &Op, cut: Cut) -> Result<()> {
-        match op {
-            Op::Put { table, rows, if_absent } => {
+    fn execute_row(&mut self, effect: &RowEffect, cut: Cut) -> Result<()> {
+        match effect {
+            RowEffect::Put { table, rows, if_absent } => {
                 let definition = self.write_definition(table)?;
                 for row in rows {
                     let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
@@ -273,7 +279,7 @@ impl<'a> Candidate<'a> {
                     self.write(table, row.id.clone(), valid, Some((cells, expires_at)))?;
                 }
             }
-            Op::Delete { table, ids, valid } => {
+            RowEffect::Delete { table, ids, valid } => {
                 let definition = self.write_definition(table)?;
                 if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
                     return Err(labelled_time_error());
@@ -289,7 +295,7 @@ impl<'a> Candidate<'a> {
                     self.write(table, id.clone(), valid, None)?;
                 }
             }
-            Op::DeletePlaced { table, rows, valid } => {
+            RowEffect::DeletePlaced { table, rows, valid } => {
                 let definition = self.write_definition(table)?;
                 if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
                     return Err(labelled_time_error());
@@ -304,32 +310,37 @@ impl<'a> Candidate<'a> {
                     }
                 }
             }
-            Op::Erase { table, ids, .. } => {
+            RowEffect::Erase { table, ids, .. } => {
                 let definition = self.erase_definition(table)?;
                 for id in ids {
                     self.key_placed_erase(table, id, None)?;
                     self.erase_entity(table, id, &definition)?;
                 }
             }
-            Op::ErasePlaced { table, rows, .. } => {
+            RowEffect::ErasePlaced { table, rows, .. } => {
                 let definition = self.erase_definition(table)?;
                 for row in rows {
                     self.key_placed_erase(table, &row.id, Some(&row.locality))?;
                     self.erase_entity(table, &row.id, &definition)?;
                 }
             }
-            Op::Declare { table, change: Declaration::Place(class) } => {
-                self.require_unrestricted()?;
-                validate_table(table)?;
-                self.place(table, class)?;
-            }
-            Op::Declare { table, change } => {
-                self.require_unrestricted()?;
-                self.fold_tallies()?;
-                self.declare(table, change)?;
-            }
         }
         Ok(())
+    }
+
+    fn execute_catalog(&mut self, effect: &CatalogEffect) -> Result<()> {
+        match effect {
+            CatalogEffect::Declare { table, change: Declaration::Place(class) } => {
+                self.require_unrestricted()?;
+                validate_table(table)?;
+                self.place(table, class)
+            }
+            CatalogEffect::Declare { table, change } => {
+                self.require_unrestricted()?;
+                self.fold_tallies()?;
+                self.declare(table, change)
+            }
+        }
     }
 
     /// A put's valid interval, its stored cells (with `_id` and the written basis), and when the table's TTL expires it.

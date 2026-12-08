@@ -88,7 +88,7 @@
         "rust/crates/cell/src/database_handle/transaction.rs"
       ],
       "require": {
-        "the cell guards the supplied resolved effects with the admitted claim": "pub fn guarded\\(self, key: Vec<u8>, claim: Claim,[\\s\\S]*?let\\s+ops\\s*=\\s*self\\.0\\.into_iter\\(\\)\\.map\\(Op::from\\)\\.chain\\(self\\.1\\.into_iter\\(\\)\\.map\\(Op::from\\)\\)\\.collect\\(\\);[\\s\\S]*?guards:\\s+vec!\\[Guard::Unchanged\\(claim\\)\\],\\s+ops,"
+        "the cell guards the supplied resolved effects with the admitted claim": "pub fn guarded\\(self, key: Vec<u8>, claim: Claim,[\\s\\S]*?let\\s+then\\s*=\\s*Effects\\s*\\{\\s*catalog:\\s*self\\.0,\\s*rows:\\s*self\\.1\\s*\\};[\\s\\S]*?guards:\\s+vec!\\[Guard::Unchanged\\(claim\\)\\],\\s+then,"
       }
     },
     {

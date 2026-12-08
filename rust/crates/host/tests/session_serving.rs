@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use rtdb_tx::transaction_api::TRANSACT_REQUIRES;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
+use rtdb_tx::transact::{CatalogEffect, Cell, Effects, Row, RowEffect, Transact, Window};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, value::Value};
 use uuid::Uuid;
@@ -44,7 +44,7 @@ fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
         },
         guards: vec![],
         requires: vec![],
-        ops: vec![Op::Put {
+        then: Effects::rows(vec![RowEffect::Put {
             table: TableRef::new("public", "notes"),
             rows: vec![Row {
                 id: EntityId::Integer(1),
@@ -55,8 +55,8 @@ fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
                 )]),
             }],
             if_absent: false,
-        }],
-        otherwise: vec![],
+        }]),
+        otherwise: Effects::default(),
     }
 }
 
@@ -151,7 +151,7 @@ async fn assigned_query_uses_the_local_cut_and_reports_a_separate_writer_head() 
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
     let mut initial = write(1, "one", None);
-    let Op::Put { rows, .. } = &mut initial.ops[0] else { panic!() };
+    let RowEffect::Put { rows, .. } = &mut initial.then.rows[0] else { panic!() };
     rows.push(Row {
         id: EntityId::Integer(2),
         cells: StructFields::from([("title".into(), Cell::Value(Value::Utf8("other".into())))]),
@@ -333,13 +333,13 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     assert!(driver.write().features().contains(&TRANSACT_REQUIRES));
     let cancel = CancellationToken::new();
     let mut declared = write(1, "declaration", None);
-    declared.ops = vec![Op::Declare {
+    declared.then = CatalogEffect::Declare {
         table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
-    }];
+    }.into();
     assert_eq!(driver.write().transact(declared.into(), &cancel).await.unwrap().outcome, Outcome::Then);
     let labelled = |key, label, id| {
         let mut submission = write(key, "row", None);
-        let Op::Put { rows, .. } = &mut submission.ops[0] else { unreachable!() };
+        let RowEffect::Put { rows, .. } = &mut submission.then.rows[0] else { unreachable!() };
         rows[0].id = EntityId::Integer(id);
         rows[0].valid = Some(Interval::ALL.into());
         rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![label])));
@@ -380,7 +380,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
         version(2, Version::Absent),
     ];
     transaction.guards = vec![version(3, Version::Present)];
-    transaction.otherwise = labelled(5, 1, 4).ops;
+    transaction.otherwise = labelled(5, 1, 4).then;
 
     let refused = driver.write().transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
     assert_eq!(refused.outcome, Outcome::Refused {
@@ -519,9 +519,9 @@ async fn a_historical_read_across_a_definition_change_is_served_at_its_cut() {
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
     clock.store(20, Ordering::Relaxed);
     let mut altered = write(2, "declaration", None);
-    altered.ops = vec![Op::Declare {
+    altered.then = CatalogEffect::Declare {
         table: TableRef::new("public", "notes"), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)),
-    }];
+    }.into();
     assert_eq!(writer.write().transact(altered.into(), &cancellation).await.unwrap().outcome, Outcome::Then);
     clock.store(30, Ordering::Relaxed);
     writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
@@ -534,8 +534,8 @@ async fn a_historical_read_across_a_definition_change_is_served_at_its_cut() {
     }
 }
 
-fn single(key: u8, op: Op) -> Transact {
-    Transact { ops: vec![op], ..write(key, "", None) }
+fn single(key: u8, op: impl Into<Effects>) -> Transact {
+    Transact { then: op.into(), ..write(key, "", None) }
 }
 
 /// The read `reply` admits at `at`, whose statements each open the tables they scan.
@@ -590,7 +590,7 @@ async fn both_heads_serve_an_old_cut_under_the_definition_in_force_there() {
     let cancellation = CancellationToken::new();
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
     clock.store(20, Ordering::Relaxed);
-    let altered = single(2, Op::Declare {
+    let altered = single(2, CatalogEffect::Declare {
         table: TableRef::new("public", "notes"), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)),
     });
     assert_eq!(writer.write().transact(altered.into(), &cancellation).await.unwrap().outcome, Outcome::Then);
@@ -606,12 +606,12 @@ async fn both_heads_serve_an_old_cut_under_the_definition_in_force_there() {
 
 fn note(key: u8, id: i64, title: &str) -> Transact {
     let mut transact = write(key, title, None);
-    if let Op::Put { rows, .. } = &mut transact.ops[0] { rows[0].id = EntityId::Integer(id); }
+    if let RowEffect::Put { rows, .. } = &mut transact.then.rows[0] { rows[0].id = EntityId::Integer(id); }
     transact
 }
 
 fn erase_note(key: u8, id: i64) -> Transact {
-    single(key, Op::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(id)], permit_digest: None })
+    single(key, RowEffect::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(id)], permit_digest: None })
 }
 
 async fn notes_tainted(writer: &Attachment) -> bool {
@@ -992,12 +992,12 @@ async fn both_heads_give_a_scoped_read_the_same_label_filter() {
     cell.create(id).await;
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let declared = single(1, Op::Declare {
+    let declared = single(1, CatalogEffect::Declare {
         table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
     });
     assert_eq!(writer.write().transact(declared.into(), &cancel).await.unwrap().outcome, Outcome::Then);
     let mut labelled = write(2, "row", None);
-    let Op::Put { rows, .. } = &mut labelled.ops[0] else { unreachable!() };
+    let RowEffect::Put { rows, .. } = &mut labelled.then.rows[0] else { unreachable!() };
     rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![1])));
     let raw = writer.write().transact(labelled.into(), &cancel).await.unwrap();
     let scope = ServingScope {

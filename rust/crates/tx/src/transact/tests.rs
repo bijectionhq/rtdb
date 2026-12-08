@@ -87,7 +87,7 @@ fn hex_bytes(hex: &str) -> Vec<u8> {
 fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_request_keeps_its_bytes() {
     use rtdb_value::id::Place;
     let home = Transact {
-        key: vec![4; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops: Vec::new(), otherwise: Vec::new(),
+        key: vec![4; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(), otherwise: Effects::default(),
         requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Place::Home,
     };
     let bytes = home.canonical_request().unwrap();

@@ -43,7 +43,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::transact::{
-    Cell, Decision, Effect, Op, Receipt, Transact, TransactState, TransactionRecord,
+    Cell, Decision, Effect, Receipt, RowEffect, Transact, TransactState, TransactionRecord,
 };
 use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
@@ -890,9 +890,9 @@ fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
         Place::At(prefix)
     };
     let mut places = Vec::new();
-    for op in request.ops.iter().chain(&request.otherwise) {
-        match op {
-            Op::Put { table, rows, .. } => {
+    for effect in request.then.rows.iter().chain(&request.otherwise.rows) {
+        match effect {
+            RowEffect::Put { table, rows, .. } => {
                 let iids = rows_of(table);
                 if iids.class().is_home() {
                     continue;
@@ -908,25 +908,24 @@ fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
                     places.extend(locality.map(|locality| iids.place(&locality)));
                 }
             }
-            Op::Delete { table, ids, .. } | Op::Erase { table, ids, .. } => {
+            RowEffect::Delete { table, ids, .. } | RowEffect::Erase { table, ids, .. } => {
                 let iids = rows_of(table);
                 if iids.class().column() == Some("_id") {
                     places.extend(ids.iter().map(|id| iids.place(id)));
                 }
             }
-            Op::ErasePlaced { table, rows, .. } => {
+            RowEffect::ErasePlaced { table, rows, .. } => {
                 let iids = rows_of(table);
                 if !iids.class().is_home() {
                     places.extend(rows.iter().map(|row| iids.place(&row.locality)));
                 }
             }
-            Op::DeletePlaced { table, rows, .. } => {
+            RowEffect::DeletePlaced { table, rows, .. } => {
                 let iids = rows_of(table);
                 if !iids.class().is_home() {
                     places.extend(rows.iter().filter_map(|row| iids.of(&row.id, Some(&row.locality))).map(|iid| prefix_of(&iid)));
                 }
             }
-            _ => {}
         }
     }
     places
@@ -935,15 +934,13 @@ fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
 /// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a
 /// branch. Home owns all of it.
 pub(super) fn home_only(request: &Transact) -> bool {
-    request.adapter.is_some()
-        || request.ops.iter().chain(&request.otherwise).any(|op| {
-            !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::DeletePlaced { .. } | Op::Erase { .. } | Op::ErasePlaced { .. })
-        })
+    request.adapter.is_some() || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
 }
 
 /// Whether home's own `request` may write a global record of the visible class (V6): anything but puts and deletes,
 /// since an erase masks.
 fn may_gate(request: &Transact) -> bool {
-    request.adapter.is_some()
-        || request.ops.iter().chain(&request.otherwise).any(|op| !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::DeletePlaced { .. }))
+    request.adapter.is_some() || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
+        || request.then.rows.iter().chain(&request.otherwise.rows)
+            .any(|effect| !matches!(effect, RowEffect::Put { .. } | RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. }))
 }

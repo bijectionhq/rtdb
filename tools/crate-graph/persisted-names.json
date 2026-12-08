@@ -1309,6 +1309,7 @@
    "rtdb/decimal-metadata",
    "rtdb/decimal-precision",
    "rtdb/decimal-width",
+   "rtdb/definition-after-rows",
    "rtdb/definition-history-full",
    "rtdb/deployment-admin-principal",
    "rtdb/derived-waiting-full",
@@ -5565,13 +5566,10 @@
    "NotFoundKind::not-found",
    "NotFoundKind::table",
    "Op::Add",
-   "Op::Declare",
    "Op::Define",
    "Op::Delete",
-   "Op::DeletePlaced",
    "Op::Drop",
    "Op::Erase",
-   "Op::ErasePlaced",
    "Op::Put",
    "Op::RowDeadline",
    "OrderKey::Binary",
@@ -8531,6 +8529,14 @@
     "error.code rtdb.format/invalid-memory-trie"
    ],
    "reason": "gate test-only rtdb-format::memory_trie behind #[cfg(test)]"
+  },
+  {
+   "names": [
+    "serde.variant Op::Declare",
+    "serde.variant Op::DeletePlaced",
+    "serde.variant Op::ErasePlaced"
+   ],
+   "reason": "Pass E: tx transact Op retired; its row variants live on RowEffect (same names) and Declare on CatalogEffect; the transaction record is positional bincode versioned by codec RECORD_VERSION 7->8 / ADAPTER_RECORD_VERSION 19->20"
   }
  ]
 }

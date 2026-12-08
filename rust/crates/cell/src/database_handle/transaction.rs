@@ -3,7 +3,7 @@ use std::sync::Arc;
 mod native_request;
 pub use native_request::native_transaction;
 
-use rtdb_tx::transact::{CatalogEffect, Guard, Op, Receipt, RowEffect, Transact, Window};
+use rtdb_tx::transact::{CatalogEffect, Effects, Guard, Receipt, RowEffect, Transact, Window};
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use {
@@ -70,7 +70,7 @@ impl From<Transact> for OrderedTransaction {
 impl OrderedTransaction {
     pub fn from_native(mut request: rtdb_tx::transaction_api::request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
         let anchor = request.anchor.take();
-        let transaction = native_transaction(request, memory);
+        let transaction = native_transaction(request, memory)?;
         Ok(Self(transaction, anchor))
     }
 
@@ -128,10 +128,10 @@ impl ResolvedEffects {
     }
 
     pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
-        let ops = self.0.into_iter().map(Op::from).chain(self.1.into_iter().map(Op::from)).collect();
+        let then = Effects { catalog: self.0, rows: self.1 };
         let mut request = Transact {
-            key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], ops,
-            otherwise: Vec::new(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, anchor: self.2,
+            key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], then,
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, anchor: self.2,
         };
         let bytes = request.canonical_request()?.as_bytes().len();
         request.request_memory = Some(memory.reserve(bytes)?);

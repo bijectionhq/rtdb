@@ -1,10 +1,10 @@
 use super::*;
 
-/// 7: `Op::EraseIids`, `Op::EraseScope` and `Effect::EraseScope` are gone, so every later operation and effect takes
-/// the tag before its version-6 one.
-pub(super) const RECORD_VERSION: u8 = 7;
-/// A record carrying an adapter submission's submit frame beside the transaction; 19 for the same reason as 7.
-pub(super) const ADAPTER_RECORD_VERSION: u8 = 19;
+/// 8: a record's canonical request carries each branch as typed catalog and row effects ([`Effects`]) where version 7
+/// carried one list of operations.
+pub(super) const RECORD_VERSION: u8 = 8;
+/// A record carrying an adapter submission's submit frame beside the transaction; 20 for the same reason as 8.
+pub(super) const ADAPTER_RECORD_VERSION: u8 = 20;
 
 impl TransactionRecord {
     pub fn encode(&self) -> Result<Bytes> {

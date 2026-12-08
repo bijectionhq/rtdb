@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use logkeeper_contract::Lsn;
 use rtdb_log::frame_header::{ContinuingTime, FrameHeader};
 use rtdb_store::ObjectStore as _;
-use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
+use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, Transact, Window};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::{EntityId, TableRef};
 use rtdb_value::ordered::StructFields;
@@ -139,16 +139,16 @@ pub fn request(write: Write, index: usize) -> Option<Transact> {
         cells: StructFields::from([("text".into(), Cell::Value(Value::Utf8(text.into())))]),
     };
     let op = match write {
-        Write::Put(table, id, text) => Op::Put { table: TableRef::new("public", table), rows: vec![row(id, text)], if_absent: false },
-        Write::PutMany(table, ids, text) => Op::Put {
+        Write::Put(table, id, text) => RowEffect::Put { table: TableRef::new("public", table), rows: vec![row(id, text)], if_absent: false },
+        Write::PutMany(table, ids, text) => RowEffect::Put {
             table: TableRef::new("public", table), rows: ids.iter().map(|&id| row(id, text)).collect(), if_absent: false,
         },
-        Write::Delete(table, id) => Op::Delete { table: TableRef::new("public", table), ids: vec![EntityId::Integer(id)], valid: None },
+        Write::Delete(table, id) => RowEffect::Delete { table: TableRef::new("public", table), ids: vec![EntityId::Integer(id)], valid: None },
         Write::Flush | Write::Park => return None,
     };
     Some(Transact {
         adapter: None, request_digest: None, request_memory: None, anchor: rtdb_value::id::Place::Home, key: vec![index as u8 + 1; 16], require: vec![],
-        window: Window::default(), guards: vec![], ops: vec![op], otherwise: vec![], requires: vec![],
+        window: Window::default(), guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
     })
 }
 

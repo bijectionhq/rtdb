@@ -418,7 +418,7 @@ mod tests {
     use rtdb_tx::{
         decide::WriteContext,
         request::{PublicationRequest, SourceStep},
-        transact::{Declaration, Op, Window},
+        transact::{CatalogEffect, Declaration, Effects, RowEffect, Window},
         transaction_api::TIMED_TRANSACT,
     };
     use rtdb_unit_store::ObjectStore;
@@ -444,12 +444,12 @@ mod tests {
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
-            ops: vec![Op::Delete {
+            then: vec![RowEffect::Delete {
                 table: TableRef::new("public", "docs"),
                 ids: vec![EntityId::Binary(b"a".to_vec())],
                 valid: None,
-            }],
-            otherwise: Vec::new(),
+            }].into(),
+            otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: None,
             request_digest: None,
@@ -627,7 +627,7 @@ mod tests {
         head_state.acknowledge(1).unwrap();
 
         let declare = Transact {
-            ops: vec![Op::Declare { table: TableRef::new("public", "docs"), change: Declaration::Erasable }],
+            then: vec![CatalogEffect::Declare { table: TableRef::new("public", "docs"), change: Declaration::Erasable }].into(),
             ..delete(&[2; 16])
         };
         assert!(matches!(

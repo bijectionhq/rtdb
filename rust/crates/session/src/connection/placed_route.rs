@@ -22,7 +22,7 @@
 //! An update moving a row to a place on another shard than the one it reads the row on names both places, the one its
 //! scan reads and the one it assigns, so it is anchored as a cross-shard transaction like any other write spanning
 //! shards. A row of a table placed by a column is keyed by its locality value and `_id` together (SHARD-v1 §7,
-//! `place(4) ‖ HMAC(id)`), so a move is a delete of the row at its old place (`Op::DeletePlaced`) and a put of it at its
+//! `place(4) ‖ HMAC(id)`), so a move is a delete of the row at its old place (`RowEffect::DeletePlaced`) and a put of it at its
 //! new one, decided together: the shard writer takes the old place's shard and the new place's as participants from
 //! the rows the resolved write names, and the move commits on both or on neither (§6).
 //!

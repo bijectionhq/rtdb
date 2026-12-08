@@ -6,7 +6,7 @@ use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use crate::records::{QuarantineRecord, QuarantineStatus, Resume, ScopeRef, Suspension, SuspensionRecord};
 use rtdb_store::memory::MemoryStore;
 use crate::test_support::placed_cell::PlacedCell;
-use rtdb_tx::transact::{Cell as TxCell, Op, Row, Transact, Window};
+use rtdb_tx::transact::{Cell as TxCell, Effects, Row, RowEffect, Transact, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
 
 use super::*;
@@ -46,15 +46,15 @@ impl Fixture {
     }
 }
 
-fn request(key: u8, op: Op) -> Transact {
+fn request(key: u8, op: RowEffect) -> Transact {
     Transact {
         adapter: None, request_digest: None, request_memory: None, anchor: Default::default(), key: vec![key; 16],
-        require: vec![], window: Window::default(), guards: vec![], ops: vec![op], otherwise: vec![], requires: vec![],
+        require: vec![], window: Window::default(), guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
     }
 }
 
 fn put(key: u8, id: i64, text: &str) -> Transact {
-    request(key, Op::Put {
+    request(key, RowEffect::Put {
         table: TableRef::new("public", "docs"),
         rows: vec![Row {
             id: EntityId::Integer(id), valid: None,
@@ -99,7 +99,7 @@ async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_eras
     assert_eq!(fixture.log.head().await.unwrap(), before);
 
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.transact(request(4, Op::Erase {
+    writer.transact(request(4, RowEffect::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
     })).await.unwrap();
     let after = fixture.park(&mut writer).await;
@@ -163,11 +163,11 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
     let restored_to = writer.transact(put(1, 1, "original")).await.unwrap().system_time;
     writer.transact(put(2, 1, "overwritten")).await.unwrap();
     writer.transact(put(3, 2, "deleted")).await.unwrap();
-    writer.transact(request(4, Op::Delete {
+    writer.transact(request(4, RowEffect::Delete {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], valid: None,
     })).await.unwrap();
     writer.transact(put(5, 3, "erased")).await.unwrap();
-    writer.transact(request(6, Op::Erase {
+    writer.transact(request(6, RowEffect::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(3)], permit_digest: None,
     })).await.unwrap();
     let before = fixture.park(&mut writer).await;
@@ -288,7 +288,7 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
             if version == raised.version.0 && cut == fence && held.scope == scope && held.retry_key == key));
 
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.transact(request(3, Op::Erase {
+    writer.transact(request(3, RowEffect::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
     })).await.unwrap();
     let after = fixture.park(&mut writer).await;
@@ -635,7 +635,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert!(!reader.pending_lineage_masks().await.unwrap(), "no ancestor erase mask is pending before the parent erases");
     drop(reader);
 
-    parent_writer.transact(request(3, Op::Erase {
+    parent_writer.transact(request(3, RowEffect::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
     })).await.unwrap();
     fixture.cell.past_lease();

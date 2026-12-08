@@ -1042,7 +1042,7 @@ async fn a_typed_table_holding_rows_is_not_read_as_empty_by_a_visibility_declara
     submit(&mut writer, epoch, write).await;
 
     let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_fold_persisted::meta::Visibility { column: "label".into() });
-    let declared = writer.apply_transaction(&request(2, Op::Declare { table: adapter_table().table_ref(), change: visibility })).await.unwrap();
+    let declared = writer.apply_transaction(&request(2, CatalogEffect::Declare { table: adapter_table().table_ref(), change: visibility })).await.unwrap();
     assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"), "{declared:?}");
 }
 

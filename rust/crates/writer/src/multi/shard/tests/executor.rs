@@ -45,7 +45,7 @@ async fn placed(shards: u32, port: impl Fn(&Database, ShardId) -> Arc<dyn ShardP
         writers.push(writer);
     }
     let declare = Transact {
-        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        then: vec![CatalogEffect::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
         ..delete(b"declare", Place::Home)
     };
     writers[0].transact(&[declare]).await.remove(0).unwrap();
@@ -68,12 +68,12 @@ fn id_on(writer: &ShardWriter, shard: ShardId) -> i64 {
 /// A put of `ids` into `orders`, anchored at `anchor`.
 fn put(key: &[u8], anchor: Place, ids: &[i64]) -> Transact {
     Transact {
-        ops: vec![Op::Put {
+        then: vec![RowEffect::Put {
             table: orders(), if_absent: false,
             rows: ids.iter().map(|id| Row {
                 id: EntityId::Integer(*id), valid: None, cells: Default::default(),
             }).collect(),
-        }],
+        }].into(),
         ..delete(key, anchor)
     }
 }
@@ -380,7 +380,7 @@ async fn cross_shard_batches_feed_census_moments_from_shared_keeper_commit_time(
         writers.push(writer);
     }
     let declare = Transact {
-        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        then: vec![CatalogEffect::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
         ..delete(b"declare", Place::Home)
     };
     writers[0].transact(&[declare]).await.remove(0).unwrap();
@@ -430,7 +430,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     registry.join(&mut home);
 
     let declare = Transact {
-        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        then: vec![CatalogEffect::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
         ..delete(b"declare", Place::Home)
     };
     home.transact(&[declare]).await.remove(0).unwrap();
@@ -478,11 +478,11 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     // Erase both inherited rows on ShardId(1) at t = 35_000 (leaving S = 0 and wrapped-negative M != 0).
     keeper_clock.store(35_000, Ordering::SeqCst);
     let erase_moved = Transact {
-        ops: vec![Op::Erase {
+        then: vec![RowEffect::Erase {
             table: orders(),
             ids: vec![EntityId::Integer(id_move), EntityId::Integer(id_move2)],
             permit_digest: None,
-        }],
+        }].into(),
         ..delete(b"erase-s1", place_of(&shard1, id_move))
     };
     shard1.transact(&[erase_moved]).await.remove(0).unwrap();
@@ -520,15 +520,15 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
 
     keeper_clock.store(50_000, Ordering::SeqCst);
     let move_row = Transact {
-        ops: vec![
-            Op::Delete { table: orders(), ids: vec![EntityId::Integer(id_stay)], valid: None },
-            Op::Put {
+        then: vec![
+            RowEffect::Delete { table: orders(), ids: vec![EntityId::Integer(id_stay)], valid: None },
+            RowEffect::Put {
                 table: orders(), if_absent: false,
                 rows: vec![Row {
                     id: EntityId::Integer(id_on_s2), valid: None, cells: Default::default(),
                 }],
             },
-        ],
+        ].into(),
         ..delete(b"move-row", Place::Home)
     };
     home.transact(&[move_row]).await.remove(0).unwrap();
@@ -645,10 +645,10 @@ async fn a_claim_basis_above_the_deciding_shard_s_head_is_exact_below_the_decisi
 }
 
 /// A home transaction of `ops`, keyed `key`.
-fn at_home(key: &[u8], ops: Vec<Op>) -> Transact { Transact { ops, ..delete(key, Place::Home) } }
+fn at_home(key: &[u8], effects: impl Into<Effects>) -> Transact { Transact { then: effects.into(), ..delete(key, Place::Home) } }
 
 /// A redeclaration of `table`'s history window.
-fn redeclare(table: TableRef) -> Op { Op::Declare { table, change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) } }
+fn redeclare(table: TableRef) -> CatalogEffect { CatalogEffect::Declare { table, change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) } }
 
 /// Review counterexample 1 at N = 2, on shard 1: a redeclaration of the claimed table and a change of the catalog that
 /// home makes between a claim's basis and the decision's `v − 1` fail the claim. Shard 1 folds each as a global record
@@ -748,7 +748,7 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
         writers.push(writer);
     }
     let declare = Transact {
-        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        then: vec![CatalogEffect::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
         ..delete(b"declare", Place::Home)
     };
     writers[0].transact(&[declare]).await.remove(0).unwrap();

@@ -688,7 +688,7 @@ async fn local_recovery_reads_flushed_and_unflushed_transactions_and_retained_ba
 
 #[tokio::test]
 async fn bitemporal_sql_matches_ordered_history_through_flush_compaction_and_restart() {
-    use rtdb_tx::transact::{Op, ValidTime, ValidTimeBound};
+    use rtdb_tx::transact::{RowEffect, ValidTime, ValidTimeBound};
 
     #[derive(Clone, Copy)]
     enum Mutation { Put(i64), Delete, Erase }
@@ -696,17 +696,17 @@ async fn bitemporal_sql_matches_ordered_history_through_flush_compaction_and_res
     struct Event { id: i64, from: i64, to: i64, mutation: Mutation }
 
     impl Event {
-        fn operation(&self) -> Op {
+        fn operation(&self) -> RowEffect {
             let table = TableRef::new("public", "docs");
             let valid = Some(ValidTime::new(ValidTimeBound::Instant(Timestamp(self.from)), ValidTimeBound::Instant(Timestamp(self.to))).unwrap());
             let ids = vec![EntityId::Integer(self.id)];
             match self.mutation {
                 Mutation::Put(value) => {
                     let document = StructFields::from([("_id".into(), Value::I64(self.id)), ("value".into(), Value::I64(value))]);
-                    Op::Put { table, rows: vec![placed::row(document, valid)], if_absent: false }
+                    RowEffect::Put { table, rows: vec![placed::row(document, valid)], if_absent: false }
                 }
-                Mutation::Delete => Op::Delete { table, ids, valid },
-                Mutation::Erase => Op::Erase { table, ids, permit_digest: None },
+                Mutation::Delete => RowEffect::Delete { table, ids, valid },
+                Mutation::Erase => RowEffect::Erase { table, ids, permit_digest: None },
             }
         }
     }
