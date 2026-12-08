@@ -1,10 +1,9 @@
 use crate::unit_store::UnitStore;
 use crate::object_store::reserve_read;
-use rtdb_store::ObservedRead;
 use rtdb_store::ObjectRead;
 use rtdb_store::FrameRange;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-use crate::{ReadPriority, object_store::{ReadReservation, RetainedBytes, ScanRange, ScanRead}};
+use crate::object_store::{ReadReservation, RetainedBytes, ScanRange, ScanRead};
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::Monotonic;
@@ -49,7 +48,6 @@ fn reserve_from(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryRe
 
 pub struct BufferPool {
     store: Arc<UnitStore>,
-    publication: Option<Arc<dyn crate::provider_publication::ProviderPublication>>,
     budget: Arc<CacheBudget>,
     memory: Arc<MemoryBudget>,
     id: u64,
@@ -110,7 +108,6 @@ impl BufferPool {
         let memory = budget.memory().scope();
         Self {
             store,
-            publication: None,
             budget,
             memory,
             id,
@@ -132,7 +129,6 @@ impl BufferPool {
         let store = Arc::new(self.store.with_read_context_source(&source));
         Arc::new(Self {
             store,
-            publication: self.publication.clone(),
             budget: Arc::clone(&self.budget),
             memory: Arc::clone(&self.memory),
             id: self.id,
@@ -155,16 +151,6 @@ impl BufferPool {
 
     /// Bytes charged to this pool, including decoded views and outstanding read leases.
     pub fn pool_retained_bytes(&self) -> usize { self.memory.used_bytes() }
-
-    pub fn with_provider_publication(mut self, publication: Arc<dyn crate::provider_publication::ProviderPublication>) -> Self {
-        self.publication = Some(publication);
-        self
-    }
-
-    pub fn serves_version(&self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion) -> bool {
-        self.publication.as_ref().and_then(|provider| provider.s3_publication_address(key))
-            .is_some_and(|(namespace, path)| version.namespace == namespace && version.key == path)
-    }
 
     pub fn object_store(&self) -> &Arc<UnitStore> { &self.store }
 
@@ -208,64 +194,45 @@ impl BufferPool {
     pub async fn scan_range_with_length(
         &self, key: &ObjectKey, object_length: u64, range: Range<u64>, fallback: &Arc<MemoryBudget>,
     ) -> Result<CacheLease> {
-        self.scan_known_range(key, object_length, None, range, ReadPriority::Interactive, fallback).await
-    }
-
-    pub fn versioned_view_key(&self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion) -> Result<ObjectKey> {
-        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-        use sha2::{Digest, Sha256};
-        const VERSIONED_KEYS: &str = "~rtdb-versioned";
-        let scope = URL_SAFE_NO_PAD.encode(key.as_str());
-        let encoded = serde_json::to_vec(version).map_err(|error| Error::Task(error.to_string()))?;
-        let identity = URL_SAFE_NO_PAD.encode(Sha256::digest(&encoded));
-        ObjectKey::new(format!("{VERSIONED_KEYS}/{scope}/{identity}"))
-    }
-
-    pub async fn scan_versioned_range(
-        &self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion, object_length: u64,
-        range: Range<u64>, fallback: &Arc<MemoryBudget>,
-    ) -> Result<CacheLease> {
-        self.scan_known_range(key, object_length, Some(version), range, ReadPriority::Interactive, fallback).await
+        self.scan_known_range(key, object_length, range, fallback).await
     }
 
     pub async fn scan_frame(
-        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
-        frame: FrameRange, priority: ReadPriority, fallback: &Arc<MemoryBudget>,
+        &self, key: &ObjectKey, length: u64, frame: FrameRange, fallback: &Arc<MemoryBudget>,
     ) -> Result<CacheLease> {
-        self.read_scan_range(key, length, version, frame.range, Some(frame.digest), priority, fallback).await
+        self.read_scan_range(key, length, frame.range, Some(frame.digest), fallback).await
     }
 
-    pub async fn scan_known_range(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
-        range: Range<u64>, priority: ReadPriority, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        self.read_scan_range(key, length, version, range, None, priority, fallback).await
+    pub async fn scan_known_range(&self, key: &ObjectKey, length: u64, range: Range<u64>, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
+        self.read_scan_range(key, length, range, None, fallback).await
     }
 
-    async fn read_scan_range(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
-        range: Range<u64>, digest: Option<[u8; 32]>, priority: ReadPriority, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
+    async fn read_scan_range(&self, key: &ObjectKey, length: u64, range: Range<u64>, digest: Option<[u8; 32]>,
+        fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
         if range.start > range.end || range.end > length {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
         let started = self.budget.monotonic().now();
-        let lease = self.scan_ranges_at_priority(key, length, version, [(range, digest)], priority, fallback)?.next().await
+        let lease = self.scan_ranges_with_digests(key, length, [(range, digest)], fallback)?.next().await
             .ok_or_else(|| Error::Task("scan returned no range".into()))??;
         self.scan_timing.observe(lease.as_slice().len(), self.budget.monotonic().now().saturating_duration_since(started));
         Ok(lease)
     }
 
-    pub fn scan_frames(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
-        frames: impl IntoIterator<Item = FrameRange>, fallback: &Arc<MemoryBudget>) -> Result<BoxStream<'static, Result<CacheLease>>> {
+    pub fn scan_frames(&self, key: &ObjectKey, length: u64, frames: impl IntoIterator<Item = FrameRange>,
+        fallback: &Arc<MemoryBudget>) -> Result<BoxStream<'static, Result<CacheLease>>> {
         let ranges = frames.into_iter().map(|frame| (frame.range, Some(frame.digest)));
-        self.scan_ranges_at_priority(key, length, version, ranges, ReadPriority::Scan, fallback)
+        self.scan_ranges_with_digests(key, length, ranges, fallback)
     }
 
-    pub fn scan_ranges(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
-        ranges: impl IntoIterator<Item = Range<u64>>, fallback: &Arc<MemoryBudget>) -> Result<BoxStream<'static, Result<CacheLease>>> {
+    pub fn scan_ranges(&self, key: &ObjectKey, length: u64, ranges: impl IntoIterator<Item = Range<u64>>,
+        fallback: &Arc<MemoryBudget>) -> Result<BoxStream<'static, Result<CacheLease>>> {
         let ranges = ranges.into_iter().map(|range| (range, None));
-        self.scan_ranges_at_priority(key, length, version, ranges, ReadPriority::Scan, fallback)
+        self.scan_ranges_with_digests(key, length, ranges, fallback)
     }
 
-    fn scan_ranges_at_priority(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
-        ranges: impl IntoIterator<Item = (Range<u64>, Option<[u8; 32]>)>, priority: ReadPriority, fallback: &Arc<MemoryBudget>)
+    fn scan_ranges_with_digests(&self, key: &ObjectKey, length: u64,
+        ranges: impl IntoIterator<Item = (Range<u64>, Option<[u8; 32]>)>, fallback: &Arc<MemoryBudget>)
         -> Result<BoxStream<'static, Result<CacheLease>>> {
         let ranges = ranges.into_iter().map(|(range, digest)| {
             if range.start > range.end || range.end > length {
@@ -277,7 +244,7 @@ impl BufferPool {
             let reservation = reserve_read(bytes, allocation, |bytes| self.reserve(bytes).or_else(|_| reserve_from(fallback, bytes)))?;
             Ok(ScanRange { range, reservation, digest })
         }).collect::<Result<Vec<_>>>()?;
-        let read = ScanRead { priority, key: key.clone(), length, version: version.cloned(), ranges, query_memory: Some(Arc::clone(fallback)) };
+        let read = ScanRead { key: key.clone(), length, ranges, query_memory: Some(Arc::clone(fallback)) };
         let budget = Arc::clone(&self.budget);
         Ok(Arc::clone(&self.store).get_reserved_scan_ranges(read).map(move |result| {
             budget.missed();
@@ -315,20 +282,6 @@ impl BufferPool {
         let bytes = store.read_object(key, ObjectRead::FreshExact(length)).await?;
         let allocation = Arc::new(reservation.finish(bytes)?);
         Ok(CacheLease::new(allocation, 0..length))
-    }
-
-    /// Reopens the recorded publication, checking the provider version on the response that supplies its bytes.
-    pub async fn get_published_exact_or(
-        &self, key: &ObjectKey, length: usize, publication: Option<&rtdb_value::position::PhysicalObjectVersion>, fallback: &Arc<MemoryBudget>,
-    ) -> Result<Option<CacheLease>> {
-        let reservation = self.reserve_exact_read(key, length, fallback)?;
-        self.budget.missed();
-        let ctx = reservation.read_context(&self.read_ctx.current());
-        let store = self.store.with_read_context(&ctx);
-        let observed = store.observe_object(key, ObservedRead::Exact(length)).await?;
-        if observed.version.as_ref() != publication { return Ok(None); }
-        let allocation = Arc::new(reservation.finish(observed.value)?);
-        Ok(Some(CacheLease::new(allocation, 0..length)))
     }
 
     fn reserve_exact_read(&self, key: &ObjectKey, length: usize, fallback: &Arc<MemoryBudget>) -> Result<ReadReservation> {
@@ -420,6 +373,18 @@ mod pool_tests {
         assert!(matches!(cache.get(&key).await, Err(Error::MissingObject(_))));
         unit(&store, "later", b"present").await;
         assert_eq!(cache.get(&key).await.unwrap().as_slice(), b"present");
+    }
+
+    #[tokio::test]
+    async fn a_scan_reads_each_range_of_the_unit_in_order() {
+        let store = crate::memory::writer();
+        let key = unit(&store, "ranges", b"abcdef").await;
+        let pool = BufferPool::new(store, 64, rtdb_effects::system::monotonic());
+        let memory = MemoryBudget::new(64);
+        let leases = pool.scan_ranges(&key, 6, [0..2, 3..6], &memory).unwrap().collect::<Vec<_>>().await;
+        let bytes = leases.into_iter().map(|lease| lease.unwrap().as_slice().to_vec()).collect::<Vec<_>>();
+        assert_eq!(bytes, [b"ab".to_vec(), b"def".to_vec()]);
+        assert!(pool.scan_ranges(&key, 6, [4..7], &memory).is_err(), "a range past the object's length is refused");
     }
 
     #[tokio::test]

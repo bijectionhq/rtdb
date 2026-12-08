@@ -11,7 +11,6 @@ use rtdb_columnar::object_keys::TableSlug;
 use rtdb_store::FrameRange;
 use rtdb_blob::key::ObjectKey;
 use rtdb_read_tiers::cache::ViewKey;
-use rtdb_unit_store::ReadPriority;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 
 /// Index-supplied buffer-pool view keys (Pass L §2, I01-50).
@@ -32,23 +31,7 @@ pub struct PageReader {
     storage: Arc<BufferPool>,
     key: ObjectKey,
     published_size: Option<u64>,
-    publication: Option<VersionedFile>,
     opened: Option<OpenedLayout>,
-}
-
-struct VersionedFile {
-    version: rtdb_value::position::PhysicalObjectVersion,
-    view_key: ObjectKey,
-}
-
-impl VersionedFile {
-    fn for_key(storage: &BufferPool, key: &ObjectKey, published: Option<&rtdb_format::trie::proto::PublishedObjectVersion>) -> Result<Option<Self>> {
-        let Some(version) = published.and_then(|version| version.physical_version()) else { return Ok(None) };
-        if !storage.serves_version(key, &version) {
-            return Ok(None);
-        }
-        Ok(Some(Self { view_key: storage.versioned_view_key(key, &version)?, version }))
-    }
 }
 
 pub struct OpenedLayout {
@@ -67,17 +50,13 @@ impl PageReader {
     pub fn key(&self) -> &ObjectKey { &self.key }
     pub fn opened(&self) -> Option<&OpenedLayout> { self.opened.as_ref() }
     pub fn clear_layout(&mut self) { self.opened = None; }
-    pub fn version(&self) -> Option<&rtdb_value::position::PhysicalObjectVersion> {
-        self.publication.as_ref().map(|file| &file.version)
-    }
 
     pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
-        Self { storage: Arc::clone(storage), key, published_size: None, publication: None, opened: None }
+        Self { storage: Arc::clone(storage), key, published_size: None, opened: None }
     }
 
     pub fn for_trie(storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie) -> Result<Self> {
         let mut reader = Self::new(storage, trie.data_key(slug)?);
-        reader.publication = VersionedFile::for_key(storage, &reader.key, trie.published_files.as_ref().and_then(|files| files.data.as_ref()))?;
         reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid("file-size", error))?);
         Ok(reader)
     }
@@ -136,22 +115,17 @@ impl PageReader {
         Ok(())
     }
 
-    pub async fn read_page(&self, page: usize, priority: ReadPriority, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
+    pub async fn read_page(&self, page: usize, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
         let opened = self.opened.as_ref().expect("the data file is open");
         let range = opened.layout.decoder.page_range(page)?;
-        let version = self.publication.as_ref().map(|publication| &publication.version);
         let bytes = if let Some(directory) = &opened.layout.directory {
             let frame = FrameRange { range, digest: directory.digest(page)? };
-            self.storage.scan_frame(&self.key, opened.layout.file_size, version, frame, priority, memory).await?
+            self.storage.scan_frame(&self.key, opened.layout.file_size, frame, memory).await?
         } else {
-            self.storage.scan_known_range(&self.key, opened.layout.file_size, version, range, priority, memory).await?
+            self.storage.scan_known_range(&self.key, opened.layout.file_size, range, memory).await?
         };
         opened.layout.verify_page(page, &bytes)?;
         Ok(bytes)
-    }
-
-    pub fn view_key(&self) -> &ObjectKey {
-        self.publication.as_ref().map_or(&self.key, |publication| &publication.view_key)
     }
 
     pub async fn open(&mut self, memory: &Arc<MemoryBudget>) -> Result<&OpenedLayout> {
@@ -183,7 +157,7 @@ impl PageReader {
     ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
         let opened = self.opened.as_ref().expect("the data file is open");
         let reader = &opened.layout.decoder;
-        let bytes = self.read_page(page, ReadPriority::Interactive, memory).await?;
+        let bytes = self.read_page(page, memory).await?;
         let bound = opened.layout.page_decode_bound(page, &bytes, include_builder_bound)?;
         let charged = memory.reserve(bound)?;
         let bytes = page_buffer(bytes);
@@ -207,7 +181,7 @@ impl PageReader {
                 opened.layout.verify_page(page, &wire)?;
                 wire
             }
-            None => self.read_page(page, ReadPriority::Scan, memory).await?,
+            None => self.read_page(page, memory).await?,
         };
         let bound = opened.layout.page_decode_bound(page, &wire, true)?;
         let projected = match reader.narrow_put_projection(&selected) {
@@ -228,7 +202,7 @@ impl PageReader {
         self.open(memory).await?;
         let opened = self.opened.as_ref().expect("the data file is open");
         let reader = &opened.layout.decoder;
-        let wire = self.read_page(page, ReadPriority::Interactive, memory).await?;
+        let wire = self.read_page(page, memory).await?;
         if !wire.as_slice().starts_with(expected_metadata) {
             return Err(invalid("page-metadata", "Arrow page header changed after row admission"));
         }
@@ -245,11 +219,9 @@ impl PageReader {
     pub async fn read_range(&self, range: std::ops::Range<u64>, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
         let length = self.published_size
             .or_else(|| self.opened.as_ref().map(|opened| opened.layout.file_size));
-        Ok(match (length, &self.publication) {
-            (Some(length), Some(publication)) => self.storage.scan_versioned_range(
-                &self.key, &publication.version, length, range, memory).await?,
-            (Some(length), None) => self.storage.scan_range_with_length(&self.key, length, range, memory).await?,
-            (None, _) => self.storage.scan_range(&self.key, range, memory).await?,
+        Ok(match length {
+            Some(length) => self.storage.scan_range_with_length(&self.key, length, range, memory).await?,
+            None => self.storage.scan_range(&self.key, range, memory).await?,
         })
     }
 
@@ -366,37 +338,27 @@ impl OpenedTrieMetadata {
     }
 }
 
-fn metadata_publication(storage: &BufferPool, key: &ObjectKey, trie: Option<&CatalogTrie>) -> Result<Option<VersionedFile>> {
-    let published = trie.and_then(|trie| trie.published_files.as_ref()).and_then(|files| files.metadata.as_ref());
-    VersionedFile::for_key(storage, key, published)
-}
-
 pub async fn read_point_directory(
     storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>> {
     let Some((index, length)) = trie.and_then(|trie| trie.run_index.zip(trie.metadata_file_size)) else { return Ok(None); };
     index.validate_length(length)?;
-    let publication = metadata_publication(storage, key, trie)?;
     let bound = PointDirectory::allocation_bound(index.prefix_length as usize)?;
     let charge = memory.reserve(bound)?;
-    let bytes = storage.scan_known_range(key, length, publication.as_ref().map(|file| &file.version), 0..u64::from(index.prefix_length),
-        ReadPriority::Interactive, memory).await?;
+    let bytes = storage.scan_known_range(key, length, 0..u64::from(index.prefix_length), memory).await?;
     index.verify_prefix(bytes.as_slice(), length)?;
     let point = Arc::new(PointDirectory::decode(bytes.as_slice(), Arc::clone(&charge))?);
     Ok(Some((point, charge)))
 }
 
-pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&CatalogTrie>, priority: ReadPriority,
+pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&CatalogTrie>,
     memory: &Arc<MemoryBudget>) -> Result<OpenedTrieMetadata> {
     let length = trie.and_then(|trie| trie.metadata_file_size);
     let index = trie.and_then(|trie| trie.run_index.as_ref());
-    let publication = metadata_publication(storage, &key, trie)?;
-    let view_key = publication.as_ref().map_or(&key, |publication| &publication.view_key);
     let view = index.map_or(VIEW_FILE, |_| VIEW_RUN_METADATA);
-    let (lease, cache_owned) = match (length, &publication, index) {
-        (Some(length), version, _) => (
-            storage.scan_known_range(&key, length, version.as_ref().map(|file| &file.version), 0..length, priority, memory).await?, false),
-        _ => match storage.get(&key).await {
+    let (lease, cache_owned) = match length {
+        Some(length) => (storage.scan_known_range(&key, length, 0..length, memory).await?, false),
+        None => match storage.get(&key).await {
             Ok(lease) => (lease, true),
             Err(rtdb_blob::error::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
             Err(error) => return Err(error.into()),
@@ -417,7 +379,7 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
         (MetadataFile::read_file(file)?, None, reservation)
     };
     let metadata = Arc::new(metadata);
-    Ok(OpenedTrieMetadata { file: metadata, point, _reservation: reservation, key: view_key.clone(), view })
+    Ok(OpenedTrieMetadata { file: metadata, point, _reservation: reservation, key, view })
 }
 
 enum PointRoute<'a> {
@@ -472,7 +434,7 @@ pub async fn route_pages(
             None
         }
         None => {
-            let metadata = read_metadata(storage, metadata_key, Some(trie), ReadPriority::Interactive, memory).await?;
+            let metadata = read_metadata(storage, metadata_key, Some(trie), memory).await?;
             file = file.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
             Some(metadata)
         }
@@ -626,7 +588,7 @@ pub(crate) async fn trie_events_admitted(
     slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(&rtdb_format::metadata::LeafStatistics<'_>) -> bool,
     mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
-    let metadata = read_metadata(storage, trie.metadata_key(slug)?, Some(trie), ReadPriority::Interactive, memory).await?;
+    let metadata = read_metadata(storage, trie.metadata_key(slug)?, Some(trie), memory).await?;
     let mut pages = BTreeSet::new();
     for node in metadata.file.nodes() {
         if let MetadataNode::Leaf { data_page_index, columns } = node && admits(&columns.statistics()?) {
@@ -675,7 +637,7 @@ impl KeyedTrie {
     pub(crate) async fn open(
         storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, trie: &CatalogTrie,
     ) -> Result<Self> {
-        let metadata = read_metadata(storage, trie.metadata_key(slug)?, Some(trie), ReadPriority::Interactive, memory).await?;
+        let metadata = read_metadata(storage, trie.metadata_key(slug)?, Some(trie), memory).await?;
         let mut pages = BTreeMap::<usize, KeyedPage>::new();
         for node in metadata.file.nodes() {
             let MetadataNode::Leaf { data_page_index, columns } = node else { continue };

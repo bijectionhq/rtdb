@@ -963,42 +963,14 @@ impl UnitStore {
         self.get_reserved_scan_range(key, range, reservation).await
     }
 
-    async fn get_reserved_versioned_scan_range(
-        &self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion, length: u64,
-        range: Range<u64>, reservation: ReadReservation,
-    ) -> Result<RetainedBytes> {
-        reservation.check_range(&range)?;
-        if range.end > length {
-            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
-        }
-        let bound = self.with_read_context(&reservation.read_context(&ReadContext::foreground()));
-        let observed = bound.observe_object(key, ObservedRead::Range(range)).await?;
-        if observed.version.as_ref() != Some(version) {
-            return Err(Error::Remote { key: key.to_string(), message: "read did not supply the published object version".into() });
-        }
-        reservation.finish(observed.value)
-    }
-
-    /// Reads exactly the requested provider extent while allowing reuse of cached coverage.
-    async fn get_reserved_exact_scan_range(
-        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
-        range: Range<u64>, reservation: ReadReservation,
-    ) -> Result<RetainedBytes> {
-        match version {
-            Some(version) => self.get_reserved_versioned_scan_range(key, version, length, range, reservation).await,
-            None => self.get_reserved_scan_range_with_length(key, length, range, reservation).await,
-        }
-    }
-
     /// Reads each range of `read` in order, each under its own reservation.
     pub fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {
         use futures::StreamExt;
         futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation, .. }| {
             let key = read.key.clone();
-            let version = read.version.clone();
             let store = Arc::clone(&self);
             async move {
-                store.get_reserved_exact_scan_range(&key, read.length, version.as_ref(), range, reservation).await
+                store.get_reserved_scan_range_with_length(&key, read.length, range, reservation).await
             }
         }).boxed()
     }

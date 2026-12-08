@@ -38,12 +38,6 @@ pub struct ReadReservation {
     scratch: Option<(usize, Arc<rtdb_budget::memory::MemoryReservation>)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadPriority {
-    Interactive,
-    Scan,
-}
-
 pub struct ScanRange {
     pub range: Range<u64>,
     pub reservation: ReadReservation,
@@ -51,10 +45,8 @@ pub struct ScanRange {
 }
 
 pub struct ScanRead {
-    pub priority: ReadPriority,
     pub key: ObjectKey,
     pub length: u64,
-    pub version: Option<rtdb_value::position::PhysicalObjectVersion>,
     pub ranges: Vec<ScanRange>,
     pub query_memory: Option<Arc<rtdb_budget::memory::MemoryBudget>>,
 }

@@ -38,8 +38,7 @@ pub use profile::{
 pub use publish::{Published, publish, publish_file, publish_staged};
 pub use read_lease::ReadLease;
 pub use read_reservation::{
-    ObjectReadAllocation, ReadPriority, ReadReservation, RetainedBytes, ScanFetch, ScanRange,
-    ScanRead, ScanSink, reserve_read,
+    ObjectReadAllocation, ReadReservation, RetainedBytes, ScanRange, ScanRead, reserve_read,
 };
 pub use register::{Register, RegisterState, SwapOutcome};
 pub use spaces::{

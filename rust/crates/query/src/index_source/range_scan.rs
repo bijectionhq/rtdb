@@ -37,9 +37,9 @@ impl RangeFile for PrimaryRangeFile {
         let remaining = ranges.len();
         let length = opened.layout.file_size;
         let pages = if !frames.is_empty() {
-            self.0.storage().scan_frames(self.0.key(), length, self.0.version(), frames, memory)
+            self.0.storage().scan_frames(self.0.key(), length, frames, memory)
         } else {
-            self.0.storage().scan_ranges(self.0.key(), length, self.0.version(), ranges, memory)
+            self.0.storage().scan_ranges(self.0.key(), length, ranges, memory)
         };
         match pages {
             Ok(pages) => Ok(Some(RangeReadBatch { remaining, pages })),
@@ -73,7 +73,7 @@ impl RangeFile for PrimaryRangeFile {
         }
         let remaining = frames.len();
         if remaining < 2 { return Ok(None); }
-        match self.0.storage().scan_frames(self.0.key(), layout.file_size, self.0.version(), frames, memory) {
+        match self.0.storage().scan_frames(self.0.key(), layout.file_size, frames, memory) {
             Ok(pages) => Ok(Some(RangeReadBatch { remaining, pages })),
             Err(rtdb_blob::error::Error::MemoryLimit { .. }) => Ok(None),
             Err(error) => Err(error.into()),

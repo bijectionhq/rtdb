@@ -10,7 +10,6 @@ use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, pa
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanSource, visit_buffered_pages};
-use rtdb_unit_store::ReadPriority;
 
 use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, time::EventOp, id::Iid}, rtdb_columnar::object_keys::{TableSlug, TrieKey}};
@@ -30,8 +29,6 @@ impl ScanSource for IndexScanSource {
         let routed = route_pages(&self.storage, memory, check_cancelled, slug, trie,
             |lower, upper| keys.is_none_or(|keys| keys.intersects(lower, upper))).await?;
         let RoutedPages { mut file, pages, .. } = routed;
-        let point_iid = keys.filter(|keys| keys.len() == 1).and_then(|keys| keys.iter().next());
-        let priority = if point_iid.is_some() && pages.len() == 1 { ReadPriority::Interactive } else { ReadPriority::Scan };
         let mut inspected = 0usize;
         let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns());
         let mut visit_page = |page: usize, batch: &EventBatch, charge: Arc<MemoryReservation>| -> Result<bool> {
@@ -64,7 +61,7 @@ impl ScanSource for IndexScanSource {
             let complete = visit_buffered_pages(pages.keys().copied(), |page| Box::pin(async move {
                 check_cancelled()?;
                 file.storage().record_batch_requested();
-                decode_point_page(file, page, put_columns, priority, memory).await
+                decode_point_page(file, page, put_columns, memory).await
             }), |page, (batch, charge)| {
                 check_cancelled()?;
                 if pages[&page].1.is_some_and(|rows| rows != batch.len()) {
@@ -89,7 +86,7 @@ impl ScanSource for IndexScanSource {
             }
             file.storage().record_batch_requested();
             file.open(memory).await?;
-            let (batch, charge) = decode_point_page(&file, page, put_columns, priority, memory).await?;
+            let (batch, charge) = decode_point_page(&file, page, put_columns, memory).await?;
             let rows = batch.len();
             match preflight_rows {
                 Some(expected) if rows != expected => {
@@ -114,7 +111,7 @@ impl ScanSource for IndexScanSource {
         file = match read_point_directory(&self.storage, &metadata_key, Some(trie), memory).await? {
             Some((point, charge)) => file.with_point_directory(&point, charge)?,
             None => {
-                let metadata = read_metadata(&self.storage, metadata_key, Some(trie), ReadPriority::Interactive, memory).await?;
+                let metadata = read_metadata(&self.storage, metadata_key, Some(trie), memory).await?;
                 file.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?
             }
         };
@@ -152,7 +149,7 @@ impl ScanSource for IndexScanSource {
         &self, slug: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
         admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
     ) -> Result<OpenedRange> {
-        let metadata = read_metadata(&self.storage, trie.metadata_key(slug)?, Some(trie), ReadPriority::Scan, memory).await?;
+        let metadata = read_metadata(&self.storage, trie.metadata_key(slug)?, Some(trie), memory).await?;
         // The scan admits the full file descriptor, including its cache identity.
         admit(std::mem::size_of::<(PageReader, (ObjectKey, rtdb_read_tiers::cache::ViewKey))>())?;
         let file = PageReader::for_trie(&self.storage, slug, trie)?
@@ -165,11 +162,11 @@ impl ScanSource for IndexScanSource {
 
 /// A primary page for a point read, decoded under the query's budget.
 async fn decode_point_page(
-    file: &PageReader, page: usize, put_columns: &[String], priority: ReadPriority, memory: &Arc<MemoryBudget>,
+    file: &PageReader, page: usize, put_columns: &[String], memory: &Arc<MemoryBudget>,
 ) -> Result<(EventBatch, Arc<MemoryReservation>)> {
     let opened = file.opened().expect("the data file is open");
     let reader = &opened.layout.decoder;
-    let wire = file.read_page(page, priority, memory).await?;
+    let wire = file.read_page(page, memory).await?;
     tracing::debug!(target: "rtdb::query::point", extent = %file.key(), page, columns = ?put_columns, "Read point event page");
     let bound = opened.layout.page_decode_bound(page, &wire, true)?;
     let charged = memory.reserve(bound)?;

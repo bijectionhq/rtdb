@@ -17,7 +17,6 @@ pub mod object_store;
 pub mod page_view;
 pub mod passthrough;
 pub mod publication;
-pub mod provider_publication;
 pub mod collection;
 pub mod receipt_seals;
 pub mod retirement;
@@ -29,7 +28,7 @@ pub use rtdb_blob::{
     ReadContextSource, ReadLease,
 };
 pub use object_store::{
-    ObjectReadAllocation, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit,
+    ObjectReadAllocation, ReadReservation, RetainedBytes, SealedPages, StoredUnit,
 };
 
 pub use rtdb_keys::keyrings;

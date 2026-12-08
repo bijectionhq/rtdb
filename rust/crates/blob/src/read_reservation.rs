@@ -33,12 +33,6 @@ pub struct ReadReservation {
     scratch: Option<(usize, Arc<MemoryReservation>)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadPriority {
-    Interactive,
-    Scan,
-}
-
 pub struct ScanRange {
     pub range: Range<u64>,
     pub reservation: ReadReservation,
@@ -46,48 +40,10 @@ pub struct ScanRange {
 }
 
 pub struct ScanRead {
-    pub priority: ReadPriority,
     pub key: ObjectKey,
     pub length: u64,
-    pub version: Option<rtdb_value::position::PhysicalObjectVersion>,
     pub ranges: Vec<ScanRange>,
     pub query_memory: Option<Arc<MemoryBudget>>,
-}
-
-pub type ScanSink = Box<dyn FnMut(Range<u64>, RetainedBytes) -> Result<()> + Send>;
-
-pub struct ScanFetch {
-    pub key: ObjectKey,
-    pub length: u64,
-    pub version: Option<rtdb_value::position::PhysicalObjectVersion>,
-    pub range: Range<u64>,
-    pub ends: Vec<u64>,
-    pub reservation: ReadReservation,
-}
-
-impl ScanFetch {
-    pub fn validate(&self) -> Result<()> {
-        self.reservation.check_range(&self.range)?;
-        if self.range.end > self.length {
-            return Err(Error::InvalidRange {
-                key: self.key.to_string(),
-                start: self.range.start,
-                end: self.range.end,
-                length: self.length,
-            });
-        }
-        let mut start = self.range.start;
-        for end in &self.ends {
-            if *end <= start || *end > self.range.end {
-                return Err(Error::Task("Scan fetch has an invalid frame boundary".into()));
-            }
-            start = *end;
-        }
-        if start != self.range.end {
-            return Err(Error::Task("Scan fetch does not cover its range".into()));
-        }
-        Ok(())
-    }
 }
 
 impl ReadReservation {
