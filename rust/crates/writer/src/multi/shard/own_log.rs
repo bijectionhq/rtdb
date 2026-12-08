@@ -484,7 +484,7 @@ pub async fn merge_own_into_home(
     let adopted = if home_writer.adopted(handoff.place) {
         None
     } else {
-        let frames = tail_across(home_log, port.log().as_ref(), shard, Version(own.since), giver.head().catalog.frontier(), handoff.place).await?;
+        let frames = tail_across(home_log, port.log().as_ref(), shard, Version(own.since), giver.head().catalog().frontier(), handoff.place).await?;
         let tail = copied_within(&frames, unpublished)?;
         let before = home_writer.head().meta.census_fold().clone();
         home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;

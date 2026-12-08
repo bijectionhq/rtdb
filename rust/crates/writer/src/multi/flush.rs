@@ -349,7 +349,7 @@ impl FlushWriter<'_> {
             cut.through(),
             head.live().freeze(cut.hi)?.masking_erased(&erased, &self.database.flush_cut.memory)?,
             Arc::new(head.with_staged_allocations()?),
-            head.snapshot.stats_seed(),
+            head.snapshot().stats_seed(),
             self.database.flush_read().publications(),
             Arc::clone(&self.database.flush_cut.memory),
             Arc::clone(&self.database.store),
@@ -366,7 +366,7 @@ impl FlushWriter<'_> {
     /// of its log alike.
     async fn absorbing_later_erases(&mut self, uploaded: UploadedCut) -> Result<UploadedCut> {
         let state = self.database.state();
-        let catalog = &state.transactions.head().catalog;
+        let catalog = state.transactions.head().catalog();
         let at = state.stream.version(next(state.head)?)?;
         let absorbed: BTreeMap<u32, Version> = uploaded.publications.iter()
             .filter_map(|record| match catalog.decide(at, record) {
@@ -453,7 +453,7 @@ impl FlushWriter<'_> {
     /// and each whose sketch page this writer cannot read. Answers whether it appended one.
     async fn drop_inherited_sketches(&mut self, writer_epoch: AppendAuthority) -> Result<bool> {
         self.database.erasure_work().refresh_ledgers_now().await?;
-        let tables = self.database.state().transactions.head().catalog.sketch_drops(&self.database.ledger_reads.current());
+        let tables = self.database.state().transactions.head().catalog().sketch_drops(&self.database.ledger_reads.current());
         if tables.is_empty() { return Ok(false) }
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::SketchesDropped { tables })?;
         self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
@@ -505,10 +505,10 @@ impl FlushWriter<'_> {
         let t_through = meta.head().system_time;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta);
         let writer_history_floor = 0u64;
-        let catalog = head.catalog.with_fold_meta(&meta)?;
+        let catalog = head.catalog().with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
-            None => Arc::clone(&rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
+            None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let chain = self.database.flush_read().chain_at(through).await?;
@@ -522,7 +522,7 @@ impl FlushWriter<'_> {
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
-        if !self.database.state().transactions.head().catalog.sketch_drops(&self.database.ledger_reads.current()).is_empty() {
+        if !self.database.state().transactions.head().catalog().sketch_drops(&self.database.ledger_reads.current()).is_empty() {
             return Ok(None);
         }
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;
@@ -638,7 +638,7 @@ impl FlushWriter<'_> {
         }
         let (_, newest) = state.root_publishes.as_ref()
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no published root to park on"))?;
-        if !head.catalog.image_complete(newest.root_publish.frontier) || !state.names_newest_root()? {
+        if !head.catalog().image_complete(newest.root_publish.frontier) || !state.names_newest_root()? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The catalog moved past its newest root"));
         }
         let at = self.publish_current_root(writer_epoch).await?;
@@ -665,7 +665,7 @@ impl FlushWriter<'_> {
         }
         match state.root_publishes.clone() {
             Some((_, newest)) => {
-                if !head.catalog.image_complete(newest.root_publish.frontier) || state.names_newest_root()? {
+                if !head.catalog().image_complete(newest.root_publish.frontier) || state.names_newest_root()? {
                     return Ok(None);
                 }
             }
@@ -731,10 +731,10 @@ impl FlushWriter<'_> {
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta);
         let writer_history_floor = 0u64;
         let meta = Arc::clone(&head.meta);
-        let catalog = head.catalog.with_fold_meta(&meta)?;
+        let catalog = head.catalog().with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
-            None => Arc::clone(&rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
+            None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
@@ -803,7 +803,7 @@ impl FlushRead<'_> {
 
     fn reader_lease_floor(&self, meta: &FoldMeta) -> Timestamp {
         let head = self.database.state().transactions.head();
-        let mut history = head.catalog.fold().clone();
+        let mut history = head.catalog().fold().clone();
         history.fold_publish(meta.head().system_time, meta.readable_window(), None);
         history.read_floor()
     }

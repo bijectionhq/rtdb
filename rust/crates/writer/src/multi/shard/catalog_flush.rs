@@ -148,7 +148,7 @@ impl CatalogFlush {
             *unrooted = Some(unrooted.take().map_or_else(|| mark.clone(), |held| held.earliest(&mark)));
         }
         let stores = ShardCutStores { publications: self.publications.clone(), opened: Mutex::default() };
-        let records = flush_cut(&frozen, through, catalog, &stores, &self.memory, head.snapshot.stats_seed()).await?;
+        let records = flush_cut(&frozen, through, catalog, &stores, &self.memory, head.snapshot().stats_seed()).await?;
         let keys = stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok(Written { records, keys, hi: Some(through) })
     }
@@ -176,9 +176,9 @@ impl CatalogFlush {
         let head = writer.head().clone();
         // Derived from the database's id, so a shard's next flush, over a catalog already under its id, keeps it.
         let id = catalog_id(self.database, shard);
-        let catalog = if head.catalog.database_id() == id { head.catalog.as_ref().clone() } else { head.catalog.with_catalog_id(id) };
+        let catalog = if head.catalog().database_id() == id { head.catalog().as_ref().clone() } else { head.catalog().with_catalog_id(id) };
         let catalog = catalog.with_places(Some(places.clone()))?;
-        let head = HeadState { catalog: Arc::new(catalog), ..head };
+        let head = head.with_catalog(Arc::new(catalog));
         let written = self.write(&head, &head.with_staged_allocations()?).await?;
         for keys in &written.keys {
             keys.publish().await?;
@@ -190,7 +190,7 @@ impl CatalogFlush {
         let folded_at = hi.map_or(Version(0), |hi| Version(hi.0.saturating_add(1)));
         let head = Self::fold(head, &written.records, |_| folded_at).await?;
         // No sketch page the root names was taken from an erased value, and every page it names is one it encoded.
-        let drops = head.catalog.sketch_drops(&self.erased());
+        let drops = head.catalog().sketch_drops(&self.erased());
         let head = if drops.is_empty() { head } else {
             let event = CatalogEvent::DropSketches(drops);
             let head = head.make_event_resident(&event).await?;
@@ -201,7 +201,7 @@ impl CatalogFlush {
             Some((version, lsn)) => (version.max(writer.applied_through()), Lsn(lsn.0)),
             None => (writer.applied_through(), Lsn(0)),
         };
-        let catalog = head.catalog.with_fold_meta(head.meta.as_ref())?.with_frontier(frontier, through);
+        let catalog = head.catalog().with_fold_meta(head.meta.as_ref())?.with_frontier(frontier, through);
         // As home's flush: a root whose image leaves a table's last write unflushed, or flushed past the root's frontier,
         // is not published, since the union of exact reads across shard roots assumes every root's image complete.
         if !catalog.image_complete(frontier) {
@@ -212,7 +212,7 @@ impl CatalogFlush {
         let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;
         publication.keys.publish().await?;
         let image = Arc::new(image);
-        writer.rebase(HeadState { catalog: Arc::clone(&image), ..head })?;
+        writer.rebase(head.with_catalog(Arc::clone(&image)))?;
         self.rooted(shard, image);
         Ok(ShardRoot { shard, places, root, frontier, through })
     }
@@ -227,14 +227,14 @@ impl CatalogFlush {
         for keys in &written.keys {
             keys.publish().await?;
         }
-        let since = self.since(ShardId::HOME, &head.catalog);
+        let since = self.since(ShardId::HOME, head.catalog());
         let publication = self.publications.publication();
         // Home's sketch drop is a record of its stream, after its `Publish` records, as today's root appends it. It is
         // read off the head with the publications folded, as the root will name it: a publication registers its table
         // and folds the statistics of the rows it moved, whose sketches may hold a value an inherited erase names.
         // Folded just above the cut's base, as the group's slots will be (a catalog folds a publication only above it).
         let above = written.hi.map_or(Version(0), |hi| Version(hi.0.saturating_add(1)));
-        let drops = Self::fold(head.clone(), &written.records, |_| above).await?.catalog.sketch_drops(&self.erased());
+        let drops = Self::fold(head.clone(), &written.records, |_| above).await?.catalog().sketch_drops(&self.erased());
         let dropping = usize::from(!drops.is_empty());
         let count = written.records.len() + dropping + 2;
         let records = written.records.clone();
@@ -255,7 +255,7 @@ impl CatalogFlush {
             let (beacon, beacon_at) = slots[records.len() + dropping];
             let through = Lsn(beacon_at.0);
             let meta = folded.meta.compact_writer_history(0)?;
-            let catalog = folded.catalog.with_fold_meta(&meta)?;
+            let catalog = folded.catalog().with_fold_meta(&meta)?;
             let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;
             publication.keys.publish().await?;
             let root_publish = RootPublish {
@@ -267,9 +267,9 @@ impl CatalogFlush {
             let mut image = image;
             image.release_stored_bodies();
             let image = Arc::new(image);
-            let floor = FoldImage { readable_from: folded.catalog.fold().readable_from, ..image.fold().clone() };
+            let floor = FoldImage { readable_from: folded.catalog().fold().readable_from, ..image.fold().clone() };
             let catalog = image.with_fold(floor).with_published(root_publish.t_through, meta.readable_window(), folded.meta.oldest_pin());
-            let published = HeadState { catalog: Arc::new(catalog), meta: Arc::new(meta), ..folded };
+            let published = folded.with_catalog(Arc::new(catalog)).with_meta(Arc::new(meta));
             // Each record is a catalog section of its own frame (Pass B); the `Beacon` is an empty entry.
             use rtdb_fold_persisted::sections::{CatalogPublish, RootPublish as RootPublishSection, SketchesDropped};
             let mut appended = records.into_iter().map(|record| rtdb_history::Entry::single(&CatalogPublish(record)))
@@ -299,7 +299,7 @@ impl CatalogFlush {
         match lo {
             Some(lo) if head.meta.witnessed_lo().is_none_or(|folded| folded < lo) => {
                 let meta = head.meta.apply(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed { lo })?;
-                Ok(HeadState { meta: Arc::new(meta), ..head })
+                Ok(head.with_meta(Arc::new(meta)))
             }
             _ => Ok(head),
         }
@@ -311,7 +311,7 @@ impl CatalogFlush {
         if home_writer.shard() != ShardId::HOME {
             return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "Home's catalog holds the root of roots"));
         }
-        let catalog = home_writer.head().catalog.with_shard_roots(roots)?;
+        let catalog = home_writer.head().catalog().with_shard_roots(roots)?;
         home_writer.rebase_catalog(catalog)?;
         self.flush_home(home_writer).await
     }

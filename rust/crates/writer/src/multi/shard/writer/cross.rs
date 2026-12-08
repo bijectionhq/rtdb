@@ -141,7 +141,7 @@ fn not_running(shard: ShardId) -> Anomaly {
 /// a claim's cut is read on every shard (§13 A4), so the database's time at it is the newest of theirs.
 fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeMap<ShardId, BTreeSet<ReadKey>> {
     let placement = head.meta.shard_placement();
-    let placed = |table: &rtdb_value::id::TableRef| !head.snapshot.placement(table).is_home();
+    let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home();
     let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, own]).collect();
     let mut split: BTreeMap<ShardId, BTreeSet<ReadKey>> = BTreeMap::new();
     for key in keys {
@@ -315,7 +315,7 @@ impl ShardWriter {
                 "A timed write runs on one shard; across shards it is refused (SHARD-v1 A3)"));
         }
         let head = self.pipeline.durable().head();
-        let max_l0 = request.tables().iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
+        let max_l0 = request.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
         self.unpublished.admit(request.admission_bytes()?, max_l0)
     }
 

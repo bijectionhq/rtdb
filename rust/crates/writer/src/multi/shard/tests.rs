@@ -404,7 +404,7 @@ async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anc
     home.transact(&[declare]).await.remove(0).unwrap();
     let (away, own) = {
         let head = home.head();
-        let owner = |id: i64| head.meta.shard_placement().owner(head.snapshot.lineage_keys().place_of(&class, &EntityId::Integer(id))).shard;
+        let owner = |id: i64| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id))).shard;
         ((0..).find(|id| owner(*id) == ShardId(1)).unwrap(), (0..).find(|id| owner(*id) == ShardId::HOME).unwrap())
     };
     let put = |key: &[u8], ids: &[i64]| Transact {
@@ -631,7 +631,7 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
     let ids: Vec<Vec<i64>> = {
         let head = writers[0].head();
         (0..4).map(|shard| (0..).filter(|id| {
-            head.meta.shard_placement().owner(head.snapshot.lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == ShardId(shard)
+            head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == ShardId(shard)
         }).take(usize::from(ROUNDS)).collect()).collect()
     };
     let mut lanes = Vec::new();

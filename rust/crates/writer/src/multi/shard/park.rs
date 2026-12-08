@@ -25,7 +25,7 @@ pub async fn merge_for_park(
         merged.push(merge_into_home(home, log, flush, giver, home_writer, root).await?);
     }
     let placement = home.placement();
-    if placement.shards().any(|shard| !placement.ranges_of(shard).is_empty()) || !home_writer.head().catalog.shard_roots().is_empty() {
+    if placement.shards().any(|shard| !placement.ranges_of(shard).is_empty()) || !home_writer.head().catalog().shard_roots().is_empty() {
         return Err(Anomaly::incorrect(TOPOLOGY_INVALID, "A database parks as one shard: every other shard merges into home first"));
     }
     Ok(merged)

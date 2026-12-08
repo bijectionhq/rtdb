@@ -150,7 +150,7 @@ impl ErasureWork<'_> {
     /// which a reader whose view follows its successors from now on reads through the replacement.
     pub(super) async fn follow_successors(&mut self) -> Result<()> {
         let head = self.database.catalogs.following(self.database.state().transactions.head().clone());
-        let resident: Vec<_> = head.catalog.tables().filter(|table| head.catalog.is_resident(table)).cloned().collect();
+        let resident: Vec<_> = head.catalog().tables().filter(|table| head.catalog().is_resident(table)).cloned().collect();
         let followed = head.make_resident(&resident).await?;
         self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?.transactions.rebase(followed)?;
         let pipeline = self.database.write_view().new_pipeline()?;

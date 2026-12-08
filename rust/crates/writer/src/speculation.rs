@@ -138,7 +138,8 @@ impl SpeculativeHead {
         if oldest == 0 { return Ok(()); }
         let compact = |meta: &Arc<FoldMeta>| meta.compact_writer_history(oldest).map(Arc::new);
         let head = self.durable.head().clone();
-        self.durable.rebase(HeadState { meta: compact(&head.meta)?, ..head })?;
+        let meta = compact(&head.meta)?;
+        self.durable.rebase(head.with_meta(meta))?;
         self.update_staged_meta(compact)
     }
 
@@ -205,7 +206,7 @@ impl SpeculativeHead {
 
     /// The first-round keys of `request`.
     pub(crate) fn read_keys(&self, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
-        read_keys_for_write(&self.meta, &self.durable.head().snapshot, request, authority)
+        read_keys_for_write(&self.meta, self.durable.head().snapshot(), request, authority)
     }
 
     fn root(&self) -> HeadState {

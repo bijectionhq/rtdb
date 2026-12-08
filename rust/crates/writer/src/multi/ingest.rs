@@ -284,7 +284,7 @@ impl SourceIngest<'_> {
                 *phase == SourcePhase::Snapshot
                     || *replayed
                     || head
-                        .snapshot
+                        .snapshot()
                         .row_iid(table, id, Some(doc))
                         .map_or(true, |iid| erased.table(table).and_then(|iids| iids.t_e(iid)).is_some())
             }
@@ -299,7 +299,7 @@ impl SourceIngest<'_> {
         let mut writes = Vec::with_capacity(admitted.len() + quarantine.len());
         for (phase, IngestRow { position, write }, replayed) in admitted {
             if let SourceWrite::Put { table, id, doc, .. } = write {
-                let iid = head.snapshot.row_iid(table, id, Some(doc))?;
+                let iid = head.snapshot().row_iid(table, id, Some(doc))?;
                 let removed_by: Vec<&LineageErase> = erases
                     .iter()
                     .filter(|erase| erase.removed(table, id, iid))

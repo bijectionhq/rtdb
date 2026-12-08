@@ -197,7 +197,7 @@ impl ShardWriter {
 
     /// This shard's head over `catalog`, which records the same cut: home's catalog after the root of roots changed.
     pub(crate) fn rebase_catalog(&mut self, catalog: BoundedCatalog) -> Result<()> {
-        let head = HeadState { catalog: Arc::new(catalog), ..self.pipeline.durable().head().clone() };
+        let head = self.pipeline.durable().head().clone().with_catalog(Arc::new(catalog));
         self.rebase(head)
     }
 

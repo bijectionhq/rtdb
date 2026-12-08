@@ -2531,7 +2531,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     assert_eq!((root.shard, root.frontier), (ShardId(1), Version(written)));
     assert_eq!(root.root.name.database_id, rtdb_fold_persisted::catalog::catalog_id(writer.options.database, ShardId(1)),
         "a shard's root is named under its own catalog id");
-    assert_eq!(one.head().catalog.places(), Some(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }][..]));
+    assert_eq!(one.head().catalog().places(), Some(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }][..]));
     assert!(one.head().live().last_writes().is_empty(), "the shard's rows are in its files");
 
     let home_root = flush.publish_roots(&mut runtime.home_writer, vec![root.clone()]).await.unwrap();
@@ -2557,14 +2557,14 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let (_, newest) = reopened.root_publishes.as_ref().unwrap();
     assert_eq!(newest.root_publish.chain, expected, "home's RootPublish carries the frame chain at its beacon");
     assert_ne!(expected, [0; 32]);
-    assert_eq!(reopened.transactions.head().catalog.shard_roots(), &[root.clone()][..]);
-    assert_eq!(reopened.transactions.head().catalog.top_digest().unwrap(), runtime.home_writer.head().catalog.top_digest().unwrap(),
+    assert_eq!(reopened.transactions.head().catalog().shard_roots(), &[root.clone()][..]);
+    assert_eq!(reopened.transactions.head().catalog().top_digest().unwrap(), runtime.home_writer.head().catalog().top_digest().unwrap(),
         "home's writer and a replay of its log hold one catalog");
     let Ok(shard) = Committed::open_shard(&writer.db_log, &writer.catalogs, retention, end, reopened.transactions.head(), ShardId(1)).await else {
         panic!("shard 1 opens from its listed root");
     };
     assert_eq!(shard.transactions.head().cut().basis.position(), written);
-    assert_eq!(shard.transactions.head().catalog.database_id(), root.root.name.database_id);
+    assert_eq!(shard.transactions.head().catalog().database_id(), root.root.name.database_id);
 }
 
 
@@ -2595,12 +2595,12 @@ async fn a_shard_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
     // A batch touch of `docs` no file covers leaves the shard's last write past what any flush wrote.
     let head = one.head().clone();
     let at = Version(written + 1);
-    let touched = head.catalog.step(at, &CatalogEvent::BatchTouch { tables: vec![TableRef::new("public", "docs")], at }).unwrap();
+    let touched = head.catalog().step(at, &CatalogEvent::BatchTouch { tables: vec![TableRef::new("public", "docs")], at }).unwrap();
     assert!(!touched.image_complete(at));
-    one.rebase(HeadState { catalog: Arc::new(touched), ..head }).unwrap();
+    one.rebase(head.with_catalog(Arc::new(touched))).unwrap();
     let refused = flush.flush(&mut one, at).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/shard-image-incomplete");
-    assert!(!one.head().catalog.image_complete(at), "a refused flush leaves the shard's head as it was");
+    assert!(!one.head().catalog().image_complete(at), "a refused flush leaves the shard's head as it was");
 }
 
 /// A shard's flush masks a row the lineage chain erased out of the file it writes, while a row no erase names stays,
@@ -2626,7 +2626,7 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     let docs = TableRef::new("public", "docs");
     let (erased_id, kept_id) = (EntityId::Binary(b"erased".to_vec()), EntityId::Binary(b"kept".to_vec()));
     let head = runtime.home_writer.head().clone();
-    let rows = rtdb_keys::lineage::RowIids::new(head.snapshot.lineage_keys().table(&docs), head.snapshot.placement(&docs).clone());
+    let rows = rtdb_keys::lineage::RowIids::new(head.snapshot().lineage_keys().table(&docs), head.snapshot().placement(&docs).clone());
     let iid = rows.of(&erased_id, None).unwrap();
     // Another database of the chain erased the row through every version: the erase is inherited, so it names the
     // table's sketches too.
@@ -2653,7 +2653,7 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     assert!(matches!(kept.first().map(|event| &event.operation), Some(rtdb_format::event::StoredOperation::Delete)),
         "a row no erase names stays: {kept:?}");
 
-    assert!(!flush.drops_sketches(&runtime.home_writer.head().catalog), "the root's catalog dropped the erased table's sketches");
+    assert!(!flush.drops_sketches(runtime.home_writer.head().catalog()), "the root's catalog dropped the erased table's sketches");
     let end = writer.db_log.head().await.unwrap();
     let mut records = writer.db_log.records(Lsn(before.0 + 1)..=end);
     let mut group = Vec::new();
@@ -3009,7 +3009,7 @@ async fn a_split_under_load_reroutes_the_moved_places_writes_to_the_receiver() {
     let receiver = sharded.writer(ShardId(1)).unwrap();
     assert!(receiver.adopted(handoff.place), "the receiver adopted the giver's tail through the Place");
     assert!(receiver.applied_through() > handoff.place, "the moved places' writes after the Place ran on the receiver");
-    assert!(receiver.head().catalog.places().is_some());
+    assert!(receiver.head().catalog().places().is_some());
     assert_eq!(sharded.roots().iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)],
         "home's root of roots lists the receiver's first root");
     assert_eq!(writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.err().map(|error| error.code),

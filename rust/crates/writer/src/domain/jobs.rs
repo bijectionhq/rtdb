@@ -250,8 +250,8 @@ impl DomainStorage {
     {
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(()); };
         let head = value.head()?;
-        let base = head.catalog.at();
-        let publisher = &db_writer.planned(self.ledger_mark(db_id, &head.catalog).await?);
+        let base = head.catalog().at();
+        let publisher = &db_writer.planned(self.ledger_mark(db_id, head.catalog()).await?);
         let basis = value.snapshot().tx_basis().map_or(i64::MIN, |basis| basis.tx_id.0);
         let publication = self.publication(db_id, root, head.meta.lineage_id());
         for (kind, builder) in self.artefact_builders(db_id, &publication.store)? {
@@ -286,7 +286,7 @@ impl DomainStorage {
         let Some(artefact) = jobs.into_iter().find(|offered| &offered.definition.table == table && job.names_artefact(offered)) else {
             return Ok(None);
         };
-        let base = value.head()?.catalog.at();
+        let base = value.head()?.catalog().at();
         let captured = Captured::new(cancellation);
         let built = builder.build_derived(&artefact, ArtefactSource::Stored, &value, base, &captured, &captured.stop).await;
         captured.take(built.map(drop))

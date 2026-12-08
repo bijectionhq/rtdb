@@ -61,7 +61,7 @@ fn home_port(database: &Database, _: ShardId) -> Arc<dyn ShardPort> { Arc::clone
 fn id_on(writer: &ShardWriter, shard: ShardId) -> i64 {
     let head = writer.head();
     let class = PlacementClass::PlaceBy { column: "_id".into() };
-    (0..).find(|id| head.meta.shard_placement().owner(head.snapshot.lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == shard)
+    (0..).find(|id| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == shard)
         .unwrap()
 }
 
@@ -128,7 +128,7 @@ async fn commits_across(shards: u32, coordinator: usize) {
     let anchor = Place::At({
         let head = writers[coordinator].head();
         let class = PlacementClass::PlaceBy { column: "_id".into() };
-        match head.snapshot.lineage_keys().place_of(&class, &EntityId::Integer(ids[coordinator])) {
+        match head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(ids[coordinator])) {
             Place::At(prefix) => prefix,
             Place::Home => panic!("a placed row lies at a place"),
         }
@@ -396,10 +396,10 @@ async fn cross_shard_batches_feed_census_moments_from_shared_keeper_commit_time(
     keeper_clock.store(80_000, Ordering::SeqCst);
     let ids2 = [
         (ids1[0] + 1..).find(|id| writers[0].head().meta.shard_placement().owner(
-            writers[0].head().snapshot.lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)),
+            writers[0].head().snapshot().lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)),
         ).shard == ShardId::HOME).unwrap(),
         (ids1[1] + 1..).find(|id| writers[0].head().meta.shard_placement().owner(
-            writers[0].head().snapshot.lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)),
+            writers[0].head().snapshot().lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)),
         ).shard == ShardId(1)).unwrap(),
     ];
     writers[0].transact(&[put(b"x2", Place::Home, &ids2)]).await.remove(0).unwrap();
@@ -437,7 +437,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
 
     let class = PlacementClass::PlaceBy { column: "_id".into() };
     let moved_range = PlacedRange::from(&quarter(0x40));
-    let place_of = |writer: &ShardWriter, id: i64| writer.head().snapshot.lineage_keys().place_of(&class, &EntityId::Integer(id));
+    let place_of = |writer: &ShardWriter, id: i64| writer.head().snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id));
     let id_stay = (0..).find(|&id| !moved_range.holds(place_of(&home, id))).unwrap();
     let id_move = (0..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
     let id_move2 = ((id_move + 1)..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
@@ -574,7 +574,7 @@ impl ClaimVerifier for AtBasis {
 
 /// The iid of `orders` row `id`, by `writer`'s lineage keys and placement.
 fn iid_of(writer: &ShardWriter, id: i64) -> rtdb_value::id::Iid {
-    let keys = writer.head().snapshot.lineage_keys();
+    let keys = writer.head().snapshot().lineage_keys();
     let id = EntityId::Integer(id);
     keys.table(&orders()).at(keys.place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &id), &id)
 }

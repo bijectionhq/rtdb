@@ -83,7 +83,7 @@ pub(super) fn placed<'a>(
 /// every prefix; a footprint that names no regions spans the whole database.
 fn within(evidence: &ClaimEvidence, head: &HeadState, shard: ShardId) -> bool {
     let placement = head.meta.shard_placement();
-    let placed = |table: &TableRef| !head.snapshot.placement(table).is_home();
+    let placed = |table: &TableRef| !head.snapshot().placement(table).is_home();
     let Some(regions) = evidence.footprint.regions() else {
         return shard == ShardId::HOME && owns_every_prefix(placement, shard);
     };

@@ -463,7 +463,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(fork.catalog_owner(), CHILD);
     assert_eq!(fork.depth, 0);
     assert_eq!(birth.depth().unwrap(), 0);
-    let parent_files = table_files(&parked.head().catalog, &adapter_table().table_ref()).await;
+    let parent_files = table_files(parked.head().catalog(), &adapter_table().table_ref()).await;
     assert!(!parent_files.is_empty());
     put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
@@ -495,7 +495,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     ]);
     assert_eq!(census.aggregate.ungrouped(), recount(b"left/free"), "the range holds no definition or index entry");
     assert_eq!(cold_head.meta.census_aggregate(), &census.aggregate);
-    let child_files = table_files(&cold_child.head().catalog, &adapter_table().table_ref()).await;
+    let child_files = table_files(cold_child.head().catalog(), &adapter_table().table_ref()).await;
     assert!(!child_files.is_empty());
     assert!(child_files.iter().all(|file| !parent_files.contains(file)));
     assert!(present(&cell, &parent_files).await);

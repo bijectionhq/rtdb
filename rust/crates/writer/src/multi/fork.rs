@@ -112,8 +112,8 @@ impl Forks<'_> {
         let head = open_fork(child, fork.parent, pin, fork.birth_time, &self.database.catalogs).await?;
         let head = self.database.erasure().masked(&head);
         let through = Version(fork.at);
-        let empty = head.catalog.empty_fork_image();
-        let mut catalog = empty.with_fold(head.catalog.fold().clone()).step(through, &CatalogEvent::Advance)
+        let empty = head.catalog().empty_fork_image();
+        let mut catalog = empty.with_fold(head.catalog().fold().clone()).step(through, &CatalogEvent::Advance)
             .map_err(|error| Anomaly::fault("rtdb/fork-catalog", format!("The fork catalog could not start at its cut: {error:?}")))?;
         // Epoch zero keeps uploads covered until this reserved child first registers a writer's root or is disposed.
         let units = match staging {
@@ -128,7 +128,7 @@ impl Forks<'_> {
         let memory = &self.database.catalogs.memory;
         let meta = head.meta.materialized_through(fork.at).truncate_census_registers(cut.basis.position());
         let mut birth_census = census::MaterializedCensus::new(&meta, cut);
-        for table in head.catalog.tables() {
+        for table in head.catalog().tables() {
             if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
                 continue;
             }
@@ -136,9 +136,9 @@ impl Forks<'_> {
                 &head, &self.database.buffers, memory, table, filter, cut.basis.position(), cut.system_time,
             ).await?;
             if rows.row_count() == 0 { continue; }
-            birth_census.add(&head.meta, head.snapshot.lineage_keys(), &rows, memory)?;
+            birth_census.add(&head.meta, head.snapshot().lineage_keys(), &rows, memory)?;
             let (keys, output) = units.publication(tag.clone());
-            let file = crate::flush_cut::write_l0(&rows, Vec::new(), through, &output, memory, head.snapshot.stats_seed(), &mut crate::flush_cut::FreshNames::new()).await?;
+            let file = crate::flush_cut::write_l0(&rows, Vec::new(), through, &output, memory, head.snapshot().stats_seed(), &mut crate::flush_cut::FreshNames::new()).await?;
             keys.publish().await?;
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
         }
@@ -199,7 +199,7 @@ impl Forks<'_> {
         };
         let tag = rtdb_unit_store::collection::WriterUploadTag::new(tag_store, child, Some(0));
         let (keys, output) = units.publication(tag);
-        let (root, _) = write_root(&head.image()?, &head.catalog, rtdb_value::coord::Lsn(fork.at), &output).await?;
+        let (root, _) = write_root(&head.image()?, head.catalog(), rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;
         fork.shared = Some(CappedFork { owner: child, digest: root.digest, time });
         ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
@@ -258,8 +258,8 @@ impl Forks<'_> {
                 .chain(edge.map(|edge| edge.predecessor.through.0)).max();
             let Some(at) = at else { return Ok(false) };
             let writer_epoch = self.database.authority()?;
-            if rtdb_maintenance::capped_files_remain(&head.catalog, at).await?
-                || edge.is_some() && rtdb_maintenance::inherited_files_remain(&head.catalog).await?
+            if rtdb_maintenance::capped_files_remain(head.catalog(), at).await?
+                || edge.is_some() && rtdb_maintenance::inherited_files_remain(head.catalog()).await?
             {
                 return Ok(true);
             }
@@ -352,7 +352,7 @@ impl<'a> ForkHistory<'a> {
     /// Reads the folded head and its batch times, with no flush and no hold.
     pub async fn restorable_range(&self) -> Result<RestorableRange> {
         let head = self.database.state().transactions.head().clone();
-        Ok(rtdb_fold_persisted::persisted::history::restorable_range(&head, head.catalog.fold().read_floor()))
+        Ok(rtdb_fold_persisted::persisted::history::restorable_range(&head, head.catalog().fold().read_floor()))
     }
 
     /// The floor a keeper witness permits a parked collector to publish.
@@ -367,7 +367,7 @@ impl<'a> ForkHistory<'a> {
         let state = self.database.state();
         let head = state.transactions.head();
         let oldest_pin = head.meta.live_pins(witnessed).map(|(_, pin)| pin.time).min();
-        let mut history = head.catalog.fold().clone();
+        let mut history = head.catalog().fold().clone();
         history.fold_publish(through, window, oldest_pin);
         let time = history.read_floor();
         let mut position = if time == Timestamp::MIN { 0 } else {
@@ -532,7 +532,7 @@ impl Forks<'_> {
     /// `rtdb/history-window` below [`ForkHistory::restorable_range`].
     async fn fork_cap(&self, from: ForkFrom) -> Result<Option<Timestamp>> {
         let head = self.database.state().transactions.head();
-        rtdb_fold_persisted::persisted::history::fork_cap(head, &self.database.buffers, from, head.catalog.fold().read_floor()).await
+        rtdb_fold_persisted::persisted::history::fork_cap(head, &self.database.buffers, from, head.catalog().fold().read_floor()).await
     }
 }
 

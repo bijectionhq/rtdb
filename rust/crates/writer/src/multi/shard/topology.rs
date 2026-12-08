@@ -180,7 +180,7 @@ pub async fn take_back(
     if receiver.adopted(handoff.place) {
         return Ok(None);
     }
-    let frames = log.tail(handoff.giver, giver.head().catalog.frontier(), handoff.place).await?;
+    let frames = log.tail(handoff.giver, giver.head().catalog().frontier(), handoff.place).await?;
     let before = receiver.head().meta.census_fold().clone();
     receiver.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
     let root = giver_root.map(|root| root.root.digest);
@@ -204,7 +204,7 @@ pub fn retire(giver: ShardWriter, roots: &mut ShardWriter) -> Result<TransactSta
     }
     let shard = giver.shard();
     let dropped = {
-        let catalog = &roots.head().catalog;
+        let catalog = roots.head().catalog();
         catalog.shard_roots().iter().any(|root| root.shard == shard).then(|| {
             catalog.with_shard_roots(catalog.shard_roots().iter().filter(|root| root.shard != shard).cloned().collect())
         })

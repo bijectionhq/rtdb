@@ -27,7 +27,7 @@ impl ShardFlush for RootAt {
 }
 
 fn listed_root(head: &HeadState, shard: ShardId, frontier: Version) -> ShardRoot {
-    let catalog_id = rtdb_fold_persisted::catalog::shard_catalog_id(head.catalog.database_id(), shard);
+    let catalog_id = rtdb_fold_persisted::catalog::shard_catalog_id(head.catalog().database_id(), shard);
     ShardRoot {
         shard, places: vec![quarter(0x40)],
         root: ObjectRef { name: root_name(catalog_id, rtdb_value::coord::Lsn(frontier.0)), digest: [7; 32] },
@@ -217,16 +217,16 @@ async fn a_database_of_two_shards_merges_into_home_to_park_and_wakes_at_one_shar
     ok(one.transact(&[delete(b"a", ONE)]).await);
     let listed = ShardRoot {
         shard: ShardId(1), places: vec![quarter(0x40)],
-        root: ObjectRef { name: root_name(home.head().catalog.database_id(), rtdb_value::coord::Lsn(1)), digest: [7; 32] },
+        root: ObjectRef { name: root_name(home.head().catalog().database_id(), rtdb_value::coord::Lsn(1)), digest: [7; 32] },
         frontier: Version(1), through: rtdb_value::coord::Lsn(1),
     };
-    let catalog = home.head().catalog.with_shard_roots(vec![listed.clone()]).unwrap();
+    let catalog = home.head().catalog().with_shard_roots(vec![listed.clone()]).unwrap();
     home.rebase_catalog(catalog).unwrap();
 
     let merged = merge_for_park(&database.home, database.log.as_ref(), &NoFlush::default(), &mut home, vec![one], &[listed]).await.unwrap();
     assert_eq!(merged.len(), 1);
     assert!(database.home.placement().ranges_of(ShardId(1)).is_empty());
-    assert!(home.head().catalog.shard_roots().is_empty(), "the root of roots drops the merged shard");
+    assert!(home.head().catalog().shard_roots().is_empty(), "the root of roots drops the merged shard");
 
     let frames = database.log.frames();
     let (_, last) = frames.last().unwrap();
@@ -285,7 +285,7 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
     assert_eq!(roots.len(), 1);
     assert!(roots[0].frontier >= c, "every shard reaches the fork's version");
 
-    let child = child_catalog(&home.head().catalog, roots.clone()).unwrap();
+    let child = child_catalog(home.head().catalog(), roots.clone()).unwrap();
     assert_eq!(child.shard_roots(), &roots[..], "the child's catalog lists each parent shard's root");
     assert_eq!(child.places(), None, "the child is born at one shard, owning every place");
     assert!(database.log.frames().iter().all(|(_, frame)| !matches!(frame.record, Record::Shard(ShardRecord::Adopted { .. }))),
@@ -293,7 +293,7 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
 
     let alone = Database::new();
     let parent = alone.writer(ShardId::HOME, HOME_EPOCH.0).await;
-    let image = child_catalog(&parent.head().catalog, Vec::new()).unwrap();
+    let image = child_catalog(parent.head().catalog(), Vec::new()).unwrap();
     assert!(image.shard_roots().is_empty() && image.places().is_none(), "a fork of one shard is today's");
     assert!(roots_for_fork(&alone.home.placement(), &RootAt, &mut [], &[], Version(1)).await.unwrap().is_empty());
 }

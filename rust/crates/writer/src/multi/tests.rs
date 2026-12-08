@@ -217,7 +217,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     let staged = rtdb_fold_persisted::live::StagedWrite::new(key, head.live().latest_completed_tx(), Default::default())
         .unwrap();
     let live = head.live().apply(&staged).unwrap();
-    let head = HeadState::from_parts(head.catalog.as_ref().clone(), Arc::clone(&head.meta), live, head.snapshot.lineage_keys().clone()).unwrap();
+    let head = HeadState::from_parts(head.catalog().as_ref().clone(), Arc::clone(&head.meta), live, head.snapshot().lineage_keys().clone()).unwrap();
 
     assert!(head.live().last_writes().is_empty());
     assert!(writer.flush_cut.due(&head, key.system_time, super::flush::Trigger::Park));
@@ -225,7 +225,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         2,
         head.live().freeze(key).unwrap(),
         Arc::new(head.with_staged_allocations().unwrap()),
-        head.snapshot.stats_seed(),
+        head.snapshot().stats_seed(),
         writer.flush_read().publications(),
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         Arc::clone(&writer.store),
@@ -618,7 +618,7 @@ async fn a_fork_childs_read_of_one_table_loads_only_that_tables_files() {
 
     cell.child(DATABASE, at, root).await;
     let child = cell.writer(CHILD, 1).await;
-    let resident = |child: &WriterCore| (child.head().catalog.is_resident(&table()), child.head().catalog.is_resident(&notes));
+    let resident = |child: &WriterCore| (child.head().catalog().is_resident(&table()), child.head().catalog().is_resident(&notes));
     assert_eq!(resident(&child), (false, false), "the child opens with none of the parent's tables loaded");
     assert_eq!(visible_docs(&child).await, 1);
     assert_eq!(resident(&child), (true, false), "reading docs loads docs, and not notes");
@@ -831,7 +831,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     writer.apply_transaction(&put(4, 4, "after")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let tainted = |writer: &WriterCore| {
-        let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+        let catalog = Arc::clone(writer.state().transactions.head().catalog());
         async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
     };
     assert_eq!(tainted(&writer).await, 1, "the level-1 file admitted before the erase may hold its rows");
@@ -1024,11 +1024,11 @@ async fn a_flush_writes_its_rows_statistics_to_the_stats_and_sketch_pages_and_a_
     }
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let head = writer.head();
-    let stats = head.catalog.table_catalog().metadata(&table()).expect("the flush counted the table").clone();
+    let stats = head.catalog().table_catalog().metadata(&table()).expect("the flush counted the table").clone();
     assert_eq!(stats.row_count, 3);
     assert!(!stats.hlls.is_empty(), "the flush sketched the table's columns");
     let follower = cell.reader(DATABASE).await;
-    assert_eq!(follower.head().catalog.table_catalog().metadata(&table()), Some(&stats));
+    assert_eq!(follower.head().catalog().table_catalog().metadata(&table()), Some(&stats));
     assert_eq!(follower.head().image().unwrap().top_digest().unwrap(), head.image().unwrap().top_digest().unwrap());
 }
 
@@ -1040,7 +1040,7 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
     writer.apply_transaction(&put_subject(1, 0)).await.unwrap();
     writer.apply_transaction(&put(2, 2, "kept")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-    let sketches = |writer: &WriterCore| writer.head().catalog.table_catalog().metadata(&table()).map(|meta| meta.hlls.clone());
+    let sketches = |writer: &WriterCore| writer.head().catalog().table_catalog().metadata(&table()).map(|meta| meta.hlls.clone());
     assert!(sketches(&writer).is_some_and(|hlls| !hlls.is_empty()), "the flush sketched the subject's values");
 
     writer.apply_transaction(&put(3, 3, "before the erase")).await.unwrap();
@@ -1049,7 +1049,7 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "a tail from before the erase adds no sketch");
     let follower = cell.reader(DATABASE).await;
-    assert_eq!(follower.head().catalog.table_catalog().metadata(&table()).map(|meta| meta.hlls.len()), Some(0));
+    assert_eq!(follower.head().catalog().table_catalog().metadata(&table()).map(|meta| meta.hlls.len()), Some(0));
 
     writer.apply_transaction(&put(5, 5, "after the erase")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
@@ -1517,7 +1517,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
     let scratch = cell.storage.reader_state(DATABASE).await.unwrap();
     let head = rtdb_tx::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
-    let files = catalog_files(&head.catalog).await;
+    let files = catalog_files(head.catalog()).await;
 
     cell.set_keeper_interval(expires.0, expires.0 + 1_000);
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
@@ -1614,7 +1614,7 @@ async fn an_erase_after_a_pin_is_absent_at_the_pins_time_before_and_after_its_ma
     drain(&cell, DATABASE, &mut writer, 10).await;
     let later = capped_fork_as(&cell, &mut writer, time, Uuid::from_u128(0xc2)).await;
     assert_eq!(visible_docs(&later).await, 1, "after the rewrite too");
-    let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+    let catalog = Arc::clone(writer.state().transactions.head().catalog());
     assert_eq!(catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count(), 0,
         "after the rewrite, no file the pin keeps holds the erased rows");
 }
@@ -1725,7 +1725,7 @@ async fn a_capped_fork_keeps_an_inherited_file_straddling_its_cap_and_reads_only
 
     let child = capped_fork(&cell, &mut parent, Timestamp(20)).await;
     let head = child.head().make_resident(&[table()]).await.unwrap();
-    let files = head.snapshot.trie_entries(&table()).into_iter().map(|trie| trie.fork_cap).collect::<Vec<_>>();
+    let files = head.snapshot().trie_entries(&table()).into_iter().map(|trie| trie.fork_cap).collect::<Vec<_>>();
     assert_eq!(files, [Some(Timestamp(20))], "the one file holding all three rows is kept under the cap");
     assert_eq!(visible_docs(&child).await, 2, "and only its rows at or below the cap are read");
 }
@@ -2226,7 +2226,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     let head_at_cut = pipeline.inspect(|db| db.state().head).await;
     let outputs = compaction.publication().outputs.iter().map(|output| output.name).collect::<Vec<_>>();
     let published = async |pipeline: &crate::WriterHandle| {
-        let catalog = pipeline.applied_head().await.unwrap().catalog;
+        let catalog = Arc::clone(pipeline.applied_head().await.unwrap().catalog());
         catalog.tries(&table()).await.unwrap().files().iter().any(|file| outputs.contains(&file.object.name))
     };
     let held = pipeline.inspect(|db| Arc::clone(&db.write_state.waiting_held)).await;
@@ -2474,7 +2474,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
     parent.flush_writer().flush().await.unwrap().expect("live rows are due");
-    let inherited = table_files(&parent.state().transactions.head().catalog, &table()).await;
+    let inherited = table_files(parent.state().transactions.head().catalog(), &table()).await;
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
@@ -2548,7 +2548,7 @@ async fn concurrent_collectors_of_one_database_delete_nothing_reachable() {
 
 /// Every published object `writer`'s head catalog names.
 async fn current_files(writer: &WriterCore) -> Vec<rtdb_blob::key::ObjectKey> {
-    catalog_files(&writer.state().transactions.head().catalog).await
+    catalog_files(writer.state().transactions.head().catalog()).await
 }
 
 /// The files `catalog` names.
@@ -3406,7 +3406,7 @@ async fn a_derived_job_reads_its_roots_definitions_under_the_chains_erasures() {
     let root = writer.flush_read().job_root().expect("a published root");
     let value = cell.storage.root_partition(DATABASE, root, None).await.unwrap().expect("the root is held");
     let head = value.head().expect("a job's partition has its root installed");
-    assert!(head.snapshot.lineage_erasures().subjects() > 0, "the job reads under the erase its ledger holds");
+    assert!(head.snapshot().lineage_erasures().subjects() > 0, "the job reads under the erase its ledger holds");
     value.read(value.snapshot()).expect("a definition read goes through the read law under the root");
 }
 
@@ -3906,7 +3906,7 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
 
     let table = table();
     let head = writer.head();
-    let iids = head.snapshot.iids(&table);
+    let iids = head.snapshot().iids(&table);
     let point = |id| iids.of(&EntityId::Integer(id));
     let keys = (1..=12).map(|id| ReadKey::Point { table: table.clone(), iid: point(id) }).collect::<BTreeSet<_>>();
     let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap();

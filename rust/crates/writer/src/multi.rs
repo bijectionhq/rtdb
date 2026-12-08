@@ -382,7 +382,7 @@ impl WriterCore {
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
     /// [`rtdb_fold_persisted::catalog::FoldImage::read_floor`], the same on the writer and on every follower that has applied
     /// as far.
-    pub fn history_floor(&self) -> Timestamp { self.state().transactions.head().catalog.fold().read_floor() }
+    pub fn history_floor(&self) -> Timestamp { self.state().transactions.head().catalog().fold().read_floor() }
 
     /// How far back in system time this database keeps superseded versions in its current files, as of its head;
     /// zero keeps only what is current.
@@ -428,11 +428,11 @@ impl WriterCore {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead",
                 "The requested basis has not applied"));
         }
-        Ok(self.erasure().masked(&HeadState {
-            snapshot: head.snapshot.clone().with_system_time_cap(Some(at.system_time))?,
-            catalog: Arc::clone(&head.catalog),
-            meta: Arc::clone(&head.meta),
-        }))
+        Ok(self.erasure().masked(&HeadState::new(
+            head.snapshot().clone().with_system_time_cap(Some(at.system_time))?,
+            Arc::clone(head.catalog()),
+            Arc::clone(&head.meta),
+        )))
     }
 
     /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first`

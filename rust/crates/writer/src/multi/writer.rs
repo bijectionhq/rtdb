@@ -505,9 +505,9 @@ impl WriterHandle {
     pub async fn build_derived(&self, builders: &[Arc<dyn ArtefactBuilder<PartitionValue>>], cancellation: &CancellationToken) -> Result<()> {
         if builders.is_empty() { return Ok(()); }
         let (head, publisher) = self.planned_head().await?;
-        let tables = head.catalog.tables().cloned().collect::<Vec<TableRef>>();
+        let tables = head.catalog().tables().cloned().collect::<Vec<TableRef>>();
         let head = head.make_resident(&tables).await?;
-        let base = head.catalog.at();
+        let base = head.catalog().at();
         let value = Arc::new(PartitionValue::at_head(&head, None, Default::default()));
         for builder in builders {
             let definitions = builder.retained_definitions(&builder.definitions(&value, cancellation).await?);
@@ -1024,7 +1024,7 @@ impl Writer {
                     if upload.is_some() {
                         let class = {
                             let head = database.head();
-                            let rewrite = rtdb_maintenance::cap_rewrite(&head.catalog, &head.meta, record.record()).await.unwrap_or_else(|error| {
+                            let rewrite = rtdb_maintenance::cap_rewrite(head.catalog(), &head.meta, record.record()).await.unwrap_or_else(|error| {
                                 tracing::warn!(code = %error.code, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
                                 None
                             });
@@ -2098,7 +2098,7 @@ impl WriteView<'_> {
 
     fn reserve_unpublished<'a>(&self, tables: impl Iterator<Item = &'a TableRef>, bytes: u64) -> Result<Admission> {
         let head = self.database.durable_transactions().head();
-        let max_l0 = tables.map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
+        let max_l0 = tables.map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
         self.database.write_state.unpublished.admit(bytes, max_l0)
     }
 

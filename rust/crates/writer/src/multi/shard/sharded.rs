@@ -159,7 +159,7 @@ impl Sharded {
     pub(crate) fn roots_overtaken(&self) -> bool {
         self.writers.iter()
             .filter(|(shard, writer)| **shard == ShardId::HOME || !writer.places().is_empty())
-            .any(|(_, writer)| self.flush.drops_sketches(&writer.head().catalog))
+            .any(|(_, writer)| self.flush.drops_sketches(writer.head().catalog()))
     }
 
     /// Takes the earliest mark the shards' files written since the last take were masked under.
@@ -265,10 +265,10 @@ impl Sharded {
         let handoff = split(&self.home, giving, receiver, places.clone()).await?;
         let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
         let base = base.census_for_split_receiver(|place| ranges.iter().any(|range| range.holds(place)))?;
-        let catalog = base.catalog.with_catalog_id(catalog_id(self.database, receiver))
+        let catalog = base.catalog().with_catalog_id(catalog_id(self.database, receiver))
             .with_places(Some(places))?
             .with_shard_roots(Vec::new())?;
-        let base = rtdb_fold_persisted::head::HeadState { catalog: Arc::new(catalog), ..base };
+        let base = base.with_catalog(Arc::new(catalog));
         let durable = TransactState::new(base, Arc::clone(&self.memory));
         let (parts, gate) = self.own_parts(receiver, handoff.epoch, durable, frontier, &port)?;
         let mut writer = ShardWriter::new(parts)?;
@@ -474,10 +474,10 @@ impl Sharded {
         let handoff = split(&self.home, giving, receiver, places.clone()).await?;
         let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
         let base = base.census_for_split_receiver(|place| ranges.iter().any(|range| range.holds(place)))?;
-        let catalog = base.catalog.with_catalog_id(catalog_id(self.database, receiver))
+        let catalog = base.catalog().with_catalog_id(catalog_id(self.database, receiver))
             .with_places(Some(places))?
             .with_shard_roots(Vec::new())?;
-        let base = rtdb_fold_persisted::head::HeadState { catalog: Arc::new(catalog), ..base };
+        let base = base.with_catalog(Arc::new(catalog));
         let durable = TransactState::new(base, Arc::clone(&self.memory));
         let mut writer = ShardWriter::new(self.parts(receiver, handoff.epoch, durable, frontier)?)?;
         adopt(&self.home, self.log.as_ref(), &handoff, &mut writer, frontier).await?;
@@ -575,7 +575,7 @@ impl Sharded {
         // first, while it still owns its places, and home's root of roots lists that root before the merge's
         // `Adopted` names it (SHARD-v1 §8 step 2). A shard that owns no place has no root, and is merged as it stands.
         let unflushed: Vec<ShardId> = shards.iter().copied().filter(|shard| self.writers.get(shard).is_some_and(|writer| {
-            !writer.places().is_empty() && writer.head().catalog.frontier() < writer.applied_through()
+            !writer.places().is_empty() && writer.head().catalog().frontier() < writer.applied_through()
         })).collect();
         for shard in &unflushed {
             self.flush_shard(*shard).await?;
@@ -618,7 +618,7 @@ impl Sharded {
     /// [`Sharded::fork_roots`] leaves it.
     pub fn fork_catalog(&self, roots: Vec<ShardRoot>) -> Result<BoundedCatalog> {
         let home_writer = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        child_catalog(&home_writer.head().catalog, roots)
+        child_catalog(home_writer.head().catalog(), roots)
     }
 
     /// Restores the database by home's global `sections`, carrying a Pass B `Restored` section (SHARD-v1 §8 "Restore"),
@@ -721,7 +721,7 @@ impl WriterCore {
         let through = state.stream.version(state.head)?;
         for shard in placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()) {
             let head = if let Some(stream) = placement.stream_of(shard) {
-                let listed = home.catalog.shard_roots().iter().find(|root| root.shard == shard && root.frontier <= through)
+                let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard && root.frontier <= through)
                     .ok_or_else(|| Anomaly::fault(super::SHARD_EXACT_ROOT_MISSING, "The recorded cut has no root for a placed shard"))?;
                 let head = home.shard_root_head(listed).await?;
                 let databases = self.shard_databases()?;
@@ -746,8 +746,8 @@ impl WriterCore {
         for head in shard_heads {
             let mut fold = head.meta.census_fold().clone();
             fold.advance_at(time, moment_time)?;
-            let catalog = head.snapshot.table_catalog();
-            let totals = fold.aggregate_with_erases(head.snapshot.lineage_keys(), catalog.entries().map(|entry| &entry.table), &masks)?;
+            let catalog = head.snapshot().table_catalog();
+            let totals = fold.aggregate_with_erases(head.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &masks)?;
             aggregate.merge(&totals)?;
         }
         Ok((aggregate, moment_time))
@@ -766,7 +766,7 @@ impl WriterCore {
         let end = self.state().head;
         let tail = Lsn(end.0 + 1);
         let home_head = self.state().transactions.head().clone();
-        let listed: Vec<ShardRoot> = home_head.catalog.shard_roots().to_vec();
+        let listed: Vec<ShardRoot> = home_head.catalog().shard_roots().to_vec();
         let mut opened: BTreeSet<ShardId> = listed.iter().map(|root| root.shard).collect();
         if self.state().multiplexed() {
             opened.extend(self.state().streams.heads().map(|(ordinal, _)| ShardId(ordinal)));
@@ -810,7 +810,7 @@ impl WriterCore {
                 writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
                 sharded.trim.rooted(root);
                 // The root's own image, exactly: the base its next root's page delta is written against.
-                sharded.flush.rooted(shard, home_head.shard_root_head(root).await?.catalog);
+                sharded.flush.rooted(shard, Arc::clone(home_head.shard_root_head(root).await?.catalog()));
                 sharded.roots.insert(shard, root.clone());
             }
             sharded.writers.insert(shard, writer);
@@ -852,16 +852,16 @@ impl WriterCore {
             .map(|(shard, stream)| (shard, stream.database(), Version(stream.since))).collect();
         for (shard, database, since) in own {
             let Some(epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else { continue };
-            let listed = home_head.catalog.shard_roots().iter().find(|root| root.shard == shard).cloned();
+            let listed = home_head.catalog().shard_roots().iter().find(|root| root.shard == shard).cloned();
             let head = match &listed {
                 Some(root) => home_head.shard_root_head(root).await?,
                 None => {
                     let empty = rtdb_fold_persisted::catalog::roots::empty(self.options.database, &self.catalogs);
-                    let catalog = empty.catalog.with_catalog_id(shard_catalog_id(home_head.catalog.database_id(), shard));
-                    rtdb_fold_persisted::head::HeadState { catalog: Arc::new(catalog), ..empty }
+                    let catalog = empty.catalog().with_catalog_id(shard_catalog_id(home_head.catalog().database_id(), shard));
+                    empty.with_catalog(Arc::new(catalog))
                 }
             };
-            let image = Arc::clone(&head.catalog);
+            let image = Arc::clone(head.catalog());
             let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
             let log = databases.take_over(database).await?;
             let frames = tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, frontier, Version(u64::MAX)).await?;

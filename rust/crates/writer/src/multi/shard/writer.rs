@@ -201,7 +201,7 @@ impl ShardWriter {
         &self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Vec<rtdb_format::event::StoredEvent>> {
         let head = self.head();
-        let rows = rtdb_keys::lineage::RowIids::new(head.snapshot.lineage_keys().table(table), head.snapshot.placement(table).clone());
+        let rows = rtdb_keys::lineage::RowIids::new(head.snapshot().lineage_keys().table(table), head.snapshot().placement(table).clone());
         let iid = rows.of(id, locality).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
             "A point read of a table placed by a column names the row's locality value"))?;
         let place = if rows.class().is_home() {
@@ -707,7 +707,7 @@ impl ShardWriter {
         }
         self.route(request)?;
         let head = self.pipeline.durable().head();
-        let max_l0 = request.tables().iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
+        let max_l0 = request.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
         self.unpublished.admit(request.admission_bytes()?, max_l0)
     }
 
@@ -884,8 +884,8 @@ fn misplaced_row(request: &Transact, head: &HeadState, shard: ShardId) -> Option
 /// The place of each row of a placed table `request` writes whose place it names, by `head`'s lineage keys and table
 /// classes ([`misplaced_row`] says which rows): the places a cross-shard transaction takes its slots by (SHARD-v1 §6.1).
 fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
-    let keys = head.snapshot.lineage_keys();
-    let rows_of = |table: &TableRef| rtdb_keys::lineage::RowIids::new(keys.table(table), head.snapshot.placement(table).clone());
+    let keys = head.snapshot().lineage_keys();
+    let rows_of = |table: &TableRef| rtdb_keys::lineage::RowIids::new(keys.table(table), head.snapshot().placement(table).clone());
     let prefix_of = |iid: &rtdb_value::id::Iid| {
         let mut prefix = [0; 4];
         prefix.copy_from_slice(&iid.0[..4]);
@@ -929,7 +929,7 @@ fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
                 }
             }
             Op::EraseIids { table, iids } => {
-                if !head.snapshot.placement(table).is_home() {
+                if !head.snapshot().placement(table).is_home() {
                     places.extend(iids.iter().map(prefix_of));
                 }
             }

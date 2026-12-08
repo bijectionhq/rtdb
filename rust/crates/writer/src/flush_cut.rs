@@ -572,7 +572,7 @@ mod tests {
         let table = TableRef::new("a", "documents");
         assert!(table < batches_table());
         let mut tx =
-            TransactionBuffer::new(head.snapshot.clone(), key, Arc::clone(&memory)).unwrap();
+            TransactionBuffer::new(head.snapshot().clone(), key, Arc::clone(&memory)).unwrap();
         tx.put(
             table.clone(),
             StructFields::from([("_id".into(), Value::I64(1))]),
@@ -582,8 +582,8 @@ mod tests {
         let staged = tx.stage().unwrap();
         let live = head.live().apply(&staged).unwrap();
         let frozen = live.freeze(key).unwrap();
-        let tables = staged.register_tables(head.snapshot.table_catalog()).unwrap();
-        let catalog = head.catalog.with_allocations_of(&tables).unwrap();
+        let tables = staged.register_tables(head.snapshot().table_catalog()).unwrap();
+        let catalog = head.catalog().with_allocations_of(&tables).unwrap();
         let stores = |_: &TableRef| Arc::clone(&store);
         let records = flush_cut(
             &frozen,
@@ -591,7 +591,7 @@ mod tests {
             &catalog,
             &stores,
             &memory,
-            head.snapshot.stats_seed(),
+            head.snapshot().stats_seed(),
         )
         .await
         .unwrap();
@@ -632,26 +632,26 @@ mod tests {
         );
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let (placed, home) = (TableRef::new("a", "accounts"), TableRef::new("a", "documents"));
-        let mut tx = TransactionBuffer::new(head.snapshot.clone(), key, Arc::clone(&memory)).unwrap();
+        let mut tx = TransactionBuffer::new(head.snapshot().clone(), key, Arc::clone(&memory)).unwrap();
         for table in [&placed, &home] {
             tx.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL).unwrap();
         }
         let staged = tx.stage().unwrap();
         let frozen = head.live().apply(&staged).unwrap().freeze(key).unwrap();
-        let tables = staged.register_tables(head.snapshot.table_catalog()).unwrap()
+        let tables = staged.register_tables(head.snapshot().table_catalog()).unwrap()
             .with_placement(&placed, &PlacementClass::PlaceBy { column: "_id".into() }).unwrap();
-        let one = head.catalog.with_allocations_of(&tables).unwrap();
+        let one = head.catalog().with_allocations_of(&tables).unwrap();
         let stores = |_: &TableRef| Arc::clone(&store);
         let parts = |records: &[PublishRecord], catalog: &BoundedCatalog| records.iter().map(|record| {
             let key = record.wire().outputs[0].trie_key.as_deref().unwrap().parse::<TrieKey>().unwrap();
             (catalog.published_table(record).unwrap().clone(), key.part().to_vec())
         }).collect::<BTreeMap<_, _>>();
 
-        let records = flush_cut(&frozen, Version(1), &one, &stores, &memory, head.snapshot.stats_seed()).await.unwrap();
+        let records = flush_cut(&frozen, Version(1), &one, &stores, &memory, head.snapshot().stats_seed()).await.unwrap();
         assert!(parts(&records, &one).values().all(Vec::is_empty), "a catalog owning every place names no partition");
 
         let shard = one.with_places(Some(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }])).unwrap();
-        let records = flush_cut(&frozen, Version(1), &shard, &stores, &memory, head.snapshot.stats_seed()).await.unwrap();
+        let records = flush_cut(&frozen, Version(1), &shard, &stores, &memory, head.snapshot().stats_seed()).await.unwrap();
         let parts = parts(&records, &shard);
         assert_eq!(parts[&placed], vec![1, 0]);
         assert!(parts[&home].is_empty(), "a table not placed keeps the empty partition");

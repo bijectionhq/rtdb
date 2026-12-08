@@ -21,8 +21,8 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "parking judges the image against the newest root's frontier": "if\\s*!head\\.catalog\\.image_complete\\(newest\\.root_publish\\.frontier\\)\\s*\\|\\|\\s*!state\\.names_newest_root\\(\\)\\?\\s*\\{",
-        "a catalog publish judges the image against the newest root's frontier": "if\\s*!head\\.catalog\\.image_complete\\(newest\\.root_publish\\.frontier\\)\\s*\\|\\|\\s*state\\.names_newest_root\\(\\)\\?\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}"
+        "parking judges the image against the newest root's frontier": "if\\s*!head\\.catalog\\(\\)\\.image_complete\\(newest\\.root_publish\\.frontier\\)\\s*\\|\\|\\s*!state\\.names_newest_root\\(\\)\\?\\s*\\{",
+        "a catalog publish judges the image against the newest root's frontier": "if\\s*!head\\.catalog\\(\\)\\.image_complete\\(newest\\.root_publish\\.frontier\\)\\s*\\|\\|\\s*state\\.names_newest_root\\(\\)\\?\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}"
       }
     },
     {
