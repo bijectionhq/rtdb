@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_session::node_runtime::{Database, Node, registry::Leased};
-use rtdb_session::connection::{NativeSession, NativeSessionService};
+use rtdb_session::node_runtime::{Database, registry::Leased};
+use rtdb_session::connection::Session;
 use rtdb_session::PreparedSql;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
@@ -10,13 +10,13 @@ use rtdb_native_api::flight::wire::BoundParameters;
 use crate::sessions::ResourceOwner;
 
 pub(crate) struct ConnectionResource {
-    pub native: tokio::sync::Mutex<NativeSession<NativeSessionService<Node>>>,
+    pub native: tokio::sync::Mutex<Session>,
     pub cancellation: CancellationToken,
     closed: AtomicBool,
 }
 
 impl ConnectionResource {
-    pub fn new(native: NativeSession<NativeSessionService<Node>>) -> Arc<Self> {
+    pub fn new(native: Session) -> Arc<Self> {
         let cancellation = native.state().cancellation().clone();
         Arc::new(Self {
             native: tokio::sync::Mutex::new(native),
@@ -25,7 +25,7 @@ impl ConnectionResource {
         })
     }
 
-    pub async fn borrow(&self) -> Result<tokio::sync::MutexGuard<'_, NativeSession<NativeSessionService<Node>>>, Status> {
+    pub async fn borrow(&self) -> Result<tokio::sync::MutexGuard<'_, Session>, Status> {
         let guard = self
             .cancellation
             .run_until_cancelled(self.native.lock())

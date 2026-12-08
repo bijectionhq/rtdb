@@ -831,7 +831,6 @@
    "rtdb.net/stream-severed",
    "rtdb.net/tls-accept-failed",
    "rtdb.net/tls-dial-failed",
-   "rtdb.node/await-transaction",
    "rtdb.node/catalog-allocation",
    "rtdb.node/commit-mode",
    "rtdb.node/database-not-held",
@@ -841,7 +840,6 @@
    "rtdb.node/invalid-memory-budget",
    "rtdb.node/invalid-options",
    "rtdb.node/metric-allocation",
-   "rtdb.node/open-transaction",
    "rtdb.node/preparation-size",
    "rtdb.node/prepared-session-statement",
    "rtdb.node/present-reservation",
@@ -8596,6 +8594,13 @@
     "error.code rtdb.tx/mutation-table"
    ],
    "reason": "ex-lower: the relational Mutation stage is deleted; a lowered row statement always names its table (RowWrite.table), so the unreachable 'Mutation has no target' fault rtdb.tx/mutation-table is gone"
+  },
+  {
+   "names": [
+    "error.code rtdb.node/await-transaction",
+    "error.code rtdb.node/open-transaction"
+   ],
+   "reason": "nx-session: the single-implementation SessionService trait's default commit_transaction refusal (rtdb.node/open-transaction) and NativeSessionService's await_transaction refusal (rtdb.node/await-transaction) were unreachable with one concrete SessionPlacement and are deleted with the traits (Pass N \u00a72, \u00a73.6 l.360)"
   }
  ]
 }

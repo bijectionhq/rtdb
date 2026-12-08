@@ -45,7 +45,7 @@ An acquired-session guard releases its in-use count even when a call is dropped 
 Sessions own their catalog selection and per-database connections.
 A transaction handle owns a dedicated connection.
 A prepared handle owns SQL, its session/database or transaction scope, and the retained IPC parameter batch.
-A connection resource serializes access to its `NativeSession`; expiration cancels borrowed work and releases the connection when its final borrower leaves.
+A connection resource serializes access to its `Session`; expiration cancels borrowed work and releases the connection when its final borrower leaves.
 `ServerStatus` is a separate monitor of call counts and live registry sizes.
 
 Session, transaction, and prepared registries retain expired tombstones for one further idle period.
@@ -101,7 +101,7 @@ The gRPC description carries the report’s line, column and message.
 Anomaly metadata includes the message, category `incorrect` and code `rtdb.sql/sql-error` when its encoding fits the 4 KiB limit.
 A Direct parser admission failure after eligibility returns its resource error, and other Direct outcomes retain the original preparation error.
 Paired Flight SQL diagnostic execution remains pending.
-DoGet revalidates the redeeming session, waits its visibility barrier, then opens the captured basis on the session's connection for the ticket's database through `NativeSession::query_context_at`, re-preparing the SQL as the reference's `getStreamStatement` does.
+DoGet revalidates the redeeming session, waits its visibility barrier, then opens the captured basis on the session's connection for the ticket's database through `Session::query_context_at`, re-preparing the SQL as the reference's `getStreamStatement` does.
 Each redemption reads the current indexed state capped at the captured cut, so one ticket can be redeemed repeatedly with the same result.
 Erased rows are no longer visible, as in the reference, and a cut that cannot be opened, such as one past the database's current head or under an SQL snapshot token that is no longer retained, fails the redemption with the query error.
 The SQL is re-prepared against the current catalog, so a table or column created after issue can make the redeemed schema differ from the published one, as in the reference.

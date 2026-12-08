@@ -13,7 +13,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalTyp
 use {rtdb_value::id::TableRef, rtdb_columnar::copy_format::CopyFormat};
 use tokio_util::sync::CancellationToken;
 
-use crate::{connection::{NativeSession, NativeSessionBackend, QueryBasis}};
+use crate::{QueryCapture, node_runtime::Database, connection::{Session, QueryBasis}};
 use crate::{connection::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus}};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ControlExecutionOptions {
@@ -213,7 +213,7 @@ pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
     Schema::new(fields.into_iter().map(|(name, ty)| binder.field(name, None, ty)).collect::<Result<Vec<_>>>()?).map(Some)
 }
 
-impl<B: NativeSessionBackend> NativeSession<B> {
+impl Session {
     /// `cancellation` must descend from `state().cancellation()`; dropping preparation never pins a bare BEGIN.
     pub async fn prepare_context(&mut self, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         self.prepare_context_with_timezone(None, cancellation).await
@@ -248,7 +248,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 
     /// Revalidates and awaits this session before opening the supplied captured basis.
     /// `cancellation` must descend from `state().cancellation()`; this does not resolve the current transaction's access mode.
-    pub async fn query_context_at(&mut self, basis: &QueryBasis<B::Capture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    pub async fn query_context_at(&mut self, basis: &QueryBasis<QueryCapture<Database>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             self.state.prepare_basis().await?;
             self.service.query_context(self.state.database(), basis, self.state.application_name(), cancellation).await
@@ -257,7 +257,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 
     /// Opens a checked read like [`Self::query_context_with`] and also returns the basis it pinned, so that a caller can replay that basis later.
     /// `cancellation` must descend from `state().cancellation()`.
-    pub async fn read_context(&mut self, cancellation: &CancellationToken) -> Result<(QueryBasis<B::Capture>, Arc<QueryContext>)> {
+    pub async fn read_context(&mut self, cancellation: &CancellationToken) -> Result<(QueryBasis<QueryCapture<Database>>, Arc<QueryContext>)> {
         cancellation.run_until_cancelled(async {
             let basis = self.state.read_basis().await?;
             let context = self.service.query_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?;
@@ -381,8 +381,8 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             Some(self.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?)
         } else { None };
         let catalog = catalog_context.as_ref().map(|context| &context.catalog as &dyn PgCatalogLookup);
-        let entropy = crate::connection::SessionService::entropy(self.service.as_ref());
-        let monotonic = crate::connection::SessionService::monotonic(self.service.as_ref());
+        let entropy = self.service.entropy();
+        let monotonic = Some(self.service.monotonic());
         let principal = self.service.user().unwrap_or("xtdb");
         match statement {
             ControlStatement::Begin(options) => {
@@ -551,7 +551,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         let error = match (name, self.state.last_submitted()) { ("latest_submitted_tx", Some(LastSubmittedTx::Executed(tx))) => tx.encoded_error()?, _ => None };
         if let Some(error) = &error { bound = size(bound, error.as_ref().len().checked_mul(4).ok_or_else(|| invalid("SHOW error size overflow"))?)?; }
         let databases = if name == "latest_completed_txs" {
-            crate::connection::SessionService::await_client_token(self.service.as_ref(), self.state.effective_await_token(), Duration::from_secs(60), cancellation).await?;
+            self.service.await_client_token(self.state.effective_await_token(), Duration::from_secs(60), cancellation).await?;
             self.service.visible_databases()?
         } else { Default::default() };
         for name in databases.keys() { bound = size(bound, size(8192, name.len().checked_mul(4).ok_or_else(|| invalid("SHOW database name size overflow"))?)?)?; }

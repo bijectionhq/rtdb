@@ -4,9 +4,7 @@ use arrow_flight::FlightData;
 use arrow_schema::Schema;
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_session::node_runtime::Node;
-use rtdb_session::connection::NativeSessionService;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, NativeSession, SessionControl}, PreparedSql};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, Session, SessionControl}, PreparedSql};
 use rtdb_session::{ResultCursor, StatementRead};
 use rtdb_session::UploadedSqlArguments;
 use rtdb_value::{error::Anomaly, logical::LogicalType};
@@ -122,7 +120,7 @@ impl Service {
         native.prepare_statement_read(None, &token).await.map_err(status)?.check_cancelled().map_err(status)?;
         execute_prepared_update(&mut native, plan, arguments, true).await
     }
-    async fn execute_update_in(&self, native: &mut NativeSession<NativeSessionService<Node>>, source: &str, arguments: Option<UploadedSqlArguments>) -> Result<(), Status> {
+    async fn execute_update_in(&self, native: &mut Session, source: &str, arguments: Option<UploadedSqlArguments>) -> Result<(), Status> {
         let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
         let options = options(native);
         if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
@@ -311,7 +309,7 @@ impl Service {
     }
 }
 
-async fn execute_inspection(native: &mut NativeSession<NativeSessionService<Node>>, statement: SessionControl<'_>, token: &CancellationToken) -> Result<ResultCursor, Status> {
+async fn execute_inspection(native: &mut Session, statement: SessionControl<'_>, token: &CancellationToken) -> Result<ResultCursor, Status> {
     let output = Box::pin(native.inspect_session_control(statement, token, ControlExecutionOptions {
         implicit_transaction: false, allow_failed_inspection: true,
     })).await.map_err(status)?;
@@ -319,7 +317,7 @@ async fn execute_inspection(native: &mut NativeSession<NativeSessionService<Node
     Ok(ResultCursor::from(cursor))
 }
 
-async fn execute_control_update(native: &mut NativeSession<NativeSessionService<Node>>, control: SessionControl<'_>, arguments: Option<&UploadedSqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<(), Status> {
+async fn execute_control_update(native: &mut Session, control: SessionControl<'_>, arguments: Option<&UploadedSqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<(), Status> {
     if matches!(control.kind(), ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback) {
         return Err(status(Anomaly::incorrect(
             "rtdb.flight-sql/tx-control-as-sql",
@@ -334,7 +332,7 @@ async fn execute_control_update(native: &mut NativeSession<NativeSessionService<
     }
 }
 
-async fn execute_prepared_update(native: &mut NativeSession<NativeSessionService<Node>>, prepared: &PreparedSql, arguments: Option<UploadedSqlArguments>, reuse_plan: bool) -> Result<(), Status> {
+async fn execute_prepared_update(native: &mut Session, prepared: &PreparedSql, arguments: Option<UploadedSqlArguments>, reuse_plan: bool) -> Result<(), Status> {
     if !prepared.is_dml() { return Err(not_an_update()); }
     if let Some(result) = Box::pin(native.state_mut().execute_uploaded_dml(prepared, arguments, reuse_plan)).await.map_err(status)? {
         if let Some(error) = result.error() { return Err(status(error.clone())); }
@@ -344,7 +342,7 @@ async fn execute_prepared_update(native: &mut NativeSession<NativeSessionService
 
 fn not_an_update() -> Status { status(Anomaly::incorrect("rtdb.ffi/not-an-update", "not an update")) }
 
-fn options(native: &NativeSession<NativeSessionService<Node>>) -> StatementOptions {
+fn options(native: &Session) -> StatementOptions {
     let path = native.state().parameter("search_path").unwrap_or("public");
     StatementOptions::with_search_path(path.split(',').map(|name| name.trim().trim_matches('"').to_owned()).collect())
 }

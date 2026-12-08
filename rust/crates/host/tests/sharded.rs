@@ -409,7 +409,7 @@ async fn session_dml_spanning_four_shards_commits_as_one_cross_shard_transaction
     session_dml_spanning_shards(4).await;
 }
 
-type Session = rtdb_session::connection::NativeSession<rtdb_session::connection::NativeSessionService<rtdb_session::node_runtime::Node>>;
+use rtdb_session::connection::Session;
 
 /// Declares `orders` placed by `customer` and splits its database into `shards` shards (none at one shard), and returns a
 /// session opened after the split and a customer placed on each shard, home's first.

@@ -8,18 +8,16 @@ mod placed_session;
 mod placed_route;
 mod placed_write;
 mod write_retry;
-mod connection_host;
 
-pub use state::{QueryBasis, Session, SessionCapture, SessionClock, SessionParametersHandle, SessionService, TransactionWrite};
+pub use state::{QueryBasis, SessionClock, SessionParametersHandle, SessionState};
 pub use client::{Caller, CallerOwner};
-pub use native::{NativeSession, NativeSessionBackend};
+pub use native::Session;
 pub use control::{ControlArguments, ControlExecutionOptions, ControlKind, ControlResult, SessionControl, control_schema, transaction_settings};
-pub use open_write::{OpenWrite, OpenWriteBackend};
-pub use placed_connection::{NativeSessionService, PlacedSessionHost};
+pub(crate) use open_write::OpenWrite;
+pub use placed_connection::SessionPlacement;
 pub use placed_session::{PlacedSession, REOPEN_WAIT};
-pub use placed_write::{PlacedBatchRead, PlacedWrite, PlacedWriteHost, open_placed_write, submit_placed_write};
+pub(crate) use placed_write::{PlacedBatchRead, PlacedWrite, open_placed_write, submit_placed_write};
 pub use write_retry::{FirstAttempt, ResolveAttempt, ClaimedWrite, RetryKey, Writer, complete_write, interactive_conflicts};
-pub use connection_host::NativeSessionHost;
 
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::transaction_api::submission::UserMetadata;

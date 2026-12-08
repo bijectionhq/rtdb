@@ -19,7 +19,7 @@ use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_cell::database_handle::transaction::ResolvedEffects;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_query::OverlaidCapture;
-use rtdb_tx::resolution::{ResolvedWrite, ShardBase, WriteIntent};
+use rtdb_tx::resolution::{ResolutionBatch, WriteIntent};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::TransactionResult;
 use rtdb_tx::values::TxOp;
@@ -27,28 +27,10 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, timestamp
 use tokio_util::sync::CancellationToken;
 
 use super::placed_route::operation_places_in;
-use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, ResolveAttempt, RetryKey, complete_write};
-use crate::serving::{Attachment, ServingAttachment};
+use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, QueryBasis, ResolveAttempt, RetryKey, complete_write};
+use crate::node_runtime::Database;
+use crate::serving::Attachment;
 use crate::{QueryCapture, TransactionCapture};
-
-/// Supplies SQL resolution and the serving capability of a placed attachment.
-#[async_trait]
-pub trait PlacedWriteHost: ServingAttachment {
-    type Batch: Send + Sync + 'static;
-
-    fn require_writable(&self) -> Result<()>;
-    /// The database name the write's statements bind against.
-    fn database_name(&self) -> &str;
-    fn memory(&self) -> &Arc<MemoryBudget>;
-    /// A batch resolving against `read`, a read of one shard.
-    fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch>;
-    /// A batch resolving against every part of a read across shards as one read (SHARD-v1 §4, §6.2).
-    fn open_across(&self, shards: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch>;
-    async fn apply_batch(batch: &mut Self::Batch, operation: TxOp) -> Result<()>;
-    /// What a read inside the write reads: across shards, every part with the batch's writes over it.
-    fn batch_read(&self, batch: &Self::Batch) -> Result<PlacedBatchRead>;
-    async fn finish_batch(&self, batch: Self::Batch) -> Result<ResolvedWrite>;
-}
 
 pub struct PlacedBatchRead {
     /// The write's one database with the batch's writes over its read (Pass J §3.1).
@@ -58,14 +40,15 @@ pub struct PlacedBatchRead {
     pub claim_reads: Arc<ClaimReads>,
 }
 
-pub struct PlacedWrite<A: PlacedWriteHost> {
-    attachment: Weak<A>,
-    staged: Staged<A>,
+/// A session's write staged on its placed database, resolving as its statements run.
+pub struct PlacedWrite {
+    attachment: Weak<Database>,
+    staged: Staged,
 }
 
 /// A write's batch, and at N > 1 the places its operations named.
-struct Staged<A: PlacedWriteHost> {
-    batch: A::Batch,
+struct Staged {
+    batch: Box<dyn ResolutionBatch>,
     across: Option<Across>,
 }
 
@@ -100,31 +83,27 @@ impl Across {
     }
 }
 
-pub async fn open_placed_write<A: PlacedWriteHost>(database: &Arc<A>, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken) -> Result<OpenWrite<PlacedWrite<A>>> {
+pub async fn open_placed_write(database: &Arc<Database>, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken) -> Result<OpenWrite> {
     let driver = database.serving();
     let options = SubmitOptions { user_metadata: None, ..options };
     let staged = open_batch(database.as_ref(), driver, options, now, cancellation).await?;
     Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), staged }))
 }
 
-#[async_trait]
-impl<A: PlacedWriteHost> OpenWriteBackend for PlacedWrite<A> {
-    type Capture = QueryCapture<A>;
-    type Operation = TxOp;
-
-    async fn apply(&mut self, operation: Self::Operation) -> Result<()> {
+impl PlacedWrite {
+    pub(crate) async fn apply(&mut self, operation: TxOp) -> Result<()> {
         if self.staged.across.is_none() {
-            return A::apply_batch(&mut self.staged.batch, operation).await;
+            return self.staged.batch.apply(operation).await;
         }
         let database = self.attachment.upgrade().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable,
             "rtdb.multi/transaction-attachment", "The database was detached during the transaction"))?;
         apply_staged(database.as_ref(), &mut self.staged, operation).await
     }
 
-    fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<A>>> {
+    pub(crate) fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<Database>>> {
         let database = self.attachment.upgrade().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable,
             "rtdb.multi/transaction-attachment", "The database was detached during the transaction"))?;
-        let PlacedBatchRead { capture, inflight, current_time, claim_reads } = database.batch_read(&self.staged.batch)?;
+        let PlacedBatchRead { capture, inflight, current_time, claim_reads } = database.batch_read(self.staged.batch.as_ref())?;
         let capture = TransactionCapture {
             attachment: self.attachment.clone(), capture, inflight, current_time, claim_reads,
         };
@@ -142,15 +121,15 @@ impl<A: PlacedWriteHost> OpenWriteBackend for PlacedWrite<A> {
 /// Each attempt is keyed from the write's retry key and fingerprinted by the operations its client sent, so a client
 /// resending them under the same idempotency key is answered the outcome of the attempt the writer decided rather
 /// than applying them twice, and different operations under that key are refused.
-pub async fn submit_placed_write<A: PlacedWriteHost>(
-    database: &Arc<A>, operations: Vec<TxOp>, options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<A>>>,
+pub async fn submit_placed_write(
+    database: &Arc<Database>, operations: Vec<TxOp>, options: SubmitOptions, open: Option<OpenWrite>,
     now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
     let driver = database.serving();
     let writer = driver.write();
     let retry = RetryKey::from_options(&options)?;
     let intent = WriteIntent::new(operations, SubmitOptions { user_metadata: None, ..options });
-    let memory = database.memory();
+    let memory = &database.memory;
     let fingerprint = intent.fingerprint(memory)?;
     let first = match open {
         Some(open) => open.resolve_first(|staged| async move {
@@ -166,8 +145,8 @@ pub async fn submit_placed_write<A: PlacedWriteHost>(
     complete_write(&writer, &retry, fingerprint, first, &mut fresh, memory, cancellation).await
 }
 
-struct FreshRead<'a, A, F> {
-    database: &'a Arc<A>,
+struct FreshRead<'a, F> {
+    database: &'a Arc<Database>,
     driver: &'a Attachment,
     intent: &'a WriteIntent,
     now: &'a F,
@@ -175,7 +154,7 @@ struct FreshRead<'a, A, F> {
 }
 
 #[async_trait]
-impl<A: PlacedWriteHost, F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for FreshRead<'_, A, F> {
+impl<F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for FreshRead<'_, F> {
     async fn resolve(&mut self) -> Result<ClaimedWrite> {
         let mut staged = open_batch(self.database.as_ref(), self.driver, self.intent.options.clone(), (self.now)(), self.cancellation).await?;
         for operation in &self.intent.operations {
@@ -187,9 +166,9 @@ impl<A: PlacedWriteHost, F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for 
 
 /// Opens the write's batch at a linearizable read: at N > 1 one across every shard at one version, which the batch
 /// reads as one.
-async fn open_batch<A: PlacedWriteHost>(
-    database: &A, driver: &Attachment, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
-) -> Result<Staged<A>> {
+async fn open_batch(
+    database: &Database, driver: &Attachment, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
+) -> Result<Staged> {
     let read = driver.query().write_read(cancellation).await?;
     let across = read.shard_parts().is_some()
         .then(|| Across { view: read.clone(), places: Some(BTreeSet::new()) });
@@ -199,7 +178,7 @@ async fn open_batch<A: PlacedWriteHost>(
 
 /// The batch resolving against `read`: at one shard against it, and across shards against every part of it as
 /// one read.
-fn batch_at<A: PlacedWriteHost>(database: &A, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<A::Batch> {
+fn batch_at(database: &Database, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
     if let Some(shards) = read.shard_base() {
         return database.open_across(shards, now, options);
     }
@@ -207,17 +186,17 @@ fn batch_at<A: PlacedWriteHost>(database: &A, read: DatabaseRead, now: Timestamp
 }
 
 /// Applies `operation` to the write's batch; across shards, once the places it names are added to the write's.
-async fn apply_staged<A: PlacedWriteHost>(database: &A, staged: &mut Staged<A>, operation: TxOp) -> Result<()> {
+async fn apply_staged(database: &Database, staged: &mut Staged, operation: TxOp) -> Result<()> {
     if let Some(across) = &mut staged.across {
-        across.name(database.database_name(), &operation, database.memory())?;
+        across.name(database.name(), &operation, &database.memory)?;
     }
-    A::apply_batch(&mut staged.batch, operation).await
+    staged.batch.apply(operation).await
 }
 
 /// Resolves the writes and seals their footprint at the cut they read. Across shards the request is anchored by the
 /// places its operations named, so the writer routes it to the shard that decides it, alone or as a cross-shard
 /// transaction's coordinator.
-async fn finish<A: PlacedWriteHost>(database: &A, staged: Staged<A>, cancellation: &CancellationToken) -> Result<ClaimedWrite> {
+async fn finish(database: &Database, staged: Staged, cancellation: &CancellationToken) -> Result<ClaimedWrite> {
     let Staged { batch, across } = staged;
     let anchor = across.as_ref().map_or(Place::Home, Across::anchor);
     let (catalog_effects, row_effects, evidence) = database.finish_batch(batch).await?.into_parts();

@@ -8,8 +8,6 @@ use rtdb_query_scan::ReaderScope;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
-use crate::connection::SessionCapture;
-
 /// A session's read of one database held across its statements: the cell's admitted read, from which each statement
 /// opens the stored tables it scans (Pass J §3.1).
 pub struct LogQueryCapture<A> {
@@ -73,6 +71,22 @@ pub enum QueryCapture<A> {
 
 impl<A> QueryCapture<A> {
     pub fn is_log(&self) -> bool { matches!(self, Self::Log(_)) }
+
+    /// The clock floor of a held read: its cut's system time.
+    pub fn clock_floor(&self) -> Option<rtdb_value::instant_text::Instant> {
+        match self {
+            Self::Log(db_log) => Some(db_log.read.cut().system_time.into()),
+            Self::Transaction(_) => None,
+        }
+    }
+
+    /// The claim recorder of an open read-write transaction's reads.
+    pub fn claim_reads(&self) -> Option<&Arc<rtdb_keys::claim_reads::ClaimReads>> {
+        match self {
+            Self::Log(_) => None,
+            Self::Transaction(tx) => Some(&tx.claim_reads),
+        }
+    }
 }
 
 impl<A> Clone for QueryCapture<A> {
@@ -104,19 +118,3 @@ impl<A> PartialEq for QueryCapture<A> {
 }
 
 impl<A> Eq for QueryCapture<A> {}
-
-impl<A: Send + Sync + 'static> SessionCapture for QueryCapture<A> {
-    fn clock_floor(&self) -> Option<rtdb_value::instant_text::Instant> {
-        match self {
-            Self::Log(db_log) => Some(db_log.read.cut().system_time.into()),
-            Self::Transaction(_) => None,
-        }
-    }
-
-    fn claim_reads(&self) -> Option<&Arc<rtdb_keys::claim_reads::ClaimReads>> {
-        match self {
-            Self::Log(_) => None,
-            Self::Transaction(tx) => Some(&tx.claim_reads),
-        }
-    }
-}

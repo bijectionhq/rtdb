@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use rtdb_cell::{LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, PlacementAt, Reopen};
 use rtdb_cell::agent::admission::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
@@ -10,14 +9,11 @@ use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryHost, ReadSettings};
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_cell::database_handle::held_read::HeldRead;
 use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    connection::{NativeSession, NativeSessionService, PlacedSessionHost, QueryBasis, REOPEN_WAIT}, QueryCapture,
-};
+use crate::connection::{REOPEN_WAIT, Session, SessionPlacement};
 
 mod config;
 mod database;
@@ -157,48 +153,45 @@ impl Node {
     pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { self.factory.clock.now().to_query_instant() }
     pub fn shutdown(&self) { self.run.end(); }
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
-    fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
+    pub(crate) fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
+    pub(crate) fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
+    pub(crate) fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.factory.entropy.clone() }
 
-    pub fn session(&self, database: impl Into<String>, principal: Arc<Principal>) -> Result<NativeSession<NativeSessionService<Self>>> {
-        NativeSessionService::open(self.clone(), database.into(), principal)
+    /// Opens a session on `database` for `principal`, served by this node's placement of it.
+    pub fn session(&self, database: impl Into<String>, principal: Arc<Principal>) -> Result<Session> {
+        SessionPlacement::open(self.clone(), database.into(), principal)
     }
     pub async fn admit_retained_statement(
         &self, read: &crate::StatementRead, principal: &Principal, cancellation: &CancellationToken,
     ) -> Result<()> {
-        PlacedSessionHost::admit_retained_catalog(self, &read.0.catalog, principal, cancellation).await
-    }
-
-    pub async fn query_context(
-        &self, database: &str, basis: &QueryBasis<QueryCapture<Database>>,
-        principal: &Principal, cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>> {
-        PlacedSessionHost::query_context(self, database, basis, principal, cancellation).await
+        self.admit_retained_catalog(&read.0.catalog, principal, cancellation).await
     }
 
     pub fn shared_plans(&self) -> &Arc<crate::SharedPlans> { &self.shared_plans }
 
-    pub async fn wire_query_context(
-        &self, database: &str, principal: &Principal, linearizable: bool,
-        cancellation: &CancellationToken,
-    ) -> Result<crate::StatementRead> {
-        PlacedSessionHost::wire_query_context(self, database, principal, linearizable, cancellation).await.map(crate::StatementRead::new)
-    }
+    /// The 16-byte id of the database attached under `database`.
+    pub fn database_id(&self, database: &str) -> Result<[u8; 16]> { self.catalog().database(database).map(|db| db.database_id()) }
 
-    pub async fn wire_query_context_at_read(
-        &self, database: &str, principal: &Principal, read: HeldRead,
-        current_time: rtdb_value::instant_text::Instant, reader_scope: rtdb_query_scan::ReaderScope,
-        cancellation: &CancellationToken,
-    ) -> Result<crate::StatementRead> {
-        PlacedSessionHost::wire_query_context_at_read(self, database, principal, read, current_time, reader_scope, cancellation)
-            .await
-            .map(crate::StatementRead::new)
-    }
-
-    pub async fn wire_await_time(
-        &self, database: &str, principal: &Principal, time: Timestamp, timeout: Duration,
-        cancellation: &CancellationToken,
-    ) -> Result<()> {
-        PlacedSessionHost::wire_await_time(self, database, principal, time, timeout, cancellation).await
+    /// A query context over `snapshot` reading under `settings`, with the node's configured runtime and query options,
+    /// observed through the node's configured observation; a session's statement also carries its `application_name`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_query_context(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings, include_virtual_providers: bool,
+        application_name: Option<&str>, cancellation: &CancellationToken,
+    ) -> Result<Arc<QueryContext>> {
+        let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
+        let mut catalog = CatalogSnapshot::new(database, snapshots)?;
+        if include_virtual_providers {
+            catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {
+                auth: Some(Arc::new(runtime::NodeAuthVirtualRelation::new(
+                    Arc::clone(&self.runtime),
+                    cancellation.clone(),
+                ))),
+                log_inspection: None,
+                metrics: Some(Arc::clone(&self.runtime.metrics)),
+            });
+        }
+        catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
+        QueryContext::hosted(catalog, self.query_host(), self.observation(held, application_name), settings, Arc::clone(&self.factory.query_memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())
     }
 
     /// The ports this node's statements execute with: its effects, wall clock and side indexes.
@@ -336,71 +329,6 @@ impl NodeDriver {
         self.node.shutdown();
         self.catalog.close(closed);
         Ok(())
-    }
-}
-
-#[async_trait]
-impl crate::connection::NativeSessionHost for Node {
-    type Attachment = Database;
-    type Capture = QueryCapture<Database>;
-    type Backend = NativeSessionService<Self>;
-
-    fn attachment(&self, database: &str) -> Result<Arc<Database>> { self.catalog().database(database) }
-    fn database_id(&self, database: &str) -> Result<[u8; 16]> { self.catalog().database(database).map(|db| db.database_id()) }
-
-    fn open_session(&self, database: &str, principal: Arc<Principal>) -> Result<NativeSession<NativeSessionService<Self>>> {
-        self.session(database, principal)
-    }
-
-    async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await; }
-
-    fn memory(&self) -> &Arc<MemoryBudget> { Node::memory(self) }
-    fn query_memory(&self) -> Arc<MemoryBudget> { Node::query_memory(self) }
-    fn cancellation(&self) -> &CancellationToken { Node::cancellation(self) }
-    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Node::monotonic(self) }
-    fn wall_now(&self) -> Timestamp { Node::now(self) }
-    fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
-}
-
-#[async_trait]
-impl PlacedSessionHost for Node {
-    fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { Some(Node::shared_plans(self)) }
-
-    type Attachment = Database;
-
-    fn catalog(&self) -> &Arc<LocalCatalog<Database>> { Node::catalog(self) }
-    fn ensure_open(&self) -> Result<()> { Node::ensure_open(self) }
-    fn memory(&self) -> &Arc<MemoryBudget> { Node::memory(self) }
-    fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
-    fn cancellation(&self) -> &CancellationToken { Node::cancellation(self) }
-    fn now(&self) -> Timestamp { Node::now(self) }
-    fn query_instant(&self) -> rtdb_value::instant_text::Instant { Node::query_instant(self) }
-    fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
-    fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { Node::tracer(self) }
-    fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.factory.entropy.clone() }
-    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.factory.monotonic) }
-    async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
-    fn attachment_storage(attachment: &Database) -> &rtdb_cell::database_handle::read_files::DatabaseFiles {
-        attachment.storage()
-    }
-
-    fn build_query_context(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings, include_virtual_providers: bool,
-        application_name: Option<&str>, cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>> {
-        let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
-        let mut catalog = CatalogSnapshot::new(database, snapshots)?;
-        if include_virtual_providers {
-            catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {
-                auth: Some(Arc::new(runtime::NodeAuthVirtualRelation::new(
-                    Arc::clone(&self.runtime),
-                    cancellation.clone(),
-                ))),
-                log_inspection: None,
-                metrics: Some(Arc::clone(&self.runtime.metrics)),
-            });
-        }
-        catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
-        QueryContext::hosted(catalog, self.query_host(), self.observation(held, application_name), settings, Arc::clone(&self.factory.query_memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())
     }
 }
 

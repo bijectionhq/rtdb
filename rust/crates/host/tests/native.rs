@@ -8,9 +8,8 @@ use futures::FutureExt;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
-use rtdb_session::connection::NativeSessionService;
 use rtdb_session::serving::Attachment;
-use rtdb_session::connection::NativeSession;
+use rtdb_session::connection::Session;
 use rtdb_session::PreparedSql;
 use rtdb_session::connection::QueryBasis;
 use rtdb_session::connection::{AccessSettings, AutonomousTxOptions, ControlExecutionOptions, ControlResult, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus};
@@ -717,7 +716,7 @@ async fn bitemporal_sql_matches_ordered_history_through_flush_compaction_and_res
     }
 
     /// Reads `history`, committed at `systems`, just before, at and after each commit.
-    async fn check(session: &mut NativeSession<NativeSessionService<Node>>, history: &[Event], systems: &[i64], phase: &str) {
+    async fn check(session: &mut Session, history: &[Event], systems: &[i64], phase: &str) {
         let probes = systems.iter().flat_map(|&system| [system - 1, system, system + 1]);
         for system in probes {
             for valid in [0, 100_000, 199_999, 200_000, 399_999, 400_000, 500_000, 600_000] {
@@ -1467,7 +1466,7 @@ async fn an_updated_row_is_valid_from_the_transaction_time_to_the_end_of_the_ver
     }).await.unwrap();
 }
 
-async fn index_sql(session: &mut NativeSession<NativeSessionService<Node>>, statement: &str) -> rtdb_value::timestamp::Timestamp {
+async fn index_sql(session: &mut Session, statement: &str) -> rtdb_value::timestamp::Timestamp {
     let result = session.state_mut().execute_tx(
         vec![TxOp::Sql { sql: statement.into(), args: None }.into()], AutonomousTxOptions::default(),
     ).await.unwrap();

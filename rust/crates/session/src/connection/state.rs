@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_plan::AccessMode;
@@ -10,72 +9,9 @@ use rtdb_value::instant_text::Instant;
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis, TxId}, timestamp::Timestamp, value::Value};
-use crate::{connection::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
+use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis}, timestamp::Timestamp, value::Value};
+use crate::{QueryCapture, node_runtime::Database, connection::{OpenWrite, SessionPlacement, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
-
-/// Supplies the clock floor and any active transaction claim recorder of a held read.
-pub trait SessionCapture: Clone + Send + Sync + 'static {
-    fn clock_floor(&self) -> Option<Instant>;
-    fn claim_reads(&self) -> Option<&Arc<rtdb_keys::claim_reads::ClaimReads>> { None }
-}
-
-/// An open transaction held by the session until it commits or rolls back.
-#[async_trait]
-pub trait TransactionWrite<C: SessionCapture>: Send + Sync + 'static {
-    type Operation: ScheduledWrite;
-
-    async fn apply(&mut self, operation: Self::Operation) -> Result<()>;
-    fn read_basis(&mut self, timezone: String) -> Result<QueryBasis<C>>;
-    fn prepare_basis(&self, timezone: String) -> Result<QueryBasis<C>>;
-}
-
-#[async_trait]
-pub trait SessionService<C: SessionCapture, W: TransactionWrite<C>>: Send + Sync {
-    fn memory(&self) -> &Arc<MemoryBudget>;
-    fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { None }
-    fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { None }
-    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { None }
-    fn user(&self) -> Option<&str>;
-    fn check_open(&self) -> Result<()>;
-    async fn revalidate(&self) -> Result<()>;
-    fn now(&self) -> Timestamp;
-    /// Supplies the query clock; implementations with finer precision override the microsecond clock lift.
-    fn query_instant(&self) -> Instant { self.now().into() }
-    async fn fresh_query_instant(&self) -> Result<Instant> { Ok(self.query_instant()) }
-    fn snapshot_basis(&self) -> Result<TimeBasis>;
-    async fn fresh_snapshot_basis(&self, _default_sql_clock: Option<Instant>, _cancellation: &CancellationToken) -> Result<(TimeBasis, Option<C>)> {
-        Ok((self.snapshot_basis()?, None))
-    }
-    async fn await_basis(&self, basis: Option<TxBasis>, timeout: Duration, cancellation: &CancellationToken) -> Result<()>;
-    async fn await_client_token(&self, token: Option<&str>, timeout: Duration, cancellation: &CancellationToken) -> Result<Option<String>> {
-        self.await_basis(token.map(decode_tx_basis).transpose()?, timeout, cancellation).await?;
-        Ok(None)
-    }
-    async fn check_submission_basis(&self, _database: &str, _token: Option<&str>, _cancellation: &CancellationToken) -> Result<()> { Ok(()) }
-    async fn submit(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx>;
-    /// Opens a read-write transaction whose statements resolve as they run, against the snapshot its first statement
-    /// reads; `None` where its writes resolve only when it commits, and nothing can be read inside it.
-    async fn open_transaction(&self, _database: &str, _options: SubmitOptions, _cancellation: &CancellationToken) -> Result<Option<W>> {
-        Ok(None)
-    }
-    /// Commits a transaction [`Self::open_transaction`] opened, whose statements were `operations`.
-    async fn commit_transaction(&self, _database: &str, _open: W, _operations: Vec<W::Operation>, _options: SubmitOptions, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        Err(Anomaly::fault("rtdb.node/open-transaction", "This session service opens no transaction"))
-    }
-    async fn submit_scheduled(&self, database: &str, operations: Vec<W::Operation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        let operations = operations.into_iter().map(ScheduledWrite::into_operation).collect();
-        self.submit(database, operations, options, cancellation).await
-    }
-    async fn submit_scheduled_async(&self, database: &str, operations: Vec<W::Operation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.submit_scheduled(database, operations, options, cancellation).await
-    }
-    async fn await_transaction(&self, database: &str, tx_id: TxId, cancellation: &CancellationToken) -> Result<TransactionResult>;
-    async fn await_submission(&self, database: &str, submitted: &SubmittedTx, cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
-        if let Some(result) = &submitted.settled { return Ok((result.clone(), None)); }
-        Ok((self.await_transaction(database, submitted.tx_id, cancellation).await?, None))
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryBasis<C> {
@@ -141,7 +77,7 @@ struct Parameter { value: Option<RetainedText>, _entry: Arc<MemoryReservation> }
 pub struct SessionParametersHandle(std::sync::Weak<BTreeMap<String, Parameter>>);
 
 impl SessionParametersHandle {
-    pub fn matches<C: SessionCapture, W: TransactionWrite<C>>(&self, session: &Session<C, W>) -> bool {
+    pub fn matches(&self, session: &SessionState) -> bool {
         self.0.upgrade().is_some_and(|parameters| Arc::ptr_eq(&parameters, &session.parameters))
     }
 }
@@ -167,21 +103,21 @@ impl<O: ScheduledWrite> DmlBuffer<O> {
     fn is_empty(&self) -> bool { self.operations.is_empty() }
 }
 
-enum Phase<C: SessionCapture, W: TransactionWrite<C>> {
+enum Phase {
     Pending(Option<ReadOptions>),
-    Reading { basis: RetainedBasis<C>, await_token: Option<RetainedText> },
+    Reading { basis: RetainedBasis, await_token: Option<RetainedText> },
     /// `open` holds the statements' resolution where the service resolves them as they run.
-    Writing { buffer: DmlBuffer<W::Operation>, options: WriteOptions, open: Option<W> },
+    Writing { buffer: DmlBuffer<TxOp>, options: WriteOptions, open: Option<OpenWrite> },
 }
 
-struct Transaction<C: SessionCapture, W: TransactionWrite<C>> {
-    phase: Phase<C, W>,
+struct Transaction {
+    phase: Phase,
     failed: bool,
     timezone: RetainedText,
     session_timezone: RetainedText,
 }
-impl<C: SessionCapture, W: TransactionWrite<C>> Transaction<C, W> {
-    fn new(phase: Phase<C, W>, timezone: &RetainedText) -> Self { Self { phase, failed: false, timezone: timezone.clone(), session_timezone: timezone.clone() } }
+impl Transaction {
+    fn new(phase: Phase, timezone: &RetainedText) -> Self { Self { phase, failed: false, timezone: timezone.clone(), session_timezone: timezone.clone() } }
     fn await_token(&self) -> Option<&str> {
         match &self.phase {
             Phase::Pending(Some(options)) => options.await_token.as_deref(),
@@ -194,11 +130,11 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Transaction<C, W> {
     }
 }
 
-enum Lifecycle<C: SessionCapture, W: TransactionWrite<C>> { Open(Option<Transaction<C, W>>), Closed }
+enum Lifecycle { Open(Option<Transaction>), Closed }
 
-struct RetainedBasis<C> { basis: QueryBasis<C>, _reservation: Arc<MemoryReservation> }
-impl<C: Clone> RetainedBasis<C> {
-    fn copy(basis: &QueryBasis<C>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+struct RetainedBasis { basis: QueryBasis<QueryCapture<Database>>, _reservation: Arc<MemoryReservation> }
+impl RetainedBasis {
+    fn copy(basis: &QueryBasis<QueryCapture<Database>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut bytes = basis.timezone.capacity().checked_add(256)
             .and_then(|bytes| bytes.checked_add(basis.resume_token.as_ref().map_or(0, String::capacity)))
             .ok_or_else(allocation_overflow)?;
@@ -240,10 +176,11 @@ fn portable_parameter(name: &str) -> bool {
         .iter().any(|reserved| name.eq_ignore_ascii_case(reserved))
 }
 
-pub struct Session<C: SessionCapture, W: TransactionWrite<C>> {
-    service: Arc<dyn SessionService<C, W>>,
+/// A session's settings and transaction, owned by its [`super::Session`] and served by its [`SessionPlacement`].
+pub struct SessionState {
+    service: Arc<SessionPlacement>,
     database: RetainedText,
-    lifecycle: Lifecycle<C, W>,
+    lifecycle: Lifecycle,
     auto_commit: bool,
     default_access_mode: Option<AccessMode>,
     timezone: RetainedText,
@@ -257,8 +194,8 @@ pub struct Session<C: SessionCapture, W: TransactionWrite<C>> {
     cancellation: CancellationToken,
 }
 
-impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
-    pub fn new(service: Arc<dyn SessionService<C, W>>, database: impl Into<String>, timezone: impl Into<String>, parent: &CancellationToken) -> Result<Self> {
+impl SessionState {
+    pub(crate) fn new(service: Arc<SessionPlacement>, database: impl Into<String>, timezone: impl Into<String>, parent: &CancellationToken) -> Result<Self> {
         let timezone = rtdb_lang::normalize_timezone(&timezone.into())?;
         service.check_open()?;
         let database = RetainedText::new(database.into(), service.memory())?;
@@ -277,8 +214,8 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         self.cancellation.run_until_cancelled(self.service.revalidate()).await
             .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.session/connection-cancelled", "Connection was cancelled"))?
     }
-    fn transaction(&self) -> Option<&Transaction<C, W>> { match &self.lifecycle { Lifecycle::Open(tx) => tx.as_ref(), Lifecycle::Closed => None } }
-    fn transaction_mut(&mut self) -> Option<&mut Transaction<C, W>> { match &mut self.lifecycle { Lifecycle::Open(tx) => tx.as_mut(), Lifecycle::Closed => None } }
+    fn transaction(&self) -> Option<&Transaction> { match &self.lifecycle { Lifecycle::Open(tx) => tx.as_ref(), Lifecycle::Closed => None } }
+    fn transaction_mut(&mut self) -> Option<&mut Transaction> { match &mut self.lifecycle { Lifecycle::Open(tx) => tx.as_mut(), Lifecycle::Closed => None } }
     fn require_usable_transaction(&self) -> Result<()> {
         self.ensure_open()?;
         if self.transaction().is_some_and(|tx| tx.failed) { return Err(Anomaly::incorrect("rtdb.session/tx-failed", "current transaction is aborted, commands ignored until ROLLBACK is received")); }
@@ -487,7 +424,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         self.auto_commit = enabled;
         Ok(())
     }
-    async fn pin(&self, options: &ReadOptions) -> Result<(QueryBasis<C>, Option<String>)> {
+    async fn pin(&self, options: &ReadOptions) -> Result<(QueryBasis<QueryCapture<Database>>, Option<String>)> {
         let token = options.await_token.as_deref().or(self.await_token.as_deref());
         let session_clock = self.clock.fixed();
         let has_await_floor = token.is_some();
@@ -511,14 +448,14 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             None => {
                 let cut_floor = capture
                     .as_ref()
-                    .and_then(SessionCapture::clock_floor)
+                    .and_then(QueryCapture::clock_floor)
                     .and_then(|floor| floor.as_micros().ok());
                 rtdb_lang::StatementInstant::observed_instant(current_time, cut_floor).as_instant()
             }
         };
         Ok((QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() }, applied))
     }
-    pub async fn read_basis(&mut self) -> Result<QueryBasis<C>> {
+    pub async fn read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         if self.is_read_write() { return self.read_in_transaction().await; }
@@ -542,7 +479,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         }
         Ok(basis)
     }
-    pub async fn prepare_basis(&self) -> Result<QueryBasis<C>> {
+    pub async fn prepare_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         let options = match self.transaction().map(|tx| &tx.phase) {
@@ -558,7 +495,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         };
         self.pin(&options).await.map(|(basis, _)| basis)
     }
-    pub async fn unchecked_read_basis(&mut self) -> Result<QueryBasis<C>> {
+    pub async fn unchecked_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         if matches!(self.transaction().map(|tx| &tx.phase), Some(Phase::Pending(Some(_)) | Phase::Reading { .. })) {
             self.read_basis().await
         } else {
@@ -567,7 +504,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     /// Captures SHOW's basis without awaiting writes or resolving a pending transaction.
     /// Callers revalidate the session before executing the inspection; failed transactions remain inspectable.
-    pub fn inspection_basis(&self) -> Result<QueryBasis<C>> {
+    pub fn inspection_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.ensure_open()?;
         if let Some(Transaction { phase: Phase::Reading { basis, .. }, .. }) = self.transaction() {
             let mut basis = basis.basis.clone();
@@ -586,28 +523,19 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     pub async fn execute_bound_dml(
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>, reuse_plan: bool,
-    ) -> Result<Option<TransactionResult>>
-    where
-        W: TransactionWrite<C, Operation = TxOp>,
-    {
+    ) -> Result<Option<TransactionResult>> {
         self.execute_sql_dml(statement, arguments.map(crate::BoundSqlArguments::into_arguments), reuse_plan).await
     }
 
     pub async fn execute_uploaded_dml(
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::UploadedSqlArguments>, reuse_plan: bool,
-    ) -> Result<Option<TransactionResult>>
-    where
-        W: TransactionWrite<C, Operation = TxOp>,
-    {
+    ) -> Result<Option<TransactionResult>> {
         self.execute_sql_dml(statement, arguments.map(crate::UploadedSqlArguments::into_arguments), reuse_plan).await
     }
 
     async fn execute_sql_dml(
         &mut self, statement: &crate::PreparedSql, arguments: Option<SqlArguments>, _reuse_plan: bool,
-    ) -> Result<Option<TransactionResult>>
-    where
-        W: TransactionWrite<C, Operation = TxOp>,
-    {
+    ) -> Result<Option<TransactionResult>> {
         let operation = statement.dml_operation(arguments)?;
         self.execute_scheduled_operation(operation).await
     }
@@ -619,7 +547,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     pub async fn execute_operation(&mut self, operation: TxOp) -> Result<Option<TransactionResult>> {
         self.execute_scheduled_operation(operation.into()).await
     }
-    pub async fn execute_scheduled_operation(&mut self, operation: W::Operation) -> Result<Option<TransactionResult>> {
+    pub async fn execute_scheduled_operation(&mut self, operation: TxOp) -> Result<Option<TransactionResult>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         self.require_live_clock()?;
@@ -643,7 +571,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             return Err(Anomaly::fault("rtdb.node/transaction-state", "A write transaction stopped writing"));
         };
         if let Some(open) = open
-            && let Err(error) = open.apply(W::Operation::from(operation.operation().clone())).await
+            && let Err(error) = open.apply(operation.operation().clone()).await
         {
             tx.failed = true;
             return Err(error);
@@ -663,11 +591,11 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         self.require_live_clock()?;
         self.service.check_submission_basis(&self.database, self.await_token.as_deref(), &self.cancellation).await?;
         let opened = self.service.open_transaction(&self.database, options, &self.cancellation).await?;
-        if let Some(Transaction { phase: Phase::Writing { open, .. }, .. }) = self.transaction_mut() { *open = opened; }
+        if let Some(Transaction { phase: Phase::Writing { open, .. }, .. }) = self.transaction_mut() { *open = Some(opened); }
         Ok(())
     }
     /// A read inside a read-write transaction, at the snapshot its first statement read with its writes so far.
-    async fn read_in_transaction(&mut self) -> Result<QueryBasis<C>> {
+    async fn read_in_transaction(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.open_writing().await?;
         let tx = self.transaction_mut().ok_or_else(|| Anomaly::fault("rtdb.node/transaction-state", "A transaction read has no open transaction"))?;
         let timezone = tx.timezone.to_string();
@@ -676,7 +604,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         };
         open.read_basis(timezone)
     }
-    async fn submit_to(&mut self, database: String, operations: Vec<W::Operation>, mut options: SubmitOptions, mode: CommitMode, open: Option<W>) -> Result<CommitResult> {
+    async fn submit_to(&mut self, database: String, operations: Vec<TxOp>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>) -> Result<CommitResult> {
         let observer = self.service.execution_observer();
         let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
         self.revalidate().await?;
@@ -731,7 +659,6 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         if self.transaction().is_some() { return Err(Anomaly::incorrect("rtdb.session/tx-already-in-progress", "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
         let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(&self.timezone))?;
         let database = options.database.unwrap_or_else(|| self.database.to_string());
-        let operations = operations.into_iter().map(W::Operation::from).collect();
         rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations,
             SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None)).await
     }
@@ -795,7 +722,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     pub fn close(&mut self) { self.cancellation.cancel(); self.lifecycle = Lifecycle::Closed; self.parameters = Arc::new(BTreeMap::new()); self.await_token = None; self.last_submitted = None; }
 }
 
-impl<C: SessionCapture, W: TransactionWrite<C>> Drop for Session<C, W> { fn drop(&mut self) { self.cancellation.cancel(); } }
+impl Drop for SessionState { fn drop(&mut self) { self.cancellation.cancel(); } }
 
 fn update_text(update: &OptionUpdate<String>, old: &Option<RetainedText>, memory: &Arc<MemoryBudget>) -> Result<Option<RetainedText>> {
     match update {

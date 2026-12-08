@@ -4,7 +4,7 @@ use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
 use rtdb_auth::Authenticator;
 use rtdb_crypto::ConnectionProof;
-use rtdb_session::connection::NativeSessionHost;
+use rtdb_session::node_runtime::Node;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -16,20 +16,19 @@ use crate::{ServerConfig, error::network};
 
 /// Serves one already-accepted connection (from `rtdb-host`'s `AcceptLoop`) through the PostgreSQL protocol.
 #[allow(clippy::too_many_arguments)]
-pub async fn serve<S, N>(
+pub async fn serve<S>(
     process: i32,
     stream: S,
     address: SocketAddr,
     encrypted: bool,
     proof: ConnectionProof,
-    node: N,
+    node: Node,
     auth: Arc<Authenticator>,
     config: Arc<ServerConfig>,
     cancellation: CancellationToken,
 ) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    N: NativeSessionHost,
 {
     let registry = Arc::new(CancellationRegistry {
         slots: Mutex::new(BTreeMap::new()),
@@ -189,9 +188,9 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
     }
 }
 
-pub struct ServerDriver<N: NativeSessionHost> { listener: Option<TcpListener>, pooled: mpsc::Receiver<PendingConnection>, config: Arc<ServerConfig>, node: N, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
-impl<N: NativeSessionHost> ServerDriver<N> {
-    pub async fn bind(config: ServerConfig, node: N, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+pub struct ServerDriver { listener: Option<TcpListener>, pooled: mpsc::Receiver<PendingConnection>, config: Arc<ServerConfig>, node: Node, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
+impl ServerDriver {
+    pub async fn bind(config: ServerConfig, node: Node, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
         let address = listener.local_addr().map_err(network)?;
@@ -199,12 +198,12 @@ impl<N: NativeSessionHost> ServerDriver<N> {
     }
     /// Builds a PostgreSQL server driven solely by accepted connections pushed via [`ServerHandle::serve_connection`]
     /// or [`ServerHandle::accept_pool_client`] (used when `rtdb-host`'s `AcceptLoop` owns the listener).
-    pub fn without_listener(config: ServerConfig, node: N, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+    pub fn without_listener(config: ServerConfig, node: Node, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
         let address = config.address;
         Ok(Self::with_listener(config, address, None, node, auth))
     }
-    fn with_listener(config: ServerConfig, address: SocketAddr, listener: Option<TcpListener>, node: N, auth: Arc<Authenticator>) -> (ServerHandle, Self) {
+    fn with_listener(config: ServerConfig, address: SocketAddr, listener: Option<TcpListener>, node: Node, auth: Arc<Authenticator>) -> (ServerHandle, Self) {
         let shutdown = node.cancellation().child_token();
         let (status, receiver) = watch::channel(ServerStatus::default());
         let (pooled_tx, pooled) = mpsc::channel(config.maximum_connections.saturating_add(config.pending_connections).max(16));

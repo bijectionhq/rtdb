@@ -13,7 +13,7 @@ use hmac::{Hmac, Mac};
 use rtdb_auth::Principal;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Monotonic, Tick};
-use rtdb_session::connection::{Caller, CallerOwner, NativeSession, NativeSessionService};
+use rtdb_session::connection::{Caller, CallerOwner, Session};
 use rtdb_session::node_runtime::{Database, Node, registry::Leased};
 use rtdb_session::portable::{SessionStateKey, SessionStateKeyring};
 use sha2::Sha256;
@@ -413,7 +413,7 @@ impl FlightClientSession {
         &self,
         database: &str,
         node: &Node,
-    ) -> Result<NativeSession<NativeSessionService<Node>>, Status> {
+    ) -> Result<Session, Status> {
         self.require_database(database, node)?;
         let identity = self.caller.principal.clone();
         let mut native = node.session(database, identity).map_err(status)?;

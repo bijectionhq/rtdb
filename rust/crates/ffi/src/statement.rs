@@ -3,9 +3,7 @@ use tokio::sync::Mutex;
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{DeclaredBatch, DeclaredSchema, FundedBatch};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_session::node_runtime::Node;
-use rtdb_session::connection::NativeSessionService;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlResult, NativeSession, control_schema}, PreparedSql};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlResult, Session, control_schema}, PreparedSql};
 use rtdb_plan::ControlStatement;
 use rtdb_query::{QueryCursor};
 use rtdb_session::connection::ControlArguments;
@@ -18,7 +16,7 @@ use crate::{arrow::BoundArguments, region::EmbeddedRegion};
 
 pub(crate) struct SessionHandle {
     pub(crate) region: Arc<EmbeddedRegion>,
-    pub(crate) state: Mutex<NativeSession<NativeSessionService<Node>>>,
+    pub(crate) state: Mutex<Session>,
     pub(crate) typed_settings: parking_lot::Mutex<rtdb_session::txn::SessionSettings>,
     pub(crate) typed_txn: parking_lot::Mutex<rtdb_session::txn::TxnState>,
     pub(crate) cancellation: CancellationToken,
@@ -27,7 +25,7 @@ pub(crate) struct SessionHandle {
 impl SessionHandle {
     pub(crate) fn new(
         region: Arc<EmbeddedRegion>,
-        mut session: NativeSession<NativeSessionService<Node>>,
+        mut session: Session,
         database: &str,
         application_name: &str,
     ) -> Result<Arc<Self>> {

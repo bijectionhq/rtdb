@@ -4,7 +4,8 @@ use std::sync::Arc;
 use rtdb_auth::{Authenticator, Method, MethodOutcome, PlainMethod};
 use rtdb_crypto::ConnectionProof;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_session::connection::{NativeSession, NativeSessionBackend, NativeSessionHost};
+use rtdb_session::connection::Session;
+use rtdb_session::node_runtime::Node;
 use rtdb_pg_codec::PgType;
 use rtdb_value::error::{Anomaly, Code, ForbiddenKind, Kind, NotFoundKind, Result};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -29,14 +30,14 @@ pub(crate) struct Startup {
     pub _reservation: Arc<MemoryReservation>,
 }
 
-pub(crate) struct ConnectionDriver<N: NativeSessionHost> {
+pub(crate) struct ConnectionDriver {
     process: i32,
     stream: Stream,
     handoff: rtdb_cell::database_handle::delivery::DeliveryHandoff,
     address: SocketAddr,
     encrypted: bool,
     proof: ConnectionProof,
-    node: N,
+    node: Node,
     auth: Arc<Authenticator>,
     config: Arc<ServerConfig>,
     registry: Arc<CancellationRegistry>,
@@ -44,14 +45,14 @@ pub(crate) struct ConnectionDriver<N: NativeSessionHost> {
     draining: CancellationToken,
 }
 
-impl<N: NativeSessionHost> ConnectionDriver<N> {
+impl ConnectionDriver {
     pub fn new(
         process: i32,
         stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
         address: SocketAddr,
         encrypted: bool,
         proof: ConnectionProof,
-        node: N,
+        node: Node,
         auth: Arc<Authenticator>,
         config: Arc<ServerConfig>,
         registry: Arc<CancellationRegistry>,
@@ -198,18 +199,18 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn startup<N: NativeSessionHost>(
+async fn startup(
     process: i32,
     transport: &mut Option<Stream>,
     address: SocketAddr,
     mut encrypted: bool,
     mut proof: ConnectionProof,
-    node: &N,
+    node: &Node,
     auth: &Arc<Authenticator>,
     config: &ServerConfig,
     registry: &CancellationRegistry,
     cancellation: &CancellationToken,
-) -> Result<Option<(NativeSession<N::Backend>, Startup)>> {
+) -> Result<Option<(Session, Startup)>> {
     loop {
         let stream = transport.as_mut().ok_or_else(|| protocol("Missing PostgreSQL transport"))?;
         let frame = Reader::new(&mut **stream, Arc::clone(node.memory())).startup(0).await?;
@@ -340,9 +341,9 @@ async fn startup<N: NativeSessionHost>(
                 };
                 let principal = match (parsed.capability_chain.as_deref(), proved_principal) {
                     (None, Some(principal)) => principal,
-                    (chain, _) => auth.admit_login(outcome, chain, proof, None, node.wall_now()).await?,
+                    (chain, _) => auth.admit_login(outcome, chain, proof, None, node.now()).await?,
                 };
-                let mut session = node.open_session(database, principal)?;
+                let mut session = node.session(database, principal)?;
                 let mut startup_params = parsed.opaque_gucs;
                 if let Some(app_name) = parsed.application_name {
                     startup_params.insert("application_name".into(), app_name);
@@ -398,8 +399,8 @@ fn installation_changed() -> Anomaly {
     )
 }
 
-pub(crate) async fn apply_startup<W: AsyncWrite + Unpin, B: NativeSessionBackend>(
-    session: &mut NativeSession<B>,
+pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
+    session: &mut Session,
     parameters: &BTreeMap<String, String>,
     writer: &mut Writer<W>,
 ) -> Result<()> {

@@ -26,7 +26,7 @@ use rtdb_sql::DeferredStatementSyntax;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{BoundSqlArguments, connection::{NativeSession, NativeSessionBackend, QueryBasis, SessionCapture}, PreparedSql, SharedPlans, StatementOptions};
+use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, connection::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
 use rtdb_query_scan::ReaderScope;
 
 /// A captured statement basis shared by preparation and execution.
@@ -70,7 +70,7 @@ impl ReadCpuAllowance {
     }
 }
 
-impl<B: NativeSessionBackend> NativeSession<B> {
+impl Session {
     pub async fn prepare_statement_read(
         &mut self, timezone: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<StatementRead> {
@@ -81,23 +81,23 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         &mut self, cancellation: &CancellationToken, checked: bool,
     ) -> Result<StatementRead> {
         let basis = if checked { self.state.read_basis().await? } else { self.state.unchecked_read_basis().await? };
-        let claim_reads = basis.capture.as_ref().and_then(SessionCapture::claim_reads).cloned();
+        let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
         let context = self.query_context_at(&basis, cancellation).await?;
         Ok(StatementRead::new(context).with_claim_reads(claim_reads))
     }
 
     pub async fn capture_statement_read(
         &mut self, cancellation: &CancellationToken,
-    ) -> Result<(QueryBasis<B::Capture>, StatementRead)> {
+    ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {
         let (basis, context) = self.read_context(cancellation).await?;
-        let claim_reads = basis.capture.as_ref().and_then(SessionCapture::claim_reads).cloned();
+        let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
         Ok((basis, StatementRead::new(context).with_claim_reads(claim_reads)))
     }
 
     pub async fn resume_statement_read(
-        &mut self, basis: &QueryBasis<B::Capture>, cancellation: &CancellationToken,
+        &mut self, basis: &QueryBasis<QueryCapture<Database>>, cancellation: &CancellationToken,
     ) -> Result<StatementRead> {
-        let claim_reads = basis.capture.as_ref().and_then(SessionCapture::claim_reads).cloned();
+        let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
         let context = self.query_context_at(basis, cancellation).await?;
         Ok(StatementRead::new(context).with_claim_reads(claim_reads))
     }

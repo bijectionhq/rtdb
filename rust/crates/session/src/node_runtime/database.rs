@@ -3,7 +3,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_tx::{resolution::{ResolutionBatch, ResolvedWrite, Resolver}, values::TxOp};
+use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -87,7 +87,7 @@ impl Database {
         self.cancellation.cancel();
     }
 
-    fn require_writable(&self) -> Result<()> {
+    pub(crate) fn require_writable(&self) -> Result<()> {
         if self.cancellation.is_cancelled() { return Err(closed()); }
         Ok(())
     }
@@ -123,30 +123,20 @@ impl crate::AdapterLifecycleAttachment for Database {
     }
 }
 
-#[async_trait::async_trait]
-impl crate::connection::PlacedWriteHost for Database {
-    type Batch = Box<dyn ResolutionBatch>;
-
-    fn require_writable(&self) -> Result<()> { Database::require_writable(self) }
-
-    fn database_name(&self) -> &str { &self.name }
-
-    fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
-
-    fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch> {
+/// SQL resolution of a session's write on this database (`crate::connection::placed_write`).
+impl Database {
+    /// A batch resolving against `read`, a read of one shard.
+    pub(crate) fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
         Arc::clone(&self.resolve).open(read.into_engine_read(), now, options)
     }
 
     /// The batch reads every part of `shards` as one read (SHARD-v1 §4, §6.2).
-    fn open_across(&self, shards: rtdb_tx::resolution::ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch> {
+    pub(crate) fn open_across(&self, shards: rtdb_tx::resolution::ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
         Arc::clone(&self.resolve).open_across(shards, now, options)
     }
 
-    async fn apply_batch(batch: &mut Self::Batch, operation: TxOp) -> Result<()> {
-        batch.apply(operation).await
-    }
-
-    fn batch_read(&self, batch: &Self::Batch) -> Result<crate::connection::PlacedBatchRead> {
+    /// What a read inside the write reads: across shards, every part with the batch's writes over it.
+    pub(crate) fn batch_read(&self, batch: &dyn ResolutionBatch) -> Result<crate::connection::PlacedBatchRead> {
         let read = match batch.shard_reads()? {
             Some(shards) => DatabaseRead::across(shards)?,
             None => DatabaseRead::from(batch.read()?),
@@ -159,7 +149,7 @@ impl crate::connection::PlacedWriteHost for Database {
         })
     }
 
-    async fn finish_batch(&self, batch: Self::Batch) -> Result<ResolvedWrite> {
+    pub(crate) async fn finish_batch(&self, batch: Box<dyn ResolutionBatch>) -> Result<ResolvedWrite> {
         batch.finish().await
     }
 }

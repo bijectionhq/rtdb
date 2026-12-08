@@ -3,8 +3,8 @@ use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_session::connection::NativeSessionHost;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlResult, NativeSession}, PreparedSql, ResultCursor, StatementRead};
+use rtdb_session::node_runtime::Node;
+use rtdb_session::{connection::{ControlExecutionOptions, ControlResult, Session}, PreparedSql, ResultCursor, StatementRead};
 use rtdb_session::{connection::{CommitResult, TransactionStatus}};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment};
@@ -221,9 +221,9 @@ impl CopyMode {
     }
 }
 
-pub(crate) struct ProtocolSession<N: NativeSessionHost> {
-    session: NativeSession<N::Backend>,
-    node: N,
+pub(crate) struct ProtocolSession {
+    session: Session,
+    node: Node,
     config: Arc<ServerConfig>,
     startup: Startup,
     cancellations: Arc<CancellationSlot>,
@@ -243,8 +243,8 @@ pub(crate) struct ProtocolSession<N: NativeSessionHost> {
     /// The encoding environment last built, with the session's parameters revision it copied.
     environment_cache: Option<(rtdb_session::connection::SessionParametersHandle, Arc<SessionEnvironment>)>,
 }
-impl<N: NativeSessionHost> ProtocolSession<N> {
-    pub fn new(session: NativeSession<N::Backend>, node: N, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
+impl ProtocolSession {
+    pub fn new(session: Session, node: Node, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
         let reported_settings = session.state().settings_revision();
         Self { session, node, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, first_message_received: false, handoff_dirty: false, transaction_generation: 0,
             reported_await_token: 0, reported_settings, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None }
@@ -1794,7 +1794,7 @@ mod tests {
     }
 
     /// A session on `xtdb`, a Multi writer placed on an in-memory test cell, which the caller keeps alive with the session.
-    async fn test_frontend() -> (ProtocolSession<rtdb_session::node_runtime::Node>, rtdb_session::node_runtime::NodeDriver, LocalTestCell) {
+    async fn test_frontend() -> (ProtocolSession, rtdb_session::node_runtime::NodeDriver, LocalTestCell) {
         use rtdb_budget::memory::MemoryBudget;
         use std::time::Duration;
 

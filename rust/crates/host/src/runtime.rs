@@ -109,7 +109,7 @@ pub struct ServerDriver {
     handle: ServerHandle,
     node: NodeDriver,
     accept_loops: Vec<ListenerAccept>,
-    pgwire: Vec<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver<Node>)>,
+    pgwire: Vec<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)>,
     flight: Vec<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     health: Option<(HealthHandle, HealthDriver)>,
     registrations: Vec<rtdb_metrics::MetricRegistration>,
