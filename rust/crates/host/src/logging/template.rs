@@ -16,7 +16,7 @@ const BUNDLED: [(&str, &str); 3] = [
 ];
 
 /// Default bundled JSON event template.
-pub const DEFAULT_TEMPLATE_URI: &str = BUNDLED[0].0;
+pub(crate) const DEFAULT_TEMPLATE_URI: &str = BUNDLED[0].0;
 
 const MAX_TEMPLATE_BYTES: u64 = 1 << 20;
 
@@ -37,7 +37,7 @@ pub(super) struct Event<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct JsonTemplate { uri: String, root: Node }
+pub(crate) struct JsonTemplate { uri: String, root: Node }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Node {
@@ -103,7 +103,7 @@ enum Part {
 impl JsonTemplate {
     /// Reads the template named by `uri`.
     /// - Errors: a URI that is neither a bundled `rtdb:` template nor a readable `file:`, malformed JSON, or a resolver RTDB cannot honour.
-    pub fn load(uri: &str) -> Result<Self> {
+    pub(crate) fn load(uri: &str) -> Result<Self> {
         let text = if let Some((_, text)) = BUNDLED.iter().find(|(bundled, _)| *bundled == uri) {
             (*text).to_owned()
         } else if uri.starts_with("rtdb:") {
@@ -123,7 +123,7 @@ impl JsonTemplate {
         Ok(Self { uri: uri.to_owned(), root: compile(&value).map_err(|error| refused(format!("The JSON template {uri}: {}", error.message.unwrap_or_default())))? })
     }
 
-    pub fn uri(&self) -> &str { &self.uri }
+    pub(crate) fn uri(&self) -> &str { &self.uri }
 
     pub(super) fn uses_counter(&self) -> bool { self.root.uses_counter() }
 

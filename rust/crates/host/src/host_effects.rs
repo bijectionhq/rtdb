@@ -80,10 +80,10 @@ pub fn process_environment() -> impl Iterator<Item = (String, String)> {
 
 /// Installs the process-wide `tracing` subscriber at the root boundary.
 pub fn install_logging(
-    config: rtdb_metrics::logging::LogConfig,
-    output: rtdb_metrics::logging::LogOutput,
+    config: crate::logging::LogConfig,
+    output: crate::logging::LogOutput,
 ) -> Result<()> {
-    tracing::subscriber::set_global_default(rtdb_metrics::logging::build_subscriber(config, output))
+    tracing::subscriber::set_global_default(crate::logging::build_subscriber(config, output))
         .map_err(|error| Anomaly::fault("rtdb.logging/installed", format!("A log subscriber is already installed: {error}")))
 }
 

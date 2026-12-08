@@ -170,3 +170,33 @@ The OTLP exporter emits numeric and Boolean attributes with their corresponding 
 
 Native materialized CTEs reuse small results in memory.
 When the result grows beyond the row threshold or its memory allowance (`materialized_memory_bytes`, 64 MiB by default), the binding writes one spill file, which counts against the query spill limit.
+
+== Logging
+
+`logging` holds the process's `tracing` subscriber, root configuration (pass G); the `rtdb` binary installs it through `host_effects::install_logging` once its command is parsed, and embedded or FFI nodes leave the host's subscriber alone.
+It reads `RTDB_LOGGING_LEVEL[_<NS>]`, `RTDB_LOG_FORMAT` and `RTDB_LOG_JSON_TEMPLATE` from the environment the root hands it.
+`RTDB_LOG_FORMAT` is `text` (the default) or `json`; any other value refuses startup.
+Text lines follow the `HH:mm:ss | LEVEL logger | message` pattern in local time, with event fields appended as `name=value`.
+JSON lines follow the event template `RTDB_LOG_JSON_TEMPLATE` names, compiled at startup from one of the three bundled `rtdb:` templates or from a `file:` URI (`file:///path`, `file://localhost/path` or `file:/path`, up to 1 MiB); an empty value selects the default.
+Supported resolvers are `timestamp` (`pattern` with UTC or fixed offset, and `epoch`), `level` (`name`, `severity`), `logger`, `thread`, `message`, `mdc` (`key`, `flatten`), `source` (`fileName`, `lineNumber`, `className`; `methodName` absent), `counter` (`start`, `stringified`), `pattern` (a PatternLayout subset), `endOfBatch` (`false`), and `exception` / `exceptionRootCause` / `marker` (always omitted, as `tracing` events carry none).
+An unknown `rtdb:` URI, an unreadable or invalid `file:` template, or an unsupported resolver or option refuses startup with `rtdb.logging/json-template`.
+
+[cols="2,3"]
+|===
+|`RTDB_LOG_JSON_TEMPLATE` |Fields
+
+|`rtdb:logging/AwsCloudWatchLayout.json` (default)
+|UTC `timestamp`, `level`, `logger`, `message`, `thread` and, when the event has fields, `context`
+
+|`rtdb:logging/AzureMonitorLayout.json`
+|`Timestamp`, `Severity`, `Message`, `OperationId` / `ParentId` from a `trace_id` / `span_id` field, and `Attributes` with `log.logger.name`, `thread.name` and `custom.context`
+
+|`rtdb:GcpLayout.json`
+|`timestampSeconds`, `timestampNanos`, `severity` (`WARNING` for WARN, `DEBUG` for TRACE, `EMERGENCY` for FATAL), `message`, `logging.googleapis.com/labels`, `/sourceLocation` (`file`, `line`, `function`), `/trace`, `/spanId`, `/trace_sampled`, `thread` and `logger`
+|===
+
+`RTDB_LOGGING_LEVEL` sets the `rtdb` logger and `RTDB_LOGGING_LEVEL_<NS>` sets `rtdb.<ns>`, with `_` separating components; values are level names, and an unknown one refuses startup.
+A `rtdb_<crate>::<module>` target is the logger `rtdb.<crate>.<module>`, with `_` inside a component written as `-`, so `RTDB_LOGGING_LEVEL_UNIT-STORE_DISK-CACHE=debug` reaches `rtdb_unit_store::disk_cache`.
+Lines name the logger by its `rtdb.<crate>.<module>` name.
+RTDB's loggers default to INFO; other crates' loggers default to WARN, in place of the dependency loggers upstream quietens individually.
+`rtdb node` and `rtdb dev` log to stdout as upstream does; commands that print their own results to stdout, the standalone protocol, and `rtdb` log to stderr.

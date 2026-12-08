@@ -35,6 +35,7 @@ pub(crate) mod accept_loop;
 pub mod driver;
 pub mod health;
 pub mod host_effects;
+pub mod logging;
 pub mod prometheus;
 pub mod config;
 pub mod tls;

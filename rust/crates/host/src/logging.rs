@@ -9,14 +9,14 @@ use tracing::subscriber::Interest;
 use tracing::{Event, Level, Metadata, Subscriber, span};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LogFormat { Text, Json }
+pub(crate) enum LogFormat { Text, Json }
 
 /// Where log lines go: upstream writes to stdout, which a command that reserves stdout for its own output cannot share.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogOutput { Stdout, Stderr }
 
 mod template;
-pub use template::{DEFAULT_TEMPLATE_URI, JsonTemplate};
+pub(crate) use template::{DEFAULT_TEMPLATE_URI, JsonTemplate};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogConfig { format: LogFormat, json_template: JsonTemplate, levels: LogLevels }
@@ -70,10 +70,10 @@ impl LogConfig {
         let json_template = JsonTemplate::load(template_uri.as_deref().unwrap_or(DEFAULT_TEMPLATE_URI))?;
         Ok(Self { format, json_template, levels })
     }
-    pub fn format(&self) -> LogFormat { self.format }
-    pub fn json_template(&self) -> &JsonTemplate { &self.json_template }
+    pub(crate) fn format(&self) -> LogFormat { self.format }
+    pub(crate) fn json_template(&self) -> &JsonTemplate { &self.json_template }
     /// Whether an event from `target` at `level` would be written.
-    pub fn enabled(&self, target: &str, level: Level) -> bool { level <= self.levels.level(&logger_name(target)) }
+    pub(crate) fn enabled(&self, target: &str, level: Level) -> bool { level <= self.levels.level(&logger_name(target)) }
 }
 
 /// `rtdb_logging_level(?:_([a-z\-]+(?:_[a-z\-]+)*))?`, matched against the lower-cased variable name.
@@ -100,7 +100,7 @@ fn parse_level(variable: &str, value: &str) -> Result<LevelFilter> {
 }
 
 /// `rtdb_unit_store::disk_cache` becomes `rtdb.unit-store.disk-cache`, and the `rtdb` binary's own target `rtdb`.
-pub fn logger_name(target: &str) -> String {
+pub(crate) fn logger_name(target: &str) -> String {
     let rest = match target.strip_prefix("rtdb") {
         Some("") => return "rtdb".into(),
         Some(rest) if rest.starts_with("::") => rest,
@@ -185,7 +185,7 @@ impl Visit for Fields {
 }
 
 /// Builds a `tracing` subscriber for the root process to install.
-pub fn build_subscriber(config: LogConfig, output: LogOutput) -> impl Subscriber + Send + Sync + 'static {
+pub(crate) fn build_subscriber(config: LogConfig, output: LogOutput) -> impl Subscriber + Send + Sync + 'static {
     let sink = match output { LogOutput::Stdout => Sink::Stdout, LogOutput::Stderr => Sink::Stderr };
     Logger::new(config, sink)
 }

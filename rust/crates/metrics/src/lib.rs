@@ -1,4 +1,4 @@
-//! Runtime metrics, logging and trace recordings.
+//! Runtime metrics and trace recordings.
 
 pub mod histogram;
 mod trace;
@@ -6,7 +6,6 @@ pub mod step;
 mod processor;
 mod observed;
 pub use observed::{ObservedSeries, ObservedTotals};
-pub mod logging;
 pub use trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpAnyValue, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
     OtlpExportTraceResponse, OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, OtlpResourceSpans,

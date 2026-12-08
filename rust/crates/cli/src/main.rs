@@ -102,7 +102,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
     let ready = local_ready_file(arguments, &config)?;
     if config.is_local() && matches!(config.process, Process::Node(_) | Process::Control(_)) {
         use rtdb_host::host_effects::{install_logging, process_environment};
-        use rtdb_metrics::logging::{LogConfig, LogOutput};
+        use rtdb_host::logging::{LogConfig, LogOutput};
         install_logging(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
     }
     let cancellation = process_cancellation(arguments)?;
