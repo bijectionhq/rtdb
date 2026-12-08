@@ -1560,6 +1560,43 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_s_own_timed_global_write_ships_at_its_one_record(self):
+        shell = "timed-global"
+        for law, original, replacement in (
+            ("the cut's time is the grant's and the deadline is judged at the later of the sample and it",
+             "let decision_time = now.max(cut.system_time);", "let decision_time = now;"),
+            ("a write decided at or past its deadline is refused rtdb/window-expired",
+             "if before.is_some_and(|before| time >= before) {", "if before.is_some_and(|before| time > before) {"),
+            ("a caller error is refused with no effects and still appended",
+             "Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),",
+             "Err(error) if error.is_caller_error() => (Outcome::Refused { error }, request_effects(request)),"),
+            ("a conflict is a caller error",
+             "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict)",
+             "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden)"),
+            ("a transaction gates shard grants only by an effect that masks, places or defines",
+             "effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(FoldMetaEffect::Define { .. }))",
+             "effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(_))"),
+            ("a replay folds a global transaction's unaddressed metadata effects and its declared placements",
+             "        self.transactions.fold_declared_placements(tx)?;\n", ""),
+            ("a live shard applies a shipped transaction's unaddressed metadata effects and its declared placements",
+             "if let Some(TransactionRecord::Tx(tx)) = batch_of(&global.sections)? {",
+             "if let Some(TransactionRecord::Tx(tx)) = None::<TransactionRecord> {"),
+            ("home's write that is not only puts and deletes may write a global record",
+             "fn may_gate(request: &Transact) -> bool {\n    request.ops", "fn may_gate(request: &Transact) -> bool {\n    false && request.ops"),
+            ("a transaction frame ships exactly when it gates shard grants",
+             "rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true)", "true"),
+            ("home's own global ask is outstanding and armed at its version",
+             "                                state.armed.insert(grant.version);\n", ""),
+            ("a frame of home's passes its outstanding holes out of the gate before settling its own",
+             "self.settle_home(holes.into_iter().filter(|hole| *hole < version))", "self.settle_home(std::iter::empty())"),
+            ("a resumed home ships home's frames that ship, in version order",
+             "            if ships_to_shards(record, sections) {\n                resume.globals.push",
+             "            if true {\n                resume.globals.push"),
+            ("a resumed home ships home's frames that ship, in version order",
+             "        home_frames.sort_by_key(|(version, ..)| *version);\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_reader_reads_under_the_epoch_its_writer_holds_now(self):
         shell = "reader-epoch"
         for law, original, replacement in (
