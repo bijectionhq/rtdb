@@ -178,10 +178,18 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     let refused = writer.apply_transaction(&request(9, Op::Erase {
         table: adapter_table().table_ref(), ids: subject(), permit_digest: None,
     })).await.unwrap_err();
-    assert_eq!(refused.code, SUSPENDED, "an erase-only transaction is a write; only the erasure request kind passes");
-    let erased = writer.writes().apply_erasure(&rtdb_tx::request::ErasureRequest::entities(
-        vec![9; 16], adapter_table().table_ref(), subject(), None, false,
-    )).await.unwrap();
+    assert_eq!(refused.code, SUSPENDED, "a native erase is a write; only an erase-only typed submit is the erasure kind");
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_tx::adapter_request::Submit {
+        database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+        retry_key: vec![9; 16],
+        guards: vec![],
+        ops: vec![rtdb_tx::adapter_request::Op::Erase(rtdb_tx::adapter_request::EraseUnits {
+            units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None,
+        })],
+        alternative: None,
+        within: None,
+    }).await.unwrap();
     let Some(SegmentReading::Erasure { from, end }) = writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap() else {
         panic!("an erase and its maintenance are erasure")
     };

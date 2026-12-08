@@ -5029,10 +5029,6 @@
    "EntityId::Keyword",
    "EntityId::String",
    "EntityId::Uuid",
-   "EraseForm::Entities",
-   "EraseForm::Iids",
-   "EraseForm::Placed",
-   "EraseForm::Scope",
    "EraseProgress::Audited",
    "EraseProgress::Covered",
    "EraseProgress::Judged",
@@ -6561,6 +6557,15 @@
     "serde.variant EraseKey::Id"
    ],
    "reason": "erase-legacy: rtdb_tx::adapter_erase (EraseRows, ErasedRows, EraseSeal, EraseSelector, EraseKey, EraseReach, ExpectedHead) deleted with no caller left after the byte adapter erase was removed in 9aa3679e45 (owner ruling 2026-12-08, Remove 5, then restate); EraseKey was never persisted by the typed erase path, which erases by unit"
+  },
+  {
+   "names": [
+    "serde.variant EraseForm::Entities",
+    "serde.variant EraseForm::Iids",
+    "serde.variant EraseForm::Placed",
+    "serde.variant EraseForm::Scope"
+   ],
+   "reason": "erase-legacy: the Request::Erasure kernel family (rtdb_reclaim::erase::decide::{ErasureRequest, EraseForm, PlacedEraseRow, PendingEraseState, ErasureDecision, decide_erasure}, tx transact::decide::erasure and its rtdb.erasure-request.v1 admission record) is deleted: its only producer, WriterHandle::submit_erasure, had no caller after the byte adapter erase was removed in 9aa3679e45 (owner ruling 2026-12-08, Remove 5, then restate); every erase is a typed submit (Request::Write) erasing by unit"
   }
  ]
 }

@@ -644,10 +644,6 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::HoldFeed { name, after, until, reply }).await
     }
 
-    pub async fn submit_erasure(&self, request: rtdb_tx::request::ErasureRequest) -> Result<Receipt> {
-        self.request(|reply| Submission::Erasure(Box::new(request), reply)).await
-    }
-
     pub async fn erase_site(&self) -> Result<crate::EraseSite> {
         self.call_control(WriterControl::EraseSite).await
     }

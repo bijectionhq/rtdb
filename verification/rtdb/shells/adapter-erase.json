@@ -23,15 +23,8 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "the writer decides submitted erasure requests through apply_erasure": "Submission::Erasure\\(request, reply\\) => \\{\\s*let result = Box::pin\\(async \\{ database\\.writes\\(\\)\\.apply_erasure\\(&request\\)\\.await \\}\\)\\.await;\\s*status\\.publish\\(&database\\);\\s*let _ = reply\\.send\\(result\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
-      ],
-      "require": {
-        "the actor orders erasure requests between write groups": "pub async fn submit_erasure\\(&self, request: rtdb_tx::request::ErasureRequest\\) -> Result<Receipt> \\{\\s*self\\.request\\(\\|reply\\| Submission::Erasure\\(Box::new\\(request\\), reply\\)\\)\\.await"
+        "the writer decides a typed submit, erases included, through its serial transaction pipeline under the submit's epoch": "Submission::AdapterSubmit \\{ epoch, principal, submit, seal, grant, reply \\} => \\{\\s*let result = Box::pin\\(async \\{\\s*let receipt = match grant \\{\\s*Some\\(grant\\) => database\\.apply_serial_transaction\\(\\s*&Transact::adapter\\(principal, \\*submit\\),\\s*TransactionOrder::Granted \\{ epoch, expiry: grant\\.expiry, erases: grant\\.erases \\},\\s*\\)\\.await\\?,\\s*None => database\\.writes\\(\\)\\.adapter_submit\\(epoch, principal, \\*submit\\)\\.await\\?,",
+        "the actor orders typed submits, erases included, between write groups": "pub async fn adapter_submit\\(\\s*&self, epoch: u64, principal: \\[u8; 32\\], submit: rtdb_tx::adapter_request::Submit, [^)]*\\) -> Result<\\(Receipt, Option<rtdb_log::writer_seal::WriterSeal>\\)> \\{\\s*self\\.request\\(\\|reply\\| Submission::AdapterSubmit \\{ epoch, principal, submit: Box::new\\(submit\\), seal, grant, reply \\}\\)\\.await"
       }
     }
   ]

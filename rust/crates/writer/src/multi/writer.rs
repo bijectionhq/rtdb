@@ -45,7 +45,7 @@ use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::retained_charge;
 
 use rtdb_tx::log_entry::RecordLog;
-use rtdb_tx::request::{ErasureRequest, Request, RequestKind, SourceRetry, SourceStep, erasure_admission_bytes};
+use rtdb_tx::request::{Request, RequestKind, SourceRetry, SourceStep};
 use crate::speculation::{SpeculationDecision, SpeculativeHead};
 
 use super::flush::UploadedCut;
@@ -92,7 +92,6 @@ enum Submission {
     HaltSource { bound_at: u64, reason: HaltedReason, reply: Reply<()> },
     LeaseReleased { generation: u64, reply: Reply<()> },
     Ingest(Box<IngestBatch>, Reply<Ingested>),
-    Erasure(Box<ErasureRequest>, Reply<Receipt>),
     Publication(Box<PublicationRequest>, Reply<CatalogDecision>),
 }
 
@@ -1017,11 +1016,6 @@ impl Writer {
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
-                Submission::Erasure(request, reply) => {
-                    let result = Box::pin(async { database.writes().apply_erasure(&request).await }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
                 Submission::Publication(record, reply) => {
                     if upload.is_none() {
                         upload = start_cut(&mut database).await;
@@ -1577,16 +1571,6 @@ impl WriteView<'_> {
             .await.map(|(receipt, _)| receipt)
     }
 
-    pub(super) async fn retry_erasure(&self, request: &ErasureRequest) -> Result<Option<Receipt>> {
-        self.database.require_locally_clear()?;
-        if self.database.seat.health.prefix().is_none() {
-            return Err(no_writer());
-        }
-        let read = TransactState::receipt_read_key(&request.key, None);
-        self.durable_lookup(BTreeSet::from([read]), |state, reads| state.erasure_retry(reads, request))
-            .await.map(|(receipt, _)| receipt)
-    }
-
     async fn write_witness(&self, request: &Transact) -> Result<Option<rtdb_log::Witnessed>> {
         let Some(writer) = self.database.write_state.writer.as_ref() else {
             if request.validates_only() {
@@ -1617,76 +1601,6 @@ impl Writes<'_> {
                 }
             }
             return result;
-        }
-    }
-
-    pub async fn apply_erasure(&mut self, request: &ErasureRequest) -> Result<Receipt> {
-        let mut retries = 0;
-        loop {
-            let result = Box::pin(self.apply_erasure_once(request)).await;
-            if let Err(error) = &result {
-                Box::pin(self.recover_after_failure()).await;
-                if error.code == CENSUS_FENCE_ADVANCED && retries < 3 {
-                    retries += 1;
-                    continue;
-                }
-            }
-            return result;
-        }
-    }
-
-    async fn apply_erasure_once(&mut self, request: &ErasureRequest) -> Result<Receipt> {
-        self.database.refresh_for_write().await?;
-        if let Some(receipt) = self.database.write_view().retry_erasure(request).await? {
-            if receipt.erasure.is_some() {
-                self.database.erasure_work().finish_owed_erasure().await?;
-            }
-            return Ok(receipt);
-        }
-        self.database.erasure_work().finish_owed_erasure().await?;
-        let mut admission = self.database.write_view().admit_erasure(request)?;
-        let authority = self.database.authority()?;
-        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
-        let witnessed = writer.keeper_time.bounded().await?;
-        let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
-        let stream = self.database.state().stream;
-        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let grant = writer.grant_witnessed(stream, &witnessed)?;
-        let kernel = Request::Erasure(request.clone());
-        let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
-        let frame = grant.frame().with_commit_ts(commit_ts.max(writer.pipeline.meta().census_fold().moment_time()));
-        let claims = VerifiedClaims::default();
-        let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
-        let decision = resolve_prefetched(
-            &mut writer.pipeline,
-            head,
-            &self.database.buffers,
-            reads,
-            &mut admission,
-            |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
-        ).await?;
-        writer.took(stream, grant, &decision)?;
-        let planned = plan(decision, authority, stream)?.holding(admission);
-        match planned {
-            Planned::Answer(receipt) => {
-                if receipt.erasure.is_some() {
-                    self.database.erasure_work().finish_owed_erasure().await?;
-                }
-                Ok(receipt)
-            }
-            Planned::Append(write) => {
-                let original = write.at;
-                let (_, receipts) = self.commit_one(authority, write).await?;
-                let version = self.database.state().stream.version(original)?.0;
-                let receipt = receipt_for(receipts, version, &request.key)?;
-                if receipt.erasure.is_some() {
-                    self.database.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
-                    self.database.erasure_work().refresh_ledgers().await?;
-                    self.database.publish_exact_mirror();
-                    self.database.erasure().report_due().await;
-                }
-                Ok(receipt)
-            }
         }
     }
 
@@ -2180,12 +2094,6 @@ impl WriteView<'_> {
         self.database.require_admitted(RequestKind::Source)?;
         self.require_available_for_admission()?;
         self.reserve_unpublished(step.tables(), step.admission_bytes()?)
-    }
-
-    fn admit_erasure(&self, request: &ErasureRequest) -> Result<Admission> {
-        self.database.require_admitted(RequestKind::Erasure)?;
-        self.require_available_for_admission()?;
-        self.reserve_unpublished(std::iter::once(request.table()), erasure_admission_bytes(request)?)
     }
 
     fn reserve_unpublished<'a>(&self, tables: impl Iterator<Item = &'a TableRef>, bytes: u64) -> Result<Admission> {

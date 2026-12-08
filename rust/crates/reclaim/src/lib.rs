@@ -4,7 +4,6 @@
 
 pub mod disposal;
 pub mod due;
-pub mod erase;
 pub mod evidence;
 pub mod history;
 pub mod kernel_step;

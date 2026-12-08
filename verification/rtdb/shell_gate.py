@@ -3505,9 +3505,15 @@ class ShellTests(unittest.TestCase):
             ("the adapter answers erase status under the selected writer lock",
              "self.serve(async {\n            let head = self.current_head().await?;\n            let current = head.cut();",
              "(async {\n            let head = self.current_head().await?;\n            let current = head.cut();"),
-            ("the writer decides submitted erasure requests through apply_erasure",
-             "database.writes().apply_erasure(&request).await",
-             "database.writes().apply_erasure(other).await"),
+            ("the writer decides a typed submit, erases included, through its serial transaction pipeline under the submit's epoch",
+             "None => database.writes().adapter_submit(epoch, principal, *submit).await?,",
+             "None => database.writes().transact(&Transact::adapter(principal, *submit)).await?,"),
+            ("the writer decides a typed submit, erases included, through its serial transaction pipeline under the submit's epoch",
+             "TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases },",
+             "TransactionOrder::Local,"),
+            ("the actor orders typed submits, erases included, between write groups",
+             "self.request(|reply| Submission::AdapterSubmit { epoch, principal, submit: Box::new(submit), seal, grant, reply }).await",
+             "self.call_control(|reply| Submission::AdapterSubmit { epoch, principal, submit: Box::new(submit), seal, grant, reply }).await"),
         ):
             self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
 

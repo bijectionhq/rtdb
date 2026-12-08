@@ -2,7 +2,6 @@
 //!
 //! Each arm dispatches to a pure decider beside the state it decides over:
 //! - `Write` and `Source` in `rtdb-tx`
-//! - `Erasure` in `rtdb-reclaim` (passed only `PendingEraseState`)
 //! - `Publication` in `rtdb-fold-persisted` (passed only `PublicationView`)
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
@@ -25,7 +24,7 @@ use crate::{
         ADAPTER_RECEIPT_RETENTION, Frame, HeadState, PreparedAppend, Receipt, Resolved,
         ScopedTransact,
         db_writer,
-        decide::{Decision as TxDecision, decide_request, erasure::decide_erasure, source::decide_source},
+        decide::{Decision as TxDecision, decide_request, source::decide_source},
         frame::order_error,
         state::{self, Input, View},
     },
@@ -126,7 +125,6 @@ pub fn read_keys(
     match request {
         Request::Write(write) => Ok(state::read_keys_for_write(&head.meta, &head.snapshot, write, authority)),
         Request::Source(step) => Ok(state::source_read_keys(head, step, &step.retry()?)),
-        Request::Erasure(erasure) => Ok(state::erasure_read_keys(head, erasure)),
         Request::Publication(_) => Ok(BTreeSet::new()),
     }
 }
@@ -193,10 +191,6 @@ pub(crate) fn dispatch(
             decide_source(view, step, &retry, context.frame, context.now)
                 .map(DispatchOutcome::Transaction)
         }
-        Request::Erasure(erasure) => {
-            decide_erasure(view, erasure, context.frame, context.now)
-                .map(DispatchOutcome::Transaction)
-        }
         Request::Publication(publication) => {
             let planned = publication.planned_record()?;
             let last_restore = view
@@ -239,7 +233,7 @@ mod tests {
     use rtdb_unit_store::{ObjectStore, cache::BufferPool};
     use rtdb_value::{
         coord::{Lsn, Version},
-        error::{Anomaly, AnomalyCategory, NOT_ERASABLE, UNKNOWN_TABLE},
+        error::{Anomaly, AnomalyCategory},
         id::{EntityId, TableRef},
         ordered::StructFields,
         timestamp::Timestamp,
@@ -248,9 +242,9 @@ mod tests {
 
     use super::*;
     use crate::{
-        request::{ErasureRequest, PublicationRequest, Request, RequestKind, SourceStep},
+        request::{PublicationRequest, Request, RequestKind, SourceStep},
         transact::{
-            Cell, Declaration, HeadState, Op, Row, Transact, TransactState, TransactionRecord,
+            Cell, HeadState, Op, Row, Transact, TransactState,
             Window,
         },
         transaction_api::settlement::Outcome,
@@ -326,22 +320,12 @@ mod tests {
         }
     }
 
-    fn declare_erasable(key: u8) -> Transact {
-        Transact {
-            ops: vec![Op::Declare {
-                table: TableRef::new("public", "docs"),
-                change: Declaration::Erasable,
-            }],
-            ..put_doc(key, 0)
-        }
-    }
-
     #[tokio::test]
-    async fn exhaustive_dispatch_handles_write_source_erasure_and_publication() {
+    async fn exhaustive_dispatch_handles_write_source_and_publication() {
         let (_store, buffers, memory, mut state) = setup();
         let claims = NoClaims;
 
-        // 1. Write arm: put a row and declare the table erasable.
+        // 1. Write arm: put a row.
         let put_req = Request::Write(Box::new(put_doc(1, 42)));
         assert_eq!(put_req.kind(), RequestKind::Write);
         let frame1 = Frame::at(Version(1)).granted(Ok(Timestamp(10))).with_commit_ts(Timestamp(10));
@@ -383,129 +367,12 @@ mod tests {
         let receipt = state.apply(2, prepared.into_record()).unwrap().unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
 
-        // 3. Erasure arm: non-erasable table refuses with receipted NOT_ERASABLE, then after declaring erasable it applies.
-        let table = TableRef::new("public", "docs");
-        let non_erasable_req = Request::Erasure(ErasureRequest::entities(
-            vec![3; 16],
-            table.clone(),
-            vec![EntityId::Integer(42)],
-            Some([7; 32]),
-            true,
-        ));
-        assert_eq!(non_erasable_req.kind(), RequestKind::Erasure);
-        let frame3 = Frame::at(Version(3)).granted(Ok(Timestamp(30))).with_commit_ts(Timestamp(30));
-        let Dispatched::Decided(prepared, _) =
-            decide_all(&state, &buffers, &memory, &non_erasable_req, DecisionContext::for_kernel(frame3, Timestamp(30), Timestamp::MIN, &claims))
-                .await
-                .unwrap()
-        else {
-            panic!("non-erasable refusal should append a receipted refusal");
-        };
-        assert_eq!(prepared.position(), 3);
-        let receipt = state.apply(3, prepared.into_record()).unwrap().unwrap();
-        assert!(matches!(&receipt.outcome, Outcome::Refused { error } if error.code == NOT_ERASABLE));
-
-        // Retry of the refused erase replays the durable refusal receipt, and a different body conflicts.
-        let frame4_unused = Frame::at(Version(4)).granted(Ok(Timestamp(35))).with_commit_ts(Timestamp(35));
-        let Dispatched::Answered(replayed) =
-            decide_all(&state, &buffers, &memory, &non_erasable_req, DecisionContext::for_kernel(frame4_unused, Timestamp(35), Timestamp::MIN, &claims))
-                .await
-                .unwrap()
-        else {
-            panic!("same-key erasure retry should replay durable receipt");
-        };
-        assert!(replayed.replayed);
-        assert_eq!(replayed.basis.position(), 3);
-
-        let conflicting = Request::Erasure(ErasureRequest::entities(
-            vec![3; 16],
-            table.clone(),
-            vec![EntityId::Integer(99)],
-            Some([7; 32]),
-            true,
-        ));
-        let conflict = decide_all(&state, &buffers, &memory, &conflicting, DecisionContext::for_kernel(frame4_unused, Timestamp(35), Timestamp::MIN, &claims))
-            .await
-            .unwrap_err();
-        assert_eq!(conflict.code, "rtdb/idempotency-key");
-
-        // Unknown table refuses UNKNOWN_TABLE.
-        let unknown_req = Request::Erasure(ErasureRequest::scope(
-            vec![4; 16],
-            TableRef::new("public", "missing"),
-            Some([7; 32]),
-            true,
-        ));
-        let frame4 = Frame::at(Version(4)).granted(Ok(Timestamp(40))).with_commit_ts(Timestamp(40));
-        let Dispatched::Decided(prepared, _) =
-            decide_all(&state, &buffers, &memory, &unknown_req, DecisionContext::for_kernel(frame4, Timestamp(40), Timestamp::MIN, &claims))
-                .await
-                .unwrap()
-        else {
-            panic!("unknown-table erase should append a receipted refusal");
-        };
-        let receipt = state.apply(4, prepared.into_record()).unwrap().unwrap();
-        assert!(matches!(&receipt.outcome, Outcome::Refused { error } if error.code == UNKNOWN_TABLE));
-
-        // Declare erasable, then erase applies with Pending erasure receipt, and a second erase while pending is Busy.
-        let decl_req = Request::Write(Box::new(declare_erasable(5)));
-        let frame5 = Frame::at(Version(5)).granted(Ok(Timestamp(50))).with_commit_ts(Timestamp(50));
-        let Dispatched::Decided(prepared, _) =
-            decide_all(&state, &buffers, &memory, &decl_req, DecisionContext::for_write(frame5, Timestamp(50), WriteContext::new(&[], &claims, None)))
-                .await
-                .unwrap()
-        else {
-            panic!("declare erasable should append");
-        };
-        state.apply(5, prepared.into_record()).unwrap();
-
-        let erase_req = Request::Erasure(ErasureRequest::entities(
-            vec![6; 16],
-            table.clone(),
-            vec![EntityId::Integer(42)],
-            Some([8; 32]),
-            true,
-        ));
-        let frame6 = Frame::at(Version(6)).granted(Ok(Timestamp(60))).with_commit_ts(Timestamp(60));
-        let Dispatched::Decided(prepared, _) =
-            decide_all(&state, &buffers, &memory, &erase_req, DecisionContext::for_kernel(frame6, Timestamp(60), Timestamp::MIN, &claims))
-                .await
-                .unwrap()
-        else {
-            panic!("erasable erase should append");
-        };
-        assert_eq!(prepared.position(), 6);
-        assert!(TransactionRecord::decode(&prepared.record().encode().unwrap()).is_ok());
-        let receipt = state.apply(6, prepared.into_record()).unwrap().unwrap();
-        assert_eq!(receipt.outcome, Outcome::Then);
-        assert_eq!(receipt.erasure, Some(rtdb_fold_core::erasure::legal_erase_by(Timestamp(60))));
-
-        let second = Request::Erasure(ErasureRequest::entities(
-            vec![7; 16],
-            table,
-            vec![EntityId::Integer(43)],
-            Some([8; 32]),
-            true,
-        ));
-        let frame7 = Frame::at(Version(7)).granted(Ok(Timestamp(70))).with_commit_ts(Timestamp(70));
-        let Dispatched::Decided(prepared7, _) =
-            decide_all(&state, &buffers, &memory, &second, DecisionContext::for_kernel(frame7, Timestamp(70), Timestamp::MIN, &claims))
-                .await
-                .unwrap()
-        else {
-            panic!("a second erase commits without pending-receipt arming");
-        };
-        assert_eq!(prepared7.position(), 7);
-        let receipt7 = state.apply(7, prepared7.into_record()).unwrap().unwrap();
-        assert_eq!(receipt7.outcome, Outcome::Then);
-        assert_eq!(receipt7.erasure, Some(rtdb_fold_core::erasure::legal_erase_by(Timestamp(70))));
-
-        // 4. Publication arm: horizon above compaction_horizon is refused; empty publication is decided by the catalog.
+        // 3. Publication arm: horizon above compaction_horizon is refused; empty publication is decided by the catalog.
         let input = ObjectName { database_id: DatabaseId([3; 32]), seq: 0 };
         let above_horizon = PublishRecord::new(
             &Publication {
                 table_oid: 1,
-                base: Lsn(6),
+                base: Lsn(1),
                 inputs: vec![input],
                 horizon: Some(Timestamp(100)),
                 tail: None,
@@ -518,8 +385,8 @@ mod tests {
         .unwrap();
         let pub_req = Request::Publication(PublicationRequest::new(above_horizon, LedgerMark::empty()));
         assert_eq!(pub_req.kind(), RequestKind::Publication);
-        let frame8 = Frame::at(Version(8)).granted(Ok(Timestamp(80))).with_commit_ts(Timestamp(80));
-        let horizon_err = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame8, Timestamp(80), Timestamp(50), &claims))
+        let frame3 = Frame::at(Version(3)).granted(Ok(Timestamp(30))).with_commit_ts(Timestamp(30));
+        let horizon_err = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame3, Timestamp(30), Timestamp(50), &claims))
             .await
             .unwrap_err();
         assert_eq!(horizon_err.code, "rtdb/horizon-above-holds");

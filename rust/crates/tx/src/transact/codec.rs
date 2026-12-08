@@ -128,9 +128,6 @@ impl ResolvedTransact {
         if self.receipt_namespace == Some(crate::request::receipt_namespace()) {
             return super::decide::source::validate_admission(self);
         }
-        if self.request.as_ref().is_some_and(super::decide::erasure::is_admission) {
-            return super::decide::erasure::validate_admission(self);
-        }
         // The leading fields of `Transact`, in its declaration order.
         #[derive(Deserialize)]
         struct AdmissionFields {

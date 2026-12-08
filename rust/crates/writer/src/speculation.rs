@@ -251,7 +251,7 @@ impl SpeculativeHead {
     ) -> Result<(HeadState, BTreeSet<ReadKey>)> {
         let head = match request {
             Request::Write(write) => self.read_head(write)?,
-            Request::Source(_) | Request::Erasure(_) => self.speculative()?,
+            Request::Source(_) => self.speculative()?,
             Request::Publication(_) => self.durable_read()?,
         };
         let keys = dispatch_read_keys(&head, request, authority)?;
@@ -282,7 +282,6 @@ impl SpeculativeHead {
                 TxKey { namespace: write.receipt_namespace(namespace), key: write.key.clone() }
             }
             Request::Source(step) => step.retry()?.key().clone(),
-            Request::Erasure(erasure) => TxKey { namespace: None, key: erasure.key.clone() },
             Request::Publication(_) => unreachable!("handled above"),
         };
         if self.deciding.contains_key(&identity) {
@@ -427,7 +426,7 @@ mod tests {
     use rtdb_store::memory::MemoryStore;
     use rtdb_tx::{
         decide::WriteContext,
-        request::{ErasureRequest, PublicationRequest, SourceStep},
+        request::{PublicationRequest, SourceStep},
         transact::{Declaration, Op, Window},
         transaction_api::TIMED_TRANSACT,
     };
@@ -593,7 +592,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn decide_kernel_stages_source_erasure_and_evaluates_publication() {
+    async fn decide_kernel_stages_source_and_a_write_and_evaluates_publication() {
         use logkeeper_contract::Lsn;
         use rtdb_budget::kernel::{ObjectName, Publication};
         use rtdb_fold_core::erasure::LedgerMark;
@@ -642,22 +641,11 @@ mod tests {
         ));
         head_state.acknowledge(2).unwrap();
 
-        let erase_req = Request::Erasure(ErasureRequest::scope(vec![3; 16], TableRef::new("public", "docs"), None, true));
-        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
-        let (head, keys) = head_state.read_keys_for(&erase_req, None).unwrap();
-        let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
-        let erase_ctx = DecisionContext::for_kernel(Frame::at(Version(3)), Timestamp(2_000), Timestamp::MIN, &NoClaims);
-        assert!(matches!(
-            head_state.decide_kernel(&erase_req, &reads, erase_ctx).unwrap(),
-            SpeculationDecision::Append { position: 3, .. }
-        ));
-        head_state.acknowledge(3).unwrap();
-
         let input = ObjectName { database_id: DatabaseId([3; 32]), seq: 0 };
         let record = PublishRecord::new(
             &Publication {
                 table_oid: 1,
-                base: Lsn(3),
+                base: Lsn(2),
                 inputs: vec![input],
                 horizon: None,
                 tail: None,
@@ -669,7 +657,7 @@ mod tests {
         )
         .unwrap();
         let pub_req = Request::Publication(PublicationRequest::new(record, LedgerMark::empty()));
-        let pub_ctx = DecisionContext::for_kernel(Frame::at(Version(4)), Timestamp::MIN, Timestamp::MIN, &NoClaims);
+        let pub_ctx = DecisionContext::for_kernel(Frame::at(Version(3)), Timestamp::MIN, Timestamp::MIN, &NoClaims);
         let pub_decision = head_state
             .decide_kernel(&pub_req, &ReadSet::empty(head_state.durable().cut()), pub_ctx)
             .unwrap();

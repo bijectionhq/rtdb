@@ -7,9 +7,6 @@ use rtdb_source_state::Reinstated;
 pub use rtdb_fold_persisted::catalog::{
     Decision as PublicationDecision, PublicationRequest, PublicationView,
 };
-pub use rtdb_reclaim::erase::decide::{
-    EraseForm, ErasureDecision, ErasureRequest, PendingEraseState, PlacedEraseRow,
-};
 use rtdb_source_state::{
     CredentialRef, Cursor, DecodeEnvironment, Frontier, FrontierFixed, HaltedReason, Lane,
     LaneCursor, MapperSpec, RefusalPolicy, SourceKindId, Tier, UpstreamId,
@@ -27,7 +24,8 @@ use crate::{
     transact::{Receipt, Transact, TxKey, encoding},
 };
 
-/// Which kernel family a [`Request`] belongs to, for writer admission checks.
+/// The admission kind of a request, for writer admission checks: each [`Request`] family's own kind, and
+/// [`RequestKind::Erasure`] for a typed submit whose every operation is an erase (the writer's `transact_kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestKind {
     Write,
@@ -41,7 +39,6 @@ pub enum RequestKind {
 pub enum Request {
     Write(Box<Transact>),
     Source(SourceStep),
-    Erasure(ErasureRequest),
     Publication(PublicationRequest),
 }
 
@@ -50,7 +47,6 @@ impl Request {
         match self {
             Self::Write(_) => RequestKind::Write,
             Self::Source(_) => RequestKind::Source,
-            Self::Erasure(_) => RequestKind::Erasure,
             Self::Publication(_) => RequestKind::Publication,
         }
     }
@@ -59,7 +55,6 @@ impl Request {
         match self {
             Self::Write(write) => write.tables(),
             Self::Source(step) => step.tables().cloned().collect(),
-            Self::Erasure(erasure) => BTreeSet::from([erasure.table().clone()]),
             Self::Publication(_) => BTreeSet::new(),
         }
     }
@@ -68,27 +63,9 @@ impl Request {
         match self {
             Self::Write(write) => write.admission_bytes(),
             Self::Source(step) => step.admission_bytes(),
-            Self::Erasure(erasure) => erasure_admission_bytes(erasure),
             Self::Publication(_) => Ok(0),
         }
     }
-}
-
-pub fn erasure_fingerprint(request: &ErasureRequest) -> Result<[u8; 32]> {
-    let bytes = encoding::encode(request).map_err(|error| {
-        Anomaly::incorrect("rtdb/transaction-encoding", error.to_string())
-    })?;
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb/erasure-request/v1\0");
-    digest.update(bytes);
-    Ok(digest.finalize().into())
-}
-
-pub fn erasure_admission_bytes(request: &ErasureRequest) -> Result<u64> {
-    let length = encoding::encode(request)
-        .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?
-        .len();
-    Ok(u64::try_from(length).unwrap_or(u64::MAX))
 }
 
 /// A source transition submitted at the database's ordering point (Pass F §1.1, §2, X7, X12).
@@ -417,27 +394,6 @@ impl SourceOutcome {
     }
 }
 
-/// Per-family outcome for `Request::Erasure` (Pass N §3.2, Amendment 9).
-#[derive(Clone, Debug)]
-pub enum ErasureOutcome {
-    Applied(Receipt),
-    Refused { anomaly: Anomaly, effect: OutcomeEffect },
-}
-
-impl ErasureOutcome {
-    pub fn from_anomaly(anomaly: Anomaly, handed_off: bool) -> Self {
-        let effect = if handed_off { anomaly.effect() } else { OutcomeEffect::NotApplied };
-        Self::Refused { anomaly, effect }
-    }
-
-    pub const fn effect(&self) -> Option<OutcomeEffect> {
-        match self {
-            Self::Applied(_) => None,
-            Self::Refused { effect, .. } => Some(*effect),
-        }
-    }
-}
-
 /// Per-family outcome for `Request::Publication` (Pass N §3.2, Amendment 9).
 #[derive(Clone, Debug)]
 pub enum PublicationOutcome {
@@ -464,7 +420,6 @@ impl PublicationOutcome {
 pub enum RequestOutcome {
     Write(WriteOutcome),
     Source(SourceOutcome),
-    Erasure(ErasureOutcome),
     Publication(PublicationOutcome),
 }
 
@@ -473,7 +428,6 @@ impl RequestOutcome {
         match self {
             Self::Write(_) => RequestKind::Write,
             Self::Source(_) => RequestKind::Source,
-            Self::Erasure(_) => RequestKind::Erasure,
             Self::Publication(_) => RequestKind::Publication,
         }
     }
@@ -483,7 +437,6 @@ impl RequestOutcome {
         match self {
             Self::Write(outcome) => outcome.effect(),
             Self::Source(outcome) => outcome.effect(),
-            Self::Erasure(outcome) => outcome.effect(),
             Self::Publication(outcome) => outcome.effect(),
         }
     }
@@ -562,15 +515,11 @@ mod tests {
         assert_eq!(WriteOutcome::from_anomaly(unknown.clone(), true).effect(), Some(OutcomeEffect::MayHaveApplied));
 
         let conflict = Anomaly::new(AnomalyCategory::Conflict, "rtdb/claim-conflict", "stale claim");
-        assert_eq!(WriteOutcome::from_anomaly(conflict.clone(), true).effect(), Some(OutcomeEffect::NotApplied));
+        assert_eq!(WriteOutcome::from_anomaly(conflict, true).effect(), Some(OutcomeEffect::NotApplied));
 
         let source = RequestOutcome::Source(SourceOutcome::from_anomaly(unknown.clone(), true));
         assert_eq!(source.kind(), RequestKind::Source);
         assert_eq!(source.effect(), Some(OutcomeEffect::MayHaveApplied));
-
-        let erasure = RequestOutcome::Erasure(ErasureOutcome::from_anomaly(conflict, true));
-        assert_eq!(erasure.kind(), RequestKind::Erasure);
-        assert_eq!(erasure.effect(), Some(OutcomeEffect::NotApplied));
 
         let pub_ok = RequestOutcome::Publication(PublicationOutcome::Decided(PublicationDecision::Applied));
         assert_eq!(pub_ok.kind(), RequestKind::Publication);

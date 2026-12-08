@@ -169,17 +169,6 @@ impl TransactState {
         lookup_view(set, self.head(), |view| super::decide::source::retry_receipt(view, retry))
     }
 
-    /// Reads the durable receipt for an erasure request before admission.
-    pub fn erasure_retry(
-        &self,
-        set: &ReadSet,
-        request: &crate::request::ErasureRequest,
-    ) -> Result<Lookup<Option<Receipt>>> {
-        lookup_view(set, self.head(), |view| {
-            super::decide::erasure::retry_receipt(view, request)
-        })
-    }
-
     /// The receipt read key for any closed kernel request that records a receipt in `rtdb$receipts`.
     pub fn receipt_read_key_for(
         request: &crate::request::Request,
@@ -197,7 +186,6 @@ impl TransactState {
                 let key = retry.key();
                 Some(Self::receipt_read_key(&key.key, key.namespace))
             }
-            Request::Erasure(erasure) => Some(Self::receipt_read_key(&erasure.key, None)),
             Request::Publication(_) => None,
         })
     }
@@ -213,7 +201,6 @@ impl TransactState {
         match request {
             Request::Write(write) => self.retry_receipt(set, write, namespace),
             Request::Source(step) => self.source_retry(set, &step.retry()?),
-            Request::Erasure(erasure) => self.erasure_retry(set, erasure),
             Request::Publication(_) => Ok(Lookup::Found(None)),
         }
     }

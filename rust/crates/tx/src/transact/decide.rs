@@ -8,7 +8,6 @@ use super::db_writer::{Effect, FoldMetaEffect};
 use super::state::{Input, Rows, View};
 use super::*;
 
-pub(crate) mod erasure;
 pub(crate) mod source;
 
 pub(crate) enum Decision {

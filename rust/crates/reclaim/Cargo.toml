@@ -10,7 +10,6 @@ publish.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-value.workspace = true
-serde.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

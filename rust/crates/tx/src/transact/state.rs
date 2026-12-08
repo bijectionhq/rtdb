@@ -630,44 +630,6 @@ pub(crate) fn source_read_keys(
     keys
 }
 
-pub(crate) fn erasure_read_keys(
-    head: &HeadState, request: &crate::request::ErasureRequest,
-) -> BTreeSet<ReadKey> {
-    use crate::request::EraseForm;
-
-    let lineage_keys = head.snapshot.lineage_keys();
-    let rows = |table: &TableRef| {
-        rtdb_keys::lineage::RowIids::new(lineage_keys.table(table), head.snapshot.placement(table).clone())
-    };
-    let mut keys = BTreeSet::from([TransactState::receipt_read_key(&request.key, None)]);
-    match &request.form {
-        EraseForm::Entities { table, ids } => {
-            keys.extend(ids.iter().filter_map(|id| {
-                rows(table).of(id, None).map(|iid| ReadKey::Point { table: table.clone(), iid })
-            }));
-            constrained(&head.meta, table, &mut keys);
-        }
-        EraseForm::Placed { table, rows: placed } => {
-            keys.extend(placed.iter().filter_map(|row| {
-                rows(table)
-                    .of(&row.id, Some(&row.locality))
-                    .map(|iid| ReadKey::Point { table: table.clone(), iid })
-            }));
-            constrained(&head.meta, table, &mut keys);
-        }
-        EraseForm::Iids { table, iids } => {
-            if *table == store_table()
-                || head.meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty())
-            {
-                keys.extend(iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }));
-            }
-            constrained(&head.meta, table, &mut keys);
-        }
-        EraseForm::Scope { .. } => {}
-    }
-    keys
-}
-
 /// A range constraint is a count; a grouped one is the fold's own count, read from the metadata.
 fn constrained(meta: &FoldMeta, table: &TableRef, keys: &mut BTreeSet<ReadKey>) {
     let Some(definition) = meta.table(table) else { return; };

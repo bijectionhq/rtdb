@@ -5661,7 +5661,6 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-value",
- "serde",
  "serde_json",
  "uuid",
 ]
@@ -6219,7 +6218,6 @@ dependencies = [
  "rtdb-history",
  "rtdb-keys",
  "rtdb-log",
- "rtdb-reclaim",
  "rtdb-source-state",
  "rtdb-store",
  "rtdb-text",
