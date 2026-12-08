@@ -166,6 +166,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::InvalidRequest(Empty {}),
         Reason::InvalidMutation(refusal::InvalidMutation { mutation_index: 0 }),
         Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index: 0 }),
+        Reason::LedgerClass(Empty {}),
         Reason::Internal(Empty {}),
         Reason::Cancelled(Empty {}),
     ]

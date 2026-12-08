@@ -8,6 +8,7 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_cell::control::RETRY_KEY_REUSED;
 use rtdb_cell::decide::CLAIMED_ID_TAKEN;
+use rtdb_cell::records::LEDGER_CLASS;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_cell::lifecycle_directory::{Caller, CellLifecycle, Pool, serve::request_fingerprint};
@@ -341,6 +342,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
         return Reason::InvalidRequest(Empty {});
     }
     if error.code == CLAIMED_ID_TAKEN { return Reason::Forbidden(Empty {}); }
+    if error.code == LEDGER_CLASS { return Reason::LedgerClass(Empty {}); }
     if let Some(reason) = anomaly_refusal(error) { return reason; }
     if error.code == "rtdb/name-taken" {
         let name = error.context.get("name").and_then(|name| name.as_str()).unwrap_or_default().to_owned();

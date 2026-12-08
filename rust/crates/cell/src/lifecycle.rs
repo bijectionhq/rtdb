@@ -933,6 +933,7 @@ impl CellLifecycle {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None)),
         };
+        self.registers.control_records().require_rebuildable(self.cell(), db).await?;
         if db == successor { return self.prepared(successor).await; }
         self.wait_for_loss_deadline(deadline).await;
         let turn = self.turn(db);
@@ -1000,6 +1001,7 @@ impl CellLifecycle {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
+        self.registers.control_records().require_rebuildable(self.cell(), db).await?;
         if db == successor { return Ok(Outcome::Created { db: successor }); }
         self.wait_for_loss_deadline(deadline).await;
         let turn = self.turn(db);

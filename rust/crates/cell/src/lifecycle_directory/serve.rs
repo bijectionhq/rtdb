@@ -99,6 +99,14 @@ impl Command<'_> {
         };
         db.as_ref().ok().copied().filter(|db| !db.0.is_nil())
     }
+
+    /// The database whose state the command would re-create from an earlier cut: a fork's parent or a restore's subject.
+    fn rebuilds(&self) -> Option<Db> {
+        match self {
+            Self::Fork { .. } | Self::Restore { .. } => self.subject(),
+            _ => None,
+        }
+    }
 }
 
 pub struct Request<'a> {
@@ -243,6 +251,9 @@ impl CellLifecycle {
     ) -> ServingResult<Outcome> {
         if let Some(db) = request.command.subject() {
             self.require_access(db, principal).await??;
+        }
+        if let Some(db) = request.command.rebuilds() {
+            self.registers.control_records().require_rebuildable(&self.cell, db).await?;
         }
         let Request { retry_key, fingerprint, command } = request;
         let id = RetryId::new(&caller.principal(principal), retry_key);

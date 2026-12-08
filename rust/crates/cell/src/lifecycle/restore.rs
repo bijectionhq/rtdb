@@ -54,6 +54,7 @@ impl CellLifecycle {
         if scope.database_id != db {
             return Ok((Outcome::Gone, None, None));
         }
+        self.registers.control_records().require_rebuildable(self.cell(), db).await?;
         let turn = self.turn(db);
         let mut guard = turn.lock().await;
         let mut kept = None;

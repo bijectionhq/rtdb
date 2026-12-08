@@ -1388,6 +1388,53 @@ async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_d
 }
 
 #[tokio::test]
+async fn a_ledger_database_is_refused_fork_restore_and_rewind_through_the_backend() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let ledger = proto::CreateRequest { class: proto::DatabaseClass::Ledger.into(), ..create("ledger", 1) };
+    let ledger = db_of(&backend.create(ledger).await.unwrap().database_id);
+
+    let fork = exact_fork(&local.node, "ledger", ledger, 2).await;
+    assert_eq!(backend.fork(fork.clone()).await, Err(Reason::LedgerClass(Empty {})));
+    assert!(registers.control_records().named(&Cell::new("c"), db_of(&fork.child_database_id)).await.unwrap().is_none(),
+        "no child is reserved");
+    let before = head(&local.node.log, ledger).await;
+    assert_eq!(backend.restore(scoped_restore(ledger, before.version.0, 0, 3)).await, Err(Reason::LedgerClass(Empty {})));
+    let keep = proto::RestoreRequest {
+        keep_undone: Some(proto::KeepUndone { keep_as: "ledger-undone".into() }),
+        ..scoped_restore(ledger, before.version.0, 0, 4)
+    };
+    assert_eq!(backend.restore(keep).await, Err(Reason::LedgerClass(Empty {})));
+    assert_eq!(head(&local.node.log, ledger).await.version, before.version);
+    assert!(registers.control_records().name(&pool("p"), "ledger-undone").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_node_refuses_an_admin_fork_restore_and_declared_loss_of_a_ledger_database() {
+    let (registers, storage, cell) = (registers(), Arc::new(FakeStorage::default()), Cell::new("c"));
+    let (shared, x, local, api) = loss_cell(&registers, &storage, SealFault::None);
+    let ledger = proto::CreateRequest { class: proto::DatabaseClass::Ledger.into(), ..create("n", 1) };
+    let db = db_of(&api.bind("alice").create(ledger).await.unwrap().database_id);
+
+    let fork = Act::Fork { parent: "n".into(), child: "n-copy".into(), as_of_micros: None, window_secs: None, at_position: None, db: None };
+    assert_eq!(wire::run(&local.node.lifecycle, fork).await.unwrap_err().code, rtdb_cell::records::LEDGER_CLASS);
+    let epoch = head(&local.node.log, db).await.version.0;
+    let restore = Act::Restore {
+        name: "n".into(), scope: rtdb_cell::records::ScopeRef { database_id: db, writer_epoch: epoch },
+        to: rtdb_cell::lifecycle_directory::TerminalCut { position: 0, time_micros: None },
+        retry_digest: None, keep_as: None, kept: None,
+    };
+    assert_eq!(wire::run(&local.node.lifecycle, restore).await.unwrap_err().code, rtdb_cell::records::LEDGER_CLASS);
+
+    let claim = awake_then_silenced(&shared, &x, db, true).await;
+    let refused = declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell::records::LEDGER_CLASS);
+    assert!(registers.control_records().named(&cell, db).await.unwrap().unwrap().value.loss.is_none(), "no successor is planned");
+    assert!(matches!(head(&local.node.log, db).await.value, Head::Hot { .. }), "the ledger is not sealed lost");
+}
+
+#[tokio::test]
 async fn a_loss_retried_after_a_crash_before_its_seal_resumes_the_same_successor_and_prefix() {
     let (registers, storage, cell) = (registers(), Arc::new(FakeStorage::default()), Cell::new("c"));
     let (shared, x, local, _api) = loss_cell(&registers, &storage, SealFault::Crash);

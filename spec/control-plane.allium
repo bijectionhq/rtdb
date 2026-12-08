@@ -80,6 +80,9 @@ entity LifecycleDesk {
 entity ControlDatabase {
     database: history/DatabaseId
     class: DatabaseClass
+    -- The class of the database this one was forked from, or whose declared loss it succeeds; absent for a created database.
+    rebuilt_from_class: DatabaseClass?
+    restored_in_place: Boolean
     pool: trust/PoolId
     storage_domain: String
     standing: Standing
@@ -102,6 +105,11 @@ entity ControlDatabase {
     invariant ForkFilterBoundedTo64Ranges {
         -- Amendment 6: control-plane owns MAX_FORK_FILTER_RANGES = 64.
         fork_filter != null implies fork_filter.ranges.length <= 64
+    }
+
+    invariant LedgerNeverRebuilt {
+        -- No database is forked from a ledger or succeeds a lost ledger, and no ledger is restored or rewound in place.
+        rebuilt_from_class != ledger and (class == ledger implies not restored_in_place)
     }
 
     invariant EndedDatabaseAcceptsNoTransitions {
@@ -182,6 +190,17 @@ rule CreateRecordsClass {
         db.class = requested_class
 }
 
+rule RefuseLedgerRebuild {
+    -- A fork whose parent is a ledger, a restore or rewind of a ledger (with or without keep_undone), and a declared loss of a ledger are refused LedgerClass before any effect.
+    -- The control process refuses a hosted fork or restore before it reserves a child or begins a retry record; the pool node refuses every fork, restore and loss step itself, so an operator's admin request is refused the same way.
+    -- No fork child, kept fork or loss successor is ever made from a ledger's state, and a lost ledger is never succeeded: an operator drops it.
+    when: RebuildRequested(db)
+    requires: db.class == ledger
+
+    ensures:
+        db.restored_in_place = false
+}
+
 rule SuspendDatabase {
     -- Amendment 8: suspending parks the database under a fresh SuspensionId, releases its idle seat, and defers pending row deadlines without dropping them.
     when: DatabaseSuspended(db, suspension_id)
@@ -236,9 +255,10 @@ rule ResumeDatabaseWithCas {
 rule RestoreDatabaseAdvancesWriterEpoch {
     -- Restore cites log's segment fence over pass C's writer epoch and handoff, and rewinds row deadlines above cap to re-fire with a new event id.
     when: DatabaseRestored(db, cap_version, marker_version)
-    requires: db.standing != ended and cap_version.value < marker_version.value
+    requires: db.standing != ended and db.class != ledger and cap_version.value < marker_version.value
 
     ensures:
+        db.restored_in_place = true
         db.writer_epoch.epoch = db.writer_epoch.epoch + 1
         db.head_version = marker_version
         for d in db.row_deadlines:

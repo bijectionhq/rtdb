@@ -1803,6 +1803,10 @@ message Refusal {
     // A definition changes a defined table in a way that would discard or
     // reinterpret its stored values.
     IncompatibleDefinition incompatible_definition = 66;
+    // DEFINITE: the request forks, restores, rewinds or declares lost a database of class
+    // DATABASE_CLASS_LEDGER (Bijection's bijection.ledger.v1). RTDB never re-creates a ledger
+    // database's state from an earlier cut; nothing was applied.
+    Empty ledger_class = 67;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

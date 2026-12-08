@@ -47,6 +47,7 @@ impl CellLifecycle {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
+        self.registers.control_records().require_rebuildable(self.cell(), parent_db).await?;
         let db = planned.unwrap_or_else(|| Db(uuid::Uuid::new_v4()));
         if planned.is_some() && let Some(done) = self.planned_done(child, db).await? {
             self.bind(child, db, claim_route).await?;
@@ -105,6 +106,7 @@ impl CellLifecycle {
         if parent == child {
             return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
         }
+        self.registers.control_records().require_rebuildable(self.cell(), parent).await?;
         let selection = filter.map(|filter| {
             super::admit_fork_filter(&filter)?;
             let time_micros = cut.time_micros.ok_or_else(|| Anomaly::incorrect("rtdb.multi/fork-evidence", "A filtered fork requires an exact cut time"))?;

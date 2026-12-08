@@ -138,6 +138,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::LimitExceeded(_)
         | Reason::InvalidMutation(_)
         | Reason::IncompatibleDefinition(_)
+        | Reason::LedgerClass(_)
         | Reason::InvalidRequest(_) => RefusalEffect::NotApplied,
     }
 }
@@ -146,7 +147,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
 pub fn status_code(reason: &Reason) -> Code {
     match reason {
         Reason::Unauthorized(_) => Code::Unauthenticated,
-        Reason::Forbidden(_) => Code::PermissionDenied,
+        Reason::Forbidden(_) | Reason::LedgerClass(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)
         | Reason::InvalidPredicate(_)
         | Reason::OutOfWindow(_)
