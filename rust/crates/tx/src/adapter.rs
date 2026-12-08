@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
-use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Op, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
+use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Lineage, Op, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use crate::adapter_request::{IndexWrite, UnitVersion};
 use crate::typed::{cells, index, model::{held_table, hold_unit, row_key, ColumnType, Row, TableDef, TableName, ValidTime, Value}};
 use sha2::{Digest as _, Sha256};
@@ -117,7 +117,7 @@ fn retired(index: usize) -> impl Fn(ChangeError) -> Refusal {
 /// The first position in `(since, head]` that conflicts with `guard`, or `None` when it holds.
 fn guard_conflict(view: &impl Predecessor, head: Head, guard: &Guard, index: usize) -> Result<Option<Version>, Refusal> {
     let predicate = guard.predicate();
-    let def = view.definition(&predicate.table)?.ok_or(Refusal::UnknownTable)?;
+    let def = &view.definition(&predicate.table)?.ok_or(Refusal::UnknownTable)?.def;
     predicate.check(def).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
     match guard {
         Guard::Absent { predicate } => {
@@ -189,7 +189,7 @@ fn added_row(current: Option<&Row>, add: &BoundedAdd, next: i64) -> Row {
 fn conditional_adds(view: &impl Predecessor, adds: &[BoundedAdd]) -> Result<Option<Vec<Write>>, Refusal> {
     let mut writes = Vec::with_capacity(adds.len());
     for (mutation, add) in adds.iter().enumerate() {
-        let def = view.definition(&add.table)?.ok_or(Refusal::UnknownTable)?;
+        let def = &view.definition(&add.table)?.ok_or(Refusal::UnknownTable)?.def;
         int64_column(def, &add.column, mutation)?;
         if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
         let current = view.row(&add.table, &row_key(&add.place, &add.id))?;
@@ -327,18 +327,27 @@ impl BatchIdentity<'_> {
 /// The batch's view of definitions and rows: the predecessor overlaid with the batch's earlier writes.
 struct Overlay<'v, V> {
     view: &'v V,
-    defs: BTreeMap<TableName, Option<TableDef>>,
+    defs: BTreeMap<TableName, Option<(TableDef, Lineage)>>,
     /// Tables this batch dropped or defined anew, which start empty.
     fresh: BTreeSet<TableName>,
+    /// Tables this batch put a row version of.
+    put: BTreeSet<TableName>,
     rows: BTreeMap<(TableName, Vec<u8>), Option<Row>>,
 }
 
 impl<'v, V: Predecessor> Overlay<'v, V> {
-    fn definition(&self, table: &TableName) -> Result<Option<TableDef>, Refusal> {
+    /// The table's definition and lineage: a table the predecessor defines evolves from its stored definition.
+    fn lineage(&self, table: &TableName) -> Result<Option<(TableDef, Lineage)>, Refusal> {
         match self.defs.get(table) {
             Some(def) => Ok(def.clone()),
-            None => Ok(self.view.definition(table)?.cloned()),
+            None => Ok(self.view.definition(table)?.map(|defined| {
+                (defined.def.clone(), Lineage::Evolves { added: defined.added.clone(), adds: BTreeSet::new() })
+            })),
         }
+    }
+
+    fn definition(&self, table: &TableName) -> Result<Option<TableDef>, Refusal> {
+        Ok(self.lineage(table)?.map(|(def, _)| def))
     }
 
     fn defined(&self, table: &TableName) -> Result<TableDef, Refusal> { self.definition(table)?.ok_or(Refusal::UnknownTable) }
@@ -357,20 +366,25 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 
     fn record(&mut self, write: &Write) {
         match write {
-            Write::Define { def, evolves } => {
+            Write::Define { def, lineage } => {
                 let table = def.table.clone();
-                if !evolves {
+                if !lineage.evolves() {
                     self.rows.retain(|(name, _), _| *name != table);
                     self.fresh.insert(table.clone());
+                    self.put.remove(&table);
                 }
-                self.defs.insert(table, Some(def.clone()));
+                self.defs.insert(table, Some((def.clone(), lineage.clone())));
             }
             Write::Drop(table) => {
                 self.rows.retain(|(name, _), _| name != table);
                 self.fresh.insert(table.clone());
+                self.put.remove(table);
                 self.defs.insert(table.clone(), None);
             }
-            Write::Put { table, row } => { self.rows.insert((table.clone(), row.key()), Some(row.clone())); }
+            Write::Put { table, row } => {
+                self.put.insert(table.clone());
+                self.rows.insert((table.clone(), row.key()), Some(row.clone()));
+            }
             Write::Delete { table, key } => { self.rows.insert((table.clone(), key.clone()), None); }
             Write::Erase { table, key, ends_visible: true, .. } => { self.rows.insert((table.clone(), key.clone()), None); }
             Write::Erase { .. } => {}
@@ -455,7 +469,7 @@ fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>,
 }
 
 fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops: &[Op], identity: BatchIdentity<'_>) -> Result<BatchOutcome, Refusal> {
-    let mut overlay = Overlay { view, defs: BTreeMap::new(), fresh: BTreeSet::new(), rows: BTreeMap::new() };
+    let mut overlay = Overlay { view, defs: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
     let mut writes = Vec::with_capacity(initial.len());
     for write in initial { append(&mut overlay, &mut writes, write)?; }
     let mut adds = Vec::new();
@@ -469,14 +483,26 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
                 // Guests define `app` tables and the kernel its own `sys` tables; the built-in `sys.held` is never redefined.
                 if def.table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
                 def.validate().map_err(|_| Refusal::InvalidMutation { mutation })?;
-                match overlay.definition(&def.table)? {
-                    Some(current) if current == *def => {}
-                    Some(current) => {
-                        def.evolution(&current).map_err(|_| Refusal::IncompatibleDefinition { mutation })?;
-                        emitted.extend(index_drops(&current, Some(def)));
-                        emitted.push(Write::Define { def: def.clone(), evolves: true });
+                match overlay.lineage(&def.table)? {
+                    Some((current, lineage)) => {
+                        let next = def.evolution(&current).map_err(|_| Refusal::IncompatibleDefinition { mutation })?;
+                        if next != current {
+                            let adds: BTreeSet<String> = next.columns.iter()
+                                .filter(|column| current.column(&column.name).is_none()).map(|column| column.name.clone()).collect();
+                            // Every version a batch writes carries the batch's one position, so a column this batch adds
+                            // cannot tell the versions it put before the define from those it puts after.
+                            if !adds.is_empty() && overlay.put.contains(&def.table) {
+                                return Err(Refusal::IncompatibleDefinition { mutation });
+                            }
+                            let lineage = match lineage {
+                                Lineage::Fresh => Lineage::Evolves { added: BTreeMap::new(), adds },
+                                Lineage::Evolves { added, adds: earlier } => Lineage::Evolves { added, adds: earlier.into_iter().chain(adds).collect() },
+                            };
+                            emitted.extend(index_drops(&current, Some(&next)));
+                            emitted.push(Write::Define { def: next, lineage });
+                        }
                     }
-                    None => emitted.push(Write::Define { def: def.clone(), evolves: false }),
+                    None => emitted.push(Write::Define { def: def.clone(), lineage: Lineage::Fresh }),
                 }
             }
             Op::Drop { table, .. } => {

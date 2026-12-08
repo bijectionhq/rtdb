@@ -5323,6 +5323,8 @@
    "LimitKind::query-spill",
    "LimitKind::request-size",
    "LimitKind::row-count",
+   "Lineage::Evolves",
+   "Lineage::Fresh",
    "ListKind::FixedSizeList",
    "ListKind::List",
    "ListKind::Map",

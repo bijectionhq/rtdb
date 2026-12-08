@@ -1,6 +1,6 @@
 use rtdb_cell::head_access::{SealedChangesError, SealedChangesReader, SealedHold};
 use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, UNKNOWN_TABLE, read_adapter_changes_from_floor, read_definition, retained_changes::feed::{Poll, Wait}};
-use rtdb_tx::typed::model::{TableDef, TableName};
+use rtdb_tx::typed::model::{Defined, TableName};
 
 use crate::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
 use crate::protocol::{DatabaseId, RowChangeResponse};
@@ -89,7 +89,7 @@ struct SealedChanges<'a> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for SealedChanges<'_> {
-    async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<TableDef> {
+    async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
         read_definition(self.sealed.head(), &self.sealed.files(), table).await.map_err(|error| {
             if error.code == UNKNOWN_TABLE { Reason::UnknownTable(Empty {}) } else { refusal(&error) }
         })

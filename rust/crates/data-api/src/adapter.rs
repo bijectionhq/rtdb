@@ -728,7 +728,7 @@ struct AttachedChanges<'a> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for AttachedChanges<'_> {
-    async fn definition(&self, table: &rtdb_tx::typed::model::TableName) -> Outcome<rtdb_tx::typed::model::TableDef> {
+    async fn definition(&self, table: &rtdb_tx::typed::model::TableName) -> Outcome<rtdb_tx::typed::model::Defined> {
         self.adapter.adapter_definition(table, self.cancellation).await
             .map_err(|error| read_cut_refusal(self.database, None, &error))
     }
@@ -1702,7 +1702,7 @@ mod tests {
 
         async fn adapter_definition(
             &self, _: &rtdb_tx::typed::model::TableName, _: &CancellationToken,
-        ) -> rtdb_value::error::Result<rtdb_tx::typed::model::TableDef> {
+        ) -> rtdb_value::error::Result<rtdb_tx::typed::model::Defined> {
             unreachable!()
         }
 

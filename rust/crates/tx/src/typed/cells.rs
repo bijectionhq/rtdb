@@ -3,15 +3,18 @@
 //! cell per non-null declared column.
 //! A null declared column is no cell.
 //! Reading a stored row back is directed by the table's definition, so a `Binary` cell of an `Id` column reads as an id.
+//! A version written before the define that added a column reads that column's backfill; every other version reads
+//! exactly the cells it was put with, an absent cell as null.
 //!
-//! Definitions are rows of the registry table [`DEFINITIONS`], keyed by `schema.name`, whose `def` cell holds the
-//! definition's JSON.
+//! Definitions are rows of the registry table [`definitions`], keyed by `schema.name`, whose `def` cell holds the JSON
+//! of the [`Defined`] table: its definition and the position of the define that added each column.
 //! A declared table name never starts with `_`, so the registry cannot collide with a typed table.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::{SystemColumn, event::{StoredEvent, StoredOperation}};
 use rtdb_value::{
+    coord::Cut as Basis,
     error::{Anomaly, Result},
     id::TableRef,
     list_value::ListValue,
@@ -22,7 +25,7 @@ use rtdb_value::{
     value::Value as Stored,
 };
 
-use super::model::{ColumnType, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
+use super::model::{ColumnType, Defined, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
 
 /// The registry of typed table definitions.
 pub fn definitions() -> TableRef { TableRef::new("sys", "_tables") }
@@ -33,11 +36,11 @@ pub const DEFINITION_CELL: &str = "def";
 /// The registry row id of `table`.
 pub fn definition_id(table: &TableName) -> Vec<u8> { table.to_string().into_bytes() }
 
-pub fn encode_definition(def: &TableDef) -> Result<Stored> {
-    serde_json::to_string(def).map(Stored::Utf8).map_err(|error| invalid(format!("A typed table definition does not encode: {error}")))
+pub fn encode_definition(defined: &Defined) -> Result<Stored> {
+    serde_json::to_string(defined).map(Stored::Utf8).map_err(|error| invalid(format!("A typed table definition does not encode: {error}")))
 }
 
-pub fn decode_definition(cells: &StructFields<Stored>) -> Result<TableDef> {
+pub fn decode_definition(cells: &StructFields<Stored>) -> Result<Defined> {
     match cells.get(DEFINITION_CELL) {
         Some(Stored::Utf8(json)) => serde_json::from_str(json).map_err(|error| invalid(format!("A stored typed table definition does not decode: {error}"))),
         _ => Err(invalid("A typed table registry row has no definition")),
@@ -128,8 +131,18 @@ pub fn interval(def: &TableDef, valid: ValidTime) -> Result<Interval> {
     Interval::new(Timestamp(valid.from), Timestamp(valid.to.unwrap_or(i64::MAX)))
 }
 
-/// The typed row a stored version holds, read under `def`, with its valid time from the stored `valid` interval.
-pub fn row(def: &TableDef, key: &[u8], valid: Interval, cells: &StructFields<Stored>) -> Result<Row> {
+/// The log position of the batch that wrote a stored version, from its written-basis cell.
+pub fn written_position(cells: &StructFields<Stored>) -> Option<u64> {
+    match cells.get(SystemColumn::WrittenBasis.name())? {
+        Stored::Binary(bytes) => Basis::from_bytes(bytes).ok().map(|basis| basis.position()),
+        _ => None,
+    }
+}
+
+/// The typed row a stored version holds, read under `defined`, with its valid time from the stored `valid` interval: a
+/// column the version predates reads its backfill, and every other column the version's own cell.
+pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>) -> Result<Row> {
+    let def = &defined.def;
     let (keyed, id) = super::model::split_key(key).ok_or_else(|| invalid(format!("A row of {} has no place in its key", def.table)))?;
     let place = match cells.get(PLACE) {
         Some(Stored::Binary(place)) if place.as_slice() == keyed => place.clone(),
@@ -149,9 +162,14 @@ pub fn row(def: &TableDef, key: &[u8], valid: Interval, cells: &StructFields<Sto
     } else {
         ValidTime::ALWAYS
     };
-    let columns = def.columns.iter().filter_map(|column| match cells.get(&column.name) {
-        Some(cell) => Some(value(&column.ty, cell).map(|value| (column.name.clone(), value))),
-        None => column.backfill.clone().map(|value| Ok((column.name.clone(), value))),
+    let written = written_position(cells);
+    let columns = def.columns.iter().map(|column| -> Result<(String, Value)> {
+        let read = match cells.get(&column.name) {
+            _ if defined.predates(&column.name, written) => column.backfill.clone().unwrap_or(Value::Null),
+            Some(cell) => value(&column.ty, cell)?,
+            None => Value::Null,
+        };
+        Ok((column.name.clone(), read))
     }).filter(|entry| !matches!(entry, Ok((_, Value::Null)))).collect::<Result<_>>()?;
     Ok(Row { id: id.to_vec(), place, units, valid, expires: expires.filter(|_| def.expires), columns })
 }
@@ -186,7 +204,7 @@ pub fn cover(covered: &mut Vec<(i64, i64)>, lo: i64, hi: i64) {
 
 /// The versions of one row visible at the head of system time, newest first: each version's valid interval less what
 /// newer versions cover, a delete covering without showing, and nothing before the newest erase.
-pub fn visible_rows<'e>(def: &TableDef, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>) -> Result<Vec<Row>> {
+pub fn visible_rows<'e>(defined: &Defined, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>) -> Result<Vec<Row>> {
     let mut covered = Vec::new();
     let mut rows = Vec::new();
     for event in events {
@@ -198,7 +216,7 @@ pub fn visible_rows<'e>(def: &TableDef, id: &[u8], events: impl Iterator<Item = 
         let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
         if let Some(stored) = stored {
             for (from, to) in uncovered(&covered, lo, hi) {
-                rows.push(row(def, id, Interval::from_micros(from, to)?, stored)?);
+                rows.push(row(defined, id, Interval::from_micros(from, to)?, stored)?);
             }
         }
         cover(&mut covered, lo, hi);
@@ -278,7 +296,55 @@ mod tests {
         };
         let stored = cells(&row).unwrap();
         let valid = interval(&def(), row.valid).unwrap();
-        assert_eq!(self::row(&def(), b"k", valid, &stored).unwrap(), row);
+        assert_eq!(self::row(&Defined::fresh(def()), b"k", valid, &stored).unwrap(), row);
+    }
+
+    /// `def()` with a nullable `count` column backfilled with 7, added by the define at position 5.
+    fn backfilled() -> Defined {
+        let mut def = def();
+        def.columns.push(ColumnDef { name: "count".into(), ty: ColumnType::Int64, nullable: true, backfill: Some(Value::Int64(7)) });
+        Defined { def, added: BTreeMap::from([("count".to_owned(), 5)]) }
+    }
+
+    fn written_at(position: u64, columns: BTreeMap<String, Value>) -> StructFields<Stored> {
+        let row = Row {
+            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::new(), valid: ValidTime { from: 10, to: None }, expires: None, columns,
+        };
+        let mut stored = cells(&row).unwrap();
+        stored.insert(SystemColumn::WrittenBasis.name().to_owned(), Stored::Binary(Basis::new([0; 16], position).to_bytes().to_vec()));
+        stored
+    }
+
+    fn read(defined: &Defined, stored: &StructFields<Stored>) -> BTreeMap<String, Value> {
+        let key = super::super::model::row_key(b"p", b"k");
+        self::row(defined, &key, interval(&defined.def, ValidTime { from: 10, to: None }).unwrap(), stored).unwrap().columns
+    }
+
+    #[test]
+    fn a_backfilled_column_put_as_null_reads_null() {
+        let stored = written_at(5, BTreeMap::from([("count".to_owned(), Value::Null)]));
+        assert_eq!(read(&backfilled(), &stored).get("count"), None);
+        let later = written_at(9, BTreeMap::new());
+        assert_eq!(read(&backfilled(), &later).get("count"), None);
+    }
+
+    #[test]
+    fn a_version_written_before_its_columns_define_reads_the_backfill() {
+        let stored = written_at(4, BTreeMap::new());
+        assert_eq!(read(&backfilled(), &stored).get("count"), Some(&Value::Int64(7)));
+    }
+
+    #[test]
+    fn a_version_written_after_its_columns_define_reads_what_it_was_put_with() {
+        let stored = written_at(6, BTreeMap::from([("count".to_owned(), Value::Int64(3))]));
+        assert_eq!(read(&backfilled(), &stored).get("count"), Some(&Value::Int64(3)));
+    }
+
+    #[test]
+    fn a_defined_table_round_trips_through_the_registry_cell() {
+        let defined = backfilled();
+        let cells = StructFields::from([(DEFINITION_CELL.to_owned(), encode_definition(&defined).unwrap())]);
+        assert_eq!(decode_definition(&cells).unwrap(), defined);
     }
 
     #[test]

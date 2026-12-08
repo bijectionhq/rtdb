@@ -711,7 +711,7 @@ impl AdapterReader for Attachment {
 
     async fn adapter_definition(
         &self, table: &rtdb_tx::typed::model::TableName, _cancellation: &CancellationToken,
-    ) -> Result<rtdb_tx::typed::model::TableDef> {
+    ) -> Result<rtdb_tx::typed::model::Defined> {
         self.serve(async {
             let head = self.current_head().await?;
             crate::feeds::read_definition(&head, &self.storage, table).await

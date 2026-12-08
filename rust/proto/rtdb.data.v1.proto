@@ -155,7 +155,11 @@ message ColumnDef {
   string name = 1;
   ColumnType type = 2;
   bool nullable = 3;
-  // The value versions stored before a definition added the column read.
+  // The value the versions written before the define that added the column
+  // read; a version written by that define's batch or later reads what it was
+  // put with, null included. Only the define that adds the column sets it: a
+  // later define repeats it unchanged or omits it, which keeps it, and any
+  // other value is refused IncompatibleDefinition.
   TypedValue backfill = 4;
 }
 
@@ -176,10 +180,11 @@ message IndexDef {
 
 // A typed table's whole definition. Defining an identical definition again
 // changes nothing. A definition that evolves the defined one keeps its rows:
-// it keeps every column and its type, relaxes columns to nullable, adds
-// nullable or backfilled columns, adds a lifetime or changes indexes. Any other
-// change to a defined table is refused IncompatibleDefinition; a drop and a
-// define reinstall it empty.
+// it keeps every column with its type and backfill, relaxes columns to
+// nullable, adds nullable or backfilled columns, adds a lifetime or changes
+// indexes. A column it adds cannot follow a put to the table in the same
+// batch. Any other change to a defined table is refused
+// IncompatibleDefinition; a drop and a define reinstall it empty.
 // Only the app schema is defined by a submit; sys.held is built in.
 message TableDef {
   Table table = 1;

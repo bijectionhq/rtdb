@@ -9,7 +9,7 @@ use sha2::{Digest as _, Sha256};
 
 use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Cut, Digest, DatabaseId}};
 
-use crate::typed::{filter::Predicate, model::{Row, TableDef, TableName, Value as TypedValue, row_key}};
+use crate::typed::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue, row_key}};
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
 /// seal needs.
@@ -558,7 +558,7 @@ pub trait Predecessor {
     fn head(&self) -> Head;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.
-    fn definition(&self, table: &TableName) -> Result<Option<&TableDef>, Refusal>;
+    fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;
     /// The version of a row visible at the head, at the head's time in valid time.
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.
@@ -624,13 +624,39 @@ pub fn batch_digest(frame: &[u8]) -> Digest {
     Sha256::digest(frame).into()
 }
 
+/// How a recorded definition stands to the table it defines.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum Lineage {
+    /// The table starts empty, every column with it.
+    Fresh,
+    /// The definition evolves the defined table and keeps its rows.
+    /// `added` is the stored position of each column an earlier batch's define added; `adds` are the columns this
+    /// batch's defines added, which the batch's own position records.
+    Evolves { added: BTreeMap<String, u64>, adds: BTreeSet<String> },
+}
+
+impl Lineage {
+    pub fn evolves(&self) -> bool { matches!(self, Self::Evolves { .. }) }
+
+    /// The defined table this lineage records for `def` at log position `position`.
+    pub fn defined(&self, def: TableDef, position: u64) -> Defined {
+        match self {
+            Self::Fresh => Defined::fresh(def),
+            Self::Evolves { added, adds } => Defined {
+                def,
+                added: added.iter().map(|(name, at)| (name.clone(), *at)).chain(adds.iter().map(|name| (name.clone(), position))).collect(),
+            },
+        }
+    }
+}
+
 /// One typed write a decided batch makes.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Write {
     /// Writes an entry of a declared ordered index beside the row writes it follows.
     Index(IndexWrite),
-    /// Records the definition. One that evolves the defined table keeps its rows; any other starts it empty.
-    Define { def: TableDef, evolves: bool },
+    /// Records the definition, with the table's [`Lineage`].
+    Define { def: TableDef, lineage: Lineage },
     Drop(TableName),
     /// A whole row version, commit terms filled.
     Put { table: TableName, row: Row },

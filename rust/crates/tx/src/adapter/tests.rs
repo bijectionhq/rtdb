@@ -1,7 +1,7 @@
 use rtdb_budget::kernel::{Cut, DatabaseId};
 
 use crate::adapter_request::{Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
-use crate::typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::ColumnDef};
+use crate::typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined}};
 
 use super::*;
 
@@ -10,7 +10,7 @@ const PRINCIPAL: Digest = [8; 32];
 
 #[derive(Default)]
 struct View {
-    definitions: BTreeMap<TableName, TableDef>,
+    definitions: BTreeMap<TableName, Defined>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
     changes: BTreeMap<TableName, TableChanges>,
     unit_versions: Vec<UnitVersion>,
@@ -26,7 +26,7 @@ impl Predecessor for View {
 
     fn receipt(&self, _: &Digest, _: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
 
-    fn definition(&self, table: &TableName) -> Result<Option<&TableDef>, Refusal> { Ok(self.definitions.get(table)) }
+    fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.definitions.get(table)) }
 
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal> { Ok(self.versions(table, id)?.first()) }
 
@@ -74,7 +74,7 @@ fn row(id: &[u8], owner: &str, units: &[&[u8]]) -> Row {
 }
 
 fn defined() -> View {
-    View { definitions: [(table(), def())].into(), ..View::default() }
+    View { definitions: [(table(), Defined::fresh(def()))].into(), ..View::default() }
 }
 
 fn submit(ops: Vec<Op>) -> Submit {
@@ -128,7 +128,7 @@ fn a_put_into_an_undefined_table_refuses_and_a_defined_one_writes_the_row() {
 fn a_definition_in_the_batch_admits_puts_after_it() {
     let ops = vec![Op::Define(def()), put(b"a", "ada")];
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(ops)) else { panic!("writes") };
-    assert!(matches!(&writes[0], Write::Define { evolves: false, .. }));
+    assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
     assert!(matches!(&writes[1], Write::Put { .. }));
 }
 
@@ -252,7 +252,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         expires: false,
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Op::Define(parts.clone())])) else { panic!("writes") };
-    assert!(matches!(&writes[0], Write::Define { evolves: false, .. }));
+    assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
     assert_eq!(decide(&View::default(), &submit(vec![Op::Define(crate::typed::model::held_table())])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 0 }, "sys.held is built in");
 
@@ -260,7 +260,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         id: b"d1-p1".to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
         columns: [("derived".to_owned(), Value::Binary(b"d1".to_vec())), ("part".to_owned(), Value::Binary(b"p1".to_vec()))].into(),
     };
-    let mut view = View { definitions: [(parts.table.clone(), parts.clone())].into(), ..View::default() };
+    let mut view = View { definitions: [(parts.table.clone(), Defined::fresh(parts.clone()))].into(), ..View::default() };
     view.rows.insert((parts.table.clone(), row.key()), vec![row]);
     let part_in = |parts_named: &[&[u8]]| Predicate {
         table: parts.table.clone(), places: [b"home".to_vec()].into(), families: Default::default(), valid: ValidSelect::All,
@@ -279,7 +279,7 @@ fn a_put_writes_its_ordered_index_entries_an_erase_erases_those_of_its_versions_
     indexed.indexes = vec![crate::typed::model::IndexDef {
         name: "by_owner".to_owned(), kind: crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned()] },
     }];
-    let mut view = View { definitions: [(table(), indexed.clone())].into(), ..View::default() };
+    let mut view = View { definitions: [(table(), Defined::fresh(indexed.clone()))].into(), ..View::default() };
     let entry = |row: &Row| crate::typed::index::ordered_entry(&["owner".to_owned()], row).unwrap();
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![put(b"a", "ada")])) else { panic!("writes") };
     let ada = row(b"a", "ada", &[]);
@@ -309,6 +309,37 @@ fn a_put_writes_its_ordered_index_entries_an_erase_erases_those_of_its_versions_
     let mut evolved = indexed.clone();
     evolved.indexes[0].kind = crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned(), "balance".to_owned()] };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Op::Define(evolved)])) else { panic!("writes") };
-    assert!(matches!(writes.as_slice(), [Write::Index(IndexWrite::Drop { .. }), Write::Define { evolves: true, .. }]),
+    assert!(matches!(writes.as_slice(), [Write::Index(IndexWrite::Drop { .. }), Write::Define { lineage: Lineage::Evolves { .. }, .. }]),
         "a changed index drops its entries and is declared anew");
+}
+
+fn with_count(backfill: Option<Value>) -> TableDef {
+    let mut next = def();
+    next.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill });
+    next
+}
+
+#[test]
+fn an_evolving_definition_adds_its_columns_at_the_batchs_position_and_keeps_earlier_ones() {
+    let view = View { definitions: [(table(), Defined { def: def(), added: [("balance".to_owned(), 2)].into() })].into(), ..View::default() };
+    let next = with_count(Some(Value::Int64(0)));
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Op::Define(next.clone())])) else { panic!("writes") };
+    assert_eq!(writes, vec![Write::Define {
+        def: next, lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: ["count".to_owned()].into() },
+    }]);
+}
+
+#[test]
+fn a_redefine_changing_a_backfill_is_refused_and_one_omitting_it_keeps_it() {
+    let view = View { definitions: [(table(), Defined { def: with_count(Some(Value::Int64(0))), added: [("count".to_owned(), 2)].into() })].into(), ..View::default() };
+    assert_eq!(decide(&view, &submit(vec![Op::Define(with_count(Some(Value::Int64(1))))])).unwrap_err(),
+        Refusal::IncompatibleDefinition { mutation: 0 });
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Op::Define(with_count(None))])) else { panic!("writes") };
+    assert!(writes.is_empty(), "omitting the backfill keeps it, so the definition is unchanged");
+}
+
+#[test]
+fn a_column_added_after_a_put_to_its_table_in_the_same_batch_is_refused() {
+    let ops = vec![put(b"a", "ada"), Op::Define(with_count(Some(Value::Int64(0))))];
+    assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 1 });
 }

@@ -23,7 +23,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek};
 use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
-use rtdb_tx::typed::{cells, index::{self, Index, ReadSeek}, model::{Row, TableDef, TableName, family_of, held_table, split_key}, query::{Answer, Query}};
+use rtdb_tx::typed::{cells, index::{self, Index, ReadSeek}, model::{Defined, Row, TableDef, TableName, family_of, held_table, split_key}, query::{Answer, Query}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef, TypedRange}, time::Interval, value::Value, coord::Cut as Basis};
 
 /// Where a row's visible version was written: its position in this database's log, or with `database` the ancestor's
@@ -119,7 +119,7 @@ pub(crate) async fn read_typed_at(
     let mut rows: BTreeMap<TableName, Vec<AdapterRow>> = BTreeMap::new();
     let mut work = BTreeMap::new();
     for name in &names {
-        let def = definitions.get(name).ok_or_else(|| unknown_table(name))?;
+        let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let table = name.table_ref();
         let selected: Vec<_> = queries.iter().map(|query| &query.predicate).filter(|predicate| predicate.table == *name).collect();
         let families: BTreeSet<Vec<u8>> = selected.iter().flat_map(|predicate| predicate.families.iter().cloned()).collect();
@@ -191,7 +191,7 @@ pub(crate) async fn read_typed_at(
                         None => AdapterOrigin { database: None, position: captured.written_at(event.system_from).await? },
                     };
                     for (from, to) in cells::uncovered(&covered, lo, hi) {
-                        let row = cells::row(def, &id, Interval::from_micros(from, to)?, stored)?;
+                        let row = cells::row(defined, &id, Interval::from_micros(from, to)?, stored)?;
                         if row.expires.is_none_or(|expires| expires > now) {
                             table_rows.push((row, origin));
                         }
@@ -203,7 +203,7 @@ pub(crate) async fn read_typed_at(
         rows.insert(name.clone(), table_rows);
     }
     let answers = queries.iter().map(|query| {
-        let def = &definitions[&query.predicate.table];
+        let def = &definitions[&query.predicate.table].def;
         query.check(def).map_err(|message| Anomaly::incorrect(INVALID_PREDICATE, message))?;
         Ok(TypedAnswer { def: def.clone(), answer: query.answer(def, &rows[&query.predicate.table]) })
     }).collect::<Result<Vec<_>>>()?;
@@ -221,12 +221,12 @@ struct IndexSeek {
 /// index its filter pins. Only an index marked [`index::SEEKABLE`] at the cut is sought; the markers are read only for
 /// the indexes some query could seek.
 async fn ordered_seeks(
-    head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, queries: &[Query], definitions: &BTreeMap<TableName, TableDef>,
+    head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, queries: &[Query], definitions: &BTreeMap<TableName, Defined>,
     admission: &mut ReadBudget,
 ) -> Result<BTreeMap<TableName, Vec<Option<IndexSeek>>>> {
     let mut candidates = BTreeSet::new();
     for query in queries {
-        let Some(def) = definitions.get(&query.predicate.table) else { continue };
+        let Some(Defined { def, .. }) = definitions.get(&query.predicate.table) else { continue };
         for (name, _) in index::ordered_indexes(def) {
             if let ReadSeek::Ordered { .. } = index::read_seek(def, |candidate| candidate == name, query.predicate.filter.as_ref()) {
                 candidates.insert(index::ordered_of(&def.table, name));
@@ -246,7 +246,7 @@ async fn ordered_seeks(
     let mut seeks: BTreeMap<TableName, Vec<Option<IndexSeek>>> = BTreeMap::new();
     for query in queries {
         let name = &query.predicate.table;
-        let seek = definitions.get(name).and_then(|def| {
+        let seek = definitions.get(name).and_then(|Defined { def, .. }| {
             match index::read_seek(def, |index| seekable.contains(&index::ordered_of(name, index)), query.predicate.filter.as_ref()) {
                 ReadSeek::Places => None,
                 ReadSeek::Ordered { index, arity, prefixes } => Some(IndexSeek { table: index::ordered_of(name, &index), arity, prefixes }),
@@ -258,22 +258,22 @@ async fn ordered_seeks(
 }
 
 /// The typed tables defined at the captured cut, with the built-in `sys.held`.
-async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) -> Result<BTreeMap<TableName, TableDef>> {
+async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) -> Result<BTreeMap<TableName, Defined>> {
     let registry = cells::definitions();
     let all = whole()?;
-    let mut definitions = BTreeMap::from([(held_table().table, held_table())]);
+    let mut definitions = BTreeMap::from([(held_table().table, Defined::fresh(held_table()))]);
     let seek = captured.seek(&registry, &[OrderedSeek { range: &all, reverse: false, wanted: None }], admission).await?;
     for (_, events) in seek.entries.into_iter().next().unwrap_or_default() {
         let Some(version) = captured.visible(&registry, &events) else { continue };
         let StoredOperation::Put(stored) = &version.operation else { continue };
-        let def = cells::decode_definition(stored)?;
-        definitions.insert(def.table.clone(), def);
+        let defined = cells::decode_definition(stored)?;
+        definitions.insert(defined.def.table.clone(), defined);
     }
     Ok(definitions)
 }
 
-/// The definition of `table` at the head, under which the typed change feed reads its rows.
-pub async fn read_definition(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<TableDef> {
+/// The defined `table` at the head, under which the typed change feed reads its rows.
+pub async fn read_definition(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<Defined> {
     let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(head, storage, None).await?;
     let captured = OrderedRanges::open(head, storage, cut, &BTreeSet::from([cells::definitions()])).await?;
     let mut admission = ReadBudget::new(ADAPTER_READ_BYTES)?;
@@ -317,7 +317,7 @@ pub trait AdapterReader: Send + Sync {
     async fn adapter_changes(&self, request: AdapterChangesRequest, cancellation: &CancellationToken) -> Result<AdapterChanges>;
 
     /// The definition of a typed table at the head; an undefined table is refused `UNKNOWN_TABLE`.
-    async fn adapter_definition(&self, table: &TableName, cancellation: &CancellationToken) -> Result<TableDef>;
+    async fn adapter_definition(&self, table: &TableName, cancellation: &CancellationToken) -> Result<Defined>;
 
     /// Waits until this database applies a position above `observed`, including one applied before the call.
     async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()>;

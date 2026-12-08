@@ -196,7 +196,9 @@ pub struct ColumnDef {
     pub name: String,
     pub ty: ColumnType,
     pub nullable: bool,
-    /// The value every version stored before a definition added this column reads.
+    /// The value the versions written before the define that added this column read for it; versions written from that
+    /// define on read exactly what they were put with, null included.
+    /// Only the define that adds the column sets it: a later define repeats it unchanged or omits it, keeping it.
     #[serde(default)]
     pub backfill: Option<Value>,
 }
@@ -270,10 +272,11 @@ pub struct TableDef {
 }
 
 impl TableDef {
-    /// Whether this definition may replace `current`, the defined table of the same name, keeping every row version:
-    /// each current column kept with its type (relaxing it to nullable), added columns nullable or backfilled, a
-    /// lifetime added and indexes changed freely. Anything else would discard or reinterpret stored values.
-    pub fn evolution(&self, current: &TableDef) -> Result<(), String> {
+    /// The definition this one makes of `current`, the defined table of the same name, keeping every row version: each
+    /// current column kept with its type (relaxing it to nullable) and its backfill (omitted keeps it, and no later
+    /// define sets or changes it), added columns nullable or backfilled, a lifetime added and indexes changed freely.
+    /// Anything else would discard or reinterpret stored values.
+    pub fn evolution(&self, current: &TableDef) -> Result<TableDef, String> {
         let table = &self.table;
         if self.table != current.table { return Err(format!("Table {table} cannot evolve {}", current.table)); }
         if self.valid_time != current.valid_time { return Err(format!("Table {table} cannot change whether it keeps valid time")); }
@@ -282,13 +285,20 @@ impl TableDef {
             let Some(next) = self.column(&column.name) else { return Err(format!("Table {table} cannot remove column {}", column.name)) };
             if next.ty != column.ty { return Err(format!("Column {} of {table} cannot change its type", column.name)); }
             if column.nullable && !next.nullable { return Err(format!("Column {} of {table} cannot become required", column.name)); }
+            if next.backfill.is_some() && next.backfill != column.backfill {
+                return Err(format!("Column {} of {table} cannot change its backfill", column.name));
+            }
         }
         for column in self.columns.iter().filter(|column| current.column(&column.name).is_none()) {
             if !column.nullable && column.backfill.as_ref().is_none_or(|value| *value == Value::Null) {
                 return Err(format!("Column {} added to {table} is neither nullable nor backfilled", column.name));
             }
         }
-        Ok(())
+        let mut evolved = self.clone();
+        for column in &mut evolved.columns {
+            if let Some(kept) = current.column(&column.name) { column.backfill.clone_from(&kept.backfill); }
+        }
+        Ok(evolved)
     }
 
     pub fn column(&self, name: &str) -> Option<&ColumnDef> { self.columns.iter().find(|column| column.name == name) }
@@ -331,6 +341,28 @@ impl TableDef {
             }
         }
         Ok(())
+    }
+}
+
+/// A defined table as the registry keeps it: its definition, and the log position of the define that added each column
+/// an evolving define added.
+/// A version of the table written before that position predates the column and reads its backfill; one written at or
+/// after it reads what it was put with, null included.
+/// A column the table was defined with has no position: no version of the table's generation predates it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Defined {
+    pub def: TableDef,
+    pub added: BTreeMap<String, u64>,
+}
+
+impl Defined {
+    /// A table defined anew, every column with it.
+    pub fn fresh(def: TableDef) -> Self { Self { def, added: BTreeMap::new() } }
+
+    /// Whether a version written at log position `written` predates `column`; a version without its written position
+    /// predates every column an evolving define added, as it predates the table's generation.
+    pub fn predates(&self, column: &str, written: Option<u64>) -> bool {
+        self.added.get(column).is_some_and(|added| written.is_none_or(|written| written < *added))
     }
 }
 
@@ -466,6 +498,46 @@ mod tests {
         let bytes = crate::transact::encoding::encode(&def).unwrap();
         let decoded: TableDef = crate::transact::encoding::decode(&bytes).unwrap();
         assert_eq!(decoded, def);
+    }
+
+    fn backfilled(backfill: Option<Value>) -> TableDef {
+        let mut def = held_table();
+        def.table = TableName::new("app", "t").unwrap();
+        def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: true, backfill });
+        def
+    }
+
+    #[test]
+    fn a_later_define_cannot_set_or_change_a_kept_columns_backfill() {
+        let current = backfilled(Some(Value::Int64(0)));
+        assert!(backfilled(Some(Value::Int64(1))).evolution(&current).is_err());
+        assert!(backfilled(Some(Value::Int64(0))).evolution(&backfilled(None)).is_err());
+        assert_eq!(backfilled(Some(Value::Int64(0))).evolution(&current).unwrap(), current);
+    }
+
+    #[test]
+    fn a_later_define_omitting_a_backfill_keeps_it() {
+        let current = backfilled(Some(Value::Int64(0)));
+        assert_eq!(backfilled(None).evolution(&current).unwrap(), current);
+    }
+
+    #[test]
+    fn an_added_required_column_needs_a_backfill() {
+        let current = held_table();
+        let mut next = current.clone();
+        next.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        assert!(next.evolution(&current).is_err());
+        next.columns.last_mut().unwrap().backfill = Some(Value::Int64(0));
+        assert_eq!(next.evolution(&current).unwrap(), next);
+    }
+
+    #[test]
+    fn only_versions_written_before_a_columns_define_predate_it() {
+        let defined = Defined { def: backfilled(Some(Value::Int64(0))), added: BTreeMap::from([("count".to_owned(), 5)]) };
+        assert!(defined.predates("count", Some(4)));
+        assert!(!defined.predates("count", Some(5)));
+        assert!(!defined.predates("count", Some(6)));
+        assert!(!defined.predates("hold", Some(1)), "a column the table was defined with predates no version");
     }
 
     #[test]

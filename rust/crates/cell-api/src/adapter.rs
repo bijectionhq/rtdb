@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, retained_changes::feed::{Poll, Wait}};
-use rtdb_tx::typed::model::{Row, TableDef, TableName};
+use rtdb_tx::typed::model::{Defined, Row, TableName};
 use rtdb_value::labels::LabelScope;
 
 use crate::protocol::{ChangePoll, DatabaseId, Outcome, RowChangeResponse, proto::{self, refusal::Reason}, typed_rows, typed_wire};
@@ -20,7 +20,7 @@ const MAX_CHANGE_GROUPS: usize = 1024;
 #[async_trait::async_trait]
 pub trait TypedChangeSource: Send + Sync {
     /// The definition of a typed table at the head; an undefined table is refused `UnknownTable`.
-    async fn definition(&self, table: &TableName) -> Outcome<TableDef>;
+    async fn definition(&self, table: &TableName) -> Outcome<Defined>;
 
     /// The touches of one table the request selects.
     async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges>;
@@ -158,7 +158,7 @@ pub async fn project_typed_changes(
 }
 
 /// One batch's selected events, with its put rows as one Arrow stream per table in event order.
-fn encode_group(at: u64, selected: Vec<Selected>, tables: &BTreeMap<TableName, TableDef>) -> Outcome<proto::RowChangeGroup> {
+fn encode_group(at: u64, selected: Vec<Selected>, tables: &BTreeMap<TableName, Defined>) -> Outcome<proto::RowChangeGroup> {
     use proto::row_event::Event;
 
     let mut rows = BTreeMap::<TableName, Vec<Row>>::new();
@@ -184,7 +184,7 @@ fn encode_group(at: u64, selected: Vec<Selected>, tables: &BTreeMap<TableName, T
         });
     }
     let rows = order.into_iter().map(|table| {
-        let arrow_ipc = typed_rows::encode(&tables[&table], &rows[&table], None).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+        let arrow_ipc = typed_rows::encode(&tables[&table].def, &rows[&table], None).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
         Ok(proto::TableRows { table: Some(typed_wire::table_to_wire(&table)), arrow_ipc })
     }).collect::<Outcome<Vec<_>>>()?;
     Ok(proto::RowChangeGroup { at, events, rows })
