@@ -128,7 +128,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "a read over a suffix takes the suffix's metadata and a read at the root's cut the root's": "None\\s+if\\s+cut\\s+==\\s+root\\.cut\\(\\)\\s+=>\\s+\\(snapshot,\\s+Arc::clone\\(&root\\.meta\\)\\),[\\s\\S]*?Some\\(suffix\\)\\s+=>\\s+\\{[\\s\\S]*?\\(snapshot\\.with_staged\\(suffix\\.writes\\)\\?,\\s+Arc::clone\\(suffix\\.meta\\)\\)\\s+\\}\\s+\\};[\\s\\S]*?Ok\\(Read\\s+\\{\\s+head:\\s+HeadState\\s+\\{\\s+snapshot,\\s+catalog:\\s+Arc::clone\\(&root\\.catalog\\),\\s+meta\\s+\\},\\s+cut\\s+\\}\\)",
+        "a read over a suffix takes the suffix's metadata and a read at the root's cut the root's": "None\\s+if\\s+cut\\s+==\\s+root\\.cut\\(\\)\\s+=>\\s+\\(snapshot,\\s+Arc::clone\\(&root\\.meta\\)\\),[\\s\\S]*?Some\\(suffix\\)\\s+=>\\s+\\{[\\s\\S]*?\\(snapshot\\.with_staged\\(suffix\\.writes\\)\\?,\\s+Arc::clone\\(suffix\\.meta\\)\\)\\s+\\}\\s+\\};[\\s\\S]*?Ok\\(Read\\s+\\{\\s+head:\\s+HeadState::new\\(snapshot,\\s+Arc::clone\\(root\\.catalog\\(\\)\\),\\s+meta\\),\\s+cut\\s+\\}\\)",
         "part_at re-cuts a part only at or above its own cut, in its own database": "pub\\s+fn\\s+part_at\\(part:\\s*&Read,\\s*cut:\\s*Cut\\)\\s*->\\s*Result<Read>\\s*\\{\\s*if\\s+cut\\.basis\\.database_id\\(\\)\\s*!=\\s*part\\.cut\\.basis\\.database_id\\(\\)\\s*\\|\\|\\s*cut\\.basis\\.position\\(\\)\\s*<\\s*part\\.cut\\.basis\\.position\\(\\)\\s*\\{\\s*return\\s+Err\\([\\s\\S]*?\\);\\s*\\}\\s*Ok\\(Read\\s*\\{\\s*head:\\s*part\\.head\\.clone\\(\\),\\s*cut\\s*\\}\\)\\s*\\}"
       }
     },

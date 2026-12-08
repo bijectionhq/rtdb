@@ -4440,8 +4440,8 @@ class ShellTests(unittest.TestCase):
 
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
-        top = "head.catalog.top_digest().map_err(|error| refused(&error))? != root_publish.root"
-        fold = "head.catalog.fold_digest().map_err(|error| refused(&error))? != root_publish.fold"
+        top = "head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root"
+        fold = "head.catalog().fold_digest().map_err(|error| refused(&error))? != root_publish.fold"
         for comparison in (top, fold):
             self.check_rejected_replacements(
                 shell, "open checks the published catalog and fold digests after installation",

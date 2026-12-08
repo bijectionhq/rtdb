@@ -111,7 +111,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "the index read applies the captured head history floor": "(?s)pub fn read\\(root: &HeadState, suffix: Option<Suffix<\\x27_>>, cut: Cut\\) -> Result<Read> \\{\\s*let floor = root\\.catalog\\.fold\\(\\)\\.read_floor\\(\\);\\s*within_floor\\(cut, floor\\)\\?;\\s*let snapshot = root\\.snapshot\\.clone\\(\\)\\.with_read_floor\\(floor\\);",
+        "the index read applies the captured head history floor": "(?s)pub fn read\\(root: &HeadState, suffix: Option<Suffix<\\x27_>>, cut: Cut\\) -> Result<Read> \\{\\s*let floor = root\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);\\s*within_floor\\(cut, floor\\)\\?;\\s*let snapshot = root\\.snapshot\\(\\)\\.clone\\(\\)\\.with_read_floor\\(floor\\);",
         "read admission selects the cut and checks erasure on the same head": "pub async fn open\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut, tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)\\s*\\}"
       }
     },

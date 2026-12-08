@@ -7,7 +7,7 @@
       "require": {
         "a captured database is masked by the erasures its admission admits": "(?s)let masks = Arc::clone\\(snapshot\\.lineage_erasures\\(\\)\\);.*?snapshot\\.with_lineage_erasures\\(masks\\)",
         "a residency re-read keeps the admitted masks": "(?s)pub async fn open\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut, tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)",
-        "only erasures within the admission head mask": "head\\.catalog\\.last_erase\\(table\\)\\.filter\\(\\|erase\\| erase\\.0 > cut\\.basis\\.position\\(\\)\\)"
+        "only erasures within the admission head mask": "head\\.catalog\\(\\)\\.last_erase\\(table\\)\\.filter\\(\\|erase\\| erase\\.0 > cut\\.basis\\.position\\(\\)\\)"
       },
       "forbid": {
         "an erasure refusal at read admission": "rtdb/erased-under-view",
