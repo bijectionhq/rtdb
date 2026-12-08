@@ -492,7 +492,9 @@ class ShellTests(unittest.TestCase):
              "ErasedSubjects { t_e: entry.t_e, tables, versions };",
              "ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::new(), versions };"),
             ("predicate-erasure", "the entry captures admission time predicate scope and configured bound",
-             "owed.erased(), owed.versions(), &scope,", "owed.erased(), &[], &scope,"),
+             "versions: owed.versions(),", "versions: &[],"),
+            ("predicate-erasure", "the one ledger writer writes every owed field into the entry",
+             "owed.erased, owed.versions,", "owed.erased, &[],"),
             ("placed-row-keys", "a placed delete never masks",
              "Effect::EraseIid { .. } | Effect::EraseVersions { .. } => true,", "Effect::EraseIid { .. } => true,"),
         ):
@@ -1338,10 +1340,10 @@ class ShellTests(unittest.TestCase):
             ("recovery finishes any owed erase entry and refreshes ledgers before opening",
              "self.refresh_ledgers_now().await?;", ""),
             ("new ledger entries are written before publishing and marking",
-             "self.write_ledger_entry(position).await?;\n            self.publish_and_mark_ledger_entry(position).await?;",
-             "self.publish_and_mark_ledger_entry(position).await?;\n            self.write_ledger_entry(position).await?;"),
+             "self.write_ledger_entry(&ledger, position).await?;\n            ledger.publish_and_mark(position).await?;",
+             "ledger.publish_and_mark(position).await?;\n            self.write_ledger_entry(&ledger, position).await?;"),
             ("a new or recovered ledger entry publishes keys before raising and reading its mark",
-             "erase_ledger::publish_entry_keys(self.database.options.units.units(), &self.database.options.domain, database, position).await?;", ""),
+             "publish_entry_keys(&self.units, &self.domain, self.database, position).await?;", ""),
             ("a new ledger entry over the unrooted mark requires a pass",
              "rtdb_reclaim::needs_masking(newest, mark.newest(*issuer.as_bytes()))", "false"),
         ):
@@ -1374,7 +1376,7 @@ class ShellTests(unittest.TestCase):
     def test_a_racing_erase_record_write_adopts_the_winner(self):
         law = "an erase's sealed ledger entry is create only and preserves a racing winner"
         adopt = ("        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),\n"
-                 "        Err(error) => Err(error.into()),\n    }\n}\n\n/// Passive: one database's read of its lineage chain's erase ledgers")
+                 "        Err(error) => Err(error.into()),\n    }\n}\n\n/// The entry an erase owes, as the committed record")
         self.check_rejected_replacements("placed-erase-receipt", law, adopt, (
             adopt.replace("Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(())", "Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(())"),
             adopt.replace("Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),\n", ""),
@@ -3949,9 +3951,9 @@ class ShellTests(unittest.TestCase):
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "a recovered erase writes any missing entry and always re-drives key publication and its masking mark"
         for original, replacement in (
-            ("if !written.contains(&position) {\n            self.write_ledger_entry(position).await?;\n        }",
+            ("if !written.contains(&position) {\n            self.write_ledger_entry(&ledger, position).await?;\n        }",
              "if written.contains(&position) { return Ok(()); }"),
-            ("}\n        self.publish_and_mark_ledger_entry(position).await?;",
+            ("}\n        ledger.publish_and_mark(position).await?;",
              "}"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))

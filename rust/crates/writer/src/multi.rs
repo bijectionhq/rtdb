@@ -31,7 +31,7 @@ pub(crate) mod flush;
 mod grant;
 pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission};
 mod custody;
-mod erase_ledger;
+mod lineage_masks;
 pub(crate) mod erasure;
 pub use adapter_submit::EraseSite;
 mod erase_predicate;

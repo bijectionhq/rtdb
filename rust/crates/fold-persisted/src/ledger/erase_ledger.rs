@@ -192,7 +192,8 @@ impl MaskingMarks {
         Ok(MaskingMarkRegisters::new(self.registers.objects()).masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
     }
 
-    pub async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
+    /// Raises `db`'s mark to `to`: only [`EraseLedger`], the database's single ledger writer, raises it.
+    async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
         MaskingMarkRegisters::new(self.registers.objects()).advance_masking_mark(&self.domain, Db(db), to).await
     }
 
@@ -450,7 +451,7 @@ pub async fn entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position
     ciborium::from_reader(bytes.as_ref()).map_err(corrupt)
 }
 
-pub async fn publish_entry_keys(
+async fn publish_entry_keys(
     units: &rtdb_unit_store::unit_store::UnitStore, domain: &str, issuer: Uuid, position: u64,
 ) -> Result<()> {
     let written = entry(units, domain, issuer, position).await?;
@@ -528,7 +529,7 @@ pub fn predicate_table(entry: &Entry) -> Result<&TableRef> {
 /// `erased` names each subject with its erase's event ordinal; a subject erased twice in the transaction keeps the
 /// later. `versions` names each version an erase by unit erased exactly, by its system time and event ordinal.
 #[allow(clippy::too_many_arguments)]
-pub async fn write(
+async fn write(
     sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], scope: &[Uuid],
     predicate: Option<[u8; 32]>, source_cursor: Option<Cursor>, inflight: EraseInflight,
@@ -565,6 +566,94 @@ pub async fn write(
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
         Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
+    }
+}
+
+/// The entry an erase owes, as the committed record its writer folded names it: the ledger entry is a function of
+/// that record (pass D §3.4).
+pub struct OwedEntry<'a> {
+    pub position: u64,
+    pub t_e: Timestamp,
+    pub erase_by: Timestamp,
+    pub erased: &'a [(TableRef, Iid, u64)],
+    pub versions: &'a [(TableRef, Iid, EraseMark)],
+    /// The issuer and every descendant its lineage manifests name now.
+    pub scope: Vec<Uuid>,
+    pub predicate: Option<[u8; 32]>,
+    pub source_cursor: Option<Cursor>,
+    pub inflight: EraseInflight,
+}
+
+/// Passive: the single writer of one database's erase ledger (pass D §2 `EraseLedger`): its entries, their keys'
+/// publication and its masking mark. Only the database's writer holds one, and it completes every call on the
+/// caller's coroutine.
+#[derive(Clone)]
+pub struct EraseLedger {
+    /// What the writer reads its ledger through.
+    store: Arc<dyn ObjectStore>,
+    /// What publishes the keys its entries were sealed under.
+    units: rtdb_unit_store::unit_store::UnitStore,
+    domain: String,
+    database: Uuid,
+    marks: Option<MaskingMarks>,
+}
+
+impl EraseLedger {
+    pub fn new(
+        store: Arc<dyn ObjectStore>, units: rtdb_unit_store::unit_store::UnitStore, domain: String, database: Uuid,
+        marks: Option<MaskingMarks>,
+    ) -> Self {
+        Self { store, units, domain, database, marks }
+    }
+
+    /// The positions of the database's written entries, ascending.
+    pub async fn listed(&self) -> Result<Vec<u64>> {
+        listed(self.store.as_ref(), &self.domain, self.database).await
+    }
+
+    /// Writes `owed` through `sealing`, a writer under a publication keyring of the database's fork family; a retry
+    /// rewrites the same entry, and one a racing writer sealed first stands.
+    pub async fn write(&self, sealing: &dyn ObjectStore, owed: OwedEntry<'_>) -> Result<()> {
+        write(
+            sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, &owed.scope,
+            owed.predicate, owed.source_cursor, owed.inflight,
+        ).await
+    }
+
+    /// Publishes the keys of the entry at `position`, then raises the database's masking mark to it and reads the mark
+    /// back: the position the mark now names, at or past `position`. Without masking marks, `position`.
+    pub async fn publish_and_mark(&self, position: u64) -> Result<u64> {
+        publish_entry_keys(&self.units, &self.domain, self.database, position).await?;
+        if let Some(marks) = &self.marks {
+            marks.advance(self.database, MaskingMark { erase: Some(position) }).await?;
+            return marks.read(self.database).await?.erase.filter(|&at| at >= position).ok_or_else(|| {
+                Anomaly::fault("rtdb.multi/erase-ledger", "The masking mark omitted the published erase")
+            });
+        }
+        Ok(position)
+    }
+
+    /// Fresh evidence that no ledger of the chain `mark` was read under has gained an entry since: the database's own
+    /// masking mark read afresh and each other's as leased, or, without marks, every ledger listed again.
+    pub fn exact_masking(&self, mark: LedgerMark) -> Arc<dyn crate::exact_mirror::ExactMasking> {
+        Arc::new(ExactMaskWitness { ledger: self.clone(), mark })
+    }
+}
+
+struct ExactMaskWitness {
+    ledger: EraseLedger,
+    mark: LedgerMark,
+}
+
+#[async_trait::async_trait]
+impl crate::exact_mirror::ExactMasking for ExactMaskWitness {
+    async fn ledgers_unchanged(&self) -> Result<bool> {
+        let ledger = &self.ledger;
+        if let Some(marks) = &ledger.marks {
+            return Ok(!marks.marked_past(ledger.database, &self.mark).await?);
+        }
+        let chain = self.mark.0.iter().map(|(db, _)| Uuid::from_bytes(*db)).collect::<Vec<_>>();
+        Ok(!overtaken(ledger.store.as_ref(), &ledger.domain, &chain, &self.mark).await?)
     }
 }
 
@@ -823,6 +912,24 @@ mod tests {
         assert_eq!(standing.scope(), vec![issuer]);
         assert_eq!(standing.inflight().unwrap(), first);
         assert_eq!((standing.t_e, standing.erase_by), (Timestamp(50), Timestamp(90)));
+    }
+
+    #[tokio::test]
+    async fn the_one_ledger_writer_writes_the_owed_entry_and_publishes_it_before_naming_it() {
+        let (raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(50);
+        let (_, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let ledger = EraseLedger::new(Arc::clone(&units) as Arc<dyn ObjectStore>, units.as_ref().clone(), "test".into(), issuer, None);
+        let erased = [(TableRef::new("public", "docs"), Iid([3; 16]), 2)];
+        ledger.write(sealing.as_ref(), OwedEntry {
+            position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[],
+            scope: vec![issuer], predicate: None, source_cursor: None, inflight: EraseInflight::DEFAULT,
+        }).await.unwrap();
+        assert_eq!(ledger.publish_and_mark(9).await.unwrap(), 9, "without masking marks the published position is named");
+        assert_eq!(ledger.listed().await.unwrap(), vec![9]);
+        let (standing, subjects) = super::subjects(units.as_ref(), "test", issuer, 9).await.unwrap();
+        assert_eq!((standing.t_e, standing.erase_by, standing.scope()), (Timestamp(60), Timestamp(95), vec![issuer]));
+        assert_eq!(subjects.of(&TableRef::new("public", "docs")), Some(&BTreeMap::from([(Iid([3; 16]), 2)])));
     }
 
     #[tokio::test]

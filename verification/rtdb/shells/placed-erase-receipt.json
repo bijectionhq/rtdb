@@ -11,23 +11,15 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erase_ledger.rs"
-      ],
-      "require": {
-        "a recovered erase writes any missing entry and always re-drives key publication and its masking mark": "let written = erase_ledger::listed\\(self\\.database\\.store\\.as_ref\\(\\), &self\\.database\\.options\\.domain, self\\.database\\.options\\.database\\)\\.await\\?;\\s*if !written\\.contains\\(&position\\) \\{\\s*self\\.write_ledger_entry\\(position\\)\\.await\\?;\\s*\\}\\s*self\\.publish_and_mark_ledger_entry\\(position\\)\\.await\\?;",
-        "new ledger entries are written before publishing and marking": "self\\.write_ledger_entry\\(position\\)\\.await\\?;\\s*self\\.publish_and_mark_ledger_entry\\(position\\)\\.await\\?;",
-        "a new or recovered ledger entry publishes keys before raising and reading its mark": "(?s)erase_ledger::publish_entry_keys\\(self\\.database\\.options\\.units\\.units\\(\\), &self\\.database\\.options\\.domain, database, position\\)\\.await\\?;\\s*if let Some\\(marks\\) = self\\.database\\.options\\.domain_storage\\.masking_marks\\(\\) \\{\\s*marks\\.advance\\(database, MaskingMark \\{ erase: Some\\(position\\) \\}\\)\\.await\\?;\\s*return marks\\.read\\(database\\)\\.await\\?\\.erase\\.filter\\(\\|&at\\| at >= position\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
         "retirement uses the fold deadline for the erase position": "let\\s+deadline\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.erase_by\\(erase\\.0\\);\\s*rtdb_reclaim::retirement_deadline\\(deadline\\)\\.ok_or_else\\(\\|\\|\\s+rtdb_value::error::Anomaly::fault\\(",
         "recovery finishes any owed erase entry and refreshes ledgers before opening": "self\\.database\\.erasure\\(\\)\\.ensure_owed_ledger_entry\\(position\\)\\.await\\?;\\s*self\\.refresh_ledgers_now\\(\\)\\.await\\?;",
         "a new ledger entry over the unrooted mark requires a pass": "let\\s+newest\\s+=\\s+rtdb_fold_persisted::ledger::erase_ledger::listed\\(self\\.database\\.store\\.as_ref\\(\\),\\s+\\&self\\.database\\.options\\.domain,\\s+issuer\\)\\.await\\?\\.last\\(\\)\\.copied\\(\\);\\s+if\\s+rtdb_reclaim::needs_masking\\(newest,\\s+mark\\.newest\\(\\*issuer\\.as_bytes\\(\\)\\)\\)\\s+\\{\\s+let\\s+time\\s+=\\s+self\\.database\\.keeper_time_source\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s+self\\.database\\.options\\.domain_storage\\.run_erasures\\(\\&time,\\s+issuer\\)\\.await\\?;\\s+\\}",
-        "a failed unrooted mask pass keeps a due item or the unrooted mark": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+ran\\s+\\{\\s+if\\s+!self\\.database\\.erasure\\(\\)\\.arm_erasure\\(issuer\\)\\.await\\s+\\{\\s+self\\.database\\.flush_cut\\.unrooted\\s+=\\s+Some\\(mark\\.clone\\(\\)\\);\\s+\\}\\s+failed\\.get_or_insert\\(error\\);\\s+\\}"
+        "a failed unrooted mask pass keeps a due item or the unrooted mark": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+ran\\s+\\{\\s+if\\s+!self\\.database\\.erasure\\(\\)\\.arm_erasure\\(issuer\\)\\.await\\s+\\{\\s+self\\.database\\.flush_cut\\.unrooted\\s+=\\s+Some\\(mark\\.clone\\(\\)\\);\\s+\\}\\s+failed\\.get_or_insert\\(error\\);\\s+\\}",
+        "a recovered erase writes any missing entry and always re-drives key publication and its masking mark": "let ledger = self\\.database\\.erase_ledger\\(\\);\\s*let written = ledger\\.listed\\(\\)\\.await\\?;\\s*if !written\\.contains\\(&position\\) \\{\\s*self\\.write_ledger_entry\\(&ledger, position\\)\\.await\\?;\\s*\\}\\s*ledger\\.publish_and_mark\\(position\\)\\.await\\?;",
+        "new ledger entries are written before publishing and marking": "self\\.write_ledger_entry\\(&ledger, position\\)\\.await\\?;\\s*ledger\\.publish_and_mark\\(position\\)\\.await\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
@@ -36,7 +28,8 @@
       ],
       "require": {
         "the entry supplies its original page names for key publication": "(?s)let written = entry\\(units, domain, issuer, position\\)\\.await\\?;\\s*let mut keys = vec!\\[entry_key\\(domain, issuer, position\\)\\?\\];.*?keys\\.push\\(page_key\\(domain, issuer, position, table, page\\)\\?\\);\\s*\\}\\s*\\}\\s*units\\.publish_stored_names\\(keys\\)\\.await\\?;",
-        "an erase's sealed ledger entry is create only and preserves a racing winner": "ciborium::into_writer\\(&Entry\\s*\\{\\s*tables,\\s*t_e,\\s*erase_by,\\s*scope,\\s*predicate,\\s*source_cursor,\\s*inflight_micros\\s*\\},\\s*&mut\\s+bytes\\)\\.map_err\\(corrupt\\)\\?;\\s*match\\s+put_unit\\(sealing,\\s*entry_key\\(domain,\\s*issuer,\\s*position\\)\\?,\\s*Bytes::from\\(bytes\\)\\)\\.await\\s*\\{\\s*(?://[^\\n]*\\s*)*Ok\\(\\(\\)\\)\\s*\\|\\s*Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s*=>\\s*Ok\\(\\(\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(error\\.into\\(\\)\\),\\s*\\}\\s*\\}"
+        "an erase's sealed ledger entry is create only and preserves a racing winner": "ciborium::into_writer\\(&Entry\\s*\\{\\s*tables,\\s*t_e,\\s*erase_by,\\s*scope,\\s*predicate,\\s*source_cursor,\\s*inflight_micros\\s*\\},\\s*&mut\\s+bytes\\)\\.map_err\\(corrupt\\)\\?;\\s*match\\s+put_unit\\(sealing,\\s*entry_key\\(domain,\\s*issuer,\\s*position\\)\\?,\\s*Bytes::from\\(bytes\\)\\)\\.await\\s*\\{\\s*(?://[^\\n]*\\s*)*Ok\\(\\(\\)\\)\\s*\\|\\s*Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s*=>\\s*Ok\\(\\(\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(error\\.into\\(\\)\\),\\s*\\}\\s*\\}",
+        "a new or recovered ledger entry publishes keys before raising and reading its mark": "(?s)publish_entry_keys\\(&self\\.units, &self\\.domain, self\\.database, position\\)\\.await\\?;\\s*if let Some\\(marks\\) = &self\\.marks \\{\\s*marks\\.advance\\(self\\.database, MaskingMark \\{ erase: Some\\(position\\) \\}\\)\\.await\\?;\\s*return marks\\.read\\(self\\.database\\)\\.await\\?\\.erase\\.filter\\(\\|&at\\| at >= position\\)"
       }
     },
     {

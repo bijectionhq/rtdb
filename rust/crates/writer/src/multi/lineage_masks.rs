@@ -1,0 +1,110 @@
+//! How a database's head advances under its ancestors' erase masks: every change to its logical census through an
+//! inherited erase is recorded as an ordered `LineageMask` effect. The ledgers themselves are read through
+//! `LedgerReads` and written only through `rtdb_fold_persisted::ledger::erase_ledger::EraseLedger`.
+
+use std::sync::Arc;
+
+use rtdb_fold_core::erasure::LedgerMark;
+use rtdb_fold_persisted::exact_mirror::ExactMasking;
+use rtdb_value::error::Result;
+
+use super::WriterCore;
+
+impl WriterCore {
+    fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Vec<([u8; 16], u64)> {
+        let own = *self.options.database.as_bytes();
+        let head = self.state().transactions.head();
+        let mut databases = std::collections::BTreeSet::new();
+        for (database, _) in &ledgers.0 {
+            if *database != own { databases.insert(*database); }
+        }
+        for ancestor in head.meta.ancestors() {
+            if ancestor.database_id != own { databases.insert(ancestor.database_id); }
+        }
+        let mut erases = Vec::new();
+        for database in databases {
+            let cap = head.meta.ancestors().iter()
+                .find(|ancestor| ancestor.database_id == database)
+                .map(|ancestor| ancestor.forked_at);
+            let applied_erase = head.meta.applied_erase_mask(database).max(cap);
+            if let Some(position) = ledgers.newest(database)
+                && Some(position) > applied_erase
+            {
+                erases.push((database, position));
+            }
+        }
+        erases
+    }
+
+    /// Confirms that the masks used by a recorded-cut census still belong to that cut, and that no unapplied
+    /// ancestor erase mask has changed the database's logical census without advancing its head.
+    pub async fn confirm_recorded_masks(&mut self, recorded: u64) -> Result<bool> {
+        let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
+        let own = self.options.database;
+        if ledgers.newest(*own.as_bytes()).is_some_and(|position| position > recorded) {
+            return Ok(false);
+        }
+        if !self.unapplied_lineage_masks(&ledgers).is_empty() {
+            return Ok(false);
+        }
+        self.erasure_work().refresh_ledgers_now().await?;
+        Ok(self.ledger_reads.read_mark().as_ref() == Some(&ledgers))
+    }
+
+    /// Refreshes ancestor masking state afresh and reports whether any inherited erase mask
+    /// needs to advance this database's head register.
+    pub async fn pending_lineage_masks(&mut self) -> Result<bool> {
+        self.erasure_work().refresh_ledgers_now().await?;
+        let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
+        Ok(!self.unapplied_lineage_masks(&ledgers).is_empty())
+    }
+
+    /// The single mask-advance path: records new ancestor erase masks as an ordered erase effect
+    /// (`rtdb_fold_persisted::sections::LineageMask`), advancing the head so every change to this database's logical census advances its head
+    /// version.
+    pub async fn apply_lineage_masks(&mut self) -> Result<bool> {
+        if !self.pending_lineage_masks().await? {
+            return Ok(false);
+        }
+        let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
+        let erases = self.unapplied_lineage_masks(&ledgers);
+        if !erases.is_empty() {
+            let masks = self.ledger_reads.current();
+            if self.sharded.is_some() {
+                self.apply_sharded_lineage_mask(erases, &masks).await?;
+                return Ok(true);
+            }
+            use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus};
+            use rtdb_format::{log_record::shard::ShardId, schema::Framed};
+            use rtdb_value::coord::{DatabaseId, Version};
+
+            let writer_epoch = self.authority()?;
+            let time = self.commit_time().await?;
+            let fold = self.head().census_for_lineage_masks(time, &masks)?;
+            let position = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
+            let digest = self.persist_census_snapshot(writer_epoch, position, &fold).await?;
+            let mask_section = Framed::encode(&LineageMask {
+                erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
+            })?.into_untyped();
+            let census_section = Framed::encode(&CensusSnapshot {
+                entries: vec![PersistedCensus { shard: ShardId::HOME, digest }],
+            })?.into_untyped();
+            self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![mask_section, census_section])?).await?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    pub(super) fn exact_masking(&self) -> Option<Arc<dyn ExactMasking>> {
+        let mark = self.ledger_reads.read_mark()?;
+        Some(self.erase_ledger().exact_masking(mark))
+    }
+
+    /// The single writer of this database's erase ledger and masking mark.
+    pub(super) fn erase_ledger(&self) -> rtdb_fold_persisted::ledger::erase_ledger::EraseLedger {
+        rtdb_fold_persisted::ledger::erase_ledger::EraseLedger::new(
+            Arc::clone(&self.store), self.options.units.units().clone(), self.options.domain.clone(), self.options.database,
+            self.options.domain_storage.masking_marks(),
+        )
+    }
+}

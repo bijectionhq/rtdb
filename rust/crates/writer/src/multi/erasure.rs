@@ -160,6 +160,58 @@ impl ErasureWork<'_> {
 }
 
 impl ErasureView<'_> {
+    /// Writes the owed ledger entry when the writer that committed the erase stopped before writing it, and always
+    /// publishes its keys and advances and verifies its masking mark so recovery re-drives publication and marking.
+    pub(super) async fn ensure_owed_ledger_entry(&self, position: u64) -> Result<()> {
+        let ledger = self.database.erase_ledger();
+        let written = ledger.listed().await?;
+        if !written.contains(&position) {
+            self.write_ledger_entry(&ledger, position).await?;
+        }
+        ledger.publish_and_mark(position).await?;
+        Ok(())
+    }
+
+    /// Writes the ledger entry the erase this writer committed at `position` owes, sealed as a publication of its own in
+    /// the database's fork family, and advances the database's masking mark to it; nothing where it owes none. A
+    /// retry rewrites the same entry.
+    pub(super) async fn write_owed_ledger_entry(&self, position: u64) -> Result<()> {
+        if self.database.state().transactions.owed_notice().is_some_and(|owed| owed.at().0 == position) {
+            let ledger = self.database.erase_ledger();
+            self.write_ledger_entry(&ledger, position).await?;
+            ledger.publish_and_mark(position).await?;
+        }
+        Ok(())
+    }
+
+    /// The entry the erase at `position` owes, derived from the committed record this writer folded, written through
+    /// the database's one ledger writer.
+    async fn write_ledger_entry(&self, ledger: &rtdb_fold_persisted::ledger::erase_ledger::EraseLedger, position: u64) -> Result<()> {
+        let owed = self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position)
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no ledger notice")))?;
+        let Some(erase_by) = rtdb_reclaim::open_deadline(self.database.state().transactions.head().meta.erase_by(position)) else {
+            return Err(Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no open legal deadline")));
+        };
+        let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
+        let predicate = match self.database.state().transactions.owed_erasure_key() {
+            Some(key) => {
+                let request = rtdb_fold_core::erasure::predicate::request_digest(key);
+                rtdb_fold_persisted::ledger::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
+            }
+            None => None,
+        };
+        let scope: Vec<uuid::Uuid> = std::iter::once(database)
+            .chain(rtdb_unit_store::crypt::lineage::descendants(store, database).await?).collect();
+        let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
+        let publication = self.database.flush_read().publications()?.publication();
+        ledger.write(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
+            position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), scope,
+            predicate, source_cursor, inflight: self.database.options.erase_inflight,
+        }).await
+    }
+}
+
+impl ErasureView<'_> {
     /// How work in flight on this database is held to the erases acknowledged since it opened: the cell's `T_INFLIGHT`,
     /// which an erase records when its entry is written, and the keeper time its deadlines are judged by.
     pub fn erase_inflight(&self) -> (rtdb_fold_core::erasure::EraseInflight, Option<rtdb_log::KeeperTime>) {
