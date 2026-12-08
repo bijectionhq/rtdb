@@ -32,6 +32,19 @@ use super::{
 
 pub(super) const JOB_BACKSTOP: u32 = 20;
 
+/// What the serving region of a writer just seated here starts from.
+struct ServingRegion {
+    /// Where the seat's seal placed the writer.
+    placement: PlacementAt,
+    /// The node's open slot the attachment holds.
+    permit: PlacedOpenPermit,
+    feed_key: Vec<u8>,
+    /// Fenced segments lie below the writer's (a roll, a failover or a move): its flush covers them at once.
+    rolled: bool,
+    /// A transient erase-only seat while suspended, with the refusal every other use answers.
+    erase_only: Option<Anomaly>,
+}
+
 /// One attachment serving requests on this node.
 struct Tenancy {
     serving: Arc<DatabaseHandle>,
@@ -611,11 +624,10 @@ impl Residency {
         self.open_won(db, won, admission).await
     }
 
-    /// Opens a fresh writer of `db` on `won` and attaches it to the serving node.
+    /// Opens a fresh writer of `db` on `won` and starts its serving region.
     pub(super) async fn open_won(&self, db: Db, won: Won, admission: WriterAdmission) -> Result<Arc<WriterPorts>> {
         let db_id = DatabaseId::from(db.0);
-        let version = won.version;
-        let segment = won.segment().id.0;
+        let placement = PlacementAt { database: db_id.uuid(), version: won.version.0, segment: won.segment().id.0 };
         let feed_key = won.segment().genesis.feed_key.as_bytes().to_vec();
         let won_db = won.log.db.clone();
         // A roll, a failover or a move: fenced segments lie below the new one. A pending flush cut of another writer's
@@ -628,21 +640,28 @@ impl Residency {
         let keeper_time = rtdb_log::KeeperTime::new(&won.log);
         database.read_fresh(self.fresh.of(db)).await?;
         database.open_writer_with_grant(won, SeatGrant::from_admission(admission)).await?;
-        let access = self.tenant_access(db).await?;
+        let serving = Arc::new(DatabaseHandle::open(database));
+        let erase_only = admission.require_unsuspended(&won_db).err();
+        self.serve(db, Arc::clone(&serving), ServingRegion { placement, permit, feed_key, rolled, erase_only }).await?;
+        Ok(NodeWriter::ports(self.me.clone(), db_id, serving, self.databases.storage().clone(), self.sources.clone(), keeper_time))
+    }
+
+    /// Starts the serving region over `serving`, a writer of `db` just seated here: its progress reaches the writer
+    /// tick, it is attached to the serving node and held, and, unless it is a transient erase-only seat, its source
+    /// runs and a roll's fenced segments below it are covered.
+    async fn serve(&self, db: Db, serving: Arc<DatabaseHandle>, region: ServingRegion) -> Result<()> {
+        let ServingRegion { placement, permit, feed_key, rolled, erase_only } = region;
+        let db_id = DatabaseId::from(db.0);
         let residency = self.me.clone();
-        let serving = Arc::new_cyclic(|attachment: &Weak<DatabaseHandle>| {
-            let attachment = attachment.clone();
-            database.on_local_progress(move || {
-                if let Some(residency) = residency.upgrade() {
-                    residency.appended(db_id, &attachment);
-                }
-            });
-            DatabaseHandle::open(database)
+        let attachment = Arc::downgrade(&serving);
+        serving.writer().on_local_progress(move || {
+            if let Some(residency) = residency.upgrade() {
+                residency.appended(db_id, &attachment);
+            }
         });
-        let placement = PlacementAt { database: db_id.uuid(), version: version.0, segment };
+        let access = self.tenant_access(db).await?;
         self.attachments.attach(catalog_name(db_id), Arc::clone(&serving), placement, permit, access, self.cell.pool().to_string(), feed_key).await?;
         let now = self.monotonic.now().into_tokio();
-        let erase_only = admission.require_unsuspended(&won_db).err();
         let transient_erase = erase_only.is_some();
         // The returning wake has one tick to transfer the seat to the erase request.
         let first_visit = if transient_erase { now + self.tick } else { now };
@@ -655,10 +674,9 @@ impl Residency {
             self.run_source(db_id, &serving).await;
         }
         if rolled && !transient_erase && let Some(residency) = self.me.upgrade() {
-            let serving = Arc::clone(&serving);
             tokio::spawn(async move { residency.cover_rolled(db, serving).await });
         }
-        Ok(NodeWriter::ports(self.me.clone(), db_id, serving, self.databases.storage().clone(), self.sources.clone(), keeper_time))
+        Ok(())
     }
 
     async fn run_jobs(&self, db_id: DatabaseId, serving: &DatabaseHandle, demand: Arc<Notify>) {
