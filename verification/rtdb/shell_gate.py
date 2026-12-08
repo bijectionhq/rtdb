@@ -1629,6 +1629,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_refused_batch_s_versions_are_holes_at_once_and_a_lost_one_s_at_the_next_frame(self):
+        shell = "refused-holes"
+        for law, original, replacement in (
+            ("a refused batch takes every version it names out of its shard's outstanding set at once",
+             "let refused: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();",
+             "let refused: Vec<Version> = Vec::new();"),
+            ("a landed frame passes every outstanding version of its stream at or below it and becomes the stream's last",
+             "outstanding.split_off(&Version(version.0.saturating_add(1)))", "outstanding.split_off(&Version(u64::MAX))"),
+            ("a landed frame passes every outstanding version of its stream at or below it and becomes the stream's last",
+             "outstanding.split_off(&Version(version.0.saturating_add(1)))", "outstanding.split_off(&Version(0))"),
+            ("anything but a definite refusal leaves the writer uncertain",
+             "self.uncertain |= !is_definite(&error);", "self.uncertain |= false;"),
+            ("an attempt settles an unknown outcome before it decides",
+             "        if self.uncertain {\n            self.catch_up().await?;\n        }\n        Ok(())", "        Ok(())"),
+            ("a lost submission releases nothing: it is resolved by a reopen or left outstanding",
+             "Err(_) => return Err(error),", "Err(_) => { self.release_granted(); return Err(error) }"),
+            ("only a stale, overloaded or late refusal is definite",
+             "    is_stale(error)\n        || error.code", "    true\n        || error.code"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_reader_reads_under_the_epoch_its_writer_holds_now(self):
         shell = "reader-epoch"
         for law, original, replacement in (

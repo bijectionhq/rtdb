@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a refused batch takes every version it names out of its shard's outstanding set at once": "let\\s*refused:\\s*Vec<Version>\\s*=\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\.chain\\(batch\\.released\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\);\\s*if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(\\&batch\\.shard\\)\\s*\\{\\s*for\\s*version\\s*in\\s*\\&refused\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}",
+        "a landed frame passes every outstanding version of its stream at or below it and becomes the stream's last": "fn\\s*passed\\(\\&mut\\s*self,\\s*shard:\\s*ShardId,\\s*version:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*self\\.outstanding\\.get_mut\\(\\&shard\\)\\s*else\\s*\\{\\s*return\\s*false\\s*\\};\\s*let\\s*above\\s*=\\s*outstanding\\.split_off\\(\\&Version\\(version\\.0\\.saturating_add\\(1\\)\\)\\);\\s*let\\s*holes\\s*=\\s*std::mem::replace\\(outstanding,\\s*above\\);[\\s\\S]*?state\\.streams\\.insert\\(shard,\\s*version\\);\\s*resumed\\s*\\|=\\s*state\\.passed\\(shard,\\s*version\\);",
+        "a release takes its versions out of the outstanding set": "fn\\s*release\\(self:\\s*\\&Arc<Self>,\\s*shard:\\s*ShardId,\\s*versions:\\s*\\&\\[Version\\]\\)\\s*\\{\\s*let\\s*\\(opened,\\s*lead\\)\\s*=\\s*\\{\\s*let\\s*mut\\s*state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(\\&shard\\)\\s*\\{\\s*for\\s*version\\s*in\\s*versions\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "anything but a definite refusal leaves the writer uncertain": "match\\s*self\\.attempt\\(requests\\)\\.await\\s*\\{\\s*Ok\\(replies\\)\\s*=>\\s*return\\s*replies,\\s*Err\\(error\\)\\s*=>\\s*\\{\\s*self\\.pipeline\\.withdraw\\(\\);[\\s\\S]*?self\\.uncertain\\s*\\|=\\s*!is_definite\\(\\&error\\);",
+        "an attempt settles an unknown outcome before it decides": "async\\s*fn\\s*attempt\\(\\&mut\\s*self,\\s*requests:\\s*\\&\\[Ready<'_>\\]\\)\\s*\\->\\s*Result<Vec<Result<Receipt>>>\\s*\\{\\s*self\\.settle\\(\\)\\.await\\?;[\\s\\S]*?async\\s*fn\\s*settle\\(\\&mut\\s*self\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*self\\.uncertain\\s*\\{\\s*self\\.catch_up\\(\\)\\.await\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "a catch-up folds every frame home appended of the stream above what the writer applied": "pub\\s*async\\s*fn\\s*catch_up\\(\\&mut\\s*self\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.pipeline\\.withdraw\\(\\);\\s*let\\s*forwarded\\s*=\\s*self\\.port\\.forwarded\\(self\\.shard,\\s*self\\.stream_applied\\(\\),\\s*self\\.globals_through\\)\\.await\\?;[\\s\\S]*?self\\.uncertain\\s*=\\s*false;[\\s\\S]*?for\\s*frame\\s*in\\s*forwarded\\.frames\\s*\\{[\\s\\S]*?let\\s*Some\\(\\(at,\\s*record\\)\\)\\s*=\\s*stream_record\\(frame\\.version,\\s*\\&frame\\.record,\\s*\\&frame\\.sections,\\s*self\\.head\\(\\),\\s*self\\.shard\\)\\?\\s*else\\s*\\{\\s*continue\\s*\\};\\s*self\\.pipeline\\.durable_mut\\(\\)\\.apply\\(at\\.0,\\s*record\\)\\?;\\s*\\}",
+        "a lost submission releases nothing: it is resolved by a reopen or left outstanding": "Err\\(error\\)\\s*if\\s*is_definite\\(\\&error\\)\\s*=>\\s*return\\s*Err\\(error\\),\\s*Err\\(error\\)\\s*=>\\s*match\\s*self\\.reopen_lost\\(before\\)\\.await\\s*\\{[\\s\\S]*?Err\\(_\\)\\s*=>\\s*return\\s*Err\\(error\\),\\s*\\},",
+        "an unknown outcome's holes close at the shard's next frame": "pub\\s*async\\s*fn\\s*close_holes\\(\\&mut\\s*self\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*!self\\.uncertain\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.append_idle_marker\\(\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/port.rs"
+      ],
+      "require": {
+        "only a stale, overloaded or late refusal is definite": "pub\\s*fn\\s*is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|\\s*error\\.code\\s*==\\s*rtdb_fold_persisted::catalog::OVERLOADED_UNPUBLISHED_BYTES\\s*\\|\\|\\s*error\\.code\\s*==\\s*SHARD_LATE\\s*\\}"
+      }
+    }
+  ]
+}
