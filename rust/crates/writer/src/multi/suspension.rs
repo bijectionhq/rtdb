@@ -202,7 +202,7 @@ impl WriteView<'_> {
         ).await {
             Ok(None) => Ok(Some(read)),
             Ok(Some(lsn)) => {
-                self.database.options.domain_storage.incidents().record_suspension_non_erase_record();
+                self.database.options.incidents.record_suspension_non_erase_record();
                 tracing::error!(metric = rtdb_observe::reclaim::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
                     database = %self.database.options.database, position = lsn.0, "A record past a suspension's fence commits more than erasure");
                 Err(Anomaly::fault(SUSPENSION_NON_ERASE_RECORD,

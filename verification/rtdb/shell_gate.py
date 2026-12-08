@@ -4138,17 +4138,17 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("page-successors", law, original, replacements)
 
     def test_old_artefacts_cannot_escape_the_mark_or_the_union_of_subtree_views(self):
-        final_check = "if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {"
+        final_check = "if self.database.ledger_overtaken(ancestors, &planned).await? {"
         for law, original, replacements in (
             ("one confirmed head supplies the builder view and its planned ledger mark",
              "Ok((database.head(), database.erasure_reader.mark()))",
              ("Ok((database.head(), mark_after_build))",)),
             ("the final check reads the whole lineage including declared loss links",
-             "let chain = self.chain_of(db_id, ancestors).await?;\n        rtdb_fold_persisted::ledger::erase_ledger::overtaken",
-             ("let chain = [db_id];\n        rtdb_fold_persisted::ledger::erase_ledger::overtaken",)),
+             "let chain = self.chain_of(ancestors).await?;\n        rtdb_fold_persisted::ledger::erase_ledger::overtaken",
+             ("let chain = [self.options.database];\n        rtdb_fold_persisted::ledger::erase_ledger::overtaken",)),
             ("the domain's lineage chain is the maintenance chain over the domain store",
-             "rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), db_id, ancestors).await",
-             ("Ok(vec![db_id])", "rtdb_maintenance::jobs::lineage_chain(self.units.store().as_ref(), db_id, ancestors).await")),
+             "rtdb_maintenance::jobs::lineage_chain(self.options.domain_objects.as_ref(), self.options.database, ancestors).await",
+             ("Ok(vec![self.options.database])", "rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), self.options.database, ancestors).await")),
             ("a lineage chain follows every declared loss link",
              "rtdb_unit_store::crypt::lineage::through_losses(db_id, ancestors, &lost)",
              ("ancestors.into_iter()",)),
@@ -4663,12 +4663,12 @@ class ShellTests(unittest.TestCase):
     def test_collection_cannot_delete_before_the_annex_raise_completes(self):
         awake = (
             "let head = self.advance_history_floor(self.database.authority()?).await?;\n"
-            "        self.database.options.domain_storage.collect(&seat.log, &head).await"
+            "        self.database.options.reclaim.collect(&seat.log, &head).await"
         )
         awake_early = (
             "let raise = self.advance_history_floor(self.database.authority()?);\n"
             "        let head = seat.log.head().await.map_err(rtdb_log::log_error)?;\n"
-            "        self.database.options.domain_storage.collect(&seat.log, &head).await?;\n"
+            "        self.database.options.reclaim.collect(&seat.log, &head).await?;\n"
             "        raise.await.map(drop)"
         )
         parked = (
@@ -5276,7 +5276,7 @@ class ShellTests(unittest.TestCase):
         pool = "let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));"
         self.check_rejected_replacements(
             "view-cache", "the residence makes its buffer pool from its confined unit store",
-            pool, (pool.replace("Arc::clone(&store)", "Arc::clone(&options.domain_storage.store)"),),
+            pool, (pool.replace("Arc::clone(&store)", "Arc::clone(&options.domain_objects)"),),
         )
 
     def test_adapter_retry_cannot_ignore_a_recorded_frame(self):
@@ -6165,7 +6165,7 @@ class ShellTests(unittest.TestCase):
             ("a non erasure keeps the earliest recorded position and freezes the verified head",
              "|at| at.min(position)", "|at| at.max(position)"),
             ("a non erasure increments the incident metric and names its position",
-             "self.database.options.domain_storage.incidents().record_suspension_non_erase_record();", ""),
+             "self.database.options.incidents.record_suspension_non_erase_record();", ""),
             ("the cold restore refuses a head changed since admission",
              "registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch)",
              "registers.begin_restore(&log.db, log.head().await?.version, retry, scope.predecessor_epoch)"),

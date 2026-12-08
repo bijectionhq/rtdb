@@ -30,3 +30,5 @@ pub use multi::cut_evidence::read_kept_cut;
 pub use multi::restore::{BIRTH_EVIDENCE_MISSING, RecordedRestore, Restored};
 
 mod record_protection;
+pub use record_protection::DomainRecordKeys;
+pub mod reclaim;

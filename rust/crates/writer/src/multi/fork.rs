@@ -147,7 +147,7 @@ impl Forks<'_> {
         let (root, _) = write_root(&catalog, &empty, rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;
         let at = rtdb_log::segment_log::next(Lsn(fork.at))?;
-        let (filter_digest, sealed_filter) = self.database.options.domain_storage
+        let (filter_digest, sealed_filter) = self.database.options.record_keys
             .stage_fork_filter(child, fork.parent, at, filter).await?;
         fork.filtered = Some(FilteredFork {
             owner: child, digest: root.digest, position: cut.basis.position(), time: cut.system_time,
@@ -155,7 +155,7 @@ impl Forks<'_> {
         });
         fork.depth = 0;
         if let Some(parent) = fork.checkpoint_image(&origin.parent)? {
-            self.database.options.domain_storage.parent_roots().remember_object(origin.parent.db.clone(), &parent);
+            self.database.options.parent_roots.remember_object(origin.parent.db.clone(), &parent);
         }
         ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
     }

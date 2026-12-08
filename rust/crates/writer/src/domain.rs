@@ -21,7 +21,6 @@ use rtdb_log::segment_log::SegmentLog;
 
 use crate::multi::WriterCore;
 use crate::{MultiOptions, WriterHandle};
-use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_unit_store::crypt::lineage::{self, LossLinks};
 use rtdb_unit_store::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
 
@@ -262,17 +261,9 @@ impl DomainStorage {
         rtdb_store::fork_upload::staging::ForkStaging::new(self.reclaim_registers.objects(), self.domain.as_str(), database)
     }
 
-    pub(crate) fn masking_marks(&self) -> Option<erase_ledger::MaskingMarks> {
-        self.masking_marks.clone()
-    }
-
     /// The same domain, staging Amendment 7 row-deadline index pages in `objects`.
     pub fn with_row_deadline_store(self, objects: RegisterStore) -> Self {
         Self { row_deadline_store: Some(objects), ..self }
-    }
-
-    pub(crate) fn row_deadline_store(&self) -> Option<&RegisterStore> {
-        self.row_deadline_store.as_ref()
     }
 
     pub fn reclaim_registers(&self) -> &Registers {
@@ -282,10 +273,6 @@ impl DomainStorage {
     /// The same domain, whose writers honor the census read fence served by `reader`.
     pub fn with_census_fence_reader(self, reader: Arc<dyn CensusFenceReader>) -> Self {
         Self { census_fence_reader: Some(reader), ..self }
-    }
-
-    pub(crate) fn census_fence_reader(&self) -> Option<&Arc<dyn CensusFenceReader>> {
-        self.census_fence_reader.as_ref()
     }
 
     /// The same domain, querying terminal root retention through `reader`.
@@ -380,7 +367,16 @@ impl DomainStorage {
             units: self.units.clone().confined_to(rtdb_budget::kernel::LineageId(founder.into_bytes())),
             domain: self.domain.as_str().to_owned(),
             due_reporter: self.due_reporter.clone(),
-            domain_storage: self.clone(),
+            page_cache: Arc::clone(&self.page_cache),
+            successors: Arc::clone(&self.collection) as Arc<dyn SuccessorSource>,
+            masking_marks: self.masking_marks.clone(),
+            census_fence_reader: self.census_fence_reader.clone(),
+            row_deadline_store: self.row_deadline_store.clone(),
+            incidents: Arc::clone(&self.incidents),
+            parent_roots: Arc::clone(&self.parent_roots),
+            domain_objects: Arc::clone(&self.store),
+            record_keys: self.record_keys(),
+            reclaim: Arc::new(self.clone()),
             lineage_keys: self.lineage_keys(db_id).await?,
             token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold_persisted::catalog::database_id(db_id)),
             erase_backlog: self.options.erase_backlog,
@@ -389,15 +385,13 @@ impl DomainStorage {
             erase_inflight: self.options.erase_inflight,
             shards: std::num::NonZeroU32::MIN,
         };
-        let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(crate::record_protection::LogRecordProtection {
-            keys: self.log_record_keys(db_id, founder),
-            incidents: Arc::clone(&self.incidents),
-        }));
+        let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(options.record_keys.protection(db_id, founder)));
         WriterCore::open(options, db_log)
     }
 
-    fn log_record_keys(&self, db: Uuid, founder: Uuid) -> rtdb_unit_store::record_payload::RecordKeys {
-        rtdb_unit_store::record_payload::RecordKeys::new(Arc::clone(self.units.keys()), rtdb_budget::kernel::LineageId(founder.into_bytes()), db)
+    /// The log record keys of the domain's databases, over its objects and keyrings.
+    pub fn record_keys(&self) -> crate::DomainRecordKeys {
+        crate::DomainRecordKeys::new(Arc::clone(&self.store), Arc::clone(self.units.keys()), Arc::clone(&self.incidents))
     }
 
     /// A database of `db_id` that writes once [`WriterHandle::open_writer`] installs it on a `Hot` head this node's CAS
@@ -420,44 +414,6 @@ impl DomainStorage {
 
     pub(crate) async fn reader_state(&self, db_id: Uuid) -> Result<WriterCore> {
         self.open(db_id).await
-    }
-
-    pub(crate) async fn stage_fork_filter(
-        &self, database: Uuid, parent: Uuid, at: logkeeper_contract::Lsn, filter: &rtdb_history::lineage::ForkFilter,
-    ) -> Result<([u8; 32], bytes::Bytes)> {
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), parent).await?;
-        self.log_record_keys(database, founder).stage_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), filter).await
-    }
-
-    pub async fn open_staged_fork_filter(
-        &self, database: Uuid, fork: &rtdb_fold_persisted::placed_roots::ForkRoot,
-    ) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
-
-        let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
-        let at = rtdb_log::segment_log::next(logkeeper_contract::Lsn(fork.at))?;
-        let opening = self.log_record_keys(database, founder).open_staged_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), &image.sealed_filter).await?;
-        let Some(opening) = opening else { return Ok(None); };
-        if !opening.verifies(image.filter_digest.into())? {
-            return Err(rtdb_log::seal_pack::malformed());
-        }
-        Ok(Some(opening))
-    }
-
-    pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
-        let Some((birth, ciphertext)) = log.fork_birth_ciphertext().await? else { return Ok(None); };
-        let database = log.database();
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
-        let protection = crate::record_protection::LogRecordProtection {
-            keys: self.log_record_keys(database, founder),
-            incidents: Arc::clone(&self.incidents),
-        };
-        let at = birth.witness.genesis.base;
-        let frame = &birth.frame.opening;
-        let Some((_, rtdb_tx::log_entry::OpenedBody::Forked { opening, .. }, _)) =
-            protection.open_payload(at, frame, &frame.commitment()?, &ciphertext).await?
-        else { return Ok(None); };
-        Ok(opening)
     }
 
     /// Opens a database for reads from the supplied head, with an optional retained root for replay.
@@ -526,19 +482,6 @@ impl DomainStorage {
         &self.jobs
     }
 
-    /// `db_id` followed by its lineage chain through `ancestors`, nearest first, losses included.
-    pub(crate) async fn chain_of(&self, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
-        rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), db_id, ancestors).await
-    }
-
-    /// Whether some erase ledger of `db_id`'s lineage chain through `ancestors` holds an entry newer than `planned`, so
-    /// that a job planned against `planned` may carry versions that entry erases into a new object.
-    pub(crate) async fn ledger_overtaken(
-        &self, db_id: Uuid, ancestors: Vec<Uuid>, planned: &rtdb_fold_core::erasure::LedgerMark,
-    ) -> Result<bool> {
-        let chain = self.chain_of(db_id, ancestors).await?;
-        rtdb_fold_persisted::ledger::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, planned).await
-    }
 }
 
 impl DomainStorage {
@@ -566,21 +509,23 @@ impl DomainStorage {
         self.collection.page_unread_suspension(self, time, db, end, erase_by).await
     }
 
-    /// Asks the domain's [`Collection`] to collect the database of `log`.
-    pub(crate) async fn collect(
+    /// Asks the domain's [`Collection`] to run the erase jobs `issuer`'s erase ledger owes.
+    pub async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+        self.collection.run_erasures(self, time, issuer).await
+    }
+}
+
+/// Each database the domain opens asks its [`Collection`] through this port.
+#[async_trait::async_trait]
+impl crate::reclaim::WriterReclaim for DomainStorage {
+    async fn collect(
         &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
         self.collection.collect(self, log, head).await
     }
 
-    /// Asks the domain's [`Collection`] to run the erase jobs `issuer`'s erase ledger owes.
-    pub async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+    async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         self.collection.run_erasures(self, time, issuer).await
-    }
-
-    /// Asks the domain's [`Collection`] for the successors `database`'s heads read its files through.
-    pub(crate) fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
-        SuccessorSource::followed_successors(self.collection.as_ref(), store, units, database)
     }
 }
 

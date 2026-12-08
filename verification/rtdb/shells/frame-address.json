@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/domain.rs"
+        "rust/crates/writer/src/record_protection.rs"
       ],
       "require": {
         "a fork's filter is staged and opened at the birth address": "\\.stage_fork_filter\\(rtdb_log::frame_header::FrameAddress::birth\\(at\\),\\s+filter\\)\\.await[\\s\\S]*?\\.open_staged_fork_filter\\(rtdb_log::frame_header::FrameAddress::birth\\(at\\),\\s+\\&image\\.sealed_filter\\)\\.await\\?;"

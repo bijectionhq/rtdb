@@ -425,7 +425,7 @@ impl SeatLifecycle<'_> {
             ColdRoot::Empty { lost: Some(_), .. } if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::EmptyLoss),
             ColdRoot::Fork(fork) if unwritten => {
                 let child = self.database.options.database;
-                let opening = self.database.options.domain_storage.open_staged_fork_filter(child, &fork).await?;
+                let opening = self.database.options.record_keys.open_staged_fork_filter(child, &fork).await?;
                 if opening.is_none() && fork.filtered_child(fork.parent, child).is_some() {
                     return Err(rtdb_log::seal_pack::malformed());
                 }
@@ -465,7 +465,7 @@ impl SeatLifecycle<'_> {
                 if !parent.names(&image.root) || !inherited {
                     return Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
-                self.database.options.domain_storage.parent_roots().remember_object(parent.db.clone(), &image);
+                self.database.options.parent_roots.remember_object(parent.db.clone(), &image);
                 Ok(())
             }
             (ColdRoot::Fork(_), _) => Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's head is not on a `RootBasis::Fork`")),

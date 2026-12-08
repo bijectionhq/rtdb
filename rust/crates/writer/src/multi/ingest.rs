@@ -359,12 +359,7 @@ impl SourceIngest<'_> {
             .iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id))
             .collect();
-        let chain = self
-            .database
-            .options
-            .domain_storage
-            .chain_of(self.database.options.database, ancestors)
-            .await?;
+        let chain = self.database.chain_of(ancestors).await?;
         let (store, domain) = (
             self.database.store.as_ref(),
             self.database.options.domain.as_str(),

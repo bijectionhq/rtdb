@@ -299,7 +299,7 @@ impl Seats {
             && fork.filtered.as_ref().is_some_and(|image| {
                 image.owner == child.0 && image.position == position && image.time.0 == time_micros
             })
-            && storage.open_staged_fork_filter(child.0, &fork).await?.as_ref().map(|opening| &opening.filter) == Some(filter)
+            && storage.record_keys().open_staged_fork_filter(child.0, &fork).await?.as_ref().map(|opening| &opening.filter) == Some(filter)
             && let RootBasis::Fork { parent: basis_parent, .. } = &cold.basis
             && let Some(image) = fork.checkpoint_image(basis_parent)?
         {

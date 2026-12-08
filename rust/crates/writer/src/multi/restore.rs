@@ -317,7 +317,7 @@ impl Forks<'_> {
                     kept: None, scope_change: Some(record_scope.clone()),
                     previous_marker,
                 };
-                let fence = match self.database.options.domain_storage.census_fence_reader() {
+                let fence = match self.database.options.census_fence_reader.as_ref() {
                     Some(reader) => reader
                         .read(&Cell::new(log.db.cell.as_str()), Db(log.database())).await?
                         .map_or(Timestamp::MIN, Timestamp),
@@ -380,7 +380,7 @@ impl Forks<'_> {
         if let Some(checkpoint) = base.value.checkpoint()
             && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
         {
-            let roots = self.database.options.domain_storage.parent_roots();
+            let roots = std::sync::Arc::clone(&self.database.options.parent_roots);
             let _restore = log.scope_restore_register();
             logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), &segment, checkpoint, log.verifier.as_ref(), roots.as_ref())
                 .await.map_err(log_anomaly)?;
@@ -471,7 +471,7 @@ impl Forks<'_> {
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
         use rtdb_store::register::Pool;
 
-        let Some(objects) = self.database.options.domain_storage.row_deadline_store() else { return Ok(None); };
+        let Some(objects) = self.database.options.row_deadline_store.as_ref() else { return Ok(None); };
         let RowDeadlineHead::Open(pre_roots) = log.read_row_deadline_head(base).await.map_err(log_anomaly)? else {
             return Ok(None);
         };
@@ -502,7 +502,7 @@ impl Forks<'_> {
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
         use rtdb_store::register::Pool;
 
-        let Some(objects) = self.database.options.domain_storage.row_deadline_store() else { return Ok(()); };
+        let Some(objects) = self.database.options.row_deadline_store.as_ref() else { return Ok(()); };
         let head = self.database.state().transactions.head();
         let restored_cut = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position),
@@ -552,7 +552,7 @@ impl Forks<'_> {
         let state = Committed::from_cold(database.options.database, &database.catalogs, database.options.adapter_receipt_retention, &cold).await?;
         database.install_committed(state);
         let ColdRoot::Root(parked) = cold else { return Ok(None); };
-        database.options.domain_storage.parent_roots().remember(log.db.clone(), &head.value, log.verifier.as_ref());
+        database.options.parent_roots.remember(log.db.clone(), &head.value, log.verifier.as_ref());
         rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(database.store.as_ref(), log.database(), head.version.0, &image).await?;
         Ok(Some(parked))
     }

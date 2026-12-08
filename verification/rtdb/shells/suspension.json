@@ -76,7 +76,7 @@
       "require": {
         "writer admission checks the same suspension state before ordering": "self\\.require_locally_clear\\(\\)\\?;\\s*Admission::check\\(\\&self\\.seat\\.admission,\\s+self\\.db_log\\.seat\\(\\),\\s+kind\\)",
         "the append backstop rejects records that commit more than an erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+commits_beyond_erasure\\(entry\\)\\?\\s+=>\\s+self\\.database\\.require_unsuspended\\(\\),",
-        "a non erasure increments the incident metric and names its position": "Ok\\(Some\\(lsn\\)\\) => \\{\\s*self\\.database\\.options\\.domain_storage\\.incidents\\(\\)\\.record_suspension_non_erase_record\\(\\);[\\s\\S]*?Anomaly::fault\\(SUSPENSION_NON_ERASE_RECORD,[\\s\\S]*?\\.with_context\\(\"position\",\\s+lsn\\.0\\.into\\(\\)\\)",
+        "a non erasure increments the incident metric and names its position": "Ok\\(Some\\(lsn\\)\\) => \\{\\s*self\\.database\\.options\\.incidents\\.record_suspension_non_erase_record\\(\\);[\\s\\S]*?Anomaly::fault\\(SUSPENSION_NON_ERASE_RECORD,[\\s\\S]*?\\.with_context\\(\"position\",\\s+lsn\\.0\\.into\\(\\)\\)",
         "a decided suspension limits drop to the read head or the existing floor": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(_\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Lsn\\(self\\.seat\\.segments_read\\.max\\(self\\.state\\(\\)\\.log_floor\\.0\\.saturating_sub\\(1\\)\\)\\)\\s+\\}",
         "a writer extends the release cut without regression": "self\\.database\\.seat\\.segments_read\\s+=\\s+self\\.database\\.seat\\.segments_read\\.max\\(through\\);",
         "a suspended scan starts at or above the fence": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(fence\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+retry_from\\.unwrap_or_else\\(\\|\\|\\s+self\\.database\\.drop_limit\\(\\)\\.0\\)\\.max\\(fence\\.position\\)\\s+\\}",
@@ -150,7 +150,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "dropping covered segments honours suspension retention": "let log = &database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.log;\\s*let head = log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*let roots = database\\.options\\.domain_storage\\.parent_roots\\(\\);\\s*let head = &head;\\s*let checkpoint = &coverage;\\s*let result = database\\.db_log\\.drop_covered\\(\\&coverage,\\s*roots\\.as_ref\\(\\),\\s*database\\.drop_limit\\(\\)\\.min\\(ceiling\\),\\s*\\|segment,\\s*end\\|\\s*async move\\s*\\{\\s*database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch,\\s*log,\\s*head,\\s*&segment,\\s*end\\)\\.await\\?;\\s*database\\.write_view\\(\\)\\.puncture_segment_records\\(log, &segment, end, checkpoint\\)\\.await\\s*\\}\\)\\.await"
+        "dropping covered segments honours suspension retention": "let log = &database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.log;\\s*let head = log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*let roots = Arc::clone\\(&database\\.options\\.parent_roots\\);\\s*let head = &head;\\s*let checkpoint = &coverage;\\s*let result = database\\.db_log\\.drop_covered\\(\\&coverage,\\s*roots\\.as_ref\\(\\),\\s*database\\.drop_limit\\(\\)\\.min\\(ceiling\\),\\s*\\|segment,\\s*end\\|\\s*async move\\s*\\{\\s*database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch,\\s*log,\\s*head,\\s*&segment,\\s*end\\)\\.await\\?;\\s*database\\.write_view\\(\\)\\.puncture_segment_records\\(log, &segment, end, checkpoint\\)\\.await\\s*\\}\\)\\.await"
       }
     },
     {

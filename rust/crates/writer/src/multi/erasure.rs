@@ -44,7 +44,7 @@ impl ErasureWork<'_> {
         let Some(mark) = self.database.flush_cut.unrooted.take() else { return Ok(()) };
         let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = match self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await {
+        let chain = match self.database.chain_of(ancestors).await {
             Ok(chain) => chain,
             Err(error) => {
                 self.database.flush_cut.unrooted = Some(mark);
@@ -57,7 +57,7 @@ impl ErasureWork<'_> {
                 let newest = rtdb_fold_persisted::ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
                 if rtdb_reclaim::needs_masking(newest, mark.newest(*issuer.as_bytes())) {
                     let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
-                    self.database.options.domain_storage.run_erasures(&time, issuer).await?;
+                    self.database.options.reclaim.run_erasures(&time, issuer).await?;
                 }
                 Ok::<_, Anomaly>(())
             }.await;
@@ -87,7 +87,7 @@ impl ErasureWork<'_> {
     async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks) -> Result<()> {
         let ancestors = self.database.seat.health.prefix().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
-        let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
+        let chain = self.database.chain_of(ancestors).await?;
         let erasures = self.database.erasure_reader.refresh(
             &chain, self.database.options.erase_ledger_bytes, ancestor_marks,
         ).await?;
@@ -127,7 +127,7 @@ impl ErasureWork<'_> {
             let Some(position) = self.database.state().transactions.owed_notice().map(|owed| owed.at().0) else {
                 return Ok(());
             };
-            if let Some(marks) = self.database.options.domain_storage.masking_marks()
+            if let Some(marks) = self.database.options.masking_marks.as_ref()
                 && marks.read(self.database.options.database).await?.erase.is_some_and(|at| at >= position)
             {
                 return Ok(());

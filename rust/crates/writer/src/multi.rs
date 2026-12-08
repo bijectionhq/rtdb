@@ -111,8 +111,28 @@ pub struct MultiOptions {
     pub domain: String,
     /// The writer's sole upward call to report its whole `DueSet` as of a `ReportPosition` and arm row deadlines (Pass C §1.4, T16, Amendment 7).
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
-    /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.
-    pub domain_storage: crate::domain::DomainStorage,
+    /// The catalog page cache the domain's databases share on this node.
+    pub page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
+    /// The successors the domain's erase jobs recorded, which the database's heads read its files through.
+    pub successors: Arc<dyn rtdb_maintenance::jobs::SuccessorSource>,
+    /// Where the writer advances the database's masking mark, which its descendants read in place of its ledgers;
+    /// `None` leaves them listing the ledgers on every read.
+    pub masking_marks: Option<rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks>,
+    /// The database's census read fence, which the writer honours when attached.
+    pub census_fence_reader: Option<Arc<dyn crate::domain::CensusFenceReader>>,
+    /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
+    pub row_deadline_store: Option<rtdb_store::register::RegisterStore>,
+    /// The node's reclaim incident counters.
+    pub incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
+    /// The domain's roots, which the writer remembers fork parents' roots in for Logkeeper's `RootFetch`.
+    pub parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+    /// The domain's objects across every fork family, unconfined: lineage birth records and the erase ledgers of the
+    /// database's lineage chain are read from them.
+    pub domain_objects: Arc<dyn ObjectStore>,
+    /// The record keys of the domain's databases, which fork filters are staged and opened under.
+    pub record_keys: crate::DomainRecordKeys,
+    /// The domain's collection and erase passes, as the writer asks for them.
+    pub reclaim: Arc<dyn crate::reclaim::WriterReclaim>,
     /// The key of the database's lineage, which every iid it writes or reads is derived under.
     pub lineage_keys: rtdb_keys::lineage::LineageKeys,
     /// The number of shards the database runs, home included (SHARD-v1 §0). At 1, the default, its writer is today's and
@@ -270,7 +290,7 @@ pub(crate) struct WriterCore {
 }
 
 impl WriterCore {
-    /// A database over `db_log`, through `DomainStorage`. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.
+    /// A database over `db_log`, built from `options`' separate ports. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.
     pub(crate) fn open(
         options: MultiOptions,
         db_log: SegmentLog,
@@ -286,9 +306,9 @@ impl WriterCore {
         let catalogs = Catalogs {
             batch_times: Arc::new(ForkBatchTimes),
             monotonic: Arc::clone(&options.monotonic),
-            store: Arc::clone(&store), cache: Arc::clone(options.domain_storage.page_cache()), memory: Arc::clone(&options.memory),
+            store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
-            successors: options.domain_storage.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
+            successors: options.successors.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
@@ -297,7 +317,7 @@ impl WriterCore {
             Arc::clone(&store),
             options.domain.clone(),
             options.database,
-            options.domain_storage.masking_marks(),
+            options.masking_marks.clone(),
         ));
         Ok(Self {
             db_log,
@@ -684,9 +704,22 @@ impl WriterCore {
         keepers.witness(fresh_nonce()).await
     }
 
+    /// The database followed by its lineage chain through `ancestors`, nearest first, declared losses included, read
+    /// from the domain's objects.
+    pub(crate) async fn chain_of(&self, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
+        rtdb_maintenance::jobs::lineage_chain(self.options.domain_objects.as_ref(), self.options.database, ancestors).await
+    }
+
+    /// Whether some erase ledger of the database's lineage chain through `ancestors` holds an entry newer than
+    /// `planned`, so that a job planned against `planned` may carry versions that entry erases into a new object.
+    pub(crate) async fn ledger_overtaken(&self, ancestors: Vec<Uuid>, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<bool> {
+        let chain = self.chain_of(ancestors).await?;
+        rtdb_fold_persisted::ledger::erase_ledger::overtaken(self.options.domain_objects.as_ref(), &self.options.domain, &chain, planned).await
+    }
+
     /// Reads this database's durable census read fence, if a census fence reader is attached.
     pub(super) async fn read_census_fence(&self) -> Result<Timestamp> {
-        let Some(reader) = self.options.domain_storage.census_fence_reader() else {
+        let Some(reader) = self.options.census_fence_reader.as_ref() else {
             return Ok(Timestamp::MIN);
         };
         let Some(seat) = self.db_log.seat() else {

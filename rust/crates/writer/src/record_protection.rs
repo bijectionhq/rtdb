@@ -1,14 +1,88 @@
+use std::sync::Arc;
+
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_format::schema::Schema;
 use rtdb_tx::log_entry::OpenedBody;
+use rtdb_unit_store::crypt::lineage_secrets;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::RecordProtection;
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}};
 
+/// Passive: the log record keys of every database of a storage domain, each under the fork family its founder was
+/// born into, read from the domain's unconfined objects.
+#[derive(Clone)]
+pub struct DomainRecordKeys {
+    store: Arc<dyn rtdb_unit_store::ObjectStore>,
+    keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
+    incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
+}
+
+impl DomainRecordKeys {
+    /// The record keys of the databases whose birth records `store` holds, sealed under `keyrings`; an opening that
+    /// disagrees with its frame is counted in `incidents`.
+    pub fn new(
+        store: Arc<dyn rtdb_unit_store::ObjectStore>, keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
+        incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
+    ) -> Self {
+        Self { store, keyrings, incidents }
+    }
+
+    fn log_record_keys(&self, db: uuid::Uuid, founder: uuid::Uuid) -> RecordKeys {
+        RecordKeys::new(Arc::clone(&self.keyrings), rtdb_budget::kernel::LineageId(founder.into_bytes()), db)
+    }
+
+    /// The protection of `db`'s log records, under its founder `founder`'s fork family.
+    pub(crate) fn protection(&self, db: uuid::Uuid, founder: uuid::Uuid) -> LogRecordProtection {
+        LogRecordProtection { keys: self.log_record_keys(db, founder), incidents: Arc::clone(&self.incidents) }
+    }
+
+    /// Stages `filter` for the fork child `database` of `parent`, born at `at`, under the parent's fork family.
+    pub(crate) async fn stage_fork_filter(
+        &self, database: uuid::Uuid, parent: uuid::Uuid, at: Lsn, filter: &rtdb_history::lineage::ForkFilter,
+    ) -> Result<([u8; 32], Bytes)> {
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), parent).await?;
+        self.log_record_keys(database, founder).stage_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), filter).await
+    }
+
+    /// The staged filter `fork` records for its filtered child `database`, checked against its digest; `None` when the
+    /// fork filters no child of that id or the staged ciphertext no longer opens.
+    pub async fn open_staged_fork_filter(
+        &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::placed_roots::ForkRoot,
+    ) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
+        let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
+        let at = rtdb_log::segment_log::next(logkeeper_contract::Lsn(fork.at))?;
+        let opening = self.log_record_keys(database, founder).open_staged_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), &image.sealed_filter).await?;
+        let Some(opening) = opening else { return Ok(None); };
+        if !opening.verifies(image.filter_digest.into())? {
+            return Err(rtdb_log::seal_pack::malformed());
+        }
+        Ok(Some(opening))
+    }
+
+    /// The fork filter the birth record of `log`'s database carries, opened from its checked ciphertext; `None` for a
+    /// database born unfiltered.
+    pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
+        let Some((birth, ciphertext)) = log.fork_birth_ciphertext().await? else { return Ok(None); };
+        let database = log.database();
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
+        let protection = crate::record_protection::LogRecordProtection {
+            keys: self.log_record_keys(database, founder),
+            incidents: Arc::clone(&self.incidents),
+        };
+        let at = birth.witness.genesis.base;
+        let frame = &birth.frame.opening;
+        let Some((_, rtdb_tx::log_entry::OpenedBody::Forked { opening, .. }, _)) =
+            protection.open_payload(at, frame, &frame.commitment()?, &ciphertext).await?
+        else { return Ok(None); };
+        Ok(opening)
+    }
+}
+
 pub(crate) struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
-    pub(crate) incidents: std::sync::Arc<rtdb_observe::reclaim::ReclaimIncidents>,
+    pub(crate) incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
 }
 
 impl LogRecordProtection {

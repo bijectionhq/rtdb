@@ -1131,7 +1131,7 @@ impl WriterCore {
     async fn shard_punctures(&mut self) -> Result<()> {
         let ancestors = self.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
+        let chain = self.chain_of(ancestors).await?;
         let (store, domain, database) = (Arc::clone(&self.store), self.options.domain.clone(), self.options.database);
         for issuer in chain {
             for erase in rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {

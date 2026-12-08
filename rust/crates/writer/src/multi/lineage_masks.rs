@@ -104,7 +104,7 @@ impl WriterCore {
     pub(super) fn erase_ledger(&self) -> rtdb_fold_persisted::ledger::erase_ledger::EraseLedger {
         rtdb_fold_persisted::ledger::erase_ledger::EraseLedger::new(
             Arc::clone(&self.store), self.options.units.units().clone(), self.options.domain.clone(), self.options.database,
-            self.options.domain_storage.masking_marks(),
+            self.options.masking_marks.clone(),
         )
     }
 }

@@ -107,7 +107,7 @@ impl WriterCore {
         // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
         let resume = HomeResume { streams, ..HomeResume::after(last, Some(durable.head().cut().system_time)) };
         let log = Arc::new(SegmentHomeLog::new(self.db_log.clone(), epoch, head)?
-            .with_census_fence_reader(self.options.domain_storage.census_fence_reader().cloned()));
+            .with_census_fence_reader(self.options.census_fence_reader.clone()));
         // Home's epoch is the writer epoch it was seated under: a reseated writer's is the next.
         let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, meta, resume)?;
         let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims {

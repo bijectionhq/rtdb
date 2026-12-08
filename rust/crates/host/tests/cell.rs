@@ -2084,13 +2084,13 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         assert!(!head_bytes.windows(clear.len()).any(|part| part == clear));
     }
 
-    let opening = node.storage().open_fork_filter(&log).await.unwrap().unwrap();
+    let opening = node.storage().record_keys().open_fork_filter(&log).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
     assert!(opening.verifies(header.birth().unwrap().filter_digest().unwrap()).unwrap());
     assert!(!bytes.windows(opening.salt.len()).any(|part| part == opening.salt.as_slice()));
 
     node.park(child).await.unwrap();
-    assert!(node.storage().open_fork_filter(&log).await.unwrap().is_none());
+    assert!(node.storage().record_keys().open_fork_filter(&log).await.unwrap().is_none());
     let buffers = node.storage().buffers();
     let archive = rtdb_unit_store::seal_archive::Archive::new(
         buffers.object_store().as_ref(), node.storage().domain_name(), child.0,
@@ -2284,7 +2284,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let point = header.branch().unwrap();
     assert_eq!((point.cut.basis.database.0, header.child().0, point.cut.basis.version.0, point.time_micros()),
         (parent.0.into_bytes(), child.0.into_bytes(), position, Some(time)));
-    let opening = node.storage().open_fork_filter(&node.log().database(child.0)).await.unwrap().unwrap();
+    let opening = node.storage().record_keys().open_fork_filter(&node.log().database(child.0)).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
     assert!(opening.verifies(point.filter.unwrap()).unwrap());
     let attached = node.acts().attach(child, &DatabaseName::parse("filtered").unwrap()).await.unwrap();

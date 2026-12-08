@@ -281,7 +281,7 @@ impl HeadAccess {
         let db = Db(database);
         self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
         let pool = self.logs.of(&reader.pool)?;
-        let opening = reader.storage.open_fork_filter(&pool.database(database)).await?;
+        let opening = reader.storage.record_keys().open_fork_filter(&pool.database(database)).await?;
         let current = head_evidence::observe(&pool, db).await?;
         if let Some(epoch) = writer_epoch {
             if matches!(current.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }

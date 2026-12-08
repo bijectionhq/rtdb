@@ -1855,7 +1855,7 @@ impl Writes<'_> {
     async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
         if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent }) = error {
             let incident = WriterEquivocation { database: self.database.options.database, held, sent };
-            let error = incident.raise(self.database.options.domain_storage.incidents());
+            let error = incident.raise(&self.database.options.incidents);
             self.database.quarantine_writer(held, sent).await;
             return error;
         }
@@ -2097,8 +2097,8 @@ impl WriteView<'_> {
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
-            row_deadline_store: self.database.options.domain_storage.row_deadline_store().cloned(),
-            census_fence_reader: self.database.options.domain_storage.census_fence_reader().cloned(),
+            row_deadline_store: self.database.options.row_deadline_store.clone(),
+            census_fence_reader: self.database.options.census_fence_reader.clone(),
             memory: Arc::clone(&self.database.options.memory),
             due_reporter: self.database.options.due_reporter.clone(),
             writer_epoch,

@@ -15,7 +15,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "the cold birth root keeps only the digest and ciphertext": "let\\s+at\\s+=\\s+rtdb_log::segment_log::next\\(Lsn\\(fork\\.at\\)\\)\\?;\\s+let\\s+\\(filter_digest,\\s+sealed_filter\\)\\s+=\\s+self\\.database\\.options\\.domain_storage\\s+\\.stage_fork_filter\\(child,\\s+fork\\.parent,\\s+at,\\s+filter\\)\\.await\\?;\\s+fork\\.filtered\\s+=\\s+Some\\(FilteredFork\\s+\\{\\s+owner:\\s+child,\\s+digest:\\s+root\\.digest,\\s+position:\\s+cut\\.basis\\.position\\(\\),\\s+time:\\s+cut\\.system_time,\\s+filter_digest,\\s+sealed_filter,\\s+parent_root:\\s+parent_root\\.root,\\s+\\}\\);"
+        "the cold birth root keeps only the digest and ciphertext": "let\\s+at\\s+=\\s+rtdb_log::segment_log::next\\(Lsn\\(fork\\.at\\)\\)\\?;\\s+let\\s+\\(filter_digest,\\s+sealed_filter\\)\\s+=\\s+self\\.database\\.options\\.record_keys\\s+\\.stage_fork_filter\\(child,\\s+fork\\.parent,\\s+at,\\s+filter\\)\\.await\\?;\\s+fork\\.filtered\\s+=\\s+Some\\(FilteredFork\\s+\\{\\s+owner:\\s+child,\\s+digest:\\s+root\\.digest,\\s+position:\\s+cut\\.basis\\.position\\(\\),\\s+time:\\s+cut\\.system_time,\\s+filter_digest,\\s+sealed_filter,\\s+parent_root:\\s+parent_root\\.root,\\s+\\}\\);"
       }
     },
     {
@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/domain.rs"
+        "rust/crates/writer/src/record_protection.rs"
       ],
       "require": {
         "filter opening decrypts the checked birth and binds its filter and salt": "let\\s+Some\\(\\(birth,\\s+ciphertext\\)\\)\\s+=\\s+log\\.fork_birth_ciphertext\\(\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+database\\s+=\\s+log\\.database\\(\\);\\s+let\\s+founder\\s+=\\s+lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\),\\s+database\\)\\.await\\?;\\s+let\\s+protection\\s+=\\s+crate::record_protection::LogRecordProtection\\s+\\{\\s+keys:\\s+self\\.log_record_keys\\(database,\\s+founder\\),\\s+incidents:\\s+Arc::clone\\(\\&self\\.incidents\\),\\s+\\};\\s+let\\s+at\\s+=\\s+birth\\.witness\\.genesis\\.base;\\s+let\\s+frame\\s+=\\s+\\&birth\\.frame\\.opening;\\s+let\\s+Some\\(\\(_,\\s+rtdb_tx::log_entry::OpenedBody::Forked\\s+\\{\\s+opening,\\s+\\.\\.\\s+\\},\\s+_\\)\\)\\s+=\\s+protection\\.open_payload\\(at,\\s+frame,\\s+\\&frame\\.commitment\\(\\)\\?,\\s+\\&ciphertext\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+Ok\\(opening\\)"
@@ -57,7 +57,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "the filter reader checks its pool and the current scoped epoch": "if\\s+reader\\.pool\\.as_str\\(\\)\\s+!=\\s+pool\\s+\\{\\s+return\\s+Err\\(keeper_refusal\\(Refusal::Unreachable\\)\\);\\s+\\}\\s+let\\s+db\\s+=\\s+Db\\(database\\);\\s+self\\.registers\\.control_records\\(\\)\\.require_clear_quarantine\\(\\&self\\.cell,\\s+db\\)\\.await\\?;\\s+let\\s+pool\\s+=\\s+self\\.logs\\.of\\(\\&reader\\.pool\\)\\?;\\s+let\\s+opening\\s+=\\s+reader\\.storage\\.open_fork_filter\\(\\&pool\\.database\\(database\\)\\)\\.await\\?;\\s+let\\s+current\\s+=\\s+head_evidence::observe\\(\\&pool,\\s+db\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(epoch\\)\\s+=\\s+writer_epoch\\s+\\{\\s+if\\s+matches!\\(current\\.head\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::ended\\(\\)\\);\\s+\\}\\s+head_evidence::require_scope\\(\\&self\\.registers,\\s+\\&self\\.cell,\\s+\\&pool,\\s+db,\\s+\\&current,\\s+epoch\\)\\.await\\?;\\s+\\}\\s+Ok\\(opening\\)",
+        "the filter reader checks its pool and the current scoped epoch": "if\\s+reader\\.pool\\.as_str\\(\\)\\s+!=\\s+pool\\s+\\{\\s+return\\s+Err\\(keeper_refusal\\(Refusal::Unreachable\\)\\);\\s+\\}\\s+let\\s+db\\s+=\\s+Db\\(database\\);\\s+self\\.registers\\.control_records\\(\\)\\.require_clear_quarantine\\(\\&self\\.cell,\\s+db\\)\\.await\\?;\\s+let\\s+pool\\s+=\\s+self\\.logs\\.of\\(\\&reader\\.pool\\)\\?;\\s+let\\s+opening\\s+=\\s+reader\\.storage\\.record_keys\\(\\)\\.open_fork_filter\\(\\&pool\\.database\\(database\\)\\)\\.await\\?;\\s+let\\s+current\\s+=\\s+head_evidence::observe\\(\\&pool,\\s+db\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(epoch\\)\\s+=\\s+writer_epoch\\s+\\{\\s+if\\s+matches!\\(current\\.head\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::ended\\(\\)\\);\\s+\\}\\s+head_evidence::require_scope\\(\\&self\\.registers,\\s+\\&self\\.cell,\\s+\\&pool,\\s+db,\\s+\\&current,\\s+epoch\\)\\.await\\?;\\s+\\}\\s+Ok\\(opening\\)",
         "feed access uses the childs immutable feed key": "let\\s+named\\s+=\\s+self\\.registers\\.control_records\\(\\)\\.named\\(\\&self\\.cell,\\s+Db\\(database\\)\\)\\.await\\?;\\s+Ok\\(named\\.map\\(\\|record\\|\\s+rtdb_log::feed_key::at_birth\\(\\&record\\.value\\.feed_key,\\s+database\\)\\)\\)"
       }
     },
@@ -190,7 +190,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/domain.rs"
+        "rust/crates/writer/src/record_protection.rs"
       ],
       "require": {
         "staging and readback resolve the birth leaf in the child lineage": "let\\s+founder\\s+=\\s+lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\),\\s+parent\\)\\.await\\?;\\s+self\\.log_record_keys\\(database,\\s+founder\\)\\.stage_fork_filter\\(rtdb_log::frame_header::FrameAddress::birth\\(at\\),\\s+filter\\)\\.await[\\s\\S]*?let\\s+founder\\s+=\\s+lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\),\\s+database\\)\\.await\\?;\\s+let\\s+at\\s+=\\s+rtdb_log::segment_log::next\\(logkeeper_contract::Lsn\\(fork\\.at\\)\\)\\?;\\s+let\\s+opening\\s+=\\s+self\\.log_record_keys\\(database,\\s+founder\\)\\.open_staged_fork_filter\\(rtdb_log::frame_header::FrameAddress::birth\\(at\\),\\s+\\&image\\.sealed_filter\\)\\.await\\?;"

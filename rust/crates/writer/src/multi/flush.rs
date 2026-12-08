@@ -468,7 +468,7 @@ impl FlushWriter<'_> {
     pub(super) async fn log_punctures(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
+        let chain = self.database.chain_of(ancestors).await?;
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
         for issuer in chain {
             for erase in rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
@@ -601,7 +601,7 @@ impl FlushWriter<'_> {
             CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, at.0, &published_keys(&record)?).await?;
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-            if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {
+            if self.database.ledger_overtaken(ancestors, &planned).await? {
                 return Err(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal());
             }
             let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record))?;
@@ -702,7 +702,7 @@ impl FlushWriter<'_> {
         let database = &*self.database;
         let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
         let head = log.head().await.map_err(rtdb_log::log_error)?;
-        let roots = database.options.domain_storage.parent_roots();
+        let roots = Arc::clone(&database.options.parent_roots);
         let head = &head;
         let checkpoint = &coverage;
         let result = database.db_log.drop_covered(&coverage, roots.as_ref(), database.drop_limit().min(ceiling), |segment, end| async move {
@@ -788,7 +788,7 @@ impl FlushRead<'_> {
     pub(super) async fn collect(&self) -> Result<()> {
         let Some(seat) = self.database.db_log.seat() else { return Ok(()) };
         let head = self.advance_history_floor(self.database.authority()?).await?;
-        self.database.options.domain_storage.collect(&seat.log, &head).await
+        self.database.options.reclaim.collect(&seat.log, &head).await
     }
 
     pub(super) async fn collect_or_warn(&self) {
@@ -830,7 +830,7 @@ impl FlushRead<'_> {
     async fn rerun_erasures(&self) {
         let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-        match self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await {
+        match self.database.chain_of(ancestors).await {
             Ok(chain) => for issuer in chain {
                 self.database.erasure().arm_erasure(issuer).await;
             },

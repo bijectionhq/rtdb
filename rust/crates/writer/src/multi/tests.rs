@@ -1817,7 +1817,7 @@ async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     let visible = writer.apply_transaction(&put(3, 2, "erase on recovery")).await.unwrap();
     let cut = rtdb_value::coord::TimedCut { basis: visible.basis, system_time: visible.system_time };
     assert_eq!(visible_docs_at(&writer, cut).await, 1);
-    let marks = cell.storage.masking_marks().unwrap();
+    let marks = cell.storage.collection_masking_marks().cloned().unwrap();
     let before = marks.read(DATABASE).await.unwrap().erase.unwrap();
 
     cell.marks.failing.store(true, Ordering::SeqCst);

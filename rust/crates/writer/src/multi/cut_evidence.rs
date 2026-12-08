@@ -285,7 +285,7 @@ impl WriteView<'_> {
     }
 
     pub async fn puncture_parked_records(&self, log: &DatabaseLog, segment: &SegmentRef, coverage: &logkeeper_contract::Checkpoint) -> Result<()> {
-        let roots = self.database.options.domain_storage.parent_roots();
+        let roots = std::sync::Arc::clone(&self.database.options.parent_roots);
         logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots.as_ref())
             .await.map_err(log_error)?;
         self.puncture_segment_records(log, segment, coverage.through, coverage).await
