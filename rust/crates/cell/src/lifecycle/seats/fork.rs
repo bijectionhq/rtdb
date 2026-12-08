@@ -324,7 +324,7 @@ impl Seats {
         let storage = self.databases.opener();
         let buffers = storage.buffers();
         let objects: Arc<dyn rtdb_unit_store::ObjectStore> = match staging {
-            Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(buffers.object_store()), staging),
+            Some(staging) => Arc::new(storage.units().with_fork_staging(staging)),
             None => Arc::clone(buffers.object_store()),
         };
         match rtdb_fold_persisted::placed_roots::put_birth_root(objects.as_ref(), child.0, &cold).await {

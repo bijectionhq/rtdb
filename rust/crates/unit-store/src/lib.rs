@@ -31,7 +31,7 @@ pub use rtdb_blob::{
 };
 pub use reserved_reads::ReservedReads;
 pub use object_store::{
-    ForkStagedObjectStore, LocalFile, LocalFileReader, ObjectReadAllocation, ObjectStore,
+    LocalFile, LocalFileReader, ObjectReadAllocation, ObjectStore,
     ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, with_read_context,
     with_read_context_source,
 };

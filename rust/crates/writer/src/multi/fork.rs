@@ -118,8 +118,8 @@ impl Forks<'_> {
             Some(staging) => self.database.options.units.with_fork_staging(staging.clone()),
             None => self.database.options.units.clone(),
         };
-        let tag_store = match staging {
-            Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(&store), staging.clone()),
+        let tag_store: Arc<dyn rtdb_unit_store::ObjectStore> = match staging {
+            Some(staging) => Arc::new(self.database.options.units.units().with_fork_staging(staging.clone())),
             None => Arc::clone(&store),
         };
         let tag = rtdb_unit_store::publication::UploadTag::writer(tag_store, child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
@@ -191,8 +191,8 @@ impl Forks<'_> {
             Some(staging) => self.database.options.units.with_fork_staging(staging.clone()),
             None => self.database.options.units.clone(),
         };
-        let tag_store = match staging {
-            Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(&self.database.store), staging.clone()),
+        let tag_store: Arc<dyn rtdb_unit_store::ObjectStore> = match staging {
+            Some(staging) => Arc::new(self.database.options.units.units().with_fork_staging(staging.clone())),
             None => Arc::clone(&self.database.store),
         };
         let tag = rtdb_unit_store::publication::UploadTag::writer(tag_store, child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
