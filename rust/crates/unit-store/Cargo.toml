@@ -39,7 +39,6 @@ rtdb-observe.workspace = true
 bytes.workspace = true
 keyhome.workspace = true
 parking_lot.workspace = true
-ring = "0.17"
 tokio.workspace = true
 uuid.workspace = true
 

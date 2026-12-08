@@ -6174,7 +6174,6 @@ dependencies = [
  "logkeeper-contract",
  "memmap2",
  "parking_lot",
- "ring",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-columnar",

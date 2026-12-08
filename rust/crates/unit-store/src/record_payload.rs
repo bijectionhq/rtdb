@@ -10,7 +10,7 @@ use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use zeroize::Zeroizing;
 
-use ring::rand::{SecureRandom, SystemRandom};
+use rtdb_crypto::symmetric::fill_random;
 use crate::unit::{self, SealingKeyring};
 
 pub struct RecordPayload(Zeroizing<Vec<u8>>);
@@ -18,7 +18,7 @@ pub struct RecordPayload(Zeroizing<Vec<u8>>);
 impl RecordPayload {
     pub fn new(plaintext: &[u8]) -> Result<Self> {
         let mut salt = Zeroizing::new([0; 32]);
-        SystemRandom::new().fill(&mut *salt)
+        fill_random(&mut *salt)
             .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))?;
         Ok(Self::with_salt(&salt, plaintext))
     }

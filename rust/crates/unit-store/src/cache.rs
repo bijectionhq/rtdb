@@ -316,10 +316,11 @@ impl BufferPool {
 
     pub fn versioned_view_key(&self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion) -> Result<ObjectKey> {
         use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        use sha2::{Digest, Sha256};
         const VERSIONED_KEYS: &str = "~rtdb-versioned";
         let scope = URL_SAFE_NO_PAD.encode(key.as_str());
         let encoded = serde_json::to_vec(version).map_err(|error| Error::Task(error.to_string()))?;
-        let identity = URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, &encoded));
+        let identity = URL_SAFE_NO_PAD.encode(Sha256::digest(&encoded));
         ObjectKey::new(format!("{VERSIONED_KEYS}/{scope}/{identity}"))
     }
 

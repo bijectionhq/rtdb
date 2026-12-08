@@ -13,7 +13,7 @@
 //! header and chunk table, and the object key, so neither can be moved to another object; only the last chunk is sealed
 //! as last, so a truncated unit does not open.
 
-use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, hkdf_sha256};
+use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, fill_random, hkdf_sha256};
 use std::{
     collections::BTreeSet,
     io::{Read, Seek, SeekFrom, Write},
@@ -22,10 +22,7 @@ use std::{
 
 use bytes::Bytes;
 use keyhome::{Keyring, Leaf};
-use ring::{
-    digest::{Context, SHA256},
-    rand::{SecureRandom, SystemRandom},
-};
+use sha2::{Digest, Sha256};
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_budget::kernel::{LineageId, UnitSeal};
 
@@ -149,7 +146,7 @@ impl UnitHeader {
             }
             None => {
                 let mut salt = [0; 16];
-                SystemRandom::new().fill(&mut salt).map_err(|_| Error::Task("No randomness for a unit salt".into()))?;
+                fill_random(&mut salt).map_err(|_| Error::Task("No randomness for a unit salt".into()))?;
                 salt
             }
         };
@@ -159,7 +156,7 @@ impl UnitHeader {
     #[cfg(test)]
     fn fresh(object: &ObjectKey, seal: UnitSeal, layout: &PageLayout) -> rtdb_blob::error::Result<Self> {
         let mut salt = [0; 16];
-        SystemRandom::new().fill(&mut salt).map_err(|_| Error::Task("No randomness for a unit salt".into()))?;
+        fill_random(&mut salt).map_err(|_| Error::Task("No randomness for a unit salt".into()))?;
         Self::with_salt(object, seal, layout, salt)
     }
 
@@ -270,7 +267,7 @@ impl UnitHeader {
 }
 
 fn digest(bytes: &[u8]) -> [u8; 32] {
-    ring::digest::digest(&SHA256, bytes).as_ref().try_into().expect("SHA-256 has 32 bytes")
+    Sha256::digest(bytes).into()
 }
 
 /// Derives the unit salt key for `(seal, object)` from page 0 of the keyring under a dedicated HKDF domain.
@@ -285,7 +282,7 @@ fn unit_salt_key(keyring: &Keyring, seal: UnitSeal, object: &ObjectKey) -> rtdb_
 
 /// Canonical SHA-256 commitment to a unit's page and chunk layout.
 fn layout_digest(layout: &PageLayout) -> [u8; 32] {
-    let mut ctx = Context::new(&SHA256);
+    let mut ctx = Sha256::new();
     ctx.update(&(layout.page_count() as u32).to_be_bytes());
     ctx.update(&(layout.chunk_count() as u32).to_be_bytes());
     for (page_idx, chunks) in layout.pages().iter().enumerate() {
@@ -295,12 +292,12 @@ fn layout_digest(layout: &PageLayout) -> [u8; 32] {
             ctx.update(&[u8::from(chunk_idx == 0 || page_idx == 0 && chunk_idx == 0)]);
         }
     }
-    ctx.finish().as_ref().try_into().expect("SHA-256 has 32 bytes")
+    ctx.finalize().into()
 }
 
 fn hash_seekable<R: Read + Seek>(reader: &mut R) -> std::io::Result<[u8; 32]> {
     let start = reader.stream_position()?;
-    let mut ctx = Context::new(&SHA256);
+    let mut ctx = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
         let n = reader.read(&mut buf)?;
@@ -310,7 +307,7 @@ fn hash_seekable<R: Read + Seek>(reader: &mut R) -> std::io::Result<[u8; 32]> {
         ctx.update(&buf[..n]);
     }
     reader.seek(SeekFrom::Start(start))?;
-    Ok(ctx.finish().as_ref().try_into().expect("SHA-256 has 32 bytes"))
+    Ok(ctx.finalize().into())
 }
 
 /// Plaintext reader for [`seal_stream`] that optionally provides its SHA-256 digest without consuming its stream,
@@ -436,7 +433,7 @@ pub fn seal_stream(
     let io = |error| Error::io("unit", error);
     let plaintext_digest = source.plaintext_digest().map_err(io)?;
     let header = UnitHeader::derived(initial, object, seal, layout, plaintext_digest.as_ref())?;
-    let mut digest = Context::new(&SHA256);
+    let mut digest = Sha256::new();
     let encoded = header.encode();
     sink.write_all(&encoded).map_err(io)?;
     digest.update(&encoded);
@@ -451,7 +448,7 @@ pub fn seal_stream(
     if source.read(&mut [0]).map_err(io)? != 0 {
         return Err(Error::Task(format!("The source of unit {object} is longer than its page layout")));
     }
-    let digest = digest.finish().as_ref().try_into().map_err(|_| Error::Task("SHA-256 has 32 bytes".into()))?;
+    let digest: [u8; 32] = digest.finalize().into();
     Ok(Ok((digest, header.sealed_length())))
 }
 
@@ -601,7 +598,7 @@ mod tests {
         let body = plaintext(FIXED_PAGE_BYTES as usize + 9);
         let mut sealed = Vec::new();
         let (digest, length) = seal_stream(&BareKeyring(&keys), SEAL, &name, &PageLayout::fixed(body.len() as u64), &mut &body[..], &mut sealed).unwrap().unwrap();
-        let expected: [u8; 32] = ring::digest::digest(&SHA256, &sealed).as_ref().try_into().unwrap();
+        let expected: [u8; 32] = Sha256::digest(&sealed).into();
         assert_eq!((digest, length), (expected, sealed.len() as u64));
         assert_eq!(&open(&keys, &name, &sealed).unwrap()[..], &body[..]);
     }
