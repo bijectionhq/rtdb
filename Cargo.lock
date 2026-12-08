@@ -4133,8 +4133,14 @@ dependencies = [
  "arrow-ipc",
  "arrow-schema",
  "bytes",
+ "futures",
+ "http 1.5.0",
  "prost",
  "rtdb-wire",
+ "tokio",
+ "tonic",
+ "tonic-prost",
+ "tower",
 ]
 
 [[package]]

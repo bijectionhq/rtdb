@@ -1,0 +1,296 @@
+//! The client-facing gRPC contract of `rtdb.data.v1` and `rtdb.cell.v1` (Pass N §3.3, DEVIATIONS item 10).
+//!
+//! Both services are tonic gRPC on one HTTP/2 connection per pool, routed by path.
+//! [`DataClient`] and [`CellClient`] are the clients Bijection depends on: hand-written over
+//! `tonic::client::Grpc` with the prost codec, one method per RPC, over any `GrpcService` (a `tonic` channel,
+//! or an in-process service in tests).
+//! The capability chain (`x-rtdb-capability-chain`) and `authorization` stay request metadata; the current
+//! database name and the writer epoch are typed request fields.
+
+use tonic::{
+    IntoRequest, IntoStreamingRequest, Response, Status,
+    client::{Grpc, GrpcService},
+    codec::Streaming,
+    codegen::{Body, Bytes, StdError, http::uri::PathAndQuery},
+};
+use tonic_prost::ProstCodec;
+
+use crate::{cell::v1 as cell, data::v1 as data};
+
+/// gRPC paths of `rtdb.data.v1.Data`.
+pub mod data_paths {
+    pub const SERVICE: &str = "rtdb.data.v1.Data";
+    pub const READ: &str = "/rtdb.data.v1.Data/Read";
+    pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
+    pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
+    pub const SEALED_CHANGES: &str = "/rtdb.data.v1.Data/SealedChanges";
+    pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
+    pub const HOLD: &str = "/rtdb.data.v1.Data/Hold";
+    pub const UNHOLD: &str = "/rtdb.data.v1.Data/Unhold";
+    pub const HANDOFF: &str = "/rtdb.data.v1.Data/Handoff";
+    pub const ERASE_STATUS: &str = "/rtdb.data.v1.Data/EraseStatus";
+    pub const RETAINED_FOOTPRINT: &str = "/rtdb.data.v1.Data/RetainedFootprint";
+    pub const LOGICAL_CENSUS: &str = "/rtdb.data.v1.Data/LogicalCensus";
+    pub const CAPABILITIES: &str = "/rtdb.data.v1.Data/Capabilities";
+}
+
+/// gRPC paths of `rtdb.cell.v1.Cell`.
+pub mod cell_paths {
+    pub const SERVICE: &str = "rtdb.cell.v1.Cell";
+    pub const HEADS: &str = "/rtdb.cell.v1.Cell/Heads";
+    pub const SEALS_AFTER: &str = "/rtdb.cell.v1.Cell/SealsAfter";
+    pub const RESTORE_CHAIN: &str = "/rtdb.cell.v1.Cell/RestoreChain";
+    pub const FORK_FILTER_OPENING: &str = "/rtdb.cell.v1.Cell/ForkFilterOpening";
+    pub const GRANT_ROOTS: &str = "/rtdb.cell.v1.Cell/GrantRoots";
+    pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
+    pub const POOL_WATCH: &str = "/rtdb.cell.v1.Cell/PoolWatch";
+    pub const POOL_HEAD_REPLAY: &str = "/rtdb.cell.v1.Cell/PoolHeadReplay";
+    pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
+    pub const CONFIRM_SCOPES: &str = "/rtdb.cell.v1.Cell/ConfirmScopes";
+    pub const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
+    pub const CREATE: &str = "/rtdb.cell.v1.Cell/Create";
+    pub const DROP: &str = "/rtdb.cell.v1.Cell/Drop";
+    pub const FORK: &str = "/rtdb.cell.v1.Cell/Fork";
+    pub const DISCARD_FORK: &str = "/rtdb.cell.v1.Cell/DiscardFork";
+    pub const ATTACH: &str = "/rtdb.cell.v1.Cell/Attach";
+    pub const RESTORE: &str = "/rtdb.cell.v1.Cell/Restore";
+    pub const SEAL_TERMINAL: &str = "/rtdb.cell.v1.Cell/SealTerminal";
+    pub const BIND_SOURCE: &str = "/rtdb.cell.v1.Cell/BindSource";
+    pub const UNBIND_SOURCE: &str = "/rtdb.cell.v1.Cell/UnbindSource";
+    pub const SUSPEND: &str = "/rtdb.cell.v1.Cell/Suspend";
+    pub const READ_SUSPENSION: &str = "/rtdb.cell.v1.Cell/ReadSuspension";
+    pub const RESUME: &str = "/rtdb.cell.v1.Cell/Resume";
+}
+
+macro_rules! unary {
+    ($(#[$doc:meta])* $name:ident, $path:expr, $request:ty, $reply:ty) => {
+        $(#[$doc])*
+        pub async fn $name(&mut self, request: impl IntoRequest<$request>) -> Result<Response<$reply>, Status> {
+            self.ready().await?;
+            self.inner.unary(request.into_request(), PathAndQuery::from_static($path), ProstCodec::default()).await
+        }
+    };
+}
+
+macro_rules! client {
+    ($(#[$doc:meta])* $client:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Debug)]
+        pub struct $client<T> {
+            inner: Grpc<T>,
+        }
+
+        impl<T> $client<T>
+        where
+            T: GrpcService<tonic::body::Body>,
+            T::Error: Into<StdError>,
+            T::ResponseBody: Body<Data = Bytes> + Send + 'static,
+            <T::ResponseBody as Body>::Error: Into<StdError> + Send,
+        {
+            pub fn new(inner: T) -> Self {
+                Self { inner: Grpc::new(inner) }
+            }
+
+            /// Limits the size of a decoded reply message.
+            pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+                self.inner = self.inner.max_decoding_message_size(limit);
+                self
+            }
+
+            /// Limits the size of an encoded request message.
+            pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+                self.inner = self.inner.max_encoding_message_size(limit);
+                self
+            }
+
+            async fn ready(&mut self) -> Result<(), Status> {
+                self.inner.ready().await.map_err(|error| Status::unavailable(format!("The connection is not ready: {}", error.into())))
+            }
+        }
+    };
+}
+
+client!(
+    /// The client of `rtdb.data.v1.Data`: byte-table reads, submits, the typed change feed, holds, handoff, erase
+    /// status and census.
+    DataClient
+);
+
+impl<T> DataClient<T>
+where
+    T: GrpcService<tonic::body::Body>,
+    T::Error: Into<StdError>,
+    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
+    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
+{
+    /// One read: its pages at one admitted cut, through the terminal page, or one refusal.
+    pub async fn read(&mut self, request: impl IntoRequest<data::ReadRequest>) -> Result<Response<Streaming<data::ReadReply>>, Status> {
+        self.ready().await?;
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), ProstCodec::default()).await
+    }
+
+    /// One submit session: replies in request order; the stream ends after a session-ending refusal.
+    pub async fn submit(
+        &mut self,
+        requests: impl IntoStreamingRequest<Message = data::SubmitRequest>,
+    ) -> Result<Response<Streaming<data::SubmitReply>>, Status> {
+        self.ready().await?;
+        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(data_paths::SUBMIT), ProstCodec::default()).await
+    }
+
+    unary!(changes, data_paths::CHANGES, data::ChangesRequest, data::ChangesReply);
+    unary!(sealed_changes, data_paths::SEALED_CHANGES, data::SealedChangesRequest, data::SealedChangesReply);
+    unary!(
+        /// The pending row dues of one database: replaces Flight's `pending_row_dues` exchange.
+        pending_row_dues, data_paths::PENDING_ROW_DUES, data::PendingRowDuesRequest, data::PendingRowDuesReply
+    );
+    unary!(hold, data_paths::HOLD, data::HoldRequest, data::HoldReply);
+    unary!(unhold, data_paths::UNHOLD, data::UnholdRequest, data::UnholdReply);
+    unary!(handoff, data_paths::HANDOFF, data::HandoffRequest, data::HandoffReply);
+    unary!(erase_status, data_paths::ERASE_STATUS, data::EraseStatusRequest, data::EraseStatusReply);
+    unary!(retained_footprint, data_paths::RETAINED_FOOTPRINT, data::RetainedFootprintRequest, data::RetainedFootprintReply);
+    unary!(logical_census, data_paths::LOGICAL_CENSUS, data::LogicalCensusRequest, data::LogicalCensusReply);
+    unary!(capabilities, data_paths::CAPABILITIES, data::Empty, data::Capabilities);
+}
+
+client!(
+    /// The client of `rtdb.cell.v1.Cell`: lifecycle, grant roots, pool watch and feed, heads, seals-after,
+    /// fork-filter opening and serving scope.
+    CellClient
+);
+
+impl<T> CellClient<T>
+where
+    T: GrpcService<tonic::body::Body>,
+    T::Error: Into<StdError>,
+    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
+    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
+{
+    /// One watch session: database subscriptions and the pool feed, multiplexed by subscription id.
+    pub async fn watch_session(
+        &mut self,
+        requests: impl IntoStreamingRequest<Message = cell::WatchSessionRequest>,
+    ) -> Result<Response<Streaming<cell::WatchSessionReply>>, Status> {
+        self.ready().await?;
+        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(cell_paths::WATCH_SESSION), ProstCodec::default()).await
+    }
+
+    unary!(heads, cell_paths::HEADS, cell::HeadsRequest, cell::HeadsReply);
+    unary!(seals_after, cell_paths::SEALS_AFTER, cell::SealsAfterRequest, cell::SealsAfterReply);
+    unary!(restore_chain, cell_paths::RESTORE_CHAIN, cell::RestoreChainRequest, cell::RestoreChainReply);
+    unary!(fork_filter_opening, cell_paths::FORK_FILTER_OPENING, cell::ForkFilterOpeningRequest, cell::ForkFilterOpeningReply);
+    unary!(grant_roots, cell_paths::GRANT_ROOTS, cell::GrantRootsRequest, cell::GrantRootsReply);
+    unary!(feed_position, cell_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
+    unary!(
+        /// One poll of the pool feed.
+        pool_watch, cell_paths::POOL_WATCH, cell::PoolWatchRequest, cell::PoolWatchReply
+    );
+    unary!(pool_head_replay, cell_paths::POOL_HEAD_REPLAY, cell::PoolHeadReplayRequest, cell::PoolHeadReplayReply);
+    unary!(serving_scope, cell_paths::SERVING_SCOPE, cell::ServingScopeRequest, cell::ServingScopeReply);
+    unary!(confirm_scopes, cell_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
+    unary!(create, cell_paths::CREATE, cell::CreateRequest, cell::CreateReply);
+    unary!(drop_database, cell_paths::DROP, cell::DropRequest, cell::DropReply);
+    unary!(fork, cell_paths::FORK, cell::ForkRequest, cell::ForkReply);
+    unary!(discard_fork, cell_paths::DISCARD_FORK, cell::ForkRequest, cell::ForkDiscardReply);
+    unary!(attach, cell_paths::ATTACH, cell::AttachRequest, cell::AttachReply);
+    unary!(restore, cell_paths::RESTORE, cell::RestoreRequest, cell::RestoreReply);
+    unary!(seal_terminal, cell_paths::SEAL_TERMINAL, cell::SealTerminalRequest, cell::SealTerminalReply);
+    unary!(bind_source, cell_paths::BIND_SOURCE, cell::BindSourceRequest, cell::BindSourceReply);
+    unary!(unbind_source, cell_paths::UNBIND_SOURCE, cell::UnbindSourceRequest, cell::UnbindSourceReply);
+    unary!(suspend, cell_paths::SUSPEND, cell::SuspendRequest, cell::SuspendReply);
+    unary!(read_suspension, cell_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
+    unary!(resume, cell_paths::RESUME, cell::ResumeRequest, cell::ResumeReply);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        convert::Infallible,
+        sync::{Arc, Mutex},
+    };
+
+    use tonic::body::Body as GrpcBody;
+
+    use super::*;
+
+    /// An in-process service that records each request path and refuses it `Unimplemented`.
+    fn recording() -> (Arc<Mutex<Vec<String>>>, impl GrpcService<GrpcBody, Error = Infallible, ResponseBody = GrpcBody> + Clone) {
+        let paths = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&paths);
+        let service = tower::service_fn(move |request: http::Request<GrpcBody>| {
+            seen.lock().unwrap().push(request.uri().path().to_owned());
+            std::future::ready(Ok::<_, Infallible>(Status::unimplemented("recorded").into_http::<GrpcBody>()))
+        });
+        (paths, service)
+    }
+
+    #[tokio::test]
+    async fn every_data_rpc_travels_on_its_own_path() {
+        let (paths, service) = recording();
+        let mut client = DataClient::new(service);
+        assert_eq!(client.changes(data::ChangesRequest::default()).await.unwrap_err().code(), tonic::Code::Unimplemented);
+        client.read(data::ReadRequest::default()).await.unwrap_err();
+        client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
+        client.sealed_changes(data::SealedChangesRequest::default()).await.unwrap_err();
+        client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
+        client.hold(data::HoldRequest::default()).await.unwrap_err();
+        client.unhold(data::UnholdRequest::default()).await.unwrap_err();
+        client.handoff(data::HandoffRequest::default()).await.unwrap_err();
+        client.erase_status(data::EraseStatusRequest::default()).await.unwrap_err();
+        client.retained_footprint(data::RetainedFootprintRequest::default()).await.unwrap_err();
+        client.logical_census(data::LogicalCensusRequest::default()).await.unwrap_err();
+        client.capabilities(data::Empty::default()).await.unwrap_err();
+        assert_eq!(*paths.lock().unwrap(), [
+            data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::SEALED_CHANGES,
+            data_paths::PENDING_ROW_DUES, data_paths::HOLD, data_paths::UNHOLD, data_paths::HANDOFF,
+            data_paths::ERASE_STATUS, data_paths::RETAINED_FOOTPRINT, data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
+        ]);
+    }
+
+    #[tokio::test]
+    async fn every_cell_rpc_travels_on_its_own_path() {
+        let (paths, service) = recording();
+        let mut client = CellClient::new(service);
+        client.watch_session(futures::stream::iter([cell::WatchSessionRequest::default()])).await.unwrap_err();
+        client.heads(cell::HeadsRequest::default()).await.unwrap_err();
+        client.seals_after(cell::SealsAfterRequest::default()).await.unwrap_err();
+        client.restore_chain(cell::RestoreChainRequest::default()).await.unwrap_err();
+        client.fork_filter_opening(cell::ForkFilterOpeningRequest::default()).await.unwrap_err();
+        client.grant_roots(cell::GrantRootsRequest::default()).await.unwrap_err();
+        client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
+        client.pool_watch(cell::PoolWatchRequest::default()).await.unwrap_err();
+        client.pool_head_replay(cell::PoolHeadReplayRequest::default()).await.unwrap_err();
+        client.serving_scope(cell::ServingScopeRequest::default()).await.unwrap_err();
+        client.confirm_scopes(cell::ConfirmScopesRequest::default()).await.unwrap_err();
+        client.create(cell::CreateRequest::default()).await.unwrap_err();
+        client.drop_database(cell::DropRequest::default()).await.unwrap_err();
+        client.fork(cell::ForkRequest::default()).await.unwrap_err();
+        client.discard_fork(cell::ForkRequest::default()).await.unwrap_err();
+        client.attach(cell::AttachRequest::default()).await.unwrap_err();
+        client.restore(cell::RestoreRequest::default()).await.unwrap_err();
+        client.seal_terminal(cell::SealTerminalRequest::default()).await.unwrap_err();
+        client.bind_source(cell::BindSourceRequest::default()).await.unwrap_err();
+        client.unbind_source(cell::UnbindSourceRequest::default()).await.unwrap_err();
+        client.suspend(cell::SuspendRequest::default()).await.unwrap_err();
+        client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
+        client.resume(cell::ResumeRequest::default()).await.unwrap_err();
+        assert_eq!(*paths.lock().unwrap(), [
+            cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
+            cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
+            cell_paths::POOL_HEAD_REPLAY, cell_paths::SERVING_SCOPE, cell_paths::CONFIRM_SCOPES, cell_paths::CREATE,
+            cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
+            cell_paths::SEAL_TERMINAL, cell_paths::BIND_SOURCE, cell_paths::UNBIND_SOURCE, cell_paths::SUSPEND,
+            cell_paths::READ_SUSPENSION, cell_paths::RESUME,
+        ]);
+    }
+
+    #[test]
+    fn each_path_names_its_service() {
+        for path in [data_paths::READ, data_paths::SUBMIT, data_paths::CAPABILITIES] {
+            assert!(path.starts_with(&format!("/{}/", data_paths::SERVICE)));
+        }
+        for path in [cell_paths::HEADS, cell_paths::WATCH_SESSION, cell_paths::RESUME] {
+            assert!(path.starts_with(&format!("/{}/", cell_paths::SERVICE)));
+        }
+    }
+}
