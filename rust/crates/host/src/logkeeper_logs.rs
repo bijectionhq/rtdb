@@ -21,7 +21,6 @@ use logkeeper_contract::{
     SegmentKeys,
 };
 use rtdb_store::register::{Pool, RegisterStore};
-use rtdb_store::ObjectStore;
 use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog};
@@ -94,7 +93,7 @@ impl LogkeeperLogs {
     pub(crate) fn over(
         identity: &NodeIdentity,
         keepers: KeeperBoundary,
-        store: Arc<dyn ObjectStore>,
+        registers: rtdb_blob::RegisterSpace,
         limits: CellLimits,
         scale: Scale,
         verifier: Arc<dyn IdentityVerifier>,
@@ -161,7 +160,7 @@ impl LogkeeperLogs {
                 (found == *digest).then_some(root)
             }));
         }
-        let hint_registers = RegisterStore::new(store);
+        let hint_registers = RegisterStore::new(registers);
         let heads = Arc::new(LogRegisters::new(hint_registers.clone(), Arc::clone(effects.monotonic())));
         let wall = Arc::clone(effects.wall());
         let tier = LogTier::new(

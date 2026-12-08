@@ -18,7 +18,6 @@ use rtdb_log::keeper::faulty::{ArcKeeperPort, Faulty as FaultyKeepers};
 use rtdb_log::memory::KeeperSet;
 use rtdb_net::{Network, faulty::Faulty as FaultyNetwork};
 use rtdb_source::faulty::FaultyKind;
-use rtdb_store::faulty::Faulty as FaultyStore;
 use rtdb_value::error::Result;
 
 fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process: &ProcessIdentity) -> StorageMedia {
@@ -63,7 +62,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 effects,
                 identity,
                 certification,
-                registers: Arc::new(FaultyStore::new(registers, consultation.clone(), process.clone())),
+                registers: registers.faulty(consultation.clone(), process.clone()),
                 log: KeeperBoundary::new(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
                 segment_keys,
@@ -82,7 +81,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 effects,
                 identity,
                 certification,
-                registers: Arc::new(FaultyStore::new(registers, consultation.clone(), process.clone())),
+                registers: registers.faulty(consultation.clone(), process.clone()),
                 storage,
                 network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
                 observers,
@@ -93,7 +92,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
         }) => Providers::Ingress(IngressProviders {
             effects,
             trust,
-            registers: Arc::new(FaultyStore::new(registers, consultation.clone(), process.clone())),
+            registers: registers.faulty(consultation.clone(), process.clone()),
             network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
             observers,
         }),
@@ -103,7 +102,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             effects,
             identity,
             certification,
-            registers: Arc::new(FaultyStore::new(registers, consultation.clone(), process.clone())),
+            registers: registers.faulty(consultation.clone(), process.clone()),
             network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
             observers,
         }),

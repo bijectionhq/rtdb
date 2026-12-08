@@ -3,7 +3,8 @@
 use rtdb_store::{register::{Cell, Db}};
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::{Register, RegisterKey, Tagged};
-use rtdb_store::{PutOutcome, Tag};
+use rtdb_blob::Tag;
+use rtdb_store::register::CasOutcome;
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
@@ -275,7 +276,7 @@ impl ControlRecords {
     /// Conditional CAS on `ControlFamily::Suspension` (absent `observed`: create-only).
     pub async fn put_suspension(
         &self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &SuspensionRecord,
-    ) -> Result<PutOutcome> {
+    ) -> Result<CasOutcome> {
         let key = self.suspension_key(cell, db)?;
         match observed {
             None => self.suspensions().create(&key, record).await,
@@ -291,7 +292,6 @@ impl ControlRecords {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use rtdb_store::memory::MemoryStore;
     use super::*;
 
     fn scope(writer_epoch: u64) -> ScopeRef { ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch } }
@@ -309,12 +309,12 @@ mod tests {
 
     #[tokio::test]
     async fn suspension_register_refuses_format_1_and_round_trips_format_2() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let cell = Cell::new("c");
         let db = Db(uuid::Uuid::from_u128(1));
         let key = records.suspension_key(&cell, db).unwrap();
         let prior = br#"{"format":1,"value":{"Suspending":{"scope":{"database_id":"00000000-0000-0000-0000-000000000001","writer_epoch":4},"retry_key":[],"retired_through":0}}}"#;
-        records.store().put_if(key.as_str(), prior.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
+        records.store().create(key.as_str(), prior.as_slice()).await.unwrap();
         assert_eq!(records.suspension(&cell, db).await.unwrap_err().code, "rtdb.directory/format-unsupported");
 
         let db2 = Db(uuid::Uuid::from_u128(2));

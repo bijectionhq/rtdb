@@ -72,7 +72,6 @@ mod tests {
     use parking_lot::Mutex;
     use crate::records::{MemberRecord, MemberRole};
     use crate::registers::Registers;
-    use rtdb_store::memory::MemoryStore;
     use rtdb_identity::Certified;
     use tokio_util::sync::CancellationToken;
 
@@ -130,7 +129,7 @@ mod tests {
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let (old, successor) = (certified(&authority).await, certified(&authority).await);
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         advertise(&registers, &old, "127.0.0.1:1".into()).await;

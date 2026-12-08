@@ -18,7 +18,6 @@ use rtdb_store::{
         staging::{ForkStaging, ForkStagingPhase},
     },
     register::{Db, RegisterStore},
-    register_space::RegisterSpaceStore,
 };
 use rtdb_unit_store::{
     ForkStagedObjectStore, ObjectStore as _,
@@ -40,7 +39,7 @@ async fn provider_fork_staging_records_intent_admits_completes_and_resolves_seal
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
     let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
 
-    let registers = RegisterStore::new(Arc::new(RegisterSpaceStore::new(spaces.registers.clone())));
+    let registers = RegisterStore::new(spaces.registers.clone());
     let child = Uuid::from_u128(0x1111);
     let attempt = Uuid::from_u128(0x2222);
     let staging = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
@@ -86,7 +85,7 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
     let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
 
-    let registers = RegisterStore::new(Arc::new(RegisterSpaceStore::new(spaces.registers.clone())));
+    let registers = RegisterStore::new(spaces.registers.clone());
     let child = Uuid::from_u128(0x3333);
     let attempt = Uuid::from_u128(0x4444);
     let staging = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();

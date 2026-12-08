@@ -590,7 +590,6 @@ mod tests {
     use std::pin::Pin;
 
     use parking_lot::Mutex;
-    use rtdb_store::memory::MemoryStore;
     use uuid::Uuid;
 
     use super::*;
@@ -890,7 +889,7 @@ mod tests {
             fail_next_hygiene: Mutex::new(false),
             ..Default::default()
         });
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let residency = Arc::new(Residency::new(8, 4));
         let acts = LifecycleActs::new(
             Cell::new("c1"),
@@ -960,7 +959,7 @@ mod tests {
             fail_next_hygiene: Mutex::new(false),
             ..Default::default()
         });
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let residency = Arc::new(Residency::new(8, 4));
         let acts = LifecycleActs::new(
             Cell::new("c1"),
@@ -1035,7 +1034,7 @@ mod tests {
             fail_next_hygiene: Mutex::new(false),
             ..Default::default()
         });
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let residency = Arc::new(Residency::new(8, 4));
         let acts = LifecycleActs::new(
             Cell::new("c1"),
@@ -1081,7 +1080,7 @@ mod tests {
 
     fn harness(standing: (u64, u64, Standing)) -> (Arc<Trace>, LifecycleActs, ControlRecords, Arc<Residency>) {
         let trace = Arc::new(Trace { standing: Mutex::new(standing), epoch: Mutex::new(3), ..Default::default() });
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let residency = Arc::new(Residency::new(8, 4));
         let acts = LifecycleActs::new(
             Cell::new("c1"),

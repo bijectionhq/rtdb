@@ -242,7 +242,7 @@ impl RootFetch for WatchRoots {
 
 impl Fixture {
     fn new() -> Self {
-        Self::with_registers(Registers::new(Arc::new(MemoryStore::default())))
+        Self::with_registers(Registers::in_memory())
     }
 
     fn with_registers(registers: Registers) -> Self {
@@ -336,7 +336,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
 
     let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
     let storage = cell.storage();
-    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let registers = Registers::in_memory();
     let fixture = Fixture::with_root_fetch(registers, Some(storage.parent_roots()));
     let parent = fixture.bind("parent", 1).await.0;
     let child = fixture.bind("child", 2).await.0;
@@ -463,7 +463,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     use rtdb_trust::capability::{PoolSigner, RootCeiling, RootRule};
     use rtdb_value::names::{CellName, PoolName};
 
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let grants = GrantRoots::new(store);
     let pool = Pool::new("pool");
@@ -587,7 +587,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     };
     use rtdb_value::names::{CellName, PoolName, RootId};
 
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let allowed = fixture.bind("orders", 1).await;
     let denied = fixture.bind("other", 2).await;
@@ -992,7 +992,7 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     use rtdb_trust::capability::PoolSigner;
     use rtdb_value::names::{CellName, PoolName};
 
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let db = fixture.create("idle", 29).await;
     let pool = Pool::new("pool");
@@ -1075,7 +1075,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     };
     use rtdb_value::{key_range::KeyRange, names::{CellName, PoolName, RootId}};
 
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let roots = GrantRoots::new(store);
     let pool = Pool::new("pool");
@@ -1221,7 +1221,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         }
     }
 
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let range_id = RangeId {
         interval: rtdb_log::feed_key::FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) },
         birth_view: 3,
@@ -2140,7 +2140,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     };
     use rtdb_value::{key_range::KeyRange, names::{CellName, PoolName, RootId}};
 
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let moved = fixture.bind("moved", 101).await;
     let other = fixture.bind("other", 102).await;
@@ -2624,7 +2624,7 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
 }
 
 /// A capability-chain reader of the feed interval `[a, b)` in `pool`.
-async fn feed_range_reader(fixture: &Fixture, store: Arc<MemoryStore>) -> Arc<Principal> {
+async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -> Arc<Principal> {
     use rtdb_cell::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
@@ -2702,7 +2702,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     use proto::pool_head_replay_page::Remainder;
     use rtdb_cell::pool_feed::{FeedPosition, PoolFeedVerifier, SealStep};
 
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(ScriptedRanges::new(5));
     let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
@@ -2788,7 +2788,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     use proto::pool_head_replay_page::Remainder;
     use rtdb_cell::pool_feed::FeedPosition;
 
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(ScriptedRanges::new(5));
     let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;

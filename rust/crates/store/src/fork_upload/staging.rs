@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Condition, ObjectStore, PutOutcome, Tag, fork_upload::ForkUpload, register::{Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
+use crate::{ObjectStore, fork_upload::ForkUpload, register::{CasOutcome, Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
+use rtdb_blob::Tag;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 const FORMAT: u32 = 4;
@@ -15,9 +16,8 @@ async fn read_at(store: &RegisterStore, key: &str, format: u32) -> Result<Option
     }
 }
 
-async fn cas_at(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &ForkStagingPhase, format: u32) -> Result<PutOutcome> {
-    let expect = observed.map_or(Condition::Absent, |tag| Condition::Matches(tag.clone()));
-    store.put_if(key, encode_envelope(format, value)?, expect).await
+async fn cas_at(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &ForkStagingPhase, format: u32) -> Result<CasOutcome> {
+    store.cas(key, observed, encode_envelope(format, value)?).await
 }
 
 fn component(what: &str, value: &str) -> Result<()> {
@@ -126,7 +126,7 @@ impl ForkStaging {
     fn key(&self, attempt: Uuid) -> String { format!("{}{}", self.prefix, attempt.simple()) }
 
     pub async fn prepare(&self, attempt: Uuid, deadline: Millis) -> Result<PendingForkStaging> {
-        let PutOutcome::Applied(tag) = cas_at(&self.store, &self.key(attempt), None, &ForkStagingPhase::Preparing { deadline }, FORMAT).await? else {
+        let CasOutcome::Applied(tag) = cas_at(&self.store, &self.key(attempt), None, &ForkStagingPhase::Preparing { deadline }, FORMAT).await? else {
             return Err(staging_pending());
         };
         Ok(PendingForkStaging { attempt, deadline, tag })
@@ -134,7 +134,7 @@ impl ForkStaging {
 
     pub async fn start(&self, prepared: PendingForkStaging) -> Result<WritingForkStaging> {
         let next = ForkStagingPhase::Writing { deadline: prepared.deadline, uploads: BTreeMap::new() };
-        let PutOutcome::Applied(_) = cas_at(&self.store, &self.key(prepared.attempt), Some(&prepared.tag), &next, FORMAT).await? else {
+        let CasOutcome::Applied(_) = cas_at(&self.store, &self.key(prepared.attempt), Some(&prepared.tag), &next, FORMAT).await? else {
             return Err(staging_pending());
         };
         Ok(WritingForkStaging { staging: self.clone(), attempt: prepared.attempt })
@@ -148,7 +148,7 @@ impl ForkStaging {
         loop {
             let Some(mut observed) = self.observe(attempt).await? else { return Err(staging_pending()); };
             if !update(&mut observed.value)? { return Ok(()); }
-            if matches!(cas_at(&self.store, &self.key(attempt), Some(&observed.tag), &observed.value, FORMAT).await?, PutOutcome::Applied(_)) {
+            if matches!(cas_at(&self.store, &self.key(attempt), Some(&observed.tag), &observed.value, FORMAT).await?, CasOutcome::Applied(_)) {
                 return Ok(());
             }
         }
@@ -237,11 +237,9 @@ pub fn staging_pending() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use rtdb_blob::key::ObjectKey;
-    use crate::memory::MemoryStore;
 
-    fn registers() -> RegisterStore { RegisterStore::new(Arc::new(MemoryStore::default())) }
+    fn registers() -> RegisterStore { RegisterStore::in_memory() }
 
     fn db(n: u128) -> Db { Db(Uuid::from_u128(n)) }
 

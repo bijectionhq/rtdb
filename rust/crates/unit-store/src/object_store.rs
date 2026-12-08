@@ -279,7 +279,6 @@ impl rtdb_store::ObjectStore for ForkStagedObjectStore {
     async fn observe_object(&self, key: &ObjectKey, read: rtdb_store::ObservedRead) -> Result<rtdb_store::ObjectObservation<Bytes>> { self.inner.observe_object(key, read).await }
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> { self.inner.get_tail(key, length).await }
     async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, rtdb_store::Tag)>> { self.inner.get_tagged(key).await }
-    async fn read_tagged(&self, key: &ObjectKey, known: &rtdb_store::Tag) -> Result<rtdb_store::TaggedRead> { self.inner.read_tagged(key, known).await }
     async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> Result<rtdb_store::PutOutcome> {
         self.inner.put_if(key, bytes, condition, self.resolve(staging)).await
     }

@@ -1396,7 +1396,7 @@ async fn retained_end(
     };
     let end = Next::End(rtdb_log::terminal::decision(Lsn(through.0), decision.memo().unwrap().encode()));
     let ended = log.seal(parked.version, end).await.unwrap().into_head();
-    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let registers = Registers::in_memory();
     let cell_name = CellName::new(scope.cell.as_str());
     let terminals = registers.terminals();
     terminals.put_terminal(&cell_name, Db(db), None, &ScopedTerminalRecord {
@@ -2093,7 +2093,7 @@ async fn a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its
     cell.at(2_000);
     writer.transact(erase(2, 1)).await.unwrap_err();
     let marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-        rtdb_store::directory::Registers::new(cell.marks_store()),
+        rtdb_store::directory::Registers::new(cell.marks_space()),
         "test".to_owned(),
         cell.lease.clone(),
     );

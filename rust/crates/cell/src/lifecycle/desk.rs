@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_store::PutOutcome;
+use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -1138,8 +1138,8 @@ impl LifecycleDesk {
                 }
                 let claim = ForkDisposition::Attaching { binding: binding.clone() };
                 match self.records.put_fork_disposition(pool, child, None, &claim).await? {
-                    PutOutcome::Applied(_) => claim,
-                    PutOutcome::Conflict => self
+                    CasOutcome::Applied(_) => claim,
+                    CasOutcome::Conflict => self
                         .records
                         .fork_disposition(pool, child)
                         .await?
@@ -1227,7 +1227,7 @@ impl LifecycleDesk {
         match current.value {
             ForkDisposition::Attaching { binding: held } if held == binding => {
                 let next = ForkDisposition::Attached { binding, writer_epoch };
-                if self.records.put_fork_disposition(pool, child, Some(&current.tag), &next).await? == PutOutcome::Conflict {
+                if self.records.put_fork_disposition(pool, child, Some(&current.tag), &next).await? == CasOutcome::Conflict {
                     return Err(Anomaly::new(
                         AnomalyCategory::Unavailable,
                         rtdb_store::register::OUTCOME_UNKNOWN,
@@ -1255,7 +1255,6 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
-    use rtdb_store::memory::MemoryStore;
     use uuid::Uuid;
 
     struct AllowAll;
@@ -1309,7 +1308,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
         let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
         let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
@@ -1331,7 +1330,7 @@ mod tests {
 
     #[tokio::test]
     async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
         let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
         let desk = LifecycleDesk::new(
@@ -1441,7 +1440,7 @@ mod tests {
             }
         }
 
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
         let dispatcher = Arc::new(RacingDispatcher {
             calls: AtomicUsize::new(0),
@@ -1495,7 +1494,6 @@ mod tests {
             BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
             StagePayload, StorageRoot, Tag, UploadToken, error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
         };
-        use rtdb_store::register_space::RegisterSpaceStore;
         use std::sync::atomic::AtomicBool;
 
         /// A provider leaf that, once armed, moves the receipt watermark right after the first receipt write lands.
@@ -1546,7 +1544,7 @@ mod tests {
 
         let blob = MemoryBlobStore::new("ns-desk");
         let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
-        let seed_records = ControlRecords::new(Arc::new(RegisterSpaceStore::new(plain.registers.clone())));
+        let seed_records = ControlRecords::new(plain.registers.clone());
         let pool = Pool::new("p1");
         let wm_key = seed_records.receipt_watermark_key(&pool).unwrap();
         let wm_bytes = Bytes::from(rtdb_store::register::encode_envelope(1, &5_000i64).unwrap());
@@ -1557,8 +1555,7 @@ mod tests {
             watermark_bytes: wm_bytes,
             armed: AtomicBool::new(true),
         })).unwrap();
-        let racing_store = Arc::new(RegisterSpaceStore::new(racing.registers));
-        let records = ControlRecords::new(racing_store);
+        let records = ControlRecords::new(racing.registers);
         let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
         let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
         let desk = LifecycleDesk::new(
@@ -1624,7 +1621,7 @@ mod tests {
             }
         }
 
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
         let dispatcher = Arc::new(MoveDispatcher(parking_lot::Mutex::new(Vec::new()), records.clone()));
         let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
@@ -1732,7 +1729,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_receipt_or_dispatch() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let cell = Cell::new("c1");
         let ledger = Db(Uuid::from_u128(80));
         let named = crate::records::NamedRecord { class: DatabaseClass::Ledger, ..crate::records::NamedRecord::new("journal") };
@@ -1788,7 +1785,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_read_is_scoped_and_authorized_like_an_act_and_dispatched_without_a_receipt() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
         let dispatcher = Arc::new(ReadDispatcher(parking_lot::Mutex::new(Vec::new())));
         let request = LifecycleReadRequest {
@@ -1828,7 +1825,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_source_binding_reaches_the_writer_under_its_request_fingerprint_and_a_retry_replays_its_receipt() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
         let dispatcher = Arc::new(BindingDispatcher(parking_lot::Mutex::new(Vec::new())));
         let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
@@ -1895,7 +1892,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_declared_loss_without_complete_evidence_is_refused_before_any_dispatch() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
         let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
         let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone());

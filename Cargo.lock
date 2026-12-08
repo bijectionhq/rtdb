@@ -5751,7 +5751,6 @@ dependencies = [
  "logkeeper-contract",
  "parking_lot",
  "rtdb-blob",
- "rtdb-effects",
  "rtdb-log",
  "rtdb-value",
  "serde",

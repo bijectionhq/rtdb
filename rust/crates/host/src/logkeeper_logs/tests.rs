@@ -3,7 +3,6 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, Record, Refusal, RootBasis, WriteError};
 use rtdb_store::register::{Pool, RegisterStore};
-use rtdb_store::memory::MemoryStore;
 use rtdb_log::CellLimits;
 
 async fn wake_as(
@@ -36,7 +35,7 @@ impl logkeeper_proto::Objects for HintObjects {
 #[tokio::test]
 async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
     use logkeeper::{Condition, RegisterError, RegisterStore};
-    let heads = LogRegisters::new(rtdb_store::register::RegisterStore::new(Arc::new(MemoryStore::default())), rtdb_effects::system::monotonic());
+    let heads = LogRegisters::new(rtdb_store::register::RegisterStore::in_memory(), rtdb_effects::system::monotonic());
     let key = "head/pool/0a/00000000000000000000000000000007";
     assert_eq!(RegisterStore::get(&heads, key).await, Ok(None));
     let first = heads.put(key, Bytes::from_static(b"cold"), Condition::Absent).await.unwrap();
@@ -85,8 +84,8 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::Keeper
 #[tokio::test]
 async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone() {
     use logkeeper_proto::{HintBucket, hint_members_key};
-    let store = Arc::new(MemoryStore::default());
-    let objects = HintObjects(LogRegisters::new(RegisterStore::new(store.clone()), rtdb_effects::system::monotonic()));
+    let store = RegisterStore::in_memory();
+    let objects = HintObjects(LogRegisters::new(store.clone(), rtdb_effects::system::monotonic()));
     let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
     let far = now + 60_000;
     let live = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far)];
@@ -94,9 +93,9 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
         logkeeper_proto::publish_hint(&objects, "cell", hint, now, &mut 0).await.unwrap();
     }
     logkeeper_proto::publish_hint(&objects, "other", &hint(9, "a", far), now, &mut 0).await.unwrap();
-    RegisterStore::new(store.clone()).put_if("hint/cell/a/b/stray", bytes::Bytes::from_static(b"not a hint"), rtdb_store::Condition::Absent).await.unwrap();
+    store.create("hint/cell/a/b/stray", bytes::Bytes::from_static(b"not a hint")).await.unwrap();
 
-    let directory = directory_over(Arc::new(LogRegisters::new(RegisterStore::new(store.clone()), rtdb_effects::system::monotonic())));
+    let directory = directory_over(Arc::new(LogRegisters::new(store.clone(), rtdb_effects::system::monotonic())));
     let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms());
     let (cell, own) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
     let tier = rtdb_log::keeper::LogTier::new(
@@ -110,7 +109,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
         assert_eq!(logkeeper_net::Discovery::locate(directory.discovery().as_ref(), hint.keeper).await.unwrap(), hint.address);
     }
 
-    store.delete(&rtdb_blob::key::ObjectKey::new(hint_members_key("cell", &logkeeper_contract::Zone::new("a").unwrap(), HintBucket::ROOT)).unwrap()).await.unwrap();
+    store.delete(&hint_members_key("cell", &logkeeper_contract::Zone::new("a").unwrap(), HintBucket::ROOT)).await.unwrap();
     assert_eq!(tier.refresh_keepers(&own).await.unwrap(), live.len() - 1, "a zone whose summary is gone reads as empty: nothing lists it");
 }
 
@@ -120,7 +119,7 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
-    let store = Arc::new(MemoryStore::default());
+    let store = RegisterStore::in_memory().space().clone();
     let me = identity.key().digest();
     let cell = CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port(me, LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new("pool").unwrap());
@@ -217,7 +216,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new("pool").unwrap());
     let directory = directory_over(Arc::new(logkeeper_testkit::MemoryHints::new()));
     let boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
-    let refused = super::LogkeeperLogs::over(&identity, boundary, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
+    let refused = super::LogkeeperLogs::over(&identity, boundary, RegisterStore::in_memory().space().clone(), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_effects::system::effects()).err().unwrap();
     assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
 }

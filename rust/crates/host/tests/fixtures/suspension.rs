@@ -10,10 +10,7 @@ use rtdb_cell::{
     registers::Registers,
 };
 use rtdb_fold_persisted::ledger::erase_ledger::{self, Entry};
-use rtdb_store::{
-    PutOutcome,
-    register::{Cell, Db},
-};
+use rtdb_store::register::{CasOutcome, Cell, Db};
 use rtdb_writer::{Narrowing, SeatGrant, WriterAdmission, WriterHandle};
 use uuid::Uuid;
 
@@ -62,7 +59,7 @@ pub async fn resume(registers: &Registers, writer: DatabaseMaintenance<'_>, data
 
 async fn record(registers: &Registers, database: Uuid, record: &SuspensionRecord) {
     let written = registers.control_records().put_suspension(&Cell::new("cell"), Db(database), None, record).await.unwrap();
-    assert!(matches!(written, PutOutcome::Applied(_)), "the suspension record applies over an empty register");
+    assert!(matches!(written, CasOutcome::Applied(_)), "the suspension record applies over an empty register");
 }
 
 /// The erase ledger's entry for the erase `database` committed at log position `position`, in `domain`.

@@ -37,7 +37,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let node_id = identity.node().to_string();
     let node = NodeId::new(node_id.clone());
-    let registers = Registers::new(Arc::clone(&store));
+    let registers = Registers::new(store.clone());
     let disk = match &configuration.disk_cache {
         Some(settings) => Some(DiskCache::open(
             &settings.path,

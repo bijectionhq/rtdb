@@ -1291,7 +1291,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let registers = Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default()));
+    let registers = Registers::in_memory();
     writer.options.row_deadline_store = Some(registers.objects().clone());
     let invitations = Arc::new(Invitations::default());
     writer.options.due_reporter = Some(invitations.clone());
@@ -1372,7 +1372,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let registers = Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default()));
+    let registers = Registers::in_memory();
     writer.options.row_deadline_store = Some(registers.objects().clone());
     let sink = Arc::new(RecordingReporter::default());
     writer.options.due_reporter = Some(sink.clone());

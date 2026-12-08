@@ -23,7 +23,7 @@
         "rust/crates/cell/src/records.rs"
       ],
       "require": {
-        "the per-pool drop CAS preserves and returns its first record": "ControlFamily::DropEvidence\\.key\\(pool\\.as_str\\(\\),\\s*&\\[&db\\.to_string\\(\\)\\]\\)[\\s\\S]*?let\\s+key\\s+=\\s+self\\.drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+self\\.drops\\(\\)\\.create\\(\\&key,\\s+record\\)\\.await\\?\\s+\\{\\s+PutOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+PutOutcome::Conflict\\s+=>\\s+self\\s*\\.drops\\(\\)\\s*\\.read\\(\\&key\\)\\s*\\.await\\?\\s*\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
+        "the per-pool drop CAS preserves and returns its first record": "ControlFamily::DropEvidence\\.key\\(pool\\.as_str\\(\\),\\s*&\\[&db\\.to_string\\(\\)\\]\\)[\\s\\S]*?let\\s+key\\s+=\\s+self\\.drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+self\\.drops\\(\\)\\.create\\(\\&key,\\s+record\\)\\.await\\?\\s+\\{\\s+CasOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+CasOutcome::Conflict\\s+=>\\s+self\\s*\\.drops\\(\\)\\s*\\.read\\(\\&key\\)\\s*\\.await\\?\\s*\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
       },
       "forbid": {
         "dropped registers do not expose a full-pool listing scan": "\\bfn\\s+drop_ids\\b"

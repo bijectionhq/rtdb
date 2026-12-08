@@ -8,7 +8,6 @@ use rtdb_erasure::{ByReachability, Collector};
 use rtdb_fold_persisted::{catalog::Limits, derived::DerivedBuilder};
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_log::CellLimits;
-use rtdb_store::{memory::MemoryStore, register_space::RegisterSpaceStore};
 use rtdb_unit_store::{
     ObjectStore, cache::BufferPool, crypt::StorageDomain, keyrings::L_KEY, retirement::ObjectRetirement,
     unit_store::{PlaintextTier, UnitStore},
@@ -86,13 +85,13 @@ impl PlacedCell {
                 units: units.clone(),
                 keys: Arc::clone(&keys),
                 options: rtdb_cell::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
-                registers: rtdb_store::directory::Registers::new(Arc::new(RegisterSpaceStore::new(spaces.registers))),
+                registers: rtdb_store::directory::Registers::new(spaces.registers),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
             },
         ));
         let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-            rtdb_store::directory::Registers::new(Arc::new(MemoryStore::default())), domain.as_str().to_owned(),
+            rtdb_store::directory::Registers::in_memory(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );
         let opener = DatabaseOpener::new(OpenerParts {

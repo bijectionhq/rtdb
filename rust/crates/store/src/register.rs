@@ -13,14 +13,15 @@
 
 use std::fmt;
 use std::marker::PhantomData;
-use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use rtdb_blob::{error::Error, key::ObjectKey};
-use crate::{Condition, ObjectStore, PutOutcome, Tag, TaggedRead};
+use rtdb_blob::{
+    CreateOutcome, ReadContext, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, error::Error, key::ObjectKey,
+    memory::MemoryBlobStore,
+};
 
 /// Default upper bound on CAS retry attempts before returning [`UpdateOutcome::Contended`].
 pub const DEFAULT_CAS_BUDGET: usize = 16;
@@ -183,13 +184,13 @@ impl fmt::Display for GrantClass {
 /// Write discipline declared by a [`RegisterFamily`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum WriteDiscipline {
-    /// Written once with `Condition::Absent`, never overwritten or deleted.
+    /// Written once by [`Register::create`], never overwritten or deleted.
     CreateOnly,
-    /// Written once with `Condition::Absent`, later deleted once done or disposed.
+    /// Written once by [`Register::create`], later deleted once done or disposed.
     CreateThenDelete,
-    /// Updated conditionally by CAS (`Absent` / `Matches`), never deleted.
+    /// Updated conditionally by [`Register::cas`] (create when absent, replace under the observed tag), never deleted.
     Cas,
-    /// Updated conditionally by CAS (`Absent` / `Matches`), deleted conditionally or on disposal.
+    /// Updated conditionally by [`Register::cas`], deleted conditionally or on disposal.
     CasThenDelete,
 }
 
@@ -312,6 +313,50 @@ pub struct Tagged<T> {
     pub tag: Tag,
 }
 
+/// Outcome of a conditional register write: a create on absence or a replace under the observed tag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CasOutcome {
+    /// The write landed; the register now holds the written value under this tag.
+    Applied(Tag),
+    /// The register was occupied (create) or no longer held the observed tag (replace).
+    Conflict,
+}
+
+impl CasOutcome {
+    pub fn applied(self) -> Option<Tag> {
+        match self {
+            Self::Applied(tag) => Some(tag),
+            Self::Conflict => None,
+        }
+    }
+}
+
+impl From<CreateOutcome> for CasOutcome {
+    fn from(outcome: CreateOutcome) -> Self {
+        match outcome {
+            CreateOutcome::Created(tag) => Self::Applied(tag),
+            CreateOutcome::Occupied => Self::Conflict,
+        }
+    }
+}
+
+impl From<ReplaceOutcome> for CasOutcome {
+    fn from(outcome: ReplaceOutcome) -> Self {
+        match outcome {
+            ReplaceOutcome::Replaced(tag) => Self::Applied(tag),
+            ReplaceOutcome::Conflict => Self::Conflict,
+        }
+    }
+}
+
+/// A raw register read against a tag the reader already holds.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TaggedRead {
+    Missing,
+    Unchanged,
+    Changed(Bytes, Tag),
+}
+
 /// Result of a conditional tag-checked read.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RegisterRead<T> {
@@ -323,7 +368,7 @@ pub enum RegisterRead<T> {
 /// Decision returned by a caller's pure transition function inside [`Register::update`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum UpdateAction<T> {
-    /// Write the new value conditionally on the observed tag (or `Absent` if missing).
+    /// Write the new value conditionally on the observed tag (or on absence if missing).
     Write(T),
     /// Leave the register unchanged and finish.
     Noop,
@@ -437,66 +482,105 @@ fn write_error(error: Error) -> Anomaly {
     }
 }
 
-/// Low-level object-store adapter for register keys and anomalies.
+/// The registers of one provider [`RegisterSpace`] (Pass L §3.1, §3.2): every write is a create-only `create` or a
+/// tag-CAS `replace`, every removal a tagged delete, and register keys and provider errors map to register anomalies.
 #[derive(Clone)]
-pub struct RegisterStore(Arc<dyn ObjectStore>);
+pub struct RegisterStore {
+    space: RegisterSpace,
+}
 
 impl RegisterStore {
-    pub fn new(store: Arc<dyn ObjectStore>) -> Self { Self(store) }
+    pub fn new(space: RegisterSpace) -> Self { Self { space } }
 
-    /// The byte store the registers live in.
-    pub fn store(&self) -> &Arc<dyn ObjectStore> { &self.0 }
+    /// The registers of a fresh in-memory provider leaf.
+    pub fn in_memory() -> Self {
+        let (opened, _) = MemoryBlobStore::new("registers")
+            .open_with_retirement(&StorageRoot::root())
+            .expect("an in-memory provider leaf opens at the storage root");
+        Self::new(opened.registers)
+    }
+
+    /// The provider register space the registers live in.
+    pub fn space(&self) -> &RegisterSpace { &self.space }
 
     pub fn family<T>(&self, family: RegisterFamily) -> Register<T> {
         Register::new(self.clone(), family)
     }
 
     pub async fn get_tagged(&self, key: &str) -> Result<Option<(Bytes, Tag)>> {
-        self.0.get_tagged(&register_object_key(key)?).await.map_err(read_error)
+        self.space.get_tagged(&register_object_key(key)?, &ReadContext::foreground()).await.map_err(read_error)
     }
 
+    /// A provider listing names no body-skip: the value is read and compared with the tag the reader holds.
     pub async fn read_tagged(&self, key: &str, known: &Tag) -> Result<TaggedRead> {
-        self.0.read_tagged(&register_object_key(key)?, known).await.map_err(read_error)
+        Ok(match self.get_tagged(key).await? {
+            None => TaggedRead::Missing,
+            Some((_, tag)) if &tag == known => TaggedRead::Unchanged,
+            Some((bytes, tag)) => TaggedRead::Changed(bytes, tag),
+        })
     }
 
-    pub async fn put_if(&self, key: &str, bytes: impl Into<Bytes>, condition: Condition) -> Result<PutOutcome> {
-        self.0.put_if(&register_object_key(key)?, bytes.into(), condition, crate::UploadStaging::Plain).await.map_err(write_error)
+    /// Creates the register only where the key holds none: a second writer loses even with the same bytes.
+    pub async fn create(&self, key: &str, bytes: impl Into<Bytes>) -> Result<CasOutcome> {
+        self.space.create(&register_object_key(key)?, bytes.into()).await.map(CasOutcome::from).map_err(write_error)
     }
 
+    /// Replaces the value the register holds under `tag`.
+    pub async fn replace(&self, key: &str, tag: &Tag, bytes: impl Into<Bytes>) -> Result<CasOutcome> {
+        self.space.replace(&register_object_key(key)?, tag, bytes.into()).await.map(CasOutcome::from).map_err(write_error)
+    }
+
+    /// Creates the register when `observed` is `None`, otherwise replaces the value observed under that tag.
+    pub async fn cas(&self, key: &str, observed: Option<&Tag>, bytes: impl Into<Bytes>) -> Result<CasOutcome> {
+        match observed {
+            None => self.create(key, bytes).await,
+            Some(tag) => self.replace(key, tag, bytes).await,
+        }
+    }
+
+    /// Removes the register's current value, or confirms it absent: a value replaced between the read and the tagged
+    /// delete stands.
     pub async fn delete(&self, key: &str) -> Result<()> {
-        self.0.delete(&register_object_key(key)?).await.map_err(write_error)
+        if let Some((_, tag)) = self.get_tagged(key).await? {
+            self.delete_tagged(key, &tag).await?;
+        }
+        Ok(())
     }
 
     pub async fn delete_tagged(&self, key: &str, tag: &Tag) -> Result<bool> {
-        self.0.delete_tagged(&register_object_key(key)?, tag).await.map_err(|error| match error {
+        self.space.delete_tagged(&register_object_key(key)?, tag).await.map_err(|error| match error {
             Error::Closed(message) => Anomaly::unsupported("rtdb.directory/delete-version", message),
             error => write_error(error),
         })
     }
 
+    /// At most `limit` keys under `prefix` strictly after `after`, in key order.
+    /// A provider listing is unordered (Pass L §3.1), so the page is cut from the sorted listing of the prefix's
+    /// directory.
     pub async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let after = after.map(register_object_key).transpose()?;
-        let directory = prefix.rsplit_once('/').map(|(directory, _)| register_object_key(directory)).transpose()?;
-        let objects = match &directory {
-            Some(directory) if prefix.ends_with('/') && !prefix.starts_with('.') => {
-                self.0.list_page(directory, after.as_ref(), limit).await
-            }
-            _ => self.0.list(directory.as_ref()).await,
+        if let Some(after) = after {
+            register_object_key(after)?;
         }
-        .map_err(read_error)?;
-        Ok(objects
+        let directory = prefix.rsplit_once('/').map(|(directory, _)| register_object_key(directory)).transpose()?;
+        let mut keys: Vec<String> = self
+            .space
+            .list_all(directory.as_ref(), &ReadContext::foreground())
+            .await
+            .map_err(read_error)?
             .into_iter()
-            .map(|object| object.key.to_string())
+            .map(|meta| meta.key.to_string())
             .filter(|key| {
                 key.starts_with(prefix)
                     && key.split('/').all(|part| !part.starts_with('.'))
-                    && after.as_ref().is_none_or(|after| key.as_str() > after.as_str())
+                    && after.is_none_or(|after| key.as_str() > after)
             })
-            .take(limit)
-            .collect())
+            .collect();
+        keys.sort();
+        keys.truncate(limit);
+        Ok(keys)
     }
 
     /// Pages through every key under `prefix`.
@@ -576,17 +660,14 @@ impl<T: DeserializeOwned> Register<T> {
 }
 
 impl<T: Serialize> Register<T> {
-    /// Creates the register conditionally on absence (`Condition::Absent`).
-    pub async fn create(&self, key: &RegisterKey, value: &T) -> Result<PutOutcome> {
-        let bytes = encode_envelope(self.family.format, value)?;
-        self.store.put_if(key.as_str(), bytes, Condition::Absent).await
+    /// Creates the register conditionally on absence.
+    pub async fn create(&self, key: &RegisterKey, value: &T) -> Result<CasOutcome> {
+        self.store.create(key.as_str(), encode_envelope(self.family.format, value)?).await
     }
 
-    /// Writes `value` conditionally on `observed` (`Absent` when `None`, `Matches(tag)` when `Some`).
-    pub async fn cas(&self, key: &RegisterKey, observed: Option<&Tag>, value: &T) -> Result<PutOutcome> {
-        let bytes = encode_envelope(self.family.format, value)?;
-        let condition = observed.map_or(Condition::Absent, |tag| Condition::Matches(tag.clone()));
-        self.store.put_if(key.as_str(), bytes, condition).await
+    /// Writes `value` conditionally on `observed`: a create when `None`, a replace under the tag when `Some`.
+    pub async fn cas(&self, key: &RegisterKey, observed: Option<&Tag>, value: &T) -> Result<CasOutcome> {
+        self.store.cas(key.as_str(), observed, encode_envelope(self.family.format, value)?).await
     }
 }
 
@@ -606,7 +687,7 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
                 UpdateAction::Noop => return Ok(UpdateOutcome::Unchanged(current)),
                 UpdateAction::Write(next) => {
                     let observed = current.as_ref().map(|tagged| &tagged.tag);
-                    if let PutOutcome::Applied(tag) = self.cas(key, observed, &next).await? {
+                    if let CasOutcome::Applied(tag) = self.cas(key, observed, &next).await? {
                         return Ok(UpdateOutcome::Applied(Tagged { value: next, tag }));
                     }
                 }
@@ -634,7 +715,6 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::MemoryStore;
 
     const TEST_FAMILY: RegisterFamily = RegisterFamily::new(
         ScopeKind::Pool,
@@ -671,13 +751,13 @@ mod tests {
 
     #[tokio::test]
     async fn register_create_cas_update_and_tagged_delete() {
-        let store = RegisterStore::new(Arc::new(MemoryStore::default()));
+        let store = RegisterStore::in_memory();
         let reg: Register<Counter> = store.family(TEST_FAMILY);
         let key = reg.key("pool-a", &["c1"]).unwrap();
 
         let created = reg.create(&key, &Counter { n: 1 }).await.unwrap();
         let tag1 = created.applied().expect("first create applies");
-        assert_eq!(reg.create(&key, &Counter { n: 2 }).await.unwrap(), PutOutcome::Conflict);
+        assert_eq!(reg.create(&key, &Counter { n: 2 }).await.unwrap(), CasOutcome::Conflict);
 
         let updated = reg
             .cas_update(&key, DEFAULT_CAS_BUDGET, |cur| Ok(Some(Counter { n: cur.map_or(0, |c| c.n) + 1 })))
@@ -697,9 +777,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_register_is_created_swapped_and_removed_only_under_its_observed_tag() {
+        let store = RegisterStore::in_memory();
+        let key = "placed-reclaim/domain/reclaim/x";
+        let CasOutcome::Applied(first) = store.create(key, &b"a"[..]).await.unwrap() else {
+            panic!("an absent register is created");
+        };
+        assert_eq!(store.create(key, &b"a"[..]).await.unwrap(), CasOutcome::Conflict, "a create loses even with the same bytes");
+        let CasOutcome::Applied(second) = store.cas(key, Some(&first), &b"b"[..]).await.unwrap() else {
+            panic!("a swap under the observed tag lands");
+        };
+        assert_eq!(store.cas(key, Some(&first), &b"c"[..]).await.unwrap(), CasOutcome::Conflict);
+        assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedRead::Unchanged);
+        assert!(matches!(store.read_tagged(key, &first).await.unwrap(), TaggedRead::Changed(bytes, tag) if bytes == b"b"[..] && tag == second));
+        assert!(!store.delete_tagged(key, &first).await.unwrap(), "a stale tag removes nothing");
+        assert!(store.delete_tagged(key, &second).await.unwrap());
+        assert_eq!(store.get_tagged(key).await.unwrap(), None);
+        assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedRead::Missing);
+    }
+
+    #[tokio::test]
+    async fn listing_pages_keys_in_order_strictly_after_the_cursor() {
+        let store = RegisterStore::in_memory();
+        for name in ["c", "a", "d", "b"] {
+            store.create(&format!("rtdb/pool/p/{name}"), &b"x"[..]).await.unwrap();
+        }
+        store.create("rtdb/pool/q/a", &b"x"[..]).await.unwrap();
+        assert_eq!(store.list("rtdb/pool/p/", None, 2).await.unwrap(), ["rtdb/pool/p/a", "rtdb/pool/p/b"]);
+        assert_eq!(store.list("rtdb/pool/p/", Some("rtdb/pool/p/b"), 10).await.unwrap(), ["rtdb/pool/p/c", "rtdb/pool/p/d"]);
+        assert_eq!(store.list_all("rtdb/pool/p/").await.unwrap().len(), 4);
+        store.delete("rtdb/pool/p/a").await.unwrap();
+        store.delete("rtdb/pool/p/a").await.unwrap();
+        assert_eq!(store.list_all("rtdb/pool/p/").await.unwrap(), ["rtdb/pool/p/b", "rtdb/pool/p/c", "rtdb/pool/p/d"]);
+    }
+
+    #[tokio::test]
     async fn bounded_update_returns_contended_on_exhausted_budget() {
-        let backing = Arc::new(MemoryStore::default());
-        let store = RegisterStore::new(backing);
+        let store = RegisterStore::in_memory();
         let reg: Register<Counter> = store.family(TEST_FAMILY);
         let key = reg.key("pool-a", &["hot"]).unwrap();
         reg.create(&key, &Counter { n: 1 }).await.unwrap();
@@ -707,7 +821,7 @@ mod tests {
         // Mutate under a stale tag directly so a single-attempt CAS conflicts cleanly.
         let observed = reg.read(&key).await.unwrap().unwrap();
         reg.cas(&key, Some(&observed.tag), &Counter { n: 2 }).await.unwrap();
-        assert_eq!(reg.cas(&key, Some(&observed.tag), &Counter { n: 3 }).await.unwrap(), PutOutcome::Conflict);
+        assert_eq!(reg.cas(&key, Some(&observed.tag), &Counter { n: 3 }).await.unwrap(), CasOutcome::Conflict);
 
         let outcome = reg
             .update(&key, 2, |cur| {

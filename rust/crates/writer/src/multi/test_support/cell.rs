@@ -102,12 +102,6 @@ impl rtdb_blob::BlobStore for Marks {
     async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
 }
 
-/// Registers in a provider leaf of their own, in memory.
-fn memory_registers() -> Arc<dyn rtdb_store::ObjectStore> {
-    let (opened, _) = MemoryBlobStore::new("registers").open_with_retirement(&StorageRoot::root()).expect("a memory leaf opens at its root");
-    Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(opened.registers))
-}
-
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 pub struct Cell {
     pub logs: CellLogs,
@@ -161,10 +155,8 @@ impl Cell {
         }).sum()
     }
 
-    /// The directory registers, reached through [`Self::marks`].
-    pub fn marks_store(&self) -> Arc<dyn rtdb_store::ObjectStore> {
-        Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(self.marks_space.clone()))
-    }
+    /// The directory registers' space, reached through [`Self::marks`].
+    pub fn marks_space(&self) -> rtdb_blob::RegisterSpace { self.marks_space.clone() }
 
     /// The cell's store as a node reads it: its units opened under their keyrings.
     pub fn units(&self) -> Arc<dyn rtdb_unit_store::ObjectStore> {
@@ -279,9 +271,9 @@ impl Cell {
         let domain = StorageDomain::new("test").unwrap();
         let incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents> = Arc::default();
         let masking_marks = || rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-            rtdb_store::directory::Registers::new(Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(marks_space.clone()))), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
+            rtdb_store::directory::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
-        let registers = rtdb_store::directory::Registers::new(Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers)));
+        let registers = rtdb_store::directory::Registers::new(spaces.registers);
         let passes_opener = DatabaseOpener::new(OpenerParts {
             domain: domain.clone(),
             units: domain_units.clone(),
@@ -305,7 +297,7 @@ impl Cell {
             reclaim: Arc::new(FixtureCollection(passes.clone(), objects.clone())),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()),
-                row_deadline_store: Some(rtdb_store::register::RegisterStore::new(memory_registers())),
+                row_deadline_store: Some(rtdb_store::register::RegisterStore::in_memory()),
                 ..PoolPorts::default()
             },
         });

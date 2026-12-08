@@ -299,6 +299,15 @@ impl RegisterSpace {
         qualify(&self.prefix, key)
     }
 
+    /// Decorates the space's underlying [`BlobStore`] with a passive deterministic fault decorator.
+    pub fn faulty(
+        self,
+        consultation: rtdb_effects::deterministic::Consultation,
+        process: rtdb_effects::deterministic::ProcessIdentity,
+    ) -> Self {
+        Self { store: Arc::new(crate::faulty::Faulty::new(self.store, consultation, process)), prefix: self.prefix }
+    }
+
     pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         let full = self.qualify(key)?;
         self.store.create(&full, bytes).await

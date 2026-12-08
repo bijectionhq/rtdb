@@ -142,7 +142,6 @@ mod grant_rotation_tests {
     use rtdb_trust::trust_roots::follower::TrustRootFollower;
     use rtdb_store::register::Pool;
     use rtdb_cell::registers::Registers;
-    use rtdb_store::memory::MemoryStore;
     use {rtdb_value::timestamp::Timestamp, rtdb_trust::capability::{AccessTarget, LabelCoverage, PoolSigner}};
 
     fn pool_tls_key() -> rcgen::KeyPair {
@@ -162,7 +161,7 @@ mod grant_rotation_tests {
         let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
         let home = || DueSigningKeys::new(&domain, &cell, &pool_name, primary.clone(), replica.clone(), kms.clone());
         let effects = rtdb_effects::system::effects();
-        let store = Arc::new(MemoryStore::default());
+        let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
         let pool = Pool::new("pool");
         GrantRoots::new(store.clone()).activate_signer(&pool, 1, &home()).await.unwrap();
         let registers = Registers::new(store);

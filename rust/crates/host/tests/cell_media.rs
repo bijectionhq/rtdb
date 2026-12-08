@@ -6,7 +6,6 @@ use rtdb_budget::kernel::{DatabaseId, KeyName};
 use rtdb_effects::deterministic::{CallFault, CallRule, FaultPlan, Occurrence, ProcessIdentity, Seed, TraceOutcome};
 use rtdb_keys::KeyService;
 use rtdb_host::providers::Providers;
-use rtdb_store::ObjectStore;
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 use support::CellMedia;
 
@@ -50,8 +49,8 @@ fn a_register_call_of_a_cell_media_process_is_consulted() {
     let cell = CellMedia::new(Seed(11), FaultPlan::empty()).unwrap();
     cell.block_on(async {
         let Providers::Node(providers) = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap() else { panic!("expected node") };
-        assert!(providers.registers.list(None).await.unwrap().is_empty());
+        assert!(rtdb_store::register::RegisterStore::new(providers.registers.clone()).list_all("rtdb/").await.unwrap().is_empty());
     });
-    assert!(cell.trace().iter().any(|entry| entry.domain == "store" && entry.operation == "list"
+    assert!(cell.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_page"
         && entry.process.as_str() == "node-1" && entry.outcome == TraceOutcome::Proceed));
 }

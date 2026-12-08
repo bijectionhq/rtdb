@@ -1,12 +1,10 @@
 //! Terminal register records, over the generic [`RegisterStore`].
 
-use std::sync::Arc;
-
+use rtdb_blob::{RegisterSpace, Tag};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::register::{RegisterStore, Tagged, decode_envelope, encode_envelope};
-use crate::{Condition, PutOutcome, Tag};
+use crate::register::{CasOutcome, RegisterStore, Tagged, decode_envelope, encode_envelope};
 
 
 pub mod terminal;
@@ -33,13 +31,12 @@ pub async fn read_at<T: DeserializeOwned>(store: &RegisterStore, key: &str, form
     }
 }
 
-pub async fn cas<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<PutOutcome> {
+pub async fn cas<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<CasOutcome> {
     cas_at(store, key, observed, value, FORMAT).await
 }
 
-pub async fn cas_at<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T, format: u32) -> Result<PutOutcome> {
-    let expect = observed.map_or(Condition::Absent, |tag| Condition::Matches(tag.clone()));
-    store.put_if(key, encode_envelope(format, value)?, expect).await
+pub async fn cas_at<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T, format: u32) -> Result<CasOutcome> {
+    store.cas(key, observed, encode_envelope(format, value)?).await
 }
 
 /// Shared records accessed by the cell, writer and fold.
@@ -49,7 +46,10 @@ pub struct Registers {
 }
 
 impl Registers {
-    pub fn new(store: Arc<dyn crate::ObjectStore>) -> Self { Self::on(RegisterStore::new(store)) }
+    pub fn new(space: RegisterSpace) -> Self { Self::on(RegisterStore::new(space)) }
+
+    /// The registers of a fresh in-memory provider leaf.
+    pub fn in_memory() -> Self { Self::on(RegisterStore::in_memory()) }
 
     pub fn on(store: RegisterStore) -> Self { Self { store } }
 
@@ -63,10 +63,9 @@ impl Registers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::MemoryStore;
     use crate::register::Db;
 
-    pub(super) fn registers() -> Registers { Registers::new(Arc::new(MemoryStore::default())) }
+    pub(super) fn registers() -> Registers { Registers::in_memory() }
 
     pub(super) fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
 }

@@ -161,9 +161,8 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
     use crate::records::{ParkedSeal, QuarantineRecord, QuarantineStatus};
     use rtdb_store::directory::registers::terminal::TerminalRegisters;
-    use rtdb_store::memory::MemoryStore;
 
-    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let registers = Registers::in_memory();
     let cell = Cell::new("c");
     let pool = Pool::new("p");
     let domain = Domain::new("d");
@@ -177,8 +176,8 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
         parks.keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] })
             .await.unwrap().applied().unwrap();
         marks.advance_masking_mark(domain.as_str(), db, MaskingMark { erase: Some(1) }).await.unwrap();
-        objects.put_if(parks.suspension_key(&cell, db).unwrap().as_str(), Vec::new(), rtdb_store::Condition::Absent).await.unwrap();
-        objects.put_if(&TerminalRegisters::terminal_seal_key(&cell, db).unwrap(), Vec::new(), rtdb_store::Condition::Absent).await.unwrap();
+        objects.create(parks.suspension_key(&cell, db).unwrap().as_str(), Vec::new()).await.unwrap();
+        objects.create(&TerminalRegisters::terminal_seal_key(&cell, db).unwrap(), Vec::new()).await.unwrap();
         parks.record_quarantine(&cell, db, &QuarantineRecord {
             genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending,
         }).await.unwrap();
@@ -305,10 +304,9 @@ fn the_retired_cell_disposal_queue_key_refuses_timer_decoding() {
 #[tokio::test]
 async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     use crate::records::{DropRecord, NameRecord, NamedRecord};
-    use rtdb_store::memory::MemoryStore;
 
-    let store = Arc::new(MemoryStore::default());
-    let node = Registers::new(store.clone());
+    let space = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let node = Registers::new(space.clone());
     let cell = Cell::new("c");
     let pool = Pool::new("p");
     let db = Db(uuid::Uuid::from_u128(1));
@@ -339,7 +337,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     records.claim_route_for(&cell, name, &pool, Some(next), true).await.unwrap();
     let replacement = records.read_route(&cell, name).await.unwrap().unwrap().tag;
 
-    let control = Registers::new(store);
+    let control = Registers::new(space);
     control.fire_register_disposal(&cell, &pool, &disposal.key()).await.unwrap();
     control.fire_register_disposal(&cell, &pool, &disposal.key()).await.unwrap();
     assert!(timers.armed(&disposal).await.unwrap());

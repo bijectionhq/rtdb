@@ -21,7 +21,6 @@ use rtdb_cell::residency::Residency;
 use rtdb_cell::standing::{Standing, TerminalDecision};
 use rtdb_effects::Monotonic;
 use rtdb_format::census::CensusRegister;
-use rtdb_store::memory::MemoryStore;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -143,8 +142,7 @@ fn evidence() -> LossEvidence {
 }
 
 fn harness(effects: &rtdb_effects::Effects) -> (Arc<QuietHeads>, Arc<LifecycleActs>) {
-    let store = Arc::new(MemoryStore::default());
-    let records = ControlRecords::new(store);
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let heads = Arc::new(QuietHeads::new(Arc::clone(effects.monotonic())));
     let acts = Arc::new(LifecycleActs::new(
         Cell::new("c"),

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use rtdb_effects::WallClock;
-use rtdb_store::{Condition as StoreCondition, ObjectStore, PutOutcome, register::{Cell, Pool, RegisterStore, Tagged, decode_envelope, encode_envelope}, directory::Registers};
+use rtdb_blob::{RegisterSpace, Tag};
+use rtdb_store::{register::{CasOutcome, Cell, Pool, RegisterStore, Tagged, decode_envelope, encode_envelope}, directory::Registers};
 use crate::records::ControlFamily;
 use rtdb_trust::{
     admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin},
@@ -131,8 +132,13 @@ pub struct GrantRoots {
 }
 
 impl GrantRoots {
-    pub fn new(store: Arc<dyn ObjectStore>) -> Self {
-        Self { registers: Registers::new(store) }
+    pub fn new(space: RegisterSpace) -> Self {
+        Self { registers: Registers::new(space) }
+    }
+
+    #[cfg(test)]
+    fn in_memory() -> Self {
+        Self { registers: Registers::in_memory() }
     }
 
     fn admin<'a>(&'a self, pool: &'a Pool) -> TrustRootAdmin<PoolRegister<'a>> {
@@ -165,25 +171,26 @@ struct PoolRegister<'a> {
 }
 
 impl RootRegisterWrite for PoolRegister<'_> {
-    type Tag = StoreCondition;
+    /// The tag the register held when read; `None` while it holds no roots, so the first publication creates it.
+    type Tag = Option<Tag>;
 
-    async fn current(&self) -> Result<Held<StoreCondition>> {
+    async fn current(&self) -> Result<Held<Option<Tag>>> {
         let held = GrantRootRegisters::new(self.grants.registers.objects()).current(self.pool).await?;
         Ok(held.map_or_else(
-            || Held::new(RootSet::genesis(), StoreCondition::Absent),
-            |held| Held::new(held.value, StoreCondition::Matches(held.tag)),
+            || Held::new(RootSet::genesis(), None),
+            |held| Held::new(held.value, Some(held.tag)),
         ))
     }
 
-    async fn publish(&self, successor: Successor<StoreCondition>) -> Result<()> {
-        let (value, condition) = successor.into_parts();
-        match self.grants.registers.objects().put_if(
+    async fn publish(&self, successor: Successor<Option<Tag>>) -> Result<()> {
+        let (value, observed) = successor.into_parts();
+        match self.grants.registers.objects().cas(
             &GrantRootRegisters::key(self.pool)?,
+            observed.as_ref(),
             GrantRootRegisters::encode(&value)?,
-            condition,
         ).await? {
-            PutOutcome::Applied(_) => Ok(()),
-            PutOutcome::Conflict => Err(Anomaly::new(
+            CasOutcome::Applied(_) => Ok(()),
+            CasOutcome::Conflict => Err(Anomaly::new(
                 AnomalyCategory::Busy,
                 "rtdb.cell/grant-root-write",
                 "Grant root register changed concurrently",
@@ -195,7 +202,6 @@ impl RootRegisterWrite for PoolRegister<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::memory::MemoryStore;
     use rtdb_trust::{
         capability::{Coverage, LabelCoverage, PoolSigner, RootCeiling, RootRule, RootTransition},
         rights::{Right, RightSet},
@@ -216,7 +222,7 @@ mod tests {
 
     #[tokio::test]
     async fn operator_edits_publish_only_registration_widening_and_removal() {
-        let grants = GrantRoots::new(Arc::new(MemoryStore::default()));
+        let grants = GrantRoots::in_memory();
         let pool = Pool::new("pool");
         let rotations = GrantRotations::new(grants.registers.clone(), pool.clone());
         let database_id = [8; 16];
@@ -265,7 +271,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_admin_updates_publish_only_the_winning_version_to_the_pool_feed() {
-        let grants = GrantRoots::new(Arc::new(MemoryStore::default()));
+        let grants = GrantRoots::in_memory();
         let pool = Pool::new("pool");
         let rotations = GrantRotations::new(grants.registers.clone(), pool.clone());
         let register = |name: &str| RootTransition::Register {
@@ -302,7 +308,7 @@ mod tests {
 
     #[tokio::test]
     async fn pool_signer_rotation_publishes_the_version_that_refuses_old_chains() {
-        let grants = GrantRoots::new(Arc::new(MemoryStore::default()));
+        let grants = GrantRoots::in_memory();
         let pool = Pool::new("pool");
         let rotations = GrantRotations::new(grants.registers.clone(), pool.clone());
         let cell_name = CellName::try_from("cell".to_owned()).unwrap();
@@ -329,15 +335,11 @@ mod tests {
 
     #[tokio::test]
     async fn root_set_format_refuses_the_previous_snapshot() {
-        let store = RegisterStore::new(std::sync::Arc::new(MemoryStore::default()));
+        let store = RegisterStore::in_memory();
         let pool = Pool::new("p");
         let legacy = Snapshot { write_id: Uuid::new_v4(), roots: RootSet::genesis() };
         store
-            .put_if(
-                &GrantRootRegisters::key(&pool).unwrap(),
-                encode_envelope(3, &legacy).unwrap(),
-                rtdb_store::Condition::Absent,
-            )
+            .create(&GrantRootRegisters::key(&pool).unwrap(), encode_envelope(3, &legacy).unwrap())
             .await
             .unwrap();
         let error = GrantRootRegisters { store: &store }.current(&pool).await.err().unwrap();

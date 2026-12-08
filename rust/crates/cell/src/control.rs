@@ -152,13 +152,14 @@ impl ControlPlane {
     /// `dialer` presents the process's control pool certificate; nodes refuse control-only acts
     /// from any other pool.
     pub fn new(
-        store: Arc<dyn rtdb_store::ObjectStore>,
+        registers: rtdb_blob::RegisterSpace,
         cell: Cell,
         dialer: Dialer,
         _monotonic: Arc<dyn rtdb_effects::Monotonic>,
         wall: Arc<dyn WallClock>,
     ) -> Arc<Self> {
-        let registers = Registers::new(store.clone());
+        let grant_roots = crate::grant_roots::GrantRoots::new(registers.clone());
+        let registers = Registers::new(registers);
         let edge = Arc::new(CellRouter::new(registers.clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let dispatcher = Arc::new(ControlDispatcher { edge: Arc::clone(&edge), dialer: dialer.clone() });
         let desk = LifecycleDesk::new(
@@ -170,7 +171,7 @@ impl ControlPlane {
             dispatcher,
         );
         Arc::new(Self {
-            grant_roots: crate::grant_roots::GrantRoots::new(store),
+            grant_roots,
             edge,
             wall,
             control: RouteControl { registers, cell },
@@ -732,7 +733,7 @@ async fn same_domain(registers: &Registers, from: &Pool, to: &Pool) -> Result<()
 }
 
 async fn served_domain(registers: &Registers, pool: &Pool) -> Result<Domain> {
-    let records = ControlRecords::new(Arc::clone(registers.shared().objects().store()));
+    let records = ControlRecords::on(registers.shared().objects().clone());
     records.pool_domain(pool).await?.ok_or_else(|| {
         Anomaly::new(
             AnomalyCategory::Unavailable,
@@ -756,10 +757,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_move_between_pools_of_different_storage_domains_is_refused() {
-        use rtdb_store::memory::MemoryStore;
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
-        let records = ControlRecords::new(Arc::clone(registers.shared().objects().store()));
+        let records = ControlRecords::on(registers.shared().objects().clone());
         records.bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();
         records.bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();
         records.bind_pool_domain(&green, &Domain::new("d2")).await.unwrap();

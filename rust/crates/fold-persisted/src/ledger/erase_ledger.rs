@@ -881,7 +881,7 @@ mod tests {
     async fn erasure_reader_refreshes_incrementally_and_remasks_moved_ancestors() {
         let store = Arc::new(rtdb_store::memory::MemoryStore::default());
         let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-        let marks = MaskingMarks::new(Registers::new(Arc::clone(&store) as Arc<dyn rtdb_store::ObjectStore>), "test".into(), clock);
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
         let (parent, child) = (Uuid::from_u128(60), Uuid::from_u128(61));
         let docs = TableRef::new("public", "docs");
         let first = Iid([1; 16]);

@@ -519,7 +519,7 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
         keyrings: rtdb_keys::memory::boot_clock_keyrings(),
     };
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
-    let registers = rtdb_cell::registers::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default()));
+    let registers = rtdb_cell::registers::Registers::in_memory();
     let seat = rtdb_host::process::PoolSeat {
         registers: &registers,
         pool: &rtdb_store::register::Pool::new("pool-a"),

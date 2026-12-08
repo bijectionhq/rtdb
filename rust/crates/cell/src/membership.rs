@@ -13,7 +13,8 @@ use rtdb_store::register::{Millis, NodeId, Pool};
 use crate::records::{ControlRecords, MemberRecord, PoolSnapshotRecord};
 use crate::registers::Registers;
 use crate::registers::ring_position;
-use rtdb_store::{Tag, TaggedRead};
+use rtdb_blob::Tag;
+use rtdb_store::register::TaggedRead;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
@@ -414,7 +415,6 @@ pub(crate) fn interval(every: Duration) -> tokio::time::Interval {
 #[cfg(test)]
 mod tests {
     use rtdb_identity::local::LocalAuthority;
-    use rtdb_store::memory::MemoryStore;
     use crate::records::MemberRole;
 
     use super::*;
@@ -468,7 +468,7 @@ mod tests {
         let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let records = registers.control_records();
         let pool = Pool::new("pool");
         let now = wall.now().as_millis().max(0);
@@ -494,7 +494,7 @@ mod tests {
         let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let records = registers.control_records();
         let pool = Pool::new("pool");
         let now = wall.now().as_millis().max(0);
@@ -600,7 +600,7 @@ mod tests {
 
     #[tokio::test]
     async fn placement_uses_new_advertised_pressure_while_background_ownership_stays_stable() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let records = registers.control_records();
         let wall = rtdb_effects::system::wall();
         let edge = crate::routing::CellRouter::new(registers.clone(), rtdb_store::register::Cell::new("c"),
@@ -641,7 +641,7 @@ mod tests {
 
     #[tokio::test]
     async fn membership_keeps_one_version_and_ranks_without_rereading_the_store() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let records = registers.control_records();
         let pool = Pool::new("p");
         let node = NodeId::new("node");

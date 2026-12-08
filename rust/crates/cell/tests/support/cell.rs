@@ -40,7 +40,6 @@ pub(crate) use rtdb_format::census::CensusRegister;
 pub(crate) use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 pub(crate) use rtdb_log::{DatabaseLog, PoolLog};
 pub(crate) use rtdb_source_state::{ApplyStatus, Cursor, MapperSpec, SourceBinding, SourceKindId};
-pub(crate) use rtdb_store::memory::MemoryStore;
 pub(crate) use rtdb_store::register::{Cell, Db, NodeId, Pool};
 pub(crate) use rtdb_tx::ingest::{
     IngestPort, SourceHealthState, SourceRunHandle, SourceRuntime,
@@ -165,15 +164,13 @@ impl FakeStorage {
                         Duration::from_secs(5 * 60),
                         rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
                     ),
-                    registers: rtdb_store::directory::Registers::new(Arc::new(
-                        rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers),
-                    )),
+                    registers: rtdb_store::directory::Registers::new(spaces.registers),
                     incidents: Arc::clone(&incidents),
                     terminals: None,
                 },
             ));
             let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-                rtdb_store::directory::Registers::new(Arc::new(MemoryStore::default())),
+                rtdb_store::directory::Registers::in_memory(),
                 domain.as_str().to_owned(),
                 Arc::clone(units.keys().clock()),
             );
@@ -762,7 +759,7 @@ pub fn node(
 }
 
 pub fn registers() -> Registers {
-    Registers::new(Arc::new(MemoryStore::default()))
+    Registers::in_memory()
 }
 
 pub fn pool(name: &str) -> Pool {

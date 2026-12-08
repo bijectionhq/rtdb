@@ -118,7 +118,7 @@ fn fixture() -> (Fixture, Arc<UnitStore>) {
         options,
         families,
         units,
-        rtdb_store::directory::Registers::new(Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers))),
+        rtdb_store::directory::Registers::new(spaces.registers),
         Arc::new(rtdb_observe::reclaim::ReclaimIncidents::default()),
         Arc::new(NoopParkedFloor),
     ).with_object_retirement(ObjectRetirement::Provider(Arc::new(retirement)));

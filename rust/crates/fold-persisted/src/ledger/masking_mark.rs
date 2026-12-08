@@ -63,16 +63,13 @@ impl<'a> MaskingMarkRegisters<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use rtdb_store::directory::Registers;
-    use rtdb_store::memory::MemoryStore;
 
     use super::*;
 
     #[tokio::test]
     async fn a_masking_mark_only_moves_forward() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let marks = MaskingMarkRegisters::new(registers.objects());
         let db = Db(uuid::Uuid::from_u128(1));
         assert_eq!(marks.masking_mark("blue", db).await.unwrap(), None);

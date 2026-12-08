@@ -21,7 +21,8 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_effects::WallClock;
 use rtdb_store::register::{NodeId, Pool};
-use rtdb_store::{PutOutcome, Tag};
+use rtdb_blob::Tag;
+use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -175,7 +176,7 @@ impl MembershipAgent {
     /// Executes one conditional advertisement step against `member/<pool>/<node>`.
     ///
     /// - Writes conditional on our own last observed [`Tag`] (or `Absent` on first write / rejoin).
-    /// - On `PutOutcome::Conflict`, reads the key to distinguish a PRESENT foreign writer from an
+    /// - On `CasOutcome::Conflict`, reads the key to distinguish a PRESENT foreign writer from an
     ///   ABSENT deleted/expired record:
     ///   - PRESENT foreign record -> terminal [`PresenceState::Displaced`].
     ///   - ABSENT record (e.g. deleted after expiry by `expire_stale_members`) -> re-registers via
@@ -197,17 +198,17 @@ impl MembershipAgent {
         let record = self.build_record(now);
         let reg = self.records.members();
         let outcome = match reg.cas(&key, last_tag.as_ref(), &record).await {
-            Ok(PutOutcome::Applied(tag)) => {
+            Ok(CasOutcome::Applied(tag)) => {
                 RenewWriteOutcome::Applied { tag, expires_at_millis: record.expires_at_millis }
             }
-            Ok(PutOutcome::Conflict) => match reg.read(&key).await {
+            Ok(CasOutcome::Conflict) => match reg.read(&key).await {
                 Ok(Some(existing)) if existing.value.node == self.node && existing.value.instance == self.instance => {
                     match reg.cas(&key, Some(&existing.tag), &record).await {
-                        Ok(PutOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
+                        Ok(CasOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
                             tag,
                             expires_at_millis: record.expires_at_millis,
                         },
-                        Ok(PutOutcome::Conflict) => match reg.read(&key).await {
+                        Ok(CasOutcome::Conflict) => match reg.read(&key).await {
                             Ok(Some(latest)) if latest.value.node == self.node && latest.value.instance == self.instance => {
                                 RenewWriteOutcome::ConflictOwnPresent {
                                     tag: latest.tag,
@@ -252,11 +253,11 @@ impl MembershipAgent {
                         "Expired member record was deleted; attempting Absent-CAS rejoin"
                     );
                     match reg.cas(&key, None, &record).await {
-                        Ok(PutOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
+                        Ok(CasOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
                             tag,
                             expires_at_millis: record.expires_at_millis,
                         },
-                        Ok(PutOutcome::Conflict) => match reg.read(&key).await {
+                        Ok(CasOutcome::Conflict) => match reg.read(&key).await {
                             Ok(Some(existing)) if existing.value.node == self.node && existing.value.instance == self.instance => {
                                 RenewWriteOutcome::ConflictOwnPresent {
                                     tag: existing.tag,
@@ -367,7 +368,6 @@ mod tests {
     use super::*;
     use crate::membership::pool::{MemberStatus, PoolMembership};
     use crate::records::PoolSnapshotRecord;
-    use rtdb_store::memory::MemoryStore;
 
     struct RecordingDrain(AtomicBool);
     #[async_trait]
@@ -379,7 +379,7 @@ mod tests {
 
     #[tokio::test]
     async fn foreign_tag_triggers_terminal_displaced_and_bounded_park_drain() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let pool = Pool::new("p1");
         let node = NodeId::new("n1");
         let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));
@@ -423,7 +423,7 @@ mod tests {
 
     #[tokio::test]
     async fn snapshot_refresher_expires_stale_members_and_pool_membership_answers_three_states() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let pool = Pool::new("p1");
         let stale_node = NodeId::new("dead-node");
         let stale_key = records.member_key(&pool, &stale_node).unwrap();
@@ -476,7 +476,7 @@ mod tests {
 
     #[tokio::test]
     async fn expired_and_deleted_member_rejoins_via_absent_cas_without_draining() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let pool = Pool::new("p1");
         let node = NodeId::new("n1");
         let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));
@@ -569,7 +569,6 @@ mod tests {
             StagePayload, StorageRoot, Tag, UploadToken, error::{Error, Result as BlobResult}, key::ObjectKey,
             memory::MemoryBlobStore,
         };
-        use rtdb_store::register_space::RegisterSpaceStore;
 
         /// A provider leaf that, once armed, applies the next write and loses its reply.
         struct LostReplyStore {
@@ -616,8 +615,7 @@ mod tests {
         let (opened, _) = MemoryBlobStore::new("ns-membership")
             .open_decorated(&StorageRoot::root(), |inner| Arc::new(LostReplyStore { inner, drop_next_put_reply: Arc::clone(&drop_next_put_reply) }))
             .unwrap();
-        let store = Arc::new(RegisterSpaceStore::new(opened.registers));
-        let records = ControlRecords::new(store.clone());
+        let records = ControlRecords::new(opened.registers);
         let pool = Pool::new("p1");
         let node = NodeId::new("n1");
         let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));

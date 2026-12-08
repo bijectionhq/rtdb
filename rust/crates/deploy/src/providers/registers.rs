@@ -4,13 +4,12 @@ use std::sync::Arc;
 
 use rtdb_blob::StorageRoot;
 use rtdb_effects::Effects;
-use rtdb_store::ObjectStore;
 use rtdb_value::error::Result;
 
 use crate::deployment::S3Location;
 
 /// The registers under `location`, with conditional puts.
-pub(super) async fn s3(location: &S3Location, effects: &Effects) -> Result<Arc<dyn ObjectStore>> {
+pub(super) async fn s3(location: &S3Location, effects: &Effects) -> Result<rtdb_blob::RegisterSpace> {
     let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
     let mut cfg = rtdb_s3::S3Config::new(location.bucket.clone());
     cfg.region = aws.region().map(|r| r.as_ref().to_owned());
@@ -21,5 +20,5 @@ pub(super) async fn s3(location: &S3Location, effects: &Effects) -> Result<Arc<d
         Some(prefix) => StorageRoot::parse(prefix)?,
     };
     let opened = cfg.open(creds, rtdb_blob::IoRegion::new(), &storage_root).await?;
-    Ok(Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(opened.registers)))
+    Ok(opened.registers)
 }

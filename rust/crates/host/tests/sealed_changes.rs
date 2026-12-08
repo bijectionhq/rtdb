@@ -36,7 +36,6 @@ use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, placed_roots::ForkCut}
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, writer_seal::VerifiedSeal};
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{register::{Cell, Db, Pool}, directory::registers::terminal::{ScopedTerminalRecord, TerminalDecision, TerminalRecord}};
-use rtdb_store::memory::MemoryStore;
 use fixtures::placed_cell::PlacedCell;
 use rtdb_tx::{
     adapter_request as adapter,
@@ -228,7 +227,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
-    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let registers = Registers::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
         registers.clone(),
@@ -392,7 +391,7 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
-    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let registers = Registers::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
         registers.clone(),
@@ -492,7 +491,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         let clock = clock.clone();
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
-    let directory = Arc::new(MemoryStore::default());
+    let directory = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let registers = Registers::new(directory.clone());
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let pool = Pool::new("pool");
@@ -617,7 +616,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
-    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let registers = Registers::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
         registers.clone(),

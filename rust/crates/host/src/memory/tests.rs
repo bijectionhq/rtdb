@@ -42,7 +42,9 @@ async fn processes_over_one_memory_media_share_registers_objects_and_keys_under_
     let Providers::Node(one) = media.providers("pool-a").await.unwrap() else { panic!("expected node") };
     let Providers::Node(two) = media.providers("pool-a").await.unwrap() else { panic!("expected node") };
     assert_ne!(one.identity.node(), two.identity.node());
-    assert!(Arc::ptr_eq(&one.registers, &two.registers));
+    let shared = rtdb_store::register::RegisterStore::new(one.registers.clone());
+    shared.create("probe", &b"x"[..]).await.unwrap();
+    assert!(rtdb_store::register::RegisterStore::new(two.registers.clone()).get_tagged("probe").await.unwrap().is_some());
     let generation = KeyName { domain: DatabaseId([3; 32]), generation: 1 };
     one.domain.storage.keys.service().create(generation).await.unwrap();
     assert_eq!(two.domain.storage.keys.service().state(generation).await.unwrap(), GenerationState::Live);

@@ -16,8 +16,6 @@ use rtdb_host::providers::{
 use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
 use rtdb_log::keeper::Scale;
 use rtdb_net::{Network, TcpNetwork};
-use rtdb_store::ObjectStore;
-use rtdb_store_fs::LocalStore;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch;
 use tokio_rustls::rustls;
@@ -56,7 +54,7 @@ pub async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effe
     let key_home = key_home(deployment).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
-    let (log, transport) = keepers::open(&identity, Arc::clone(&registers), scale, zones, &effects)?;
+    let (log, transport) = keepers::open(&identity, registers.clone(), scale, zones, &effects)?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
     if let Certification::Renewed(renewal) = &certification {
@@ -215,10 +213,20 @@ pub async fn registers(deployment: &Deployment, effects: &Effects) -> Result<Reg
     Ok(Registers::new(register_store(deployment, effects).await?))
 }
 
-/// The store the cell's registers live in: a local directory, or an S3 bucket with conditional puts.
-pub async fn register_store(deployment: &Deployment, effects: &Effects) -> Result<Arc<dyn ObjectStore>> {
+/// The register space the cell's registers live in: a local provider leaf under the deployment's `registers/`
+/// directory, or an S3 bucket's register space with conditional puts.
+pub async fn register_store(deployment: &Deployment, effects: &Effects) -> Result<rtdb_blob::RegisterSpace> {
     match deployment {
-        Deployment::Local(local) => Ok(Arc::new(LocalStore::open(local.directory.join("registers"), Arc::clone(effects.monotonic()))?)),
+        Deployment::Local(local) => {
+            let dir = local.directory.join("registers");
+            std::fs::create_dir_all(&dir).map_err(|error| {
+                Anomaly::new(AnomalyCategory::Unavailable, "rtdb.deploy/io", format!("{}: {error}", dir.display()))
+            })?;
+            let opened = rtdb_store_fs::FsConfig::new(dir)
+                .open(rtdb_blob::IoRegion::new(), &rtdb_blob::StorageRoot::root())
+                .await?;
+            Ok(opened.registers)
+        }
         Deployment::Cloud(cloud) => registers::s3(&cloud.registers, effects).await,
     }
 }

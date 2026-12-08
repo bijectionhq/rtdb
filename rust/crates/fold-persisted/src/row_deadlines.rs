@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::{RowDeadlineRoots, row::{Armed, FiredPending, Slot, Slots}};
-use rtdb_store::{Condition, register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope}};
+use rtdb_store::register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -220,7 +220,7 @@ impl DeadlinePages<'_> {
     }
 
     async fn create(&self, key: &str, bytes: Bytes) -> Result<()> {
-        if self.objects.put_if(key, bytes.clone(), Condition::Absent).await?.applied().is_none()
+        if self.objects.create(key, bytes.clone()).await?.applied().is_none()
             && self.get(key).await? != bytes
         {
             return Err(invalid("The deadline index page differs from its address"));
@@ -457,7 +457,6 @@ fn invalid(message: &str) -> Anomaly { Anomaly::fault("rtdb.fold/row-deadline-in
 mod tests {
     use super::*;
     use rtdb_log::deadline::row::Edit;
-    use rtdb_store::memory::MemoryStore;
 
     fn row(key: &[u8]) -> RowAddress {
         RowAddress { table: TableRef::new("public", "reservations"), row_key: key.to_vec() }
@@ -465,7 +464,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cold_reader_lists_fired_slots_in_order_until_they_are_acknowledged_or_deleted() {
-        let objects = RegisterStore::new(Arc::new(MemoryStore::default()));
+        let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let pool = Pool::new("pool");
         let db = Db(Uuid::from_u128(1));

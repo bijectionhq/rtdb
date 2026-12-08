@@ -3,7 +3,8 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use rtdb_effects::WallClock;
 use rtdb_identity::{Trust, Usage, PeerPolicy};
-use rtdb_store::{Tag, register::{Millis, Pool}};
+use rtdb_blob::Tag;
+use rtdb_store::register::{Millis, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
@@ -127,7 +128,6 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use rtdb_identity::{Certified, NodeIdentity, PoolAddress, NodeSubject};
     use rtdb_identity::local::LocalAuthority;
-    use rtdb_store::memory::MemoryStore;
     use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
 
@@ -174,7 +174,7 @@ mod tests {
             expires_at_millis: now + 60_000,
         };
         let target = Candidate::of(target_record.clone());
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let records = registers.control_records();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
         let members = std::iter::once(target_record.clone())

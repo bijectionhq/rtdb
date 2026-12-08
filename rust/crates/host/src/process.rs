@@ -188,7 +188,7 @@ fn open_domain(
         }
         None => units,
     };
-    let registers = rtdb_store::directory::Registers::new(Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers)));
+    let registers = rtdb_store::directory::Registers::new(spaces.registers);
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(
         Arc::new(units.clone()),
         Arc::clone(keyrings.lineages()),
@@ -319,7 +319,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
         local_compaction, agent, history_policy,
     } = sections;
-    let registers = Registers::new(Arc::clone(&store));
+    let registers = Registers::new(store.clone());
     let logs = LogkeeperLogs::over(&identity, log, store, limits, scale, keeper_verifier, segment_keys, &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");

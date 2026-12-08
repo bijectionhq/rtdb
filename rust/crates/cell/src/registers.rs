@@ -11,7 +11,8 @@
 
 use std::sync::Arc;
 
-use rtdb_store::{ObjectStore, directory::Registers as SharedRegisters};
+use rtdb_blob::RegisterSpace;
+use rtdb_store::directory::Registers as SharedRegisters;
 use sha2::{Digest, Sha256};
 
 /// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the
@@ -30,14 +31,19 @@ pub struct Registers {
 }
 
 impl Registers {
-    pub fn new(store: Arc<dyn ObjectStore>) -> Self {
-        Self { shared: SharedRegisters::new(store), timer_maps: Arc::default(), timer_notices: Arc::default() }
+    pub fn new(space: RegisterSpace) -> Self { Self::on(SharedRegisters::new(space)) }
+
+    /// The registers of a fresh in-memory provider leaf.
+    pub fn in_memory() -> Self { Self::on(SharedRegisters::in_memory()) }
+
+    fn on(shared: SharedRegisters) -> Self {
+        Self { shared, timer_maps: Arc::default(), timer_notices: Arc::default() }
     }
 
     pub fn shared(&self) -> &SharedRegisters { &self.shared }
 
     pub fn control_records(&self) -> crate::records::ControlRecords {
-        crate::records::ControlRecords::new(Arc::clone(self.shared.objects().store()))
+        crate::records::ControlRecords::on(self.shared.objects().clone())
     }
 
     pub fn timers(&self) -> crate::due_queue::DueRegisters<'_> {

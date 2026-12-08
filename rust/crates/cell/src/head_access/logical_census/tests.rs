@@ -4,7 +4,6 @@ use logkeeper_contract::{Ending, HeadVersion, Lsn, Next, Versioned};
 use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use crate::records::{QuarantineRecord, QuarantineStatus, Resume, ScopeRef, Suspension, SuspensionRecord};
-use rtdb_store::memory::MemoryStore;
 use crate::test_support::placed_cell::PlacedCell;
 use rtdb_tx::transact::{Cell as TxCell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
@@ -30,7 +29,7 @@ impl Fixture {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(database).await;
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), database);
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let access = HeadAccess::new(registers, Arc::new(TestPool(log.pool())), None, Cell::new("cell"));
         let inventory = FootprintInventory::new(cell.storage().clone());
         Self { cell, log, access, inventory }
@@ -457,7 +456,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
     let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
     let objects = Arc::clone(cell.store());
-    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let registers = Registers::in_memory();
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));
     let cell_id = CellId::new("cell").unwrap();
     let scope_of = |pool: &Pool| Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
@@ -634,8 +633,8 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     let tag = match fixture.access.registers.control_records()
         .put_suspension(&Cell::new("cell"), Db(child), None, &suspended).await.unwrap()
     {
-        rtdb_store::PutOutcome::Applied(tag) => tag,
-        rtdb_store::PutOutcome::Conflict => panic!("initial suspension put must apply"),
+        rtdb_store::register::CasOutcome::Applied(tag) => tag,
+        rtdb_store::register::CasOutcome::Conflict => panic!("initial suspension put must apply"),
     };
 
     assert_docs(
@@ -685,7 +684,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert!(matches!(
         fixture.access.registers.control_records()
             .put_suspension(&Cell::new("cell"), Db(child), Some(&tag), &verified).await.unwrap(),
-        rtdb_store::PutOutcome::Applied(_)
+        rtdb_store::register::CasOutcome::Applied(_)
     ));
 
     let changed = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap();

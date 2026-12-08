@@ -179,13 +179,13 @@ async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects)
     let scope = rtdb_identity::PoolAddress::new(arguments.required("cell")?, arguments.required("pool")?)?;
     let pool = rtdb_cell::peer::own_pool(&scope)?;
     let version = arguments.required_number("version")?;
-    let store = providers::register_store(&config.deployment, effects).await?;
-    let records = rtdb_cell::records::ControlRecords::new(store.clone());
+    let space = providers::register_store(&config.deployment, effects).await?;
+    let records = rtdb_cell::records::ControlRecords::new(space.clone());
     if records.pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != config.deployment.domain()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
     let keys = providers::key_home(&config.deployment).await?.due_signing_keys(&scope.cell, &scope.pool)?;
-    rtdb_cell::grant_roots::GrantRoots::new(store).activate_signer(&pool, version, &keys).await
+    rtdb_cell::grant_roots::GrantRoots::new(space).activate_signer(&pool, version, &keys).await
 }
 
 /// `--ready-file`, an absolute path, for a local cell's process only.

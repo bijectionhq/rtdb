@@ -1229,7 +1229,7 @@ mod provider_lanes {
 
         let directory = tempfile::tempdir().unwrap();
         let store = LocalStore::open(directory.path(), rtdb_effects::system::monotonic()).unwrap();
-        let registers = RegisterStore::new(Arc::new(MemoryStore::default()));
+        let registers = RegisterStore::in_memory();
         let staging = ForkStaging::new(&registers, "domain", Db(uuid::Uuid::from_u128(1))).unwrap();
         let attempt = uuid::Uuid::from_u128(2);
         let writer = staging.start(staging.prepare(attempt, 50).await.unwrap()).await.unwrap();

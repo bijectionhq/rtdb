@@ -542,13 +542,12 @@ fn jittered(base: Duration) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::memory::MemoryStore;
 
     #[tokio::test]
     async fn member_identity_stays_on_its_cache_ring_and_publishes_conditionally() {
         let mut options = AgentOptions::default();
         options.cache = Some("cache-life".into());
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let presence = NodePresence::new(
             rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),

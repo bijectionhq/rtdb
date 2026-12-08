@@ -11,8 +11,7 @@ use rtdb_cell::lifecycle::desk::{
 };
 use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, TerminalSealEvidenceRecord};
 use rtdb_cell::standing::{Standing, TerminalDecision};
-use rtdb_store::memory::MemoryStore;
-use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
@@ -79,8 +78,7 @@ impl ActDispatcher for RecordingDispatcher {
 }
 
 fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords) {
-    let store = Arc::new(MemoryStore::default());
-    let records = ControlRecords::new(store);
+    let records = ControlRecords::on(RegisterStore::in_memory());
     let dispatcher = Arc::new(RecordingDispatcher::default());
     let desk = Arc::new(LifecycleDesk::new(
         Cell::new("cell-1"),

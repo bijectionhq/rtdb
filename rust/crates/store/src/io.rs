@@ -5,7 +5,7 @@ use bytes::Bytes;
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
-use crate::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject, UploadStaging, digest_mismatch, wrong_size};
+use crate::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, StoredObject, UploadStaging, digest_mismatch, wrong_size};
 
 /// The byte operations a store performs on its caller's task.
 #[async_trait]
@@ -35,15 +35,6 @@ pub trait ObjectStore: Send + Sync {
 
     /// Fresh bytes and their conditional-write token from the same observation.
     async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>>;
-
-    /// A provider may skip transferring a body when the reader already holds its tag.
-    async fn read_tagged(&self, key: &ObjectKey, known: &Tag) -> Result<TaggedRead> {
-        Ok(match self.get_tagged(key).await? {
-            None => TaggedRead::Missing,
-            Some((_, tag)) if &tag == known => TaggedRead::Unchanged,
-            Some((bytes, tag)) => TaggedRead::Changed(bytes, tag),
-        })
-    }
 
     async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, staging: UploadStaging<'_>) -> Result<PutOutcome>;
 
@@ -104,7 +95,6 @@ impl<S: ObjectStore + ?Sized> ObjectStore for std::sync::Arc<S> {
     async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> { (**self).observe_object(key, read).await }
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> { (**self).get_tail(key, length).await }
     async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> { (**self).get_tagged(key).await }
-    async fn read_tagged(&self, key: &ObjectKey, known: &Tag) -> Result<TaggedRead> { (**self).read_tagged(key, known).await }
     async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, staging: UploadStaging<'_>) -> Result<PutOutcome> { (**self).put_if(key, bytes, condition, staging).await }
     async fn settle_fork_upload(&self, upload: &crate::fork_upload::ForkUpload) -> Result<crate::fork_upload::UploadOutcome> { (**self).settle_fork_upload(upload).await }
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> { (**self).delete_tagged(key, tag).await }

@@ -841,7 +841,6 @@ impl DueReporter for CellDueReporter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::memory::MemoryStore;
     use rtdb_value::id::TableRef;
 
     struct MockExecutor {
@@ -905,7 +904,7 @@ mod tests {
 
     #[tokio::test]
     async fn x7_lease_releases_gate_at_end_only_and_never_wake() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let exec = Arc::new(MockExecutor::default());
         let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records, exec.clone());
         let db = Db(Uuid::from_u128(1));
@@ -936,7 +935,7 @@ mod tests {
 
     #[tokio::test]
     async fn x12_source_probe_wakes_on_pending_discards_superseded_and_backs_off_on_outage() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let exec = Arc::new(MockExecutor::default());
         let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records.clone(), exec.clone());
         let db = Db(Uuid::from_u128(2));
@@ -965,7 +964,7 @@ mod tests {
 
     #[tokio::test]
     async fn amendment_7_row_deadlines_defer_while_suspended_and_fire_after_resume() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let exec = Arc::new(MockExecutor::default());
         let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records, exec.clone());
         let db = Db(Uuid::from_u128(3));
@@ -994,7 +993,7 @@ mod tests {
     fn t34_escalation_requires_non_zero_ceiling_and_caps_attempts() {
         assert!(DueRunnerConfig::new(3, Duration::from_secs(1), Duration::ZERO, 4, Duration::from_secs(1)).is_err());
         let cfg = DueRunnerConfig::new(2, Duration::from_secs(1), Duration::from_secs(30), 4, Duration::from_secs(1)).unwrap();
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let exec = Arc::new(MockExecutor::default());
         let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), cfg, records, exec);
 
@@ -1052,7 +1051,7 @@ mod tests {
         use rtdb_reclaim::{CheckedEnding, DueEvidence};
         use rtdb_value::timestamp::Timestamp;
 
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let exec = Arc::new(MockExecutor::default());
         let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records.clone(), exec);
         let db = Uuid::from_u128(55);

@@ -9,7 +9,6 @@ use rtdb_cell::routing::CellRouter;
 use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_cell::registers::Registers;
-use rtdb_store::memory::MemoryStore;
 use rtdb_cell::records::{MemberRecord, MemberRole, PoolSnapshotRecord};
 use rtdb_cell::records::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -20,7 +19,7 @@ struct Cluster { registers: Registers, cell: Cell, db: Db }
 
 impl Cluster {
     async fn new() -> Self {
-        let cluster = Self { registers: Registers::new(Arc::new(MemoryStore::default())), cell: Cell::new("cell-a"), db: Db(uuid::Uuid::from_u128(7)) };
+        let cluster = Self { registers: Registers::in_memory(), cell: Cell::new("cell-a"), db: Db(uuid::Uuid::from_u128(7)) };
         cluster.bind("pool-a").await;
         cluster
     }

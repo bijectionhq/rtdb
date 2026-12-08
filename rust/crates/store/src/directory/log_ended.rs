@@ -127,7 +127,6 @@ mod tests {
     use logkeeper_contract::{DbId, PoolId, RootBasis};
     use rtdb_value::coord::TerminalCut;
     use crate::directory::registers::terminal::{TerminalDecision, TerminalRecord};
-    use crate::memory::MemoryStore;
 
     use rtdb_log::terminal_memo::TerminalMemo;
     use super::*;
@@ -185,7 +184,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_terminally_sealed_database_is_disposed_only_after_its_drop() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let cell = Cell::new("cell");
         let db = Uuid::from_u128(1);
         let head = decided_head();

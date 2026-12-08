@@ -24,8 +24,9 @@ async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_direc
     let effects = rtdb_effects::system::effects();
 
     let registers = register_store(&deployment, &effects).await.unwrap();
-    let key = rtdb_blob::key::ObjectKey::new("probe").unwrap();
-    registers.put_if(&key, bytes::Bytes::from_static(b"x"), rtdb_store::Condition::Absent, rtdb_store::UploadStaging::Plain).await.unwrap();
+    let registers = rtdb_store::register::RegisterStore::new(registers);
+    registers.create("probe", bytes::Bytes::from_static(b"x")).await.unwrap();
+    assert!(registers.get_tagged("probe").await.unwrap().is_some());
     assert!(directory.path().join("registers").exists());
 
     let home = key_home(&deployment).await.unwrap();

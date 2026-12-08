@@ -3,7 +3,7 @@
 //! record it finds, so a retried act finishes what an earlier attempt began.
 
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_store::PutOutcome;
+use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::{ControlFamily, ControlRecords, NameRecord};
@@ -44,7 +44,7 @@ impl ControlRecords {
             self.claim_route_for(cell, name, pool, Some(db), observed.is_none()).await?;
         }
         if observed.as_ref().and_then(|observed| observed.value.serving()) != Some(db)
-            && self.put_name(pool, name, observed.as_ref(), &NameRecord::bound(db)).await? == PutOutcome::Conflict
+            && self.put_name(pool, name, observed.as_ref(), &NameRecord::bound(db)).await? == CasOutcome::Conflict
         {
             return Err(name_taken(name));
         }
@@ -104,8 +104,8 @@ impl ControlRecords {
             ));
         }
         match self.put_route(cell, name, Some(&route.tag), to).await? {
-            PutOutcome::Applied(_) => Ok(()),
-            PutOutcome::Conflict => Err(Anomaly::new(
+            CasOutcome::Applied(_) => Ok(()),
+            CasOutcome::Conflict => Err(Anomaly::new(
                 AnomalyCategory::Conflict,
                 "rtdb.multi/lifecycle-conflict",
                 format!("{name}'s route moved; retry"),
@@ -118,13 +118,12 @@ impl ControlRecords {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_store::memory::MemoryStore;
     use uuid::Uuid;
 
     use super::*;
 
     fn records() -> (ControlRecords, Cell, Pool) {
-        (ControlRecords::new(Arc::new(MemoryStore::default())), Cell::new("c1"), Pool::new("p1"))
+        (ControlRecords::on(rtdb_store::register::RegisterStore::in_memory()), Cell::new("c1"), Pool::new("p1"))
     }
 
     #[tokio::test]

@@ -293,7 +293,7 @@ impl DifferentialCell {
         ).expect("a unit store opens over the leaf");
         let domain = rtdb_unit_store::crypt::StorageDomain::new("test").unwrap();
         let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-            rtdb_store::directory::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default())),
+            rtdb_store::directory::Registers::in_memory(),
             domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
         );
         let storage = crate::DatabaseOpener::new(crate::OpenerParts {

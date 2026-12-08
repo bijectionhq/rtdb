@@ -35,7 +35,7 @@ use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error, write_error};
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::fork_upload::staging::{WritingForkStaging, staging_pending};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
-use rtdb_store::PutOutcome;
+use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, HEAD_MOVED, NOT_HELD, Result};
 use rtdb_value::timestamp::Timestamp;
@@ -1325,8 +1325,8 @@ pub(crate) async fn keep_parked_fence(
 
 pub(crate) async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
     match registers.control_records().keep_parked_seal(cell, db, kept).await? {
-        PutOutcome::Applied(_) => Ok(()),
-        PutOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
+        CasOutcome::Applied(_) => Ok(()),
+        CasOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
     }
 }
 

@@ -74,6 +74,8 @@ rule PublishRootImage {
 
 rule CreateOnlyRegister {
     -- Create-only register put claims an absent key and refuses if already present.
+    -- A second writer loses even with identical bytes.
+    -- Registers live in the provider's register space, never in its unit space.
     when: RegisterCreateRequested(store, key, tag)
     requires: not store.registers.contains(key)
 

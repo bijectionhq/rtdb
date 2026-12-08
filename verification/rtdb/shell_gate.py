@@ -578,7 +578,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_drop_record_cannot_replace_the_first_deadline(self):
-        conflict = ("PutOutcome::Conflict => self\n                .drops()\n                .read(&key)\n                .await?\n"
+        conflict = ("CasOutcome::Conflict => self\n                .drops()\n                .read(&key)\n                .await?\n"
                     "                .map(|recorded| recorded.value)")
         self.check_rejected_replacements(
             "drop-deadline", "the per-pool drop CAS preserves and returns its first record",
@@ -4405,7 +4405,7 @@ class ShellTests(unittest.TestCase):
         checks = (
             ("the terminal seal writes create-only evidence before the End head seal",
              "self.records.terminal_evidence().create(&key, &evidence).await?",
-             "Ok::<_, Anomaly>(PutOutcome::Applied(Default::default()))?"),
+             "Ok::<_, Anomaly>(CasOutcome::Applied(Default::default()))?"),
             ("missing terminal evidence retries through lifecycle routing",
              " | UnavailableKind::TerminalUnsealed)", ")"),
         )

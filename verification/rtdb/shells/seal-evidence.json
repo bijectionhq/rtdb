@@ -150,7 +150,7 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "the terminal seal writes create-only evidence before the End head seal": "self\\.heads\\.verify_terminal_children\\(db,\\s*&evidence\\)\\.await\\?;[\\s\\S]*?let\\s+key\\s*=\\s*ControlFamily::TerminalSealEvidence\\.key\\(self\\.cell\\.as_str\\(\\),\\s*&\\[&db\\.to_string\\(\\)\\]\\)\\?;\\s*if\\s+let\\s+PutOutcome::Conflict\\s*=\\s*self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s*&evidence\\)\\.await\\?[\\s\\S]*?SealOp::End\\s*\\{\\s*expected_version:\\s*version,\\s*decision\\s*\\}"
+        "the terminal seal writes create-only evidence before the End head seal": "self\\.heads\\.verify_terminal_children\\(db,\\s*&evidence\\)\\.await\\?;[\\s\\S]*?let\\s+key\\s*=\\s*ControlFamily::TerminalSealEvidence\\.key\\(self\\.cell\\.as_str\\(\\),\\s*&\\[&db\\.to_string\\(\\)\\]\\)\\?;\\s*if\\s+let\\s+CasOutcome::Conflict\\s*=\\s*self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s*&evidence\\)\\.await\\?[\\s\\S]*?SealOp::End\\s*\\{\\s*expected_version:\\s*version,\\s*decision\\s*\\}"
       }
     },
     {
@@ -158,7 +158,7 @@
         "rust/crates/store/src/directory/registers/terminal.rs"
       ],
       "require": {
-        "the terminal seal is created once": "pub\\s+async\\s+fn\\s+keep_terminal_seal\\(\\&self,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db,\\s+seal:\\s+\\&TerminalEvidence\\)\\s+\\->\\s+Result<PutOutcome>\\s+\\{\\s+cas_at\\(self\\.store,\\s+\\&Self::terminal_seal_key\\(cell,\\s+db\\)\\?,\\s+None,\\s+seal,\\s+SEAL_REGISTER_FORMAT\\)\\.await"
+        "the terminal seal is created once": "pub\\s+async\\s+fn\\s+keep_terminal_seal\\(\\&self,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db,\\s+seal:\\s+\\&TerminalEvidence\\)\\s+\\->\\s+Result<CasOutcome>\\s+\\{\\s+cas_at\\(self\\.store,\\s+\\&Self::terminal_seal_key\\(cell,\\s+db\\)\\?,\\s+None,\\s+seal,\\s+SEAL_REGISTER_FORMAT\\)\\.await"
       }
     },
     {

@@ -16,8 +16,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{SEAL_REGISTER_FORMAT, cas_at, component, read_at};
-use crate::register::{Cell, Db, Pool, RegisterStore, Tagged};
-use crate::{PutOutcome, Tag};
+use crate::register::{CasOutcome, Cell, Db, Pool, RegisterStore, Tagged};
+use rtdb_blob::Tag;
 
 use logkeeper_contract::{EndCause, Head};
 use rtdb_log::{fence_backed::FenceBacked, terminal_memo::TerminalMemo};
@@ -227,14 +227,14 @@ impl TerminalRegisters<'_> {
         if current.value.record == dropping { return Ok(current.value.dropped()); }
         let record = ScopedTerminalRecord { record: dropping, ..current.value };
         match self.put_terminal(cell, db, Some(&current.tag), &record).await? {
-            PutOutcome::Applied(_) => {}
-            PutOutcome::Conflict => return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, crate::register::OUTCOME_UNKNOWN, "The terminal register moved under a drop; retry")),
+            CasOutcome::Applied(_) => {}
+            CasOutcome::Conflict => return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, crate::register::OUTCOME_UNKNOWN, "The terminal register moved under a drop; retry")),
         }
         Ok(record.dropped())
     }
 
     /// The serving node's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
-    pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &ScopedTerminalRecord) -> Result<PutOutcome> {
+    pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &ScopedTerminalRecord) -> Result<CasOutcome> {
         record.check_retention()?;
         cas_at(self.store, &Self::terminal_key(cell, db)?, observed, record, TERMINAL_REGISTER_FORMAT).await
     }
@@ -250,7 +250,7 @@ impl TerminalRegisters<'_> {
     }
 
     /// Keeps `seal` for `db`'s decision, create-only: a racing decider's kept seal stands.
-    pub async fn keep_terminal_seal(&self, cell: &Cell, db: Db, seal: &TerminalEvidence) -> Result<PutOutcome> {
+    pub async fn keep_terminal_seal(&self, cell: &Cell, db: Db, seal: &TerminalEvidence) -> Result<CasOutcome> {
         cas_at(self.store, &Self::terminal_seal_key(cell, db)?, None, seal, SEAL_REGISTER_FORMAT).await
     }
 

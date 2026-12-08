@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use logkeeper_contract::{CellId, NodeId as KeeperNodeId, PoolId};
-use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+use rtdb_blob::{RegisterSpace, StorageRoot, memory::MemoryBlobStore};
 use rtdb_effects::Effects;
 use rtdb_identity::{CONTROL_POOL, NodeIdentity, NodeSubject, PoolAddress, Policy, Renewal};
 use rtdb_identity::local::LocalAuthority;
@@ -18,8 +18,6 @@ use rtdb_log::CellLimits;
 use rtdb_log::keeper::subject::LogkeeperSubjectCodec;
 use rtdb_log::memory::{KeeperPorts, KeeperSet};
 use rtdb_net::{MemoryNetwork, Network};
-use rtdb_store::ObjectStore;
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_rustls::rustls::{self, pki_types::CertificateDer};
@@ -46,12 +44,12 @@ const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 /// How long a certificate the memory authority issues stays valid; each process renews at a third of it.
 const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 
-/// One cell's shared memory media: the registers store, the storage domain's object store, the in-process keeper set,
+/// One cell's shared memory media: the register space, the storage domain's object store, the in-process keeper set,
 /// the shared memory network, the certificate authority with the cell's public certificate, and the domain's key
 /// service and key home.
 pub struct MemoryMedia {
     effects: Effects,
-    registers: Arc<dyn ObjectStore>,
+    registers: RegisterSpace,
     objects: Arc<MemoryBlobStore>,
     keepers: KeeperSet,
     ports: KeeperPorts,
@@ -79,9 +77,10 @@ impl MemoryMedia {
             Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
             Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key))),
         );
+        let (registers, _) = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers")).open_with_retirement(&StorageRoot::root())?;
         Ok(Self {
             effects,
-            registers: Arc::new(MemoryStore::new()),
+            registers: registers.registers,
             objects: MemoryBlobStore::new(MEMORY_CELL),
             keepers,
             ports,
@@ -155,7 +154,7 @@ impl MemoryMedia {
             effects: self.effects.clone(),
             identity,
             certification,
-            registers: Arc::clone(&self.registers),
+            registers: self.registers.clone(),
             log,
             keeper_verifier: self.ports.verifier(),
             segment_keys: self.key_home.segment_keys().await?,
@@ -184,7 +183,7 @@ impl MemoryMedia {
             effects: self.effects.clone(),
             identity,
             certification,
-            registers: Arc::clone(&self.registers),
+            registers: self.registers.clone(),
             storage,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
             observers: Observers::logged(),
@@ -197,7 +196,7 @@ impl MemoryMedia {
         Providers::Ingress(IngressProviders {
             effects: self.effects.clone(),
             trust: self.authority.trust(),
-            registers: Arc::clone(&self.registers),
+            registers: self.registers.clone(),
             network: Arc::clone(&self.network) as Arc<dyn Network>,
             observers: Observers::logged(),
         })
@@ -210,7 +209,7 @@ impl MemoryMedia {
             effects: self.effects.clone(),
             identity,
             certification,
-            registers: Arc::clone(&self.registers),
+            registers: self.registers.clone(),
             network: Arc::clone(&self.network) as Arc<dyn Network>,
             observers: Observers::logged(),
         }))

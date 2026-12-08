@@ -11,7 +11,7 @@ use rtdb_cell::log_registers::LogRegisters;
 use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, Placement, Scale, Zones};
-use rtdb_store::ObjectStore;
+use rtdb_blob::RegisterSpace;
 use rtdb_store::register::RegisterStore;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
@@ -35,13 +35,13 @@ impl KeeperTransport {
     }
 }
 
-/// Opens the production keeper boundary: keepers are chosen from the hints they advertise in the registers `store`
+/// Opens the production keeper boundary: keepers are chosen from the hints they advertise in the register `space`
 /// under the cell's `zones`, and reached over mTLS presenting `identity`'s certificate. The keepers derive the caller's
 /// key and `{cell, pool}` from it.
 pub(super) fn open(
-    identity: &NodeIdentity, store: Arc<dyn ObjectStore>, scale: Scale, zones: Zones, effects: &Effects,
+    identity: &NodeIdentity, space: RegisterSpace, scale: Scale, zones: Zones, effects: &Effects,
 ) -> Result<(KeeperBoundary, KeeperTransport)> {
-    let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterStore::new(store), Arc::clone(effects.monotonic())));
+    let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterStore::new(space), Arc::clone(effects.monotonic())));
     let cell = CellId::new(identity.scope().cell)
         .ok_or_else(|| Anomaly::incorrect("rtdb.deploy/cell", "The node certificate names no valid cell"))?;
     let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
@@ -100,9 +100,9 @@ mod tests {
             scope: rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
         };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
-        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let space = RegisterStore::in_memory().space().clone();
         let zones = keeper_zones(["a", "b", "c"].map(str::to_owned)).unwrap();
-        let (_boundary, transport) = open(&identity, store, Scale::default(), zones, &rtdb_effects::system::effects()).unwrap();
+        let (_boundary, transport) = open(&identity, space, Scale::default(), zones, &rtdb_effects::system::effects()).unwrap();
         transport.renew(&identity).unwrap();
     }
 }

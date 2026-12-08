@@ -25,7 +25,7 @@ use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
 use rtdb_store::register::{Db, Pool};
 use rtdb_cell::registers::Registers;
-use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
+use rtdb_store::register::CasOutcome;
 use rtdb_cell::due::{Disposition, DuePurpose, DueSet, ReportPosition};
 use rtdb_cell::due_runner::FireOutcome;
 use rtdb_identity::local::LocalAuthority;
@@ -58,7 +58,6 @@ use rtdb_value::coord::DatabaseId;
 use rtdb_cell::databases::{MemberWorkers, WriterDatabases};
 use rtdb_host::config::NodeConfiguration;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_format::derived::KindId;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
@@ -194,11 +193,10 @@ impl Cell {
         let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms())
             .in_cell(CellId::new(CELL).expect("a valid cell name"))
             .expect("fresh keepers take a cell");
-        let objects: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let register_store = rtdb_store::register::RegisterStore::new(objects.clone());
+        let register_store = rtdb_store::register::RegisterStore::in_memory();
         Self {
             keepers,
-            registers: Registers::new(objects.clone()),
+            registers: Registers::new(register_store.space().clone()),
             register_store,
             authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
             objects: rtdb_blob::memory::MemoryBlobStore::new("objects"),
@@ -648,17 +646,17 @@ impl RegisterStore for HeadRegisters {
 
     fn put<'a>(&'a self, key: &'a str, bytes: bytes::Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
         Box::pin(async move {
-            let expect = match condition {
-                Condition::Absent => RegisterCondition::Absent,
-                Condition::Matches(tag) => RegisterCondition::Matches(rtdb_store::Tag::new(tag.0)),
-            };
             let record = rtdb_log::scoped_head::decode_head_record(&bytes).expect("a head register holds a head record");
-            match self.store.put_if(key, bytes, expect).await.map_err(register_error)? {
-                PutOutcome::Applied(tag) => {
+            let outcome = match condition {
+                Condition::Absent => self.store.create(key, bytes).await,
+                Condition::Matches(tag) => self.store.replace(key, &rtdb_blob::Tag::new(tag.0), bytes).await,
+            };
+            match outcome.map_err(register_error)? {
+                CasOutcome::Applied(tag) => {
                     self.cases.lock().unwrap().applied.push(record);
                     Ok(Tag(tag.entity_tag().unwrap().to_owned()))
                 }
-                PutOutcome::Conflict => {
+                CasOutcome::Conflict => {
                     self.cases.lock().unwrap().lost.push(record);
                     Err(RegisterError::Lost)
                 }

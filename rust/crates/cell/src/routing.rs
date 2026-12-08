@@ -9,7 +9,8 @@ use logkeeper_contract::KeyDigest;
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use rtdb_effects::WallClock;
-use rtdb_store::{PutOutcome, Tag, register::{Cell, Db, Millis, Pool, Tagged}};
+use rtdb_blob::Tag;
+use rtdb_store::register::{CasOutcome, Cell, Db, Millis, Pool, Tagged};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::Outcome;
@@ -298,8 +299,8 @@ impl RouteControl {
             .put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), pool)
             .await?
         {
-            PutOutcome::Applied(_) => Ok(()),
-            PutOutcome::Conflict => Err(Anomaly::new(
+            CasOutcome::Applied(_) => Ok(()),
+            CasOutcome::Conflict => Err(Anomaly::new(
                 AnomalyCategory::Conflict,
                 "rtdb.multi/lifecycle-conflict",
                 format!("{name}'s route moved; retry"),
@@ -323,12 +324,11 @@ mod tests {
     use super::*;
     use crate::records::{MemberRole, PoolSnapshotRecord, RouteRecord};
     use rtdb_store::register::NodeId;
-    use rtdb_store::memory::MemoryStore;
     use uuid::Uuid;
 
     #[tokio::test]
     async fn routing_port_resolves_routes_and_format_filtered_candidates() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let cell = Cell::new("c1");
         let name = DatabaseName::parse("orders").unwrap();
         let route_key = records.route_key(&cell, &name).unwrap();

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use rtdb_history::lineage::ForkFilter;
 use rtdb_store::register::{Db, Pool};
-use rtdb_store::PutOutcome;
+use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use rtdb_format::census::CensusRegister;
@@ -171,8 +171,8 @@ impl LifecycleActs {
             self.on_writer_locked(db, tenancy, |seat| self.heads.bind_source(db, bind, seat)).await?;
         }
         match self.records.create_named(&self.cell, db, &named).await? {
-            PutOutcome::Applied(_) => {}
-            PutOutcome::Conflict => {
+            CasOutcome::Applied(_) => {}
+            CasOutcome::Conflict => {
                 let bound = self.records.binding(&self.cell, db).await?;
                 if bound.as_ref().is_none_or(|bound| {
                     bound.name != named.name || bound.class != named.class || bound.fork_source != named.fork_source
@@ -299,8 +299,8 @@ impl LifecycleActs {
             ..NamedRecord::new(child.to_string())
         };
         match self.records.create_named(&self.cell, child, &named).await? {
-            PutOutcome::Applied(_) => {}
-            PutOutcome::Conflict => {
+            CasOutcome::Applied(_) => {}
+            CasOutcome::Conflict => {
                 let bound = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
                 if bound.as_ref().is_none_or(|bound| {
                     bound.fork_source != named.fork_source || bound.feed_key != expected_feed_key
@@ -426,8 +426,8 @@ impl LifecycleActs {
             ..NamedRecord::new(child.to_string())
         };
         match self.records.create_named(&self.cell, child, &named).await? {
-            PutOutcome::Applied(_) => {}
-            PutOutcome::Conflict => {
+            CasOutcome::Applied(_) => {}
+            CasOutcome::Conflict => {
                 let recorded = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
                 if recorded.as_ref().is_none_or(|record| {
                     record.feed_key != expected_feed_key || record.fork_source != Some(expected_source)
@@ -463,8 +463,8 @@ impl LifecycleActs {
             None => {
                 let claim = ForkDisposition::Discarding { order, fence: None };
                 match self.records.put_fork_disposition(&self.pool, child, None, &claim).await? {
-                    PutOutcome::Applied(tag) => (Some(tag), None),
-                    PutOutcome::Conflict => {
+                    CasOutcome::Applied(tag) => (Some(tag), None),
+                    CasOutcome::Conflict => {
                         return Err(Anomaly::new(
                             AnomalyCategory::Busy,
                             "rtdb.multi/fork-disposition",
@@ -521,8 +521,8 @@ impl LifecycleActs {
 
         let finished = ForkDisposition::Discarded { order, fence: fence.clone() };
         match self.records.put_fork_disposition(&self.pool, child, prior_tag.as_ref(), &finished).await? {
-            PutOutcome::Applied(_) => {}
-            PutOutcome::Conflict => {
+            CasOutcome::Applied(_) => {}
+            CasOutcome::Conflict => {
                 let latest = self.records.fork_disposition(&self.pool, child).await?.map(|t| t.value);
                 if latest != Some(finished) {
                     return Err(Anomaly::new(
@@ -645,7 +645,7 @@ impl LifecycleActs {
             evidence.retain_until_micros = Some(until);
         }
         let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
-        if let PutOutcome::Conflict = self.records.terminal_evidence().create(&key, &evidence).await? {
+        if let CasOutcome::Conflict = self.records.terminal_evidence().create(&key, &evidence).await? {
             let recorded = self.records.terminal_evidence().read(&key).await?.map(|tagged| tagged.value);
             if recorded.as_ref().is_none_or(|recorded| recorded.digest() != evidence_digest) {
                 return Err(ended(db));

@@ -2,10 +2,9 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
 use rtdb_fold_persisted::placed_roots::ColdImage;
-use rtdb_store::{Condition, ObjectStore};
 use crate::records::{ForkDisposition, ForkName, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
 use rtdb_store::directory::registers::terminal::TerminalRegisters;
-use rtdb_store::memory::MemoryStore;
+use rtdb_store::register::RegisterStore;
 use crate::test_support::{cell_logs::CellLogs, placed_cell::PlacedCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DatabaseOpener, WriterHandle};
@@ -37,8 +36,8 @@ impl WriterDatabases for TestDatabases {
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
 }
 
-async fn keys(store: &MemoryStore) -> BTreeSet<String> {
-    store.list(None).await.unwrap().into_iter().map(|object| object.key.to_string()).collect()
+async fn keys(store: &RegisterStore) -> BTreeSet<String> {
+    store.list_all("").await.unwrap().into_iter().collect()
 }
 
 #[tokio::test]
@@ -47,8 +46,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let cell = Cell::new(scope.cell.as_str());
     let pool = Pool::new(scope.pool.as_str());
     let former = Pool::new("former");
-    let store = Arc::new(MemoryStore::default());
-    let registers = Registers::new(store.clone());
+    let store = RegisterStore::in_memory();
+    let registers = Registers::new(store.space().clone());
     let shared = registers.shared();
     let cell_fixture = PlacedCell::reclaiming_in(Arc::new(|| Timestamp(0)), shared.clone());
     let objects = shared.objects();
@@ -80,7 +79,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         TerminalRegisters::terminal_seal_key(&cell, db).unwrap(),
         TerminalRegisters::terminal_key(&cell, db).unwrap(),
     ] {
-        objects.put_if(&key, vec![1_u8], Condition::Absent).await.unwrap();
+        objects.create(&key, vec![1_u8]).await.unwrap();
     }
     for location in [&former, &pool] {
         registers.control_records().index_name(&cell, db, location, name).await.unwrap();
@@ -110,7 +109,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     lineage::close_edge(storage.store().as_ref(), db.0, child).await.unwrap();
     assert_eq!(runner.dispose_until(ended).await.unwrap(), None);
     before.extend(keys(&store).await);
-    let restarted = Registers::new(store.clone());
+    let restarted = Registers::new(store.space().clone());
     let work = restarted.timers().due(&pool, &retire.prefix(), 0, 10).await.unwrap().pop().unwrap();
     assert_eq!(work.marker, retire);
     restarted.fire_register_disposal(&cell, &pool, &retire.key()).await.unwrap();
@@ -185,8 +184,7 @@ mod drop_record_tests {
 
     use logkeeper_contract::{BoxFuture, Clock, NoRoots, ReadResult, Refusal, Scope, Witnessed as KeeperWitnessed};
     use rtdb_log::{CellLimits, DatabaseLog, KeeperTime, memory::KeeperCell};
-    use rtdb_store::register::{Db, Pool};
-    use rtdb_store::memory::MemoryStore;
+    use rtdb_store::register::{Db, Pool, RegisterStore};
 
     use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
     use crate::control::RETRY_FOR;
@@ -207,7 +205,7 @@ mod drop_record_tests {
 
     #[tokio::test]
     async fn a_drop_record_waits_for_the_witnessed_deadline_plus_the_retry_window() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
@@ -242,8 +240,8 @@ mod drop_record_tests {
 
     #[tokio::test]
     async fn drop_expiry_marker_matches_collection_deadline_and_rebuilds_from_the_durable_shard_index() {
-        let store = Arc::new(MemoryStore::default());
-        let registers = Registers::new(store.clone());
+        let space = RegisterStore::in_memory().space().clone();
+        let registers = Registers::new(space.clone());
         let pool = Pool::new("p");
         let other_pool = Pool::new("other");
         let db = Db(uuid::Uuid::from_u128(1));
@@ -262,7 +260,7 @@ mod drop_record_tests {
         assert_eq!(next, Some(expiry.at));
         assert_eq!(expiry.at, 10 + crate::lifecycle::millis(RETRY_FOR) + 1);
 
-        let restarted = Registers::new(store);
+        let restarted = Registers::new(space);
         let rebuilt = restarted.timers().rebuild(&pool, &expiry.prefix()).await.unwrap();
         assert_eq!(rebuilt.into_iter().map(|work| work.marker).collect::<Vec<_>>(), vec![expiry.clone()]);
         assert_eq!(restarted.timers().markers_of(&pool, &db.to_string()).await.unwrap(), vec![expiry]);

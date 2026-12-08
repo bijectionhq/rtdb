@@ -26,7 +26,7 @@ use rtdb_host::{
     spec::{NodeSections, ProcessSpec, Role},
 };
 use rtdb_log::memory::KeeperMedia;
-use rtdb_store::{Condition, register::RegisterStore};
+use rtdb_store::register::RegisterStore;
 use support::CellMedia;
 
 fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> ProcessSpec {
@@ -151,8 +151,8 @@ fn generic_reducer_shrinks_step_sequences_preserving_original_failure() {
 fn register_put_lose_ack_commits_storage_and_records_trace_outcome() {
     let plan = FaultPlan::empty().with_call_rule(CallRule {
         process: Some(ProcessIdentity::new("node-1")),
-        domain: "store".into(),
-        operation: Some("put_if".into()),
+        domain: "blob".into(),
+        operation: Some("create".into()),
         detail: None,
         occurrence: Occurrence::At(0),
         fault: CallFault::LoseAck,
@@ -164,16 +164,16 @@ fn register_put_lose_ack_commits_storage_and_records_trace_outcome() {
         let Providers::Node(providers) = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap() else {
             panic!("expected node providers");
         };
-        let registers = RegisterStore::new(Arc::clone(&providers.registers));
-        let err = registers.put_if(head_key, payload.clone(), Condition::Absent).await.unwrap_err();
-        assert!(err.to_string().contains("rtdb.store/ack-lost"), "{err}");
+        let registers = RegisterStore::new(providers.registers.clone());
+        let err = registers.create(head_key, payload.clone()).await.unwrap_err();
+        assert!(err.to_string().contains("rtdb.blob/ack-lost"), "{err}");
         let observed = registers.get_tagged(head_key).await.unwrap().expect("put committed before ack loss");
         assert_eq!(observed.0, payload);
     });
     assert!(cell.trace().iter().any(|entry| {
         entry.process.as_str() == "node-1"
-            && entry.domain == "store"
-            && entry.operation == "put_if"
+            && entry.domain == "blob"
+            && entry.operation == "create"
             && entry.outcome == TraceOutcome::LoseAck
     }));
 }
@@ -222,8 +222,8 @@ fn identical_seed_and_fault_plan_reproduce_identical_decision_traces() {
             let Providers::Node(providers) = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap() else {
                 panic!("expected node providers");
             };
-            let registers = RegisterStore::new(Arc::clone(&providers.registers));
-            let _ = registers.put_if("sim/key", Bytes::from_static(b"v1"), Condition::Absent).await.unwrap();
+            let registers = RegisterStore::new(providers.registers.clone());
+            let _ = registers.create("sim/key", Bytes::from_static(b"v1")).await.unwrap();
             let _ = registers.get_tagged("sim/key").await.unwrap();
         });
         cell.trace()

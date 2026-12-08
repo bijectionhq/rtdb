@@ -7,7 +7,6 @@
 //! format-version segment (each record's format lives only in its register envelope).
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 use std::time::Duration;
 
 pub use rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND;
@@ -18,7 +17,8 @@ use rtdb_store::register::{
     DEFAULT_CAS_BUDGET, GrantClass, Owner, Register, RegisterFamily, RegisterKey, RegisterPrefix,
     RegisterStore, ScopeKind, Tagged, UpdateAction, UpdateOutcome, WriteDiscipline,
 };
-use rtdb_store::{ObjectStore, PutOutcome, Tag};
+use rtdb_blob::{RegisterSpace, Tag};
+use rtdb_store::register::{CasOutcome, TaggedRead};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -1121,8 +1121,8 @@ pub struct ControlRecords {
 }
 
 impl ControlRecords {
-    pub fn new(store: Arc<dyn ObjectStore>) -> Self {
-        Self { store: RegisterStore::new(store) }
+    pub fn new(space: RegisterSpace) -> Self {
+        Self { store: RegisterStore::new(space) }
     }
 
     pub fn on(store: RegisterStore) -> Self { Self { store } }
@@ -1180,7 +1180,7 @@ impl ControlRecords {
                 None => reg.create(&key, incident).await?,
                 Some(current) => reg.cas(&key, Some(&current.tag), incident).await?,
             };
-            if let PutOutcome::Applied(_) = outcome {
+            if let CasOutcome::Applied(_) = outcome {
                 return Ok(());
             }
         }
@@ -1193,7 +1193,7 @@ impl ControlRecords {
         db: Db,
         current: &Tagged<QuarantineRecord>,
         status: QuarantineStatus,
-    ) -> Result<PutOutcome> {
+    ) -> Result<CasOutcome> {
         self.quarantines()
             .cas(
                 &self.quarantine_key(cell, db)?,
@@ -1224,8 +1224,8 @@ impl ControlRecords {
     pub async fn record_drop(&self, pool: &Pool, db: Db, record: &DropRecord) -> Result<DropRecord> {
         let key = self.drop_key(pool, db)?;
         match self.drops().create(&key, record).await? {
-            PutOutcome::Applied(_) => Ok(record.clone()),
-            PutOutcome::Conflict => self
+            CasOutcome::Applied(_) => Ok(record.clone()),
+            CasOutcome::Conflict => self
                 .drops()
                 .read(&key)
                 .await?
@@ -1249,16 +1249,16 @@ impl ControlRecords {
     }
 
     /// Keeps `seal` for `db`, replacing an earlier epoch's park seal; a racing/newer write conflicts.
-    pub async fn keep_parked_seal(&self, cell: &Cell, db: Db, seal: &ParkedSeal) -> Result<PutOutcome> {
+    pub async fn keep_parked_seal(&self, cell: &Cell, db: Db, seal: &ParkedSeal) -> Result<CasOutcome> {
         let key = self.parked_seal_key(cell, db)?;
         let reg = self.parked_seals();
         let observed = reg.read(&key).await?;
         if let Some(kept) = &observed {
             if kept.value == *seal {
-                return Ok(PutOutcome::Applied(kept.tag.clone()));
+                return Ok(CasOutcome::Applied(kept.tag.clone()));
             }
             if kept.value.writer_epoch() >= seal.writer_epoch() {
-                return Ok(PutOutcome::Conflict);
+                return Ok(CasOutcome::Conflict);
             }
         }
         reg.cas(&key, observed.as_ref().map(|kept| &kept.tag), seal).await
@@ -1321,7 +1321,7 @@ impl ControlRecords {
         db: Db,
         prior: Option<&Tag>,
         disposition: &ForkDisposition,
-    ) -> Result<PutOutcome> {
+    ) -> Result<CasOutcome> {
         self.fork_dispositions().cas(&self.fork_disposition_key(pool, db)?, prior, disposition).await
     }
 
@@ -1333,16 +1333,16 @@ impl ControlRecords {
             .is_none_or(|provisioned| provisioned.access.admits(principal)))
     }
 
-    pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<PutOutcome> {
+    pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
         self.put_named(cell, db, None, record).await
     }
 
     /// Replaces a birth record to record or resolve a declared loss.
-    pub async fn replace_named(&self, cell: &Cell, db: Db, observed: &Tag, record: &NamedRecord) -> Result<PutOutcome> {
+    pub async fn replace_named(&self, cell: &Cell, db: Db, observed: &Tag, record: &NamedRecord) -> Result<CasOutcome> {
         self.put_named(cell, db, Some(observed), record).await
     }
 
-    async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<PutOutcome> {
+    async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<CasOutcome> {
         rtdb_store::register::check_component(&record.name)?;
         let key = self.named_key(cell, db)?;
         let mut record = record.clone();
@@ -1353,9 +1353,9 @@ impl ControlRecords {
             return Err(Anomaly::incorrect("rtdb.multi/feed-key", "The feed key is too long"));
         }
         if let Some(expected) = observed {
-            let Some(current) = self.named(cell, db).await? else { return Ok(PutOutcome::Conflict) };
+            let Some(current) = self.named(cell, db).await? else { return Ok(CasOutcome::Conflict) };
             if &current.tag != expected {
-                return Ok(PutOutcome::Conflict);
+                return Ok(CasOutcome::Conflict);
             }
             if current.value.feed_key != record.feed_key {
                 return Err(Anomaly::incorrect("rtdb.multi/feed-key", "The birth feed key is immutable"));
@@ -1409,7 +1409,7 @@ impl ControlRecords {
         if observed.is_none() {
             rtdb_store::register::check_component(pool.as_str())?;
             let entry = RouteRecord { pool: pool.clone(), generation: Uuid::new_v4(), claimant };
-            if let PutOutcome::Applied(_) = reg.create(&key, &entry).await? {
+            if let CasOutcome::Applied(_) = reg.create(&key, &entry).await? {
                 return Ok(());
             }
             observed = reg.read(&key).await?;
@@ -1442,13 +1442,13 @@ impl ControlRecords {
         name: &str,
         observed: Option<&Tag>,
         pool: &Pool,
-    ) -> Result<PutOutcome> {
+    ) -> Result<CasOutcome> {
         rtdb_store::register::check_component(pool.as_str())?;
         let key = self.route_key_str(cell, name)?;
         let reg = self.routes();
         let entry = if let Some(expected) = observed {
             let Some(current) = reg.read(&key).await?.filter(|current| &current.tag == expected) else {
-                return Ok(PutOutcome::Conflict);
+                return Ok(CasOutcome::Conflict);
             };
             if current.value.pool == *pool {
                 current.value
@@ -1507,7 +1507,7 @@ impl ControlRecords {
         name: &str,
         observed: Option<&Tagged<NameRecord>>,
         record: &NameRecord,
-    ) -> Result<PutOutcome> {
+    ) -> Result<CasOutcome> {
         use NameRecord::*;
         let legal = match (observed.map(|observed| &observed.value), record) {
             (None, Bound { .. }) => true,
@@ -1655,7 +1655,7 @@ impl ControlRecords {
         &self,
         pool: &Pool,
         known: Option<&Tag>,
-    ) -> Result<rtdb_store::TaggedRead> {
+    ) -> Result<TaggedRead> {
         let key = self.snapshot_key(pool)?;
         match known {
             Some(tag) => self.store.read_tagged(key.as_str(), tag).await,
@@ -1663,7 +1663,7 @@ impl ControlRecords {
                 .store
                 .get_tagged(key.as_str())
                 .await?
-                .map_or(rtdb_store::TaggedRead::Missing, |(bytes, tag)| rtdb_store::TaggedRead::Changed(bytes, tag))),
+                .map_or(TaggedRead::Missing, |(bytes, tag)| TaggedRead::Changed(bytes, tag))),
         }
     }
 
@@ -1672,10 +1672,9 @@ impl ControlRecords {
         pool: &Pool,
         observed: Option<&Tag>,
         bytes: bytes::Bytes,
-    ) -> Result<PutOutcome> {
+    ) -> Result<CasOutcome> {
         let key = self.snapshot_key(pool)?;
-        let condition = observed.map_or(rtdb_store::Condition::Absent, |tag| rtdb_store::Condition::Matches(tag.clone()));
-        self.store.put_if(key.as_str(), bytes, condition).await
+        self.store.cas(key.as_str(), observed, bytes).await
     }
 
     pub async fn put_snapshot(
@@ -1683,7 +1682,7 @@ impl ControlRecords {
         pool: &Pool,
         observed: Option<&Tag>,
         snapshot: &PoolSnapshotRecord,
-    ) -> Result<PutOutcome> {
+    ) -> Result<CasOutcome> {
         self.put_snapshot_raw(pool, observed, Self::encode_snapshot(snapshot)?).await
     }
 
@@ -1786,8 +1785,8 @@ impl ControlRecords {
         let key = ControlFamily::PoolDomain.key(pool.as_str(), &["domain"])?;
         let reg = self.pool_domains();
         match reg.create(&key, &PoolDomainRecord { domain: domain.clone() }).await? {
-            PutOutcome::Applied(_) => Ok(()),
-            PutOutcome::Conflict => match reg.read(&key).await? {
+            CasOutcome::Applied(_) => Ok(()),
+            CasOutcome::Conflict => match reg.read(&key).await? {
                 Some(Tagged { value, .. }) if value.domain == *domain => Ok(()),
                 Some(Tagged { value, .. }) => Err(Anomaly::incorrect(
                     "rtdb.directory/pool-domain",
@@ -1863,8 +1862,8 @@ impl ControlRecords {
         let reg_key = self.receipt_key(pool, key)?;
         let reg = self.receipts();
         match reg.create(&reg_key, record).await? {
-            PutOutcome::Applied(tag) => Ok(Ok(tag)),
-            PutOutcome::Conflict => {
+            CasOutcome::Applied(tag) => Ok(Ok(tag)),
+            CasOutcome::Conflict => {
                 let existing = reg.read(&reg_key).await?.ok_or_else(|| {
                     Anomaly::new(
                         AnomalyCategory::Unavailable,
@@ -1941,7 +1940,7 @@ pub enum ApplyReportOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::memory::MemoryStore;
+    use std::sync::Arc;
 
     #[test]
     fn every_control_family_has_unique_name_and_rtdb_cell_owner() {
@@ -2073,7 +2072,7 @@ mod tests {
 
     #[tokio::test]
     async fn member_lookup_and_snapshot_discovery_use_control_families_without_aliases() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(RegisterStore::in_memory());
         let pool = Pool::new("p1");
         let node = NodeId::new("n1");
         let record = MemberRecord {
@@ -2114,7 +2113,7 @@ mod tests {
 
     #[tokio::test]
     async fn due_report_record_and_typed_receipt_round_trip() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(RegisterStore::in_memory());
         let pool = Pool::new("p1");
         let db = Db(Uuid::from_u128(42));
 
@@ -2146,7 +2145,7 @@ mod tests {
 
     #[tokio::test]
     async fn control_names_enforce_transitions_paging_and_envelope_format() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(RegisterStore::in_memory());
         let pool = Pool::new("p");
         let db1 = Db(Uuid::from_u128(1));
         let db2 = Db(Uuid::from_u128(2));
@@ -2163,23 +2162,23 @@ mod tests {
 
         let old_key = records.name_key(&pool, "old").unwrap();
         let bad_bytes = rtdb_store::register::encode_envelope(99, &NameRecord::bound(db2)).unwrap();
-        records.store().put_if(old_key.as_str(), bad_bytes, rtdb_store::Condition::Absent).await.unwrap();
+        records.store().create(old_key.as_str(), bad_bytes).await.unwrap();
         assert_eq!(records.name(&pool, "old").await.unwrap_err().code, "rtdb.directory/format-unsupported");
 
         assert!(records.put_name(&pool, "orders", None, &NameRecord::bound(db1)).await.unwrap().applied().is_some());
-        assert_eq!(records.put_name(&pool, "orders", None, &NameRecord::bound(db1)).await.unwrap(), PutOutcome::Conflict);
+        assert_eq!(records.put_name(&pool, "orders", None, &NameRecord::bound(db1)).await.unwrap(), CasOutcome::Conflict);
         let bound = records.name(&pool, "orders").await.unwrap().unwrap();
         assert!(records.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db2 }).await.is_err());
         records.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db1 }).await.unwrap().applied().unwrap();
         let dropped = records.name(&pool, "orders").await.unwrap().unwrap();
         assert!(records.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db1)).await.is_err());
         records.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db2)).await.unwrap().applied().unwrap();
-        assert_eq!(records.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db3)).await.unwrap(), PutOutcome::Conflict);
+        assert_eq!(records.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db3)).await.unwrap(), CasOutcome::Conflict);
     }
 
     #[tokio::test]
     async fn control_census_fence_only_moves_forward_and_forgets() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(RegisterStore::in_memory());
         let cell = Cell::new("cell");
         let db = Db(Uuid::from_u128(1));
         assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), None);
@@ -2193,7 +2192,7 @@ mod tests {
 
     #[tokio::test]
     async fn control_routes_claim_move_forget_and_refuse_wrong_format() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(RegisterStore::in_memory());
         let cell = Cell::new("c");
         let pool_a = Pool::new("a");
         let pool_b = Pool::new("b");
@@ -2215,7 +2214,7 @@ mod tests {
 
         let old_key = records.route_key_str(&cell, "legacy").unwrap();
         let old_bytes = br#"{"format":99,"value":{"pool":"a","tier":"standard"}}"#;
-        records.store().put_if(old_key.as_str(), old_bytes.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
+        records.store().create(old_key.as_str(), old_bytes.as_slice()).await.unwrap();
         assert_eq!(records.read_route(&cell, "legacy").await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 
@@ -2233,7 +2232,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_first_recorded_drop_stands() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(RegisterStore::in_memory());
         let pool = Pool::new("p");
         let db1 = Db(Uuid::from_u128(1));
         let db2 = Db(Uuid::from_u128(2));
@@ -2257,7 +2256,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_later_park_replaces_the_kept_seal_and_old_format_is_refused() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(RegisterStore::in_memory());
         let cell = Cell::new("cell");
         let db1 = Db(Uuid::from_u128(1));
         assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), None);
@@ -2268,10 +2267,10 @@ mod tests {
         });
         for seal in [&older, &newer] {
             let put = records.keep_parked_seal(&cell, db1, seal).await.unwrap();
-            assert!(matches!(put, PutOutcome::Applied(_)));
+            assert!(matches!(put, CasOutcome::Applied(_)));
             assert_eq!(records.parked_seal(&cell, db1).await.unwrap().as_ref(), Some(seal));
         }
-        assert_eq!(records.keep_parked_seal(&cell, db1, &older).await.unwrap(), PutOutcome::Conflict);
+        assert_eq!(records.keep_parked_seal(&cell, db1, &older).await.unwrap(), CasOutcome::Conflict);
         assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), Some(newer));
         records.forget_parked_seal(&cell, db1).await.unwrap();
         assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), None);
@@ -2279,7 +2278,7 @@ mod tests {
         let key = records.parked_seal_key(&cell, db1).unwrap();
         records
             .store()
-            .put_if(key.as_str(), br#"{"format":1,"value":{"sealed":[1]}}"#.as_slice(), rtdb_store::Condition::Absent)
+            .create(key.as_str(), br#"{"format":1,"value":{"sealed":[1]}}"#.as_slice())
             .await
             .unwrap();
         assert_eq!(records.parked_seal(&cell, db1).await.unwrap_err().code, "rtdb.directory/format-unsupported");
@@ -2287,14 +2286,14 @@ mod tests {
 
     #[tokio::test]
     async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(RegisterStore::in_memory());
         let cell = Cell::new("c");
         let pool = Pool::new("p");
         let db1 = Db(Uuid::from_u128(1));
         let db2 = Db(Uuid::from_u128(2));
 
         records.create_named(&cell, db1, &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
-        assert_eq!(records.create_named(&cell, db1, &NamedRecord::new("other")).await.unwrap(), PutOutcome::Conflict);
+        assert_eq!(records.create_named(&cell, db1, &NamedRecord::new("other")).await.unwrap(), CasOutcome::Conflict);
         let mut observed = records.named(&cell, db1).await.unwrap().unwrap();
         assert_eq!(observed.value.feed_key, db1.0.as_bytes());
         let mut bad_fk = observed.value.clone();
@@ -2314,11 +2313,11 @@ mod tests {
         for (ver, id) in [(3, 10u128), (5, 11), (6, 12)] {
             let key = records.named_key(&cell, Db(Uuid::from_u128(id))).unwrap();
             let raw = format!(r#"{{"format":{ver},"value":{{"name":"orders","feed_key":[1]}}}}"#);
-            records.store().put_if(key.as_str(), raw.into_bytes(), rtdb_store::Condition::Absent).await.unwrap();
+            records.store().create(key.as_str(), raw.into_bytes()).await.unwrap();
             assert_eq!(records.named(&cell, Db(Uuid::from_u128(id))).await.unwrap_err().code, "rtdb.directory/format-unsupported");
         }
         let disp_key = records.fork_disposition_key(&pool, db2).unwrap();
-        records.store().put_if(disp_key.as_str(), br#"{"format":2,"value":{"name":"orders","principals":["ada"]}}"#.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
+        records.store().create(disp_key.as_str(), br#"{"format":2,"value":{"name":"orders","principals":["ada"]}}"#.as_slice()).await.unwrap();
         assert_eq!(records.fork_disposition(&pool, db2).await.unwrap_err().code, "rtdb.directory/format-unsupported");
 
         // TenantAccess representation round-trip.
@@ -2333,7 +2332,7 @@ mod tests {
 
     #[tokio::test]
     async fn quarantine_keeps_first_incident_and_rejects_same_segment_reopen_or_old_format() {
-        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let records = ControlRecords::on(RegisterStore::in_memory());
         let cell = Cell::new("cell");
         let db1 = Db(Uuid::from_u128(1));
         let db2 = Db(Uuid::from_u128(2));
@@ -2375,10 +2374,10 @@ mod tests {
 
         // Unknown format or missing status field fails closed.
         let bad_fmt = records.quarantine_key(&cell, Db(Uuid::from_u128(9))).unwrap();
-        records.store().put_if(bad_fmt.as_str(), br#"{"format":0,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
+        records.store().create(bad_fmt.as_str(), br#"{"format":0,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice()).await.unwrap();
         assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(9))).await.unwrap_err().code, "rtdb.directory/format-unsupported");
         let missing_status = records.quarantine_key(&cell, Db(Uuid::from_u128(10))).unwrap();
-        records.store().put_if(missing_status.as_str(), br#"{"format":1,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
+        records.store().create(missing_status.as_str(), br#"{"format":1,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice()).await.unwrap();
         assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(10))).await.unwrap_err().code, "rtdb.directory/codec");
     }
 
@@ -2390,7 +2389,6 @@ mod tests {
             BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
             StagePayload, StorageRoot, Tag, UploadToken, error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
         };
-        use rtdb_store::register_space::RegisterSpaceStore;
 
         /// A provider leaf that, once armed, finishes the receipt right after the first read of it observes it.
         struct FinishBetweenReadAndDeleteStore {
@@ -2430,7 +2428,7 @@ mod tests {
 
         let blob = MemoryBlobStore::new("ns-receipts");
         let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
-        let seed = ControlRecords::new(Arc::new(RegisterSpaceStore::new(plain.registers.clone())));
+        let seed = ControlRecords::new(plain.registers.clone());
         let pool = Pool::new("p1");
         let receipt_key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
         let fingerprint = [0x42; 32];
@@ -2455,7 +2453,7 @@ mod tests {
             finished_bytes,
             armed: AtomicBool::new(true),
         })).unwrap();
-        let racing_records = ControlRecords::new(Arc::new(RegisterSpaceStore::new(racing.registers)));
+        let racing_records = ControlRecords::new(racing.registers);
         racing_records.delete_unfinished_receipt(&pool, &receipt_key, fingerprint).await.unwrap();
 
         let kept = seed.receipts().read(&reg_key).await.unwrap().expect("finished receipt must survive conditional delete");

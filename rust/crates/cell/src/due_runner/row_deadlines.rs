@@ -156,7 +156,6 @@ mod tests {
         deadline::{RowDeadlineRoots, row::{Edit, Slots}},
         keeper::{LogTier, Placement},
     };
-    use rtdb_store::memory::MemoryStore;
     use rtdb_value::id::TableRef;
     use uuid::Uuid;
 
@@ -197,7 +196,7 @@ mod tests {
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
-        let objects = Arc::new(MemoryStore::default());
+        let objects = rtdb_store::register::RegisterStore::in_memory().space().clone();
         let pool = Pool::new("pool");
         let (cell_id, pool_id) = (CellId::new("cell").unwrap(), PoolId::new(pool.as_str()).unwrap());
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
@@ -353,7 +352,7 @@ mod tests {
 
         let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
         let objects = Arc::clone(cell.store());
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let (from, to) = (Pool::new("pool"), Pool::new("destination"));
         let cell_id = CellId::new("cell").unwrap();
         let db = Db(Uuid::from_u128(17));
@@ -527,12 +526,11 @@ mod tests {
         use crate::records::{ScopeRef, Suspension, SuspensionRecord};
         use rtdb_value::coord::TerminalCut;
 
-        let objects = Arc::new(MemoryStore::default());
         let pool = Pool::new("pool");
         let (cell_id, pool_id) = (CellId::new("cell").unwrap(), PoolId::new(pool.as_str()).unwrap());
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let db = Db(Uuid::from_u128(17));
-        let registers = Registers::new(objects);
+        let registers = Registers::in_memory();
         let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_effects::system::monotonic()));
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
@@ -607,7 +605,7 @@ mod tests {
 
         let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
         let objects = Arc::clone(cell.store());
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let pool = Pool::new("pool");
         let cell_id = CellId::new("cell").unwrap();
         let scope = Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
@@ -798,7 +796,7 @@ mod tests {
         };
         let cell = PlacedCell::new(clock);
         let objects = Arc::clone(cell.store());
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let pool = Pool::new("pool");
         let cell_id = CellId::new("cell").unwrap();
         let scope = Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };

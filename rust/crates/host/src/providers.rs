@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{IdentityVerifier, SegmentKeys};
+use rtdb_blob::RegisterSpace;
 use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Renewal, Standing, Trust};
 use rtdb_keys::secret_vault::SecretVault;
@@ -15,7 +16,6 @@ use rtdb_net::Network;
 use rtdb_observe::IncidentSink;
 use rtdb_reclaim::CondemnedSeries;
 use rtdb_source::SourceKind;
-use rtdb_store::ObjectStore;
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 use rtdb_unit_store::keyrings::UnitKeyrings;
@@ -48,8 +48,8 @@ pub struct NodeProviders {
     pub identity: NodeIdentity,
     /// How the identity's certificate stays current.
     pub certification: Certification,
-    /// The cell's registers store; the control records, keeper hints and Logkeeper heads live in it.
-    pub registers: Arc<dyn ObjectStore>,
+    /// The cell's register space; the control records, keeper hints and Logkeeper heads live in it.
+    pub registers: RegisterSpace,
     /// The process's keeper port and its placement source.
     pub log: KeeperBoundary,
     /// Verifies the keepers' fence certificates.
@@ -75,8 +75,8 @@ pub struct WorkerProviders {
     pub identity: NodeIdentity,
     /// How the identity's certificate stays current.
     pub certification: Certification,
-    /// The cell's registers store (`member/`).
-    pub registers: Arc<dyn ObjectStore>,
+    /// The cell's register space (`member/`).
+    pub registers: RegisterSpace,
     /// The pool's storage domain objects and shared key service; workers never dispose.
     pub storage: StorageMedia,
     /// The network transport port.
@@ -90,22 +90,22 @@ pub struct IngressProviders {
     pub effects: Effects,
     /// The cell CA's trust anchors for membership gossip.
     pub trust: Trust,
-    /// The cell's registers store (`route/`, `member/`).
-    pub registers: Arc<dyn ObjectStore>,
+    /// The cell's register space (`route/`, `member/`).
+    pub registers: RegisterSpace,
     /// The network transport port.
     pub network: Arc<dyn Network>,
     /// The edge's observation sinks.
     pub observers: Observers,
 }
 
-/// The control process's port handles: a control-pool identity and the cell's registers store.
+/// The control process's port handles: a control-pool identity and the cell's register space.
 pub struct ControlProviders {
     pub effects: Effects,
     pub identity: NodeIdentity,
     /// How the identity's certificate stays current.
     pub certification: Certification,
-    /// The cell's registers store (`route/`, `name/`, `member/`, `due/`, grant roots).
-    pub registers: Arc<dyn ObjectStore>,
+    /// The cell's register space (`route/`, `name/`, `member/`, `due/`, grant roots).
+    pub registers: RegisterSpace,
     /// The network transport port.
     pub network: Arc<dyn Network>,
     /// The control process's observation sinks.

@@ -33,7 +33,6 @@ use rtdb_format::census::CensusRegister;
 use rtdb_format::place::Selector;
 use rtdb_history::lineage::{ForkFilter, ForkFilterEntry};
 use rtdb_value::coord::TerminalCut;
-use rtdb_store::memory::MemoryStore;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_value::id::TableRef;
@@ -278,7 +277,7 @@ impl ActDispatcher for DirectDispatcher {
 }
 
 fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectDispatcher>, LifecycleDesk) {
-    let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let heads = Arc::new(FakeHeads::default());
     let residency = Arc::new(Residency::new(64, 16));
     let acts = Arc::new(LifecycleActs::new(
@@ -864,8 +863,7 @@ fn due_harness() -> (
     Arc<rtdb_cell::due_runner::NodeDueExecutor>,
     Arc<rtdb_cell::due_runner::DueRunner>,
 ) {
-    let store = Arc::new(MemoryStore::default());
-    let registers = rtdb_cell::registers::Registers::new(store.clone());
+    let registers = rtdb_cell::registers::Registers::in_memory();
     let records = registers.control_records();
     let heads = Arc::new(FakeHeads::default());
     let acts = Arc::new(LifecycleActs::new(

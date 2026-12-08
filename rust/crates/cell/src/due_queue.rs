@@ -12,9 +12,9 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
-use rtdb_store::register::{Db, Millis, Pool, RegisterStore, Tagged};
+use rtdb_blob::Tag;
+use rtdb_store::register::{CasOutcome, Db, Millis, Pool, RegisterStore, Tagged, TaggedRead};
 use rtdb_store::register::{check_component, decode_envelope, encode_envelope};
-use rtdb_store::{Condition, PutOutcome, Tag, TaggedRead};
 
 async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
     let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
@@ -23,9 +23,8 @@ async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format:
 
 async fn cas_env<T: Serialize>(
     store: &RegisterStore, key: &str, expected: Option<&Tag>, value: &T, format: u32,
-) -> Result<PutOutcome> {
-    let condition = expected.cloned().map_or(Condition::Absent, Condition::Matches);
-    store.put_if(key, encode_envelope(format, value)?, condition).await
+) -> Result<CasOutcome> {
+    store.cas(key, expected, encode_envelope(format, value)?).await
 }
 
 const DUE_FORMAT: u32 = 4;
@@ -438,7 +437,7 @@ impl DueRegisters<'_> {
             let entry = IndexedMarker { generation: uuid::Uuid::new_v4(), shard, body: body.clone() };
             let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
             index.insert(item.clone(), entry.clone());
-            if let PutOutcome::Applied(_) = cas_env(self.store, &key, tag.as_ref(), &index, DUE_FORMAT).await? {
+            if let CasOutcome::Applied(_) = cas_env(self.store, &key, tag.as_ref(), &index, DUE_FORMAT).await? {
                 return self.enqueue(marker, entry).await.map(drop);
             }
         }
@@ -472,7 +471,7 @@ impl DueRegisters<'_> {
     }
 
     async fn publish(&self, summary: &str, key: &str, at: Millis) -> Result<()> {
-        self.store.put_if(key, encode_envelope(DUE_FORMAT, &())?, Condition::Absent).await?;
+        self.store.create(key, encode_envelope(DUE_FORMAT, &())?).await?;
         self.change_summary(summary, |value| {
             if value.publishing.remove(key).is_none() { return false; }
             value.next_due = Some(value.next_due.map_or(at, |prior| prior.min(at)));
@@ -838,8 +837,6 @@ mod tests {
 
     use super::*;
     use crate::registers::Registers;
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_store::{ObjectStore as _, register_space::RegisterSpaceStore};
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
         StagePayload, StorageRoot, Tag, UploadToken, key::ObjectKey, error::Result as StoreResult, memory::MemoryBlobStore,
@@ -882,7 +879,7 @@ mod tests {
     async fn markers_of_reads_exact_subject_keys_without_listing() {
         let (opened, _) = MemoryBlobStore::new("ns-due-queue")
             .open_decorated(&StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
-        let registers = Registers::new(Arc::new(RegisterSpaceStore::new(opened.registers)));
+        let registers = Registers::new(opened.registers);
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -898,7 +895,7 @@ mod tests {
 
     #[tokio::test]
     async fn disposal_removes_a_pending_invitation_even_after_its_queue_row_was_deleted() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
         let timers = registers.timers();
@@ -921,7 +918,7 @@ mod tests {
 
     #[tokio::test]
     async fn settling_the_last_timer_deletes_its_index_and_a_stale_settle_spares_the_rearmed_timer() {
-        let store = RegisterStore::new(Arc::new(MemoryStore::default()));
+        let store = RegisterStore::in_memory();
         let maps = ShardMaps::default();
         let notices = LocalTimerNotices::default();
         let timers = DueRegisters { store: &store, maps: &maps, notices: &notices };
@@ -939,18 +936,18 @@ mod tests {
 
     #[tokio::test]
     async fn due_registers_refuse_the_previous_format() {
-        let registers = Registers::new(std::sync::Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let subject = db(1).to_string();
         let key = subject_key(&pool, &subject).unwrap();
-        registers.shared().objects().put_if(&key, encode_envelope(DUE_FORMAT - 1, &MarkerIndex::new()).unwrap(), Condition::Absent).await.unwrap();
+        registers.shared().objects().create(&key, encode_envelope(DUE_FORMAT - 1, &MarkerIndex::new()).unwrap()).await.unwrap();
         let error = registers.timers().markers_of(&pool, &subject).await.unwrap_err();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
     async fn a_split_moves_an_existing_invitation_and_routes_new_ones_to_its_children() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let timers = registers.timers();
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 10, DueKind::Fork, db(1));
@@ -971,19 +968,18 @@ mod tests {
 
     #[tokio::test]
     async fn a_shard_map_without_merge_fences_is_refused() {
-        let store = RegisterStore::new(Arc::new(MemoryStore::default()));
+        let store = RegisterStore::in_memory();
         let maps = ShardMaps::default();
         let notices = LocalTimerNotices::default();
         let timers = DueRegisters { store: &store, maps: &maps, notices: &notices };
         let pool = Pool::new("p");
-        store.put_if(&shard_map_key(&pool).unwrap(), encode_envelope(1, &serde_json::json!({"splits": []})).unwrap(),
-            Condition::Absent).await.unwrap();
+        store.create(&shard_map_key(&pool).unwrap(), encode_envelope(1, &serde_json::json!({"splits": []})).unwrap()).await.unwrap();
         assert_eq!(timers.shards(&pool).await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
     async fn empty_children_merge_and_an_armer_holding_the_old_route_rehomes_its_invitation() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -1018,12 +1014,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_summary_without_the_merge_fence_is_refused() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let shard = DueShard::roots().remove(0);
         let previous = serde_json::json!({"next_due": null, "publishing": {}});
-        timers.store.put_if(&summary_key(&pool, &shard), encode_envelope(3, &previous).unwrap(), Condition::Absent).await.unwrap();
+        timers.store.create(&summary_key(&pool, &shard), encode_envelope(3, &previous).unwrap()).await.unwrap();
         assert_eq!(timers.due(&pool, &shard, 20, 1).await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 
@@ -1031,7 +1027,7 @@ mod tests {
     async fn a_future_summary_skips_listing_the_queue() {
         let (opened, _) = MemoryBlobStore::new("ns-due-queue")
             .open_decorated(&StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
-        let registers = Registers::new(Arc::new(RegisterSpaceStore::new(opened.registers)));
+        let registers = Registers::new(opened.registers);
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -1041,7 +1037,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_runner_publishes_an_interrupted_invitation_from_the_summary() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -1064,7 +1060,7 @@ mod tests {
 
     #[tokio::test]
     async fn repeated_failures_back_off_and_keep_the_original_deadline() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let subject = db(1).to_string();

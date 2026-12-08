@@ -1,7 +1,6 @@
 use std::{fs::File, io::Read, ops::Range, path::Path};
 
 use async_trait::async_trait;
-use bytes::Bytes;
 
 use rtdb_value::position::PhysicalObjectPublication;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
@@ -81,12 +80,6 @@ impl PutOutcome {
     pub fn publication(self, key: &ObjectKey) -> Result<Option<PhysicalObjectPublication>> {
         self.applied().map(|tag| tag.publication).ok_or_else(|| Error::ConflictingObject(key.to_string()))
     }
-}
-
-pub enum TaggedRead {
-    Missing,
-    Unchanged,
-    Changed(Bytes, Tag),
 }
 
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
