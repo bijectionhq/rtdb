@@ -28,6 +28,7 @@ uuid.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
+rtdb-read-tiers.workspace = true
 
 [lints]
 workspace = true

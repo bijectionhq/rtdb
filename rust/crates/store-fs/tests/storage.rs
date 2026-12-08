@@ -5,7 +5,8 @@ use rtdb_store::memory::MemoryStore;
 use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_store_fs::LocalStore;
 use rtdb_unit_store::{ObjectStore, ReservedReads};
-use rtdb_unit_store::cache::{BufferPool, CacheBudget};
+use rtdb_read_tiers::cache::CacheBudget;
+use rtdb_unit_store::cache::BufferPool;
 use std::sync::Arc;
 
 async fn immutable_objects(store: Arc<dyn ObjectStore>) {

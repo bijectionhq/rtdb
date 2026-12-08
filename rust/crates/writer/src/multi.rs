@@ -88,7 +88,7 @@ pub struct MultiOptions {
     /// The node budget the flush and the prefetched read sets charge.
     pub memory: Arc<MemoryBudget>,
     /// The node budget the database's buffer pool, over `units`, shares with every other database's.
-    pub buffer_budget: Arc<rtdb_unit_store::cache::CacheBudget>,
+    pub buffer_budget: Arc<rtdb_read_tiers::cache::CacheBudget>,
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
     /// The most erases of this database that may wait for their erase job before a new one is refused

@@ -13,7 +13,8 @@ use rtdb_format::cow_page::{
     COW_TREE_ERROR, DecodedPage, Edge, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, digest, encode,
 };
-use rtdb_unit_store::cache::{Cached, DecodedPageKey, Residency};
+use rtdb_read_tiers::cache::{Cached, DecodedPageKey};
+use rtdb_unit_store::cache::BufferPool;
 use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_value::error::{Anomaly, Result},
@@ -561,16 +562,16 @@ struct ResidentCowPage {
 
 impl Cached for ResidentCowPage {}
 
-/// Reads packed single-object `CowTree` pages through the node's unified [`Residency`] (`BufferPool`)
+/// Reads packed single-object `CowTree` pages through the node's unified residency ([`BufferPool`])
 /// under [`DecodedPageKey`] (Pass K §2, §3 Q3, K-26).
 pub struct ResidencyPageReader {
-    residency: Arc<Residency>,
+    residency: Arc<BufferPool>,
     object: ObjectKey,
     kind: u16,
 }
 
 impl ResidencyPageReader {
-    pub fn new(residency: Arc<Residency>, object: ObjectKey, kind: u16) -> Self {
+    pub fn new(residency: Arc<BufferPool>, object: ObjectKey, kind: u16) -> Self {
         Self { residency, object, kind }
     }
 }
@@ -615,7 +616,7 @@ mod packed_residency_tests {
         let store = Arc::new(rtdb_store::memory::MemoryStore::default());
         let object = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/ordered-index/d1/00000000000000000000000000000001.16").unwrap();
         store.put(&object, bytes).await.unwrap();
-        let residency = Arc::new(Residency::new(store, 4 << 20, rtdb_effects::system::monotonic()));
+        let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
         let reader = ResidencyPageReader::new(Arc::clone(&residency), object, 11);
 
         let rows = scan(&reader, &root, 5u32.to_be_bytes().to_vec()..12u32.to_be_bytes().to_vec(), &memory).await.unwrap();

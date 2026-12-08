@@ -12,10 +12,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
-pub use rtdb_read_tiers::cache::{
-    CacheBudget, Cached, DecodedPageKey, LiveSlot, ViewKey,
-};
-use rtdb_read_tiers::cache::{Family, live_overhead, view_overhead};
+use rtdb_read_tiers::cache::{CacheBudget, Cached, DecodedPageKey, Family, LiveSlot, ViewKey, live_overhead, view_overhead};
 
 #[derive(Clone)]
 pub struct CacheLease {
@@ -46,9 +43,6 @@ impl CacheLease {
         Ok(Self { allocation: self.allocation.clone(), range: self.range.start + range.start..self.range.start + range.end })
     }
 }
-
-/// The node's unified residency Monitor over object bytes, decoded pages, decoded views, and live side-index state.
-pub type Residency = BufferPool;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum FlightKey {
