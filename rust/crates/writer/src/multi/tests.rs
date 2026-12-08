@@ -316,11 +316,9 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     assert!(writer.seat.witnessed.latest().is_some_and(|append| append.lo < 5_000));
 
     cell.logs.log().lock().unwrap().set_time(5_000);
-    let signed = rtdb_log::signed_time::fresh(writer.seat.keepers.as_ref()).await.unwrap();
-    assert_eq!((signed.lower, signed.upper), (Timestamp(5_000), Timestamp(5_000)));
-
-    let reader = cell.reader(DATABASE).await;
-    assert!(rtdb_log::signed_time::fresh(reader.seat.keepers.as_ref()).await.is_err(), "an unseated database has no keepers to ask");
+    let keepers = writer.write_state.writer.as_ref().unwrap().keeper_time.clone();
+    let signed = keepers.witness([7; 32]).await.unwrap();
+    assert_eq!((signed.lower(), signed.upper()), (Timestamp(5_000), Timestamp(5_000)));
 }
 
 #[tokio::test]

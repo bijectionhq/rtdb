@@ -1590,17 +1590,6 @@ mod tests {
         unread.read(unread.cut(), &notes).await.unwrap();
     }
 
-    /// Keeper witnesses signing `[lower, lower + 1]`, with `lower` moved by the test.
-    struct MovingWitnesses(Arc<AtomicI64>);
-
-    #[async_trait]
-    impl rtdb_log::WitnessSource for MovingWitnesses {
-        async fn time_witness(&self, challenge: [u8; 32]) -> Result<rtdb_log::SignedTime> {
-            let lower = Timestamp(self.0.load(Ordering::Relaxed));
-            Ok(rtdb_log::SignedTime { challenge, lower, upper: Timestamp(lower.0 + 1) })
-        }
-    }
-
     #[tokio::test]
     async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_bases() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
