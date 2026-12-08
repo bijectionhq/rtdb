@@ -453,7 +453,7 @@ mod tests {
     use super::*;
     use crate::due::{DuePurpose, PendingRelease, Release};
     use crate::lifecycle::desk::LifecycleAct;
-    use crate::records::{ForkDiscard, ForkDisposition};
+    use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition};
     use crate::standing::Quarantine;
 
     #[derive(Default)]
@@ -854,7 +854,7 @@ mod tests {
         let db = Db(Uuid::from_u128(21));
         let window = Duration::from_secs(3600);
 
-        let created = acts.act(LifecycleAct::Create { name: name("orders"), db, window }).await.unwrap();
+        let created = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data }).await.unwrap();
         assert_eq!(
             created,
             LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec() }
@@ -864,12 +864,73 @@ mod tests {
         assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
         trace.events.lock().clear();
-        let replayed = acts.act(LifecycleAct::Create { name: name("orders"), db, window }).await.unwrap();
+        let replayed = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data }).await.unwrap();
         assert_eq!(replayed, created);
         assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
-        let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window }).await.unwrap_err();
+        let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window, class: DatabaseClass::Data }).await.unwrap_err();
         assert_eq!(other.code, crate::decide::CLAIMED_ID_TAKEN);
+    }
+
+    #[tokio::test]
+    async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_loss_before_any_effect() {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        let ledger = Db(Uuid::from_u128(25));
+        let window = Duration::from_secs(60);
+        acts.act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger }).await.unwrap();
+        assert_eq!(records.class(&Cell::new("c1"), ledger).await.unwrap(), DatabaseClass::Ledger);
+        let reclassed = acts
+            .act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Data })
+            .await
+            .unwrap_err();
+        assert_eq!(reclassed.code, crate::decide::CLAIMED_ID_TAKEN);
+        trace.events.lock().clear();
+
+        let fork = acts
+            .act(LifecycleAct::Fork {
+                child: name("journal-copy"),
+                db: Db(Uuid::from_u128(26)),
+                parent: ledger,
+                cut_position: 10,
+                filter: None,
+                window,
+            })
+            .await
+            .unwrap_err();
+        let restore = acts
+            .act(LifecycleAct::Restore { name: name("journal"), db: ledger, target_position: 4, keep_as: None, window })
+            .await
+            .unwrap_err();
+        let kept = acts
+            .act(LifecycleAct::Restore {
+                name: name("journal"),
+                db: ledger,
+                target_position: 4,
+                keep_as: Some((name("journal-before"), Db(Uuid::from_u128(27)))),
+                window,
+            })
+            .await
+            .unwrap_err();
+        let lost = acts
+            .act(LifecycleAct::DeclareLost {
+                name: name("journal"),
+                db: ledger,
+                successor: (name("journal"), Db(Uuid::from_u128(28))),
+                window,
+                evidence: crate::decide::LossEvidence {
+                    keepers: vec![1, 2],
+                    terminated: vec!["i-1".into(), "i-2".into()],
+                    statement: "terminated by the operator".into(),
+                    confirmed: true,
+                },
+            })
+            .await
+            .unwrap_err();
+        for refused in [fork, restore, kept, lost] {
+            assert_eq!(refused.code, crate::records::LEDGER_CLASS);
+        }
+        assert!(trace.events.lock().is_empty(), "a refused rebuild seals, births and reports nothing");
+        assert_eq!(*trace.quiet_waits.lock(), 0);
     }
 
     #[tokio::test]

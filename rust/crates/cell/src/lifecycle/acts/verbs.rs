@@ -20,7 +20,7 @@ use crate::lifecycle::admit_fork_filter;
 use crate::lifecycle::desk::LifecycleAct;
 use crate::name::DatabaseName;
 use crate::records::{
-    ControlFamily, DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, LifecycleOutcome,
+    ControlFamily, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, LifecycleOutcome,
     NamedRecord, TerminalSealEvidenceRecord,
 };
 use crate::residency::TenancyState;
@@ -50,7 +50,7 @@ impl LifecycleActs {
     /// Runs one admitted [`LifecycleAct`] dispatched by the control process's `LifecycleDesk`.
     pub async fn act(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
         match act {
-            LifecycleAct::Create { name, db, window } => self.create(db, &name, window).await,
+            LifecycleAct::Create { name, db, window, class } => self.create(db, &name, window, class).await,
             LifecycleAct::Fork { child, db, parent, cut_position, filter, window } => {
                 self.fork(parent, db, &child, cut_position, filter, window).await
             }
@@ -104,7 +104,9 @@ impl LifecycleActs {
             PutOutcome::Applied(_) => {}
             PutOutcome::Conflict => {
                 let bound = self.records.binding(&self.cell, db).await?;
-                if bound.as_ref().is_none_or(|bound| bound.name != named.name || bound.fork_source != named.fork_source) {
+                if bound.as_ref().is_none_or(|bound| {
+                    bound.name != named.name || bound.class != named.class || bound.fork_source != named.fork_source
+                }) {
                     return Err(birth_conflict(db));
                 }
             }
@@ -134,9 +136,17 @@ impl LifecycleActs {
         self.heads.run_hygiene(db).await
     }
 
-    /// Create: births `db` `Cold(Empty)` under `window` and binds `name` to it.
-    pub async fn create(&self, db: Db, name: &DatabaseName, window: Duration) -> Result<LifecycleOutcome> {
-        let born = self.execute_birth(db, BirthPlan::Created { window }, NamedRecord::new(name.as_str())).await?;
+    /// Create: births `db` `Cold(Empty)` under `window` and binds `name` to it with its `class`,
+    /// fixed for the database's life.
+    pub async fn create(
+        &self,
+        db: Db,
+        name: &DatabaseName,
+        window: Duration,
+        class: DatabaseClass,
+    ) -> Result<LifecycleOutcome> {
+        let named = NamedRecord { class, ..NamedRecord::new(name.as_str()) };
+        let born = self.execute_birth(db, BirthPlan::Created { window }, named).await?;
         Ok(LifecycleOutcome::Created {
             database: db,
             writer_epoch: born.writer_epoch,
@@ -159,6 +169,7 @@ impl LifecycleActs {
         if let Some(filter) = &filter {
             admit_fork_filter(filter)?;
         }
+        self.records.require_rebuildable(&self.cell, parent).await?;
         let named = NamedRecord {
             fork_source: Some(ForkSource {
                 parent,
@@ -312,6 +323,7 @@ impl LifecycleActs {
         }
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
+        self.records.require_rebuildable(&self.cell, db).await?;
         self.heads.await_quiet(db).await?;
         let named = NamedRecord { succeeds: Some(db), ..NamedRecord::new(name.as_str()) };
         let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window }, named).await?;
@@ -347,6 +359,7 @@ impl LifecycleActs {
         if let Standing::Ended(_) = current {
             return Err(ended(db));
         }
+        self.records.require_rebuildable(&self.cell, db).await?;
         if target_position > lsn {
             return Err(Anomaly::incorrect(
                 "rtdb.multi/restore-target",

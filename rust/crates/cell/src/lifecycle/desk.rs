@@ -23,8 +23,8 @@ use sha2::{Digest, Sha256};
 
 use crate::name::DatabaseName;
 use crate::records::{
-    ControlRecords, DropRecord, ForkDiscard, HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord,
-    TerminalSealEvidenceRecord,
+    ControlRecords, DatabaseClass, DropRecord, ForkDiscard, HistoryPolicy, LifecycleOutcome, ReceiptKey,
+    ReceiptRecord, TerminalSealEvidenceRecord,
 };
 use rtdb_history::lineage::ForkFilter;
 use crate::decide::{LossEvidence, check_loss_evidence};
@@ -88,6 +88,8 @@ pub enum LifecycleRequest {
         pool: Pool,
         history_window: Option<Duration>,
         planned: Db,
+        /// The class the database is born with, fixed for its life.
+        class: DatabaseClass,
     },
     Fork {
         parent: DatabaseName,
@@ -216,6 +218,16 @@ impl LifecycleRequest {
         }
     }
 
+    /// The database whose state the request would re-create from an earlier cut: a fork's parent,
+    /// a restore's subject, or the database a declared loss would be succeeded from.
+    pub fn rebuilds(&self) -> Option<Db> {
+        match self {
+            Self::Fork { parent_db, .. } => Some(*parent_db),
+            Self::Restore { db, .. } | Self::DeclareLost { db, .. } => Some(*db),
+            _ => None,
+        }
+    }
+
     pub fn planned(&self) -> Option<Db> {
         match self {
             Self::Create { planned, .. } | Self::Fork { planned, .. } => Some(*planned),
@@ -259,9 +271,13 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { history_window, planned, .. } => {
+            Self::Create { history_window, planned, class, .. } => {
                 h.update(planned.0.as_bytes());
                 window(&mut h, *history_window);
+                h.update([match class {
+                    DatabaseClass::Data => 0,
+                    DatabaseClass::Ledger => 1,
+                }]);
             }
             Self::Fork { parent, parent_db, cut_position, filter, history_window, planned, .. } => {
                 h.update(parent.as_str().as_bytes());
@@ -346,7 +362,7 @@ impl LifecycleRequest {
 /// Typed `Act` dispatched from [`LifecycleDesk`] to the holding node's `LifecycleActs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LifecycleAct {
-    Create { name: DatabaseName, db: Db, window: Duration },
+    Create { name: DatabaseName, db: Db, window: Duration, class: DatabaseClass },
     Fork { child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
     DiscardFork { child: Db, order: ForkDiscard },
     Drop { name: DatabaseName, db: Db, record: DropRecord },
@@ -420,11 +436,16 @@ impl LifecycleDesk {
             ));
         }
 
+        // A ledger is never re-created from an earlier cut: refused before any receipt or act.
+        if let Some(rebuilt) = request.rebuilds() {
+            self.records.require_rebuildable(&self.cell, rebuilt).await?;
+        }
+
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, class, .. } => {
                 let window = self.policy.resolve(*history_window)?;
-                LifecycleAct::Create { name: name.clone(), db: *planned, window }
+                LifecycleAct::Create { name: name.clone(), db: *planned, window, class: *class }
             }
             LifecycleRequest::Fork { parent_db, cut_position, filter, child, history_window, planned, .. } => {
                 if let Some(filter) = filter {
@@ -693,6 +714,7 @@ mod tests {
             pool: Pool::new("p1"),
             history_window: Some(Duration::from_secs(7200)),
             planned: db,
+            class: DatabaseClass::Data,
         };
 
         // First call dispatches once and persists the typed receipt.
@@ -710,6 +732,7 @@ mod tests {
             pool: Pool::new("p1"),
             history_window: None,
             planned: Db(Uuid::from_u128(11)),
+            class: DatabaseClass::Data,
         };
         assert_eq!(desk.admit(&caller, &key, 1_002, conflict).await.unwrap_err().code, "rtdb.multi/retry-conflict");
 
@@ -719,6 +742,7 @@ mod tests {
             pool: Pool::new("p1"),
             history_window: Some(Duration::from_secs(90_000)),
             planned: Db(Uuid::from_u128(12)),
+            class: DatabaseClass::Data,
         };
         let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
         assert_eq!(desk.admit(&caller, &key2, 1_002, bad_window).await.unwrap_err().code, "rtdb.multi/history-window");
@@ -737,6 +761,7 @@ mod tests {
             pool: Pool::new("p1"),
             history_window: None,
             planned: Db(Uuid::from_u128(13)),
+            class: DatabaseClass::Data,
         };
         assert_eq!(denied_desk.admit(&caller, &key2, 1_002, req3).await.unwrap_err().code, "rtdb.auth/access-denied");
     }
@@ -791,6 +816,7 @@ mod tests {
             pool: Pool::new("p1"),
             history_window: None,
             planned: db,
+            class: DatabaseClass::Data,
         };
 
         let (a, b) = tokio::join!(
@@ -890,6 +916,7 @@ mod tests {
             pool: pool.clone(),
             history_window: None,
             planned: Db(Uuid::from_u128(99)),
+            class: DatabaseClass::Data,
         };
 
         // Watermark races past 4_000 after initial read and receipt create; post-create re-read
@@ -965,6 +992,64 @@ mod tests {
         let moved_cut = LifecycleRequest::Fork { parent, parent_db, cut_position: 11, filter, child, pool, history_window, planned };
         assert_ne!(base.fingerprint().unwrap(), moved_cut.fingerprint().unwrap());
         assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());
+    }
+
+    #[test]
+    fn a_create_fingerprint_binds_its_database_class() {
+        let data = LifecycleRequest::Create {
+            name: DatabaseName::parse("orders").unwrap(),
+            pool: Pool::new("p1"),
+            history_window: None,
+            planned: Db(Uuid::from_u128(1)),
+            class: DatabaseClass::Data,
+        };
+        let LifecycleRequest::Create { name, pool, history_window, planned, .. } = data.clone() else { unreachable!() };
+        let ledger = LifecycleRequest::Create { name, pool, history_window, planned, class: DatabaseClass::Ledger };
+        assert_ne!(data.fingerprint().unwrap(), ledger.fingerprint().unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_receipt_or_dispatch() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let cell = Cell::new("c1");
+        let ledger = Db(Uuid::from_u128(80));
+        let named = crate::records::NamedRecord { class: DatabaseClass::Ledger, ..crate::records::NamedRecord::new("journal") };
+        records.create_named(&cell, ledger, &named).await.unwrap();
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
+        let desk = LifecycleDesk::new(cell, records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
+        let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+        let journal = DatabaseName::parse("journal").unwrap();
+
+        let fork = LifecycleRequest::Fork {
+            parent: journal.clone(),
+            parent_db: ledger,
+            cut_position: 10,
+            filter: None,
+            child: DatabaseName::parse("journal-copy").unwrap(),
+            pool: Pool::new("p1"),
+            history_window: None,
+            planned: Db(Uuid::from_u128(81)),
+        };
+        let restore = LifecycleRequest::Restore {
+            name: journal.clone(),
+            pool: Pool::new("p1"),
+            db: ledger,
+            target_position: 4,
+            keep_as: None,
+            history_window: None,
+        };
+        let LifecycleRequest::DeclareLost { pool, successor, history_window, evidence, .. } = declared_loss(complete_evidence()) else {
+            unreachable!()
+        };
+        let lost = LifecycleRequest::DeclareLost { name: journal, pool, db: ledger, successor, history_window, evidence };
+        for (index, request) in [fork, restore, lost].into_iter().enumerate() {
+            let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("ledger-{index}") };
+            let refused = desk.admit(&caller, &key, 1_000, request).await.unwrap_err();
+            assert_eq!(refused.code, crate::records::LEDGER_CLASS);
+            assert!(records.receipts().read(&records.receipt_key(&Pool::new("p1"), &key).unwrap()).await.unwrap().is_none());
+        }
+        assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
     }
 
     fn declared_loss(evidence: LossEvidence) -> LifecycleRequest {
