@@ -336,6 +336,7 @@ mod tests {
             process: Some(process.clone()),
             domain: "key-service".into(),
             operation: Some("wrap".into()),
+            detail: None,
             occurrence: Occurrence::Every,
             fault: CallFault::Refuse(Anomaly::new(
                 AnomalyCategory::Unavailable,

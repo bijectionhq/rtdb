@@ -154,35 +154,83 @@ impl WeakFreshProbe {
 
 #[cfg(test)]
 mod tests {
-    use std::{sync::{Arc, Mutex}, time::Duration};
+    use std::{sync::Arc, time::Duration};
 
     use bytes::Bytes;
+    use logkeeper::{KeeperPort, Log, LogConfig, MemoryRegisters};
     use logkeeper_contract::{
-        BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, Lsn, Next, NoRoots, NodeId, PoolId,
-        ReadResult, HeadReads, Record, Scope, Sealed, Versioned, Writer, chain_base,
+        BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Next, NoRoots, NodeId,
+        PoolId, ReadResult, HeadReads, Record, Scope, Sealed, Versioned, Writer, chain_base,
     };
-    use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
-    use crate::DatabaseLog;
+    use logkeeper_testkit::MemorySegmentKeys;
+    use rtdb_effects::deterministic::{
+        CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
+    };
+    use rtdb_value::error::{Anomaly, AnomalyCategory};
+    use crate::{
+        DatabaseLog,
+        keeper::{LogTier, faulty::{ArcKeeperPort, Faulty}},
+        memory::{KeeperSet, in_process},
+    };
 
     use super::{FreshCut, FreshProbe};
 
     const KEY: [u8; 32] = [1; 32];
+    const QUIET_MS: u64 = 100;
+    const NODE: &str = "node-1";
 
     fn scope() -> Scope {
         Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() }
     }
 
-    fn world() -> Arc<Mutex<MemoryLogWorld>> { MemoryLog::world(Duration::from_millis(100)) }
+    /// Node 1's log client over an in-process set of three keepers in three zones, its keeper calls decorated with the
+    /// scheduler's consultation.
+    struct Keepers {
+        log: Arc<Log>,
+        verifier: Arc<dyn IdentityVerifier>,
+        _tier: LogTier,
+        _keepers: KeeperSet,
+    }
 
-    fn handle(world: &Arc<Mutex<MemoryLogWorld>>) -> MemoryLog {
+    fn keepers(det: &DeterministicEffects) -> Keepers {
         let scope = scope();
-        MemoryLog::handle(world, KEY, NodeId(1), scope.cell, scope.pool, Arc::new(NoRoots))
+        let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, QUIET_MS, Arc::clone(det.effects().wall())).unwrap();
+        let boundary = ports.boundary(KEY, NodeId(1), scope.pool.clone());
+        let port: Arc<dyn KeeperPort> =
+            Arc::new(Faulty::new(ArcKeeperPort(boundary.port), det.consultation(), ProcessIdentity::new(NODE)));
+        let tier = LogTier::new(
+            port, Arc::new(MemoryRegisters::new()), boundary.placement, scope.cell, QUIET_MS,
+            LogConfig::new(Duration::from_millis(QUIET_MS)), keepers.verifier(), Arc::new(MemorySegmentKeys::new()),
+            Arc::new(NoRoots),
+        ).unwrap();
+        Keepers { log: tier.log(&scope.pool).unwrap(), verifier: keepers.verifier(), _tier: tier, _keepers: keepers }
+    }
+
+    /// The keepers other than keeper 1 refuse every append of node 1: an append reaches one keeper of three, fewer than
+    /// a quorum, which is what a writer that timed out mid-append leaves behind.
+    fn minority_plan() -> FaultPlan {
+        ["keeper/2", "keeper/3"].into_iter().fold(FaultPlan::empty(), |plan, keeper| plan.with_call_rule(CallRule {
+            process: Some(ProcessIdentity::new(NODE)),
+            domain: "keeper".into(),
+            operation: Some("append".into()),
+            detail: Some(keeper.into()),
+            occurrence: Occurrence::Every,
+            fault: CallFault::Refuse(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.log/keeper-partitioned", "The keeper is out of reach")),
+        }))
+    }
+
+    fn run<F: std::future::Future>(plan: FaultPlan, test: impl FnOnce(Keepers) -> F) -> F::Output {
+        let det = DeterministicEffects::new(Seed(9), plan).unwrap();
+        let keepers = det.block_on(async { keepers(&det) });
+        det.block_on(test(keepers))
     }
 
     /// Database 9's log, optionally overriding the head reads.
-    fn log_of(world: &Arc<Mutex<MemoryLogWorld>>, head_reads: Option<Arc<dyn HeadReads>>) -> DatabaseLog {
-        let identities = world.lock().unwrap().identities();
-        let log = DatabaseLog::open(Arc::new(handle(world)), identities, crate::CellLimits::TEST_DEFAULT, &scope(), uuid::Uuid::from_u128(9));
+    fn log_of(keepers: &Keepers, head_reads: Option<Arc<dyn HeadReads>>) -> DatabaseLog {
+        let log = DatabaseLog::open(
+            Arc::clone(&keepers.log), Arc::clone(&keepers.verifier), crate::CellLimits::TEST_DEFAULT, &scope(),
+            uuid::Uuid::from_u128(9),
+        );
         match head_reads {
             Some(head_reads) => DatabaseLog { head_reads, ..log },
             None => log,
@@ -197,43 +245,49 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_fresh_read_answers_at_the_committed_target_with_its_last_masking_position() {
-        let world = world();
-        let log = log_of(&world, None);
-        let (writer, _) = awake(&log).await;
-        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32]), Record::masking(Bytes::from_static(b"b"), [0; 32])])
-            .await.unwrap();
-        let probe = FreshProbe::new(log);
-        assert_eq!(probe.cut().await.unwrap(), FreshCut::Hot { segment: writer.segment().id, target: Lsn(2), last_masking: Lsn(2) });
+    #[test]
+    fn a_fresh_read_answers_at_the_committed_target_with_its_last_masking_position() {
+        run(FaultPlan::empty(), |keepers| async move {
+            let log = log_of(&keepers, None);
+            let (writer, _) = awake(&log).await;
+            writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32]), Record::masking(Bytes::from_static(b"b"), [0; 32])])
+                .await.unwrap();
+            let probe = FreshProbe::new(log);
+            assert_eq!(probe.cut().await.unwrap(), FreshCut::Hot { segment: writer.segment().id, target: Lsn(2), last_masking: Lsn(2) });
+        });
     }
 
-    #[tokio::test]
-    async fn a_target_accepted_by_one_keeper_only_is_never_answered() {
-        let world = world();
-        let log = log_of(&world, None);
-        let (writer, _) = awake(&log).await;
-        world.lock().unwrap().accept_on_minority(writer.segment().id, Record::plain(Bytes::from_static(b"timed out"), [0; 32]));
-        let probe = FreshProbe::new(log);
-        assert_eq!(probe.cut().await.unwrap_err().code, "rtdb/log-unavailable");
+    #[test]
+    fn a_target_accepted_by_one_keeper_only_is_never_answered() {
+        run(minority_plan(), |keepers| async move {
+            let log = log_of(&keepers, None);
+            let (writer, _) = awake(&log).await;
+            assert!(
+                writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"timed out"), [0; 32])]).await.is_err(),
+                "an append one keeper of three accepts commits nothing",
+            );
+            let probe = FreshProbe::new(log);
+            assert_eq!(probe.cut().await.unwrap_err().code, "rtdb/log-unavailable");
+        });
     }
 
-    #[tokio::test]
-    async fn a_fenced_segment_sends_the_reader_back_to_the_head() {
-        let world = world();
-        let log = log_of(&world, None);
-        let (writer, version) = awake(&log).await;
-        let probe = FreshProbe::new(log.clone());
-        assert!(matches!(probe.cut().await.unwrap(), FreshCut::Hot { .. }));
-        let chain = chain_base(writer.segment().id);
-        let park = Next::Park { root: Bytes::from_static(b"root"), through: Lsn(0), chain, last_masking: Lsn(0) };
-        log.heads.seal(&log.db, version, park).await.unwrap();
-        assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0), last_masking: Lsn(0) });
+    #[test]
+    fn a_fenced_segment_sends_the_reader_back_to_the_head() {
+        run(FaultPlan::empty(), |keepers| async move {
+            let log = log_of(&keepers, None);
+            let (writer, version) = awake(&log).await;
+            let probe = FreshProbe::new(log.clone());
+            assert!(matches!(probe.cut().await.unwrap(), FreshCut::Hot { .. }));
+            let chain = chain_base(writer.segment().id);
+            let park = Next::Park { root: Bytes::from_static(b"root"), through: Lsn(0), chain, last_masking: Lsn(0) };
+            log.heads.seal(&log.db, version, park).await.unwrap();
+            assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0), last_masking: Lsn(0) });
+        });
     }
 
     /// Counts `fresh` rounds, and holds each one until the test releases it.
     struct Gated {
-        inner: MemoryLog,
+        inner: Arc<Log>,
         rounds: std::sync::atomic::AtomicUsize,
         gate: tokio::sync::Semaphore,
     }
@@ -252,48 +306,50 @@ mod tests {
         }
     }
 
-    fn gated(world: &Arc<Mutex<MemoryLogWorld>>) -> Arc<Gated> {
-        Arc::new(Gated { inner: handle(world), rounds: Default::default(), gate: tokio::sync::Semaphore::new(0) })
+    fn gated(keepers: &Keepers) -> Arc<Gated> {
+        Arc::new(Gated { inner: Arc::clone(&keepers.log), rounds: Default::default(), gate: tokio::sync::Semaphore::new(0) })
     }
 
     async fn settle() {
         for _ in 0..16 { tokio::task::yield_now().await; }
     }
 
-    #[tokio::test]
-    async fn concurrent_reads_invoked_while_a_round_is_in_flight_share_the_next_round() {
-        let world = world();
-        let (writer, _) = awake(&log_of(&world, None)).await;
-        let gated = gated(&world);
-        let probe = FreshProbe::new(log_of(&world, Some(Arc::clone(&gated) as Arc<dyn HeadReads>)));
-        let first = tokio::spawn({ let probe = probe.clone(); async move { probe.cut().await } });
-        settle().await;
-        assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1);
-        // Invoked after the first round was sent: neither may answer from it.
-        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"after"), [0; 32])]).await.unwrap();
-        let later: Vec<_> = (0..8).map(|_| tokio::spawn({ let probe = probe.clone(); async move { probe.cut().await } })).collect();
-        settle().await;
-        assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1, "the later reads wait for the round in flight to finish");
-        gated.gate.add_permits(1);
-        first.await.unwrap().unwrap();
-        settle().await;
-        assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2, "the later reads share one round");
-        gated.gate.add_permits(1);
-        for read in later {
-            assert_eq!(read.await.unwrap().unwrap().position(), Lsn(1), "a read answers from a round sent after it was invoked");
-        }
-        assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2);
+    #[test]
+    fn concurrent_reads_invoked_while_a_round_is_in_flight_share_the_next_round() {
+        run(FaultPlan::empty(), |keepers| async move {
+            let (writer, _) = awake(&log_of(&keepers, None)).await;
+            let gated = gated(&keepers);
+            let probe = FreshProbe::new(log_of(&keepers, Some(Arc::clone(&gated) as Arc<dyn HeadReads>)));
+            let first = tokio::spawn({ let probe = probe.clone(); async move { probe.cut().await } });
+            settle().await;
+            assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1);
+            // Invoked after the first round was sent: neither may answer from it.
+            writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"after"), [0; 32])]).await.unwrap();
+            let later: Vec<_> = (0..8).map(|_| tokio::spawn({ let probe = probe.clone(); async move { probe.cut().await } })).collect();
+            settle().await;
+            assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1, "the later reads wait for the round in flight to finish");
+            gated.gate.add_permits(1);
+            first.await.unwrap().unwrap();
+            settle().await;
+            assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2, "the later reads share one round");
+            gated.gate.add_permits(1);
+            for read in later {
+                assert_eq!(read.await.unwrap().unwrap().position(), Lsn(1), "a read answers from a round sent after it was invoked");
+            }
+            assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2);
+        });
     }
 
-    #[tokio::test]
-    async fn a_read_after_every_round_finished_sends_a_round_of_its_own() {
-        let world = world();
-        awake(&log_of(&world, None)).await;
-        let gated = gated(&world);
-        gated.gate.add_permits(2);
-        let probe = FreshProbe::new(log_of(&world, Some(Arc::clone(&gated) as Arc<dyn HeadReads>)));
-        probe.cut().await.unwrap();
-        probe.cut().await.unwrap();
-        assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2, "a finished round answers no later read");
+    #[test]
+    fn a_read_after_every_round_finished_sends_a_round_of_its_own() {
+        run(FaultPlan::empty(), |keepers| async move {
+            awake(&log_of(&keepers, None)).await;
+            let gated = gated(&keepers);
+            gated.gate.add_permits(2);
+            let probe = FreshProbe::new(log_of(&keepers, Some(Arc::clone(&gated) as Arc<dyn HeadReads>)));
+            probe.cut().await.unwrap();
+            probe.cut().await.unwrap();
+            assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2, "a finished round answers no later read");
+        });
     }
 }

@@ -98,6 +98,7 @@ mod tests {
                 process: Some(ProcessIdentity::new("n1")),
                 domain: "blob".into(),
                 operation: Some("create".into()),
+                detail: None,
                 occurrence: Occurrence::At(0),
                 fault: CallFault::LoseAck,
             })
@@ -105,6 +106,7 @@ mod tests {
                 process: Some(ProcessIdentity::new("n1")),
                 domain: "blob".into(),
                 operation: Some("head".into()),
+                detail: None,
                 occurrence: Occurrence::At(0),
                 fault: CallFault::Refuse(Anomaly::new(
                     AnomalyCategory::Unavailable,

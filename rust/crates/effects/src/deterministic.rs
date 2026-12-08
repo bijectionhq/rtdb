@@ -170,6 +170,8 @@ pub struct CallRule {
     pub process: Option<ProcessIdentity>,
     pub domain: String,
     pub operation: Option<String>,
+    /// The site's detail (for example the keeper a keeper call reaches); `None` matches every detail.
+    pub detail: Option<String>,
     pub occurrence: Occurrence,
     pub fault: CallFault,
 }
@@ -180,6 +182,8 @@ pub struct StreamRule {
     pub process: Option<ProcessIdentity>,
     pub domain: String,
     pub operation: Option<String>,
+    /// The site's detail; `None` matches every detail.
+    pub detail: Option<String>,
     pub occurrence: Occurrence,
     pub fault: StreamFault,
 }
@@ -316,7 +320,8 @@ impl Consultation {
                 .operation
                 .as_deref()
                 .is_none_or(|op| op == site.operation());
-            if process_ok && domain_ok && op_ok && rule.occurrence.matches(occurrence) {
+            let detail_ok = rule.detail.as_deref().is_none_or(|detail| detail == site.detail());
+            if process_ok && domain_ok && op_ok && detail_ok && rule.occurrence.matches(occurrence) {
                 decision = match &rule.fault {
                     CallFault::Refuse(anomaly) => CallDecision::Refuse(anomaly.clone()),
                     CallFault::Delay(duration) => CallDecision::Delay(*duration),
@@ -381,7 +386,8 @@ impl Consultation {
                 .operation
                 .as_deref()
                 .is_none_or(|op| op == site.operation());
-            if process_ok && domain_ok && op_ok && rule.occurrence.matches(occurrence) {
+            let detail_ok = rule.detail.as_deref().is_none_or(|detail| detail == site.detail());
+            if process_ok && domain_ok && op_ok && detail_ok && rule.occurrence.matches(occurrence) {
                 decision = match &rule.fault {
                     StreamFault::Delay(duration) => StreamDecision::Delay(*duration),
                     StreamFault::Sever => StreamDecision::Sever,
@@ -672,6 +678,7 @@ mod tests {
                 process: Some(ProcessIdentity::new("node-a")),
                 domain: "key-service".into(),
                 operation: Some("state".into()),
+                detail: None,
                 occurrence: Occurrence::At(1),
                 fault: CallFault::Refuse(fault.clone()),
             })
@@ -679,6 +686,7 @@ mod tests {
                 process: Some(ProcessIdentity::new("node-a")),
                 domain: "store".into(),
                 operation: Some("put".into()),
+                detail: None,
                 occurrence: Occurrence::Every,
                 fault: CallFault::LoseAck,
             })
@@ -686,6 +694,7 @@ mod tests {
                 process: Some(ProcessIdentity::new("node-a")),
                 domain: "network".into(),
                 operation: Some("write".into()),
+                detail: None,
                 occurrence: Occurrence::At(0),
                 fault: StreamFault::Sever,
             });
@@ -743,12 +752,32 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_naming_a_detail_fires_only_at_sites_with_that_detail() {
+        let fault = Anomaly::new(AnomalyCategory::Unavailable, "rtdb.log/keeper-partitioned", "injected keeper partition");
+        let plan = FaultPlan::empty().with_call_rule(CallRule {
+            process: Some(ProcessIdentity::new("node-a")),
+            domain: "keeper".into(),
+            operation: Some("append".into()),
+            detail: Some("keeper/2".into()),
+            occurrence: Occurrence::Every,
+            fault: CallFault::Refuse(fault.clone()),
+        });
+        let det = DeterministicEffects::new(Seed(3), plan).unwrap();
+        let consultation = det.consultation();
+        let node_a = ProcessIdentity::new("node-a");
+        assert_eq!(consultation.consult_call(&node_a, &CallSite::new("keeper", "append", "keeper/1")), CallDecision::Proceed);
+        assert_eq!(consultation.consult_call(&node_a, &CallSite::new("keeper", "append", "keeper/2")), CallDecision::Refuse(fault));
+        assert_eq!(consultation.consult_call(&node_a, &CallSite::new("keeper", "append", "keeper/3")), CallDecision::Proceed);
+    }
+
+    #[test]
     fn consult_async_delay_advances_virtual_time() {
         let plan = FaultPlan::empty()
             .with_call_rule(CallRule {
                 process: None,
                 domain: "store".into(),
                 operation: Some("get".into()),
+                detail: None,
                 occurrence: Occurrence::At(0),
                 fault: CallFault::Delay(Duration::from_millis(30)),
             })
@@ -756,6 +785,7 @@ mod tests {
                 process: None,
                 domain: "network".into(),
                 operation: Some("dial".into()),
+                detail: None,
                 occurrence: Occurrence::At(0),
                 fault: StreamFault::Delay(Duration::from_millis(20)),
             });

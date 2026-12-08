@@ -84,6 +84,7 @@ mod tests {
             process: Some(ProcessIdentity::new("n1")),
             domain: "keeper".into(),
             operation: Some("witness".into()),
+            detail: None,
             occurrence: Occurrence::At(0),
             fault: CallFault::Refuse(Anomaly::new(
                 AnomalyCategory::Unavailable,

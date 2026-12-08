@@ -178,6 +178,7 @@ mod tests {
                 process: Some(ProcessIdentity::new("client-1")),
                 domain: "network".into(),
                 operation: Some("dial".into()),
+                detail: None,
                 occurrence: Occurrence::At(0),
                 fault: StreamFault::Delay(Duration::from_millis(15)),
             })
@@ -185,6 +186,7 @@ mod tests {
                 process: Some(ProcessIdentity::new("client-1")),
                 domain: "network".into(),
                 operation: Some("write".into()),
+                detail: None,
                 occurrence: Occurrence::At(0),
                 fault: StreamFault::Sever,
             });

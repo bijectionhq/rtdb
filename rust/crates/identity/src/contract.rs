@@ -72,6 +72,7 @@ mod tests {
             process: Some(ProcessIdentity::new("n1")),
             domain: "identity".into(),
             operation: Some("renew".into()),
+            detail: None,
             occurrence: Occurrence::At(0),
             fault: CallFault::Refuse(Anomaly::new(
                 AnomalyCategory::Unavailable,

@@ -16,6 +16,7 @@ fn refuse_first_key_create(process: &str) -> FaultPlan {
         process: Some(ProcessIdentity::new(process)),
         domain: "key-service".to_owned(),
         operation: Some("create".to_owned()),
+        detail: None,
         occurrence: Occurrence::At(0),
         fault: CallFault::Refuse(Anomaly::new(AnomalyCategory::Unavailable, REFUSED, "refused by the plan")),
     })

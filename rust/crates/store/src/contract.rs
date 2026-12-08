@@ -153,6 +153,7 @@ mod tests {
                 process: Some(ProcessIdentity::new("n1")),
                 domain: "store".into(),
                 operation: Some("put_if".into()),
+                detail: None,
                 occurrence: Occurrence::At(0),
                 fault: CallFault::LoseAck,
             })
@@ -160,6 +161,7 @@ mod tests {
                 process: Some(ProcessIdentity::new("n1")),
                 domain: "store".into(),
                 operation: Some("head".into()),
+                detail: None,
                 occurrence: Occurrence::At(0),
                 fault: CallFault::Refuse(Anomaly::new(
                     AnomalyCategory::Unavailable,
