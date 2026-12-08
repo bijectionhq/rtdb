@@ -1695,6 +1695,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_slot_hold_serialises_an_old_place_write_against_a_move(self):
+        shell = "placed-row-keys"
+        for law, original, replacement in (
+            ("home grants a participant no version while it holds an open slot, so a one-shard write at a moved row's old place decides before the move or after its ending",
+             "let held = state.slots.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match",
+             "let held = false;\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match"),
+            ("home grants a coordinator no slot while it holds an open slot",
+             "let held = state.slots.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match",
+             "let held = false;\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_version_lease_and_the_beacon(self):
         shell = "version-lease"
         for law, original, replacement in (

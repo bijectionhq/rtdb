@@ -25,7 +25,8 @@ Within one decision a move is a placed delete at the row's old iid followed by a
 
 Premises, stated and not proved here: the all-or-nothing settlement of a cross-shard transaction's shares (§6.3, the
 open "coordinator" and "lost or refused cross-shard ending" tasks); that a concurrent write's claim is checked against
-the move's share on the shard owning the row's old place, across shards at `v - 1` (§13 A4, open); and that
+the move's share on the shard owning the row's old place, across shards at `v - 1` (§13 A4, open) where it decides on
+the new place's shard (a write deciding on the old place's shard is serialised by the slot hold, proved below); and that
 `placement.shards()` lists every shard owning a place (`hev`).
 
 Source, bound in `shells/placed-row-keys.json`:
@@ -230,6 +231,37 @@ theorem a_write_read_before_the_move_is_refused (vr vm : Nat) (writes : List Nat
 
 /-! ## Controls -/
 
+/-! ## The participant slot hold (coordinator ruling 2026-12-08)
+
+A one-shard write at a moved row's old place decides on the old place's shard `A`, a participant of the move's slot at
+`v`. Home grants `A` no version while the slot is open on it (`SlotLedger::holds` in `Home::{grant_for,
+grant_slot_for}`), that is, from the slot's grant until `A`'s ending lands; home's grants take increasing versions in
+grant order (V1). So the write's version lies below `v`, where the move reads `A` at `v − 1` and sees it
+(`RTDB.Multi.CrossCoordinator.a_peer_read_is_its_stream_exactly_at_the_version_below`), or above the ending, where `A`
+has folded the move's delete at `v` before deciding (`take_granted` folds its stream through the grant), so it reads
+the row deleted at its old place and never resurrects it there. This discharges the old-place half of the concurrency
+premise; a write deciding on the new place's shard still rests on §13 A4. -/
+
+/-- A grant of home's: its order among home's grants and its version. -/
+structure Grant where
+  order : Nat
+  version : Nat
+
+/-- (V1 and the hold) A grant to the old place's shard is either before the move's slot or after its ending. -/
+theorem the_slot_hold_orders_an_old_place_write_around_the_move (slot ending write : Grant)
+    (increasing : ∀ g h : Grant, g.order < h.order → g.version < h.version)
+    (held : write.order < slot.order ∨ ending.order < write.order) :
+    write.version < slot.version ∨ ending.version < write.version := by
+  rcases held with before | after
+  · exact Or.inl (increasing write slot before)
+  · exact Or.inr (increasing ending write after)
+
+/-- The write is in the move's read of `A` at `v − 1`, or `A`'s state below the write holds the move's delete at
+`v`. -/
+theorem an_old_place_write_is_read_by_the_move_or_reads_its_delete (v ending w : Nat) (endingAbove : v < ending)
+    (ordered : w < v ∨ ending < w) : w ≤ v - 1 ∨ v ≤ w - 1 := by
+  omega
+
 namespace Controls
 
 /-- Mutation: participants from the puts' places only, dropping the delete's shard. Anchored at the new place's shard
@@ -273,6 +305,12 @@ theorem settling_one_share_alone_shows_the_row_twice_or_never :
 and `cross_participants` takes both shards. -/
 theorem an_uncoordinated_move_at_the_old_shard_is_refused :
     decideAlone (fun p => p) 1 (move 1 2) = false ∧ crossParticipants (fun p => p) 1 (move 1 2) = some [1, 1, 2] := by
+  decide
+
+/-- Mutation: a grant that passes the hold. A write granted between the slot and its ending decides at 7, above the
+move's read at `v − 1 = 4` and below the ending at 9, on a state of `A` without the delete. -/
+theorem a_grant_past_the_hold_decides_between_the_slot_and_its_ending :
+    ¬ ((7 : Nat) ≤ 5 - 1) ∧ (7 : Nat) < 9 := by
   decide
 
 end Controls
