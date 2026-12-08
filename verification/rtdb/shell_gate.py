@@ -2223,6 +2223,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_shard_s_flush_publishes_its_root_only_when_its_image_is_complete(self):
+        shell = "shard-image"
+        law = "a shard's image is judged against its root's frontier, Busy when incomplete, before its root is written and its writer rebased"
+        check = ("        if !catalog.image_complete(frontier) {\n"
+                 "            return Err(Anomaly::new(AnomalyCategory::Busy, \"rtdb/shard-image-incomplete\", \"The shard's image is incomplete at its root's frontier\"));\n"
+                 "        }\n")
+        written = ("        let since = self.since(shard, &catalog);\n"
+                   "        let publication = self.publications.publication();\n"
+                   "        let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;")
+        for original, replacement in (
+            ("if !catalog.image_complete(frontier) {", "if !catalog.image_complete(Version(through.0)) {"),
+            ("if !catalog.image_complete(frontier) {", "if false && !catalog.image_complete(frontier) {"),
+            (check + written, written + "\n" + check),
+            ("AnomalyCategory::Busy, \"rtdb/shard-image-incomplete\"", "AnomalyCategory::Unavailable, \"rtdb/shard-image-incomplete\""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_placed_rows_are_keyed_alike_by_the_decision_and_by_staging(self):
         shell = "placed-row-keys"
         for law, original, replacement in (
