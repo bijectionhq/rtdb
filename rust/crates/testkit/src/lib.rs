@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 
 pub mod cell;
+pub mod fold;
 mod collection_fixture;
 pub use collection_fixture::{
     Audit, AwaitReason, Collected, DisposalProgress, EraseOutcome, FixtureCollector, FixtureDisposal,

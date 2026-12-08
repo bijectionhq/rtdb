@@ -18,6 +18,8 @@ pub mod visibility;
 
 mod adapter;
 mod read;
+#[cfg(test)]
+mod read_residency_tests;
 mod view_cache;
 mod writes;
 

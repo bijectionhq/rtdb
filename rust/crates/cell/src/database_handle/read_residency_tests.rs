@@ -1,5 +1,5 @@
 use rtdb_store::ObjectStore as _;
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{PublishRecord, event::{StoredEvent, StoredOperation}, log::proto::publication};
@@ -9,9 +9,9 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::meta::FoldMeta;
-use rtdb_query::DatabaseSnapshot;
-use rtdb_cell::database_handle::read_capture::{CapturedHead, admit_cut};
 use rtdb_fold_persisted::read::AdmittedRead;
+
+use super::read_capture::{CapturedHead, admit_cut};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
@@ -20,8 +20,6 @@ use {
     rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}, value::Value},
     rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication},
 };
-
-use crate::{feeds::{ChangeImages, ChangeOrder, Changes}};
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 fn other() -> TableRef { TableRef::new("public", "other") }
@@ -102,24 +100,20 @@ async fn an_admitted_read_opens_only_the_tables_a_statement_scans() {
 }
 
 #[tokio::test]
-async fn a_context_over_an_admitted_read_binds_with_no_table_resident() {
-    let admitted = admitted(installed_head().await);
-    let snapshot = DatabaseSnapshot::admitted(admitted, buffers(), rtdb_query::open_source).unwrap();
-    assert_eq!(snapshot.partitions().len(), 1);
-    assert!(snapshot.partitions()[0].contains_table(&docs()));
-    assert!(snapshot.partitions()[0].trie_entries(&docs()).is_empty());
-    assert!(snapshot.partitions()[0].trie_entries(&other()).is_empty());
+async fn an_admitted_read_binds_unloaded_with_no_table_resident() {
+    let unloaded = admitted(installed_head().await).unloaded(buffers()).unwrap();
+    assert_eq!(unloaded.partitions().len(), 1);
+    let catalog = unloaded.partitions().first().snapshot();
+    assert!(catalog.contains_table(&docs()));
+    assert!(catalog.trie_entries(&docs()).is_empty());
+    assert!(catalog.trie_entries(&other()).is_empty());
 }
 
 #[tokio::test]
-async fn a_changes_read_makes_only_its_tables_resident() {
+async fn a_read_makes_only_the_tables_it_names_resident() {
     let head = installed_head().await;
-    let changes = Changes {
-        tables: BTreeSet::from([docs()]), after: None, until: None, order: ChangeOrder::Ascending, images: ChangeImages::Both,
-        limit: 1, wait: Duration::ZERO,
-    };
 
-    let read = CapturedHead::from(head.clone()).read(head.cut(), &changes.read_tables()).await.unwrap();
+    let read = CapturedHead::from(head.clone()).read(head.cut(), &[docs()]).await.unwrap();
     assert_eq!(read.engine_read().trie_entries(&docs()).len(), 1);
     assert!(read.engine_read().trie_entries(&other()).is_empty());
 }

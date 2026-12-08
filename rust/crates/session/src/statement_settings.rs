@@ -133,13 +133,8 @@ mod tests {
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_columnar::read_value;
-    use rtdb_fold_persisted::PartitionState;
-    use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_format::trie::TrieConfig;
-    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
+    use rtdb_query::{CatalogSnapshot, PreparedQuery, QueryOptions};
     use rtdb_sql::PrepareOptions;
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{
         id::TableRef,
         logical::TimeUnit,
@@ -160,27 +155,17 @@ mod tests {
     fn context() -> Arc<QueryContext> {
         let memory = MemoryBudget::new(1 << 27);
         let index_memory = MemoryBudget::new(1 << 27);
-        let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = rtdb_testkit::fold::MemoryDatabase::default();
         for (id, at, value) in [(0, 100, "old"), (1, 200, "new")] {
-            let mut tx = TransactionBuffer::new(
-                state.value().snapshot(),
+            state.put(
                 TransactionKey { tx_id: TxId(id), system_time: Timestamp(at) },
-                Arc::clone(&index_memory),
-            )
-            .unwrap();
-            tx.put(
                 TableRef::new("public", "foo"),
                 StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::Utf8(value.into()))]),
                 Interval::new(Timestamp(10), Timestamp(30)).unwrap(),
-            )
-            .unwrap();
-            state.apply(&tx.stage().unwrap()).unwrap();
+                &index_memory,
+            );
         }
-        let database = DatabaseSnapshot::new(
-            vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())],
-            Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())),
-            rtdb_query::open_source,
-        );
+        let database = state.snapshot();
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         QueryContext::new(
             catalog,

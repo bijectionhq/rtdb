@@ -1027,10 +1027,8 @@ fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<Lo
 #[test]
 fn arrow_surface_preparation_reuses_the_first_plan_across_query_budgets() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_unit_store::cache::BufferPool;
 
-    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect()).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(rtdb_testkit::fold::buffer_pool(), rtdb_query::open_source))].into_iter().collect()).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let statement_budget = MemoryBudget::new(1 << 20);
     let context = QueryContext::new(catalog, Arc::clone(&statement_budget), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
@@ -1058,11 +1056,9 @@ fn arrow_surface_preparation_reuses_the_first_plan_across_query_budgets() {
 #[test]
 fn a_bound_plan_matches_exactly_the_options_its_arguments_bind_with() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::logical::ScalarType;
 
-    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect()).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(rtdb_testkit::fold::buffer_pool(), rtdb_query::open_source))].into_iter().collect()).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let context = QueryContext::new(catalog, MemoryBudget::new(1 << 22), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
     let (unsigned, signed, text) = (LogicalType::Scalar(ScalarType::U32), LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8));
@@ -1101,14 +1097,12 @@ fn a_bound_plan_matches_exactly_the_options_its_arguments_bind_with() {
 #[test]
 fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_unit_store::cache::BufferPool;
 
     let node_budget = MemoryBudget::new(1 << 24);
     let plans = Arc::new(SharedPlans::new(&node_budget));
     let cancellation = tokio_util::sync::CancellationToken::new();
     let session = || {
-        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect()).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(rtdb_testkit::fold::buffer_pool(), rtdb_query::open_source))].into_iter().collect()).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap()
     };
     let sql = "SELECT 1 AS one";
@@ -1123,25 +1117,19 @@ fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
 
 #[cfg(test)]
 mod shared_plan_tests {
-    use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_columnar::read_value;
-    use rtdb_fold_persisted::PartitionState;
-    use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_testkit::fold::MemoryDatabase;
+    use rtdb_query::{CatalogSnapshot, QueryOptions};
     use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}};
     use std::collections::BTreeMap;
 
-    fn put(state: &PartitionState, tx: i64, schema: &str, value: Value, memory: &Arc<MemoryBudget>) {
-        let mut buffer = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx) }, Arc::clone(memory)).unwrap();
-        buffer.put(TableRef::new(schema, "docs"), StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), value)]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
-        state.apply(&buffer.stage().unwrap()).unwrap();
+    fn put(state: &MemoryDatabase, tx: i64, schema: &str, value: Value, memory: &Arc<MemoryBudget>) {
+        state.put(TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx) }, TableRef::new(schema, "docs"), StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), value)]), Interval::from_micros(0, i64::MAX).unwrap(), memory);
     }
 
-    fn session(databases: &[(&str, &PartitionState)], default: &str, timezone: &str) -> Arc<QueryContext> {
-        let snapshots = databases.iter().map(|(name, state)| ((*name).to_owned(), DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))).collect::<BTreeMap<_, _>>();
+    fn session(databases: &[(&str, &MemoryDatabase)], default: &str, timezone: &str) -> Arc<QueryContext> {
+        let snapshots = databases.iter().map(|(name, state)| ((*name).to_owned(), state.snapshot())).collect::<BTreeMap<_, _>>();
         let catalog = CatalogSnapshot::new(default, snapshots).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(100), timezone, QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap()
     }
@@ -1193,7 +1181,7 @@ mod shared_plan_tests {
     async fn preparation_trace_separates_cold_parse_warm_rebind_and_execution() {
         let node = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         put(&state, 1, "public", Value::I64(11), &node);
         let stages: Stages = Arc::default();
         let at = |timezone| {
@@ -1226,7 +1214,7 @@ mod shared_plan_tests {
     fn an_inflight_rebind_keeps_evicted_plan_metadata_charged() {
         let node = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let statement = PreparedSql::prepare_with_cache("SELECT 1 AS one", &context, Default::default(), Some(&plans)).unwrap();
         let reader = statement.data.plan.lock().as_ref().unwrap().plan.acquire().unwrap();
@@ -1247,7 +1235,7 @@ mod shared_plan_tests {
 
         let node = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let source = "/* é */\nSELECT ? AS value; ";
 
         let prepare = |ty: LogicalType| {
@@ -1282,7 +1270,7 @@ mod shared_plan_tests {
         let memory = MemoryBudget::new(1 << 26);
         let original = Arc::new(SharedPlans::new(&memory));
         let reached = Arc::new(SharedPlans::new(&memory));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         put(&state, 1, "public", Value::I64(1), &memory);
         let before = session(&[("xtdb", &state)], "xtdb", "UTC");
         let statement = PreparedSql::prepare_with_cache(
@@ -1300,7 +1288,7 @@ mod shared_plan_tests {
     #[test]
     fn execution_context_and_prepared_sql_release_the_node_cache_with_its_owner() {
         let memory = MemoryBudget::new(1 << 26);
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let plans = Arc::new(SharedPlans::new(&memory));
         let statement = PreparedSql::prepare_with_cache(
@@ -1316,7 +1304,7 @@ mod shared_plan_tests {
     fn syntax_hit_preserves_the_catalog_diagnostic_and_original_source() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&memory));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         put(&state, 1, "public", Value::I64(1), &memory);
         let initial = session(&[("xtdb", &state), ("other", &state)], "xtdb", "UTC");
         let source = "/* é */\nSELECT v FROM other.public.docs; ";
@@ -1335,7 +1323,7 @@ mod shared_plan_tests {
     fn evicted_read_syntax_stays_charged_until_its_last_reader_releases_it() {
         let node = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let source = "SELECT 1 AS one";
         plan_of(source, &context, &plans);
@@ -1358,7 +1346,7 @@ mod shared_plan_tests {
     async fn a_session_on_another_default_database_reads_its_own_table() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let (a, b) = (PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap(), PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap());
+        let (a, b) = (MemoryDatabase::default(), MemoryDatabase::default());
         put(&a, 1, "public", Value::I64(1), &memory);
         put(&b, 1, "public", Value::I64(2), &memory);
         let databases = [("a", &a), ("b", &b)];
@@ -1373,7 +1361,7 @@ mod shared_plan_tests {
     async fn a_session_with_another_search_path_reads_its_own_schema() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         put(&state, 1, "public", Value::I64(1), &memory);
         put(&state, 2, "alt", Value::I64(2), &memory);
         let databases = [("xtdb", &state)];
@@ -1385,7 +1373,7 @@ mod shared_plan_tests {
     #[tokio::test]
     async fn a_session_in_another_timezone_does_not_reuse_the_plan() {
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let sql = "SELECT CAST(TIMESTAMP '2020-01-01 00:00:00' AS TIMESTAMP WITH TIME ZONE) AS t";
         let utc = value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), &[], &plans).await;
         let paris = value_of(sql, &session(&[("xtdb", &state)], "xtdb", "Europe/Paris"), &[], &plans).await;
@@ -1395,7 +1383,7 @@ mod shared_plan_tests {
     #[tokio::test]
     async fn sessions_binding_other_parameter_types_get_their_own_signature() {
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let typed = |ty| PrepareOptions { parameter_types: BTreeMap::from([(0, ty)]), ..Default::default() };
         let sql = "SELECT $1 AS x";
         let int = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_value::logical::ScalarType::I32)), Some(&plans)).unwrap();
@@ -1407,7 +1395,7 @@ mod shared_plan_tests {
     async fn a_column_type_change_replans_for_a_later_session() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         put(&state, 1, "public", Value::I32(1), &memory);
         let sql = "SELECT v FROM docs";
         let before = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), Default::default(), Some(&plans)).unwrap();
@@ -1429,7 +1417,7 @@ mod shared_plan_tests {
 
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         put(&state, 1, "public", Value::I64(1), &memory);
         put(&state, 2, "alt", Value::I64(1), &memory);
         put(&state, 3, "alt", Value::I64(1), &memory);
@@ -1472,7 +1460,7 @@ mod shared_plan_tests {
     async fn a_table_created_earlier_on_the_search_path_replans_for_a_later_session() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         put(&state, 1, "public", Value::I64(1), &memory);
         let sql = "SELECT v FROM docs";
         assert_eq!(value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), &["alt", "public"], &plans).await, Value::I64(1));
@@ -1484,7 +1472,7 @@ mod shared_plan_tests {
     fn explain_and_dml_never_plan_into_the_shared_cache() {
         let node = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let explain = PreparedSql::prepare_with_cache("EXPLAIN SELECT 1 AS one", &context, Default::default(), Some(&plans)).unwrap();
         explain.bind(&context, &[], true).unwrap();
@@ -1497,7 +1485,7 @@ mod shared_plan_tests {
 
     #[test]
     fn inline_xtql_and_over_budget_syntax_can_prepare_without_syntax_retention() {
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let large = format!("SELECT 1 AS n /* {} */", "x".repeat(1024));
@@ -1513,7 +1501,7 @@ mod shared_plan_tests {
     fn a_full_cache_budget_evicts_old_plans_for_new_ones() {
         let node = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&node));
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let wide = |n: usize| format!("SELECT {} AS c{n}", (0..20).map(|i| format!("{}", i + n)).collect::<Vec<_>>().join(" + "));
         for n in 0..100 {
             drop(PreparedSql::prepare_with_cache(&wide(n), &session(&[("xtdb", &state)], "xtdb", "UTC"), Default::default(), Some(&plans)).unwrap());
@@ -1529,7 +1517,7 @@ mod shared_plan_tests {
 
     #[test]
     fn an_evicted_plan_stops_charging_the_cache_while_its_statement_lives_on() {
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let sql = "SELECT 1 AS one";
         let after_eviction = |keep: bool| {
             let node = MemoryBudget::new(1 << 30);
@@ -1555,7 +1543,7 @@ mod shared_plan_tests {
     fn shared_preparation_preserves_a_prepare_childs_batch_offsets() {
         use rtdb_sql::{BatchExecution, ExecutableSyntax, SqlPrepareChild, parse_statement_batch};
 
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let cache_memory = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&cache_memory));
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
@@ -1580,7 +1568,7 @@ mod shared_plan_tests {
 
     #[test]
     fn shared_plan_propagates_planning_errors_and_declines_only_on_cache_budget() {
-        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let state = MemoryDatabase::default();
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let source = "SELECT * FROM (SELECT 1) AS a CROSS JOIN (SELECT 2) AS a";
@@ -1607,8 +1595,6 @@ mod argument_cast_tests {
     use arrow_array::{Array, FixedSizeListArray, Float64Array, Int64Array, RecordBatch, StringArray, cast::AsArray, types::{Float32Type, Int16Type, Int32Type}};
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{logical::{ListKind, ScalarType}, timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;
 
@@ -1695,7 +1681,7 @@ mod argument_cast_tests {
     fn prepared_cast_retains_unchanged_owners_and_funds_the_one_row_replacements() {
         let memory = MemoryBudget::new(1 << 20);
         let source_memory = MemoryBudget::new(1 << 24);
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+        let database = DatabaseSnapshot::without_partitions(rtdb_testkit::fold::buffer_pool(), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into()).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
         let options = PrepareOptions {

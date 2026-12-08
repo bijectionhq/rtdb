@@ -206,15 +206,6 @@ fn invalid_continuation(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-
-    use rtdb_budget::kernel::DatabaseId;
-    use rtdb_fold_persisted::HeadState;
-    use rtdb_fold_persisted::meta::FoldMeta;
-    use rtdb_fold_persisted::catalog::PageCache;
-    use rtdb_fold_persisted::read::DatabaseCapture;
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_unit_store::{ObjectStore, cache::BufferPool};
 
     use crate::portable::SessionStateKey;
 
@@ -223,25 +214,7 @@ mod tests {
     }
 
     fn committed_capture(db_id: [u8; 16], cap: Option<Timestamp>) -> CommittedCapture {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
-        let mut raw = [0u8; 32];
-        raw[..16].copy_from_slice(&db_id);
-        let head = HeadState::empty(
-            DatabaseId(raw),
-            FoldMeta::new(db_id),
-            &store,
-            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
-            Default::default(),
-            rtdb_keys::memory::lineage_keys(),
-        );
-        let cut = head.cut();
-        let read = rtdb_fold_persisted::read::read(&head, None, cut).unwrap();
-        let db = DatabaseCapture::from_read(read, storage)
-            .unwrap()
-            .with_system_time_cap(cap)
-            .unwrap();
-        CommittedCapture::single("xtdb", db)
+        CommittedCapture::single("xtdb", rtdb_testkit::fold::empty_capture(db_id).with_system_time_cap(cap).unwrap())
     }
 
     #[test]

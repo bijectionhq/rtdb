@@ -52,8 +52,6 @@ mod capture_context;
 pub use capture_context::open_captured_context;
 
 mod capture;
-#[cfg(test)]
-mod capture_tests;
 pub use capture::{AdmittedQuery, LogQueryCapture, QueryCapture, TransactionCapture, admitted_snapshot};
 
 pub mod metadata;

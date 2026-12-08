@@ -214,17 +214,9 @@ fn constant(expr: &Expr, parameters: &dyn IdentityParameters) -> Option<EntityId
 mod tests {
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_cell::database_handle::placement::Placement;
-    use rtdb_fold_persisted::meta::FoldMeta;
-    use rtdb_fold_persisted::history::{ShardPlacement, place_effect};
 
     use super::*;
 
-    /// Shard 1 owns prefixes `[0x40, 0x80)`, home the rest.
-    fn placement() -> ShardPlacement {
-        let meta = FoldMeta::new([1; 16]);
-        let meta = meta.apply(place_effect(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, 1)).unwrap();
-        meta.shard_placement().clone()
-    }
 
     fn orders(class: rtdb_value::id::PlacementClass) -> RowIids {
         RowIids::new(rtdb_keys::memory::lineage_keys().table(&TableRef::new("public", "orders")), class)
@@ -249,7 +241,9 @@ mod tests {
 
     #[test]
     fn an_update_moving_a_row_to_another_shard_s_place_spans_shards_and_within_one_shard_does_not() {
-        let (rows, placement) = (by_customer(), placement());
+        // Shard 1 owns prefixes `[0x40, 0x80)`, home the rest.
+        let placement = rtdb_testkit::fold::placement(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1));
+        let rows = by_customer();
         let owner = |name: &str| placement.owner(rows.place(&customer(name))).shard;
         let names: Vec<String> = (0..).map(|index| format!("customer-{index}")).take(4096).collect();
         let on_one: Vec<&String> = names.iter().filter(|name| owner(name) == ShardId(1)).take(2).collect();

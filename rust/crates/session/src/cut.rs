@@ -76,25 +76,17 @@ impl Catalog for Lookups<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeSet, sync::Arc};
+    use std::collections::BTreeSet;
 
-    use rtdb_columnar::object_keys::legacy_database_id;
-    use rtdb_fold_persisted::catalog::PageCache;
-    use rtdb_fold_persisted::head::HeadState;
-    use rtdb_fold_persisted::meta::FoldMeta;
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_unit_store::ObjectStore;
 
     use super::statement_shards;
 
     #[test]
     fn a_statement_that_does_not_bind_returns_its_bind_error() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let head = HeadState::empty(legacy_database_id(uuid::Uuid::from_bytes([7; 16])), FoldMeta::new([7; 16]), &store,
-            PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+        let head = rtdb_testkit::fold::empty_head([7; 16]);
         let every = BTreeSet::from([ShardId::HOME]);
-        assert!(statement_shards(&head.into(), "xtdb", "SELECT * FROM missing", &every, &memory).is_err());
+        assert!(statement_shards(&head, "xtdb", "SELECT * FROM missing", &every, &memory).is_err());
     }
 }
