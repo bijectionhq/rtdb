@@ -1,0 +1,62 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read/partition_share.rs"
+      ],
+      "require": {
+        "the prefix space ends at 2^32": "const\\s+TOP:\\s*u64\\s*=\\s*1\\s*<<\\s*32;",
+        "a partition reads a Home table only where its share holds home, and a placed table only in its range": "Self::Whole\\s*=>\\s*Some\\(None\\),\\s*Self::Shard\\s*\\{\\s*home,\\s*\\.\\.\\s*\\}\\s*if\\s+class\\.is_home\\(\\)\\s*=>\\s*home\\.then_some\\(None\\),\\s*Self::Shard\\s*\\{\\s*placed,\\s*\\.\\.\\s*\\}\\s*=>\\s*placed\\.map\\(Some\\),",
+        "the other shards' ranges are every prefix range of a shard other than home": "let\\s+others:\\s*Vec<\\(u64,\\s*u64\\)>\\s*=\\s*placement\\.shards\\(\\)\\.filter\\(\\|other\\|\\s*\\*other\\s*!=\\s*ShardId::HOME\\)\\s*\\.flat_map\\(\\|other\\|\\s*placement\\.ranges_of\\(other\\)\\)\\s*\\.filter_map\\(\\|range\\|\\s*match\\s+range\\s*\\{\\s*PlacedRange::Prefixes\\s*\\{\\s*start,\\s*end\\s*\\}\\s*=>\\s*Some\\(\\(u64::from\\(start\\),\\s*end\\.map_or\\(TOP,\\s*u64::from\\)\\)\\),\\s*PlacedRange::Home\\s*=>\\s*None,\\s*\\}\\)\\s*\\.collect\\(\\);",
+        "a shard other than home is read as one share per prefix range it owns": "if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*return\\s+placement\\.ranges_of\\(shard\\)\\.into_iter\\(\\)\\.filter_map\\(\\|range\\|\\s*match\\s+range\\s*\\{\\s*PlacedRange::Prefixes\\s*\\{\\s*start,\\s*end\\s*\\}\\s*=>\\s*Some\\(Self::prefixes\\(u64::from\\(start\\),\\s*end\\.map_or\\(TOP,\\s*u64::from\\)\\)\\),\\s*PlacedRange::Home\\s*=>\\s*None,\\s*\\}\\)\\.collect\\(\\);\\s*\\}",
+        "home alone is read whole": "if\\s+others\\.is_empty\\(\\)\\s*\\{\\s*return\\s+vec!\\[Self::Whole\\];\\s*\\}",
+        "home's placed shares are the gaps the other shards' sorted ranges leave, then the Home share": "let\\s+mut\\s+owned\\s*=\\s*others;\\s*owned\\.sort_unstable\\(\\);\\s*let\\s+mut\\s+gaps\\s*=\\s*Vec::new\\(\\);\\s*let\\s+mut\\s+next\\s*=\\s*0;\\s*for\\s+\\(start,\\s*end\\)\\s+in\\s+owned\\s*\\{\\s*if\\s+next\\s*<\\s*start\\s*\\{\\s*gaps\\.push\\(Self::prefixes\\(next,\\s*start\\)\\);\\s*\\}\\s*next\\s*=\\s*next\\.max\\(end\\);\\s*\\}\\s*if\\s+next\\s*<\\s*TOP\\s*\\{\\s*gaps\\.push\\(Self::prefixes\\(next,\\s*TOP\\)\\);\\s*\\}\\s*gaps\\.push\\(Self::Shard\\s*\\{\\s*placed:\\s*None,\\s*home:\\s*true\\s*\\}\\);\\s*gaps\\s*\\}",
+        "a prefix share runs from its first prefix's lowest iid to its last prefix's highest": "let\\s+iid\\s*=\\s*\\|prefix:\\s*u64,\\s*fill:\\s*u8\\|\\s*\\{\\s*let\\s+mut\\s+bytes\\s*=\\s*\\[fill;\\s*16\\];\\s*bytes\\[\\.\\.4\\]\\.copy_from_slice\\(&\\(prefix\\s+as\\s+u32\\)\\.to_be_bytes\\(\\)\\);\\s*Iid\\(bytes\\)\\s*\\};\\s*Self::Shard\\s*\\{\\s*placed:\\s*Some\\(\\(iid\\(start,\\s*0\\),\\s*iid\\(end\\s*-\\s*1,\\s*0xff\\)\\)\\),\\s*home:\\s*false\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read/capture.rs"
+      ],
+      "require": {
+        "a sharded capture reads each shard as one partition per share, each a clone of the shard's read": "\\.flat_map\\(\\|\\(shard,\\s*read\\)\\|\\s*\\{\\s*PartitionShare::shares_of\\(shard,\\s*placement\\)\\s*\\.into_iter\\(\\)\\s*\\.map\\(move\\s+\\|share\\|\\s*Partition::new\\(read\\.clone\\(\\),\\s*share\\)\\)\\s*\\}\\)",
+        "an unloaded read across shards reads each part through the masking read": "\\.map\\(\\|\\(shard,\\s*part\\)\\|\\s*Ok\\(\\(\\*shard,\\s*statement_cap\\(super::read\\(part\\.head\\(\\),\\s*None,\\s*part\\.cut\\(\\)\\)\\?,\\s*part\\)\\?\\)\\)\\)",
+        "an opened read across shards opens each part through the masking open": "reads\\.push\\(\\(\\*shard,\\s*statement_cap\\(super::open\\(part\\.head\\(\\),\\s*part\\.cut\\(\\),\\s*&held\\)\\.await\\?,\\s*part\\)\\?\\)\\);",
+        "a shared capture caps each partition at the read's cap and its own head": "Some\\(cap_time\\)\\s+if\\s+shared\\s*=>\\s*part\\.snapshot\\(\\)\\.tx_basis\\(\\)\\.map\\(\\|head\\|\\s*cap_time\\.min\\(head\\.system_time\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/context.rs"
+      ],
+      "require": {
+        "a snapshot keeps each partition's share from its capture": "\\.map\\(\\|part\\|\\s*\\(part\\.snapshot\\(\\)\\.clone\\(\\),\\s*part\\.share\\(\\)\\.clone\\(\\)\\)\\)\\s*\\.unzip\\(\\);",
+        "a narrowed snapshot keeps its partition's share": "shares:\\s*vec!\\[self\\.share\\(index\\)\\.clone\\(\\)\\]",
+        "a read is shared iff some partition serves less than every row": "pub\\s+fn\\s+is_shared\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.shares\\.iter\\(\\)\\.any\\(\\|share\\|\\s*\\*share\\s*!=\\s*PartitionShare::Whole\\)\\s*\\}",
+        "a statement cap lowers each partition to the cap, and a shared one also to its own head": "let\\s+existing\\s*=\\s*partition\\.system_time_cap\\(\\)\\.unwrap_or\\(head\\.system_time\\);\\s*let\\s+next\\s*=\\s*existing\\.min\\(cap\\);\\s*if\\s+shared\\s*\\{\\s*next\\.min\\(head\\.system_time\\)\\s*\\}\\s*else\\s*\\{\\s*next\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/scan/open.rs"
+      ],
+      "require": {
+        "a shared read takes no index acceleration": "let\\s+accelerate\\s*=\\s*scan\\.nullness\\.is_empty\\(\\)\\s*&&\\s*!database\\.is_shared\\(\\);",
+        "an unaccelerated scan has no fragmenter": "let\\s+fragmenter\\s*=\\s*if\\s+governed_scoped\\s*\\|\\|\\s*!accelerate\\s*\\{\\s*None\\s*\\}",
+        "a partition whose share reads none of the table is skipped, and every other keeps its confinement": "let\\s+Some\\(confined\\)\\s*=\\s*database\\.share\\(partition\\)\\.of_table\\(snapshot\\.placement\\(&scan\\.table\\.name\\.table\\)\\)\\s*else\\s*\\{\\s*continue\\s*\\};",
+        "the primary path confines the partition read to its share": "let\\s+mut\\s+read\\s*=\\s*partition_read\\(scan\\.clone\\(\\),\\s*&execution,\\s*snapshot,\\s*storage,\\s*bounds,\\s*&primary,\\s*pushdowns\\.clone\\(\\),\\s*canonical_entity_iids\\)\\?;\\s*read\\.confined\\s*=\\s*confined;",
+        "only a database of one partition splits into fragments": "\\(Some\\(fragmenter\\),\\s*Some\\(basis\\)\\)\\s+if\\s+split_allowed\\s*&&\\s*database_partitions\\.len\\(\\)\\s*==\\s*1\\s*&&"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/partition.rs"
+      ],
+      "require": {
+        "a confined scan admits only pages meeting its range": "if\\s+self\\.read\\.confined\\.is_some_and\\(\\|\\(first,\\s*last\\)\\|\\s*upper\\s*<\\s*first\\s*\\|\\|\\s*last\\s*<\\s*lower\\)\\s*\\{\\s*return\\s+false;\\s*\\}",
+        "a confined scan clamps its task's rows to its range": "let\\s+\\(range_lower,\\s*range_upper\\)\\s*=\\s*match\\s+self\\.read\\.confined\\s*\\{\\s*Some\\(\\(first,\\s*last\\)\\)\\s*=>\\s*\\(task\\.range\\.lower\\.max\\(first\\),\\s*task\\.range\\.upper\\.min\\(last\\)\\),\\s*None\\s*=>\\s*\\(task\\.range\\.lower,\\s*task\\.range\\.upper\\),\\s*\\};",
+        "a task's rows start at the range's lower iid and stop above its upper": "let\\s+low\\s*=\\s*rows\\.seek\\(0,\\s*\\|header\\|\\s*header\\.iid\\s*<\\s*range_lower\\)\\?;[\\s\\S]{0,200}?if\\s+header\\.iid\\s*<=\\s*range_upper\\s*\\{\\s*heads\\.push"
+      }
+    }
+  ]
+}

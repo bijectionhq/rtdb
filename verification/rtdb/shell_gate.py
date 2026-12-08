@@ -2032,6 +2032,39 @@ class ShellTests(unittest.TestCase):
             "request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false,",
             ("request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: true,",))
 
+    def test_a_read_across_shards_serves_each_owned_row_once(self):
+        shell = "shard-shares"
+        of_table = "a partition reads a Home table only where its share holds home, and a placed table only in its range"
+        gaps = "home's placed shares are the gaps the other shards' sorted ranges leave, then the Home share"
+        for law, original, replacement in (
+            (of_table, "Self::Shard { home, .. } if class.is_home() => home.then_some(None),",
+             "Self::Shard { .. } if class.is_home() => Some(None),"),
+            (gaps, "let mut owned = others;", "let mut owned: Vec<(u64, u64)> = Vec::new();"),
+            (gaps, "owned.sort_unstable();", ""),
+            ("a prefix share runs from its first prefix's lowest iid to its last prefix's highest",
+             "iid(end - 1, 0xff)", "iid(end - 1, 0)"),
+            ("home alone is read whole", "if others.is_empty() {", "if true {"),
+            ("a sharded capture reads each shard as one partition per share, each a clone of the shard's read",
+             "Partition::new(read.clone(), share)", "Partition::new(read.clone(), PartitionShare::Whole)"),
+            ("a shared capture caps each partition at the read's cap and its own head",
+             "cap_time.min(head.system_time)", "head.system_time"),
+            ("a snapshot keeps each partition's share from its capture",
+             "part.share().clone()", "PartitionShare::Whole"),
+            ("a narrowed snapshot keeps its partition's share",
+             "shares: vec![self.share(index).clone()]", "shares: vec![PartitionShare::Whole]"),
+            ("a statement cap lowers each partition to the cap, and a shared one also to its own head",
+             "if shared { next.min(head.system_time) } else { next }", "if shared { head.system_time } else { next }"),
+            ("a shared read takes no index acceleration", "&& !database.is_shared();", ";"),
+            ("the primary path confines the partition read to its share",
+             "canonical_entity_iids)?;\n            read.confined = confined;", "canonical_entity_iids)?;"),
+            ("only a database of one partition splits into fragments",
+             "database_partitions.len() == 1 &&", "database_partitions.len() >= 1 &&"),
+            ("a confined scan admits only pages meeting its range", "upper < first || last < lower", "false"),
+            ("a confined scan clamps its task's rows to its range",
+             "(task.range.lower.max(first), task.range.upper.min(last))", "(task.range.lower, task.range.upper)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_replay_follows_an_adopted_reference_restricted_to_the_moved_places(self):
         shell = "adopted-replay"
         law0 = "a replay follows the Adopted reference over its log positions, the giver's frames at or below the Place"
