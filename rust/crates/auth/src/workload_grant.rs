@@ -190,7 +190,7 @@ pub(crate) fn admit(claim: &Value, audience: Option<&str>, now: Timestamp) -> Re
 }
 
 /// A typed table written `schema.name`: schema `app` or `sys`, and a lowercase identifier of at most
-/// [`MAX_NAME_BYTES`] that does not start with `_`, as the typed table model and Bijection's `TableName` write it.
+/// [`MAX_NAME_BYTES`] that does not start with `_`, as the typed table model's `TableName` writes it.
 fn typed_table(qualified: &str) -> Result<TableRef> {
     let invalid = || refused(format!("The workload grant names an invalid table {qualified}"));
     let (schema, name) = qualified.split_once('.').ok_or_else(invalid)?;

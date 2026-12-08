@@ -224,8 +224,8 @@ pub fn visible_rows<'e>(defined: &Defined, id: &[u8], events: impl Iterator<Item
     Ok(rows)
 }
 
-/// The canonical JSON of an erased row version that a held copy keeps: the shape Bijection's port gives a row, with
-/// byte strings as arrays of numbers, valid time as `[from, to]` and each value tagged by its type.
+/// The canonical JSON of an erased row version that a held copy keeps: RTDB's canonical row JSON, with byte strings
+/// as arrays of numbers, valid time as `[from, to]` and each value tagged by its type.
 pub fn held_image(row: &Row) -> Vec<u8> {
     use serde_json::{Value as Json, json};
     fn bytes(bytes: &[u8]) -> Json { Json::Array(bytes.iter().map(|byte| json!(byte)).collect()) }

@@ -366,8 +366,8 @@ mod tests {
     }
 }
 
-/// The predicate vectors Bijection's reference store also runs (`crates/store/src/port/predicate_vectors.json`, copied
-/// here verbatim): every `matches` case selects exactly its rows.
+/// The predicate vectors in `predicate_vectors.json`, RTDB's typed filter contract: every `matches` case selects
+/// exactly its rows.
 #[cfg(test)]
 mod vectors {
     use std::collections::{BTreeMap, BTreeSet};

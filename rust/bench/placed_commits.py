@@ -3,7 +3,7 @@
 
 Requires PyArrow and psycopg 3. Run with a release rtdb binary and an
 output directory on the filesystem to measure. Use --shared-session to drive
-the same bearer concurrently, as the Bijection client does.
+the same bearer concurrently, as a client application sharing one session does.
 """
 
 import argparse

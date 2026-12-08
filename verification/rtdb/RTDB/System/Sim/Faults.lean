@@ -20,7 +20,7 @@ inductive Assumption where
   | lkCrash | lkStore | lkIdentity | lkQualified | lkLoss | lkDomain | lkWriters
   | lkMonotonic | lkKeys | lkCrypto | lkAnchor | lkClock | lkSync
   | rtNode | rtLog | rtObject | rtKeys | rtCrypto | rtAuth | rtDeterminism | rtRate
-  | bijectionPrincipal
+  | clientPrincipal
   | segment | hint | archive | archiveDurable | streamWriters | objectLoglet
   | createOnly | worker | attesters | issuer | kms | routeWriters | cloudScope
   | scheduler | reach | deadline | regionalManaged | vaultMedia
@@ -32,7 +32,7 @@ def Assumption.all : List Assumption :=
   [.lkCrash, .lkStore, .lkIdentity, .lkQualified, .lkLoss, .lkDomain, .lkWriters,
    .lkMonotonic, .lkKeys, .lkCrypto, .lkAnchor, .lkClock, .lkSync,
    .rtNode, .rtLog, .rtObject, .rtKeys, .rtCrypto, .rtAuth, .rtDeterminism, .rtRate,
-   .bijectionPrincipal, .segment, .hint, .archive, .archiveDurable, .streamWriters,
+   .clientPrincipal, .segment, .hint, .archive, .archiveDurable, .streamWriters,
    .objectLoglet, .createOnly, .worker, .attesters, .issuer, .kms, .routeWriters,
    .cloudScope, .scheduler, .reach, .deadline, .regionalManaged, .vaultMedia,
    .closedNondeterminism, .modelConformance, .externalQualification,
@@ -192,7 +192,7 @@ def registry : List ClassSpec :=
       .inModel, false, [⟨.endgame .workers, [.publish, .fork]⟩],
       [⟨"NC-PUBLISH", .storage, .endgame .workers⟩]⟩
   , ⟨.principal, "pool-scoped node identities and the tenure's recorded writer key",
-      [.streamWriters, .rtAuth, .bijectionPrincipal, .cloudScope],
+      [.streamWriters, .rtAuth, .clientPrincipal, .cloudScope],
       .inModel, false,
       ⟨.endgame .security, phase1aPhases⟩ :: phase2Phases.map
         (fun scope => { scope with gatesFrom := .endgame .security }),

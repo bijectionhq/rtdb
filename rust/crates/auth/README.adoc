@@ -30,7 +30,7 @@ Configured users and superuser flags are exposed through a charged `AuthUsers` s
 
 OIDC supports password, client-credentials, device, and refresh-token grants for authentication only.
 OIDC verifies the issuer, optional audience, and UserInfo `sub` to produce an issuer-qualified `AccountIdentity::Oidc`.
-RTDB interprets one custom claim, `rtdb_workload_grant`, the managed provisioning grant Bijection's issuer serves.
+RTDB interprets one custom claim, `rtdb_workload_grant`, the managed provisioning grant a deployment's identity provider issues.
 Only version 9 is admitted; any other version, an unknown field, or fields that disagree refuse the login with `rtdb.auth/workload-grant`.
 The grant requires a configured audience, which it names in its own and its scope's `audience`.
 Its `database_id`, writer epoch and expiry agree across the grant, its `scope` and its `store_provisioning`, and its expiry is exclusive.

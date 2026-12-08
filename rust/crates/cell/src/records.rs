@@ -379,7 +379,7 @@ impl NamedRecord {
 
 /// The class a database is created with, recorded immutably in its [`NamedRecord`].
 ///
-/// A ledger database (Bijection's `bijection.ledger.v1`) is never forked, restored, rewound or succeeded from
+/// A ledger database is never forked, restored, rewound or succeeded from
 /// surviving history: every lifecycle act that would re-create its state from an earlier cut refuses it
 /// [`LEDGER_CLASS`]. Erasure, reads, writes and capability admission treat it as any other database.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

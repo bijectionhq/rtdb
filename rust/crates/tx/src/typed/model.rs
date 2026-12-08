@@ -224,7 +224,7 @@ pub struct IndexDef {
 }
 
 /// A typed table, `schema.name` with `schema` one of [`SCHEMAS`].
-/// It serializes as the one string `schema.name`, as Bijection's `store::port::TableName` does.
+/// It serializes as the one string `schema.name`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct TableName {

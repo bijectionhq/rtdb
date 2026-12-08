@@ -23,7 +23,7 @@ enum MemberLiveness {
 
 enum DatabaseClass {
     -- Fixed at birth in the database's name-binding record and never changed.
-    -- ledger is Bijection's integrity ledger, bijection.ledger.v1.
+    -- A ledger database is never forked, restored, rewound or succeeded from surviving history.
     -- Capability admission never reads the class: a grant covering the database, or its route, admits reads and writes of a ledger as of any other database.
     -- A ledger's synchronous replicas lie apart from the data's (log.allium LedgerReplicasApartFromData).
     data

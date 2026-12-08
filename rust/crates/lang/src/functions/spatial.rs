@@ -1,6 +1,6 @@
 //! Pure spatial scalar callables over `rtdb-geometry` (Pass I §3.2, M11).
 //!
-//! No `bijection-geometry` dependency or host bridge exists anywhere in this module.
+//! No external geometry dependency or host bridge exists anywhere in this module.
 
 use rtdb_geometry::predicates::{
     self, CoverPredicate, TopologyPredicate,

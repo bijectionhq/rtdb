@@ -2173,7 +2173,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation:
   - Generate `RTDB.Env` from `spec/rtdb.allium` holding `LogContract`, `ObjectStore`, `KeyService`, `Clock`, and `Capacity` premise structures; `RTDB.Env` imports NO other RTDB module.
   - Quantify every `RTDB.System.Guarantee_*` theorem over the exact `RTDB.Env` premises it needs as parameters (never `axiom`s); pass `Clock` only into deadline and liveness guarantees (`ServiceProgress`, row-deadline/retention-expiry liveness), never into safety guarantees.
-  - Delete `Scope.lean`'s `Mode`, `inScope`, G1–G22 numbering, `bijectionPrincipal`, and `funded` hypotheses; deployment scope follows from which `RTDB.Env` premises a provider discharges.
+  - Delete `Scope.lean`'s `Mode`, `inScope`, G1–G22 numbering, `clientPrincipal`, and `funded` hypotheses; deployment scope follows from which `RTDB.Env` premises a provider discharges.
   - Create `proof/providers/` requiring `proof/` and Logkeeper's published contract package at the same pinned revision as `Cargo.lock`, proving `Logkeeper.Contract -> RTDB.Env.LogContract` and Logkeeper-profile guarantee instantiations. Do NOT add `KafkaSatisfiesLogContract` (Kafka log left with Classic mode per X11).
 - maps-to: `spec/rtdb.allium`, `spec/log.allium`, `spec/storage.allium`, `spec/trust.allium`, Pass P §3.4 & X11.
 - mutation-controls: verify core `proof/` builds with zero `require logkeeper` edge and zero axioms (`#print axioms` on every `RTDB.System.Guarantee_*`); verify no safety guarantee accepts a `Clock` premise.

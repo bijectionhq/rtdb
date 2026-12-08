@@ -5,7 +5,7 @@ Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace:
 ## Scope and invariants
 
 `rtdb-cell` owns class-based control registers (`RegisterFamily`, with route and name-binding rows create-only for node roles), head-annex `Standing` (`Live | Parked | Suspended | Ended`), `LifecycleDesk` receipt idempotence under a single per-pool `expired_through` watermark, `MembershipAgent` conditional own-tag renewal (`Displaced` only on present foreign conflict; absent records rejoin by Absent-CAS), and three-valued `PoolMembership` (`Live | Absent | Unknown`).
-`rtdb-cell` records each database's `DatabaseClass` (`Data` or `Ledger`, Bijection's `bijection.ledger.v1`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
+`rtdb-cell` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
 A ledger database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `LEDGER_CLASS`, answered `Refusal.ledger_class`.
 `rtdb-cell` owns `MAX_FORK_FILTER_RANGES = 64` for sorted, non-overlapping, non-adjacent half-open byte fork filters.
 `rtdb-edge` serves ingress and peer relay through cell routing ports.

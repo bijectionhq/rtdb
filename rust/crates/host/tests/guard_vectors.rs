@@ -1,8 +1,8 @@
 #![cfg(feature = "hosted")]
 
-//! The guard scenarios of the predicate vectors Bijection's reference store also runs
-//! (`crates/store/src/port/predicate_vectors.json`, copied verbatim into `rtdb-tx`), judged by a real writer: each
-//! scenario commits its steps, then a write-free batch carrying its guard either applies or refuses `AssertFailed`.
+//! The guard scenarios of the predicate vectors in `rtdb-tx` (`src/typed/predicate_vectors.json`), judged by a real
+//! writer: each scenario commits its steps, then a write-free batch carrying its guard either applies or refuses
+//! `AssertFailed`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};

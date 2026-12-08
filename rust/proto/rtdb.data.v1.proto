@@ -1811,7 +1811,7 @@ message Refusal {
     // reinterpret its stored values.
     IncompatibleDefinition incompatible_definition = 66;
     // DEFINITE: the request forks, restores, rewinds or declares lost a database of class
-    // DATABASE_CLASS_LEDGER (Bijection's bijection.ledger.v1). RTDB never re-creates a ledger
+    // DATABASE_CLASS_LEDGER. RTDB never re-creates a ledger
     // database's state from an earlier cut; nothing was applied.
     Empty ledger_class = 67;
   }

@@ -593,7 +593,7 @@ message CreateRequest {
 enum DatabaseClass {
   // An ordinary database: it may be forked, restored, rewound and succeeded after a declared loss.
   DATABASE_CLASS_DATA = 0;
-  // Bijection's integrity ledger, `bijection.ledger.v1`. RTDB never forks, restores, rewinds or succeeds it
+  // A ledger database: RTDB never forks, restores, rewinds or succeeds it
   // from surviving history: each such request naming it is refused Refusal.ledger_class. Reads, writes,
   // erasure and capability admission treat it as any other database.
   DATABASE_CLASS_LEDGER = 1;
