@@ -482,8 +482,9 @@ impl ShardWriter {
 
     /// Appends an idle marker (SHARD-v1 A7), a `Beacon` holding the `IdleMarker` section, as one frame of this writer's
     /// stream at a fresh grant, after catching up where an outcome is unknown. It takes no time and folds into no shard's
-    /// rows, and no version a client sees is its frame's. The only writer of the `IdleMarker` section: `mark_idle` and
-    /// `close_holes` call it, and no other frame, a park, tip-seal or lease beacon included, carries the section.
+    /// rows, and no version a client sees is its frame's. The shard writer's only maker of the `IdleMarker` section: `mark_idle` and
+    /// `close_holes` call it. Beside it only home's own marker (`Home::append_marker`) carries the section: no park,
+    /// tip-seal or lease beacon does.
     async fn append_idle_marker(&mut self) -> Result<()> {
         self.append_control_frame(Record::Beacon, rtdb_fold_persisted::sections::idle_marker()).await
     }
@@ -496,6 +497,7 @@ impl ShardWriter {
 
     async fn append_control_frame(&mut self, record: Record, sections: rtdb_history::Entry) -> Result<()> {
         debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
+        debug_assert!(!rtdb_fold_persisted::sections::is_marker_with_data(&record, &sections), "an idle marker carries no data");
         if self.uncertain {
             self.catch_up().await?;
         }

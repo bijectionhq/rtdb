@@ -87,3 +87,66 @@ async fn a_lost_global_that_did_not_land_opens_the_gate_when_home_reads_the_log_
     assert!(!ships_second_place(&granted), "a record that never landed ships nothing");
     assert!(database.home.placement().epoch(ShardId(2)).is_none());
 }
+
+/// Home's log that loses the answer of the next append once `armed`, which lands (`lands`) or not.
+struct LosesNext {
+    inner: Arc<MemoryHomeLog>,
+    lands: bool,
+    armed: Arc<AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl HomeLog for LosesNext {
+    fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
+
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            if self.lands {
+                self.inner.append(frames).await?;
+            }
+            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/test-lost", "The append's answer was lost"));
+        }
+        self.inner.append(frames).await
+    }
+
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> { self.inner.stream_end(shard, after).await }
+}
+
+/// Home's own writer is granted two versions and appends its first, whose answer is lost (it landed, or not); it reopens.
+/// Home settles its own end with a marker before it reads it, and releases the version that never landed: no granted
+/// version stays outstanding, a frame that did land is read and not skipped, and the marker is an idle marker.
+async fn home_s_writer_reopens_after_a_lost_append(lands: bool) {
+    let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
+    let armed = Arc::new(AtomicBool::new(false));
+    let log = Arc::new(LosesNext { inner: Arc::clone(&inner), lands, armed: Arc::clone(&armed) });
+    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), FoldMeta::new([1; 16]));
+    let database = Database { home, log: inner, store: Arc::new(rtdb_store::memory::MemoryStore::default()) };
+
+    let mut two = ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH);
+    two.asks.push(two.asks[0]);
+    let granted = database.home.grant(two).await.unwrap();
+    let (first, second) = (granted.grants[0].version, granted.grants[1].version);
+    assert!(!database.home.complete_through(ShardId::HOME, second), "both granted versions are outstanding");
+
+    armed.store(true, Ordering::SeqCst);
+    let lost = submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, first).await.unwrap_err();
+    assert_eq!(lost.code, "rtdb/test-lost");
+
+    let reopened = ShardPort::reopen(database.home.as_ref(), ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH, Version(0), vec![second]).await.unwrap();
+    assert_eq!(reopened.landed.iter().any(|frame| frame.version == first), lands, "a frame that landed is read, one that did not never is");
+    let marker = reopened.landed.last().expect("the marker is above every granted version");
+    assert!(marker.version > second, "home's marker settled the end above every version home's writer was granted");
+    assert!(rtdb_fold_persisted::sections::is_idle_marker(&marker.record, &marker.sections), "the settling marker is an idle marker");
+    assert!(database.home.complete_through(ShardId::HOME, marker.version), "no version home's writer was granted stays outstanding");
+    assert_eq!(database.home.stream_head(ShardId::HOME), Some(marker.version));
+}
+
+#[tokio::test]
+async fn home_s_reopen_settles_its_own_end_with_a_marker_and_reads_the_frame_that_landed() {
+    home_s_writer_reopens_after_a_lost_append(true).await;
+}
+
+#[tokio::test]
+async fn home_s_reopen_releases_the_versions_of_a_lost_append_that_never_landed() {
+    home_s_writer_reopens_after_a_lost_append(false).await;
+}

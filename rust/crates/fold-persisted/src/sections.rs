@@ -46,7 +46,8 @@ impl Schema for IdleMarker {
 }
 
 /// The sections of an idle marker frame: the one [`IdleMarker`] section, on a `Beacon` record. The only constructor of
-/// one: the A7 marker writers (`ShardWriter::mark_idle` and `close_holes`) take their frame's sections from here.
+/// one. Its callers are the A7 idle path (`ShardWriter::mark_idle` and `close_holes`, through `append_idle_marker`) and
+/// home's own marker (`Home::append_marker`: `recover_lost` and home's reopen), which settle an end and carry no data.
 pub fn idle_marker() -> Entry {
     Entry::single(&IdleMarker).expect("an idle marker section encodes")
 }
@@ -57,6 +58,14 @@ pub fn idle_marker() -> Entry {
 /// frames and name versions a client sees.
 pub fn is_idle_marker(record: &rtdb_format::log_record::Record, sections: &Entry) -> bool {
     matches!(record, rtdb_format::log_record::Record::Beacon) && sections.section(IdleMarker::NAME).is_some()
+}
+
+/// Whether a frame holds the [`IdleMarker`] section yet is more than a marker: a record other than `Beacon`, or another
+/// section beside it. A marker is data-free, so no client-visible version is its frame's; a frame that carried data
+/// under the section would hide it from every client, and no writer may append one.
+pub fn is_marker_with_data(record: &rtdb_format::log_record::Record, sections: &Entry) -> bool {
+    sections.section(IdleMarker::NAME).is_some()
+        && !(matches!(record, rtdb_format::log_record::Record::Beacon) && sections.sections().len() == 1)
 }
 
 /// Holds this database's history from system time `time` (microseconds) under `name` until `expires`.

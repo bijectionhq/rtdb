@@ -1684,6 +1684,14 @@ class ShellTests(unittest.TestCase):
         # shard-fence's, the definite set and the uncertain flag refused-holes'.
         shell = "lost-resolution"
         fence_then_read = ("        let epoch = if shard == ShardId::HOME {\n"
+                           "            // Home's own writer: its log is home's, appended by home alone, so a lost append of its stream is final only\n"
+                           "            // once a later append of home's commits. Home appends a marker, as `recover_lost` does, and every version\n"
+                           "            // the writer was granted and did not land, below it, is a hole: it leaves the outstanding set.\n"
+                           "            let home = self.this.upgrade().ok_or_else(|| Anomaly::fault(\"rtdb/transaction-order\", \"Home stopped while its writer reopened\"))?;\n"
+                           "            let marker = home.append_marker().await?;\n"
+                           "            let unlanded: Vec<Version> = self.lock().outstanding.get(&ShardId::HOME)\n"
+                           "                .map(|outstanding| outstanding.range(..=marker.through).copied().collect()).unwrap_or_default();\n"
+                           "            home.release(ShardId::HOME, &unlanded);\n"
                            "            epoch\n"
                            "        } else {\n"
                            "            let home = self.this.upgrade().ok_or_else(|| Anomaly::fault(\"rtdb/transaction-order\", \"Home stopped while a shard reopened\"))?;\n"
@@ -2479,7 +2487,7 @@ class ShellTests(unittest.TestCase):
 
     def test_only_the_a7_marker_writes_the_idle_marker_section(self):
         shell = "idle-marker"
-        law = "only the A7 marker writes the IdleMarker section"
+        law = "only the A7 idle path, recover_lost and home's reopen write the IdleMarker section"
         for original, replacement in (
             ("        self.append_idle_marker().await?;\n        Ok(true)",
              "        self.append_control_frame(Record::Beacon, rtdb_history::Entry::default()).await?;\n        Ok(true)"),
@@ -2496,6 +2504,62 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(
             shell, law + ": no park, tip-seal, lease or catalog path makes it", park,
             ("                drop(rtdb_fold_persisted::sections::idle_marker());\n" + park,),
+        )
+        lease = "                frames: vec![super::ShardFrame::record(version, Record::Beacon)], released: Vec::new(),"
+        self.check_forbidden_replacements(
+            shell, law + ": no park, tip-seal, lease or catalog path makes it", lease,
+            (lease.replace("super::ShardFrame::record(version, Record::Beacon)",
+                           "super::ShardFrame { version, record: Record::Beacon, sections: rtdb_fold_persisted::sections::idle_marker() }"),),
+        )
+        marker = "self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_fold_persisted::sections::idle_marker()], ())) })"
+        self.check_rejected_replacements(
+            shell, law + ": home makes it in append_marker alone, which recover_lost calls", marker,
+            (marker.replace("rtdb_fold_persisted::sections::idle_marker()", "rtdb_history::Entry::default()"),),
+        )
+        recover = "if let Err(error) = self.append_marker().await {"
+        self.check_rejected_replacements(
+            shell, law + ": home makes it in append_marker alone, which recover_lost calls", recover,
+            (recover.replace("self.append_marker()", "self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_history::Entry::default()], ())) })"),),
+        )
+        self.check_forbidden_replacements(
+            shell, law + ": home makes it in append_marker alone", recover,
+            (recover.replace("self.append_marker()", "self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_fold_persisted::sections::idle_marker()], ())) })"),),
+        )
+
+    def test_home_s_reopen_settles_its_own_end_with_a_marker_before_reading_it_and_releases_unlanded_versions(self):
+        shell = "idle-marker"
+        law = "home's reopen settles its own end with a marker before reading it, and releases unlanded versions"
+        marker = "            let marker = home.append_marker().await?;"
+        # reads the end before the marker is appended
+        self.check_rejected_replacements(
+            shell, law, "        }\n        let epoch = if shard == ShardId::HOME {",
+            ("        }\n        let early = self.log.stream_end(shard, after).await?;\n        let epoch = if shard == ShardId::HOME {",),
+        )
+        self.check_rejected_replacements(
+            shell, law, marker,
+            ("            let early = self.log.stream_end(shard, after).await?;\n" + marker,
+             # no marker at all
+             "            let marker = Bound { lsn: Lsn(0), seal: [0; 32], through: after, upper: Timestamp::MIN };"),
+        )
+        # skips the release
+        self.check_rejected_replacements(
+            shell, law, "            home.release(ShardId::HOME, &unlanded);", ("            drop(unlanded);",),
+        )
+
+    def test_a_frame_holding_the_idle_marker_section_and_data_is_refused(self):
+        shell = "idle-marker"
+        law = "a frame holding the IdleMarker section and data is refused"
+        refusal = "if rtdb_fold_persisted::sections::is_marker_with_data(&frame.record, &frame.sections) {"
+        # a data-carrying frame under the section is accepted
+        self.check_rejected_replacements(shell, law, refusal, (refusal.replace("is_marker_with_data(&frame.record, &frame.sections)", "false"),))
+        definition = "&& !(matches!(record, rtdb_format::log_record::Record::Beacon) && sections.sections().len() == 1)"
+        self.check_rejected_replacements(
+            shell, law + ": a marker is the section alone on a Beacon", definition,
+            ("&& false", definition.replace("== 1", ">= 1"), definition.replace("matches!(record, rtdb_format::log_record::Record::Beacon) && ", "")),
+        )
+        assertion = "debug_assert!(!rtdb_fold_persisted::sections::is_marker_with_data(&record, &sections), \"an idle marker carries no data\");"
+        self.check_rejected_replacements(
+            shell, law + ": the shard writer asserts it before it appends", assertion, ("",),
         )
 
     def test_no_client_visible_version_is_an_idle_marker_version(self):
@@ -2521,7 +2585,8 @@ class ShellTests(unittest.TestCase):
         shell = "idle-marker"
         law = "is_idle_marker reads the section, never the Beacon shape"
         self.check_rejected_replacements(
-            shell, law, "sections.section(IdleMarker::NAME).is_some()", ("sections.is_empty()", "!sections.is_empty()"),
+            shell, law, "Record::Beacon) && sections.section(IdleMarker::NAME).is_some()",
+            ("Record::Beacon) && sections.is_empty()", "Record::Beacon) && !sections.is_empty()"),
         )
         classify = "        if rtdb_fold_persisted::sections::is_idle_marker(record, sections) {\n                            state.mark(*version);"
         self.check_forbidden_replacements(
@@ -2650,7 +2715,7 @@ class ShellTests(unittest.TestCase):
              "self.open.values().any(|open| open.holds.contains_key(&shard) && !open.ended.contains(&shard) && !self.lost.keys().any(|(lost, _)| *lost == shard))"),
             ("only a landed ending ends the slot on its participant, clearing its lost and refused marks",
              "self.refusals.remove(&(shard, slot));\n                if let Some(open)", "if let Some(open)"),
-            (recover, "if let Err(error) = self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_history::Entry::default()], ())) }).await {",
+            (recover, "if let Err(error) = self.append_marker().await {",
              "if let Err(error) = Ok::<(), Anomaly>(()) {"),
             (recover, "let read = self.log.stream_end(shard, after).await;", "let read = self.log.stream_end(shard, state_head).await;"),
             ("an ending whose append's outcome is lost is recorded with its stream's head before the group, and recovered",

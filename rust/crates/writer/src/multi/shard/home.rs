@@ -696,9 +696,18 @@ impl Home {
         Ok(())
     }
 
+    /// Appends a marker frame on home's own stream, with the log to itself, and returns where it landed: a `Beacon` holding
+    /// the `IdleMarker` section, which folds no row, takes no time and is no version a client sees. Home is the one
+    /// appender of its log, so once a later append of its own commits, an earlier one whose outcome was lost has landed
+    /// or never will: the marker settles home's end. Its two callers are [`Self::recover_lost`] and home's reopen of its
+    /// own writer ([`ShardPort::reopen`]), and no other path of home writes the section.
+    pub(super) async fn append_marker(self: &Arc<Self>) -> Result<Bound> {
+        self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_fold_persisted::sections::idle_marker()], ())) }).await.map(|(bound, (), _)| bound)
+    }
+
     /// Recovers the endings whose append's outcome home lost (SHARD-v1 §6.3 step 6, §6.6), as a shard writer recovers a
     /// lost append ([`ShardPort::reopen`]), without waiting for a reseat. Home is the one appender of its log, so once a
-    /// later append of its own commits, the lost one has landed or never will: home appends a marker `Beacon` on its own
+    /// later append of its own commits, the lost one has landed or never will: home appends an idle marker ([`Self::append_marker`]) on its own
     /// stream, which folds no row and takes no time, then reads each participant's stream back above its head before
     /// the lost append. An ending found there ends its slot on that participant, and the participant folds it; one not
     /// found is owed again at a fresh version. A participant whose ending is lost takes no version meanwhile, so nothing
@@ -711,7 +720,7 @@ impl Home {
         if nothing_lost {
             return;
         }
-        if let Err(error) = self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_history::Entry::default()], ())) }).await {
+        if let Err(error) = self.append_marker().await {
             tracing::warn!(%error, "Home could not settle its log's end after losing a cross-shard ending's append");
             return;
         }
@@ -856,6 +865,14 @@ impl Home {
             if let Some(outstanding) = state.outstanding.get_mut(&ShardId::HOME) {
                 for version in &versions {
                     outstanding.remove(version);
+                }
+            }
+            if let Ok((_, records, _, _)) = &appended {
+                // A marker names no version a client sees, and raises no content, as one a stream appends.
+                for (at, sections) in versions.iter().zip(records) {
+                    if rtdb_fold_persisted::sections::is_idle_marker(&Record::Beacon, sections) {
+                        state.mark(*at);
+                    }
                 }
             }
             if appended.is_ok() {
@@ -1399,6 +1416,9 @@ impl Home {
             if !outstanding.is_some_and(|outstanding| outstanding.contains(&frame.version)) {
                 return Err(stale("The frame's version was not granted to its shard, or was released"));
             }
+            if rtdb_fold_persisted::sections::is_marker_with_data(&frame.record, &frame.sections) {
+                return Err(Anomaly::fault("rtdb/transaction-order", "A frame holding the IdleMarker section carries nothing else"));
+            }
         }
         Ok(())
     }
@@ -1770,6 +1790,14 @@ impl ShardPort for Home {
             }
         }
         let epoch = if shard == ShardId::HOME {
+            // Home's own writer: its log is home's, appended by home alone, so a lost append of its stream is final only
+            // once a later append of home's commits. Home appends a marker, as `recover_lost` does, and every version
+            // the writer was granted and did not land, below it, is a hole: it leaves the outstanding set.
+            let home = self.this.upgrade().ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home stopped while its writer reopened"))?;
+            let marker = home.append_marker().await?;
+            let unlanded: Vec<Version> = self.lock().outstanding.get(&ShardId::HOME)
+                .map(|outstanding| outstanding.range(..=marker.through).copied().collect()).unwrap_or_default();
+            home.release(ShardId::HOME, &unlanded);
             epoch
         } else {
             let home = self.this.upgrade().ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home stopped while a shard reopened"))?;
