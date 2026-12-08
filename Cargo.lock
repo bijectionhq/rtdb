@@ -5515,7 +5515,6 @@ dependencies = [
  "rtdb-query",
  "rtdb-query-scan",
  "rtdb-sql",
- "rtdb-store",
  "rtdb-text",
  "rtdb-unit-store",
  "rtdb-value",

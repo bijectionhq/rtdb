@@ -12,8 +12,6 @@ use rtdb_format::{
     event::{StoredEvent, StoredOperation},
 };
 use rtdb_search::{SearchReceipt, SearchSpec, build_packed_search_tree, read_term_postings};
-use rtdb_store::ObjectStore as _;
-use rtdb_store::memory::MemoryStore;
 use rtdb_text::Analyzer;
 use rtdb_unit_store::{ObjectStore, cache::BufferPool};
 use rtdb_value::{
@@ -113,11 +111,11 @@ async fn match_cost_grows_with_the_number_of_search_files() {
         sample.len() / 1024
     );
     for count in [10, 100] {
-        let memory_store = Arc::new(MemoryStore::default());
+        let memory_store = rtdb_unit_store::memory::writer();
         let mut owners = Vec::with_capacity(count);
         for index in 0..count {
             let key = ObjectKey::new(format!(
-                "tables/docs/artefacts/l00-rc-b{index:04}/search/d1/{index:032x}.17"
+                "~objects/tables/docs/artefacts/l00-rc-b{index:04}/search/d1/{index:032x}.17"
             ))
             .unwrap();
             let (bytes, receipt) = build_packed_search_tree(
@@ -130,7 +128,8 @@ async fn match_cost_grows_with_the_number_of_search_files() {
             )
             .await
             .unwrap();
-            memory_store.put(&key, bytes.into()).await.unwrap();
+            let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
+            memory_store.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes.into()).await.unwrap();
             owners.push((key, receipt));
         }
         for kept in [256 << 20, 16 << 20] {

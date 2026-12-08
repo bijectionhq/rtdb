@@ -30,7 +30,6 @@ rtdb-effects.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-sql.workspace = true
 rtdb-keys.workspace = true
-rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
 tempfile.workspace = true
 tokio.workspace = true

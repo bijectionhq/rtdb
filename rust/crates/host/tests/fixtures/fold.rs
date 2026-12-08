@@ -22,7 +22,7 @@ use rtdb_format::{
 };
 use rtdb_query::DatabaseSnapshot;
 use rtdb_tx::transact::Declaration;
-use rtdb_store::{ObjectStore as _, memory::MemoryStore};
+use rtdb_store::ObjectStore as _;
 use rtdb_unit_store::{ObjectStore, cache::BufferPool};
 use rtdb_value::{
     coord::{Cut as Basis, TimedCut as Cut, Version},
@@ -34,9 +34,9 @@ use rtdb_value::{
     value::Value,
 };
 
-/// A fresh in-memory object store.
+/// A fresh in-memory unit store: sealed units on a memory leaf, written under a genesis-tagged publication.
 pub fn memory_store() -> Arc<dyn ObjectStore> {
-    Arc::new(MemoryStore::default())
+    rtdb_unit_store::memory::writer()
 }
 
 /// A 1 MiB buffer pool over a fresh in-memory object store.

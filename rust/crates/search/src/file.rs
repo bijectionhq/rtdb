@@ -459,7 +459,7 @@ fn corrupt(message: &str) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_format::{batch::owned_event_batch, event::{StoredEvent, StoredOperation}};
-    use rtdb_store::ObjectStore as _;
+    use rtdb_unit_store::ObjectStore as _;
     use crate::Query;
     use crate::{bm25::{Corpus, Statistics}, scorer::Scorer};
     use rtdb_value::{
@@ -530,12 +530,13 @@ mod tests {
         assert_eq!(summary_max_tf, 2);
         assert_eq!(summary_min_len, stored_length(2));
 
-        let store = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let store = rtdb_unit_store::memory::writer();
         let object = ObjectKey::new(
-            "tables/docs/artefacts/l00-rc-b01/search/d1/00000000000000000000000000000001.17",
+            "~objects/tables/docs/artefacts/l00-rc-b01/search/d1/00000000000000000000000000000001.17",
         )
         .unwrap();
-        store.put(&object, bytes.into()).await.unwrap();
+        let name = rtdb_unit_store::unit_name::UnitName::new(object.clone()).unwrap();
+        store.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes.into()).await.unwrap();
         let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
 
         let (fox_header, fox_postings) =
