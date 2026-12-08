@@ -10,7 +10,8 @@ use rtdb_lang::{
     Body, ComputeOverload, EvalContext, FunctionDef, Kernel, Nameable, Params, ResultRule,
     ScalarId, TypePattern, Volatility,
 };
-use rtdb_text::{Analyzer, Query};
+use rtdb_text::Analyzer;
+use crate::Query;
 use crate::{bm25::{Statistics, stored_length}, scorer::{Scorer, search_corpus_scorer}};
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -299,15 +300,19 @@ mod tests {
         StatementInstant, UnsupportedEntropy,
     };
 
-    fn test_ctx<'a>(budget: &'a std::sync::Arc<MemoryBudget>) -> EvalContext<'a> {
+    fn test_ctx<'a>(budget: &'a std::sync::Arc<MemoryBudget>, allocation: &'a rtdb_budget::allocation::AllocationScope) -> EvalContext<'a> {
         EvalContext {
             budget,
+            allocation,
             cancellation: &NeverCancelled,
-            statement_instant: StatementInstant::new(rtdb_value::timestamp::Timestamp(0)),
+            statement_instant: StatementInstant::pinned(rtdb_value::instant_text::Instant::new(0, 0).unwrap()),
             timezone: rtdb_value::zone::ZoneId::utc(),
             entropy: &UnsupportedEntropy,
-            catalog_names: &EmptyCatalogNames,
-            session_env: rtdb_lang::SessionEnv::default(),
+            names: &EmptyCatalogNames,
+            principal: "test",
+            database: "xtdb",
+            search_path: &[],
+            server_version: "test",
         }
     }
 
@@ -324,7 +329,8 @@ mod tests {
         );
 
         let budget = MemoryBudget::new(4 << 20);
-        let ctx = test_ctx(&budget);
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&budget, &allocation);
 
         let match_args = [
             Value::Utf8("quick brown fox".into()),

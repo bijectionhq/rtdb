@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use arrow_array::{Array, StringArray};
-use rtdb_text::Query;
+use crate::Query;
 use rtdb_value::{
     error::{Anomaly, Result},
     numeric::integer,

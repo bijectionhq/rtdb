@@ -456,14 +456,13 @@ fn corrupt(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::event::PageEvent;
+    use rtdb_format::{batch::owned_event_batch, event::{StoredEvent, StoredOperation}};
     use rtdb_store::ObjectStore as _;
-    use rtdb_text::Query;
+    use crate::Query;
     use crate::{bm25::{Corpus, Statistics}, scorer::Scorer};
     use rtdb_value::{
-        id::EntityId,
-        ordered::OrderedMap,
-        time::{EventHeader, Interval},
+        ordered::StructFields,
+        time::Interval,
         timestamp::Timestamp,
         value::Value,
     };
@@ -471,24 +470,26 @@ mod tests {
     fn make_batch(docs: &[(u8, &str)]) -> FundedBatch {
         let mut events = Vec::with_capacity(docs.len());
         for (idx, &(iid_byte, body)) in docs.iter().enumerate() {
-            let header = EventHeader {
+            let mut fields = StructFields::new();
+            fields.insert("_id".to_owned(), Value::I64(idx as i64));
+            fields.insert("body".to_owned(), Value::Utf8(body.to_owned()));
+            events.push(StoredEvent {
+                position: None,
+                origin: None,
+                commit_position: 0,
+                entity_key: None,
                 iid: Iid([iid_byte; 16]),
                 system_from: Timestamp(10 + idx as i64),
-                valid_time: Interval::from(Timestamp(0)),
-                op: EventOp::Put,
-                position: None,
-                commit_position: None,
-            };
-            let mut fields = OrderedMap::new();
-            fields.insert("body".to_owned(), Value::Utf8(body.to_owned()));
-            events.push(PageEvent::put(
-                header,
-                EntityId::Integer(idx as i64),
-                fields,
-            ));
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Put(fields),
+                recency: None,
+            });
         }
-        let batch = EventBatch::from_events(&events).unwrap();
-        FundedBatch::admit_raw(batch.into_record_batch(), &MemoryBudget::new(16 << 20)).unwrap()
+        let put_schema = StructFields::from([
+            ("_id".to_owned(), rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64)),
+            ("body".to_owned(), rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8)),
+        ]);
+        owned_event_batch(&events, Some(put_schema), true, &MemoryBudget::new(16 << 20)).unwrap()
     }
 
     #[tokio::test]

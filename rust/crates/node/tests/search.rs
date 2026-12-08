@@ -291,7 +291,7 @@ async fn search_scores_agree_across_plans_and_ignore_unselected_documents() {
     let statement = |predicate: &str| format!("SELECT _id, SEARCH_SCORE(body, 'common rare') AS score FROM docs WHERE {predicate} ORDER BY score DESC, _id LIMIT 2");
     let indexed = statement("MATCH(body, 'common')");
     let expected = rows(session.query_sql(&indexed, vec![]).await.unwrap()).await;
-    let scoring = rtdb_text::Query::parse("common rare");
+    let scoring = rtdb_search::Query::parse("common rare");
     assert_eq!(expected, [(100, "common rare words"), (101, "common common words")].map(|(id, body)| {
         vec![Value::I64(id), Value::F64(rtdb_search::bm25(&scoring, &rtdb_text::Analyzer::Simple.tokens(body), rtdb_search::Statistics::Unit))]
     }));
@@ -428,7 +428,7 @@ async fn plain_match_scans_when_the_index_build_cannot_fit() {
     placed.flush("xtdb").await;
     let actual = ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'invoice')", vec![]).await.unwrap()).await);
     assert_eq!(actual, [1]);
-    let score = rtdb_search::bm25(&rtdb_text::Query::parse("invoice"), &rtdb_text::Analyzer::Simple.tokens("invoice overdue"), rtdb_search::Statistics::Unit);
+    let score = rtdb_search::bm25(&rtdb_search::Query::parse("invoice"), &rtdb_text::Analyzer::Simple.tokens("invoice overdue"), rtdb_search::Statistics::Unit);
     let scored = rows(session.query_sql("SELECT _id, SEARCH_SCORE(body, 'invoice') FROM docs WHERE MATCH(body, 'invoice')", vec![]).await.unwrap()).await;
     assert_eq!(scored, [vec![Value::I64(1), Value::F64(score)]]);
     drop(session);
@@ -457,7 +457,7 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     let query = "SELECT _id FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-05T00:00:00Z' WHERE MATCH(body, 'invoice')";
     assert_eq!(ids(rows(session.query_sql(query, vec![]).await.unwrap()).await), (0..24).collect::<Vec<_>>());
     let scored = "SELECT _id, SEARCH_SCORE(body, 'invoice') AS score FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-05T00:00:00Z' WHERE MATCH(body, 'invoice') ORDER BY score DESC, _id LIMIT 1";
-    let score = rtdb_search::bm25(&rtdb_text::Query::parse("invoice"), &rtdb_text::Analyzer::Simple.tokens("invoice"), rtdb_search::Statistics::Unit);
+    let score = rtdb_search::bm25(&rtdb_search::Query::parse("invoice"), &rtdb_text::Analyzer::Simple.tokens("invoice"), rtdb_search::Statistics::Unit);
     assert_eq!(rows(session.query_sql(scored, vec![]).await.unwrap()).await, [vec![Value::I64(0), Value::F64(score)]]);
     drop(session);
     placed.stop().await;
@@ -517,7 +517,7 @@ async fn explicit_search_statistics_rank_the_admitted_corpus() {
         tokens: 4,
         frequencies: std::collections::BTreeMap::from([("invoice".into(), 1), ("paid".into(), 2)]),
     };
-    let scorer = rtdb_search::Scorer::new(rtdb_text::Query::parse("invoice paid"), rtdb_search::Statistics::Supplied(&corpus));
+    let scorer = rtdb_search::Scorer::new(rtdb_search::Query::parse("invoice paid"), rtdb_search::Statistics::Supplied(&corpus));
     let score = scorer.bm25(&rtdb_text::Analyzer::Simple.tokens("invoice paid invoice"));
     assert_eq!(first, [vec![Value::I64(1), Value::F64(score)]]);
     let terms = rows(session.query_sql(
@@ -728,7 +728,7 @@ async fn resolved_document_scores_are_unmoved_by_compaction() {
             if round == 0 { placed.compact_all("xtdb").await; }
         }
     }
-    let scoring = rtdb_text::Query::parse("invoice overdue");
+    let scoring = rtdb_search::Query::parse("invoice overdue");
     let query = "SELECT _id, body, SEARCH_SCORE(body, 'invoice overdue') AS score FROM docs WHERE MATCH(body, 'invoice') ORDER BY _id";
     let scored = rows(session.query_sql(query, vec![]).await.unwrap()).await;
     assert!(scored.len() > 5, "{scored:?}");
@@ -759,7 +759,7 @@ async fn same_transaction_writes_score_only_the_visible_document() {
     let result = placed.transact("xtdb", operations).await;
     assert!(committed(&result), "{result:?}");
 
-    let scoring = rtdb_text::Query::parse("beta");
+    let scoring = rtdb_search::Query::parse("beta");
     let statement = "SELECT _id, SEARCH_SCORE(body, 'beta') AS score FROM docs WHERE MATCH(body, 'visible') ORDER BY score DESC LIMIT 1";
     let expected = vec![vec![
         Value::I64(1),

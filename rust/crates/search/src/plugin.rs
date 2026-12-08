@@ -9,7 +9,8 @@ use rtdb_format::{
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
 use rtdb_query::{DamageCause, Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
-use rtdb_text::{Analyzer, Query};
+use rtdb_text::Analyzer;
+use crate::Query;
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},

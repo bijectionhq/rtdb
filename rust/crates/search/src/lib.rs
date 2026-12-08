@@ -8,6 +8,7 @@ pub mod file;
 #[allow(dead_code)]
 mod member_bounds;
 pub mod plugin;
+pub mod query;
 #[allow(dead_code)]
 mod rank_windows;
 pub mod scalars;
@@ -24,5 +25,6 @@ pub use plugin::{
     ScorerStatistics, SearchClaimPayload, SearchSpec, search_plugin,
 };
 pub use bm25::{Corpus, Statistics, stored_length};
+pub use query::Query;
 pub use scalars::scalar_defs;
 pub use scorer::{RankScorer, Scorer, bm25, search_corpus_scorer};
