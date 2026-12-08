@@ -968,6 +968,7 @@
    "rtdb.shard/fork-unflushed",
    "rtdb.shard/fresh-behind",
    "rtdb.shard/giver-incomplete",
+   "rtdb.shard/home-slot-held",
    "rtdb.shard/incomplete",
    "rtdb.shard/invalid-placement-snapshot",
    "rtdb.shard/late",
