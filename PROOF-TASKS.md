@@ -2394,7 +2394,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V6: a retention-only home transaction ships to every shard as a non-gating global (RT-C, design-partner ruling 2026-12-08)
 
-- status: todo
+- status: claimed RT-B 2026-12-08T14:50
 - files: `rust/crates/tx/src/log_entry.rs` (`folds_on_shards`, beside `gates_shard_grants`), `rust/crates/writer/src/multi/shard/home.rs` (`ships_to_shards`), `rust/crates/tx/src/replay.rs` (`Committed::{fold_global, fold_global_effects}`, unchanged), `rust/crates/writer/src/multi/shard/writer.rs` (`ShardWriter::apply_global`, unchanged).
 - obligation: replaces the question case `a_retention_only_record_is_folded_by_a_replay_but_never_shipped` of `RTDB.Multi.TimedGlobal` and restates `an_admitted_record_ships_exactly_when_it_is_of_the_visible_class`: an admitted home record ships to every shard iff it gates shard grants (`gates_shard_grants`) or a shard's replay folds it (`folds_on_shards`: a metadata effect that addresses no table, or a declared placement class). A retention-only record is shipped but never arms its version beyond what `may_gate` already armed, and `gates_shard_grants` stays false for it. A live shard (`apply_global`) and a shard-scope replay (`fold_global`) therefore fold the same records, and a resumed home (`HomeResume::of_frames`) rebuilds the same shipped list. The replay is unchanged: retention applies on shards.
 - maps-to: SHARD-v1 §7 ("History window, pins, holds: global records that never gate grants"), V6.
