@@ -120,7 +120,7 @@
       ],
       "require": {
         "the scan classifies resolved writes history windows and restores": "<rtdb_fold_persisted::sections::HistoryWindow\\s+as\\s+Schema>::NAME[\\s\\S]*?<rtdb_history::lineage::Restored\\s+as\\s+Schema>::NAME\\)\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}\\s*if\\s+let\\s+Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(&entry\\.sections\\)\\?\\s*&&\\s*tx_commits_beyond_erasure\\(&tx\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
-        "erase tallies may pass but puts are commits": "pub\\(crate\\)\\s+fn\\s+effect_commits_beyond_erasure\\(effect:\\s+&Effect\\)\\s+->\\s+bool\\s+\\{\\s+match\\s+effect\\s+\\{\\s+Effect::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseIid\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseScope\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseVersions\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CountGroup\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+false,\\s+Effect::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Meta\\(_\\)\\s+=>\\s+true,"
+        "erase tallies may pass but puts are commits": "pub\\(crate\\)\\s+fn\\s+effect_commits_beyond_erasure\\(effect:\\s+&Effect\\)\\s+->\\s+bool\\s+\\{\\s+match\\s+effect\\s+\\{\\s+Effect::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseIid\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseVersions\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CountGroup\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+false,\\s+Effect::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Meta\\(_\\)\\s+=>\\s+true,"
       }
     },
     {

@@ -491,17 +491,10 @@ class ShellTests(unittest.TestCase):
             ("predicate-erasure", "the entry subjects include the union of recorded resolutions",
              "ErasedSubjects { t_e: entry.t_e, tables, versions };",
              "ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::new(), versions };"),
-            ("predicate-erasure", "scope-only tables enter the same ledger as subject pages",
-             "scoped.iter().map(|table| (table.clone(), Default::default())).collect();", "BTreeMap::new();"),
             ("predicate-erasure", "the entry captures admission time predicate scope and configured bound",
-             "owed.erased(), owed.versions(), owed.scoped(),", "owed.erased(), &[], owed.scoped(),"),
-            ("predicate-erasure", "even an empty selection can owe a scoped notice",
-             "let owed = OwedNotice::with_scoped(owed, at, t_e, scoped);", ""),
-            ("predicate-erasure", "a scope alone creates a notice preserving its admission time",
-             "versions: Vec::new(), scoped: Vec::new() });\n        owed.scoped = scoped;",
-             "versions: Vec::new(), scoped: Vec::new() });"),
+             "owed.erased(), owed.versions(), &scope,", "owed.erased(), &[], &scope,"),
             ("placed-row-keys", "a placed delete never masks",
-             "Effect::EraseScope { .. } | Effect::EraseVersions { .. } => true,", "Effect::EraseScope { .. } => true,"),
+             "Effect::EraseIid { .. } | Effect::EraseVersions { .. } => true,", "Effect::EraseIid { .. } => true,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2396,7 +2389,7 @@ class ShellTests(unittest.TestCase):
         law8 = "the rooted bound is the home root's frontier, else the listed shard root's"
         law9 = "a shard replay opens with no home root and its listed root's frontier"
         law10 = 'retaining_places keeps every definition and placement class'
-        law11 = 'retaining_places keeps a Store or erase-scope effect iff Home is owned'
+        law11 = 'retaining_places keeps a group-count effect iff Home is owned'
         law12 = "retaining_places keeps a put iff its row's place is owned"
         law13 = "retaining_places keeps a delete or erase iff its row's place is owned"
         law14 = "a Place effect declares its table's class for the effects after it"
@@ -2437,8 +2430,8 @@ class ShellTests(unittest.TestCase):
              'state.shard_frontier = None;'),
             (law10, 'Effect::Meta(_) => true,',
              'Effect::Meta(_) => owns(Place::Home),'),
-            (law11, 'Effect::CountGroup { .. } | Effect::EraseScope { .. } => owns(Place::Home),',
-             'Effect::CountGroup { .. } | Effect::EraseScope { .. } => true,'),
+            (law11, 'Effect::CountGroup { .. } => owns(Place::Home),',
+             'Effect::CountGroup { .. } => true,'),
             (law12, 'owns(row_place(keys, table, &class(table), &id, Some(cells))?)',
              'true'),
             (law13, 'owns(row_place(keys, table, &class(table), id, None)?)',
@@ -6212,8 +6205,8 @@ class ShellTests(unittest.TestCase):
              "Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,",
              "Effect::Put { .. } => false, Effect::Delete { .. } | Effect::Meta(_) => true,"),
             ("erase tallies may pass but puts are commits",
-             "Effect::EraseScope { .. } | Effect::EraseVersions { .. }\n        | Effect::CountGroup { .. } => false,",
-             "Effect::EraseScope { .. }\n        | Effect::CountGroup { .. } => false,\n        Effect::EraseVersions { .. } => true,"),
+             "Effect::EraseIid { .. } | Effect::EraseVersions { .. }\n        | Effect::CountGroup { .. } => false,",
+             "Effect::EraseIid { .. }\n        | Effect::CountGroup { .. } => false,\n        Effect::EraseVersions { .. } => true,"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 

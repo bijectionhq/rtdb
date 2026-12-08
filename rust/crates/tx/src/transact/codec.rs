@@ -1,8 +1,10 @@
 use super::*;
 
-pub(super) const RECORD_VERSION: u8 = 6;
-/// A record carrying an adapter submission's submit frame beside the transaction.
-pub(super) const ADAPTER_RECORD_VERSION: u8 = 18;
+/// 7: `Op::EraseIids`, `Op::EraseScope` and `Effect::EraseScope` are gone, so every later operation and effect takes
+/// the tag before its version-6 one.
+pub(super) const RECORD_VERSION: u8 = 7;
+/// A record carrying an adapter submission's submit frame beside the transaction; 19 for the same reason as 7.
+pub(super) const ADAPTER_RECORD_VERSION: u8 = 19;
 
 impl TransactionRecord {
     pub fn encode(&self) -> Result<Bytes> {

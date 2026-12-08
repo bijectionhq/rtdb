@@ -532,11 +532,11 @@ pub fn predicate_table(entry: &Entry) -> Result<&TableRef> {
 #[allow(clippy::too_many_arguments)]
 pub async fn write(
     sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
-    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], scoped: &[TableRef], scope: &[Uuid],
+    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], scope: &[Uuid],
     predicate: Option<[u8; 32]>, source_cursor: Option<Cursor>, inflight: EraseInflight,
 ) -> Result<()> {
     type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>);
-    let mut by_table: BTreeMap<TableRef, Subjects> = scoped.iter().map(|table| (table.clone(), Default::default())).collect();
+    let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
     for (table, iid, ordinal) in erased {
         let latest = by_table.entry(table.clone()).or_default().0.entry(*iid).or_insert(*ordinal);
         *latest = (*latest).max(*ordinal);
@@ -763,7 +763,7 @@ mod tests {
         let store = rtdb_store::memory::MemoryStore::default();
         let (docs, issuer) = (TableRef::new("public", "docs"), Uuid::from_u128(1));
         let erased = [(docs.clone(), Iid([1; 16]), 3), (docs.clone(), Iid([2; 16]), 0), (docs.clone(), Iid([1; 16]), 5)];
-        write(&store, "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[], &[issuer], None, None, EraseInflight::default())
+        write(&store, "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[issuer], None, None, EraseInflight::default())
             .await.unwrap();
         let (_, recorded) = subjects(&store, "test", issuer, 7).await.unwrap();
         assert_eq!(recorded.of(&docs), Some(&BTreeMap::from([(Iid([1; 16]), 5), (Iid([2; 16]), 0)])),
@@ -815,10 +815,10 @@ mod tests {
         let erased = [(TableRef::new("public", "docs"), Iid([1; 16]), 0)];
         let first = EraseInflight::DEFAULT;
         let racing = EraseInflight::recorded(Duration::from_secs(2 * 60 * 60)).unwrap();
-        write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[], &[issuer], None, None, first)
+        write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[issuer], None, None, first)
             .await.unwrap();
         keys.publish().await.unwrap();
-        write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[], &[issuer, forked], None, None, racing)
+        write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[issuer, forked], None, None, racing)
             .await.unwrap();
 
         let standing = entry(units.as_ref(), "test", issuer, 5).await.unwrap();

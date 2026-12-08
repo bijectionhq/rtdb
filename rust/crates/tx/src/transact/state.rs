@@ -421,10 +421,6 @@ fn taints(
 ) -> Result<(Vec<(rtdb_value::coord::Version, CatalogEvent)>, Option<OwedNotice>)> {
     let at = rtdb_value::coord::Version(position);
     let erased = write.erases()?;
-    let scoped = effects.iter().filter_map(|effect| match effect {
-        Effect::EraseScope { table } => Some(table.clone()),
-        _ => None,
-    }).collect();
     let versions = effects.iter().flat_map(|effect| match effect {
         Effect::EraseVersions { table, iid, versions, .. } => versions.iter().map(|version| (table.clone(), *iid, *version)).collect(),
         _ => Vec::new(),
@@ -433,7 +429,6 @@ fn taints(
     let (mut taints, owed) = Taint::erased(at, t_e, erased);
     let (exact, owed) = OwedNotice::with_versions(owed, at, t_e, versions);
     taints.extend(exact);
-    let owed = OwedNotice::with_scoped(owed, at, t_e, scoped);
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 
@@ -579,12 +574,6 @@ pub(super) fn read_keys(
             }
             Op::ErasePlaced { table, rows: erased, .. } | Op::DeletePlaced { table, rows: erased, .. } => {
                 keys.extend(erased.iter().filter_map(|row| written(table, &row.id, Some(&row.locality))));
-                constrained(meta, table, &mut keys);
-            }
-            Op::EraseIids { table, iids } => {
-                if meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty()) {
-                    keys.extend(iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }));
-                }
                 constrained(meta, table, &mut keys);
             }
             Op::Declare {

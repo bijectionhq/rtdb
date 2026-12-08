@@ -290,15 +290,6 @@ impl<'a> Candidate<'a> {
                         self.erase_entity(table, &row.id, &definition)?;
                     }
                 }
-                Op::EraseIids { table, iids } => {
-                    self.require_unrestricted()?;
-                    self.erase_definition(table)?;
-                    self.erase_iids(table, iids)?;
-                }
-                Op::EraseScope { table, .. } => {
-                    self.erase_definition(table)?;
-                    self.effects.push(Effect::EraseScope { table: table.clone() });
-                }
                 Op::EraseVersions { table, id, versions, .. } => {
                     self.erase_definition(table)?;
                     self.remember(table, id)?;
@@ -424,32 +415,6 @@ impl<'a> Candidate<'a> {
         };
         self.effects.push(effect);
         self.touched.insert(table.clone());
-        Ok(())
-    }
-
-    /// A tallied table's erased row is erased by its id, so that its tallies drop it; an iid no row of the table holds
-    /// is still erased, which its notice may name.
-    fn erase_iids(&mut self, table: &TableRef, iids: &[rtdb_value::id::Iid]) -> Result<()> {
-        for iid in iids {
-            let id = if self.tallied(table) {
-                self.view.reads.history_iid(table, *iid)?.iter()
-                    .find_map(|version| version.cells.as_ref()?.get("_id")?.owned_entity_id().ok())
-            } else {
-                None
-            };
-            match id {
-                Some(id) => {
-                    if self.placement(table).column().is_some_and(|column| column != "_id") {
-                        self.view.reads.note_placed(table, &id, *iid)?;
-                    }
-                    self.erase(table, &id)?
-                }
-                None => {
-                    self.effects.push(Effect::EraseIid { table: table.clone(), iid: *iid });
-                    self.touched.insert(table.clone());
-                }
-            }
-        }
         Ok(())
     }
 

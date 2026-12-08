@@ -170,8 +170,11 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
         table: table(),
         id: EntityId::Binary(vec![1]),
     }));
-    assert!(!crate::log_entry::effect_commits_beyond_erasure(&Effect::EraseScope {
+    assert!(!crate::log_entry::effect_commits_beyond_erasure(&Effect::EraseVersions {
         table: table(),
+        id: EntityId::Binary(vec![1]),
+        iid: rtdb_value::id::Iid([1; 16]),
+        versions: Vec::new(),
     }));
     assert!(crate::log_entry::effect_commits_beyond_erasure(&Effect::Delete {
         table: table(),
@@ -276,7 +279,6 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     let paths = [
         Effect::Place { table: table.clone(), placement: rtdb_value::id::PlacementClass::default() },
         Effect::Erase { table: table.clone(), id: EntityId::String("a".into()) },
-        Effect::EraseScope { table: table.clone() },
         Effect::CensusIndex { table: table.clone(), rows: Vec::new() },
     ];
     assert_eq!(tx(Vec::new()).anchor(), Place::Home);

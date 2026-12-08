@@ -332,8 +332,6 @@ pub enum Effect {
     /// A grouped constraint's group count after the record's writes, written as its row of `store.group_counts`.
     CountGroup { group: CountedGroup, count: GroupCount },
     EraseIid { table: TableRef, iid: Iid },
-    /// An erase that removes no row here and owes a ledger entry naming `table` for the databases forked from this one.
-    EraseScope { table: TableRef },
     /// An erase by unit of exactly `versions` of `id`'s row, keyed at `iid`, each by its system time and event ordinal.
     /// It stages no event: the ledger entry it owes masks each version as a tombstone over its own valid-time slice.
     EraseVersions { table: TableRef, id: EntityId, iid: Iid, versions: Vec<rtdb_fold_core::erasure::EraseMark> },
@@ -352,13 +350,13 @@ impl Effect {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.owned_entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. }
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
-            Self::EraseIid { .. } | Self::EraseScope { .. } | Self::Meta(_)
+            Self::EraseIid { .. } | Self::Meta(_)
             | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } => None,
         }
     }
 
     pub(crate) fn is_erase(&self) -> bool {
-        matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseScope { .. } | Self::EraseVersions { .. })
+        matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseVersions { .. })
     }
 
     /// The table a row or definition this effect writes lives in.
@@ -367,8 +365,7 @@ impl Effect {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } => Some(table),
             Self::Meta(FoldMetaEffect::Define { table, .. }) | Self::Place { table, .. } => Some(table),
-            Self::EraseScope { .. } | Self::Meta(_)
-            | Self::CountGroup { .. } | Self::CensusIndex { .. } => None,
+            Self::Meta(_) | Self::CountGroup { .. } | Self::CensusIndex { .. } => None,
         }
     }
 
@@ -458,7 +455,7 @@ fn stage_over(
                 buffer.erase_iid(table, *iid)?;
                 meta = meta.record_erase()?;
             }
-            Effect::EraseScope { .. } | Effect::EraseVersions { .. } => meta = meta.record_erase()?,
+            Effect::EraseVersions { .. } => meta = meta.record_erase()?,
             Effect::CountGroup { group, count } => {
                 let table = group_counts_table();
                 if !std::mem::replace(&mut counts_declared, true) { buffer.declare_table(table.clone(), GROUP_COUNT_COLUMNS.map(str::to_owned))?; }

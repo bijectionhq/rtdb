@@ -27,9 +27,6 @@ pub struct OwedNotice {
     erased: Vec<(TableRef, Iid, u64)>,
     /// The versions an erase by unit erased exactly, each by its system time and event ordinal.
     versions: Vec<(TableRef, Iid, EraseMark)>,
-    /// The tables an erase by predicate names that it removed no row of here, which the entry names all the same, so
-    /// that the databases forked from this one resolve the predicate against their own rows.
-    scoped: Vec<TableRef>,
 }
 
 impl OwedNotice {
@@ -37,16 +34,6 @@ impl OwedNotice {
     pub fn t_e(&self) -> Timestamp { self.t_e }
     pub fn erased(&self) -> &[(TableRef, Iid, u64)] { &self.erased }
     pub fn versions(&self) -> &[(TableRef, Iid, EraseMark)] { &self.versions }
-    pub fn scoped(&self) -> &[TableRef] { &self.scoped }
-
-    /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for `scoped` too: an erase of no row
-    /// here owes one naming only them.
-    pub fn with_scoped(owed: Option<Self>, at: Version, t_e: Timestamp, scoped: Vec<TableRef>) -> Option<Self> {
-        if scoped.is_empty() { return owed; }
-        let mut owed = owed.unwrap_or(Self { at, t_e, erased: Vec::new(), versions: Vec::new(), scoped: Vec::new() });
-        owed.scoped = scoped;
-        Some(owed)
-    }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the exact `versions` an erase by unit
     /// erased too, with a taint of each table they lie in that `owed` does not taint already.
@@ -57,7 +44,7 @@ impl OwedNotice {
         let tainted: BTreeSet<&TableRef> = owed.iter().flat_map(|owed| owed.erased.iter().map(|(table, _, _)| table)).collect();
         let tables: BTreeSet<TableRef> = versions.iter().map(|(table, _, _)| table).filter(|table| !tainted.contains(table)).cloned().collect();
         let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
-        let mut owed = owed.unwrap_or(Self { at, t_e, erased: Vec::new(), versions: Vec::new(), scoped: Vec::new() });
+        let mut owed = owed.unwrap_or(Self { at, t_e, erased: Vec::new(), versions: Vec::new() });
         owed.versions = versions;
         (taints, Some(owed))
     }
@@ -73,7 +60,7 @@ impl Taint {
         if erased.is_empty() { return (Vec::new(), None); }
         let tables: BTreeSet<TableRef> = erased.iter().map(|(table, _, _)| table.clone()).collect();
         let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
-        (taints, Some(OwedNotice { at, t_e, erased, versions: Vec::new(), scoped: Vec::new() }))
+        (taints, Some(OwedNotice { at, t_e, erased, versions: Vec::new() }))
     }
 }
 
@@ -87,15 +74,11 @@ mod tests {
         let erased = vec![(docs.clone(), Iid([1; 16]), 0), (notes.clone(), Iid([2; 16]), 1), (docs.clone(), Iid([3; 16]), 2)];
         let (taints, owed) = Taint::erased(Version(7), Timestamp(70), erased.clone());
         assert_eq!(taints, [docs, notes].map(|table| CatalogEvent::Erase(Taint { table, at: Version(7) })));
-        assert_eq!(owed, Some(OwedNotice { at: Version(7), t_e: Timestamp(70), erased: erased.clone(), versions: Vec::new(), scoped: Vec::new() }));
+        assert_eq!(owed, Some(OwedNotice { at: Version(7), t_e: Timestamp(70), erased: erased.clone(), versions: Vec::new() }));
         let version = EraseMark { time: Timestamp(40), ordinal: 2 };
         let (more, exact) = OwedNotice::with_versions(owed, Version(7), Timestamp(70), vec![(TableRef::new("public", "docs"), Iid([4; 16]), version), (TableRef::new("public", "tags"), Iid([5; 16]), version)]);
         assert_eq!(more, [CatalogEvent::Erase(Taint { table: TableRef::new("public", "tags"), at: Version(7) })], "a table the erase tainted already is not tainted twice");
         assert_eq!(exact.unwrap().versions().len(), 2);
         assert_eq!(Taint::erased(Version(7), Timestamp(70), Vec::new()), (Vec::new(), None));
-        let table = TableRef::new("public", "docs");
-        let scoped = OwedNotice::with_scoped(None, Version(8), Timestamp(80), vec![table.clone()]).unwrap();
-        assert_eq!((scoped.erased(), scoped.scoped()), (&[][..], &[table][..]), "an erase of no row here owes an entry naming its table");
-        assert_eq!(OwedNotice::with_scoped(None, Version(8), Timestamp(80), Vec::new()), None);
     }
 }

@@ -5105,7 +5105,6 @@
    "Effect::DeletePlaced",
    "Effect::Erase",
    "Effect::EraseIid",
-   "Effect::EraseScope",
    "Effect::EraseVersions",
    "Effect::Meta",
    "Effect::Place",
@@ -5471,9 +5470,7 @@
    "Op::DeletePlaced",
    "Op::Drop",
    "Op::Erase",
-   "Op::EraseIids",
    "Op::ErasePlaced",
-   "Op::EraseScope",
    "Op::EraseVersions",
    "Op::Put",
    "Op::RowDeadline",
@@ -6673,6 +6670,14 @@
     "serde.variant RootRule::threshold"
    ],
    "reason": "8eb4e62d21 (trust: single-key roots) retires the RootRule threshold variant; no persisted root names it (no production data)"
+  },
+  {
+   "names": [
+    "serde.variant Effect::EraseScope",
+    "serde.variant Op::EraseIids",
+    "serde.variant Op::EraseScope"
+   ],
+   "reason": "bx-history-8: Op::EraseIids, Op::EraseScope and Effect::EraseScope deleted (erase-legacy follow-up); transaction record versions 6->7 and 18->19 refuse older records"
   }
  ]
 }

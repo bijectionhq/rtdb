@@ -926,11 +926,6 @@ fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
                     places.extend(rows.iter().filter_map(|row| iids.of(&row.id, Some(&row.locality))).map(|iid| prefix_of(&iid)));
                 }
             }
-            Op::EraseIids { table, iids } => {
-                if !head.snapshot().placement(table).is_home() {
-                    places.extend(iids.iter().map(prefix_of));
-                }
-            }
             _ => {}
         }
     }
@@ -941,7 +936,7 @@ fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
 /// branch. Home owns all of it.
 pub(super) fn home_only(request: &Transact) -> bool {
     request.ops.iter().chain(&request.otherwise).any(|op| {
-        !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::DeletePlaced { .. } | Op::Erase { .. } | Op::ErasePlaced { .. } | Op::EraseIids { .. })
+        !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::DeletePlaced { .. } | Op::Erase { .. } | Op::ErasePlaced { .. })
     })
 }
 

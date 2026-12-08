@@ -161,7 +161,7 @@ impl Transact {
     /// The tables the request's ops write rows into: those whose level-0 backlog weighs on its admission.
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.ops.iter().filter_map(|op| match op {
-            Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::EraseIids { table, .. }
+            Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. }
             | Op::ErasePlaced { table, .. } | Op::DeletePlaced { table, .. } | Op::Declare { table, .. }
             | Op::EraseVersions { table, .. } => Some(table.clone()),
             _ => None,
@@ -170,8 +170,7 @@ impl Transact {
     }
 
     pub fn uses_erasure(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }
-            | Op::ErasePlaced { .. } | Op::EraseVersions { .. }))
+        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::ErasePlaced { .. } | Op::EraseVersions { .. }))
             || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
     }
 
@@ -317,16 +316,9 @@ pub enum Op {
     },
     Declare { table: TableRef, change: Declaration },
     ScopedHold(ScopedHoldCommand),
-    /// Erases rows by their keyed iids: how a descendant applies an ancestor's erasure notice, which names no id.
-    #[serde(deserialize_with = "reject_native_operation")]
-    EraseIids { table: TableRef, iids: Vec<rtdb_value::id::Iid> },
     /// An `rtdb.data.v1` submission by the authenticated `principal`: the request's only operation, resolved by
     /// [`adapter_resolve::resolve_adapter`] against the prefetched view and never executed as an operation.
     Adapter { principal: [u8; 32], submit: crate::adapter_request::Submit },
-    /// An erase by predicate that names no row of this database: it fixes the erase's admission time and owes a ledger
-    /// entry naming `table`, whose predicate every database forked from this one resolves against its own rows.
-    #[serde(deserialize_with = "reject_native_operation")]
-    EraseScope { table: TableRef, permit_digest: Option<[u8; 32]> },
     /// Erases exactly the stored versions of `id`'s row of `table` that `versions` names, each by its system time and
     /// event ordinal: how an erase by unit lowers. Each reads as a tombstone over its own valid-time slice from then
     /// on, and every other version of the row stays as it was. `permit_digest` is as in [`Op::Erase`].
@@ -520,7 +512,7 @@ impl ResolvedTransact {
                     place.copy_from_slice(&iid.0[..4]);
                     Place::At(place)
                 }),
-                Effect::CountGroup { .. } | Effect::EraseScope { .. } => owns(Place::Home),
+                Effect::CountGroup { .. } => owns(Place::Home),
                 Effect::CensusIndex { table, rows } => {
                     if class(table).is_home() {
                         if owns(Place::Home) {
@@ -580,7 +572,7 @@ impl ResolvedTransact {
                 .and_then(|id| id.entity_id())
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
-            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::EraseVersions { .. } | Effect::Meta(_)
+            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::Meta(_)
             | Effect::CountGroup { .. } | Effect::Place { .. }
             | Effect::CensusIndex { .. } => None,
         }).collect()
@@ -588,8 +580,8 @@ impl ResolvedTransact {
 
     /// Whether it changes anything other than individual rows: an erase, or a fold metadata effect.
     pub fn has_non_row_writes(&self) -> bool {
-        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. }
-            | Effect::EraseVersions { .. } | Effect::Meta(_) | Effect::Place { .. }))
+        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
+            | Effect::Meta(_) | Effect::Place { .. }))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
