@@ -52,11 +52,13 @@ keyhome.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
 parking_lot.workspace = true
+rtdb-blob.workspace = true
 rtdb-erasure.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true
+rtdb-log = { workspace = true, features = ["memory"] }
 rtdb-maintenance.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-store.workspace = true
