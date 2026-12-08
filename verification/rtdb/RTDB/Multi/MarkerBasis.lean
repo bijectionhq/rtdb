@@ -53,7 +53,11 @@ Premises: version 0 is no marker's (a marker is a fresh grant above genesis); th
 that folds a record, never a marker's (`stream_record` folds nothing for a marker); `real_applied ≤ applied` as
 `note_frame` raises `last_frame` with `last_real`; an `AsOf` read's latest surviving batch is a real version; the
 change feed and a session's basis take their positions from these cuts. The marker sets are the remembered ones
-(`MARKERS_KEPT`): a marker no longer remembered maps to itself. `provableThrough` is `provable_through` over shards
+(`MARKERS_KEPT`) and, since 704d2bdc5e and 12499056c1, each stream's last marker: a marker at a touched stream's end, as
+a follower's `complete` is when it is a marker, is always remembered (`no_stream_s_last_marker_is_ever_evicted`,
+`a_marker_at_a_stream_s_end_is_remembered`; the shell rules `no stream's last marker is ever evicted` and `no stream's
+last marker is ever evicted: home's marker set keeps each stream's last` in `shells/idle-marker.json`), so no marker a
+follower answers at maps to itself; versions increase along a stream and name one frame of one stream. `provableThrough` is `provable_through` over shards
 every one of which a writer serves here; over a set holding a shard no writer serves it is 0 (9218f27e40), which
 `RTDB.Multi.ShardedServing` proves (`nothing_is_provable_through_an_unserved_shard`). Completeness through a version
 holding through every lower one is V5's (`RTDB.Multi.Completeness`).
@@ -472,6 +476,59 @@ theorem the_map_answers_at_no_remembered_marker (frames markers : List Nat) (v :
     · exact ⟨real, Nat.le_of_lt lt⟩
   · rw [if_neg remembered]
     exact ⟨remembered, Nat.le_refl _⟩
+
+/-! ### Every stream's last marker is remembered (704d2bdc5e, 12499056c1) -/
+
+/-- The marker versions of stream `st` among `marks`, the `(stream, version)` pairs `StreamIndexes::mark` (or home's
+`HomeState::mark`) recorded. -/
+def marksOf (marks : List (Nat × Nat)) (st : Nat) : List Nat :=
+  (marks.filter (fun m => decide (m.1 = st))).map Prod.snd
+
+/-- `last_markers`: a stream's last marker, the highest it recorded. -/
+def lastMarkerOf (marks : List (Nat × Nat)) (st : Nat) : Option Nat :=
+  match marksOf marks st with
+  | [] => none
+  | v :: vs => some (vs.foldr max v)
+
+/-- `marker_map`'s remembered set: the newest `MARKERS_KEPT` (`kept`, whatever the window leaves) and each stream's last. -/
+def rememberedMarkers (kept : List Nat) (marks : List (Nat × Nat)) (streams : List Nat) : List Nat :=
+  kept ++ streams.filterMap (lastMarkerOf marks)
+
+/-- (704d2bdc5e) No stream's last marker is ever evicted, however many newer markers other streams record. -/
+theorem no_stream_s_last_marker_is_ever_evicted (kept : List Nat) (marks : List (Nat × Nat)) (streams : List Nat)
+    {st m : Nat} (listed : st ∈ streams) (last : lastMarkerOf marks st = some m) :
+    m ∈ rememberedMarkers kept marks streams :=
+  List.mem_append.mpr (Or.inr (List.mem_filterMap.mpr ⟨st, listed, last⟩))
+
+/-- A stream whose end is one of its markers ends in its last marker: versions increase along a stream, so every
+marker it recorded lies at or below its end. -/
+theorem a_stream_ending_in_a_marker_ends_in_its_last_marker (marks : List (Nat × Nat)) (st e : Nat)
+    (isMark : e ∈ marksOf marks st) (atEnd : ∀ v ∈ marksOf marks st, v ≤ e) : lastMarkerOf marks st = some e := by
+  unfold lastMarkerOf
+  cases h : marksOf marks st with
+  | nil =>
+    rw [h] at isMark
+    simp at isMark
+  | cons v vs =>
+    rw [h] at isMark atEnd
+    show some (vs.foldr max v) = some e
+    apply congrArg some
+    apply Nat.le_antisymm
+    · exact fold_max_keeps (fun x => x ≤ e) v vs (atEnd v List.mem_cons_self)
+        (fun x hx => atEnd x (List.mem_cons_of_mem _ hx))
+    · rcases List.mem_cons.mp isMark with same | later
+      · rw [same]
+        exact fold_max_ge_init v vs
+      · exact fold_max_ge v vs e later
+
+/-- A marker at a touched stream's end, as a follower's `complete` is when it is a marker (the lowest end of the touched
+streams, and a version names one frame of one stream), is remembered, so `MarkerMap::real` maps it down
+(`the_map_answers_at_no_remembered_marker`): no marker a follower can answer at is ever forgotten. -/
+theorem a_marker_at_a_stream_s_end_is_remembered (kept : List Nat) (marks : List (Nat × Nat)) (streams : List Nat)
+    {st e : Nat} (listed : st ∈ streams) (isMark : e ∈ marksOf marks st) (atEnd : ∀ v ∈ marksOf marks st, v ≤ e) :
+    e ∈ rememberedMarkers kept marks streams :=
+  no_stream_s_last_marker_is_ever_evicted kept marks streams listed
+    (a_stream_ending_in_a_marker_ends_in_its_last_marker marks st e isMark atEnd)
 
 /-- A read's point, as `complete_cuts` answers it once the selector's basis is mapped down. -/
 inductive Point where
