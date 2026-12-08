@@ -2962,6 +2962,46 @@ async fn a_trim_flush_under_u_reads_no_ledger_and_appends_nothing() {
     assert!(published > before);
 }
 
+/// SHARD-v1 §8 "Trim, stage 1" at N = 2: shard 1 writes once and goes idle, holding the trim point back, while home
+/// writes steadily. After each flush round the log above the trim point stays within `2U` (and one frame, since home's
+/// own frames are never refused); the gate flushes the laggard once the log reaches `2U`, and once it has flushed, the
+/// bound still holds over more rounds.
+#[tokio::test]
+async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    const U: u64 = 2_000;
+    const ONE_FRAME: u64 = 1_000;
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.options.limits.unpublished_bytes = U;
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.shard_transact(&placed_put(1, 1, "the laggard's only write", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+
+    for key in 10..70u8 {
+        // Home's frames are never refused at the gate; a refusal of any other kind is not under test here.
+        let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
+        writer.shard_enforce_trim().await.unwrap();
+        let above = writer.sharded().unwrap().trim().ledger().above();
+        assert!(above <= 2 * U + ONE_FRAME, "round {key}: {above} bytes above the trim point");
+    }
+
+    writer.shard_flush().await.unwrap();
+    let flushed = writer.sharded().unwrap().trim().ledger();
+    assert!(flushed.above() <= ONE_FRAME, "after the laggard flushed, the next trim leaves almost nothing above the trim point: {}", flushed.above());
+    for key in 70..130u8 {
+        let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
+        writer.shard_enforce_trim().await.unwrap();
+        let above = writer.sharded().unwrap().trim().ledger().above();
+        assert!(above <= 2 * U + ONE_FRAME, "round {key}: {above} bytes above the trim point after the laggard flushed");
+    }
+}
+
 #[tokio::test]
 async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_offset() {
     use rtdb_format::log_record::shard::ShardId;
