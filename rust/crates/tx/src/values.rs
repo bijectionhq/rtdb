@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 #[cfg(test)]
 use rtdb_budget::allocation::allocation_overflow as overflow;
 use rtdb_columnar::{ArrowCell, ColumnReader, FundedBatch, FundedColumn, from_field};
-use rtdb_columnar::documents::{compatible_document_field, compatible_float_cell, normalized_document_array, normalized_field};
+use rtdb_columnar::documents::{DocumentPage, RowDocuments, compatible_document_field, compatible_float_cell, contains_fixed_size_list, normalized_document_array, normalized_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::{ListKind, LogicalType}, timestamp::Timestamp, value::Value};
 
@@ -112,6 +112,11 @@ impl Documents {
         match &self.0.layout { DocumentLayout::Submitted(_) => None, DocumentLayout::Decoded(layout) => Some(&layout.types) }
     }
 
+    /// The rows as a page of the document normaliser.
+    fn page(&self) -> RowDocuments<'_> {
+        RowDocuments { columns: self.columns(), rows: self.rows(), declared: self.declared_types() }
+    }
+
     pub(crate) fn read_arrow(array: &StructArray, layout: Arc<DecodedDocumentLayout>, omit_nulls: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
         Self::read_arrow_with_presence(array, layout, omit_nulls, None, memory)
     }
@@ -200,7 +205,7 @@ impl ArrowDocuments {
         }) {
             return None;
         }
-        crate::source::owned_row_documents(documents, memory).ok().map(|arrow| {
+        Self::from_rows(documents, memory).ok().map(|arrow| {
             Self { input: DocumentInput::SubmittedRows(documents.clone()), ..arrow }
         })
     }
@@ -402,9 +407,43 @@ impl ArrowDocuments {
 
 
 
+    /// The Arrow documents of `documents`' rows, each column copied into its canonical layout by the document normaliser.
+    pub fn from_rows(documents: &Documents, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let metadata = memory.reserve(4096)?;
+        let pages = [DocumentPage::Rows(documents.page())];
+        let array = rtdb_columnar::documents::canonical_document_struct(&pages, documents.rows().len(), memory)?;
+        Self::own(array, metadata, memory)
+    }
+
     /// Combines ordered document pages into the payload of one source operation.
-    pub fn coalesce_pages(pages: Vec<Self>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        crate::source::coalesce_arrow_documents(pages, memory)
+    pub fn coalesce_pages(mut pages: Vec<Self>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        if pages.len() == 1 { return Ok(pages.pop().expect("The document group has one page")); }
+        let metadata = memory.reserve(4096)?;
+        let length = pages.iter().map(Self::row_count).try_fold(0, next_document_offset)? as usize;
+        let arrays = pages.iter().map(Self::array).collect::<Vec<_>>();
+        let array = match rtdb_columnar::documents::arrow_document_struct(&arrays, length, memory)? {
+            Some(array) => array,
+            None => rtdb_columnar::documents::document_struct(pages.iter().map(Self::page).collect(), length, memory)?,
+        };
+        Self::own(array, metadata, memory)
+    }
+
+    /// The documents of a normalised document column `array`, whose columns already own their funded buffers;
+    /// `metadata` funds the document struct's own descriptors.
+    fn own(array: ArrayRef, metadata: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let batch = FundedBatch::admit_transport(RecordBatch::from(array.as_struct().clone()), metadata, None)?;
+        let array = StructArray::from(batch.as_record_batch().clone());
+        let layout = DecodedDocumentLayout::new(array.fields(), memory)?;
+        Self::from_source(&array, layout, batch.retained_bytes(), memory)?
+            .ok_or_else(|| invalid_documents("Document array contains a null row"))
+    }
+
+    /// The documents as a page of the document normaliser.
+    fn page(&self) -> DocumentPage<'_> {
+        DocumentPage::Arrow {
+            array: &self.array, columns: &self.layout.columns, types: &self.layout.types,
+            submitted: self.submitted_rows().map(Documents::page),
+        }
     }
 
 
@@ -449,7 +488,7 @@ impl ArrowDocuments {
         }
         let slice = self.array.slice(row, 1);
         let rows = Documents::read_arrow(&slice, Arc::clone(&self.layout), false, memory)?;
-        crate::source::document_id(&rows.rows()[0], memory).map(|id| visit((&id).into()))
+        document_id(&rows.rows()[0], memory).map(|id| visit((&id).into()))
     }
 
     pub(crate) fn missing_float_document_id(&self, row: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Anomaly>> {
@@ -611,15 +650,29 @@ fn ingest_layout(array: ArrayRef, target: &DataType) -> Result<ArrayRef> {
     Ok(arrow_array::make_array(data))
 }
 
-pub(crate) fn contains_fixed_size_list(layout: &DataType) -> bool {
-    match layout {
-        DataType::FixedSizeList(..) => true,
-        DataType::Struct(fields) => fields.iter().any(|field| contains_fixed_size_list(field.data_type())),
-        DataType::List(field) => contains_fixed_size_list(field.data_type()),
-        DataType::Union(fields, arrow_schema::UnionMode::Dense) => fields.iter().any(|(_, field)| contains_fixed_size_list(field.data_type())),
-        _ => false,
+/// The `_id` of `document`, refusing `missing-id` with the document in its context where it names none.
+pub(crate) fn document_id(document: &StructFields<Value>, memory: &Arc<MemoryBudget>) -> Result<EntityId> {
+    if let Some(id) = document.get("_id").filter(|id| !matches!(id, Value::Null | Value::Undefined)) {
+        return id.entity_id();
     }
+    let too_large = || invalid_documents("Transaction allocation exceeds address space");
+    let bound = document.iter().try_fold(4096usize, |bytes, (key, value)| {
+        let key_bytes = key.len().checked_mul(8).ok_or_else(too_large)?;
+        let value_bytes = value.text_allocation_bound()?;
+        bytes.checked_add(key_bytes).and_then(|bytes| bytes.checked_add(value_bytes)).ok_or_else(too_large)
+    })?;
+    let _scratch = memory.reserve(bound)?;
+    let doc = rtdb_value::canonical_size::document_to_diagnostic_json(document)?;
+    Err(Anomaly::incorrect("missing-id", "missing '_id'").with_context("doc", doc))
 }
+
+fn next_document_offset(offset: i32, length: usize) -> Result<i32> {
+    let too_large = || invalid_documents("Transaction allocation exceeds address space");
+    let length = i32::try_from(length).map_err(|_| too_large())?;
+    offset.checked_add(length).ok_or_else(too_large)
+}
+
+fn invalid_documents(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.tx/invalid-source-transaction", message) }
 
 
 
@@ -1313,6 +1366,9 @@ impl TxOp {
         })
     }
 }
+
+#[cfg(test)]
+mod documents_tests;
 
 #[cfg(test)]
 mod tests {

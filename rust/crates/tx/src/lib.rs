@@ -13,7 +13,6 @@ pub mod restore_proof;
 pub mod adapter;
 
 pub mod values;
-pub mod source;
 pub mod ingest;
 pub mod system_time;
 pub mod time;

@@ -6,7 +6,7 @@ use rtdb_columnar::{ArrowCell, FundedBatch, arrow_relayout_bound, copy_evaluated
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}};
 
-use crate::source::canonical;
+use rtdb_columnar::documents::canonical;
 use super::{ArgumentChunk, SourceArgumentLayout, SqlArguments, overflow, plain_scalar_field};
 use rtdb_columnar::documents::{
     canonical_float_field, compatible_document_metadata, compatible_float_cell, copy_float_cells, float_field,

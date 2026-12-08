@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow, source::table_name};
+use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow};
 
 mod mutation_encoding;
 mod mutation_plans;
@@ -202,7 +202,7 @@ fn table_ref_context(table: &TableRef) -> serde_json::Value {
 
 fn check_table(table: &TableRef) -> Result<()> {
     if is_reserved_write_schema(&table.schema) {
-        return Err(Anomaly::incorrect("rtdb.tx/forbidden-table", format!("Cannot write to table: {}", table_name(table)))
+        return Err(Anomaly::incorrect("rtdb.tx/forbidden-table", format!("Cannot write to table: {}/{}", table.schema, table.table))
             .with_context("table", table_ref_context(table)));
     }
     Ok(())

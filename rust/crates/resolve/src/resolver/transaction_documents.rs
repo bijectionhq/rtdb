@@ -28,7 +28,7 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
         write: DocumentWrite,
     ) -> Result<()> {
         check_table(table)?;
-        let documents = rtdb_tx::source::owned_row_documents(documents, &self.reads.context.memory)?;
+        let documents = rtdb_tx::ArrowDocuments::from_rows(documents, &self.reads.context.memory)?;
         self.put_arrow_documents(table, &documents, from, to, matches!(write, DocumentWrite::Insert)).await
     }
 

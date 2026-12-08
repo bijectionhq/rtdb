@@ -297,7 +297,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 
     pub(super) async fn patch_documents(&mut self, table: &TableRef, documents: &rtdb_tx::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
-        let documents = rtdb_tx::source::owned_row_documents(documents, &self.reads.context.memory)?;
+        let documents = ArrowDocuments::from_rows(documents, &self.reads.context.memory)?;
         self.patch_arrow_documents(table, &documents, from, to).await
     }
 

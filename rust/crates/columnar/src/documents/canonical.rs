@@ -1,14 +1,15 @@
+//! Whether a document cell or column already has the canonical layout the normaliser's gather paths select.
 use std::sync::Arc;
 
 use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{ArrowCell, arrow_relayout_bound, from_field, leg_name, relayout_arrow_column};
+use crate::{ArrowCell, arrow_relayout_bound, from_field, leg_name, relayout_arrow_column};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::LogicalType, ordered::OrderedSet, error::Result};
 
-pub(crate) fn selectable(field: &Field) -> bool {
+pub fn selectable(field: &Field) -> bool {
     fn supported(field: &Field, masked: bool) -> bool {
-        if field.extension_type_name() == Some(rtdb_columnar::ExtensionType::TimestampTzRange.name()) { return false; }
+        if field.extension_type_name() == Some(crate::ExtensionType::TimestampTzRange.name()) { return false; }
         match field.data_type() {
             DataType::Struct(fields) => fields.iter().all(|child| supported(child, masked || field.is_nullable())),
             DataType::FixedSizeList(child, _) => supported(child, masked || field.is_nullable()),
@@ -34,7 +35,7 @@ pub(crate) fn selectable(field: &Field) -> bool {
     supported(field, false)
 }
 
-pub(super) fn selectable_present_struct(field: &Field) -> bool {
+pub fn selectable_present_struct(field: &Field) -> bool {
     fn leaf(field: &Field) -> bool {
         field.metadata().is_empty()
             && matches!(field.data_type(), DataType::Null | DataType::Boolean | DataType::Int64 | DataType::Utf8)
@@ -46,7 +47,7 @@ pub(super) fn selectable_present_struct(field: &Field) -> bool {
     })
 }
 
-pub(crate) fn align(
+pub fn align(
     array: &ArrayRef, source: &Field, target: &Field, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(ArrayRef, Option<Arc<MemoryReservation>>)>> {
     if source.data_type() == target.data_type() { return Ok(Some((Arc::clone(array), None))); }
@@ -79,7 +80,7 @@ fn retags_undefined(source: &Field, target: &Field) -> bool {
     }
 }
 
-pub(crate) fn selectable_cell(cell: ArrowCell<'_>, packed_null_bytes: bool) -> bool {
+pub fn selectable_cell(cell: ArrowCell<'_>, packed_null_bytes: bool) -> bool {
     let Ok(physical) = cell.physical() else { return false; };
     let union = matches!(cell.field.data_type(), DataType::Union(..))
         || matches!(cell.field.data_type(), DataType::RunEndEncoded(_, value) if matches!(value.data_type(), DataType::Union(..)));
