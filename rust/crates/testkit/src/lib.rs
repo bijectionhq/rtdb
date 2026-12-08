@@ -14,5 +14,4 @@ pub mod lineage;
 pub mod log_cell;
 pub mod node;
 pub mod placed;
-pub mod shard;
 pub mod suspension;

@@ -23,19 +23,19 @@
 //!
 //! ```text
 //! git -C <rtdb> worktree add --detach /tmp/rtdb-n1-baseline 1a6f6bab45
-//! git -C /tmp/rtdb-n1-baseline apply <this tree>/rust/crates/testkit/differential/baseline-1a6f6bab45.patch
-//! git -C /tmp/rtdb-n1-baseline apply <this tree>/rust/crates/testkit/differential/baseline-ports-490599fcea-9199ae8352.patch
+//! git -C /tmp/rtdb-n1-baseline apply <this tree>/rust/crates/writer/differential/baseline-1a6f6bab45.patch
+//! git -C /tmp/rtdb-n1-baseline apply <this tree>/rust/crates/writer/differential/baseline-ports-490599fcea-9199ae8352.patch
 //! git clone <logkeeper> /tmp/lk-n1-baseline && git -C /tmp/lk-n1-baseline checkout 827288c9
-//! git -C /tmp/lk-n1-baseline apply <this tree>/rust/crates/testkit/differential/logkeeper-827288c9.patch
+//! git -C /tmp/lk-n1-baseline apply <this tree>/rust/crates/writer/differential/logkeeper-827288c9.patch
 //! # add a [patch."https://github.com/bijectionhq/logkeeper.git"] section pointing every logkeeper crate at /tmp/lk-n1-baseline
 //! mkdir -p /tmp/rtdb-n1-baseline/rust/crates/testkit/tests
-//! cp rust/crates/testkit/differential/capture_n1.rs /tmp/rtdb-n1-baseline/rust/crates/testkit/tests/capture_n1.rs
+//! cp rust/crates/writer/differential/capture_n1.rs /tmp/rtdb-n1-baseline/rust/crates/testkit/tests/capture_n1.rs
 //! cd /tmp/rtdb-n1-baseline/rust
-//! RTDB_N1_FIXTURES=<this tree>/rust/crates/testkit/tests/fixtures/shard-n1 \
+//! RTDB_N1_FIXTURES=<this tree>/rust/crates/writer/tests/fixtures/shard-n1 \
 //!     cargo test -p rtdb-testkit --test capture_n1 -- --ignored --nocapture
 //! ```
 //!
-//! The workloads below are a copy of `rtdb_testkit::shard::differential::WORKLOADS`; the comparison checks that the
+//! The workloads below are a copy of `rtdb_writer::multi::shard::model::differential::WORKLOADS`; the comparison checks that the
 //! recorded request streams agree, so a drift between the copies fails it. Each fixture records, per workload: the
 //! request stream; every committed frame's log position, kind, recorded time, opened plaintext and keyring unit name
 //! (`log-records/{db}/{lsn:016x}` in this build); every store unit's name and opened plaintext; and the build's
@@ -263,7 +263,7 @@ fn masked(runs: &[Option<&str>]) -> std::result::Result<Json, String> {
 
 /// One capture of `runs` of one workload by one build, with what the runs drew at random masked: unit names through
 /// `stable_name`, and every frame or unit plaintext byte that differs between runs written `xx`. Every other field
-/// must agree between the runs. Kept identical to `rtdb_testkit::shard::differential::stabilise`.
+/// must agree between the runs. Kept identical to `rtdb_writer::multi::shard::model::differential::stabilise`.
 pub fn stabilise(runs: &[Json]) -> std::result::Result<Json, String> {
     let first = runs.first().ok_or("no run")?;
     for run in runs {

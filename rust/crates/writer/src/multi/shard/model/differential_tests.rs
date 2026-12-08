@@ -1,16 +1,16 @@
 //! SHARD-v1 §10 "Differential replay": the N = 1 frames, keyring unit names and store units, held against golden fixtures
-//! (`rust/crates/testkit/tests/fixtures/shard-n1`), and the structural N = 1 law, which needs no fixture.
+//! (`rust/crates/writer/tests/fixtures/shard-n1`), and the structural N = 1 law, which needs no fixture.
 //!
 //! The fixtures are a FROZEN GOLDEN of N = 1 bytes (SHARD design ruling on Q2, 2026-12-08). Verify-n1b established
 //! pre-SHARD equality on 2026-12-07 (`5571cbfb42`), against `1a6f6bab45` with the ports of the two later non-SHARD
 //! commits that change N = 1 bytes (`differential::BASELINE_PORTS`). Since then, Pass B's section families and the
 //! per-family `SchemaId` have changed the bytes on purpose. Capturing them means running a build, which waits for the
 //! final build pass. In that pass the fixtures are re-captured from main at N = 1 (VERIFY-DEBT: `RTDB_N1_CURRENT=<dir>
-//! cargo test --locked -p rtdb-testkit --test shard_n1_differential dump_current_captures -- --ignored`, then copy them
-//! in). From then on they change only in an explicit commit that names the format change it absorbs, for example
-//! "re-capture: pass B sections".
+//! cargo test --locked -p rtdb-writer --lib multi::shard::model::differential_tests::dump_current_captures -- --ignored`,
+//! then copy them in). From then on they change only in an explicit commit that names the format change it absorbs, for
+//! example "re-capture: pass B sections".
 
-use rtdb_testkit::shard::differential::{self, WORKLOADS};
+use super::differential::{self, WORKLOADS};
 
 #[tokio::test]
 async fn n1_frames_keyring_names_and_units_equal_the_pre_shard_build() {

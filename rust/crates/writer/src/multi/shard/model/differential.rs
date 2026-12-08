@@ -18,8 +18,8 @@
 //! change it absorbs. [`n1_structure`] checks the structural N = 1 law, which needs no golden bytes.
 //!
 //! A workload is a request stream of `Transact`s and flushes at fixed clock readings. [`capture`] runs one through
-//! today's writer on a [`crate::placed::TestCell`] and records it as JSON; [`compare`] diffs that against the golden
-//! fixture the capture tool (`rust/crates/testkit/differential/capture_n1.rs`) records on a checkout of [`BASELINE`].
+//! today's writer on an in-memory placed cell and records it as JSON; [`compare`] diffs that against the golden
+//! fixture the capture tool (`rust/crates/writer/differential/capture_n1.rs`) records on a checkout of [`BASELINE`].
 //! The fixtures live in [`fixture_dir`].
 
 use std::collections::BTreeMap;
@@ -44,7 +44,7 @@ use uuid::Uuid;
 pub const BASELINE: &str = "1a6f6bab45";
 
 /// The two later commits that are not SHARD's but change N = 1 bytes, ported onto [`BASELINE`] before its fixtures are
-/// captured (`rust/crates/testkit/differential/baseline-ports-490599fcea-9199ae8352.patch`), so that the differential
+/// captured (`rust/crates/writer/differential/baseline-ports-490599fcea-9199ae8352.patch`), so that the differential
 /// isolates SHARD: `490599fcea` opens a created database's log with a `Created` birth record, moving every later
 /// position up by one; `9199ae8352` records each batch's keeper-witnessed `commit_ts` after its `admitted_at`.
 pub const BASELINE_PORTS: &[&str] = &["490599fcea", "9199ae8352"];
@@ -201,7 +201,7 @@ pub fn normalize_unit(name: &str) -> String {
     }
 }
 
-/// Where the golden fixtures live: `rust/crates/testkit/tests/fixtures/shard-n1`, one `<workload>.json` each.
+/// Where the golden fixtures live: `rust/crates/writer/tests/fixtures/shard-n1`, one `<workload>.json` each.
 pub fn fixture_dir() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/shard-n1"))
 }
@@ -218,12 +218,119 @@ fn json_error(error: serde_json::Error) -> Anomaly {
     Anomaly::fault("rtdb.shard-testkit/json", error.to_string())
 }
 
-/// Runs `workload` at N = 1 through today's writer on a fresh [`crate::placed::TestCell`], its clock and its keepers'
+const CELL_LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
+
+struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
+
+impl rtdb_effects::WallClock for ClosureWall {
+    fn now(&self) -> rtdb_effects::WallTime {
+        rtdb_effects::WallTime::from_micros((self.0)().0)
+    }
+}
+
+struct NoneFollowed;
+
+impl rtdb_fold_persisted::catalog::roots::FollowedSuccessors for NoneFollowed {
+    fn of(&self, _: &rtdb_fold_persisted::meta::FoldMeta) -> Arc<dyn rtdb_fold_persisted::catalog::Successors> {
+        Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)
+    }
+}
+
+struct NoopCollection;
+
+#[async_trait::async_trait]
+impl crate::domain::Collection for NoopCollection {
+    async fn dispose(
+        &self, _: &crate::DomainStorage, _: &rtdb_log::PoolLog, _: rtdb_store::directory::log_ended::LogEnded,
+    ) -> Result<crate::domain::DisposalStep> {
+        Ok(crate::domain::DisposalStep::Gone)
+    }
+    async fn collect_parked(&self, _: &crate::DomainStorage, _: &rtdb_log::PoolLog, _: Uuid) -> Result<()> { Ok(()) }
+    async fn close_fork_edge(&self, _: &crate::DomainStorage, _: &rtdb_log::DatabaseLog, _: Uuid) -> Result<()> { Ok(()) }
+    async fn audit(&self, _: &crate::DomainStorage, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
+    async fn page_unfinished_drop(&self, _: &crate::DomainStorage, _: &rtdb_log::KeeperTime, _: Uuid, _: Option<Timestamp>) {}
+    async fn page_unread_suspension(&self, _: &crate::DomainStorage, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: Timestamp) {}
+    async fn collect(
+        &self, _: &crate::DomainStorage, _: &rtdb_log::DatabaseLog,
+        _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<()> { Ok(()) }
+    async fn run_erasures(&self, _: &crate::DomainStorage, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
+    fn followed_successors(
+        &self, _: Arc<dyn rtdb_unit_store::ObjectStore>, _: rtdb_unit_store::unit_store::UnitStore, _: Uuid,
+    ) -> Arc<dyn rtdb_fold_persisted::catalog::roots::FollowedSuccessors> {
+        Arc::new(NoneFollowed)
+    }
+    fn successors_through(
+        &self, _: Arc<dyn rtdb_unit_store::ObjectStore>, _: rtdb_unit_store::unit_store::UnitStore, _: Uuid, _: &[Uuid],
+    ) -> Arc<dyn rtdb_fold_persisted::catalog::Successors> {
+        Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)
+    }
+}
+
+struct DifferentialCell {
+    logs: crate::log_cell::LogCell,
+    _lease: Arc<rtdb_keys::memory::ManualLeaseClock>,
+}
+
+impl DifferentialCell {
+    async fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+        let options = crate::DomainOptions {
+            monotonic: rtdb_effects::system::monotonic(),
+            wall: Arc::new(ClosureWall(clock)),
+            limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
+            fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
+            flush_max_age: std::time::Duration::from_secs(60),
+            cache_bytes: 1 << 20,
+            memory,
+            buffer_bytes: 1 << 20,
+            disposal_pace: std::time::Duration::from_secs(5 * 60),
+            derived_kinds: Default::default(),
+            read_cache: None,
+            plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
+            lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
+            erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
+            erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
+            adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
+        };
+        let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).await.expect("a key home in memory opens");
+        let keys = Arc::new(rtdb_keys::memory::LocalKeyService::default());
+        let storage = crate::DomainStorage::new(
+            rtdb_unit_store::crypt::StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, options,
+            Arc::new(NoopCollection),
+        ).unwrap().with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
+        let logs = crate::log_cell::LogCell::new(storage, store).with_limits(CELL_LIMITS);
+        logs.set_keeper_interval(0, 1);
+        Self { logs, _lease: lease }
+    }
+
+    fn logs(&self) -> &crate::log_cell::LogCell {
+        &self.logs
+    }
+
+    fn storage(&self) -> &crate::DomainStorage {
+        self.logs.storage()
+    }
+
+    async fn create(&self, db_id: Uuid) {
+        self.logs.create(db_id).await.unwrap();
+    }
+
+    async fn writer(&self, db_id: Uuid, node: u8) -> crate::WriterHandle {
+        crate::WriterHandle::new(self.logs.writer(db_id, node).await.unwrap())
+    }
+}
+
+/// Runs `workload` at N = 1 through today's writer on a fresh [`DifferentialCell`], its clock and its keepers'
 /// pinned to the workload's readings, and answers the cell and the request stream it ran.
-async fn run(workload: &Workload) -> Result<(crate::placed::TestCell, Vec<Json>)> {
+async fn run(workload: &Workload) -> Result<(DifferentialCell, Vec<Json>)> {
     let time = Arc::new(AtomicI64::new(START_MICROS));
     let clock = Arc::clone(&time);
-    let cell = crate::placed::TestCell::new(Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))));
+    let cell = DifferentialCell::new(Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))).await;
     // The keepers' clock drives each append's witness and so the batch times: pin it, as the writer's, to the workload's.
     let keepers = |micros: i64| cell.logs().log().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_time(micros);
     keepers(START_MICROS);

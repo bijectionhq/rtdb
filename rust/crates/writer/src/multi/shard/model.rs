@@ -14,12 +14,13 @@
 //!   shard) under the same fault plans, splits and merges, so the laws judge the runtime as they judge the model.
 //! - [`matrix`] runs one scenario at every shard count with random placements of the declared `PLACE BY` tables.
 //!
-//! The N = 1 differential against today's frames, keyring names and roots runs a whole placed cell, so it stays with
-//! the placed fixture (`rtdb_testkit::shard::differential`).
+//! - [`differential`] holds the N = 1 differential against today's frames, keyring names and roots (SHARD-v1 §10),
+//!   with golden fixtures in `rust/crates/writer/tests/fixtures/shard-n1`.
 //!
 //! Every frame the harness appends is a real v3 frame header (`rtdb_log::frame_header`), and every placed row's iid
 //! and place come from the lineage keys (`rtdb_keys::lineage`), so the model exercises the formats the runtime writes.
 
+pub mod differential;
 pub mod harness;
 pub mod history;
 pub mod laws;
@@ -29,5 +30,6 @@ pub mod rng;
 pub mod runtime;
 pub mod workload;
 
+mod differential_tests;
 mod runtime_tests;
 mod tests;

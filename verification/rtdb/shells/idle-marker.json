@@ -59,7 +59,7 @@
         "rust/crates/writer/src/multi/shard/home.rs",
         "rust/crates/writer/src/multi/shard/home/own.rs",
         "rust/crates/writer/src/multi/shard/writer.rs",
-        "rust/crates/testkit/src/shard/differential.rs",
+        "rust/crates/writer/src/multi/shard/model/differential.rs",
         "rust/crates/fold-persisted/src/sections.rs"
       ],
       "forbid": {
