@@ -17,21 +17,21 @@
   "rtdb.fold.CensusFoldSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CensusHostRegister",
-   "schema_id": "proto:60ebaa3012a3be95268ff0f189f012cef589f1593e4147b4c2717bff2db5dfb5",
+   "schema_id": "proto:f6ea6c6df4e2afbd256670d32d2101cb581d1411b56292f321e0791178d42184",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CensusFoldSnapshot"
   },
   "rtdb.fold.CensusRegisterEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "CensusRegisterEdit",
-   "schema_id": "proto:60ebaa3012a3be95268ff0f189f012cef589f1593e4147b4c2717bff2db5dfb5",
+   "schema_id": "proto:f6ea6c6df4e2afbd256670d32d2101cb581d1411b56292f321e0791178d42184",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CensusRegisterEdit"
   },
   "rtdb.fold.CensusSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CensusSnapshot",
-   "schema_id": "proto:60ebaa3012a3be95268ff0f189f012cef589f1593e4147b4c2717bff2db5dfb5",
+   "schema_id": "proto:f6ea6c6df4e2afbd256670d32d2101cb581d1411b56292f321e0791178d42184",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CensusSnapshot"
   },
@@ -1818,7 +1818,8 @@
    "rtdb.cell.v1.CensusCounter.name=1",
    "rtdb.cell.v1.CensusCounter.table=2",
    "rtdb.cell.v1.CensusGroup.name=1",
-   "rtdb.cell.v1.CensusGroup.prefix=2",
+   "rtdb.cell.v1.CensusGroup.selector=4",
+   "rtdb.cell.v1.CensusGroup.table=3",
    "rtdb.cell.v1.CensusRegister.counters=3",
    "rtdb.cell.v1.CensusRegister.groups=2",
    "rtdb.cell.v1.CensusRegister.version=1",
@@ -2096,6 +2097,9 @@
    "rtdb.cell.v1.SealsAfterRequest.database_id=1",
    "rtdb.cell.v1.SealsAfterRequest.genesis=4",
    "rtdb.cell.v1.SealsAfterRequest.through=3",
+   "rtdb.cell.v1.Selector.Places.places=1",
+   "rtdb.cell.v1.Selector.family=2",
+   "rtdb.cell.v1.Selector.places=1",
    "rtdb.cell.v1.ServingScopeReply.database_id=100",
    "rtdb.cell.v1.ServingScopeReply.refusal=2",
    "rtdb.cell.v1.ServingScopeReply.scope=1",
@@ -2825,7 +2829,9 @@
    "rtdb.fold.CensusFoldSnapshot.persisted=6",
    "rtdb.fold.CensusFoldSnapshot.time=1",
    "rtdb.fold.CensusGroup.name=1",
-   "rtdb.fold.CensusGroup.prefix=2",
+   "rtdb.fold.CensusGroup.schema=3",
+   "rtdb.fold.CensusGroup.selector=5",
+   "rtdb.fold.CensusGroup.table=4",
    "rtdb.fold.CensusGroupTotals.index_bytes=4",
    "rtdb.fold.CensusGroupTotals.live_keys=1",
    "rtdb.fold.CensusGroupTotals.logical_key_bytes=2",
@@ -2835,6 +2841,9 @@
    "rtdb.fold.CensusRegisterEdit.groups=3",
    "rtdb.fold.CensusRegisterEdit.previous=1",
    "rtdb.fold.CensusRegisterEdit.version=2",
+   "rtdb.fold.CensusSelector.Places.places=1",
+   "rtdb.fold.CensusSelector.family=2",
+   "rtdb.fold.CensusSelector.places=1",
    "rtdb.fold.CensusSnapshot.entries=1",
    "rtdb.fold.CountEpochEntry.constraint=1",
    "rtdb.fold.CountEpochEntry.position=2",
@@ -3714,6 +3723,8 @@
    "rtdb.cell.v1.SealsAfterPage",
    "rtdb.cell.v1.SealsAfterReply",
    "rtdb.cell.v1.SealsAfterRequest",
+   "rtdb.cell.v1.Selector",
+   "rtdb.cell.v1.Selector.Places",
    "rtdb.cell.v1.ServingScopeReply",
    "rtdb.cell.v1.ServingScopeRequest",
    "rtdb.cell.v1.SourceBound",
@@ -3928,6 +3939,8 @@
    "rtdb.fold.CensusGroup",
    "rtdb.fold.CensusGroupTotals",
    "rtdb.fold.CensusRegisterEdit",
+   "rtdb.fold.CensusSelector",
+   "rtdb.fold.CensusSelector.Places",
    "rtdb.fold.CensusSnapshot",
    "rtdb.fold.CountEpochEntry",
    "rtdb.fold.CountRangeEntry",
@@ -4514,6 +4527,7 @@
    "RowTransform=snake_case",
    "RtdbCheck=snake_case",
    "SegmentModel=snake_case",
+   "Selector=snake_case",
    "SignatureAlgorithm=kebab-case",
    "Size=snake_case",
    "SourceKindId=snake_case",
@@ -5685,7 +5699,6 @@
    "RootRef::operator",
    "RootRef::pool_signer",
    "RootRule::single",
-   "RootRule::threshold",
    "RouteRefusal::gone",
    "RouteRefusal::no-writer",
    "RouteRefusal::not-here",
@@ -5948,6 +5961,8 @@
    "SegmentModel::coordinate_linear",
    "SegmentModel::great_circle",
    "SegmentModel::great_elliptic",
+   "Selector::family",
+   "Selector::places",
    "Service::Resuming",
    "Service::Serving",
    "Service::Suspended",
@@ -6588,6 +6603,12 @@
     "error.code rtdb.query/no-delivery-scope"
    ],
    "reason": "f7def628aa: retain_delivery_cut was unused; the plaintext scope is held from construction"
+  },
+  {
+   "names": [
+    "serde.variant RootRule::threshold"
+   ],
+   "reason": "8eb4e62d21 (trust: single-key roots) retires the RootRule threshold variant; no persisted root names it (no production data)"
   }
  ]
 }
