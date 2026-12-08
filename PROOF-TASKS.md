@@ -1505,7 +1505,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 - mutation-controls: stop a lane mid-batch (a topology operation then sees a granted, unsubmitted version); drop a queue at rest (its requests are never answered); reroute a `Moved` before the writer catches up (it can bounce until `REROUTES` for one move); have the router wait for the lane's answer (N shards then write one batch at a time).
 ## SHARD-v1 §9: a handoff moves each receipt with its anchor place
 
-- status: todo
+- status: claimed RT-C 2026-12-08 04:56
 - files: `rust/crates/tx/src/transact.rs` (`ResolvedTransact::{retaining_places, receipt_elsewhere}`), `rust/crates/tx/src/transact/state.rs` (`TransactState::publish`).
 - obligation: for a resolved transaction `tx` and an ownership predicate `owns`, applying `tx.retaining_places(head, owns)` writes `tx`'s receipt row iff `owns(tx.anchor())`; so across the shards of a handoff, whose predicates partition the places, exactly one shard writes each receipt row (a home-anchored receipt at home's owner, a receipt anchored at a moved place at the receiver), and its pending-erasure receipt is held only there. A record decoded from a log always writes its receipt (the flag is not serialized), so N = 1 and every non-handoff replay are unchanged.
 - maps-to: SHARD-v1 §9 step 2 (V8 restriction), §7 (receipts anchored at a place).
