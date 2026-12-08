@@ -1496,7 +1496,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §4: a read across shards serves each shard's owned rows once, under every captured erase
 
-- status: todo
+- status: claimed RT-C 2026-12-08T12:00
 - files: `rust/crates/query/src/context.rs` (`DatabaseSnapshot::{sharded, share, is_shared, narrowed_to, set_reads, mask}`), `rust/crates/query/src/scan/open.rs` (`ScanCursor::open`, the per-partition share), `rust/crates/query-scan/src/route.rs` (`PartitionShare::{of_table, shares_of}`), `rust/crates/query/src/settings.rs` (`QueryContext::with_wire_cut`).
 - obligation: let a database snapshot hold one partition per share `PartitionShare::shares_of(s, placement)` for each shard `s` read. Then (a) the shares of every running shard partition the iid space of each placed table (disjoint, covering `[0, 2^128)`) and exactly one partition serves the tables placed at `Home`; (b) a scan of a table yields each row of a partition only where the partition's share serves it, so a row of a place a shard no longer owns (a split receiver's copy of its giver's files, a giver's stale copy of the moved places) is never yielded; (c) the captured erase masks (`mask`) apply to every partition, so the existing captured-erasure shell's obligation holds per share; (d) with every share `Whole` (N = 1) `ScanCursor::open` and `with_wire_cut` behave as before.
 - maps-to: SHARD-v1 §4 ("Fresh read, several shards"), §7 (iid prefix = place), V3.
