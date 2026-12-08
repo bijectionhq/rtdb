@@ -1679,6 +1679,52 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_serving_layer_reads_across_shards_at_one_complete_version_and_its_feed_emits_each_version_once(self):
+        # RTDB.Multi.ShardedServing laws and Controls; fresh_across's completeness is fresh-read's.
+        shell = "sharded-serving"
+        admitted = "a read across shards routes its statements, every shard for a read held for any statement, and is admitted at the selected cuts"
+        feed = "the merged feed reads every shard at one fresh version, each stream above its birth and complete through it"
+        rows = "a part emits every write of a key no earlier part of the version emitted, and only then marks its keys"
+        for law, original, replacement in (
+            ("at one shard a query is admitted on today's path, across shards only through admit_sharded",
+             "if let Some(read) = self.admit_sharded(at, statements).await? {", "if let Some(read) = None::<HeldRead> {"),
+            (admitted, "            None => every,\n        };\n        let cuts = sharded_read::select(",
+             "            None => BTreeSet::from([ShardId::HOME]),\n        };\n        let cuts = sharded_read::select("),
+            (feed, "born: *born, complete: fresh.version.0", "born: 0, complete: fresh.version.0"),
+            (feed, "complete: fresh.version.0 })", "complete: u64::MAX })"),
+            ("a writer's read across shards answers at the version fresh answered, every part at its own cut at or below it",
+             "ReadPoint::Head | ReadPoint::Linearizable => fresh.version.0,", "ReadPoint::Head | ReadPoint::Linearizable => u64::MAX,"),
+            ("each part reads at its own last batch at or below the read's version",
+             "let cut = if current.basis.position() <= version { current }", "let cut = if true { current }"),
+            ("the read's cut is its version at the latest part time, taken at the provable version where the version is above it",
+             "parts.iter().map(|part| part.cut.system_time).max().unwrap_or(first.system_time)",
+             "parts.iter().map(|part| part.cut.system_time).min().unwrap_or(first.system_time)"),
+            ("every part of a read across shards opens the tables its catalog holds through the read law at its own cut",
+             "statement_cap(super::open(part.head(), part.cut(), &held).await?, part)?",
+             "statement_cap(super::read(part.head(), None, part.cut())?, part)?"),
+            ("the read law checks pending erasures before it opens a table",
+             "    check_erasure_pending(head, cut, tables).await?;\n", ""),
+            ("a statement that is not a query routes to every shard, a query to its scans' places, and no shard to home",
+             "return Ok(every.clone())", "return Ok(BTreeSet::from([ShardId::HOME]))"),
+            ("an unbounded read touches home and every shard holding a range, a bounded read each place's owner",
+             "None => std::iter::once(ShardId::HOME)", "None => std::iter::empty()"),
+            ("point access names each iid's place for a table placed by a column, Home for a table placed at home",
+             "let places = if locality_column.is_none() {", "let places = if true {"),
+            ("the places of a statement are none where any scanned table's keys are unbounded",
+             "places.extend(keys.places()?.iter().copied());", "places.extend(keys.places().into_iter().flatten());"),
+            ("a stream contributes only versions above its birth", "let after = after.max(born);", "let after = after;"),
+            ("the feed's progress is the least completeness of its streams and bounds every page",
+             "let head = streams.iter().map(|stream| stream.complete).min().unwrap_or(0);",
+             "let head = streams.iter().map(|stream| stream.complete).max().unwrap_or(0);"),
+            ("a page holds at most limit versions, its cursor the last version it emitted where more remain",
+             "(false, Some(_), Some(group)) => group.cut.basis.position(),", "(false, Some(next), Some(_)) => next,"),
+            (rows, "append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;",
+             "if emitted.insert((write.table.clone(), write.event.iid)) { append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?; }"),
+            (rows, ".filter(|write| !emitted.contains(&(write.table.clone(), write.event.iid))).collect();",
+             ".filter(|_write| true).collect();"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_resolves_every_submission_whose_outcome_it_lost(self):
         # RTDB.Multi.LostResolution laws and Controls; the fence's drop of the old epoch's outstanding versions is
         # shard-fence's, the definite set and the uncertain flag refused-holes'.

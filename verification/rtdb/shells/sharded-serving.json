@@ -1,0 +1,79 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/session/src/serving/multi.rs"
+      ],
+      "require": {
+        "at one shard a query is admitted on today's path, across shards only through admit_sharded": "if\\s+let\\s+Some\\(read\\)\\s*=\\s*self\\.admit_sharded\\(at,\\s*statements\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(read\\);\\s*\\}\\s*Ok\\(HeldRead::from\\(self\\.handle\\.admit_read\\(&self\\.storage,\\s*at\\)\\.await\\?\\)\\)",
+        "a read across shards routes its statements, every shard for a read held for any statement, and is admitted at the selected cuts": "let\\s+Some\\(reads\\)\\s*=\\s*self\\.handle\\.shard_reads\\(\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(None\\)\\s*\\};\\s*let\\s+every\\s*=\\s*reads\\.every_shard\\(\\);\\s*let\\s+shards\\s*=\\s*match\\s+statements\\s*\\{\\s*Some\\(\\(database,\\s*sql\\)\\)\\s*=>\\s*\\{\\s*let\\s+home\\s*=\\s*self\\.sharded_home\\(at\\)\\.await\\?;\\s*cut::statement_shards\\(&home,\\s*database,\\s*sql,\\s*&every,\\s*&self\\.memory\\)\\?\\s*\\}\\s*None\\s*=>\\s*every,\\s*\\};\\s*let\\s+cuts\\s*=\\s*sharded_read::select\\(&reads,\\s*&shards,\\s*&self\\.storage,\\s*at\\)\\.await\\?;\\s*cuts\\.admitted\\(\\)\\.map\\(\\|read\\|\\s*Some\\(HeldRead::from\\(read\\)\\)\\)",
+        "at one shard the feed is today's change page, across shards the merged feed": "if\\s+let\\s+Some\\(reads\\)\\s*=\\s*self\\.0\\.handle\\.shard_reads\\(\\)\\.await\\?\\s*\\{[\\s\\S]*?\\|\\|\\s*async\\s+move\\s*\\{\\s*self\\.merged_changes\\(reads,\\s*request,\\s*&self\\.0\\.storage\\)\\.await\\s*\\}\\)\\.await;\\s*\\}\\s*request\\.poll_attachment\\(self\\.0\\.watch_applied\\(\\),[^;]*?\\{\\s*let\\s+head\\s*=\\s*self\\.0\\.current_head\\(\\)\\.await\\?;\\s*change_page\\(self\\.0\\.change_source\\(&head\\),\\s*request\\)\\.await",
+        "the merged feed reads every shard at one fresh version, each stream above its birth and complete through it": "let\\s+fresh\\s*=\\s*reads\\.fresh\\(&reads\\.every_shard\\(\\),\\s*None\\)\\.await\\?;\\s*let\\s+heads:\\s*Vec<\\(u64,\\s*CapturedHead\\)>\\s*=\\s*fresh\\.heads\\.into_iter\\(\\)\\s*\\.map\\(\\|part\\|\\s*\\(reads\\.born\\(part\\.shard\\)\\.0,\\s*CapturedHead::from\\(part\\.head\\)\\)\\)\\.collect\\(\\);\\s*let\\s+streams:\\s*Vec<StreamFeed<'_>>\\s*=\\s*heads\\.iter\\(\\)\\s*\\.map\\(\\|\\(born,\\s*head\\)\\|\\s*StreamFeed\\s*\\{\\s*source:\\s*self\\.0\\.change_source_with\\(head,\\s*storage\\),\\s*born:\\s*\\*born,\\s*complete:\\s*fresh\\.version\\.0\\s*\\}\\)\\s*\\.collect\\(\\);\\s*merged_change_page\\(&streams,\\s*request\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/sharded_read.rs"
+      ],
+      "require": {
+        "a writer's read across shards answers at the version fresh answered, every part at its own cut at or below it": "let\\s+fresh\\s*=\\s*reads\\.fresh\\(shards,\\s*basis\\)\\.await\\?;[\\s\\S]*?ReadPoint::Head\\s*\\|\\s*ReadPoint::Linearizable\\s*=>\\s*fresh\\.version\\.0,\\s*\\};\\s*cuts_at\\(heads,\\s*storage,\\s*version,\\s*provable,\\s*selector\\)\\.await",
+        "each part reads at its own last batch at or below the read's version": "let\\s+current\\s*=\\s*head\\.cut\\(\\);\\s*let\\s+cut\\s*=\\s*if\\s+current\\.basis\\.position\\(\\)\\s*<=\\s*version\\s*\\{\\s*current\\s*\\}\\s*else\\s*\\{\\s*exact\\(&head,\\s*storage,\\s*Basis::new\\(current\\.basis\\.database_id\\(\\),\\s*version\\)\\)\\.await\\?\\s*\\};",
+        "the read's cut is its version at the latest part time, taken at the provable version where the version is above it": "let\\s+system_time\\s*=\\s*if\\s+provable\\s*>=\\s*version\\s*\\{\\s*parts\\.iter\\(\\)\\.map\\(\\|part\\|\\s*part\\.cut\\.system_time\\)\\.max\\(\\)\\.unwrap_or\\(first\\.system_time\\)\\s*\\}\\s*else\\s*\\{[\\s\\S]*?latest\\s*=\\s*latest\\.max\\(Some\\(cut\\.system_time\\)\\);[\\s\\S]*?\\};\\s*Ok\\(ShardCuts\\s*\\{\\s*cut:\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(first\\.basis\\.database_id\\(\\),\\s*version\\),\\s*system_time\\s*\\},\\s*parts\\s*\\}\\)",
+        "every part is admitted at its own cut": "\\.map\\(\\|part\\|\\s*Ok\\(\\(part\\.shard,\\s*admit_cut\\(&part\\.head,\\s*part\\.cut\\)\\?\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read/capture.rs"
+      ],
+      "require": {
+        "every part of a read across shards opens the tables its catalog holds through the read law at its own cut": "Self::Shards\\(shards\\)\\s*=>\\s*\\{\\s*let\\s+mut\\s+reads\\s*=\\s*Vec::with_capacity\\(shards\\.parts\\.len\\(\\)\\);\\s*for\\s+\\(shard,\\s*part\\)\\s+in\\s+shards\\.parts\\.iter\\(\\)\\s*\\{\\s*let\\s+held:\\s*Vec<TableRef>\\s*=\\s*tables\\.iter\\(\\)\\.filter\\(\\|table\\|\\s*part\\.contains_table\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*reads\\.push\\(\\(\\*shard,\\s*statement_cap\\(super::open\\(part\\.head\\(\\),\\s*part\\.cut\\(\\),\\s*&held\\)\\.await\\?,\\s*part\\)\\?\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read.rs"
+      ],
+      "require": {
+        "the read law checks pending erasures before it opens a table": "pub\\s+async\\s+fn\\s+open\\(head:\\s*&HeadState,\\s*cut:\\s*Cut,\\s*tables:\\s*&\\[TableRef\\]\\)\\s*->\\s*Result<Read>\\s*\\{\\s*check_erasure_pending\\(head,\\s*cut,\\s*tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?,\\s*None,\\s*cut\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/cut.rs"
+      ],
+      "require": {
+        "a statement that is not a query routes to every shard, a query to its scans' places, and no shard to home": "let\\s+Statement::Query\\(relation\\)\\s*=\\s*&prepared\\.statement\\s*else\\s*\\{\\s*return\\s+Ok\\(every\\.clone\\(\\)\\)\\s*\\};\\s*let\\s+relation\\s*=\\s*rtdb_plan::prepare\\(Arc::clone\\(relation\\),\\s*false\\)\\?;\\s*let\\s+keys\\s*=\\s*ScanKeys::of\\(&relation,\\s*&NoParameters,\\s*\\|name\\|\\s*Ok\\(head\\.row_iids\\(&name\\.table\\)\\)\\)\\?;\\s*shards\\.extend\\(Placement::new\\(placement\\)\\.read_shards\\(keys\\.places\\(\\)\\.as_ref\\(\\)\\)\\);\\s*\\}[\\s\\S]*?Ok\\(if\\s+shards\\.is_empty\\(\\)\\s*\\{\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\)\\s*\\}\\s*else\\s*\\{\\s*shards\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/placement.rs"
+      ],
+      "require": {
+        "an unbounded read touches home and every shard holding a range, a bounded read each place's owner": "pub\\s+fn\\s+read_shards\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*BTreeSet<ShardId>\\s*\\{\\s*match\\s+places\\s*\\{\\s*None\\s*=>\\s*std::iter::once\\(ShardId::HOME\\)\\s*\\.chain\\(self\\.ranges\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s*!self\\.ranges\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\)\\s*\\.collect\\(\\),\\s*Some\\(places\\)\\s*if\\s+places\\.is_empty\\(\\)\\s*=>\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\),\\s*Some\\(places\\)\\s*=>\\s*places\\.iter\\(\\)\\.map\\(\\|&place\\|\\s*self\\.ranges\\.owner\\(place\\)\\.shard\\)\\.collect\\(\\),\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/plan/src/access.rs"
+      ],
+      "require": {
+        "point access names each iid's place for a table placed by a column, Home for a table placed at home": "if\\s+let\\s+Some\\(iids\\)\\s*=\\s*scan\\.access\\.points\\(\\)\\s*\\{\\s*let\\s+places\\s*=\\s*if\\s+locality_column\\.is_none\\(\\)\\s*\\{\\s*BTreeSet::from\\(\\[Place::Home\\]\\)\\s*\\}\\s*else\\s*\\{\\s*iids\\.iter\\(\\)\\s*\\.map\\(\\|iid\\|\\s*\\{\\s*let\\s+\\[a,\\s*b,\\s*c,\\s*d,\\s*\\.\\.\\]\\s*=\\s*iid\\.0;\\s*Place::At\\(\\[a,\\s*b,\\s*c,\\s*d\\]\\)\\s*\\}\\)\\s*\\.collect\\(\\)\\s*\\};",
+        "the places of a statement are none where any scanned table's keys are unbounded": "pub\\s+fn\\s+places\\(&self\\)\\s*->\\s*Option<BTreeSet<Place>>\\s*\\{\\s*let\\s+mut\\s+places\\s*=\\s*BTreeSet::new\\(\\);\\s*for\\s+keys\\s+in\\s+self\\.stored\\.values\\(\\)\\.chain\\(self\\.virtual_places\\.as_ref\\(\\)\\)\\s*\\{\\s*places\\.extend\\(keys\\.places\\(\\)\\?\\.iter\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*Some\\(places\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/feeds/merged.rs"
+      ],
+      "require": {
+        "a stream contributes only versions above its birth": "pub\\s+fn\\s+owned_window\\(after:\\s*u64,\\s*upper:\\s*u64,\\s*born:\\s*u64\\)\\s*->\\s*Option<\\(u64,\\s*u64\\)>\\s*\\{\\s*let\\s+after\\s*=\\s*after\\.max\\(born\\);\\s*\\(after\\s*<\\s*upper\\)\\.then_some\\(\\(after,\\s*upper\\)\\)\\s*\\}",
+        "the feed's progress is the least completeness of its streams and bounds every page": "let\\s+head\\s*=\\s*streams\\.iter\\(\\)\\.map\\(\\|stream\\|\\s*stream\\.complete\\)\\.min\\(\\)\\.unwrap_or\\(0\\);\\s*if\\s+after\\s*>\\s*head\\s*\\{[^}]*\\}\\s*let\\s+bound\\s*=\\s*FeedHistory::from_head\\(home\\.source\\.head\\)\\.bound\\(after,\\s*until\\.unwrap_or\\(u64::MAX\\)\\.min\\(head\\)\\)\\?;\\s*let\\s+upper\\s*=\\s*bound\\.through;",
+        "each stream is read in its owned window and the streams are merged by version": "let\\s+Some\\(\\(from,\\s*to\\)\\)\\s*=\\s*owned_window\\(after,\\s*upper,\\s*stream\\.born\\)\\s*else\\s*\\{[\\s\\S]*?let\\s+merged\\s*=\\s*merge_by_version::<\\(usize,\\s*AppliedBatch\\)>\\(read\\);",
+        "a page holds at most limit versions, its cursor the last version it emitted where more remain": "if\\s+page\\.len\\(\\)\\s*==\\s*request\\.limit\\s*\\{\\s*next\\s*=\\s*Some\\(\\*version\\);\\s*break;\\s*\\}[\\s\\S]*?let\\s+through\\s*=\\s*match\\s*\\(descending,\\s*next,\\s*page\\.last\\(\\)\\)\\s*\\{\\s*\\(true,\\s*Some\\(next\\),\\s*_\\)\\s*=>\\s*next,\\s*\\(false,\\s*Some\\(_\\),\\s*Some\\(group\\)\\)\\s*=>\\s*group\\.cut\\.basis\\.position\\(\\),\\s*\\(true,\\s*None,\\s*_\\)\\s*=>\\s*after,\\s*_\\s*=>\\s*upper\\.max\\(after\\),\\s*\\};",
+        "a part emits every write of a key no earlier part of the version emitted, and only then marks its keys": "let\\s+mut\\s+emitted\\s*=\\s*BTreeSet::new\\(\\);\\s*for\\s+\\(index,\\s*batch\\)\\s+in\\s+parts\\s*\\{\\s*let\\s+source\\s*=\\s*&streams\\[\\*index\\]\\.source;\\s*let\\s+writes:\\s*Vec<_>\\s*=\\s*batch\\.writes\\.iter\\(\\)\\s*\\.filter\\(\\|write\\|\\s*!emitted\\.contains\\(&\\(write\\.table\\.clone\\(\\),\\s*write\\.event\\.iid\\)\\)\\)\\.collect\\(\\);[^{}]*?for\\s+write\\s+in\\s+&writes\\s*\\{[^{}]*?append_change_rows\\(&mut\\s+rows,\\s*&write\\.table,\\s*&write\\.id,\\s*&write\\.event,\\s*previous,\\s*request\\.images\\)\\?;\\s*\\}\\s*emitted\\.extend\\(writes\\.iter\\(\\)\\.map\\(\\|write\\|\\s*\\(write\\.table\\.clone\\(\\),\\s*write\\.event\\.iid\\)\\)\\);\\s*\\}"
+      }
+    }
+  ]
+}
