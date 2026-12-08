@@ -70,7 +70,7 @@ impl HeadState {
             .expect("the batch-time table is a supported name");
         let catalog = BoundedCatalog::empty(database_id, registry, store.clone(), lineage_keys.object_names().clone(), cache);
         let snapshot = Snapshot::new(Arc::default(), Arc::clone(catalog.table_catalog()), Arc::new(LiveIndex::new(None, config)), lineage_keys);
-        Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) }
+        Self::new(snapshot, Arc::new(catalog), Arc::new(meta))
     }
 
     /// The head over `catalog` and `live`, whose file view holds every table whose leaves are resident now: those
@@ -84,7 +84,7 @@ impl HeadState {
             }
         }
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);
-        Ok(Self { snapshot, catalog: Arc::new(catalog), meta })
+        Ok(Self::new(snapshot, Arc::new(catalog), meta))
     }
 
     /// The state of another shard of this head's database at its root `root`, as the root of roots lists it (SHARD-v1
@@ -92,13 +92,13 @@ impl HeadState {
     /// page records, and an empty live index whose flushed position is the root's version frontier. The shard's stream
     /// suffix above the root continues it.
     pub async fn shard_root_head(&self, root: &crate::catalog::ShardRoot) -> Result<Self> {
-        let catalog = self.catalog.install_listed(root.root).await?;
+        let catalog = self.catalog().install_listed(root.root).await?;
         let meta = catalog.fold_meta::<FoldMeta>()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "A shard's root records no fold metadata"))?;
         let tx_id = i64::try_from(root.frontier.0).map(TxId)
             .map_err(|_| Anomaly::fault("rtdb.index/head-install", "A shard root's frontier exceeds the transaction id range"))?;
         let flushed = TransactionKey { tx_id, system_time: meta.head().system_time };
-        Self::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default()), self.snapshot.lineage_keys().clone())
+        Self::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default()), self.snapshot().lineage_keys().clone())
     }
 
     /// The head of a published image: the catalog installed from `root`, the fold metadata its top page records, and `live`.
@@ -108,16 +108,16 @@ impl HeadState {
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no fold metadata"))?;
         let view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);
-        Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) })
+        Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
     }
 
     /// This head with its live index sealed, so the rows applied so far can be frozen for a flush cut while later
     /// applies go to a new segment.
     pub fn seal_live(&self) -> Self {
         let live = Arc::new(self.live().seal());
-        let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(self.snapshot.shared_table_catalog()), live, self.snapshot.lineage_keys().clone())
-            .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
-        Self { snapshot, ..self.clone() }
+        let snapshot = Snapshot::new(Arc::clone(self.snapshot().trie_catalog_ref()), Arc::clone(self.snapshot().shared_table_catalog()), live, self.snapshot().lineage_keys().clone())
+            .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));
+        self.clone().with_snapshot(snapshot)
     }
 
     /// This head with `placements`, the placement classes a global record of home's stream declared, in its table
@@ -125,65 +125,65 @@ impl HeadState {
     pub fn with_declared_placements(
         &self, placements: &std::collections::BTreeMap<rtdb_value::id::TableRef, rtdb_value::id::PlacementClass>,
     ) -> rtdb_value::error::Result<Self> {
-        Ok(Self { snapshot: self.snapshot.with_declared_placements(placements)?, ..self.clone() })
+        Ok(self.clone().with_snapshot(self.snapshot().with_declared_placements(placements)?))
     }
 
     /// This head reading under `erased`, the erases of its lineage chain as of the caller's latest ledger read.
     pub fn with_lineage_erasures(&self, erased: Arc<rtdb_fold_core::erasure::LineageErasures>) -> Self {
-        Self { snapshot: self.snapshot.clone().with_lineage_erasures(erased), ..self.clone() }
+        self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(erased))
     }
 
     /// This head, whose reads ask `remask` once for what a missing key's explanation may have missed.
     pub fn with_remask(&self, remask: Arc<crate::ledger::erase_ledger::AncestorRemask>) -> Self {
-        Self { snapshot: self.snapshot.clone().with_remask(remask), ..self.clone() }
+        self.clone().with_snapshot(self.snapshot().clone().with_remask(remask))
     }
 
     /// This head reading its files through `successors` for the reading database.
     pub fn following(&self, successors: Arc<dyn crate::catalog::Successors>) -> Self {
-        Self { catalog: Arc::new(self.catalog.with_successors(successors)), ..self.clone() }
+        self.clone().with_catalog(Arc::new(self.catalog().with_successors(successors)))
     }
 
     /// This head following the successors `previous` follows, where its own catalog, rebuilt from an image, follows
     /// none: a head that replaces a reader's keeps that reader's view of what an erase replaced.
     pub fn keeping_successors_of(self, previous: &HeadState) -> Self {
-        if !self.catalog.successors().none_apply() { return self; }
-        self.following(Arc::clone(previous.catalog.successors()))
+        if !self.catalog().successors().none_apply() { return self; }
+        self.following(Arc::clone(previous.catalog().successors()))
     }
 
     /// This head taking from `root`, which the `RootPublish` it is about to fold names, each sketch page it does not hold
     /// as stored: see [`BoundedCatalog::with_adopted_sketches`].
     pub async fn with_adopted_sketches(&self, root: rtdb_budget::kernel::ObjectRef) -> Result<Self> {
-        if !self.catalog.adopts_sketches() { return Ok(self.clone()); }
-        Ok(self.with_statistics_of(self.catalog.with_adopted_sketches(root).await?))
+        if !self.catalog().adopts_sketches() { return Ok(self.clone()); }
+        Ok(self.with_statistics_of(self.catalog().with_adopted_sketches(root).await?))
     }
 
     pub async fn localize_fork_pages(&self) -> Result<Self> {
-        Ok(Self { catalog: Arc::new(self.catalog.localize_fork_pages().await?), ..self.clone() })
+        Ok(self.clone().with_catalog(Arc::new(self.catalog().localize_fork_pages().await?)))
     }
 
     /// This head with the sketches of each table whose page it cannot encode cleared: what a root cut with no record
     /// appended holds, since no `SketchesDropped` can precede it.
     pub fn without_pending_sketches(&self) -> Self {
-        if !self.catalog.sketches_pending() { return self.clone(); }
-        self.with_statistics_of(self.catalog.without_pending_sketches())
+        if !self.catalog().sketches_pending() { return self.clone(); }
+        self.with_statistics_of(self.catalog().without_pending_sketches())
     }
 
     /// This head over `catalog`, which differs from its own only in the statistics planning reads.
     fn with_statistics_of(&self, catalog: BoundedCatalog) -> Self {
-        let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(catalog.table_catalog()),
-            Arc::clone(self.snapshot.live_ref()), self.snapshot.lineage_keys().clone())
-            .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
-        Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&self.meta) }
+        let snapshot = Snapshot::new(Arc::clone(self.snapshot().trie_catalog_ref()), Arc::clone(catalog.table_catalog()),
+            Arc::clone(self.snapshot().live_ref()), self.snapshot().lineage_keys().clone())
+            .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));
+        Self::new(snapshot, Arc::new(catalog), Arc::clone(&self.meta))
     }
 
     /// This head with `limits` on its fold metadata's maps: they are not part of the image, so an installed head starts
     /// with the defaults.
     pub fn with_limits(&self, limits: FoldMetaLimits) -> Self {
-        Self { meta: Arc::new(self.meta.as_ref().clone().with_limits(limits)), ..self.clone() }
+        self.clone().with_meta(Arc::new(self.meta.as_ref().clone().with_limits(limits)))
     }
 
     /// The catalog image a flush writes and publishes: the folded catalog recording this head's fold metadata.
-    pub fn image(&self) -> Result<BoundedCatalog> { self.catalog.with_fold_meta(self.meta.as_ref()) }
+    pub fn image(&self) -> Result<BoundedCatalog> { self.catalog().with_fold_meta(self.meta.as_ref()) }
 
     pub fn cut(&self) -> Cut { self.meta.head() }
 
@@ -193,42 +193,42 @@ impl HeadState {
         self.meta.surviving_position_at(position, time)
     }
 
-    pub fn live(&self) -> &LiveIndex { self.snapshot.live() }
+    pub fn live(&self) -> &LiveIndex { self.snapshot().live() }
 
     /// Loads the leaves of `tables` through the page cache and puts their files in the snapshot's view.
     /// The view keeps the other tables only while their leaves stay resident, so it never outgrows the cache.
     /// Those of `tables` whose files the catalog holds and this head's view does not read yet.
     pub fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {
         tables.into_iter()
-            .filter(|table| self.catalog.flushed(table).is_some() && self.catalog.retirement(table).is_none()
-                && !self.snapshot.trie_catalog().holds(table))
+            .filter(|table| self.catalog().flushed(table).is_some() && self.catalog().retirement(table).is_none()
+                && !self.snapshot().trie_catalog().holds(table))
             .cloned().collect()
     }
 
     pub async fn make_resident(&self, tables: &[TableRef]) -> Result<HeadState> {
         let mut loaded = Vec::with_capacity(tables.len());
         for table in tables {
-            if self.catalog.retirement(table).is_none() {
-                loaded.push(self.catalog.tries(table).await?);
+            if self.catalog().retirement(table).is_none() {
+                loaded.push(self.catalog().tries(table).await?);
             }
         }
         let requested: BTreeSet<&TableRef> = tables.iter().collect();
-        let mut view = self.snapshot.trie_catalog().retaining(|table| {
-            requested.contains(&table) || self.catalog.is_resident(table) || self.catalog.retirement(table).is_some()
+        let mut view = self.snapshot().trie_catalog().retaining(|table| {
+            requested.contains(&table) || self.catalog().is_resident(table) || self.catalog().retirement(table).is_some()
         });
         for tries in &loaded {
             view = view.with_live_tries(tries.table().clone(), scan_tries(tries, &self.meta)?, self.cut().system_time)?;
         }
-        let snapshot = self.snapshot.clone().with_trie_catalog(Arc::new(view));
-        Ok(Self { snapshot, catalog: Arc::clone(&self.catalog), meta: Arc::clone(&self.meta) })
+        let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(view));
+        Ok(Self::new(snapshot, Arc::clone(self.catalog()), Arc::clone(&self.meta)))
     }
 
     /// This head with what [`HeadState::step`] reads to fold `event` resident: the leaves of its
     /// [`HeadState::touched_tables`], and the column sketches of an erase-absorbing publication's outputs.
     pub async fn make_event_resident(&self, event: &CatalogEvent) -> Result<HeadState> {
         let resident = self.make_resident(&self.touched_tables(event)).await?;
-        let catalog = resident.catalog.with_absorbed_sketches(event, &PublishedSketches).await?;
-        Ok(Self { catalog: Arc::new(catalog), ..resident })
+        let catalog = resident.catalog().with_absorbed_sketches(event, &PublishedSketches).await?;
+        Ok(resident.with_catalog(Arc::new(catalog)))
     }
 
     /// This head restored in place by `restore`: the fold rolled back, every file admitted before its record read
@@ -238,19 +238,19 @@ impl HeadState {
         if self.live().row_count() != 0 {
             return Err(Anomaly::incorrect("rtdb/restore-unflushed", "A restore folds only over a head with every row flushed"));
         }
-        let catalog = Arc::new(self.catalog.step(Version(restore.at), &CatalogEvent::Advance)
+        let catalog = Arc::new(self.catalog().step(Version(restore.at), &CatalogEvent::Advance)
             .map_err(|CatalogRefusal(decision)| Anomaly::fault("rtdb/restore-catalog",
                 format!("The catalog refused to advance to a restore: {decision:?}")))?);
         let meta = Arc::new(self.meta.restored(restore)?);
-        let mut view = TrieCatalog::default().with_cataloged_retirements(self.catalog.retired_tables());
-        for table in self.catalog.tables() {
-            if self.catalog.retirement(table).is_some() { continue; }
-            if let Some(tries) = self.catalog.resident_tries(table) {
+        let mut view = TrieCatalog::default().with_cataloged_retirements(self.catalog().retired_tables());
+        for table in self.catalog().tables() {
+            if self.catalog().retirement(table).is_some() { continue; }
+            if let Some(tries) = self.catalog().resident_tries(table) {
                 view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?, meta.head().system_time)?;
             }
         }
-        let snapshot = self.snapshot.clone().with_trie_catalog(Arc::new(view));
-        Ok(Self { snapshot, catalog, meta })
+        let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(view));
+        Ok(Self::new(snapshot, catalog, meta))
     }
 
     /// This shard's head after home's global `restore` (SHARD-v1 §8 "Restore", V6), which every shard applies before any
@@ -263,7 +263,7 @@ impl HeadState {
         let cut = self.cut();
         if cut.basis.position() == 0 || cut.system_time <= restore.cap {
             let meta = Arc::new(self.meta.restored_global_replica(restore));
-            return Ok(Self { meta, ..self.clone() });
+            return Ok(self.clone().with_meta(meta));
         }
         let position = restore.position.min(cut.basis.position());
         self.restored(RestoreRecord { position, ..restore })
@@ -275,7 +275,7 @@ impl HeadState {
     }
 
     pub fn with_edited_census(mut self, at: u64, census: crate::census::CensusFold) -> Self {
-        let floor = self.catalog.fold().read_floor();
+        let floor = self.catalog().fold().read_floor();
         self.meta = Arc::new(self.meta.as_ref().clone().with_edited_census(at, floor, census));
         self
     }
@@ -283,9 +283,9 @@ impl HeadState {
     pub fn census_for_places(&self, keep: impl Fn(rtdb_value::id::Place) -> bool) -> Result<Self> {
         use rtdb_value::id::Place;
 
-        let placed = self.snapshot.table_catalog().entries()
-            .filter(|entry| !self.snapshot.placement(&entry.table).is_home())
-            .map(|entry| crate::census::table_id(self.snapshot.lineage_keys(), &entry.table))
+        let placed = self.snapshot().table_catalog().entries()
+            .filter(|entry| !self.snapshot().placement(&entry.table).is_home())
+            .map(|entry| crate::census::table_id(self.snapshot().lineage_keys(), &entry.table))
             .collect::<BTreeSet<_>>();
         let mut meta = self.meta.as_ref().clone();
         meta.census_fold_mut().retain(|(table, iid)| {
@@ -296,7 +296,7 @@ impl HeadState {
             };
             keep(place)
         })?;
-        Ok(Self { meta: Arc::new(meta), ..self.clone() })
+        Ok(self.clone().with_meta(Arc::new(meta)))
     }
 
     pub fn census_for_shard(&self, shard: rtdb_format::log_record::shard::ShardId) -> Result<Self> {
@@ -311,12 +311,12 @@ impl HeadState {
     pub fn with_zero_census_moments(&self) -> Self {
         let mut meta = self.meta.as_ref().clone();
         meta.census_fold_mut().zero_moments();
-        Self { meta: Arc::new(meta), ..self.clone() }
+        self.clone().with_meta(Arc::new(meta))
     }
 
     pub async fn read_census_snapshot(&self, digest: rtdb_budget::kernel::Digest) -> Result<crate::census::CensusFold> {
         let database = uuid::Uuid::from_bytes(self.cut().basis.database_id());
-        self.catalog.read_census_snapshot(database, digest).await
+        self.catalog().read_census_snapshot(database, digest).await
     }
 
     pub async fn load_restore_census(
@@ -355,8 +355,8 @@ impl HeadState {
         &self, at: Timestamp, masks: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<crate::census::CensusFold> {
         let mut census = self.meta.census_fold().clone();
-        let catalog = self.snapshot.table_catalog();
-        census.apply_masks(at, self.snapshot.lineage_keys(), catalog.entries().map(|entry| &entry.table), masks)?;
+        let catalog = self.snapshot().table_catalog();
+        census.apply_masks(at, self.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), masks)?;
         Ok(census)
     }
 
@@ -423,8 +423,8 @@ impl HeadState {
     }
 
     pub async fn readmitted_with_census(&self, at: Version, giver: &HeadState, census: crate::census::CensusFold) -> Result<Self> {
-        let tables: Vec<TableRef> = giver.catalog.tables()
-            .filter(|table| giver.catalog.flushed(table).is_some() && giver.catalog.retirement(table).is_none())
+        let tables: Vec<TableRef> = giver.catalog().tables()
+            .filter(|table| giver.catalog().flushed(table).is_some() && giver.catalog().retirement(table).is_none())
             .cloned().collect();
         if tables.is_empty() {
             return Ok(self.clone().with_census(census));
@@ -432,7 +432,7 @@ impl HeadState {
         let own = self.make_resident(&tables).await?;
         let given = giver.make_resident(&tables).await?;
         let mut catalog = own.with_staged_allocations()?;
-        let mut snapshot = own.snapshot.clone();
+        let mut snapshot = own.snapshot().clone();
         let missing: Vec<TableRef> = tables.iter()
             .filter(|table| catalog.table_catalog().entry(table).is_none())
             .cloned().collect();
@@ -442,7 +442,7 @@ impl HeadState {
             catalog = catalog.with_allocations_of(&schema)?;
         }
         for table in &tables {
-            catalog = match catalog.readmit(at, table, &given.catalog) {
+            catalog = match catalog.readmit(at, table, given.catalog()) {
                 Ok(next) => next,
                 Err(CatalogRefusal(crate::catalog::Decision::Empty | crate::catalog::Decision::AlreadyApplied)) => continue,
                 Err(CatalogRefusal(decision)) => return Err(Anomaly::fault("rtdb.shard/readmit",
@@ -458,15 +458,15 @@ impl HeadState {
         }
         let snapshot = snapshot.with_trie_catalog(Arc::new(view));
         let meta = own.meta.as_ref().clone().with_census_fold(census);
-        Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) })
+        Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
     }
 
     /// The tables whose leaves `step` needs resident to fold `event`.
     pub fn touched_tables(&self, event: &CatalogEvent) -> Vec<TableRef> {
         match event {
             CatalogEvent::Publish(record) =>
-                self.snapshot.table_catalog().table_of(record.publication().table_oid).cloned().into_iter().collect(),
-            CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
+                self.snapshot().table_catalog().table_of(record.publication().table_oid).cloned().into_iter().collect(),
+            CatalogEvent::Removed(_) => self.catalog().tables().cloned().collect(),
             CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. }
             | CatalogEvent::Advance | CatalogEvent::DropSketches(_) => Vec::new(),
         }
@@ -495,7 +495,7 @@ impl HeadState {
     /// The catalog with the oids this head's staged transactions allocated, which the database's one allocator gave in
     /// transaction order: what a flush names its tables' oids from.
     pub fn with_staged_allocations(&self) -> Result<BoundedCatalog> {
-        self.catalog.with_allocations_of(self.snapshot.table_catalog())
+        self.catalog().with_allocations_of(self.snapshot().table_catalog())
     }
 
     /// `catalog` with the statistics of the rows a flush's `Publish` of `table` moved out of the live index folded into
@@ -506,7 +506,7 @@ impl HeadState {
             .map_err(|_| Anomaly::fault("rtdb.index/head-step", "A publication tail exceeds the transaction id range"));
         let tail = self.live().tail_tables(table, tx(lo)?, tx(hi)?);
         if tail.is_empty() { return Ok(catalog); }
-        let seed = self.snapshot.lineage_keys().stats_seed();
+        let seed = self.snapshot().lineage_keys().stats_seed();
         let mut delta = crate::catalog::TableMeta::default();
         let mut erased = false;
         for live in &tail {
@@ -534,7 +534,7 @@ impl HeadState {
     }
 
     fn with_catalog_event(&self, catalog: BoundedCatalog, event: &CatalogEvent) -> Result<Self> {
-        let before = self.snapshot.trie_catalog_ref();
+        let before = self.snapshot().trie_catalog_ref();
         let published = match event {
             CatalogEvent::Publish(record) => Some(catalog.published_table(record).map_err(|refusal|
                 Anomaly::fault("rtdb.index/head-step", format!("The catalog folded a publication it cannot resolve: {:?}", refusal.0)))?.clone()),
@@ -587,10 +587,10 @@ impl HeadState {
             }
             _ => catalog,
         }.without_absorbed_sketches();
-        let live = absorbed.map_or_else(|| Arc::clone(self.snapshot.live_ref()), Arc::new);
-        let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot.lineage_keys().clone())
-            .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
-        let next = Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&self.meta) };
+        let live = absorbed.map_or_else(|| Arc::clone(self.snapshot().live_ref()), Arc::new);
+        let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot().lineage_keys().clone())
+            .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));
+        let next = Self::new(snapshot, Arc::new(catalog), Arc::clone(&self.meta));
         debug_assert_eq!(next.meta.census_aggregate(), self.meta.census_aggregate());
         Ok(next)
     }
@@ -599,7 +599,7 @@ impl HeadState {
 /// The live index without the rows at or below `hi`, once every table holding such rows has published them.
 #[async_trait::async_trait]
 impl crate::snapshot::ReadBasis for HeadState {
-    fn snapshot(&self) -> &Snapshot { &self.snapshot }
+    fn snapshot(&self) -> &Snapshot { HeadState::snapshot(self) }
     fn cut(&self) -> Cut { HeadState::cut(self) }
     fn check_not_undone(&self, position: u64) -> Result<()> { self.meta.check_not_undone(position) }
     fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 { self.meta.surviving_position_at(position, time) }
@@ -668,7 +668,7 @@ mod tests {
     fn other() -> TableRef { TableRef::new("public", "other") }
     fn registry() -> TableCatalog {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        empty(&store).catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()
+        empty(&store).catalog().table_catalog().with_entries_for([docs(), other()]).unwrap()
     }
 
     fn event(table: &TableRef, id: i64) -> StoredEvent {
@@ -713,7 +713,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
         let empty = empty(store);
-        let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
+        let registered = empty.catalog().with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
         let first = head.step(Version(3), &flush(docs(), 2, 10)).unwrap();
         (first.clone(), first.step(Version(4), &flush(other(), 2, 11)).unwrap())
@@ -723,10 +723,10 @@ mod tests {
     fn a_flush_is_visible_to_scans_and_absorbed_once_every_table_has_published_it() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (first, both) = flushed_head(&store);
-        assert_eq!(first.snapshot.trie_entries(&docs()).len(), 1);
+        assert_eq!(first.snapshot().trie_entries(&docs()).len(), 1);
         assert_eq!(first.live().row_count(), 2, "the other table's rows stay live until its own Publish is folded");
-        assert_eq!(both.snapshot.trie_entries(&docs()).len(), 1);
-        assert_eq!(both.snapshot.trie_entries(&other()).len(), 1);
+        assert_eq!(both.snapshot().trie_entries(&docs()).len(), 1);
+        assert_eq!(both.snapshot().trie_entries(&other()).len(), 1);
         assert_eq!(both.live().row_count(), 0);
         assert_eq!(both.live().flushed().map(|key| key.tx_id), Some(TxId(2)));
     }
@@ -744,11 +744,11 @@ mod tests {
         assert_eq!(first.restored(restore.clone()).unwrap_err().code, "rtdb/restore-unflushed");
 
         let restored = both.restored(restore).unwrap();
-        assert_eq!(restored.catalog.at(), Version(5));
-        let indexes = restored.snapshot.trie_catalog().restoring_indexes();
+        assert_eq!(restored.catalog().at(), Version(5));
+        let indexes = restored.snapshot().trie_catalog().restoring_indexes();
         for table in [docs(), other()] {
             assert_eq!(indexes.table(&table), 1);
-            assert_eq!(restored.snapshot.trie_entries(&table)[0].fork_cap, Some(Timestamp(1)));
+            assert_eq!(restored.snapshot().trie_entries(&table)[0].fork_cap, Some(Timestamp(1)));
         }
     }
 
@@ -756,11 +756,11 @@ mod tests {
     fn a_scanned_file_carries_its_first_position_so_a_change_feed_skips_files_ending_before_it() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (first, _) = flushed_head(&store);
-        let [trie] = first.snapshot.trie_entries(&docs())[..] else { panic!("one flushed file") };
+        let [trie] = first.snapshot().trie_entries(&docs())[..] else { panic!("one flushed file") };
         assert_eq!(trie.first, Some(Version(1)), "the file holds the rows of its tail, (0, 2]");
-        assert_eq!(first.snapshot.trie_entries_covering(&docs(), Version(0), Version(2)).len(), 1);
-        assert!(first.snapshot.trie_entries_covering(&docs(), Version(2), Version(9)).is_empty(), "the file ends at the feed's start");
-        assert!(first.snapshot.trie_entries_covering(&docs(), Version(1), Version(1)).is_empty());
+        assert_eq!(first.snapshot().trie_entries_covering(&docs(), Version(0), Version(2)).len(), 1);
+        assert!(first.snapshot().trie_entries_covering(&docs(), Version(2), Version(9)).is_empty(), "the file ends at the feed's start");
+        assert!(first.snapshot().trie_entries_covering(&docs(), Version(1), Version(1)).is_empty());
         let later = (*trie).clone().with_first(Version(2));
         assert!(!later.covers(Version(0), Version(1)));
         assert!(later.covers(Version(0), Version(2)));
@@ -782,7 +782,7 @@ mod tests {
 
     /// Whether `head`'s view names a file of `docs` as published, past its successor.
     fn reads_unfollowed(head: &HeadState) -> bool {
-        head.snapshot.trie_entries(&docs()).iter().any(|trie| match &trie.objects {
+        head.snapshot().trie_entries(&docs()).iter().any(|trie| match &trie.objects {
             crate::catalog::TrieObjects::Published { data, metadata, .. } => metadata.name != data.name,
             crate::catalog::TrieObjects::Keyed => true,
         })
@@ -794,15 +794,15 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let live = put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory).seal();
         let empty = empty(&store);
-        let catalog = empty.catalog.with_allocations_of(&registry()).unwrap().with_successors(Arc::new(Followed));
+        let catalog = empty.catalog().with_allocations_of(&registry()).unwrap().with_successors(Arc::new(Followed));
         let head = HeadState::from_parts(catalog, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
         let stepped = head.step(Version(3), &flush(docs(), 1, 10)).unwrap();
         assert!(!reads_unfollowed(&stepped), "the step does not put the unfollowed file in the view");
-        let restored = HeadState::from_parts((*stepped.catalog).clone(), Arc::clone(&stepped.meta), LiveIndex::new(None, TrieConfig::default()),
+        let restored = HeadState::from_parts((**stepped.catalog()).clone(), Arc::clone(&stepped.meta), LiveIndex::new(None, TrieConfig::default()),
             rtdb_keys::memory::lineage_keys()).unwrap();
         assert!(!reads_unfollowed(&restored), "nor does a head rebuilt from the stepped catalog");
         let resident = stepped.make_resident(&[docs()]).await.unwrap();
-        assert_eq!(resident.snapshot.trie_entries(&docs()).len(), 1, "a resident head reads the file");
+        assert_eq!(resident.snapshot().trie_entries(&docs()).len(), 1, "a resident head reads the file");
         assert!(!reads_unfollowed(&resident), "through its successor");
     }
 
@@ -812,24 +812,24 @@ mod tests {
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let before = both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap();
+        let before = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap();
         let event = flush(docs(), 2, 10);
         let verdict = both.apply_catalog_event(Version(5), &event).await.unwrap();
         assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(Decision::AlreadyApplied))));
-        assert_eq!(both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(), before);
-        assert_eq!(both.catalog.at(), Version(4));
-        assert_eq!(both.snapshot.trie_entries(&docs()).len(), 1);
+        assert_eq!(both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(), before);
+        assert_eq!(both.catalog().at(), Version(4));
+        assert_eq!(both.snapshot().trie_entries(&docs()).len(), 1);
     }
 
     #[tokio::test]
     async fn an_installed_table_enters_the_scan_view_once_made_resident() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let bare = both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, rtdb_value::coord::Lsn(4)).unwrap();
+        let bare = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_value::coord::Lsn(4)).unwrap();
         for (key, bytes) in bare.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys()).await.is_err(),
             "an image without fold metadata cannot be resumed");
-        let delta = both.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, rtdb_value::coord::Lsn(4)).unwrap();
+        let delta = both.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_value::coord::Lsn(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
 
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
@@ -839,12 +839,12 @@ mod tests {
         let limits = FoldMetaLimits { tables: 3, ..FoldMetaLimits::default() };
         assert_eq!(head.meta.limits(), FoldMetaLimits::default(), "limits are not part of the image");
         assert_eq!(head.with_limits(limits).meta.limits(), limits);
-        assert!(head.snapshot.trie_entries(&docs()).is_empty(), "an installed table's leaves are not read until a request needs them");
+        assert!(head.snapshot().trie_entries(&docs()).is_empty(), "an installed table's leaves are not read until a request needs them");
         let resident = head.make_resident(&[docs()]).await.unwrap();
-        assert_eq!(resident.snapshot.trie_entries(&docs()).len(), 1);
-        assert!(resident.snapshot.trie_entries(&other()).is_empty());
+        assert_eq!(resident.snapshot().trie_entries(&docs()).len(), 1);
+        assert!(resident.snapshot().trie_entries(&other()).is_empty());
         let opened_again = install().await.unwrap();
-        assert!(opened_again.snapshot.trie_entries(&docs()).is_empty(), "a warm table cache does not make the attachment hold the leaves");
+        assert!(opened_again.snapshot().trie_entries(&docs()).is_empty(), "a warm table cache does not make the attachment hold the leaves");
     }
 
     /// An object name under a producer's allocation, which a published object's store key requires.
@@ -868,7 +868,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let live = [1, 2, 3].iter().fold(LiveIndex::new(None, TrieConfig::default()), |live, id| put(&live, &docs(), *id, &memory)).seal();
         let empty = empty_with(store, cache);
-        let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
+        let registered = empty.catalog().with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
         let flushed = head.step(Version(4), &flush(docs(), 3, 10)).unwrap();
         let (taints, _notice) = crate::catalog::Taint::erased(Version(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
@@ -905,7 +905,7 @@ mod tests {
     }
 
     fn sketches(head: &HeadState) -> BTreeMap<String, Vec<u8>> {
-        head.catalog.table_catalog().metadata(&docs()).unwrap().hlls.clone()
+        head.catalog().table_catalog().metadata(&docs()).unwrap().hlls.clone()
     }
 
     fn estimate(sketches: &BTreeMap<String, Vec<u8>>, column: &str) -> f64 {
@@ -939,8 +939,8 @@ mod tests {
         };
         assert!(!sketches(&applied).is_empty());
         assert_eq!(sketches(&replayed), sketches(&applied));
-        assert_eq!(replayed.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(),
-            applied.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap());
+        assert_eq!(replayed.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(),
+            applied.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap());
 
         store.delete(&key).await.unwrap();
         replayed.make_event_resident(&rewrite).await
@@ -974,19 +974,19 @@ mod tests {
 
         let mut own = rtdb_fold_core::erasure::LineageErasures::default();
         own.extend(&ledger);
-        assert!(flushed.with_lineage_erasures(Arc::new(own)).snapshot.column_sketches(&docs()).is_some(),
+        assert!(flushed.with_lineage_erasures(Arc::new(own)).snapshot().column_sketches(&docs()).is_some(),
             "the database's own erase drops its sketches through its log");
         let mut inherited = rtdb_fold_core::erasure::LineageErasures::default();
         inherited.extend_inherited(&ledger);
         let descendant = flushed.with_lineage_erasures(Arc::new(inherited));
-        assert_eq!(descendant.snapshot.column_sketches(&docs()), None);
+        assert_eq!(descendant.snapshot().column_sketches(&docs()), None);
 
-        let oid = descendant.catalog.table_catalog().entry(&docs()).unwrap().oid;
+        let oid = descendant.catalog().table_catalog().entry(&docs()).unwrap().oid;
         let drop = CatalogEvent::DropSketches(vec![rtdb_format::catalog::entry::DroppedSketches { oid, through: 5 }]);
         let dropped = descendant.step(Version(1_000), &drop).unwrap();
-        let meta = dropped.catalog.table_catalog().metadata(&docs()).cloned().unwrap();
+        let meta = dropped.catalog().table_catalog().metadata(&docs()).cloned().unwrap();
         assert_eq!(meta.sketches_dropped, Some(crate::catalog::SketchDrop { at: Version(1_000), through: Timestamp(5) }));
-        assert_eq!(dropped.snapshot.column_sketches(&docs()).map(BTreeMap::len), Some(0),
+        assert_eq!(dropped.snapshot().column_sketches(&docs()).map(BTreeMap::len), Some(0),
             "planning reads the table's sketches again once its log drops them for the erase");
     }
 
@@ -1001,9 +1001,10 @@ mod tests {
             None,
             BTreeMap::from([(docs(), TableWrite::new(StructFields::new(), Some(batch)))]),
         ).unwrap();
-        receiver.snapshot = receiver.snapshot.with_applied(&staged).unwrap();
-        let staged_oid = receiver.snapshot.table_catalog().entry(&docs()).unwrap().oid;
-        assert!(receiver.catalog.table_catalog().entry(&docs()).is_none());
+        let applied = receiver.snapshot().with_applied(&staged).unwrap();
+        receiver = receiver.with_snapshot(applied);
+        let staged_oid = receiver.snapshot().table_catalog().entry(&docs()).unwrap().oid;
+        assert!(receiver.catalog().table_catalog().entry(&docs()).is_none());
 
         let (taints, _) = crate::catalog::Taint::erased(Version(2), Timestamp(2), vec![(docs(), event(&docs(), 1).iid, 0)]);
         let giver_tainted = receiver.step(Version(2), &taints[0]).unwrap();
@@ -1011,20 +1012,18 @@ mod tests {
         expected_census.advance(Timestamp(35_000)).unwrap();
 
         let after_taint = receiver.readmitted_with_census(Version(5), &giver_tainted, expected_census.clone()).await.unwrap();
-        assert_eq!(after_taint.catalog.table_catalog().entry(&docs()).unwrap().oid, staged_oid);
+        assert_eq!(after_taint.catalog().table_catalog().entry(&docs()).unwrap().oid, staged_oid);
         assert_eq!(after_taint.meta.census_fold().moment_time(), Timestamp(35_000));
 
         let (_, giver_flushed) = flushed_head(&store);
-        let giver = HeadState {
-            catalog: Arc::new(giver_flushed.catalog.with_catalog_id(DatabaseId([4; 32]))),
-            ..giver_flushed
-        };
+        let renamed = Arc::new(giver_flushed.catalog().with_catalog_id(DatabaseId([4; 32])));
+        let giver = giver_flushed.with_catalog(renamed);
         let after_flush = receiver.readmitted_with_census(Version(6), &giver, expected_census).await.unwrap();
-        assert_eq!(after_flush.catalog.table_catalog().entry(&docs()).unwrap().oid, staged_oid);
-        assert!(after_flush.catalog.table_catalog().entry(&other()).is_some());
-        assert!(after_flush.snapshot.table_catalog().entry(&other()).is_some());
-        assert_eq!(after_flush.snapshot.trie_entries(&docs()).len(), 1);
-        assert_eq!(after_flush.snapshot.trie_entries(&other()).len(), 1);
+        assert_eq!(after_flush.catalog().table_catalog().entry(&docs()).unwrap().oid, staged_oid);
+        assert!(after_flush.catalog().table_catalog().entry(&other()).is_some());
+        assert!(after_flush.snapshot().table_catalog().entry(&other()).is_some());
+        assert_eq!(after_flush.snapshot().trie_entries(&docs()).len(), 1);
+        assert_eq!(after_flush.snapshot().trie_entries(&other()).len(), 1);
         assert!(after_flush.with_staged_allocations().is_ok());
     }
 }

@@ -34,7 +34,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "a replayed merge skips a table already re-admitted": "catalog\\.readmit\\(at,\\s+table,\\s+\\&given\\.catalog\\)\\s+\\{\\s*Ok\\(next\\)\\s+=>\\s+next,\\s*Err\\(CatalogRefusal\\(crate::catalog::Decision::Empty\\s+\\|\\s+crate::catalog::Decision::AlreadyApplied\\)\\)\\s+=>\\s+continue,"
+        "a replayed merge skips a table already re-admitted": "catalog\\.readmit\\(at,\\s+table,\\s+given\\.catalog\\(\\)\\)\\s+\\{\\s*Ok\\(next\\)\\s+=>\\s+next,\\s*Err\\(CatalogRefusal\\(crate::catalog::Decision::Empty\\s+\\|\\s+crate::catalog::Decision::AlreadyApplied\\)\\)\\s+=>\\s+continue,"
       }
     },
     {

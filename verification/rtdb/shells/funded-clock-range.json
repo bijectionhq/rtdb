@@ -138,7 +138,7 @@
       ],
       "require": {
         "a head's cut is its metadata's head": "pub\\s+fn\\s+cut\\(&self\\)\\s+->\\s+Cut\\s+\\{\\s+self\\.meta\\.head\\(\\)\\s+\\}",
-        "the lineage erasures keep a head's metadata": "pub\\s+fn\\s+with_lineage_erasures\\(&self,\\s+erased:\\s+Arc<rtdb_fold_core::erasure::LineageErasures>\\)\\s+->\\s+Self\\s+\\{\\s+Self\\s+\\{\\s+snapshot:\\s+self\\.snapshot\\.clone\\(\\)\\.with_lineage_erasures\\(erased\\),\\s+\\.\\.self\\.clone\\(\\)\\s+\\}\\s+\\}"
+        "the lineage erasures keep a head's metadata": "pub\\s+fn\\s+with_lineage_erasures\\(&self,\\s+erased:\\s+Arc<rtdb_fold_core::erasure::LineageErasures>\\)\\s+->\\s+Self\\s+\\{\\s+self\\.clone\\(\\)\\.with_snapshot\\(self\\.snapshot\\(\\)\\.clone\\(\\)\\.with_lineage_erasures\\(erased\\)\\)\\s+\\}"
       }
     },
     {
