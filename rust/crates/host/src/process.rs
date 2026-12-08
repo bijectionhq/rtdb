@@ -73,11 +73,16 @@ pub fn domain_storage(
             memory.scope(),
         ),
     };
-    let units = match objects {
-        OpenedObjects::Store(store) => rtdb_unit_store::unit_store::UnitStore::open(store, Arc::clone(&keyrings), plaintext_tier.clone())?,
+    // The domain's reclaim registers and fork staging live in a register store: the Files store itself, or the
+    // provider's `RegisterSpace` (Pass L §3.1), never the unit store, which refuses a key outside its families.
+    let (units, registers): (_, Arc<dyn rtdb_store::ObjectStore>) = match objects {
+        OpenedObjects::Store(store) => (
+            rtdb_unit_store::unit_store::UnitStore::open(Arc::clone(&store), Arc::clone(&keyrings), plaintext_tier.clone())?,
+            store,
+        ),
         OpenedObjects::Provider(opened) => {
-            let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, Arc::clone(&keyrings), plaintext_tier.clone())?;
-            units
+            let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, Arc::clone(&keyrings), plaintext_tier.clone())?;
+            (units, Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers)))
         }
     };
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(
@@ -99,7 +104,7 @@ pub fn domain_storage(
         return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A process over a storage domain disposes of its key series and needs the key retirement"));
     };
     let keys = Arc::clone(retirement.service());
-    DomainStorage::from_units(domain, units, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))))
+    DomainStorage::from_units(domain, units, registers, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))))
 }
 
 struct NodeSettings {

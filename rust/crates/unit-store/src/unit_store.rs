@@ -29,7 +29,7 @@ use rtdb_store::{
     fork_upload::staging::WritingForkStaging,
 };
 use rtdb_blob::{ReadContext, ReadContextSource, error::Error, key::ObjectKey, error::Result};
-use crate::unit_name::{KeyFamily, UnitName};
+use crate::unit_name::{FamilySpace, KeyFamily, UnitName};
 use crate::page_view::{PageView, UnitSource};
 use crate::{ObjectStore, SealedPages, StoredUnit};
 use rtdb_read_tiers::ReadTiers;
@@ -956,30 +956,6 @@ struct ProviderBackend {
     registers: rtdb_blob::RegisterSpace,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PlainSpace {
-    Immutable,
-    Register,
-}
-
-fn plain_space(family: KeyFamily) -> Option<PlainSpace> {
-    match family {
-        KeyFamily::Object
-        | KeyFamily::CatalogPage
-        | KeyFamily::EraseLedger
-        | KeyFamily::EraseProgress
-        | KeyFamily::ErasurePatch
-        | KeyFamily::AdapterEvidence => None,
-        KeyFamily::RegistryOfNames | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames => {
-            Some(PlainSpace::Register)
-        }
-        KeyFamily::WrappedTokenKey
-        | KeyFamily::RootOfPositions
-        | KeyFamily::DisposalTombstone
-        | KeyFamily::UploadTag => Some(PlainSpace::Immutable),
-    }
-}
-
 #[derive(Clone)]
 enum UnitInner {
     Legacy(Arc<dyn ObjectStore>),
@@ -1017,16 +993,16 @@ impl UnitInner {
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<StoredObject> {
         match self {
             Self::Legacy(store) => crate::with_read_context(store, ctx).head(key).await,
-            Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
-                None => {
+            Self::Provider(provider) => match KeyFamily::of(key)?.space() {
+                FamilySpace::Unit => {
                     let meta = provider.units.head(key, ctx).await?;
                     Ok(StoredObject { key: meta.key, size: meta.size })
                 }
-                Some(PlainSpace::Immutable) => {
+                FamilySpace::Immutable => {
                     let meta = provider.immutable.head(key, ctx).await?;
                     Ok(StoredObject { key: meta.key, size: meta.size })
                 }
-                Some(PlainSpace::Register) => match provider.registers.get_tagged(key, ctx).await? {
+                FamilySpace::Register => match provider.registers.get_tagged(key, ctx).await? {
                     Some((bytes, _)) => Ok(StoredObject { key: key.clone(), size: bytes.len() as u64 }),
                     None => Err(Error::MissingObject(key.to_string())),
                 },
@@ -1049,10 +1025,10 @@ impl UnitInner {
                     ObjectRead::Range(r) => Some(r),
                     _ => None,
                 };
-                let bytes = match plain_space(KeyFamily::of(key)?) {
-                    None => provider.units.read(key, range, ctx).await?,
-                    Some(PlainSpace::Immutable) => provider.immutable.read(key, range, ctx).await?,
-                    Some(PlainSpace::Register) => {
+                let bytes = match KeyFamily::of(key)?.space() {
+                    FamilySpace::Unit => provider.units.read(key, range, ctx).await?,
+                    FamilySpace::Immutable => provider.immutable.read(key, range, ctx).await?,
+                    FamilySpace::Register => {
                         let (all, _) = provider
                             .registers
                             .get_tagged(key, ctx)
@@ -1108,14 +1084,14 @@ impl UnitInner {
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, rtdb_store::Tag)>> {
         match self {
             Self::Legacy(store) => crate::with_read_context(store, ctx).get_tagged(key).await,
-            Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
-                None => Err(Error::InvalidKey(key.to_string())),
-                Some(PlainSpace::Register) => Ok(provider.registers.get_tagged(key, ctx).await?.map(|(b, t)| (
+            Self::Provider(provider) => match KeyFamily::of(key)?.space() {
+                FamilySpace::Unit => Err(Error::InvalidKey(key.to_string())),
+                FamilySpace::Register => Ok(provider.registers.get_tagged(key, ctx).await?.map(|(b, t)| (
                     b.clone(),
                     rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
                         .unwrap_or_else(|| rtdb_store::Tag::content(&b)),
                 ))),
-                Some(PlainSpace::Immutable) => Ok(provider.immutable.get_tagged(key, ctx).await?.map(|(b, t)| (
+                FamilySpace::Immutable => Ok(provider.immutable.get_tagged(key, ctx).await?.map(|(b, t)| (
                     b.clone(),
                     rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
                         .unwrap_or_else(|| rtdb_store::Tag::content(&b)),
@@ -1127,9 +1103,9 @@ impl UnitInner {
     async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition, staging: UploadStaging<'_>) -> Result<rtdb_store::PutOutcome> {
         match self {
             Self::Legacy(store) => store.put_if(key, bytes, precondition, staging).await,
-            Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
-                None => Err(Error::InvalidKey(key.to_string())),
-                Some(PlainSpace::Immutable) => match precondition {
+            Self::Provider(provider) => match KeyFamily::of(key)?.space() {
+                FamilySpace::Unit => Err(Error::InvalidKey(key.to_string())),
+                FamilySpace::Immutable => match precondition {
                     Condition::Absent => match provider.immutable.create(key, bytes.clone()).await? {
                         rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
                             rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
@@ -1148,7 +1124,7 @@ impl UnitInner {
                         "ImmutableSpace does not permit in-place replace; use RegisterSpace".into(),
                     )),
                 },
-                Some(PlainSpace::Register) => match precondition {
+                FamilySpace::Register => match precondition {
                     Condition::Absent => match provider.registers.create(key, bytes.clone()).await? {
                         rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
                             rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
@@ -1206,8 +1182,8 @@ impl UnitInner {
     async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> Result<bool> {
         match self {
             Self::Legacy(store) => store.delete_tagged(key, tag).await,
-            Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
-                Some(PlainSpace::Register) => {
+            Self::Provider(provider) => match KeyFamily::of(key)?.space() {
+                FamilySpace::Register => {
                     let blob_tag = rtdb_blob::Tag::provider(
                         tag.entity_tag().map(str::to_owned),
                         tag.generation().map(str::to_owned),
@@ -1215,7 +1191,7 @@ impl UnitInner {
                     .unwrap_or_else(|| rtdb_blob::Tag::new(""));
                     provider.registers.delete_tagged(key, &blob_tag).await
                 }
-                _ => Err(Error::InvalidKey(key.to_string())),
+                FamilySpace::Unit | FamilySpace::Immutable => Err(Error::InvalidKey(key.to_string())),
             },
         }
     }
@@ -1272,8 +1248,8 @@ impl UnitInner {
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
         match self {
             Self::Legacy(store) => store.delete(key).await,
-            Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
-                Some(PlainSpace::Register) => {
+            Self::Provider(provider) => match KeyFamily::of(key)?.space() {
+                FamilySpace::Register => {
                     let ctx = ReadContext::foreground();
                     if let Some((_, tag)) = provider.registers.get_tagged(key, &ctx).await? {
                         let _ = provider.registers.delete_tagged(key, &tag).await?;
@@ -1281,7 +1257,7 @@ impl UnitInner {
                     Ok(())
                 }
                 // Units and immutable records are retired only through pass D's `RetirementHandle`.
-                _ => Err(Error::Unsupported(
+                FamilySpace::Unit | FamilySpace::Immutable => Err(Error::Unsupported(
                     "Units and immutable objects are retired only through RetirementHandle".into(),
                 )),
             },
@@ -1685,6 +1661,48 @@ mod tests {
         let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
         let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone());
         elsewhere.puncture_object(unit, seal).await.unwrap();
+    }
+
+    /// A store opened over a provider leaf, with the leaf's raw bytes and its remaining disjoint spaces.
+    async fn provider_store() -> (Arc<rtdb_blob::memory::MemoryBlobStore>, UnitStore, rtdb_blob::ProviderSpaces, rtdb_blob::RetirementHandle) {
+        let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-unit-store");
+        let (opened, retirement) = blob.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+        let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+        let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+        (blob, store, spaces, retirement)
+    }
+
+    #[tokio::test]
+    async fn a_provider_opened_store_keeps_units_immutable_objects_and_registers_in_their_own_spaces() {
+        use rtdb_blob::BlobStore as _;
+        let (blob, store, spaces, _) = provider_store().await;
+        let ctx = ReadContext::foreground();
+
+        let unit = ObjectKey::new("~objects/a/0").unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"unit")).await.unwrap();
+        assert!(blob.head(&ObjectKey::new("units/~objects/a/0").unwrap(), &ctx).await.is_ok(), "a unit lives in the unit space");
+        assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"unit");
+
+        let root = ObjectKey::new("db/ab/roots/00000000000000000001").unwrap();
+        store.put(&root, Bytes::from_static(b"root")).await.unwrap();
+        assert_eq!(&spaces.immutable.read(&root, None, &ctx).await.unwrap()[..], b"root", "a root object is a plain immutable object");
+        store.put(&root, Bytes::from_static(b"root")).await.expect("an identical retry is a completed write");
+
+        let register = ObjectKey::new("collection/roots/ab").unwrap();
+        let rtdb_store::PutOutcome::Applied(first) = store.put_if(&register, Bytes::from_static(b"one"), Condition::Absent, UploadStaging::Plain).await.unwrap() else {
+            panic!("an absent register is created in the register space");
+        };
+        let rtdb_store::PutOutcome::Applied(_) = store.put_if(&register, Bytes::from_static(b"two"), Condition::Matches(first.clone()), UploadStaging::Plain).await.unwrap() else {
+            panic!("a swap under the observed tag lands");
+        };
+        assert_eq!(store.put_if(&register, Bytes::from_static(b"three"), Condition::Matches(first), UploadStaging::Plain).await.unwrap(), rtdb_store::PutOutcome::Conflict);
+        assert_eq!(&spaces.registers.get_tagged(&register, &ctx).await.unwrap().unwrap().0[..], b"two");
+        store.delete(&register).await.unwrap();
+        assert!(spaces.registers.get_tagged(&register, &ctx).await.unwrap().is_none());
+
+        let elsewhere = ObjectKey::new("placed-reclaim/domain/fork-staging/x").unwrap();
+        assert!(matches!(store.put_if(&elsewhere, Bytes::from_static(b"x"), Condition::Absent, UploadStaging::Plain).await, Err(Error::UnsealedKeyFamily { .. })),
+            "a register outside the unit store's families belongs in the domain's register store");
     }
 
     #[tokio::test]

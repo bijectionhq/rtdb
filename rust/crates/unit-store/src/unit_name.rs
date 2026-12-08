@@ -68,6 +68,24 @@ impl KeyFamily {
     /// Whether a copy of one of the family's objects may be read from a disk cache or a zone peer: only an object
     /// that never changes once written may, and every such family is sealed.
     pub fn cacheable(self) -> bool { self.sealed() }
+
+    /// The provider space the family's objects live in (Pass L §3.1): sealed units in `UnitSpace`, create-only plain
+    /// objects in `ImmutableSpace`, tag-CAS values in `RegisterSpace`. Exhaustive, so a new family names its space.
+    pub fn space(self) -> FamilySpace {
+        match self {
+            Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch | Self::AdapterEvidence => FamilySpace::Unit,
+            Self::WrappedTokenKey | Self::RootOfPositions => FamilySpace::Immutable,
+            Self::ManifestOfIds | Self::CollectionOfNames => FamilySpace::Register,
+        }
+    }
+}
+
+/// The disjoint provider space a [`KeyFamily`] is stored in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FamilySpace {
+    Unit,
+    Immutable,
+    Register,
 }
 
 /// The name of a unit: a key of a sealed family. Only [`UnitName::new`] and [`UnitName::of`] make one, so nothing names

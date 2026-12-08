@@ -198,15 +198,18 @@ impl DomainStorage {
         domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, keyrings: Arc<UnitKeyrings>, options: DomainOptions,
         collection: Arc<dyn Collection>,
     ) -> Result<Self> {
+        let registers = Arc::clone(&store) as Arc<dyn rtdb_store::ObjectStore>;
         let units = UnitStore::open(store, keyrings, options.plaintext_tier.clone())?;
-        Self::from_units(domain, units, keys, options, collection)
+        Self::from_units(domain, units, registers, keys, options, collection)
     }
 
     /// Builds a [`DomainStorage`] directly from an opened [`UnitStore`] (such as one opened from a
-    /// provider leaf via [`UnitStore::open_provider`], Pass L §3.3).
+    /// provider leaf via [`UnitStore::open_provider`], Pass L §3.3). `registers` holds the domain's reclaim registers
+    /// and fork staging: a provider's `RegisterSpace` (`rtdb_store::register_space::RegisterSpaceStore`), never its
+    /// unit store, which refuses a key outside its families.
     pub fn from_units(
-        domain: DomainId, units: UnitStore, keys: Arc<dyn KeyService>, options: DomainOptions,
-        collection: Arc<dyn Collection>,
+        domain: DomainId, units: UnitStore, registers: Arc<dyn rtdb_store::ObjectStore>, keys: Arc<dyn KeyService>,
+        options: DomainOptions, collection: Arc<dyn Collection>,
     ) -> Result<Self> {
         let keyrings = Arc::clone(units.keys());
         let lease_clock = Arc::clone(keyrings.clock());
@@ -218,7 +221,7 @@ impl DomainStorage {
             None => units,
         };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
-        let reclaim_registers = Registers::new(Arc::clone(&store) as Arc<dyn rtdb_store::ObjectStore>);
+        let reclaim_registers = Registers::new(registers);
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes, Arc::clone(&options.monotonic)));
         let page_cache = crate::page_cache(options.cache_bytes, &options.memory);

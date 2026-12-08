@@ -5,6 +5,7 @@ pub mod directory;
 pub mod faulty;
 pub mod memory;
 pub mod register;
+pub mod register_space;
 pub mod fork_upload;
 
 mod directory_io;
