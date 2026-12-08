@@ -694,12 +694,12 @@ mod tests {
 
     #[tokio::test]
     async fn an_entry_records_each_subjects_erase_ordinal_and_one_whose_page_records_none_is_refused() {
-        let store = rtdb_store::memory::MemoryStore::default();
+        let store = rtdb_unit_store::memory::writer();
         let (docs, issuer) = (TableRef::new("public", "docs"), Uuid::from_u128(1));
         let erased = [(docs.clone(), Iid([1; 16]), 3), (docs.clone(), Iid([2; 16]), 0), (docs.clone(), Iid([1; 16]), 5)];
-        write(&store, "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[issuer], None, EraseInflight::default())
+        write(store.as_ref(), "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[issuer], None, EraseInflight::default())
             .await.unwrap();
-        let (_, recorded) = subjects(&store, "test", issuer, 7).await.unwrap();
+        let (_, recorded) = subjects(store.as_ref(), "test", issuer, 7).await.unwrap();
         assert_eq!(recorded.of(&docs), Some(&BTreeMap::from([(Iid([1; 16]), 5), (Iid([2; 16]), 0)])),
             "a subject its transaction erased twice keeps the later erase's ordinal");
 
@@ -709,15 +709,15 @@ mod tests {
         }
         let mut page = Vec::new();
         ciborium::into_writer(&Unordered { iids: vec![[1; 16]] }, &mut page).unwrap();
-        put_unit(&store, page_key("test", issuer, 8, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
+        put_unit(store.as_ref(), page_key("test", issuer, 8, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
         let entry = Entry {
             tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()],
             source_cursor: None, inflight_micros: 3_600_000_000,
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
-        put_unit(&store, entry_key("test", issuer, 8).unwrap(), Bytes::from(bytes)).await.unwrap();
-        assert_eq!(subjects(&store, "test", issuer, 8).await.unwrap_err().code, "rtdb.multi/erase-ledger",
+        put_unit(store.as_ref(), entry_key("test", issuer, 8).unwrap(), Bytes::from(bytes)).await.unwrap();
+        assert_eq!(subjects(store.as_ref(), "test", issuer, 8).await.unwrap_err().code, "rtdb.multi/erase-ledger",
             "a page written before its subjects carried their ordinals is refused");
     }
 
@@ -879,7 +879,7 @@ mod tests {
 
     #[tokio::test]
     async fn erasure_reader_refreshes_incrementally_and_remasks_moved_ancestors() {
-        let store = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let store = rtdb_unit_store::memory::writer();
         let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
         let (parent, child) = (Uuid::from_u128(60), Uuid::from_u128(61));

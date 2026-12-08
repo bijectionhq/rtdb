@@ -601,7 +601,7 @@ impl PageReader for ResidencyPageReader {
 #[cfg(test)]
 mod packed_residency_tests {
     use super::*;
-    use rtdb_store::ObjectStore as _;
+    use rtdb_unit_store::{ObjectStore as _, unit_name::UnitName};
 
     #[tokio::test]
     async fn packed_cow_tree_round_trips_through_node_residency() {
@@ -613,9 +613,9 @@ mod packed_residency_tests {
         let root = apply(&packed, None, edits, &NoSummary, &memory).await.unwrap().unwrap();
         let bytes = Bytes::from(packed.into_bytes());
 
-        let store = Arc::new(rtdb_store::memory::MemoryStore::default());
-        let object = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/ordered-index/d1/00000000000000000000000000000001.16").unwrap();
-        store.put(&object, bytes).await.unwrap();
+        let store = rtdb_unit_store::memory::writer();
+        let object = ObjectKey::new("~objects/tables/docs/artefacts/l01-rc-b00/ordered-index/d1/00000000000000000000000000000001.16").unwrap();
+        store.put_unit(&UnitName::new(object.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await.unwrap();
         let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
         let reader = ResidencyPageReader::new(Arc::clone(&residency), object, 11);
 

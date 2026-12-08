@@ -166,7 +166,6 @@ mod tests {
     use logkeeper_contract::{CellId, Head, HeadVersion, Lsn, Next, NodeId, NoRoots, PoolId, Record, Scope, Sealed, Versioned, Writer as LogWriter};
     use logkeeper_testkit::MemoryLog;
     use rtdb_log::{CellLimits, DatabaseLog, PoolLog};
-    use rtdb_store::memory::MemoryStore;
     use uuid::Uuid;
 
     use super::*;
@@ -188,9 +187,9 @@ mod tests {
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         ));
         let log = PoolLog::new(handle, verifier, CellLimits::TEST_DEFAULT, scope).database(db);
-        let store = MemoryStore::default();
+        let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-        crate::placed_roots::put_birth_root(&store, db, &birth).await.unwrap();
+        crate::placed_roots::put_birth_root(store.as_ref(), db, &birth).await.unwrap();
         let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
         writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).await.unwrap();
@@ -198,7 +197,7 @@ mod tests {
         let (next, _writer) = wake_as(&log, previous.version).await;
         let successor = next.value.segment().unwrap();
 
-        let (root, tail) = walk(&log, &store, &successor).await.unwrap();
+        let (root, tail) = walk(&log, store.as_ref(), &successor).await.unwrap();
         assert_eq!(root, birth);
         assert_eq!(tail, vec![prior.clone()]);
 
@@ -206,7 +205,7 @@ mod tests {
         let Predecessor::Segment { fence, end, chain, .. } = &mut genesis.predecessor else { unreachable!() };
         fence.replies.truncate(1);
         assert_eq!(fence.check(&prior, log.verifier.as_ref()), Ok((*end, *chain, false)));
-        let refused = walk(&log, &store, &SegmentRef::new(genesis)).await.unwrap_err();
+        let refused = walk(&log, store.as_ref(), &SegmentRef::new(genesis)).await.unwrap_err();
         assert_eq!(refused.code, "rtdb/predecessor-unsigned");
     }
 }

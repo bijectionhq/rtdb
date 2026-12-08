@@ -547,11 +547,10 @@ mod tests {
     use crate::history::DbHead;
     use crate::catalog::PageCache;
     use rtdb_budget::kernel::DatabaseId;
-    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::ObjectStore;
 
     fn empty_head() -> (HeadState, Arc<BufferPool>) {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
         let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
             DatabaseId([7; 32]),

@@ -339,7 +339,6 @@ mod tests {
     use crate::catalog::PageCache;
     use rtdb_value::coord::TimedCut as Cut;
     use crate::meta::{BranchTable, HeadLimits};
-    use rtdb_store::memory::MemoryStore;
     use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
 
     use super::*;
@@ -371,7 +370,7 @@ mod tests {
         Catalogs {
             batch_times: Arc::new(BatchTimes),
             monotonic: rtdb_effects::system::monotonic(),
-            store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
+            store: rtdb_unit_store::memory::writer(), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: HeadLimits::default(), lineage_keys: rtdb_keys::memory::lineage_keys(),
             successors: Arc::new(NoneFollowed),
         }

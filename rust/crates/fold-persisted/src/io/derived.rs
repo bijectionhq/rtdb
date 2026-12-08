@@ -130,7 +130,6 @@ mod tests {
     use parking_lot::Mutex;
     use crate::catalog::PublishRecord;
     use rtdb_columnar::object_keys::PhysicalObjectName;
-    use rtdb_store::memory::MemoryStore;
     use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_budget::kernel::ObjectName};
 
     use super::*;
@@ -166,14 +165,14 @@ mod tests {
             .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
         let file = std::env::temp_dir().join(format!("rtdb-index-derived-{}", std::process::id()));
         std::fs::write(&file, b"postings").unwrap();
-        let store = MemoryStore::default();
+        let store = rtdb_unit_store::memory::writer();
         let publisher = Recording::default();
         let record = ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), ..Default::default() };
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(),
             length: file.metadata().unwrap().len(), record: record.clone() };
         assert_eq!(staged.length, 8);
 
-        assert_eq!(publish_derived_file(DerivedOutput::Unit(&store), &publisher, &TriePublication(&catalog), &entry, Version(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
+        assert_eq!(publish_derived_file(DerivedOutput::Unit(store.as_ref()), &publisher, &TriePublication(&catalog), &entry, Version(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.publication().outputs.is_empty());
         let derivation = &published.derivations()[0];
@@ -191,10 +190,10 @@ mod tests {
 
         let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_file(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged).await.unwrap();
+        publish_derived_file(DerivedOutput::Unit(store.as_ref()), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged).await.unwrap();
         assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_run(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged, Vec::new()).await.unwrap();
+        publish_derived_run(DerivedOutput::Unit(store.as_ref()), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged, Vec::new()).await.unwrap();
         assert!(publisher.0.lock().pop().unwrap().retirements().is_empty(), "a run is added beside the files of its definition version");
 
         let keyed = TrieCatalog::default();

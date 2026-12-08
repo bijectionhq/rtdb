@@ -229,7 +229,7 @@ pub fn within_floor(cut: Cut, floor: Timestamp) -> Result<()> {
 /// definition, cap or revocation of a real database applies beyond what the snapshot carries.
 /// It scans a snapshot built by hand through the one read entry; a served database is never read this way.
 pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
-    let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::new());
+    let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_unit_store::memory::units());
     let catalog = crate::catalog::BoundedCatalog::empty(
         rtdb_budget::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), store, snapshot.lineage_keys().object_names().clone(),
         crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
@@ -243,7 +243,6 @@ mod tests {
     use rtdb_value::error::HISTORY_WINDOW;
     use std::collections::BTreeMap;
 
-    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::ObjectStore;
     use {rtdb_value::{id::Iid, coord::Cut as Basis}, rtdb_budget::kernel::DatabaseId};
 
@@ -252,7 +251,7 @@ mod tests {
     use rtdb_fold_core::erasure::ErasedSubjects;
 
     fn head() -> HeadState {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
         HeadState::empty(DatabaseId([7; 32]), DbHead::genesis([7; 16]), &store,
             PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_keys::memory::lineage_keys())
     }
