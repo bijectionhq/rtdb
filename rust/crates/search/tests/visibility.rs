@@ -10,7 +10,6 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions, ReaderScope};
 use rtdb_sql::PrepareOptions;
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{labels::LabelScope, id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -47,7 +46,7 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
         read: labels.into_iter().map(|label| vec![label]).collect::<BTreeSet<_>>(),
         ..LabelScope::default()
     };
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
     let catalog = CatalogSnapshot::new(
         "xtdb",
@@ -94,7 +93,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 
     let snapshot = history(false)?;
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let erased_iid = rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(1));
     let sql = "SELECT _id FROM docs WHERE MATCH(body, 'report')";
     let run = |erase: bool| {

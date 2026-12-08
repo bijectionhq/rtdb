@@ -1,7 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, OrdinalityScope, Relation, RelationNode, Schema};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -13,7 +12,7 @@ use {
 };
 
 fn execution(batch_rows: usize) -> Execution {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows, list_batch_rows: 3, ..Default::default() }, &CancellationToken::new()).unwrap();
     Execution { parameters: Arc::new(BoundParameters::infer(vec![], &context.memory).unwrap()), outer: OuterRows::empty(&context.memory).unwrap(), context, bindings: None, analysis: None }

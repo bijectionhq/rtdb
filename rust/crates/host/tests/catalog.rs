@@ -14,7 +14,6 @@ use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_plan::{Scan, VirtualRelation, VirtualRelationId};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::Interval, error::Result, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -27,7 +26,7 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
         tx.put(TableRef::new("public", "docs"), document, Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
         state.apply(&tx.stage().unwrap()).unwrap();
     }
-    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     if with_runtime {
         let runtime = Arc::new(Runtime(Arc::clone(&memory)));

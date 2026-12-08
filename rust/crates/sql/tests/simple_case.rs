@@ -3,14 +3,13 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
 use rtdb_sql::{PrepareOptions};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> { context_on(rtdb_query::QueryHost::detached()) }
 fn context_on(host: rtdb_query::QueryHost) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
     let cancellation = CancellationToken::new();
     QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC"), MemoryBudget::new(1 << 27), QueryOptions::default(), &cancellation, &cancellation).unwrap()

@@ -4,7 +4,6 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::read::over_bare_snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_tx::resolution::Resolver as _;
@@ -26,7 +25,7 @@ async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
         let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let context = ResolveContext {
             database: "xtdb".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())),
+            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Authorization),
             execution_observer: None, tracer: None,

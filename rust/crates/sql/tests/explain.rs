@@ -9,7 +9,6 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{ExplainMode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions, StatementKind};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::Interval, id::{Keyword, TableRef}, error::Result, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -18,7 +17,7 @@ fn context(batch_rows: usize) -> Arc<QueryContext> {
     observed_context(batch_rows, rtdb_query::Observation::unobserved())
 }
 fn observed_context(batch_rows: usize, observation: rtdb_query::Observation) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::observed(catalog, observation, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
@@ -153,7 +152,7 @@ async fn optimized_scan_predicate_runs_after_latest_visible_version_resolution()
         transaction.put(TableRef::new("public", "history"), StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(value))]), Interval::ALL).unwrap();
         state.apply(&transaction.stage().unwrap()).unwrap();
     }
-    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, memory, Timestamp(3), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
     assert!(query(&context, "SELECT v FROM history WHERE v = 1").await.unwrap().is_empty());
@@ -167,7 +166,7 @@ async fn api_test_explain_projection_rename_and_scan_predicate_describe_executed
     let mut transaction = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(1) }, Arc::clone(&memory)).unwrap();
     transaction.put(TableRef::new("public", "foo"), StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::Utf8("one".into())), ("unused".into(), Value::I64(99))]), Interval::ALL).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();
-    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, memory, Timestamp(1), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
     let rows = query(&context, "EXPLAIN SELECT v FROM foo WHERE _id = 1").await.unwrap();

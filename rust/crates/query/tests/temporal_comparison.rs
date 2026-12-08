@@ -4,7 +4,6 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{AggregateExpr, AggregateFunction, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema, SetOperator, SortExpr, WindowExpr, WindowFunction};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -12,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 fn timestamp(value: i64, zoned: bool) -> Value { Value::Timestamp { value, unit: TimeUnit::Second, timezone: zoned.then(|| "UTC".into()) } }
 fn field(id: u32, name: &str, data_type: LogicalType) -> Field { Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type } }
 fn context() -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), "+02:00",
         QueryOptions { batch_rows: 1, sort_memory_bytes: 1, ..Default::default() }, &CancellationToken::new()).unwrap()

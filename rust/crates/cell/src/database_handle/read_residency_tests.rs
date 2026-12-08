@@ -80,7 +80,7 @@ fn admitted(head: HeadState) -> AdmittedRead {
 }
 
 fn buffers() -> Arc<BufferPool> {
-    Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()))
+    Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()))
 }
 
 #[tokio::test]

@@ -4,7 +4,6 @@ use super::{bounds, descriptor_scan, live_table_with_values};
 use std::sync::Arc;
 
 use rtdb_plan::{Expr, TemporalFilter};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::Interval, error::Result, logical::TimeUnit, timestamp::Timestamp, value::Value};
 
@@ -20,7 +19,7 @@ fn at(micros: i64) -> Expr {
 async fn scan_bounds_clamp_future_selectors_to_the_exact_cut() -> Result<()> {
     let (state, table, _) = live_table_with_values([Value::I64(1)]);
     let snapshot = state.snapshot();
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage);
     let cut = snapshot.tx_basis().unwrap().system_time;
     for selection in [

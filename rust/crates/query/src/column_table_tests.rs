@@ -6,7 +6,6 @@ use {
 };
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 use serde::Deserialize;
@@ -29,7 +28,7 @@ fn execution(batch_rows: usize, arguments: Vec<Value>) -> Execution {
 }
 
 fn execution_with_budget(batch_rows: usize, arguments: Vec<Value>, memory: Arc<MemoryBudget>) -> Execution {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog =
         CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(

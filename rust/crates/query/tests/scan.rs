@@ -223,7 +223,7 @@ async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
 
     let snapshot = state.snapshot();
     let basis = snapshot.tx_basis().unwrap();
-    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, MemoryBudget::new(1 << 19), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
     let relation = scan(&context, &["v", "_id", "payload", "_system_from", "_valid_to"], at(50), at(200), None);

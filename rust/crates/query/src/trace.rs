@@ -144,7 +144,6 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, ScalarId, Schema};
     use rtdb_observe::{SpanContext, Tracer};
-    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
     use tokio_util::sync::CancellationToken;
@@ -159,7 +158,7 @@ mod tests {
 
     fn query_context() -> Arc<QueryContext> {
         let memory = MemoryBudget::new(1 << 24);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source))])).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source))])).unwrap();
         QueryContext::new(catalog, memory, Timestamp(0), "UTC", QueryOptions { list_batch_rows: 3, ..Default::default() }, &CancellationToken::new()).unwrap()
     }
 

@@ -5,7 +5,6 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_plan::{Expr,Statement};
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
 use rtdb_sql::{PrepareOptions};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, error::Result, timestamp::Timestamp, value::Value as V};
@@ -13,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 fn context(zone: &str) -> Arc<QueryContext> {
     let partition = PartitionState::empty(TrieConfig::new(32,32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
-    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(partition.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(partition.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
     QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),zone,QueryOptions::default(),&CancellationToken::new()).unwrap()
 }

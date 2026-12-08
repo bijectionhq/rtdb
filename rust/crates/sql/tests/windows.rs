@@ -5,7 +5,6 @@ use rtdb_plan::{Schema, Statement};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType as T, ScalarType as S}, error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
@@ -23,7 +22,7 @@ fn traced_context(sort_memory_bytes: usize, tracer: Arc<dyn rtdb_observe::Tracer
 }
 
 fn observed_context(sort_memory_bytes: usize, observation: rtdb_query::Observation) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::observed(catalog, observation, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows: 1, sort_memory_bytes, ..Default::default() }, &CancellationToken::new()).unwrap()
 }

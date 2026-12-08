@@ -1186,13 +1186,12 @@ fn metric_record(
 mod tests {
     use super::*;
     use crate::context::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use tokio_util::sync::CancellationToken;
 
     fn test_context(batch_rows: usize, memory: usize) -> Arc<QueryContext> {
         let database = DatabaseSnapshot::without_partitions(
-            Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())),
+            Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             crate::open_source,
         );
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
@@ -1385,7 +1384,7 @@ mod tests {
             Arc::new(LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())),
             rtdb_keys::memory::lineage_keys(),
         );
-        let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
+        let pool = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         let database = DatabaseSnapshot::from_read(rtdb_fold_persisted::read::over_bare_snapshot(snapshot), pool, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let registry = Arc::new(

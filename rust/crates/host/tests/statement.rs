@@ -11,7 +11,6 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_session::PreparedSql;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_pg_codec::PgType;
@@ -23,7 +22,7 @@ fn context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>) -> Arc<Qu
 }
 
 fn observed_context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>, observation: rtdb_query::Observation) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::new(state.map(|state| vec![state.value().snapshot()]).unwrap_or_default().into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect(), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(state.map(|state| vec![state.value().snapshot()]).unwrap_or_default().into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect(), Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::observed(catalog, observation, Arc::clone(memory), Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
@@ -438,7 +437,7 @@ async fn postgres_preparation_keeps_inline_xtql_source_and_result_fields() {
 async fn prepared_temporal_cast_schema_rebinds_to_execution_timezone() {
     let memory = MemoryBudget::new(1 << 26);
     let initial = context(None,&memory);
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
     let later = QueryContext::new(catalog,Arc::clone(&memory),Timestamp(100),"Europe/Paris",QueryOptions::default(),&CancellationToken::new()).unwrap();
     let statement = PreparedSql::prepare("SELECT CAST('1970-01-01Z' AS TIMESTAMPTZ) AS value",&initial,PrepareOptions::default()).unwrap();
@@ -461,7 +460,7 @@ async fn an_xtql_query_of_a_table_absent_when_prepared_and_executed_returns_no_r
 async fn cancelling_a_large_sorted_series_stops_it_promptly() {
     let memory = MemoryBudget::new(1 << 30);
     let token = CancellationToken::new();
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", QueryOptions::default(), &token).unwrap();
     let prepared = PreparedSql::prepare("FROM GENERATE_SERIES(1,10000000) AS system(_id) ORDER BY _id", &context, PrepareOptions::default()).unwrap();
@@ -1272,7 +1271,7 @@ async fn a_column_join_returns_the_row_joins_rows_in_its_order() {
     state.apply(&buffer.stage().unwrap()).unwrap();
     let mut results = Vec::new();
     for build_rows in [100_000, 50] {
-        let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+        let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let options = QueryOptions { join_build_rows: build_rows, ..QueryOptions::default() };
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", options, &CancellationToken::new()).unwrap();

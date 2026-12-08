@@ -1111,7 +1111,7 @@ mod apply_argument_tests {
     use rtdb_value::logical::ScalarType;
 
     fn execution() -> Execution {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -1278,7 +1278,7 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
         .with_certified_read(Arc::clone(&certified));
     assert!(memory.used_bytes() > 0);
 
-    let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
         rtdb_fold_persisted::read::over_bare_snapshot(snapshot),
         Arc::clone(&storage),
@@ -1346,7 +1346,7 @@ mod accelerator_tests {
         use rtdb_fold_persisted::read::{DatabaseCapture, NonEmpty, Partition};
         use rtdb_value::id::Iid;
         let share = |placed: bool, home: bool| PartitionShare::Shard { placed: placed.then(|| (Iid([0; 16]), Iid([0xff; 16]))), home };
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         let home_read = read(&home);
         let capture = DatabaseCapture::new(
             home_read.cut(),
@@ -1375,13 +1375,12 @@ mod accelerator_tests {
 #[cfg(test)]
 #[test]
 fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota() -> Result<()> {
-    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use std::collections::BTreeMap;
 
     assert_eq!(crate::QueryOptions::default().spill_limit_bytes, crate::QueryOptions::UNLIMITED_SPILL);
     for cancel_owner in [false, true] {
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source))]))?;
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source))]))?;
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);

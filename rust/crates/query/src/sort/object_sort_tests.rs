@@ -3,14 +3,13 @@ use rtdb_query_operators::sort::{BatchSort, sort_ordinals};
 use rtdb_value::value::Value;
 use std::collections::BTreeMap;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
 
 pub(super) fn context() -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
     QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
 }
@@ -416,7 +415,7 @@ use rtdb_value::value::Value;
     }
 
     fn budgeted(budget: usize, sort_memory_bytes: usize, batch_rows: usize) -> Execution {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let options = QueryOptions { sort_memory_bytes, batch_rows, ..Default::default() };
         let context = QueryContext::new(catalog, MemoryBudget::new(budget), Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap();

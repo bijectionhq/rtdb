@@ -3,7 +3,6 @@ use super::*;
 use rtdb_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -15,7 +14,7 @@ fn execution(batch_rows: usize) -> Execution {
     execution_threshold(batch_rows,100_000)
 }
 fn execution_threshold(batch_rows: usize,join_build_rows: i64) -> Execution {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
     let context = QueryContext::new(catalog,MemoryBudget::new(1 << 26),Timestamp(0),"UTC",QueryOptions { batch_rows,join_build_rows,..Default::default() },&CancellationToken::new()).unwrap();
     Execution { parameters: Arc::new(BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),context,bindings: None,analysis: None }
@@ -598,13 +597,12 @@ mod facts_tests {
         keys::hash_values,
         mark::{compare_page, mark_keys, membership_hash},
     };
-    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
     use tokio_util::sync::CancellationToken;
 
     fn hash_context() -> Arc<crate::QueryContext> {
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
+        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
         let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         crate::QueryContext::new(catalog, MemoryBudget::new(64 * 1024), Timestamp(0), "UTC",
             crate::QueryOptions::default(), &CancellationToken::new()).unwrap()

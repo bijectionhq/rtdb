@@ -10,7 +10,6 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Catalog, ColumnQualifier, Dml, Relation, RelationNode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::Interval, error::Result, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -31,7 +30,7 @@ fn context(transaction_scoped: bool) -> Arc<QueryContext> {
         let read = rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot());
         databases.insert(database.to_owned(), read);
     }
-    let storage = || Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
+    let storage = || Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let catalog = if transaction_scoped {
         let overlaid = rtdb_query::OverlaidCapture::single("xtdb", databases.remove("xtdb").unwrap(), storage()).unwrap();
         CatalogSnapshot::overlaid(&overlaid, rtdb_query::open_source)

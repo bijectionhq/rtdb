@@ -2,7 +2,6 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::PreparedSql;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_value::{timestamp::Timestamp, value::Value};
@@ -11,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 #[test]
 fn prepared_dml_requires_prefix_arguments_and_retains_full_source_sql() {
     let memory = MemoryBudget::new(1 << 25);
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
     for (sql, values) in [

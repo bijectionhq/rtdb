@@ -4,7 +4,6 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchCursor, ColumnBatch};
 use rtdb_plan::{ColumnId, Field, PatchEndpoint, Schema};
 use rtdb_query_operators::{expression_execution::OuterRows, patch::BatchPatchGaps};
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -34,7 +33,7 @@ impl BatchCursor for Input {
 impl Drop for Input { fn drop(&mut self) { self.dropped.store(true,Ordering::SeqCst); } }
 
 fn context() -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
     QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
 }

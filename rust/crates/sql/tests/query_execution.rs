@@ -7,12 +7,11 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{Expr, RelationNode};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
-use rtdb_store::memory::MemoryStore;
 use rtdb_value::{time::Interval, error::Result, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn context(options: QueryOptions) -> Arc<QueryContext> {
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let database = DatabaseSnapshot::without_partitions(storage, rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()
@@ -156,7 +155,7 @@ async fn scan_resolves_each_database_at_its_captured_cut() -> Result<()> {
         )?;
         state.apply(&write.stage()?)?;
         let snapshot = state.value().snapshot().with_system_time_cap(Some(cap))?;
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         databases.insert(
             name.to_owned(),
             DatabaseSnapshot::from_read(
