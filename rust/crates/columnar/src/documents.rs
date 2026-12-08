@@ -10,11 +10,13 @@ use rtdb_value::error::Result;
 
 use crate::{FundedColumn, arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, to_field};
 
+mod batch;
 pub mod canonical;
 mod floats;
 mod shape;
 mod union;
 
+pub use batch::{ArrowDocuments, Documents, IngestMode, plain_scalar_field};
 pub use shape::{DocumentCell, DocumentPage, RowDocuments, arrow_document_struct, canonical_document_struct, contains_fixed_size_list, document_struct};
 pub use floats::{canonical_float_field, compatible_float_cell, copy_float_cells, float_field, unambiguous_field, unambiguous_union};
 

@@ -24,15 +24,15 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
     }
 
     pub(super) async fn put_documents(
-        &mut self, table: &TableRef, documents: &rtdb_tx::Documents, from: Option<Timestamp>, to: Option<Timestamp>,
+        &mut self, table: &TableRef, documents: &rtdb_columnar::documents::Documents, from: Option<Timestamp>, to: Option<Timestamp>,
         write: DocumentWrite,
     ) -> Result<()> {
         check_table(table)?;
-        let documents = rtdb_tx::ArrowDocuments::from_rows(documents, &self.reads.context.memory)?;
+        let documents = rtdb_columnar::documents::ArrowDocuments::from_rows(documents, &self.reads.context.memory)?;
         self.put_arrow_documents(table, &documents, from, to, matches!(write, DocumentWrite::Insert)).await
     }
 
-    pub(super) async fn put_arrow_documents(&mut self, table: &TableRef, documents: &rtdb_tx::ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
+    pub(super) async fn put_arrow_documents(&mut self, table: &TableRef, documents: &rtdb_columnar::documents::ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
         let array = documents.array();
         let memory = Arc::clone(&self.reads.context.memory);
         let header_bytes = rtdb_fold_persisted::live::IndexBatch::header_bytes(array.len())?;

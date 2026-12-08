@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, ListArray, RecordBatch, StructArray, UnionArray, cast::AsArray};
 use arrow_buffer::{NullBuffer, OffsetBuffer};
-use arrow_schema::{DataType, Field, Schema, UnionFields};
+use arrow_schema::{DataType, Field, Fields, Schema, UnionFields};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::documents::{DocumentCell, DocumentPage, canonical, document_struct};
-use rtdb_columnar::{ArrowCell, FundedBatch, build_array, copy_array, from_field, read_value, to_field};
+use crate::documents::{DocumentCell, DocumentPage, canonical, document_struct};
+use crate::{ArrowCell, FundedBatch, build_array, copy_array, from_field, read_value, to_field};
 use rtdb_value::logical::{ListKind, LogicalType, ScalarType};
 use rtdb_value::{ordered::StructFields, value::Value};
 
@@ -15,15 +15,25 @@ use super::{ArrowDocuments, DecodedDocumentLayout, Documents, document_id};
 
 fn budget() -> Arc<MemoryBudget> { MemoryBudget::new(128 * 1024 * 1024) }
 
+/// The batch's Arrow IPC stream bytes, so two layouts compare byte for byte, the bytes beneath null slots included.
+fn ipc_bytes(batch: &RecordBatch) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut writer = arrow_ipc::writer::StreamWriter::try_new(&mut bytes, batch.schema_ref()).unwrap();
+    writer.write(batch).unwrap();
+    writer.finish().unwrap();
+    drop(writer);
+    bytes
+}
+
 #[test]
 fn a_tagged_null_in_a_uuid_id_column_reports_a_missing_id() {
     let memory = budget();
     let values = [Value::Uuid([3; 16]), Value::Null, Value::I64(1)];
     let logical = LogicalType::join_all(&values.iter().map(Value::logical_type).collect::<Vec<_>>());
     let fields = vec![to_field("_id", &logical).unwrap()].into();
-    let array = rtdb_columnar::copy_array(&logical, &values).unwrap();
+    let array = crate::copy_array(&logical, &values).unwrap();
     let layout = DecodedDocumentLayout::new(&fields, &memory).unwrap();
-    let array = rtdb_columnar::build_struct_array(fields, &[array], values.len(), None).unwrap();
+    let array = crate::build_struct_array(fields, &[array], values.len(), None).unwrap();
     let documents = ArrowDocuments::from_source(array.as_struct(), layout, array.get_array_memory_size(), &memory).unwrap().unwrap();
     let reader = documents.id_reader().unwrap();
 
@@ -256,12 +266,12 @@ fn float_cell_copies_match_the_row_writer_across_its_chunk_boundary() {
     let schema = Arc::new(Schema::new(vec![field.clone()]));
     let encode = |array| {
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![array]).unwrap();
-        rtdb_format::ipc::funded::encode(&schema, [&batch], &memory).unwrap()
+        ipc_bytes(&batch)
     };
     for len in [128, 129] {
         let array = (0..len).map(|row| Some(ArrowCell { field: &field, array: values.as_ref(), row: row % 2 }));
         let (fast, _fast) = copy_float_cells(&field, array, &memory).unwrap();
-        let (slow, _slow) = rtdb_columnar::copy_evaluated_cells(&ty, len, &memory, |_| expected.retained_bytes(),
+        let (slow, _slow) = crate::copy_evaluated_cells(&ty, len, &memory, |_| expected.retained_bytes(),
             |row| Ok(if row % 2 == 0 { Value::Null } else { expected.clone() })).unwrap();
         assert_eq!(encode(fast).as_slice(), encode(slow).as_slice());
     }
@@ -349,9 +359,20 @@ fn canonical_source_coalescing_keeps_legacy_aliases_and_packed_null_bytes() {
     let ipc = |array: ArrayRef| {
         let field = Field::new("docs", array.data_type().clone(), false);
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![array]).unwrap();
-        rtdb_format::ipc::funded::encode(batch.schema_ref(), [&batch], &memory).unwrap()
+        ipc_bytes(&batch)
     };
     assert_eq!(ipc(actual).as_slice(), ipc(expected).as_slice());
     assert!(!canonical::selectable(&array.fields()[0]));
     assert!(!canonical::selectable_cell(ArrowCell { field: &array.fields()[1], array: array.column(1).as_ref(), row: 0 }, true));
+}
+
+#[test]
+fn many_document_layouts_release_translation_scratch_before_the_next_layout() -> rtdb_value::error::Result<()> {
+    let memory = MemoryBudget::new(1 << 20);
+    let fields = Fields::from(vec![Field::new("_id", DataType::Int64, false)]);
+    let layouts = (0..128).map(|_| DecodedDocumentLayout::new(&fields, &memory)).collect::<rtdb_value::error::Result<Vec<_>>>()?;
+    assert!(memory.used_bytes() > 0);
+    drop(layouts);
+    assert_eq!(memory.used_bytes(), 0);
+    Ok(())
 }

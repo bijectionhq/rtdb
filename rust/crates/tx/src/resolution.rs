@@ -10,8 +10,10 @@ use rtdb_value::{error::Anomaly, id::TableRef};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use rtdb_columnar::documents::{ArrowDocuments, Documents};
+
 use crate::{
-    ArrowDocumentWrite, ArrowDocuments, Documents,
+    ArrowDocumentWrite,
     transact::{CatalogEffect, RowEffect},
     transaction_api::submission::{SubmitOptions, UserMetadata},
     values::TxOp,

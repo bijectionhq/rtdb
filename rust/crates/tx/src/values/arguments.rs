@@ -7,7 +7,9 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}};
 
 use rtdb_columnar::documents::canonical;
-use super::{ArgumentChunk, SourceArgumentLayout, SqlArguments, overflow, plain_scalar_field};
+use rtdb_columnar::documents::plain_scalar_field;
+
+use super::{ArgumentChunk, SourceArgumentLayout, SqlArguments, overflow};
 use rtdb_columnar::documents::{
     canonical_float_field, compatible_document_metadata, compatible_float_cell, copy_float_cells, float_field,
     normalized_document_array, normalized_field, unambiguous_field, unambiguous_union,

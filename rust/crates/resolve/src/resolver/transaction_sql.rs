@@ -4,7 +4,8 @@ use arrow_array::Array;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_tx::{ArrowDocuments, values::BoundArgumentRow};
+use rtdb_columnar::documents::ArrowDocuments;
+use rtdb_tx::values::BoundArgumentRow;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use crate::lower::dml::{self, Lowered, RowKind, RowWrite};
@@ -292,11 +293,11 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         }
         drop(cursor);
         let Some((from, to)) = valid else { return Ok(()); };
-        let documents = rtdb_tx::Documents::new(rows, &self.reads.context.memory)?;
+        let documents = rtdb_columnar::documents::Documents::new(rows, &self.reads.context.memory)?;
         self.patch_documents(table, &documents, Some(from), Some(to)).await
     }
 
-    pub(super) async fn patch_documents(&mut self, table: &TableRef, documents: &rtdb_tx::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
+    pub(super) async fn patch_documents(&mut self, table: &TableRef, documents: &rtdb_columnar::documents::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
         let documents = ArrowDocuments::from_rows(documents, &self.reads.context.memory)?;
         self.patch_arrow_documents(table, &documents, from, to).await
     }

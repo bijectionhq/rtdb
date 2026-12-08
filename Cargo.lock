@@ -4377,6 +4377,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-value",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "stacker",
  "tokio",

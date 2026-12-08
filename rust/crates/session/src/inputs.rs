@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_tx::values::{ArrowDocuments, SqlArguments, TxOp};
+use rtdb_columnar::documents::ArrowDocuments;
+use rtdb_tx::values::{SqlArguments, TxOp};
 use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, id::TableRef, value::Value};
 
 /// The admitted Arrow arguments of a prepared SQL statement.
