@@ -1375,7 +1375,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 V5: completeness of a shard through a version
 
-- status: claimed RT-A 2026-12-08T11:20
+- status: written (this commit; proved in `RTDB.Multi.Completeness`, bound in `shells/shard-completeness.json`; the slot and stage-2 lost-append conjuncts only make completeness answer false more often and are not modelled; the model takes the sequencer's `last` as never moving back at home, which holds since home's `Sequencer` is only advanced by `took`)
 - files: `rust/crates/writer/src/multi/shard/home.rs` (`Home::completeness`, `Home::complete_through`, `Home::fence`, the `outstanding` and `streams` maps in `take`, `release` and `append_group`), `rust/crates/writer/src/multi/sequencer.rs` (`Sequencer::{last, took}`), `rust/crates/writer/src/multi/shard/read.rs` (`ShardReader::{complete, await_complete}`), and the TLA+ module `rtdb/verification/future/ShardedOrder.tla`.
 - obligation: if `completeness(s, v)` answers true at some instant, then no frame of shard `s` with version at or below `v` is appended to home's log after that instant: either (a) `s`'s stream already holds a frame at or above `v`, and home appends a stream's frame only above its last (V1), or (b) `v` is at or below the sequencer's highest taken version, so every later grant lies above `v`, and every version at or below `v` granted to `s` is appended, released, or older than an epoch fence of `s` (V9), which home refuses from then on. `ShardReader::complete` answering true from the writer's own head (`applied >= v`) implies (a). At N = 1 nothing calls it.
 - maps-to: SHARD-v1 V5, V9, §4, CONVERGENCE R2.2 O-B1.

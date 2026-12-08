@@ -2251,6 +2251,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_shard_s_completeness_admits_no_later_frame_at_or_below(self):
+        shell = "shard-completeness"
+        for law, original, replacement in (
+            ("completeness answers from the stream head, or from the sequencer's last and no unwritten grant at or below",
+             "(streamed || (through <= state.sequencer.last() && !unwritten))", "(streamed || !unwritten)"),
+            ("completeness answers from the stream head, or from the sequencer's last and no unwritten grant at or below",
+             "(streamed || (through <= state.sequencer.last() && !unwritten))", "(through <= state.sequencer.last() && !unwritten)"),
+            ("a fence drops the old epoch's outstanding versions at or below it",
+             "            outstanding.retain(|version| *version > fenced.through);\n", ""),
+            ("home appends only a version outstanding for its shard",
+             "if !outstanding.is_some_and(|outstanding| outstanding.contains(&frame.version)) {", "if false {"),
+            ("the sequencer's last only rises as versions are taken",
+             "self.last = self.last.max(last);", "self.last = last;"),
+            ("a grant's versions are taken and outstanding for their shard",
+             "            outstanding.insert(grant.version);\n", ""),
+            ("a reader is complete from its writer's own head, else asks home",
+             "if self.progress.applied() >= through {", "if self.progress.applied() <= through {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"

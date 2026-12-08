@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "completeness answers from the stream head, or from the sequencer's last and no unwritten grant at or below": "let\\s*streamed\\s*=\\s*state\\.streams\\.get\\(\\&shard\\)\\.is_some_and\\(\\|head\\|\\s*\\*head\\s*>=\\s*through\\);\\s*let\\s*unwritten\\s*=\\s*state\\.outstanding\\.get\\(\\&shard\\)\\.is_some_and\\(\\|outstanding\\|\\s*outstanding\\.range\\(\\.\\.=through\\)\\.next\\(\\)\\.is_some\\(\\)\\);[\\s\\S]*?Ok\\(!slotted\\s*\\&\\&\\s*\\(streamed\\s*\\|\\|\\s*\\(through\\s*<=\\s*state\\.sequencer\\.last\\(\\)\\s*\\&\\&\\s*!unwritten\\)\\)\\)",
+        "complete_through waits on every outstanding version at or below": "!state\\.outstanding\\.get\\(\\&shard\\)\\.is_some_and\\(\\|outstanding\\|\\s*outstanding\\.range\\(\\.\\.=v\\)\\.next\\(\\)\\.is_some\\(\\)\\)",
+        "a grant's versions are taken and outstanding for their shard": "if\\s*let\\s*Some\\(last\\)\\s*=\\s*grants\\.last\\(\\)\\s*\\{\\s*state\\.sequencer\\.took\\(last\\.last\\(\\)\\);\\s*\\}[\\s\\S]*?let\\s*outstanding\\s*=\\s*state\\.outstanding\\.entry\\(seat\\.shard\\)\\.or_default\\(\\);\\s*for\\s*grant\\s*in\\s*\\&grants\\s*\\{\\s*outstanding\\.insert\\(grant\\.version\\);",
+        "a stream's frame passes every lower outstanding version": "let\\s*above\\s*=\\s*outstanding\\.split_off\\(\\&Version\\(version\\.0\\.saturating_add\\(1\\)\\)\\);\\s*let\\s*holes\\s*=\\s*std::mem::replace\\(outstanding,\\s*above\\);",
+        "home appends only a version outstanding for its shard": "if\\s*!outstanding\\.is_some_and\\(\\|outstanding\\|\\s*outstanding\\.contains\\(\\&frame\\.version\\)\\)\\s*\\{\\s*return\\s*Err\\(stale\\(\"The\\s*frame's\\s*version\\s*was\\s*not\\s*granted\\s*to\\s*its\\s*shard,\\s*or\\s*was\\s*released\"\\)\\);\\s*\\}",
+        "a release removes its versions from the outstanding set": "fn\\s*release\\(self:\\s*\\&Arc<Self>,\\s*shard:\\s*ShardId,\\s*versions:\\s*\\&\\[Version\\]\\)\\s*\\{[\\s\\S]*?if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(\\&shard\\)\\s*\\{\\s*for\\s*version\\s*in\\s*versions\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}",
+        "a fence drops the old epoch's outstanding versions at or below it": "if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*self\\.lock\\(\\)\\.outstanding\\.get_mut\\(\\&shard\\)\\s*\\{\\s*outstanding\\.retain\\(\\|version\\|\\s*\\*version\\s*>\\s*fenced\\.through\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/sequencer.rs"
+      ],
+      "require": {
+        "the sequencer's last only rises as versions are taken": "pub\\(super\\)\\s*fn\\s*took\\(\\&mut\\s*self,\\s*last:\\s*Version\\)\\s*\\{\\s*self\\.last\\s*=\\s*self\\.last\\.max\\(last\\);\\s*\\}",
+        "a grant starts above the sequencer's last": "let\\s*mut\\s*version\\s*=\\s*Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/read.rs"
+      ],
+      "require": {
+        "a reader is complete from its writer's own head, else asks home": "if\\s*self\\.progress\\.applied\\(\\)\\s*>=\\s*through\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}\\s*self\\.port\\.completeness\\(self\\.shard,\\s*through\\)\\.await"
+      }
+    }
+  ]
+}
