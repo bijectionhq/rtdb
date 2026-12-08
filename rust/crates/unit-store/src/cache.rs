@@ -8,7 +8,7 @@ use futures::{StreamExt, stream::BoxStream};
 use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::Monotonic;
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
@@ -37,28 +37,47 @@ pub struct LiveSlot {
 /// The node's unified residency Monitor over object bytes, decoded pages, decoded views, and live side-index state.
 pub type Residency = BufferPool;
 
+/// A residency key family: each [`Cached`] type is one family, and every decoded slot is keyed by its family as
+/// well as its position, so a key of family `T` can only ever hold a `T` (Pass K §2, K-26).
+/// Two families decoded from the same object position are two entries, never a type mismatch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Family(TypeId);
+
+impl Family {
+    fn of<T: Cached>() -> Self { Self(TypeId::of::<T>()) }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Slot {
     Object,
-    View(ViewKey),
-    Page { kind: u16, offset: u64, length: u32 },
+    View { family: Family, view: ViewKey },
+    Page { family: Family, kind: u16, offset: u64, length: u32 },
+}
+
+impl Slot {
+    fn page<T: Cached>(key: &DecodedPageKey) -> Self {
+        Self::Page { family: Family::of::<T>(), kind: key.kind, offset: key.offset, length: key.length }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum EntryKey {
     Object { key: ObjectKey, slot: Slot },
-    Live(LiveSlot),
+    Live { family: Family, slot: LiveSlot },
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum FlightKey {
-    Page(DecodedPageKey),
-    Live(LiveSlot),
+    Page(Family, DecodedPageKey),
+    Live(Family, LiveSlot),
 }
+
+/// A resident decoded value. Its eviction test runs through `Cached` itself, so the pool never inspects its type.
+type ResidentValue = Arc<dyn Cached + Send + Sync>;
 
 enum Value {
     Object(Arc<CacheEntry>),
-    View { value: Arc<dyn Any + Send + Sync>, in_use: fn(&(dyn Any + Send + Sync)) -> bool, _overhead: Arc<MemoryReservation> },
+    Decoded { value: ResidentValue, _overhead: Arc<MemoryReservation> },
 }
 
 impl Value {
@@ -67,12 +86,21 @@ impl Value {
         match self {
             Self::Object(entry) => Arc::strong_count(entry) == 1
                 && entry.allocation.try_lock().is_ok_and(|slot| slot.as_ref().is_none_or(|allocation| Arc::strong_count(allocation) == 1)),
-            Self::View { value, in_use, .. } => Arc::strong_count(value) == 1 && !in_use(value.as_ref()),
+            Self::Decoded { value, .. } => Arc::strong_count(value) == 1 && !value.in_use(),
         }
+    }
+
+    fn decoded(&self) -> Option<ResidentValue> {
+        match self { Self::Decoded { value, .. } => Some(Arc::clone(value)), Self::Object(_) => None }
     }
 }
 
-fn in_use_of<T: Cached>(value: &(dyn Any + Send + Sync)) -> bool { value.downcast_ref::<T>().is_some_and(T::in_use) }
+/// The value of a slot of family `T`. The slot's key carries `T`'s [`Family`], so only a `T` was ever inserted
+/// under it; the conversion is the type-erased container giving back what the family fixed, not a probe.
+fn typed<T: Cached>(value: ResidentValue) -> Option<Arc<T>> {
+    let value: Arc<dyn Any + Send + Sync> = value;
+    value.downcast::<T>().ok()
+}
 
 struct Entry { pool: u64, key: EntryKey, value: Value }
 
@@ -82,7 +110,7 @@ struct Node { prev: usize, next: usize, entry: Option<Entry> }
 /// Every entry of every pool sharing a budget, in one recency list from `head`, used last, to `tail`, used first.
 struct Lru {
     index: HashMap<u64, HashMap<ObjectKey, HashMap<Slot, usize>>>,
-    live: HashMap<u64, HashMap<LiveSlot, usize>>,
+    live: HashMap<u64, HashMap<(Family, LiveSlot), usize>>,
     nodes: Vec<Node>,
     free: Vec<usize>,
     head: usize,
@@ -98,8 +126,8 @@ impl Lru {
         self.index.get(&pool)?.get(key)?.get(&slot).copied()
     }
 
-    fn find_live(&self, pool: u64, slot: &LiveSlot) -> Option<usize> {
-        self.live.get(&pool)?.get(slot).copied()
+    fn find_live(&self, pool: u64, family: Family, slot: &LiveSlot) -> Option<usize> {
+        self.live.get(&pool)?.get(&(family, slot.clone())).copied()
     }
 
     fn value(&self, node: usize) -> Option<&Value> { self.nodes[node].entry.as_ref().map(|entry| &entry.value) }
@@ -137,17 +165,17 @@ impl Lru {
         None
     }
 
-    fn insert_live(&mut self, pool: u64, slot: LiveSlot, value: Value) -> Option<Value> {
-        if let Some(node) = self.find_live(pool, &slot) {
+    fn insert_live(&mut self, pool: u64, family: Family, slot: LiveSlot, value: Value) -> Option<Value> {
+        if let Some(node) = self.find_live(pool, family, &slot) {
             self.touch(node);
             return self.nodes[node].entry.as_mut().map(|entry| std::mem::replace(&mut entry.value, value));
         }
-        let node = Node { prev: NIL, next: NIL, entry: Some(Entry { pool, key: EntryKey::Live(slot.clone()), value }) };
+        let node = Node { prev: NIL, next: NIL, entry: Some(Entry { pool, key: EntryKey::Live { family, slot: slot.clone() }, value }) };
         let index = match self.free.pop() {
             Some(index) => { self.nodes[index] = node; index }
             None => { self.nodes.push(node); self.nodes.len() - 1 }
         };
-        self.live.entry(pool).or_default().insert(slot, index);
+        self.live.entry(pool).or_default().insert((family, slot), index);
         self.push_front(index);
         None
     }
@@ -166,9 +194,9 @@ impl Lru {
                     if files.is_empty() { self.index.remove(&pool); }
                 }
             }
-            EntryKey::Live(slot) => {
+            EntryKey::Live { family, slot } => {
                 if let Some(slots) = self.live.get_mut(&pool) {
-                    slots.remove(&slot);
+                    slots.remove(&(family, slot));
                     if slots.is_empty() { self.live.remove(&pool); }
                 }
             }
@@ -194,7 +222,7 @@ impl Lru {
 
     fn remove_live(&mut self, pool: u64, database: &str, table: &str) -> Vec<Value> {
         let nodes: Vec<_> = self.live.get(&pool).into_iter().flat_map(|slots| {
-            slots.iter().filter(|(slot, _)| slot.database == database && slot.table == table).map(|(_, &node)| node)
+            slots.iter().filter(|((_, slot), _)| slot.database == database && slot.table == table).map(|(_, &node)| node)
         }).collect();
         nodes.into_iter().filter_map(|node| self.remove(node)).collect()
     }
@@ -502,7 +530,7 @@ impl BufferPool {
                 .ok_or_else(|| Error::Task("Cache entry metadata allocation exceeds range".into()))?;
             memory.reserve(bytes).or_else(|error| {
                 let pool = self.id;
-                match lru.evict(|entry| entry.pool == pool && entry.slot == Slot::Object && entry.value.idle()) {
+                match lru.evict(|entry| entry.pool == pool && matches!(entry.key, EntryKey::Object { slot: Slot::Object, .. }) && entry.value.idle()) {
                     Some(evicted) => { drop(evicted); memory.reserve(bytes) }
                     None => Err(error),
                 }
@@ -794,24 +822,27 @@ impl BufferPool {
         self.reserve(bytes).ok()
     }
 
-    /// Holds `value` as `view` of the object in place of any it held; false, holding nothing, where its bookkeeping does not fit.
+    /// Holds `value` as `view` of the object, in family `T`, in place of any `T` it held there;
+    /// false, holding nothing, where its bookkeeping does not fit.
     pub fn insert_view<T: Cached>(&self, key: &ObjectKey, view: ViewKey, value: Arc<T>) -> bool {
         if !self.shares_reads { return false; }
         let Ok(overhead) = self.reserve(view_overhead(key)) else { return false };
-        let value = Value::View { value, in_use: in_use_of::<T>, _overhead: overhead };
-        let replaced = self.budget.lru.lock().insert(self.id, key, Slot::View(view), value);
+        let value = Value::Decoded { value, _overhead: overhead };
+        let replaced = self.budget.lru.lock().insert(self.id, key, Slot::View { family: Family::of::<T>(), view }, value);
         drop(replaced);
         true
     }
 
+    /// The `T` held as `view` of the object; a value of another family at the same view is a different entry.
     pub fn view<T: Cached>(&self, key: &ObjectKey, view: ViewKey) -> Option<Arc<T>> {
-        let value = {
-            let mut lru = self.budget.lru.lock();
-            let node = lru.find(self.id, key, Slot::View(view))?;
-            lru.touch(node);
-            match lru.value(node) { Some(Value::View { value, .. }) => Arc::clone(value), _ => return None }
-        };
-        value.downcast::<T>().ok()
+        typed(self.decoded(key, Slot::View { family: Family::of::<T>(), view })?)
+    }
+
+    fn decoded(&self, key: &ObjectKey, slot: Slot) -> Option<ResidentValue> {
+        let mut lru = self.budget.lru.lock();
+        let node = lru.find(self.id, key, slot)?;
+        lru.touch(node);
+        lru.value(node)?.decoded()
     }
 
     fn flight_lock(&self, key: &FlightKey) -> Arc<tokio::sync::Mutex<()>> {
@@ -829,23 +860,15 @@ impl BufferPool {
     pub fn insert_page<T: Cached>(&self, key: &DecodedPageKey, value: Arc<T>) -> bool {
         if !self.shares_reads { return false; }
         let Ok(overhead) = self.reserve(view_overhead(&key.object)) else { return false };
-        let value = Value::View { value, in_use: in_use_of::<T>, _overhead: overhead };
-        let slot = Slot::Page { kind: key.kind, offset: key.offset, length: key.length };
-        let replaced = self.budget.lru.lock().insert(self.id, &key.object, slot, value);
+        let value = Value::Decoded { value, _overhead: overhead };
+        let replaced = self.budget.lru.lock().insert(self.id, &key.object, Slot::page::<T>(key), value);
         drop(replaced);
         true
     }
 
-    /// Returns a resident decoded page and touches it in the shared LRU.
+    /// Returns a resident decoded page of family `T` and touches it in the shared LRU.
     pub fn page<T: Cached>(&self, key: &DecodedPageKey) -> Option<Arc<T>> {
-        let slot = Slot::Page { kind: key.kind, offset: key.offset, length: key.length };
-        let value = {
-            let mut lru = self.budget.lru.lock();
-            let node = lru.find(self.id, &key.object, slot)?;
-            lru.touch(node);
-            match lru.value(node) { Some(Value::View { value, .. }) => Arc::clone(value), _ => return None }
-        };
-        value.downcast::<T>().ok()
+        typed(self.decoded(&key.object, Slot::page::<T>(key))?)
     }
 
     /// Single-flight decoded page residency: concurrent callers for the same page share one load.
@@ -861,7 +884,7 @@ impl BufferPool {
         if !self.shares_reads {
             return loader().await;
         }
-        let flight_key = FlightKey::Page(key.clone());
+        let flight_key = FlightKey::Page(Family::of::<T>(), key.clone());
         let lock = self.flight_lock(&flight_key);
         let outcome = {
             let _guard = lock.lock().await;
@@ -881,8 +904,8 @@ impl BufferPool {
     pub fn insert_live<T: Cached>(&self, slot: LiveSlot, value: Arc<T>) -> bool {
         if !self.shares_reads { return false; }
         let Ok(overhead) = self.reserve(live_overhead(&slot)) else { return false };
-        let value = Value::View { value, in_use: in_use_of::<T>, _overhead: overhead };
-        let replaced = self.budget.lru.lock().insert_live(self.id, slot, value);
+        let value = Value::Decoded { value, _overhead: overhead };
+        let replaced = self.budget.lru.lock().insert_live(self.id, Family::of::<T>(), slot, value);
         drop(replaced);
         true
     }
@@ -891,11 +914,11 @@ impl BufferPool {
     pub fn live<T: Cached>(&self, slot: &LiveSlot) -> Option<Arc<T>> {
         let value = {
             let mut lru = self.budget.lru.lock();
-            let node = lru.find_live(self.id, slot)?;
+            let node = lru.find_live(self.id, Family::of::<T>(), slot)?;
             lru.touch(node);
-            match lru.value(node) { Some(Value::View { value, .. }) => Arc::clone(value), _ => return None }
+            lru.value(node)?.decoded()?
         };
-        value.downcast::<T>().ok()
+        typed(value)
     }
 
     /// Finds the highest-generation resident live state strictly below `below_generation` for incremental advance (K-09).
@@ -907,25 +930,24 @@ impl BufferPool {
         declaration_generation: u64,
         below_generation: u64,
     ) -> Option<(u64, Arc<T>)> {
-        let candidate = {
+        let family = Family::of::<T>();
+        let (generation, value) = {
             let mut lru = self.budget.lru.lock();
             let best = lru.live.get(&self.id)?.iter()
-                .filter(|(slot, _)| {
-                    slot.database == database
+                .filter(|((held, slot), _)| {
+                    *held == family
+                        && slot.database == database
                         && slot.table == table
                         && slot.kind == kind
                         && slot.declaration_generation == declaration_generation
                         && slot.live_generation < below_generation
                 })
-                .max_by_key(|(slot, _)| slot.live_generation)
-                .map(|(slot, &node)| (slot.live_generation, node))?;
+                .max_by_key(|((_, slot), _)| slot.live_generation)
+                .map(|((_, slot), &node)| (slot.live_generation, node))?;
             lru.touch(best.1);
-            match lru.value(best.1) {
-                Some(Value::View { value, .. }) => Some((best.0, Arc::clone(value))),
-                _ => None,
-            }
-        }?;
-        candidate.1.downcast::<T>().ok().map(|value| (candidate.0, value))
+            (best.0, lru.value(best.1)?.decoded()?)
+        };
+        Some((generation, typed(value)?))
     }
 
     /// Single-flight live side-index state residency keyed by [`LiveSlot`].
@@ -941,7 +963,7 @@ impl BufferPool {
         if !self.shares_reads {
             return loader().await;
         }
-        let flight_key = FlightKey::Live(slot.clone());
+        let flight_key = FlightKey::Live(Family::of::<T>(), slot.clone());
         let lock = self.flight_lock(&flight_key);
         let outcome = {
             let _guard = lock.lock().await;
@@ -1211,5 +1233,60 @@ mod view_tests {
         assert!(budget.retained_bytes() <= budget.limit_bytes());
         pool.invalidate_live("xtdb", "public.docs");
         assert!(pool.live::<Decoded>(&slot1).is_none() && pool.live::<Decoded>(&slot2).is_none());
+    }
+
+    /// A second residency key family, decoded from the same positions as `Decoded`.
+    struct Other { _reservation: Arc<MemoryReservation>, tag: u8 }
+    impl Cached for Other {}
+
+    #[tokio::test]
+    async fn each_family_holds_its_own_entry_at_one_view_and_one_page() {
+        let budget = CacheBudget::new(40_000, rtdb_effects::system::monotonic());
+        let pool = pool_of(&budget, &[]).await;
+        assert!(cache_view(&pool, "f", VIEW_FILE, 1_000));
+        assert!(pool.view::<Other>(&key("f"), VIEW_FILE).is_none(), "a view of one family is not found under another");
+        let other = Arc::new(Other { _reservation: pool.admit(1_000).unwrap(), tag: 7 });
+        assert!(pool.insert_view(&key("f"), VIEW_FILE, Arc::clone(&other)));
+        assert_eq!(pool.view::<Other>(&key("f"), VIEW_FILE).unwrap().tag, 7);
+        assert!(pool.view::<Decoded>(&key("f"), VIEW_FILE).is_some(), "inserting another family replaces nothing");
+        drop(other);
+
+        let page = DecodedPageKey { kind: 3, object: key("f"), offset: 0, length: 64 };
+        assert!(pool.insert_page(&page, Arc::new(Other { _reservation: pool.admit(500).unwrap(), tag: 9 })));
+        assert!(pool.page::<Decoded>(&page).is_none(), "a page of one family is not found under another");
+        assert_eq!(pool.page::<Other>(&page).unwrap().tag, 9);
+        let loaded = pool.get_or_load_page::<Decoded, (), _, _>(page.clone(), || async {
+            Ok(Arc::new(Decoded { _reservation: pool.admit(500).unwrap(), readers: Arc::new(()) }))
+        }).await.unwrap();
+        assert!(Arc::ptr_eq(&loaded, &pool.page::<Decoded>(&page).unwrap()), "the other family's page does not satisfy this load");
+        assert_eq!(pool.page::<Other>(&page).unwrap().tag, 9);
+        drop(loaded);
+
+        pool.invalidate(&key("f")).await.unwrap();
+        assert!(pool.view::<Decoded>(&key("f"), VIEW_FILE).is_none() && pool.view::<Other>(&key("f"), VIEW_FILE).is_none());
+        assert!(pool.page::<Decoded>(&page).is_none() && pool.page::<Other>(&page).is_none(), "invalidating an object drops every family of it");
+        drop(pool);
+        assert_eq!(budget.retained_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn live_state_lookups_and_predecessors_stay_within_their_family() {
+        let budget = CacheBudget::new(40_000, rtdb_effects::system::monotonic());
+        let pool = pool_of(&budget, &[]).await;
+        let slot = |generation| LiveSlot { database: "xtdb".into(), table: "public.docs".into(), live_generation: generation, kind: "search".into(), declaration_generation: 1 };
+        assert!(pool.insert_live(slot(3), Arc::new(Decoded { _reservation: pool.admit(1_000).unwrap(), readers: Arc::new(()) })));
+        assert!(pool.insert_live(slot(5), Arc::new(Other { _reservation: pool.admit(1_000).unwrap(), tag: 5 })));
+        assert!(pool.live::<Other>(&slot(3)).is_none() && pool.live::<Decoded>(&slot(5)).is_none());
+        let (generation, _) = pool.nearest_live_predecessor::<Decoded>("xtdb", "public.docs", "search", 1, 10).unwrap();
+        assert_eq!(generation, 3, "another family's newer state is not this family's predecessor");
+        let (generation, other) = pool.nearest_live_predecessor::<Other>("xtdb", "public.docs", "search", 1, 10).unwrap();
+        assert_eq!((generation, other.tag), (5, 5));
+        drop(other);
+        assert!(pool.insert_live(slot(3), Arc::new(Other { _reservation: pool.admit(1_000).unwrap(), tag: 3 })));
+        assert!(pool.live::<Decoded>(&slot(3)).is_some() && pool.live::<Other>(&slot(3)).is_some_and(|other| other.tag == 3));
+        pool.invalidate_live("xtdb", "public.docs");
+        assert!(pool.live::<Decoded>(&slot(3)).is_none() && pool.live::<Other>(&slot(3)).is_none() && pool.live::<Other>(&slot(5)).is_none());
+        drop(pool);
+        assert_eq!(budget.retained_bytes(), 0);
     }
 }
