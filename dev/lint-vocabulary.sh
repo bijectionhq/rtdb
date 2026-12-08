@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The build-free landing gate (DEVIATIONS item 12): fails if a segment predecessor is compared directly, if a field a
 # positional encoding may reach is skipped while serializing, on committed conflict markers, on a crate-graph,
-# persisted-name, purity, sealed-unit, root-entrypoint, registers-IAM, proto or schema-family violation, if a Verus
+# persisted-name, purity, sealed-unit, root-entrypoint, proto or schema-family violation, if a Verus
 # area's bindings to source no longer resolve, or if a proof shell or its mutation self-test fails.
 # Runs only under bash: process substitution and [[ ]] below are bash-only, and under sh they print syntax errors
 # while the script still exits 0, silently skipping checks. Re-exec under bash when started by another shell.
@@ -102,10 +102,6 @@ python3 -I -B tools/crate-graph/tools/test_persisted.py || failed=1
 python3 -I -B tools/crate-graph/purity.py --selftest || failed=1
 python3 -I -B tools/crate-graph/sealed.py --selftest || failed=1
 python3 -I -B tools/crate-graph/root_entrypoints.py || failed=1
-
-# Route and name-binding registers stay cell-create for nodes in Rust and Terraform (route-hijack invariant).
-python3 -I -B tools/registers-iam/check.py || failed=1
-python3 -I -B tools/registers-iam/check.py --selftest || failed=1
 
 # Protobuf numbering, reservations, and owner-crate compilation across rust/proto/ and rust/crates/*/proto/.
 python3 -I -B dev/lint-proto-schemas.py || failed=1

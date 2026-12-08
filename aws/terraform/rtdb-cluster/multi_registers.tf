@@ -1,10 +1,12 @@
-# Class-based IAM policy for the cell's registers bucket (Pass C §1.9, §3.6, T45, T46, T47).
+# Class-based IAM policy for the cell's registers bucket (Pass C §1.9, §3.6, T45, T46, T47; Pass O §3.4).
 #
 # Every RTDB register family is declared once in Rust via `rtdb_store::register::RegisterFamily`,
 # whose constructor is the sole key builder emitting:
 #   rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...
 #
-# Terraform never enumerates register families: it writes one statement per (role, scope kind, class).
+# Terraform writes no statement of its own: `rtdb-deploy` renders every role statement and the bucket policy from
+# the grant classes into `registers-policy.json.tftpl` (`rtdb iam-policy`), and `cargo test -p rtdb-deploy` fails when
+# the checked-in template differs from the rendering. Terraform only supplies the deployment's facts.
 # Process self-owned keys (`self`) are confined by the `aws:PrincipalTag/rtdb_node` tag variable.
 # Logkeeper head registers (`head/<pool>/`) and keeper hints (`hint/<cell>/`) remain Logkeeper-owned.
 
@@ -14,192 +16,27 @@ locals {
   multi_cell                     = local.multi_services ? local.multi_config.cell : ""
   multi_node_register_principals = [for key in keys(local.multi_node_units) : aws_iam_role.multi[key].arn]
 
-  # Class-scoped prefixes protected against node CAS/delete (nodes create-only on cell-create, read-only on cell-admin).
-  multi_node_protected_classes = local.multi_services ? [
-    "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-create/*",
-    "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-admin/*",
-  ] : []
+  multi_registers_policy = "${path.module}/registers-policy.json.tftpl"
+  multi_registers_facts = {
+    registers       = local.multi_registers_arn == null ? "" : local.multi_registers_arn
+    cell            = local.multi_cell
+    domain          = local.multi_domain == null ? "" : local.multi_domain
+    pools           = local.multi_pools
+    node_principals = local.multi_node_register_principals
+  }
+  # The cell-wide sections: the control role's statements, its break-glass statement and the bucket policy.
+  multi_registers_cell_policy = jsondecode(templatefile(local.multi_registers_policy, merge(local.multi_registers_facts, { pool = "" })))
 
-  # One grant specification per (role, scope kind, class): no family names anywhere in Terraform.
-  multi_register_statements = { for key, unit in local.multi_units : key => (
-    unit.role == "node" ? [
-      # (node, pool, self): read pool members; write/delete ONLY this process's own self key.
-      {
-        Sid       = "NodePoolSelfRead"
-        Effect    = "Allow"
-        Action    = ["s3:GetObject", "s3:ListBucket"]
-        Resource  = [local.multi_registers_arn, "${local.multi_registers_arn}/rtdb/pool/${unit.pool}/self/*"]
-      },
-      {
-        Sid       = "NodePoolSelfWrite"
-        Effect    = "Allow"
-        Action    = ["s3:PutObject", "s3:DeleteObject"]
-        Resource  = "${local.multi_registers_arn}/rtdb/pool/${unit.pool}/self/*/$${aws:PrincipalTag/rtdb_node}"
-      },
-      # (node, pool, pool-create): read across pools (for Amendment 7 row-deadline adoption), create-only in own pool.
-      {
-        Sid      = "NodePoolCreateRead"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = [for pool in local.multi_pools : "${local.multi_registers_arn}/rtdb/pool/${pool}/pool-create/*"]
-      },
-      {
-        Sid       = "NodePoolCreateWrite"
-        Effect    = "Allow"
-        Action    = "s3:PutObject"
-        Resource  = "${local.multi_registers_arn}/rtdb/pool/${unit.pool}/pool-create/*"
-        Condition = { StringEquals = { "s3:if-none-match" = "*" } }
-      },
-      # (node, pool, pool-mutable): read across pools, conditional create/CAS and delete in own pool.
-      {
-        Sid      = "NodePoolMutableRead"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = [for pool in local.multi_pools : "${local.multi_registers_arn}/rtdb/pool/${pool}/pool-mutable/*"]
-      },
-      {
-        Sid       = "NodePoolMutableWrite"
-        Effect    = "Allow"
-        Action    = ["s3:PutObject", "s3:DeleteObject"]
-        Resource  = "${local.multi_registers_arn}/rtdb/pool/${unit.pool}/pool-mutable/*"
-      },
-      # (node, cell, cell-create): read + create-only (bucket policy denies node CAS and delete).
-      {
-        Sid      = "NodeCellCreateRead"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-create/*"
-      },
-      {
-        Sid       = "NodeCellCreateWrite"
-        Effect    = "Allow"
-        Action    = "s3:PutObject"
-        Resource  = "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-create/*"
-        Condition = { StringEquals = { "s3:if-none-match" = "*" } }
-      },
-      # (node, cell, cell-mutable): read + conditional write/delete.
-      {
-        Sid      = "NodeCellMutableAccess"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-        Resource = "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-mutable/*"
-      },
-      # (node, cell, cell-admin): read-only (control role owns writes).
-      {
-        Sid      = "NodeCellAdminRead"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-admin/*"
-      },
-      # (node, domain, domain-mutable): read + conditional write/delete.
-      {
-        Sid      = "NodeDomainMutableAccess"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-        Resource = "${local.multi_registers_arn}/rtdb/domain/${local.multi_domain}/domain-mutable/*"
-      },
-      # Logkeeper head registers and keeper hints.
-      {
-        Sid      = "NodeKeeperHeadsAndHints"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = concat(
-          [for pool in local.multi_pools : "${local.multi_registers_arn}/head/${pool}/*"],
-          ["${local.multi_registers_arn}/hint/${local.multi_cell}/*"],
-        )
-      },
-      {
-        Sid       = "NodeBucketList"
-        Effect    = "Allow"
-        Action    = "s3:ListBucket"
-        Resource  = local.multi_registers_arn
-        Condition = {
-          StringLike = {
-            "s3:prefix" = [
-              "rtdb/pool/${unit.pool}/*",
-              "rtdb/cell/${local.multi_cell}/*",
-              "rtdb/domain/${local.multi_domain}/*",
-              "hint/${local.multi_cell}/*",
-            ]
-          }
-        }
-      },
-    ] : unit.role == "worker" ? [
-      # (worker, pool, self): read pool members; write/delete ONLY this worker's own self key.
-      {
-        Sid      = "WorkerPoolSelfRead"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:ListBucket"]
-        Resource = [local.multi_registers_arn, "${local.multi_registers_arn}/rtdb/pool/${unit.pool}/self/*"]
-      },
-      {
-        Sid      = "WorkerPoolSelfWrite"
-        Effect   = "Allow"
-        Action   = ["s3:PutObject", "s3:DeleteObject"]
-        Resource = "${local.multi_registers_arn}/rtdb/pool/${unit.pool}/self/*/$${aws:PrincipalTag/rtdb_node}"
-      },
-    ] : [
-      # (ingress, pool/cell): read-only membership and route discovery.
-      {
-        Sid      = "IngressReadDiscovery"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:ListBucket"]
-        Resource = concat(
-          [
-            local.multi_registers_arn,
-            "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-create/*",
-            "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-admin/*",
-          ],
-          [for pool in local.multi_pools : "${local.multi_registers_arn}/rtdb/pool/${pool}/self/*"],
-        )
-      },
-    ]
-  ) }
-
-  multi_control_statements = local.multi_services ? concat([
-    # (control, pool, self): read all pool members; write/delete own self key.
-    {
-      Sid      = "ControlPoolSelfRead"
-      Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:ListBucket"]
-      Resource = concat([local.multi_registers_arn], [for pool in local.multi_pools : "${local.multi_registers_arn}/rtdb/pool/${pool}/self/*"])
-    },
-    {
-      Sid      = "ControlPoolSelfWrite"
-      Effect   = "Allow"
-      Action   = ["s3:PutObject", "s3:DeleteObject"]
-      Resource = "${local.multi_registers_arn}/rtdb/pool/*/self/*/$${aws:PrincipalTag/rtdb_node}"
-    },
-    # (control, cell, cell-admin): full conditional admin access (grant roots).
-    {
-      Sid      = "ControlCellAdminAccess"
-      Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-      Resource = "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-admin/*"
-    },
-    # (control, cell, cell-create): read, conditional write and disposal cleanup (routes, name bindings, evidence).
-    {
-      Sid      = "ControlCellCreateAccess"
-      Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-      Resource = "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-create/*"
-    },
-    # (control, pool, pool-mutable): lifecycle admission receipts and pool metadata across pools.
-    {
-      Sid      = "ControlPoolMutableAccess"
-      Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-      Resource = [for pool in local.multi_pools : "${local.multi_registers_arn}/rtdb/pool/${pool}/pool-mutable/*"]
-    },
-  ], local.multi_control_rebind) : []
+  # One statement list per process unit, rendered for the unit's own pool.
+  multi_register_statements = { for key, unit in local.multi_units : key => jsondecode(templatefile(
+    local.multi_registers_policy, merge(local.multi_registers_facts, { pool = unit.pool == null ? "" : unit.pool }),
+  ))[unit.role] }
 
   # BREAK-GLASS: allows control to delete a pool's domain binding only when explicitly enabled.
-  multi_control_rebind = local.multi_services && var.allow_domain_rebind ? [{
-    Sid      = "BreakGlassDomainRebind"
-    Effect   = "Allow"
-    Action   = "s3:DeleteObject"
-    Resource = [for pool in local.multi_pools : "${local.multi_registers_arn}/rtdb/pool/${pool}/pool-create/rtdb-cell/pool-domain/domain"]
-  }] : []
+  multi_control_statements = local.multi_services ? concat(
+    local.multi_registers_cell_policy.control,
+    var.allow_domain_rebind ? local.multi_registers_cell_policy.control_break_glass : [],
+  ) : []
 }
 
 resource "aws_s3_bucket" "multi_registers" {
@@ -236,49 +73,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "multi_registers" 
 }
 
 resource "aws_s3_bucket_policy" "multi_registers" {
-  count  = local.multi_services ? 1 : 0
-  bucket = aws_s3_bucket.multi_registers[0].id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid       = "DenyInsecureTransport"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = "s3:*"
-        Resource  = [local.multi_registers_arn, "${local.multi_registers_arn}/*"]
-        Condition = { Bool = { "aws:SecureTransport" = "false" } }
-      },
-      # Every RTDB register write and head write must carry either If-None-Match or If-Match.
-      {
-        Sid       = "DenyUnconditionalWrites"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = "s3:PutObject"
-        Resource  = ["${local.multi_registers_arn}/rtdb/*", "${local.multi_registers_arn}/head/*"]
-        Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
-      },
-      {
-        Sid       = "DenyNodeCellProtectedCompareAndSet"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = "s3:PutObject"
-        Resource  = local.multi_node_protected_classes
-        Condition = {
-          ArnEquals = { "aws:PrincipalArn" = local.multi_node_register_principals }
-          Null      = { "s3:if-match" = "false" }
-        }
-      },
-      {
-        Sid       = "DenyNodeCellProtectedDelete"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
-        Resource  = local.multi_node_protected_classes
-        Condition = { ArnEquals = { "aws:PrincipalArn" = local.multi_node_register_principals } }
-      },
-    ]
-  })
+  count      = local.multi_services ? 1 : 0
+  bucket     = aws_s3_bucket.multi_registers[0].id
+  policy     = jsonencode({ Version = "2012-10-17", Statement = local.multi_registers_cell_policy.bucket })
   depends_on = [aws_s3_bucket_public_access_block.multi_registers]
 }
 

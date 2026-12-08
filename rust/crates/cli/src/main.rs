@@ -58,6 +58,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             local_process_protocol: LOCAL_PROCESS_PROTOCOL,
         });
     }
+    if command == "iam-policy" {
+        if arguments.len() > 1 {
+            return Err(usage("iam-policy takes no arguments".into()));
+        }
+        print!("{}", rtdb_deploy::iam::terraform_template());
+        return Ok(());
+    }
     let arguments = Arguments::parse(&command, &arguments[1..])?;
     if arguments.present("local") && matches!(command.as_str(), "node" | "control") {
         use rtdb_host::host_effects::{install_logging, process_environment};

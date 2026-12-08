@@ -1,0 +1,174 @@
+use rtdb_cell::records::{ControlFamily, CreateOnlyScope};
+use rtdb_store::register::{GrantClass, ScopeKind, WriteDiscipline};
+use serde_json::{Value, json};
+
+use super::{CLASSES, Facts, Principal, Reach, Write, concrete, grant, scope_kind, terraform_template};
+
+const REGISTERS: &str = "arn:aws:s3:::cell-reg";
+
+fn facts(pool: Option<&str>) -> Facts {
+    Facts {
+        registers: REGISTERS.into(),
+        cell: "c1".into(),
+        domain: "d1".into(),
+        pools: vec!["p1".into(), "p2".into()],
+        pool: pool.map(Into::into),
+        node_principals: vec!["arn:aws:iam::1:role/rtdb.c1.p1.node".into(), "arn:aws:iam::1:role/rtdb.c1.p2.node".into()],
+    }
+}
+
+fn section(pool: Option<&str>, name: &str) -> Vec<Value> {
+    concrete(&facts(pool))[name].as_array().expect("a statement list").clone()
+}
+
+fn statement(statements: &[Value], sid: &str) -> Value {
+    statements.iter().find(|statement| statement["Sid"] == sid).unwrap_or_else(|| panic!("no statement {sid}")).clone()
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    match value {
+        Value::String(one) => vec![one.clone()],
+        Value::Array(many) => many.iter().map(|one| one.as_str().expect("a string").to_owned()).collect(),
+        other => panic!("not a string or list: {other}"),
+    }
+}
+
+fn cell_create() -> String {
+    format!("{REGISTERS}/rtdb/cell/c1/cell-create/*")
+}
+
+#[test]
+fn route_and_name_binding_are_cell_create_only() {
+    for family in [ControlFamily::Route, ControlFamily::NameBinding] {
+        let declaration = family.declaration();
+        assert_eq!((declaration.scope_kind(), declaration.grant_class()), (ScopeKind::Cell, GrantClass::CellCreateOnly), "{family:?}");
+        assert!(family.key("c1", &["k"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-create/"), "{family:?}");
+    }
+}
+
+#[test]
+fn a_cell_create_only_declaration_is_structurally_cell_create() {
+    for discipline in [WriteDiscipline::CreateOnly, WriteDiscipline::CreateThenDelete, WriteDiscipline::Cas, WriteDiscipline::CasThenDelete] {
+        let declaration = ControlFamily::create_only(CreateOnlyScope::Cell, discipline, "probe", 1);
+        assert_eq!((declaration.scope_kind(), declaration.grant_class()), (ScopeKind::Cell, GrantClass::CellCreateOnly));
+    }
+}
+
+#[test]
+fn every_control_family_class_is_rendered_under_its_own_scope_kind() {
+    for family in ControlFamily::ALL {
+        let declaration = family.declaration();
+        assert!(CLASSES.contains(&declaration.grant_class()), "{family:?}");
+        assert_eq!(scope_kind(declaration.grant_class()), declaration.scope_kind(), "{family:?}");
+    }
+}
+
+#[test]
+fn every_grant_reaches_scopes_its_class_has() {
+    for principal in Principal::ALL {
+        for class in CLASSES {
+            let grant = grant(principal, class);
+            let reaches = grant.read.into_iter().chain(grant.write.map(|(_, reach)| reach));
+            for reach in reaches {
+                assert_eq!(reach == Reach::Scope, scope_kind(class) != ScopeKind::Pool, "{principal:?} {class:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_node_writes_cell_create_only_with_if_none_match() {
+    let node = section(Some("p1"), "node");
+    let write = statement(&node, "NodeCellCreateWrite");
+    assert_eq!(write["Effect"], "Allow");
+    assert_eq!(strings(&write["Action"]), ["s3:PutObject"]);
+    assert_eq!(strings(&write["Resource"]), [cell_create()]);
+    assert_eq!(write["Condition"], json!({"StringEquals": {"s3:if-none-match": "*"}}));
+    assert_eq!(grant(Principal::Node, GrantClass::CellCreateOnly).write, Some((Write::CreateOnly, Reach::Scope)));
+}
+
+#[test]
+fn no_other_node_statement_allows_a_write_or_delete_over_cell_create() {
+    let probe = format!("{REGISTERS}/rtdb/cell/c1/cell-create/rtdb-cell/route/00/probe");
+    for statement in section(Some("p1"), "node") {
+        if statement["Sid"] == "NodeCellCreateWrite" || statement["Effect"] != "Allow" {
+            continue;
+        }
+        let writes = strings(&statement["Action"]).iter().any(|action| !matches!(action.as_str(), "s3:GetObject" | "s3:ListBucket" | "s3:HeadObject"));
+        let covers = strings(&statement["Resource"]).iter().any(|resource| covers(resource, &probe));
+        assert!(!(writes && covers), "{statement}");
+    }
+}
+
+/// Whether the IAM resource pattern `pattern` (`*` matches any run of characters) matches `key`.
+fn covers(pattern: &str, key: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = key.strip_prefix(first) else { return false };
+    let parts = parts.collect::<Vec<_>>();
+    for (index, part) in parts.iter().enumerate() {
+        if index + 1 == parts.len() {
+            return rest.ends_with(part);
+        }
+        let Some(at) = rest.find(part) else { return false };
+        rest = &rest[at + part.len()..];
+    }
+    rest.is_empty()
+}
+
+#[test]
+fn the_bucket_denies_node_compare_and_set_and_delete_over_cell_create_and_cell_admin() {
+    let bucket = section(None, "bucket");
+    let principals = json!(facts(None).node_principals);
+    let cas = statement(&bucket, "DenyNodeProtectedCompareAndSet");
+    assert_eq!((cas["Effect"].clone(), cas["Principal"].clone()), (json!("Deny"), json!("*")));
+    assert_eq!(strings(&cas["Action"]), ["s3:PutObject"]);
+    assert_eq!(cas["Condition"], json!({"ArnEquals": {"aws:PrincipalArn": principals}, "Null": {"s3:if-match": "false"}}));
+    let delete = statement(&bucket, "DenyNodeProtectedDelete");
+    assert_eq!((delete["Effect"].clone(), delete["Principal"].clone()), (json!("Deny"), json!("*")));
+    assert_eq!(strings(&delete["Action"]), ["s3:DeleteObject", "s3:DeleteObjectVersion"]);
+    assert_eq!(delete["Condition"], json!({"ArnEquals": {"aws:PrincipalArn": principals}}));
+    for denied in [&cas, &delete] {
+        let resources = strings(&denied["Resource"]);
+        assert!(resources.contains(&cell_create()), "{denied}");
+        assert!(resources.contains(&format!("{REGISTERS}/rtdb/cell/c1/cell-admin/*")), "{denied}");
+        assert!(!resources.iter().any(|resource| resource.contains("cell-mutable") || resource.contains("pool-mutable")), "{denied}");
+    }
+}
+
+#[test]
+fn the_bucket_denies_every_unconditional_register_or_head_put() {
+    let deny = statement(&section(None, "bucket"), "DenyUnconditionalWrites");
+    assert_eq!(strings(&deny["Resource"]), [format!("{REGISTERS}/rtdb/*"), format!("{REGISTERS}/head/*")]);
+    assert_eq!(deny["Condition"], json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}));
+}
+
+#[test]
+fn a_worker_writes_only_its_own_member_key() {
+    let worker = section(Some("p1"), "worker");
+    assert_eq!(worker.len(), 2, "{worker:?}");
+    let write = statement(&worker, "WorkerPoolSelfWrite");
+    assert_eq!(strings(&write["Resource"]), [format!("{REGISTERS}/rtdb/pool/p1/self/*/${{aws:PrincipalTag/rtdb_node}}")]);
+}
+
+#[test]
+fn ingress_only_reads() {
+    for statement in section(None, "ingress") {
+        assert!(strings(&statement["Action"]).iter().all(|action| matches!(action.as_str(), "s3:GetObject" | "s3:ListBucket")), "{statement}");
+    }
+}
+
+#[test]
+fn the_break_glass_statement_deletes_exactly_each_pools_domain_binding() {
+    let rebind = statement(&section(None, "control_break_glass"), "BreakGlassDomainRebind");
+    let expected = ["p1", "p2"].map(|pool| format!("{REGISTERS}/{}", ControlFamily::PoolDomain.key(pool, &["domain"]).unwrap().as_str()));
+    assert_eq!(strings(&rebind["Resource"]), expected);
+    assert_eq!(strings(&rebind["Action"]), ["s3:DeleteObject"]);
+}
+
+#[test]
+fn the_terraform_template_is_the_rendered_policy() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../aws/terraform/rtdb-cluster/registers-policy.json.tftpl");
+    let checked_in = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    assert_eq!(checked_in, terraform_template(), "regenerate with `rtdb iam-policy > aws/terraform/rtdb-cluster/registers-policy.json.tftpl`");
+}

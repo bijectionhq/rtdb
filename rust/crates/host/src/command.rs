@@ -43,7 +43,8 @@ Usage: rtdb --build-info\n\
        rtdb move IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
        rtdb drain IDENTITY --node ADDR\n\
        rtdb source-credential --config FILE --name NAME --credential-file FILE [--local]\n\
-       rtdb due-signing-key --registers REGISTERS --config FILE --cell CELL --pool POOL --version N [--local]\n\n\
+       rtdb due-signing-key --registers REGISTERS --config FILE --cell CELL --pool POOL --version N [--local]\n\
+       rtdb iam-policy\n\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
 REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\

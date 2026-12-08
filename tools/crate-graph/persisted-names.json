@@ -1519,6 +1519,8 @@
    "erase-progress/",
    "family/",
    "final-retirement/",
+   "head/",
+   "hint/",
    "intents/",
    "keeper/",
    "keys/",

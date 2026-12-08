@@ -4479,6 +4479,7 @@ version = "0.1.0"
 dependencies = [
  "rtdb-budget",
  "rtdb-cell",
+ "rtdb-deploy",
  "rtdb-edge",
  "rtdb-effects",
  "rtdb-format",
@@ -4590,6 +4591,15 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-deploy"
+version = "0.1.0"
+dependencies = [
+ "rtdb-cell",
+ "rtdb-store",
+ "serde_json",
 ]
 
 [[package]]

@@ -99,6 +99,7 @@ logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev =
 logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
 keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
 rtdb-cell = { path = "rust/crates/cell" }
+rtdb-deploy = { path = "rust/crates/deploy" }
 rtdb-edge = { path = "rust/crates/edge" }
 rtdb-text = { path = "rust/crates/text" }
 rtdb-search = { path = "rust/crates/search" }
