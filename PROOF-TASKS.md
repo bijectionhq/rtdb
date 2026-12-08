@@ -2361,7 +2361,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass E: suspension admission keyed on the request kind (ox-assembly)
 
-- status: claimed RT-C 2026-12-08T05:02Z (was: open, proof-text re-point only; no law is weakened).
+- status: written c4b7e42301 (RT-C: `RTDB.Writer.SuspensionKind` (a)-(e) with thirteen controls; the shell rules and mutants are the source commits' in `shells/suspension.json`; the lowering's kind preservation and an `Adds` condition's non-emptiness are premises; files 1 and 2 re-pointed, and `RTDB.Writer.Suspension` drops the retired `erasure_only` model)
+- finding (RT-C): the wake rule is stricter than `transact_kind`: a submit with no primary mutation whose alternative (a guard condition) erases only is the erasure kind at the writer, yet `submit_frame_erases_only` requires a primary mutation, so such a first submit does not wake a parked suspended database (`Controls.an_erasure_with_no_primary_mutation_does_not_wake`). Safe (nothing writes), but it is an erasure a suspension refuses; aligning `submit_frame_erases_only` with `all_ops` non-empty would close it.
 - cause: `Transact::erasure_only` and `ResolvedTransact::writes_beyond_erasure` are deleted (pass E §141): `WriteView::admit` admits a `Transact` as `RequestKind::Write` only, and suspension admits exactly `RequestKind::Erasure`.
   The per-effect classification moved to `rtdb_tx::log_entry::effect_commits_beyond_erasure`, which `commits_beyond_erasure` applies to each record.
 - files:
