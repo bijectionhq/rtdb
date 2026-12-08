@@ -547,7 +547,8 @@ pub fn predicate_table(entry: &Entry) -> Result<&TableRef> {
 }
 
 /// Writes `issuer`'s entry for its erase at `position` through `sealing`, a writer under a publication keyring of the
-/// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes.
+/// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes, and a
+/// writer that races another to the entry adopts the one sealed first, its own bound and scope unwritten.
 /// `erased` names each subject with its erase's event ordinal; a subject erased twice in the transaction keeps the
 /// later. `versions` names each version an erase by unit erased exactly, by its system time and event ordinal.
 #[allow(clippy::too_many_arguments)]
@@ -584,8 +585,11 @@ pub async fn write(
     let scope = scope.iter().map(|database| *database.as_bytes()).collect();
     let inflight_micros = u64::try_from(inflight.duration().as_micros()).map_err(corrupt)?;
     ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, predicate, source_cursor, inflight_micros }, &mut bytes).map_err(corrupt)?;
-    put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await?;
-    Ok(())
+    match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
+        // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
+        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Passive: one database's read of its lineage chain's erase ledgers (IDEAL §4), each ledger's erases cached by its
@@ -823,6 +827,26 @@ mod tests {
             rtdb_unit_store::collection::EraseUploads::new(Arc::clone(raw) as Arc<dyn ObjectStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)
+    }
+
+    #[tokio::test]
+    async fn a_racing_entry_write_adopts_the_entry_sealed_first() {
+        let (raw, units) = sealed_store().await;
+        let (issuer, forked) = (Uuid::from_u128(40), Uuid::from_u128(41));
+        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let erased = [(TableRef::new("public", "docs"), Iid([1; 16]), 0)];
+        let first = EraseInflight::DEFAULT;
+        let racing = EraseInflight::recorded(Duration::from_secs(2 * 60 * 60)).unwrap();
+        write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[], &[issuer], None, None, first)
+            .await.unwrap();
+        keys.publish().await.unwrap();
+        write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[], &[issuer, forked], None, None, racing)
+            .await.unwrap();
+
+        let standing = entry(units.as_ref(), "test", issuer, 5).await.unwrap();
+        assert_eq!(standing.scope(), vec![issuer]);
+        assert_eq!(standing.inflight().unwrap(), first);
+        assert_eq!((standing.t_e, standing.erase_by), (Timestamp(50), Timestamp(90)));
     }
 
     #[tokio::test]

@@ -33,6 +33,7 @@ entity UnitErase {
     whole_rows_erased: Integer
     survivors_put_back: Integer
     ledger_written: Boolean
+    first_entry_stands: Boolean
 
     invariant IssuedAtFamilyRoot {
         -- An erase by unit is issued only at the root of its fork family.
@@ -158,6 +159,16 @@ rule LedgerCarriesExactVersions {
     when: UnitEraseCommitted(erase)
     ensures:
         erase.ledger_written = true
+}
+
+rule LedgerEntryCreateOnly {
+    -- An erase's ledger entry is sealed create-only.
+    -- A writer that races another to the entry, such as a recovering writer and the one it replaced, adopts the entry sealed first, its own bound and scope unwritten.
+    -- Every read of the erase, its status and receipt among them, takes the admission time, legal deadline, in-flight bound and scope from that one entry.
+    -- The erase job's progress facts are sealed create-only under the digest of their value, so a racing pass that records a fact again leaves the first standing.
+    when: LedgerEntryRaced(erase)
+    ensures:
+        erase.first_entry_stands = true
 }
 
 rule PurgeLeavesTombstones {
