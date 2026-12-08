@@ -95,7 +95,10 @@ fn declaration(change: wire::Declaration) -> tx::Declaration {
         wire::Declaration::Visibility { column } => tx::Declaration::Visibility(meta::Visibility { column }),
         wire::Declaration::SingleLabelPerTx => tx::Declaration::SingleLabelPerTx,
         wire::Declaration::Erasable => tx::Declaration::Erasable,
-        wire::Declaration::History(access) => tx::Declaration::History(access),
+        wire::Declaration::History(access) => tx::Declaration::History(match access {
+            wire::HistoryAccess::Current => meta::HistoryAccess::Current,
+            wire::HistoryAccess::Archive => meta::HistoryAccess::Archive,
+        }),
     }
 }
 
@@ -123,11 +126,11 @@ fn native_request_preserves_erase_and_alternate_operations() {
     assert!(Arc::ptr_eq(transaction.request_memory.as_ref().unwrap(), &reservation));
 
     assert!(matches!(
-        declaration(wire::Declaration::History(meta::HistoryAccess::Archive)),
+        declaration(wire::Declaration::History(wire::HistoryAccess::Archive)),
         tx::Declaration::History(meta::HistoryAccess::Archive)
     ));
     assert!(matches!(
-        declaration(wire::Declaration::History(meta::HistoryAccess::Current)),
+        declaration(wire::Declaration::History(wire::HistoryAccess::Current)),
         tx::Declaration::History(meta::HistoryAccess::Current)
     ));
 }

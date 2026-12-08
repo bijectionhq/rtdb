@@ -5288,7 +5288,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-effects",
- "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-history",
  "rtdb-keys",

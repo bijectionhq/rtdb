@@ -6,7 +6,7 @@ use {
     rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_tx::transact::{ValidTime, ValidTimeBound},
     rtdb_keys::claims::Claim,
-    rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, Op, RankedIndexKind, Row, Transact, Version, When, Window}},
+    rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, Op, RankedIndexKind, Row, Transact, Version, When, Window}},
 };
 use tonic::Status;
 
@@ -240,8 +240,8 @@ fn declaration(
             Change::SingleLabelPerTx(_) => Declaration::SingleLabelPerTx,
             Change::Erasable(_) => Declaration::Erasable,
             Change::History(value) => match proto::HistoryAccess::try_from(value) {
-                Ok(proto::HistoryAccess::Current) => Declaration::History(rtdb_fold_persisted::meta::HistoryAccess::Current),
-                Ok(proto::HistoryAccess::Archive) => Declaration::History(rtdb_fold_persisted::meta::HistoryAccess::Archive),
+                Ok(proto::HistoryAccess::Current) => Declaration::History(HistoryAccess::Current),
+                Ok(proto::HistoryAccess::Archive) => Declaration::History(HistoryAccess::Archive),
                 _ => return Err(error::incorrect("History access requires Current or Archive")),
             },
         },
@@ -579,11 +579,11 @@ mod tests {
         let change = |value: proto::HistoryAccess| Some(proto::declare::Change::History(value as i32));
         assert!(matches!(
             declaration(&table, change(proto::HistoryAccess::Current), &memory).unwrap(),
-            Declaration::History(rtdb_fold_persisted::meta::HistoryAccess::Current)
+            Declaration::History(HistoryAccess::Current)
         ));
         assert!(matches!(
             declaration(&table, change(proto::HistoryAccess::Archive), &memory).unwrap(),
-            Declaration::History(rtdb_fold_persisted::meta::HistoryAccess::Archive)
+            Declaration::History(HistoryAccess::Archive)
         ));
         assert_eq!(
             declaration(&table, change(proto::HistoryAccess::Unspecified), &memory).unwrap_err().code(),

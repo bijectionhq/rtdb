@@ -89,7 +89,14 @@ pub enum Declaration {
     Visibility { column: String },
     SingleLabelPerTx,
     Erasable,
-    History(rtdb_fold_persisted::meta::HistoryAccess),
+    History(HistoryAccess),
+}
+
+/// A table's declared history readability, as a native request states it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryAccess {
+    Current,
+    Archive,
 }
 
 pub enum RankedIndexKind {

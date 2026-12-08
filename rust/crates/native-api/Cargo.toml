@@ -17,7 +17,6 @@ rtdb-history.workspace = true
 rtdb-log.workspace = true
 rtdb-session.workspace = true
 rtdb-trust.workspace = true
-rtdb-fold-persisted.workspace = true
 rtdb-tx.workspace = true
 rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

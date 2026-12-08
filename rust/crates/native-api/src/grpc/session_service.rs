@@ -9,13 +9,13 @@ use arrow_flight::FlightData;
 use bytes::Bytes;
 use futures::Stream;
 use prost::Message;
-use rtdb_auth::{LabelCoverage, Right};
+use rtdb_auth::Right;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::connection::Caller;
 use rtdb_session::host::SessionHost;
 use rtdb_session::node_runtime::Database;
-use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, ROW_VISIBILITY, StatementRead, query_arguments::ReadPlanCache};
+use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, query_arguments::ReadPlanCache};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use uuid::Uuid;
@@ -188,35 +188,6 @@ impl NativeSessionService {
     ) -> Result<Admitted<'a>, Status> {
         rtdb_session::admit(&call.caller, database, right, self.host.node(), &call.cancellation)
             .map_err(error::anomaly)
-    }
-
-    pub(crate) async fn wire_context_at_read(
-        &self,
-        call: &NativeCall,
-        database: &Arc<Database>,
-        read: rtdb_fold_persisted::read::AdmittedRead,
-        clock: rtdb_value::instant_text::Instant,
-        reader_scope: rtdb_session::ReaderScope,
-    ) -> Result<StatementRead, Status> {
-        if matches!(call.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
-            return Err(error::unsupported(ROW_VISIBILITY));
-        }
-        let context = call
-            .cancellation
-            .run_until_cancelled(self.host.node().wire_query_context_at_read(
-                &call.database,
-                call.caller.principal.as_ref(),
-                read,
-                clock,
-                reader_scope,
-                &call.cancellation,
-            ))
-            .await
-            .ok_or_else(crate::flight::error::cancelled)
-            .map_err(error::map_status)?
-            .map_err(error::anomaly)?;
-        self.check_attachment(call, database)?;
-        Ok(context)
     }
 
     pub(crate) fn check_attachment(&self, call: &NativeCall, database: &Arc<Database>) -> Result<(), Status> {

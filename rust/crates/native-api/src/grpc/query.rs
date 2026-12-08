@@ -5,13 +5,13 @@ use std::sync::Arc;
 use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
 use prost::Message;
-use rtdb_auth::Right;
+use rtdb_auth::{LabelCoverage, Right};
 use rtdb_cell::database_handle::{read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
 use rtdb_columnar::FundedBatch;
 use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
-    Admitted, AdmittedQuery, ReaderScope, ResultCursor, StatementRead,
+    Admitted, AdmittedQuery, ROW_VISIBILITY, ReaderScope, ResultCursor, StatementRead,
     node_runtime::Database,
     query_arguments::QueryArguments,
     restart::{ReadRestarts, after_delivery},
@@ -501,9 +501,24 @@ impl NativeSessionService {
         } else {
             let clock = if exact { cut } else { clock };
             shared_plans = Some(self.host.shared_plans().clone());
-            let context = self
-                .wire_context_at_read(call, &database, read, clock.into(), reader_scope)
-                .await?;
+            if matches!(call.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
+                return Err(error::unsupported(ROW_VISIBILITY));
+            }
+            let context = call
+                .cancellation
+                .run_until_cancelled(self.host.node().wire_query_context_at_read(
+                    &call.database,
+                    call.caller.principal.as_ref(),
+                    read,
+                    clock.into(),
+                    reader_scope,
+                    &call.cancellation,
+                ))
+                .await
+                .ok_or_else(crate::flight::error::cancelled)
+                .map_err(error::map_status)?
+                .map_err(error::anomaly)?;
+            self.check_attachment(call, &database)?;
             (context, clock)
         };
         let page = PageToken {
