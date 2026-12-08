@@ -1781,6 +1781,50 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_s_slot_ledger_the_participant_hold_and_the_installed_end(self):
+        shell = "slot-ledger"
+        held = "let held = state.slots.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    "
+        for law, original, replacement in (
+            ("a participant's Slot is due only once no lower version of its stream is outstanding, and its ending only once nothing is outstanding and may_end holds, at a fresh version",
+             "outstanding.range(..slot).next().is_some()", "false"),
+            ("a committed Settle is admitted only with every participant's Slot in the log and none failed",
+             "open.failed || open.slotted.len() != open.holds.len() || !shares_known", "open.failed || !shares_known"),
+            ("a refused or lost Slot fails its slot", "open.failed = true;", "open.failed = false;"),
+            ("the installed end folds the Settles read back from the coordinator's stream before it voids the rest",
+             "state.slots.landed(coordinator, &frame.record);", "drop(frame);"),
+            ("a held shard is granted no batch", held + "let grants = match",
+             held.replace("state.slots.holds(ask.shard)", "false") + "let grants = match"),
+            ("a held coordinator is granted no slot", held + "let grant = match",
+             held.replace("state.slots.holds(ask.shard)", "false") + "let grant = match"),
+            ("a participant's ending may land only once its slot is decided and every lower slot it holds has ended on it",
+             "\n            && !self.open.range(..slot).any(|(_, open)| open.holds.contains_key(&shard) && !open.ended.contains(&shard))", ""),
+            ("a slot is decided once, and its decision owes every participant that has not ended it its ending",
+             "self.open.get_mut(&slot).filter(|open| open.end.is_none()) else { return };", "self.open.get_mut(&slot) else { return };"),
+            ("the installed end voids every undecided slot of the coordinator's fenced epochs",
+             "open.coordinator_epoch < epoch", "open.coordinator_epoch <= epoch"),
+            ("an ending is an Apply of the participant's share only for a committed slot whose Settle named it, else a Void",
+             "(Some(SlotEnd::Committed), Some(share))", "(_, Some(share))"),
+            ("a participant is complete through a version only once no slot at or below it holds it unended",
+             "let slotted = state.slots.open_through(shard, through);", "let slotted = false;"),
+            ("a participant is complete through a version only once no slot at or below it holds it unended",
+             "&& !state.slots.open_through(shard, v)", ""),
+            ("a writer appends no Slot, Apply or Void, and a Settle only for its undecided open slot, as its coordinator under the epoch its Slots name, at the version after it",
+             "|| slot.checked_add(1) != Some(version.0)", ""),
+            ("a reseated home decides each slot by the Settle its log holds, voids every other and owes every unended participant its ending",
+             "ledger.decide(slot, SlotEnd::Voided, &[]);", "drop(slot);"),
+            ("home admits a frame only above its stream's last frame and at a version outstanding to the stream",
+             "if previous.is_some_and(|previous| frame.version <= previous) {", "if false {"),
+            ("a writer's own frames pass the slot ledger's admission; only home's frames on a participant's behalf skip it",
+             "state.slots.admit(batch.shard, batch.epoch, frame.version, &frame.record)", "{ let _ = frame; Ok(()) }"),
+            ("a fence installs the fenced coordinator's end under the new epoch once its Place committed",
+             "self.install_end(shard, next).await?;", ""),
+            ("a resumed home rebuilds its slot ledger from the log's cross-shard records in version order",
+             "resume.slots = SlotLedger::resumed(&cross);", "resume.slots = SlotLedger::default();"),
+            ("an idle participant folds what home appended on its behalf",
+             "head > writer.stream_through()", "head > Version(u64::MAX)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_lost_or_refused_cross_shard_ending(self):
         shell = "lost-ending"
         refused = "a refused ending is owed again at once at most IMMEDIATE_RETRIES times in a row, and a lost one waits for the read back"

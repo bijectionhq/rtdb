@@ -127,7 +127,7 @@ theorem a_landed_ending_is_found (stream : List Frame) (after : Nat) (ending : F
   rw [List.any_eq_true]
   exact ⟨ending, landed, by simp [aboveHead, isEnding]⟩
 
-theorem no_ending_is_found_where_nothingEndslanded (stream : List Frame) (after : Nat)
+theorem no_ending_is_found_where_none_landed (stream : List Frame) (after : Nat)
     (nothingEnds : ∀ f ∈ stream, f.endsSlot = false) : foundAbove stream after = false := by
   unfold foundAbove
   rw [List.any_eq_false]
