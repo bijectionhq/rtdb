@@ -4847,6 +4847,25 @@ class ShellTests(unittest.TestCase):
             ("if false {\n                    return Ok(true);",),
         )
 
+    def test_a_suspended_database_held_for_erase_answers_suspended_never_not_here(self):
+        law = "a suspended database held for erase answers suspended, never NotHere"
+        for original, replacement in (
+            # The defect: a held erase-only seat answers any other use as not held, which ingress maps to NotHere;
+            ("return Some(Err(suspended.clone()));", "return None;"),
+            # the refusal is swallowed on its way out of the holding;
+            ("Ok(Some(InUse { residency: self.me.clone(), db_id, attachment: entered? }))",
+             "Ok(entered.ok().map(|attachment| InUse { residency: self.me.clone(), db_id, attachment }))"),
+            # or the seat forgets that it is erase-only.
+            ("let erase_only = admission.require_unsuspended(&won_db).err();", "let erase_only = None::<Anomaly>;"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+        law = "ingress answers a held erase-only seat's suspended refusal, never NotHere"
+        for original, replacement in (
+            ("if let Some(target) = local()? { return Ok(target); }", "if let Some(target) = local().ok().flatten() { return Ok(target); }"),
+            ("Verdict::Accept { .. } => local()?.ok_or_else(not_held),", "Verdict::Accept { .. } => local().ok().flatten().ok_or_else(not_held),"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+
     def test_a_suspended_submit_exchange_wakes_for_erasure_only_on_an_erase_only_first_submit(self):
         law = "a suspended submit exchange wakes for erasure only on an erase-only first submit"
         for original, replacement in (

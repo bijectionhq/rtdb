@@ -48,7 +48,8 @@
         "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "the new writer uses its sampled admission": "database\\.open_writer_with_grant\\(won,\\s+SeatGrant::from_admission\\(admission\\)\\)\\.await\\?;"
+        "the new writer uses its sampled admission": "database\\.open_writer_with_grant\\(won,\\s+SeatGrant::from_admission\\(admission\\)\\)\\.await\\?;",
+        "a suspended database held for erase answers suspended, never NotHere": "if let Some\\(suspended\\) = &tenancy\\.erase_only\\s+&& !matches!\\(kind, WakeKind::Erasure\\)\\s+\\{\\s+return Some\\(Err\\(suspended\\.clone\\(\\)\\)\\);\\s+\\}[\\s\\S]*?Ok\\(Some\\(InUse \\{ residency: self\\.me\\.clone\\(\\), db_id, attachment: entered\\? \\}\\)\\)[\\s\\S]*?let erase_only = admission\\.require_unsuspended\\(&won_db\\)\\.err\\(\\);"
       }
     },
     {
@@ -314,6 +315,14 @@
       ],
       "require": {
         "a submit frame erases only when every mutation of either branch erases": "pub\\s+fn\\s+submit_frame_erases_only\\(frame:\\s+&FlightData\\)\\s+->\\s+bool\\s+\\{\\s+let\\s+Ok\\(request\\)\\s+=\\s+decode_control::<proto::SubmitRequest>\\(frame\\.clone\\(\\)\\)\\s+else\\s+\\{\\s+return\\s+false\\s+\\};\\s+let\\s+erases\\s+=\\s+\\|mutation:\\s+&proto::Mutation\\|\\s+matches!\\(mutation\\.op,\\s+Some\\(proto::mutation::Op::Erase\\(_\\)\\)\\);\\s+let\\s+\\(adds,\\s+on_false\\)\\s+=\\s+match\\s+&request\\.alternative\\s+\\{\\s+Some\\(alternative\\)\\s+=>\\s+\\(matches!\\(alternative\\.condition,\\s+Some\\(proto::alternative::Condition::Adds\\(_\\)\\)\\),\\s+alternative\\.on_false\\.as_slice\\(\\)\\),\\s+None\\s+=>\\s+\\(false,\\s+&\\[\\]\\[\\.\\.\\]\\),\\s+\\};\\s+!adds\\s+&&\\s+!request\\.mutations\\.is_empty\\(\\)\\s+&&\\s+request\\.mutations\\.iter\\(\\)\\.chain\\(on_false\\)\\.all\\(erases\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/mover.rs"
+      ],
+      "require": {
+        "ingress answers a held erase-only seat's suspended refusal, never NotHere": "if let Some\\(target\\) = local\\(\\)\\? \\{ return Ok\\(target\\); \\}[\\s\\S]*?Verdict::Accept \\{ \\.\\. \\} => local\\(\\)\\?\\.ok_or_else\\(not_held\\),"
       }
     }
   ]

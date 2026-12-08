@@ -47,11 +47,11 @@ impl Mover {
     pub async fn adapter_writer(
         &self, db_id: DatabaseId, origin: AdapterOrigin, wake: WakeKind,
     ) -> Result<AdapterWriter> {
-        let local = || self.residency.use_holding_for(db_id, wake).map(|hold| AdapterWriter::Local {
+        let local = || Ok::<_, Anomaly>(self.residency.use_holding_for(db_id, wake)?.map(|hold| AdapterWriter::Local {
             catalog: peer::catalog_name(db_id),
             hold,
-        });
-        if let Some(target) = local() { return Ok(target); }
+        }));
+        if let Some(target) = local()? { return Ok(target); }
         let AdapterOrigin::Client { proof, remote } = origin else { return Err(not_held()); };
         let verdict = if let Some(writer) = self.residency.cell().remote_writer(Db(db_id.uuid())).await?
             && let Some(to) = self.presence.node_of(writer).await
@@ -61,7 +61,7 @@ impl Mover {
             self.residency.wake(db_id, wake).await?
         };
         match verdict {
-            Verdict::Accept { .. } => local().ok_or_else(not_held),
+            Verdict::Accept { .. } => local()?.ok_or_else(not_held),
             Verdict::Redirect { to: Some(NodeRef { node, addr: Some(addr) }) } => {
                 let (answer, stream, peer) = self.dialer.request(&addr, &Request::Adapter {
                     proof, client_addr: remote,

@@ -35,7 +35,9 @@ pub(super) const JOB_BACKSTOP: u32 = 20;
 /// One attachment serving requests on this node.
 struct Tenancy {
     serving: Arc<DatabaseHandle>,
-    transient_erase: bool,
+    /// A transient erase-only seat while suspended (Amendment 8), with the `rtdb/suspended` refusal every other use of
+    /// it answers: never `NotHere`, so a caller retries for erasure.
+    erase_only: Option<Anomaly>,
     last_used: Instant,
     usage: Usage,
     /// When the writer tick visits it next; kept in step with [`Tenancies::deadlines`].
@@ -115,15 +117,21 @@ impl Tenancies {
         Some(tenancy)
     }
 
-    fn enter(&mut self, db_id: DatabaseId, now: Instant, kind: WakeKind) -> Option<Weak<DatabaseHandle>> {
+    /// Enters `db_id` for a use of `kind`: `None` when it is not held here (or is handed off or parking), and the
+    /// suspended refusal when it is held only for erasure and `kind` is not an erase.
+    fn enter(&mut self, db_id: DatabaseId, now: Instant, kind: WakeKind) -> Option<Result<Weak<DatabaseHandle>>> {
         let tenancy = self.held.get_mut(&db_id)?;
-        if tenancy.transient_erase && !matches!(kind, WakeKind::Erasure) { return None; }
+        if let Some(suspended) = &tenancy.erase_only
+            && !matches!(kind, WakeKind::Erasure)
+        {
+            return Some(Err(suspended.clone()));
+        }
         if handed_off(&tenancy.serving) { return None; }
         let Usage::Serving(requests) = &mut tenancy.usage else { return None };
         *requests += 1;
         tenancy.last_used = now;
         self.requests += 1;
-        Some(Arc::downgrade(&tenancy.serving))
+        Some(Ok(Arc::downgrade(&tenancy.serving)))
     }
 
     fn leave(&mut self, db_id: DatabaseId, attachment: &Weak<DatabaseHandle>, now: Instant) -> Option<(Arc<DatabaseHandle>, bool)> {
@@ -134,7 +142,7 @@ impl Tenancies {
         tenancy.last_used = now;
         self.requests -= 1;
         let serving = Arc::clone(&tenancy.serving);
-        let transient_erase = tenancy.transient_erase;
+        let transient_erase = tenancy.erase_only.is_some();
         if transient_erase && *requests == 0 {
             self.deadlines.schedule(db_id, &mut tenancy.due, now);
         }
@@ -332,14 +340,14 @@ impl Residency {
 
     /// Marks the database `db_id` in use for an operation, if this node writes it.
     /// A database storage's adapter handoff withdrew ([`handed_off`]) is not held: the request goes on to activation,
-    /// which redirects it.
-    pub fn use_holding(&self, db_id: DatabaseId) -> Option<InUse> {
+    /// which redirects it. A database held only for a transient erase while suspended answers `rtdb/suspended`.
+    pub fn use_holding(&self, db_id: DatabaseId) -> Result<Option<InUse>> {
         self.use_holding_for(db_id, WakeKind::Demand)
     }
 
-    pub(super) fn use_holding_for(&self, db_id: DatabaseId, kind: WakeKind) -> Option<InUse> {
-        let attachment = self.holdings.lock().enter(db_id, self.monotonic.now().into_tokio(), kind)?;
-        Some(InUse { residency: self.me.clone(), db_id, attachment })
+    pub(super) fn use_holding_for(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Option<InUse>> {
+        let Some(entered) = self.holdings.lock().enter(db_id, self.monotonic.now().into_tokio(), kind) else { return Ok(None) };
+        Ok(Some(InUse { residency: self.me.clone(), db_id, attachment: entered? }))
     }
 
     pub async fn admit_adapter_database(
@@ -609,6 +617,7 @@ impl Residency {
         let version = won.version;
         let segment = won.segment().id.0;
         let feed_key = won.segment().genesis.feed_key.as_bytes().to_vec();
+        let won_db = won.log.db.clone();
         // A roll, a failover or a move: fenced segments lie below the new one. A pending flush cut of another writer's
         // carries its committed seal, so the new writer covers and drops them as it would its own.
         let rolled = !won.tail.is_empty();
@@ -633,11 +642,12 @@ impl Residency {
         let placement = PlacementAt { database: db_id.uuid(), version: version.0, segment };
         self.attachments.attach(catalog_name(db_id), Arc::clone(&serving), placement, permit, access, self.cell.pool().to_string(), feed_key).await?;
         let now = self.monotonic.now().into_tokio();
-        let transient_erase = matches!(admission, WriterAdmission::Suspended { .. });
+        let erase_only = admission.require_unsuspended(&won_db).err();
+        let transient_erase = erase_only.is_some();
         // The returning wake has one tick to transfer the seat to the erase request.
         let first_visit = if transient_erase { now + self.tick } else { now };
         self.holdings.lock().insert(db_id, Tenancy {
-            serving: Arc::clone(&serving), transient_erase, last_used: now, usage: Usage::Serving(0), due: None, appended: None,
+            serving: Arc::clone(&serving), erase_only, last_used: now, usage: Usage::Serving(0), due: None, appended: None,
             jobs: JobPlan::Deferred { recovering: rolled },
         }, first_visit);
         self.rescheduled.notify_one();
@@ -696,7 +706,7 @@ impl Residency {
         self.cell.park_if(Db(db_id.uuid()), || {
             let mut holdings = self.holdings.lock();
             let tenancy = holdings.get_mut(&db_id)?;
-            if tenancy.usage != Usage::Serving(0) || tenancy.transient_erase != transient_erase { return None; }
+            if tenancy.usage != Usage::Serving(0) || tenancy.erase_only.is_some() != transient_erase { return None; }
             tenancy.usage = Usage::Parking;
             Some(Parking { residency: self.me.clone(), db_id, attachment: Arc::downgrade(&tenancy.serving) })
         }).await.map(drop)
@@ -737,7 +747,7 @@ impl Residency {
     /// it, or by the next visit.
     pub(super) async fn visit(&self, db_id: DatabaseId) {
         let db = Db(db_id.uuid());
-        let erase_usage = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.transient_erase).map(|tenancy| tenancy.usage);
+        let erase_usage = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.erase_only.is_some()).map(|tenancy| tenancy.usage);
         if let Some(usage) = erase_usage {
             if usage == Usage::Serving(0) && let Err(error) = self.park_idle(db_id, true).await {
                 tracing::warn!(%db_id, code = %error.code, "Parking after erasure failed");
@@ -869,7 +879,7 @@ async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
         cell.create(id.uuid()).await;
         holdings.insert(id, Tenancy {
             serving: Arc::new(DatabaseHandle::open(cell.reader(id.uuid()).await)),
-            transient_erase: false,
+            erase_only: None,
             last_used: now,
             usage: Usage::Serving(0),
             due: None,
@@ -895,7 +905,7 @@ async fn requests_and_progress_follow_the_owning_attachment() {
     let now = Instant::now();
     let tenancy = |database| Tenancy {
         serving: Arc::new(DatabaseHandle::open(database)),
-        transient_erase: false,
+        erase_only: None,
         last_used: now,
         usage: Usage::Serving(0),
         due: None,
@@ -904,11 +914,11 @@ async fn requests_and_progress_follow_the_owning_attachment() {
     };
     let mut holdings = Tenancies::default();
     holdings.insert(db, tenancy(cell.reader(db.uuid()).await), now);
-    let old = holdings.enter(db, now, WakeKind::Demand).unwrap();
+    let old = holdings.enter(db, now, WakeKind::Demand).unwrap().unwrap();
     assert_eq!(holdings.requests, 1);
 
     holdings.insert(db, tenancy(cell.reader(db.uuid()).await), now);
-    let replacement = holdings.enter(db, now, WakeKind::Demand).unwrap();
+    let replacement = holdings.enter(db, now, WakeKind::Demand).unwrap().unwrap();
     holdings.record_progress(db, &old, now, Duration::from_secs(1));
     assert_eq!(holdings.get(&db).unwrap().appended, None);
     holdings.record_progress(db, &replacement, now, Duration::from_secs(1));
@@ -930,7 +940,7 @@ async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due
     let mut holdings = Tenancies::default();
     holdings.insert(db, Tenancy {
         serving: Arc::new(DatabaseHandle::open(cell.reader(db.uuid()).await)),
-        transient_erase: true,
+        erase_only: Some(rtdb_value::error::Anomaly::suspended([1; 16], 1, None)),
         last_used: now,
         usage: Usage::Serving(0),
         due: None,
@@ -938,9 +948,12 @@ async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due
         jobs: JobPlan::Deferred { recovering: false },
     }, deadline);
 
-    assert!(holdings.enter(db, now, WakeKind::Demand).is_none());
-    let first = holdings.enter(db, now, WakeKind::Erasure).unwrap();
-    let second = holdings.enter(db, now, WakeKind::Erasure).unwrap();
+    for kind in [WakeKind::Demand, WakeKind::Takeover] {
+        let refused = holdings.enter(db, now, kind).expect("held for erasure").expect_err("only erases use a transient seat");
+        assert_eq!(refused.code, rtdb_value::error::SUSPENDED, "a suspended database held for erase answers suspended, never NotHere");
+    }
+    let first = holdings.enter(db, now, WakeKind::Erasure).unwrap().unwrap();
+    let second = holdings.enter(db, now, WakeKind::Erasure).unwrap().unwrap();
     holdings.leave(db, &first, now).unwrap();
     assert_eq!(holdings.next_due(), Some(deadline));
     holdings.leave(db, &second, now).unwrap();

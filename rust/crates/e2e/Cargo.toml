@@ -45,6 +45,7 @@ uuid.workspace = true
 
 rtdb-maintenance.workspace = true
 rtdb-observe.workspace = true
+rtdb-crypto.workspace = true
 
 [lints]
 workspace = true

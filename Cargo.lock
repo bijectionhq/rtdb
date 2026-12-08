@@ -4617,6 +4617,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell",
+ "rtdb-crypto",
  "rtdb-effects",
  "rtdb-erasure",
  "rtdb-fold-core",

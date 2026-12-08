@@ -2340,3 +2340,34 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
     assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Gone);
     node.kill().await;
 }
+
+// Suspended erasure through pool ingress.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create D, write three rows, suspend D under its serving epoch: the suspension parks it.
+// 2. An erase-only submit through ingress: the serving wake answers `rtdb/suspended`, the erasure wake seats a transient
+//    erase-only writer, and the erase records.
+// 3. A second erase-only submit right behind it, while that seat is still held: the held seat answers the serving ask
+//    `rtdb/suspended` too, never NotHere, so ingress asks again for erasure and the erase records.
+// Must NOT happen: the second submit refused NotHere because the database is held for erase.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both_record() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "erased"), (2, "erased too"), (3, "kept")]).await.unwrap();
+    let writer_epoch = node.lifecycle().version(db).expect("the node writes it").0;
+    let scope = rtdb_cell::records::ScopeRef { database_id: db, writer_epoch };
+    let (suspended, _) = node.lifecycle().suspend("orders", scope, vec![9; 16]).await.unwrap();
+    assert_eq!(suspended, Outcome::Done);
+    assert!(matches!(head(&node, db).await, Head::Cold(..)), "the suspension parked the database");
+    let parked = node.head_version(db).await.unwrap().1;
+
+    node.erase_through_ingress(db, &[1]).await.expect("the first erase-only submit records");
+    let first = node.head_version(db).await.unwrap().1;
+    assert!(first > parked, "the first erase advanced the head");
+    node.erase_through_ingress(db, &[2]).await.expect("the second erase-only submit records behind it");
+    let second = node.head_version(db).await.unwrap().1;
+    assert!(second >= first, "the second erase ran on the held erase-only seat or a fresh one");
+    node.kill().await;
+}

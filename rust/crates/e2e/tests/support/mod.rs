@@ -826,6 +826,27 @@ impl Node {
             uuid::Uuid::new_v4().into_bytes()).await.map(drop)
     }
 
+    /// One erase-only submit as pool ingress sends it (data-api's adapter exchange, 8638548935): a serving writer is
+    /// asked first, and asked again for erasure when the database answers `rtdb/suspended`; the erase of the `docs`
+    /// entities `ids` then runs on the writer reached, held in use for it.
+    pub async fn erase_through_ingress(&self, db: Db, ids: &[i64]) -> Result<()> {
+        use rtdb_cell::agent::mover::{AdapterOrigin, AdapterWriter};
+        let db_id = DatabaseId::from(db.0);
+        let client = || AdapterOrigin::Client { proof: rtdb_crypto::ConnectionProof::Anonymous, remote: None };
+        let mover = self.agent.mover();
+        let target = match mover.adapter_writer(db_id, client(), WakeKind::Demand).await {
+            Err(error) if error.code == rtdb_value::error::SUSPENDED => mover.adapter_writer(db_id, client(), WakeKind::Erasure).await?,
+            other => other?,
+        };
+        let AdapterWriter::Local { catalog, hold } = target else {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-local", "The erase's writer is on another node"));
+        };
+        let op = Op::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None };
+        let erased = self.transact_on(&catalog, op, uuid::Uuid::new_v4().into_bytes(), Vec::new()).await.map(drop);
+        drop(hold);
+        erased
+    }
+
     async fn transact(&self, db: Db, op: Op, key: [u8; 16]) -> Result<Receipt> {
         self.transact_requiring(db, op, key, Vec::new()).await
     }
@@ -835,7 +856,11 @@ impl Node {
             Verdict::Accept { .. } => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
         }
-        let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
+        self.transact_on(&catalog_name(DatabaseId::from(db.0)), op, key, require).await
+    }
+
+    async fn transact_on(&self, catalog: &str, op: Op, key: [u8; 16], require: Vec<String>) -> Result<Receipt> {
+        let database = self.server.node().catalog().database(catalog)?;
         let writer = database.serving().write();
         let request = Transact {
             request_digest: None,
