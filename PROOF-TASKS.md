@@ -1613,7 +1613,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §6: the fold of the cross-shard records
 
-- status: todo
+- status: claimed RT-B 2026-12-08T05:30
 - files: `rust/crates/tx/src/replay.rs` (`Committed::apply`, `Committed::fold_adopted`, `cross_shard`), `rust/crates/tx/src/log_entry.rs` (`masking`, `commits_beyond_erasure`, `share_transaction`), `rust/crates/writer/src/multi/shard/writer.rs` (`stream_record`), `rust/crates/writer/src/multi/shard/exact.rs` (`fold_exact`, `folds_at`).
 - obligation: (a) on a log that is not multiplexed every `Slot`, `Settle`, `Apply` and `Void` is refused before its witness folds, so N = 1 replays exactly as before; (b) on home's multiplexed log a `Slot`, a coordinator's `Settle` and a `Void` fold no row and no metadata; (c) an `Apply{slot, share}` folds exactly its share's resolved transaction at position `slot`, once, unless a root whose frontier reaches the `Apply`'s own frame version holds it; (d) an `Apply`'s masking class and its commit-beyond-erasure class are its share's; (e) a share that is not one resolved transaction is refused.
 - maps-to: SHARD-v1 §6 (Apply names an earlier version, V1's one exception), §10 "One participant ⇒ one record", multi-replay shell.
