@@ -2075,7 +2075,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 restore: update `RTDB/Writer/Sequencer.lean` header comment (`ec352c5cfc` restored)
 
-- status: todo
+- status: written aa4e078542 (RT-A; the header cites the restored `multi/sequencer.rs` and `Sequencer::resume`; checked by RT-B 2026-12-08)
 - files: `verification/rtdb/RTDB/Writer/Sequencer.lean`
 - obligation: Revert the doc-comment edit from `ec352c5cfc` now that `rust/crates/writer/src/multi/sequencer.rs`, `Speculation::grant`, and `Speculation.sequencer` are restored (owner ruling 2026-12-07 21:12, "(a) Keep SHARD-v1"). Exact find/replace in `verification/rtdb/RTDB/Writer/Sequencer.lean`:
   - Find:
