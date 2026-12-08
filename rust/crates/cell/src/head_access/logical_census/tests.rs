@@ -5,7 +5,7 @@ use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use crate::records::{QuarantineRecord, QuarantineStatus, Resume, ScopeRef, Suspension, SuspensionRecord};
 use rtdb_store::memory::MemoryStore;
-use crate::test_support::placed::TestCell;
+use crate::test_support::placed_cell::PlacedCell;
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Transact, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
 
@@ -18,7 +18,7 @@ impl PoolLogs for TestPool {
 }
 
 struct Fixture {
-    cell: TestCell,
+    cell: PlacedCell,
     log: DatabaseLog,
     access: HeadAccess,
     inventory: FootprintInventory,
@@ -27,7 +27,7 @@ struct Fixture {
 impl Fixture {
     async fn new() -> Self {
         let database = Uuid::from_u128(42);
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(database).await;
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), database);
         let registers = Registers::new(Arc::new(MemoryStore::default()));
@@ -444,11 +444,8 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         async fn end(&self, _: Db) {}
     }
 
-    let objects = Arc::new(MemoryStore::default());
-    let cell = TestCell::over(
-        objects.clone(),
-        Arc::new(|| Timestamp(100)),
-    );
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+    let objects = Arc::clone(cell.store());
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));
     let cell_id = CellId::new("cell").unwrap();
@@ -706,21 +703,22 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     );
 
     // 1. Initial write at keeper time 10_000 and park.
-    shared_logs.log().lock().unwrap().set_time(10_000);
+    shared_logs.set_time(10_000);
     let mut writer = shared_logs.writer(database, 1).await.unwrap();
     writer.transact(put(1, 1, "initial")).await.unwrap();
     let parked = fixture.park(&mut writer).await;
     drop(writer);
 
     // 2. Parked LogicalCensus at keeper time 50_000 issues as_of = 50_000 and advances the durable read fence without waking.
-    shared_logs.log().lock().unwrap().set_time(50_000);
+    shared_logs.set_time(50_000);
     let Census::At(CensusAt { as_of, contents: CensusContents::Exact(_), .. }) = fixture.census(parked.version).await
         else { panic!("expected exact parked census") };
     assert_eq!(as_of, Timestamp(50_000));
     assert_eq!(fixture.log.head().await.unwrap(), parked, "LogicalCensus must not wake a parked database");
 
-    // 3. Regress keeper time to 20_000, wake, and write: the first batch after wake must be timed >= 50_000.
-    shared_logs.log().lock().unwrap().set_time(20_000);
+    // 3. Keepers that lost their media witness 20_000; wake and write: the first batch after wake must be timed
+    // >= 50_000.
+    shared_logs.replace_keepers(20_000);
     let mut writer = shared_logs.writer(database, 1).await.unwrap();
     writer.transact(put(2, 2, "after wake")).await.unwrap();
     assert!(writer.applied_head().await.unwrap().meta.census_fold().moment_time() >= as_of,
@@ -740,12 +738,13 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
         }).unwrap();
     suspensions.put_suspension(&fixture.access.cell, Db(database), None, &suspended).await.unwrap();
 
-    shared_logs.log().lock().unwrap().set_time(90_000);
+    shared_logs.set_time(90_000);
     let Census::At(CensusAt { as_of: suspended_as_of, contents: CensusContents::Exact(_), .. }) = fixture.census(before_suspend.version).await
         else { panic!("expected exact suspended census") };
     assert_eq!(suspended_as_of, Timestamp(90_000));
 
-    // 5. Resume from suspension with keeper clock regressed to 30_000: first batch after Resume must be timed >= 90_000.
+    // 5. Resume from suspension with keepers that lost their media witnessing 30_000: first batch after Resume must be
+    // timed >= 90_000.
     let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
     let resuming = current.value.resuming(Resume {
         suspension: Suspension {
@@ -756,7 +755,7 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     }, before_suspend.version.0).unwrap();
     suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &resuming).await.unwrap();
 
-    shared_logs.log().lock().unwrap().set_time(30_000);
+    shared_logs.replace_keepers(30_000);
     let mut writer = shared_logs.writer(database, 1).await.unwrap();
     let resumed_head = fixture.log.head().await.unwrap();
     let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();

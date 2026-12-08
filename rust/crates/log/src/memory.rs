@@ -466,6 +466,14 @@ impl KeeperCell {
         clocks.keepers.insert(keeper, KeeperClock { offset, started: micros });
     }
 
+    /// Replaces every keeper as [`KeeperCell::replace_keeper`] does, each clock reading `micros`: the cell's witnessed
+    /// time falls back to `micros`. Every segment is lost with them, so no database may be awake.
+    pub fn replace_keepers(&self, micros: i64) {
+        for member in self.shared.keepers.members() {
+            self.replace_keeper(member.keeper, micros);
+        }
+    }
+
     fn restart(&self, keeper: KeeperId, media: KeeperMedia, offset_micros: i64) {
         self.shared.keepers.stop(keeper);
         self.shared

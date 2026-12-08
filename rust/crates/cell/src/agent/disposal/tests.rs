@@ -6,7 +6,7 @@ use rtdb_store::{Condition, ObjectStore};
 use crate::records::{ForkDisposition, ForkName, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
 use rtdb_store::directory::registers::terminal::TerminalRegisters;
 use rtdb_store::memory::MemoryStore;
-use crate::test_support::{log_cell::LogCell, placed::TestCell};
+use crate::test_support::{cell_logs::CellLogs, placed_cell::PlacedCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DomainStorage, WriterHandle};
 use uuid::Uuid;
@@ -31,8 +31,8 @@ async fn keys(store: &MemoryStore) -> BTreeSet<String> {
 
 #[tokio::test]
 async fn disposal_drains_each_database_register_after_the_last_reader_releases() {
-    let cell_fixture = TestCell::new(Arc::new(|| Timestamp(0)));
-    let scope = LogCell::scope();
+    let cell_fixture = PlacedCell::new(Arc::new(|| Timestamp(0)));
+    let scope = CellLogs::scope();
     let cell = Cell::new(scope.cell.as_str());
     let pool = Pool::new(scope.pool.as_str());
     let former = Pool::new("former");
@@ -85,7 +85,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let drop = crate::records::DropRecord { unreadable_by_micros: 10, origin: Default::default() };
     let drop_key = registers.control_records().drop_key(&pool, db).unwrap().into_string();
     registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
-    fixture_logs.log().lock().unwrap().set_time(crate::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
+    fixture_logs.set_time(crate::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
     let ended = fixture_logs.end(db.0).await.unwrap();
     let runner = DisposalRunner::new(rtdb_effects::system::wall(), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases(storage.clone())));
     assert!(runner.dispose_until(ended).await.unwrap().is_some());
@@ -171,9 +171,8 @@ mod drop_record_tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use logkeeper_contract::{BoxFuture, CellId, Clock, NodeId, NoRoots, PoolId, ReadResult, Refusal, Scope, Witnessed as KeeperWitnessed};
-    use logkeeper_testkit::MemoryLog;
-    use rtdb_log::{CellLimits, DatabaseLog, KeeperTime};
+    use logkeeper_contract::{BoxFuture, Clock, NoRoots, ReadResult, Refusal, Scope, Witnessed as KeeperWitnessed};
+    use rtdb_log::{CellLimits, DatabaseLog, KeeperTime, memory::KeeperCell};
     use rtdb_store::register::{Db, Pool};
     use rtdb_store::memory::MemoryStore;
 
@@ -203,11 +202,9 @@ mod drop_record_tests {
         let drops = registers.control_records();
         drops.record_drop(&pool, db, &record).await.unwrap();
 
-        let world = MemoryLog::world(Duration::from_millis(100));
-        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("p").unwrap() };
-        let verifier = world.lock().unwrap().identities();
-        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
-        let log = DatabaseLog::open(handle, verifier, CellLimits::TEST_DEFAULT, &scope, db.0);
+        let keepers = KeeperCell::new(Duration::from_millis(100)).unwrap();
+        let handle = Arc::new(keepers.handle(1, Arc::new(NoRoots)));
+        let log = DatabaseLog::open(handle, keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), db.0);
         let keeper_time = KeeperTime::new(&log);
         let mut unreachable_log = log;
         unreachable_log.clock = Arc::new(UnreachableClock);
@@ -217,14 +214,14 @@ mod drop_record_tests {
         let next = retain_through / 1_000 + 1;
         assert_eq!(collect_drop_record(&registers, &pool, db, next - 1, &unavailable).await.unwrap(), Some(next));
         assert!(collect_drop_record(&registers, &pool, db, next, &unavailable).await.is_err());
-        world.lock().unwrap().set_time(retain_through);
+        keepers.set_time(retain_through);
         assert_eq!(collect_drop_record(&registers, &pool, db, next, &keeper_time).await.unwrap(),
             Some(next + DISPOSAL_RETRY_MS));
         assert_eq!(drops.dropped(&pool, db).await.unwrap(), Some(record));
         let retire = crate::due_queue::DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
         assert!(!registers.timers().armed(&retire).await.unwrap());
 
-        world.lock().unwrap().set_time(retain_through + 1);
+        keepers.set_time(retain_through + 1);
         assert_eq!(collect_drop_record(&registers, &pool, db, next, &keeper_time).await.unwrap(), None);
         assert_eq!(drops.dropped(&pool, db).await.unwrap(), None);
         assert!(registers.timers().armed(&retire).await.unwrap());
@@ -243,11 +240,9 @@ mod drop_record_tests {
         let expiry = crate::due_runner::drop_expiry_marker(&pool, db, &record);
         registers.timers().arm(&expiry, "node").await.unwrap();
 
-        let world = MemoryLog::world(Duration::from_millis(100));
-        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("p").unwrap() };
-        let verifier = world.lock().unwrap().identities();
-        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
-        let mut unreachable_log = DatabaseLog::open(handle, verifier, CellLimits::TEST_DEFAULT, &scope, db.0);
+        let keepers = KeeperCell::new(Duration::from_millis(100)).unwrap();
+        let handle = Arc::new(keepers.handle(1, Arc::new(NoRoots)));
+        let mut unreachable_log = DatabaseLog::open(handle, keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), db.0);
         unreachable_log.clock = Arc::new(UnreachableClock);
         let unavailable = KeeperTime::new(&unreachable_log);
 

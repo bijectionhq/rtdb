@@ -64,6 +64,11 @@ impl CellLogs {
         self.keepers.replace_keeper(keeper, micros);
     }
 
+    /// Replaces every keeper with one that lost its media, each clock reading `micros`; no database may be awake.
+    pub fn replace_keepers(&self, micros: i64) {
+        self.keepers.replace_keepers(micros);
+    }
+
     pub fn storage(&self) -> &DomainStorage {
         &self.storage
     }

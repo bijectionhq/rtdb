@@ -867,7 +867,7 @@ async fn a_cold_read_only_wake_leaves_job_planning_dormant() {
 #[cfg(test)]
 #[tokio::test]
 async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
-    let cell = crate::test_support::placed::TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| Timestamp(10)));
     let ids = [1, 2, 3].map(DatabaseId::from_log_number);
     let now = Instant::now();
     let mut holdings = Tenancies::default();
@@ -895,7 +895,7 @@ async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
 #[cfg(test)]
 #[tokio::test]
 async fn requests_and_progress_follow_the_owning_attachment() {
-    let cell = crate::test_support::placed::TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| Timestamp(10)));
     let db = DatabaseId::from_log_number(1);
     cell.create(db.uuid()).await;
     let now = Instant::now();
@@ -928,7 +928,7 @@ async fn requests_and_progress_follow_the_owning_attachment() {
 #[cfg(test)]
 #[tokio::test]
 async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due() {
-    let cell = crate::test_support::placed::TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| Timestamp(10)));
     let db = DatabaseId::from_log_number(1);
     cell.create(db.uuid()).await;
     let now = Instant::now();
@@ -971,10 +971,9 @@ mod handoff_tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use logkeeper_contract::{CellId, Heads, KeyDigest, Maintenance, Next, NoRoots, NodeId, PoolId, Scope};
-    use logkeeper_testkit::MemoryLog;
+    use logkeeper_contract::{Heads, KeyDigest, Maintenance, Next, NoRoots};
     use rtdb_store::register::Db;
-    use rtdb_log::PoolLog;
+    use rtdb_log::{PoolLog, memory::KeeperCell};
 
     use super::handed_off_writer;
 
@@ -983,12 +982,10 @@ mod handoff_tests {
     #[tokio::test]
     async fn a_handed_off_database_sends_requests_to_the_head_not_to_the_old_writer() {
         let (old_key, new_key): (KeyDigest, KeyDigest) = ([1; 32], [2; 32]);
-        let world = MemoryLog::world(Duration::from_millis(100));
-        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
-        let verifier = world.lock().unwrap().identities();
+        let keepers = KeeperCell::new(Duration::from_millis(100)).unwrap();
         let node = |key: KeyDigest| {
-            let handle = MemoryLog::handle(&world, key, NodeId(u128::from(key[0])), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
-            PoolLog::new(Arc::new(handle), verifier.clone(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
+            let handle = keepers.handle(key[0], Arc::new(NoRoots));
+            PoolLog::new(Arc::new(handle), keepers.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, keepers.scope())
         };
         let (old, successor) = (node(old_key), node(new_key));
         let db = Db(uuid::Uuid::new_v4());

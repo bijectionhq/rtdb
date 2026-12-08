@@ -87,7 +87,7 @@ impl DatabaseHandle {
 async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
     use rtdb_tx::ledger::{LedgerKey, PrincipalKey, ReceiptStatus, RetryKey};
 
-    let cell = crate::test_support::placed::TestCell::new(std::sync::Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::placed_cell::PlacedCell::new(std::sync::Arc::new(|| Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let handle = DatabaseHandle::open(cell.writer(id, 1).await);
