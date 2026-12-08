@@ -18,7 +18,7 @@
       ],
       "require": {
         "fold metadata encodes no byte of an absent placement map": "#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\"ShardPlacement::is_absent\"\\)\\]\\s*shard_placement:\\s+ShardPlacement,",
-        "a PlaceShard effect folds through place": "FoldMetaEffect::PlaceShard\\s+\\{\\s+places,\\s+shard,\\s+epoch,\\s+at\\s+\\}\\s+=>\\s+\\{\\s*self\\.shard_placement\\.place\\(\\&places,\\s+rtdb_format::log_record::shard::ShardId\\(shard\\),\\s+epoch,\\s+at\\)\\?;"
+        "a PlaceShard effect folds through place": "FoldMetaEffect::PlaceShard\\s+\\{\\s+places,\\s+shard,\\s+epoch,\\s+at\\s+\\}\\s+=>\\s+\\{\\s*shard_placement\\.place\\(\\&places,\\s+rtdb_format::log_record::shard::ShardId\\(shard\\),\\s+epoch,\\s+at\\)\\?;"
       }
     },
     {

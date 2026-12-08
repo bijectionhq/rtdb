@@ -4,17 +4,18 @@ use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::k
 
 use rtdb_value::coord::TimedCut as Cut;
 
-use crate::meta::{CensusRegisterAt, Defined, FoldMeta, FoldMetaLimits, ForkCap, Head, Map};
+use crate::{census::{CensusHostRegister, LiveRows}, meta::{CensusRegisterAt, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map}};
 
-use super::{Definitions, Lineage, Retention};
+use super::{Definitions, Head, IndexHead, Lineage, Retention};
 
 impl FoldMeta {
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
     pub(crate) fn rebase_fork_birth(&self, database: [u8; 16]) -> Self {
         let rebase = |basis: Basis| Basis::new(database, basis.position());
         let mut next = self.clone();
-        next.head.cut.basis = rebase(self.head.cut.basis);
-        next.definitions.tables = self.definitions.tables.iter().map(|(table, history)| {
+        let index = next.index_mut();
+        index.cut.basis = rebase(self.head.index.cut.basis);
+        index.definitions.tables = self.head.index.definitions.tables.iter().map(|(table, history)| {
             let history = history.iter().map(|defined| {
                 let mut defined = defined.clone();
                 defined.basis = rebase(defined.basis);
@@ -43,11 +44,21 @@ impl FoldMeta {
         parent: &FoldMeta, parent_id: [u8; 16], child: [u8; 16], at: u64, cut: Option<Cut>, edge: ForkEdge,
         limits: FoldMetaLimits,
     ) -> Result<Self> {
-        let FoldMeta {
-            head: Head {
-                cut: head, // (2), but its system time is the child's cut's
-                witnessed_lo: _, // (2): the child's own log witnesses its own now
-            },
+        let Head {
+            index,
+            rest: (
+                source, // (1): its owner stays the parent, so the child runs none of it
+                CensusHostRegister {
+                    history: census_registers, // (1)
+                    filtered_birth: _, // (2)
+                    persisted: _, // (2): the child's census pages are its own
+                },
+                _, // (2) the shard placement: the child is born at one shard (SHARD-v1 §8)
+            ),
+        } = &parent.head;
+        let IndexHead {
+            cut: head, // (2), but its system time is the child's cut's
+            witness: _, // (2): the child's own log witnesses its own now
             lineage: Lineage {
                 id: lineage, // (1)
                 edge: _, // (2)
@@ -71,13 +82,10 @@ impl FoldMeta {
             },
             admitted, // (1)
             erasure: _, // (2): the parent's erases before the fork are absent from the copy
-            source, // (1): its owner stays the parent, so the child runs none of it
-            shard_placement: _, // (2): the child is born at one shard (SHARD-v1 §8)
-            census, // (1)
-            census_registers, // (1)
-            filtered_birth_census: _, // (2)
+            catalog: _, // (2): the child's catalog folds its own records
+            live, // (1)
             limits: _, // (2)
-        } = parent;
+        } = &**index;
         let fork_depth = fork_depth.checked_add(1).ok_or_else(fork_depth_overflow)?;
         if head.basis.position() > at {
             return Err(Anomaly::fault("rtdb/fork-past-pin", "The pinned root's fold metadata runs past the pinned position"));
@@ -111,23 +119,29 @@ impl FoldMeta {
             });
         }
         let active_register = &census_registers.last().expect("nonempty").register;
-        let census = if census.aggregate().register() == active_register {
-            Arc::clone(census)
+        let live = if live.aggregate().register() == active_register {
+            live.clone()
         } else {
-            Arc::new(crate::census::CensusFold::empty(active_register.clone()))
+            LiveRows::new(crate::census::CensusFold::empty(active_register.clone()))
         };
         let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
         let fresh = FoldMeta::new(child).with_edge(edge).with_ancestors(parent_id, at, parent).with_limits(limits);
-        let meta = FoldMeta {
+        let Head { index: fresh, rest: (_, fresh_census, fresh_placement) } = fresh.head;
+        let fresh = Arc::unwrap_or_clone(fresh);
+        let index = IndexHead {
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
             definitions: Definitions { tables: definitions, changed: None },
             admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
-            source: source.fork_for_child(),
-            census,
-            census_registers: Arc::new(census_registers),
+            live,
             ..fresh
         };
+        let rest = (
+            source.fork_for_child(),
+            CensusHostRegister { history: Arc::new(census_registers), ..fresh_census },
+            fresh_placement,
+        );
+        let meta = FoldMeta { head: Head { index: Arc::new(index), rest } };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
     }
 }
@@ -233,7 +247,7 @@ mod tests {
         assert_eq!(child.lineage().id(), LineageId(PARENT), "a fork child joins its parent's fork family");
         assert_eq!(child.lineage().ancestors(), [rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 3 }]);
 
-        assert_eq!(child.lineage.fork_pins.fork_pins().count(), 0);
+        assert_eq!(child.lineage().fork_pins.fork_pins().count(), 0);
         assert_eq!(child.definitions().changed_catalog(), None);
         Ok(())
     }

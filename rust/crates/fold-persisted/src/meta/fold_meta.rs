@@ -13,9 +13,11 @@ use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::{ForkPins, PinnedRoot};
 
 use crate::history::{
-    Absence, Addresses, Definitions, Erasure, FeedRestore, HeldPin, HeldScope, Lineage, PlacedRange, Restore, RestoreCoverage,
-    Retention, ShardPlacement, Source, TableSchema, VersionLease, keeps_group_counts,
+    Absence, Addresses, CatalogHead, DbHead, Definitions, Erasure, FeedRestore, Head, HeadWitness, HeldPin, HeldScope,
+    HostRegisters, IndexHead, Lineage, PlacedRange, Restore, RestoreCoverage, Retention, ShardPlacement, Source, TableSchema,
+    VersionLease, keeps_group_counts,
 };
+use crate::census::{CensusHostRegister, LiveRows};
 #[cfg(test)]
 use crate::history::RestoreRecord;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
@@ -441,21 +443,6 @@ impl NamedMeta {
     }
 }
 
-/// How far the fold has read: the cut it stands at, and the keeper-witnessed lower bound on now it has folded.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Head {
-    pub(crate) cut: Cut,
-    /// What a pin's expiry is judged against, rather than any node's clock. Absent until a witness folds.
-    pub(crate) witnessed_lo: Option<Timestamp>,
-}
-
-impl Head {
-    /// The witnessed bound never falls.
-    fn witness(&mut self, lo: Timestamp) {
-        self.witnessed_lo = Some(self.witnessed_lo.map_or(lo, |folded| folded.max(lo)));
-    }
-}
-
 /// One census register installed in this database's history, in force from log position `at` onward.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CensusRegisterAt {
@@ -465,22 +452,13 @@ pub struct CensusRegisterAt {
 }
 
 /// The bounded non-row state a writer folds alongside its rows: table definitions, scoped holds, fork edge and lineage.
+/// Its registers are one database head's ([`DbHead`]): the index registers (cut and witness, lineage, definitions,
+/// retention, admitted schemas, erasure, the live rows its census counts and the caps) and the host source, census and
+/// placement registers.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(try_from = "FoldMetaWire", into = "FoldMetaWire")]
 pub struct FoldMeta {
-    pub(crate) head: Head,
-    pub(crate) lineage: Lineage,
-    pub(crate) definitions: Definitions,
-    pub(crate) retention: Retention,
-    pub(crate) admitted: AdmittedSchemas,
-    pub(crate) erasure: Erasure,
-    pub(crate) source: Source,
-    pub(crate) shard_placement: ShardPlacement,
-    pub(crate) census: Arc<crate::census::CensusFold>,
-    pub(crate) census_registers: Arc<Vec<CensusRegisterAt>>,
-    pub(crate) filtered_birth_census: Option<Arc<crate::census::FilteredBirthCensus>>,
-    #[serde(skip)]
-    pub(crate) limits: FoldMetaLimits,
+    pub(crate) head: DbHead,
 }
 
 /// FoldMeta as it is encoded in a root, field for field, so that its CBOR bytes do not depend on how FoldMeta groups
@@ -531,9 +509,10 @@ struct FoldMetaWire {
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases }, source: Source { register: source }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
+        let Head { index, rest: (Source { register: source }, CensusHostRegister { history: census_registers, filtered_birth: filtered_birth_census, .. }, shard_placement) } = meta.head;
+        let IndexHead { cut: head, witness: HeadWitness(witnessed_lo), lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases }, live, .. } = Arc::unwrap_or_clone(index);
         let admitted_schemas = admitted.encode_bytes().unwrap_or_default();
-        Self { head, lineage, edge, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census, applied_lineage_erases }
+        Self { head, lineage, edge, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census: live.census().summary(), census_registers, filtered_birth_census, applied_lineage_erases }
     }
 }
 
@@ -550,88 +529,90 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
         {
             return Err(Anomaly::fault("rtdb.census/register-mismatch", "The census register history does not match the active fold"));
         }
-        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, kept_names: Default::default() }, retention: Retention { scoped: scoped_holds, pins: Default::default(), window_micros: history_window_micros }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases }, source: Source { register: source }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default() })
+        let index = IndexHead {
+            cut: head, witness: HeadWitness(witnessed_lo),
+            lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, kept_names: Default::default() },
+            definitions: Definitions { tables: Default::default(), changed: changed_catalog },
+            retention: Retention { scoped: scoped_holds, pins: Default::default(), window_micros: history_window_micros },
+            admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases },
+            catalog: CatalogHead::default(), live: LiveRows::new(census), limits: Default::default(),
+        };
+        let census = CensusHostRegister { history: census_registers, filtered_birth: filtered_birth_census, persisted: Vec::new() };
+        Ok(Self { head: Head { index: Arc::new(index), rest: (Source { register: source }, census, shard_placement) } })
     }
 }
 
 impl FoldMeta {
     pub fn new(database_id: [u8; 16]) -> Self {
-        let register = rtdb_format::census::CensusRegister::ungrouped();
-        Self {
-            head: Head { cut: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN }, witnessed_lo: None },
-            lineage: Lineage::genesis(database_id),
-            definitions: Definitions::default(),
-            retention: Retention::default(),
-            admitted: AdmittedSchemas::default(), erasure: Erasure::default(), source: Source::default(),
-            shard_placement: ShardPlacement::default(),
-            census: Arc::new(crate::census::CensusFold::empty(register.clone())),
-            census_registers: Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register }]),
-            filtered_birth_census: None,
-            limits: FoldMetaLimits::default(),
-        }
+        let cut = Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN };
+        Self { head: Head { index: Arc::new(IndexHead::genesis(cut)), rest: HostRegisters::default() } }
     }
 
+    /// The index registers, to fold into; a generation shared with another fold is copied first.
+    pub(crate) fn index_mut(&mut self) -> &mut IndexHead { Arc::make_mut(&mut self.head.index) }
+
     pub fn with_limits(mut self, limits: FoldMetaLimits) -> Self {
-        self.limits = limits;
+        self.index_mut().limits = limits;
         self
     }
 
     pub fn with_edge(mut self, edge: KernelEdge) -> Self {
-        self.lineage.edge = Some(edge.into());
+        self.index_mut().lineage.edge = Some(edge.into());
         self
     }
 
-    pub fn limits(&self) -> FoldMetaLimits { self.limits }
+    pub fn limits(&self) -> FoldMetaLimits { self.head.index.limits }
     pub fn named(&self) -> NamedMeta {
         NamedMeta {
-            definitions: self.definitions.tables.clone(), pins: self.retention.pins.clone(),
-            kept_names: self.lineage.kept_names.clone(),
+            definitions: self.head.index.definitions.tables.clone(), pins: self.head.index.retention.pins.clone(),
+            kept_names: self.head.index.lineage.kept_names.clone(),
         }
     }
     pub fn with_named(mut self, named: NamedMeta) -> Self {
         let NamedMeta { definitions, pins, kept_names } = named;
-        self.definitions.tables = definitions;
-        self.retention.pins = pins;
-        self.lineage.kept_names = kept_names;
+        let index = self.index_mut();
+        index.definitions.tables = definitions;
+        index.retention.pins = pins;
+        index.lineage.kept_names = kept_names;
         self
     }
-    pub fn head(&self) -> Cut { self.head.cut }
+    pub fn head(&self) -> Cut { self.head.index.cut }
 
     /// The newest keeper-witnessed lower bound on now this fold holds.
-    pub fn witnessed_lo(&self) -> Option<Timestamp> { self.head.witnessed_lo }
-    pub(crate) fn lineage(&self) -> &Lineage { &self.lineage }
-    pub(crate) fn erasure(&self) -> &Erasure { &self.erasure }
-    pub(crate) fn definitions(&self) -> &Definitions { &self.definitions }
-    pub(crate) fn retention(&self) -> &Retention { &self.retention }
-    pub(crate) fn source(&self) -> &Source { &self.source }
+    pub fn witnessed_lo(&self) -> Option<Timestamp> { self.head.index.witness.0 }
+    pub(crate) fn lineage(&self) -> &Lineage { &self.head.index.lineage }
+    pub(crate) fn erasure(&self) -> &Erasure { &self.head.index.erasure }
+    pub(crate) fn definitions(&self) -> &Definitions { &self.head.index.definitions }
+    pub(crate) fn retention(&self) -> &Retention { &self.head.index.retention }
+    pub(crate) fn source(&self) -> &Source { self.head.source() }
 
-    pub fn admitted_schemas(&self) -> &AdmittedSchemas { &self.admitted }
+    pub fn admitted_schemas(&self) -> &AdmittedSchemas { &self.head.index.admitted }
 
-    pub fn census_register(&self) -> &rtdb_format::census::CensusRegister { self.census.aggregate().register() }
+    pub fn census_register(&self) -> &rtdb_format::census::CensusRegister { self.census_fold().aggregate().register() }
 
     pub fn census_register_at(&self, position: u64) -> &rtdb_format::census::CensusRegister {
-        self.census_registers.iter().rev()
+        self.head.census().history.iter().rev()
             .find(|entry| entry.at <= position)
             .map(|entry| &entry.register)
             .unwrap_or_else(|| self.census_register())
     }
 
-    pub fn census_aggregate(&self) -> &crate::census::Aggregate { self.census.aggregate() }
+    pub fn census_aggregate(&self) -> &crate::census::Aggregate { self.census_fold().aggregate() }
 
-    pub fn census_fold(&self) -> &crate::census::CensusFold { &self.census }
+    pub fn census_fold(&self) -> &crate::census::CensusFold { self.head.index.live.census() }
 
-    pub fn census_fold_mut(&mut self) -> &mut crate::census::CensusFold { Arc::make_mut(&mut self.census) }
+    pub fn census_fold_mut(&mut self) -> &mut crate::census::CensusFold { self.index_mut().live.census_mut() }
 
     pub fn with_census_fold(mut self, census: crate::census::CensusFold) -> Self {
-        self.census = Arc::new(census);
+        self.index_mut().live = LiveRows::new(census);
         self
     }
 
     pub fn with_edited_census(mut self, at: u64, floor: Timestamp, census: crate::census::CensusFold) -> Self {
         let register = census.aggregate().register().clone();
-        let time = self.head.cut.system_time;
-        self.census = Arc::new(census);
-        let history = Arc::make_mut(&mut self.census_registers);
+        let time = self.head.index.cut.system_time;
+        self.index_mut().live = LiveRows::new(census);
+        let history = Arc::make_mut(&mut self.head.rest.1.history);
         let evicted = history.windows(2).take_while(|pair| pair[1].time < floor).count();
         if evicted > 0 {
             history.drain(..evicted);
@@ -645,7 +626,7 @@ impl FoldMeta {
     }
 
     pub fn truncate_census_registers(mut self, position: u64) -> Self {
-        let kept: Vec<_> = self.census_registers.iter()
+        let kept: Vec<_> = self.head.census().history.iter()
             .filter(|entry| entry.at <= position)
             .cloned()
             .collect();
@@ -655,43 +636,44 @@ impl FoldMeta {
             kept
         };
         let active = kept.last().expect("nonempty").register.clone();
-        if self.census.aggregate().register() != &active {
-            self.census = Arc::new(crate::census::CensusFold::empty(active));
+        if self.census_register() != &active {
+            self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(active));
         }
-        self.census_registers = Arc::new(kept);
+        self.head.rest.1.history = Arc::new(kept);
         self
     }
 
     pub fn with_census_register(mut self, census: rtdb_format::census::CensusRegister) -> Self {
-        self.census = Arc::new(crate::census::CensusFold::empty(census.clone()));
-        self.census_registers = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: census }]);
+        self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(census.clone()));
+        self.head.rest.1.history = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: census }]);
         self
     }
 
     pub fn filtered_birth_census(&self) -> Option<&crate::census::FilteredBirthCensus> {
-        self.filtered_birth_census.as_deref()
+        self.head.census().filtered_birth()
     }
 
     pub fn with_filtered_birth_census(mut self, census: crate::census::FilteredBirthCensus) -> Self {
-        self.filtered_birth_census = Some(Arc::new(census));
+        self.head.rest.1.filtered_birth = Some(Arc::new(census));
         self
     }
 
     /// The placement map (SHARD-v1 §1), absent in a database of one shard.
-    pub fn shard_placement(&self) -> &ShardPlacement { &self.shard_placement }
+    pub fn shard_placement(&self) -> &ShardPlacement { self.head.shard_placement() }
 
     /// This fold, marked as the successor of `lost`'s declared loss.
     pub fn succeeding_loss(mut self, lost: [u8; 16]) -> Self {
-        self.lineage.succeeds_loss = Some(lost);
+        self.index_mut().lineage.succeeds_loss = Some(lost);
         self
     }
 
     /// A fork child's ancestors: `parent`, forked from at `at`, then the parent's own.
     pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, parent_meta: &FoldMeta) -> Self {
-        self.lineage.ancestors = std::iter::once(Ancestor { database_id: parent, forked_at: at })
-            .chain(parent_meta.lineage.ancestors.iter().copied())
+        let index = self.index_mut();
+        index.lineage.ancestors = std::iter::once(Ancestor { database_id: parent, forked_at: at })
+            .chain(parent_meta.head.index.lineage.ancestors.iter().copied())
             .collect();
-        self.erasure.applied_lineage_erases = parent_meta.erasure.applied_lineage_erases.clone();
+        index.erasure.applied_lineage_erases = parent_meta.head.index.erasure.applied_lineage_erases.clone();
         self
     }
 
@@ -699,7 +681,7 @@ impl FoldMeta {
     /// and the birth edge lies at or below `at`, the fork depth resets to zero.
     pub fn materialized_through(&self, at: u64) -> Self {
         let mut next = self.clone();
-        next.lineage.materialize(at);
+        next.index_mut().lineage.materialize(at);
         next
     }
 
@@ -707,12 +689,12 @@ impl FoldMeta {
     /// unreadable by `inventory` with [`rtdb_format::BEHIND_SCHEMA`].
     pub fn admit_schemas(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
         let mut next = self.clone();
-        next.admitted = self.admitted.apply(admission, inventory)?;
+        next.index_mut().admitted = self.head.index.admitted.apply(admission, inventory)?;
         Ok(next)
     }
 
     pub fn advance(&self, cut: Cut) -> Result<Self> {
-        let commit_ts = self.census.moment_time().max(cut.system_time);
+        let commit_ts = self.census_fold().moment_time().max(cut.system_time);
         self.advance_at(cut, commit_ts)
     }
 
@@ -720,12 +702,12 @@ impl FoldMeta {
     /// keeping moment timestamps driven by the batch's keeper-witnessed commit time rather than bitemporal `system_time`.
     pub fn advance_at(&self, cut: Cut, commit_ts: Timestamp) -> Result<Self> {
         self.require_database_id(cut.basis)?;
-        if cut.basis <= self.head.cut.basis || cut.system_time < self.head.cut.system_time {
+        if cut.basis <= self.head.index.cut.basis || cut.system_time < self.head.index.cut.system_time {
             return Err(Anomaly::fault("rtdb/transaction-order", "The applied transaction cut must advance position and system time"));
         }
         let mut next = self.clone();
         next.census_fold_mut().advance_at(cut.system_time, commit_ts)?;
-        next.head.cut = cut;
+        next.index_mut().cut = cut;
         Ok(next)
     }
 
@@ -747,9 +729,9 @@ impl FoldMeta {
     /// version and time it is [`FoldMeta::apply`].
     pub fn apply_global(&self, effect: FoldMetaEffect, version: u64, time: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        next.head.cut = Cut { basis: Basis::new(self.head.cut.basis.database_id(), version), system_time: time };
+        next.index_mut().cut = Cut { basis: Basis::new(self.head.index.cut.basis.database_id(), version), system_time: time };
         next.apply_effect(effect, Timestamp::MIN, None)?;
-        next.head.cut = self.head.cut;
+        next.index_mut().cut = self.head.index.cut;
         next.require_limits()?;
         Ok(next)
     }
@@ -768,62 +750,66 @@ impl FoldMeta {
     /// Hands `effect` to the sub-fold it changes. `Witnessed` alone changes two, the head and the retention, which
     /// drops the pins the new bound expires; both land in the one value this call returns.
     fn apply_effect(&mut self, effect: FoldMetaEffect, floor: Timestamp, addresses: Option<&Addresses<'_>>) -> Result<()> {
-        let head = self.head.cut;
+        let index = Arc::make_mut(&mut self.head.index);
+        let (source, _, shard_placement) = &mut self.head.rest;
+        let head = index.cut;
         let own = head.basis.database_id();
         match effect {
             FoldMetaEffect::Define { table, definition } => {
-                self.definitions.define(table, definition, head, floor, self.limits.definitions_per_table)?;
+                index.definitions.define(table, definition, head, floor, index.limits.definitions_per_table)?;
             }
-            FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.retention.apply_scoped(command, observed_at, floor, addresses)?,
-            FoldMetaEffect::SetHistoryWindow { micros } => self.retention.set_window(micros)?,
-            FoldMetaEffect::ForkPinned { child, pin } => self.lineage.fork_pins.pin_fork(child, pin)?,
-            FoldMetaEffect::ForkReleased { child } => self.lineage.fork_pins.release_fork(&child),
+            FoldMetaEffect::ScopedHold { command, observed_at, floor } => index.retention.apply_scoped(command, observed_at, floor, addresses)?,
+            FoldMetaEffect::SetHistoryWindow { micros } => index.retention.set_window(micros)?,
+            FoldMetaEffect::ForkPinned { child, pin } => index.lineage.fork_pins.pin_fork(child, pin)?,
+            FoldMetaEffect::ForkReleased { child } => index.lineage.fork_pins.release_fork(&child),
             FoldMetaEffect::Pin { name, time, expires, at, after } => {
-                self.retention.apply_pin(name, HeldPin { time, expires, at, after }, self.head.witnessed_lo, self.limits.pins)?;
+                index.retention.apply_pin(name, HeldPin { time, expires, at, after }, index.witness.0, index.limits.pins)?;
             }
-            FoldMetaEffect::ReleasePin { name } => self.retention.release_pin(&name, self.head.witnessed_lo),
-            FoldMetaEffect::ForkMaterialized { at } => self.lineage.materialize(at),
+            FoldMetaEffect::ReleasePin { name } => index.retention.release_pin(&name, index.witness.0),
+            FoldMetaEffect::ForkMaterialized { at } => index.lineage.materialize(at),
             FoldMetaEffect::Witnessed { lo } => {
-                self.head.witness(lo);
-                self.retention.expire_pins(self.head.witnessed_lo);
+                index.witness.witness(lo);
+                index.retention.expire_pins(index.witness.0);
             }
             FoldMetaEffect::BindSource {
                 owner, kind, settings, credential, decode_env, mapper, refusal_policy,
                 cursor, frontier, upstream, from_start,
-            } => self.source.bind(
+            } => source.bind(
                 owner, kind, settings, credential, decode_env, mapper, refusal_policy,
                 cursor, frontier, upstream, from_start, head,
             )?,
             FoldMetaEffect::AdvanceSource { bound_at, end, frontier_fixed, reinstated } => {
-                self.source.advance(own, head.basis.position(), bound_at, end, frontier_fixed, reinstated)?;
+                source.advance(own, head.basis.position(), bound_at, end, frontier_fixed, reinstated)?;
             }
             FoldMetaEffect::HaltSource { bound_at, reason } => {
-                self.source.halt(own, head.basis.position(), bound_at, reason)?;
+                source.halt(own, head.basis.position(), bound_at, reason)?;
             }
             FoldMetaEffect::LeaseReleased { generation } => {
-                self.source.lease_released(own, head.basis.position(), generation)?;
+                source.lease_released(own, head.basis.position(), generation)?;
             }
-            FoldMetaEffect::UnbindSource => self.source.unbind(own, head.basis.position())?,
+            FoldMetaEffect::UnbindSource => source.unbind(own, head.basis.position())?,
             FoldMetaEffect::PlaceShard { places, shard, epoch, at } => {
-                self.shard_placement.place(&places, rtdb_format::log_record::shard::ShardId(shard), epoch, at)?;
+                shard_placement.place(&places, rtdb_format::log_record::shard::ShardId(shard), epoch, at)?;
             }
             FoldMetaEffect::PrepareShard { shard, database, at } => {
-                self.shard_placement.prepare(rtdb_format::log_record::shard::ShardId(shard), database, at)?;
+                shard_placement.prepare(rtdb_format::log_record::shard::ShardId(shard), database, at)?;
             }
             FoldMetaEffect::StreamShard { shard, database, at } => {
-                self.shard_placement.stream(rtdb_format::log_record::shard::ShardId(shard), database, at)?;
+                shard_placement.stream(rtdb_format::log_record::shard::ShardId(shard), database, at)?;
             }
             FoldMetaEffect::LeaseVersions { through_version, through_micros } => {
-                self.shard_placement.leased(VersionLease { through_version, through_micros });
+                shard_placement.leased(VersionLease { through_version, through_micros });
             }
         }
         Ok(())
     }
 
-    fn require_limits(&self) -> Result<()> { require_limits(&self.limits, &self.definitions, &self.retention) }
+    fn require_limits(&self) -> Result<()> {
+        require_limits(&self.head.index.limits, &self.head.index.definitions, &self.head.index.retention)
+    }
 
     pub(crate) fn require_database_id(&self, basis: Basis) -> Result<()> {
-        if basis.database_id() != self.head.cut.basis.database_id() {
+        if basis.database_id() != self.head.index.cut.basis.database_id() {
             return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
         }
         Ok(())
@@ -832,7 +818,7 @@ impl FoldMeta {
     /// Checks that `basis` names an applied position of this database id; batch times live in `rtdb$batches`.
     pub fn require_applied(&self, basis: Basis) -> Result<()> {
         self.require_database_id(basis)?;
-        if basis > self.head.cut.basis {
+        if basis > self.head.index.cut.basis {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The database has no transaction at this basis")
                 .with_kind(Kind::Incorrect(IncorrectKind::UnknownBasis)));
         }
@@ -841,7 +827,7 @@ impl FoldMeta {
 
     /// The live definition of `table` at the head.
     pub fn table(&self, table: &TableRef) -> Option<&BranchTable> {
-        self.definitions.definition(table, self.lookup_basis(self.head.cut.basis)).filter(|definition| !definition.dropped)
+        self.head.index.definitions.definition(table, self.lookup_basis(self.head.index.cut.basis)).filter(|definition| !definition.dropped)
     }
 
     /// The basis a positional lookup of the metadata at `basis` reads at. A shard other than home folds each of home's
@@ -850,7 +836,7 @@ impl FoldMeta {
     /// global record folded; one at any other version `b` reads what was set at or below `b`, home's records by home's
     /// versions. Home stamps nothing above its head, so at home and at N = 1 a lookup reads what it read at `basis`.
     pub(crate) fn lookup_basis(&self, basis: Basis) -> Basis {
-        if basis == self.head.cut.basis { Basis::new(basis.database_id(), u64::MAX) } else { basis }
+        if basis == self.head.index.cut.basis { Basis::new(basis.database_id(), u64::MAX) } else { basis }
     }
 
     /// Whether the live definition of `table` at the head declares an index an accelerator answers from: an ordered
@@ -859,112 +845,112 @@ impl FoldMeta {
         self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.ranked_indexes.is_empty())
     }
 
-    pub fn ancestors(&self) -> &[Ancestor] { self.lineage.ancestors() }
+    pub fn ancestors(&self) -> &[Ancestor] { self.head.index.lineage.ancestors() }
 
-    pub fn birth_edge(&self) -> Option<KernelEdge> { self.lineage.birth_edge() }
+    pub fn birth_edge(&self) -> Option<KernelEdge> { self.head.index.lineage.birth_edge() }
 
-    pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.lineage.check_feed_resume(after) }
+    pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.head.index.lineage.check_feed_resume(after) }
 
-    pub fn fork_edge(&self) -> Option<KernelEdge> { self.lineage.edge() }
+    pub fn fork_edge(&self) -> Option<KernelEdge> { self.head.index.lineage.edge() }
 
     pub fn feed_bound(&self, after: u64, upper: u64) -> Result<crate::read::FeedBound> {
-        self.lineage.feed_bound(after, upper)
+        self.head.index.lineage.feed_bound(after, upper)
     }
 
-    pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore { self.lineage.feed_restore(after, upper) }
+    pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore { self.head.index.lineage.feed_restore(after, upper) }
 
-    pub fn fork_caps(&self) -> &[ForkCap] { self.lineage.fork_caps() }
+    pub fn fork_caps(&self) -> &[ForkCap] { self.head.index.lineage.fork_caps() }
 
-    pub fn fork_depth(&self) -> u32 { self.lineage.fork_depth() }
+    pub fn fork_depth(&self) -> u32 { self.head.index.lineage.fork_depth() }
 
-    pub fn lineage_id(&self) -> LineageId { self.lineage.id() }
+    pub fn lineage_id(&self) -> LineageId { self.head.index.lineage.id() }
 
-    pub fn inherited_cap(&self, capped_at: Version) -> Option<Timestamp> { self.lineage.inherited_cap(capped_at) }
+    pub fn inherited_cap(&self, capped_at: Version) -> Option<Timestamp> { self.head.index.lineage.inherited_cap(capped_at) }
 
-    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_name(child) }
+    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.head.index.lineage.kept_name(child) }
 
-    pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.lineage.restore_coverage(floor) }
+    pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.head.index.lineage.restore_coverage(floor) }
 
-    pub fn restores(&self) -> &[Restore] { self.lineage.restores() }
+    pub fn restores(&self) -> &[Restore] { self.head.index.lineage.restores() }
 
-    pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss() }
+    pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.head.index.lineage.succeeds_loss() }
 
-    pub fn changed_catalog(&self) -> Option<Basis> { self.definitions.changed_catalog() }
+    pub fn changed_catalog(&self) -> Option<Basis> { self.head.index.definitions.changed_catalog() }
 
-    pub fn defined_at(&self, table: &TableRef) -> Option<Basis> { self.definitions.defined_at(table) }
+    pub fn defined_at(&self, table: &TableRef) -> Option<Basis> { self.head.index.definitions.defined_at(table) }
 
     pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
-        self.definitions.definition(table, self.lookup_basis(basis))
+        self.head.index.definitions.definition(table, self.lookup_basis(basis))
     }
 
     pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> {
-        self.definitions.definition_at(table, time)
+        self.head.index.definitions.definition_at(table, time)
     }
 
     pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
-        self.definitions.group_count_epoch(table, constraint)
+        self.head.index.definitions.group_count_epoch(table, constraint)
     }
 
-    pub fn has_visibility_history(&self) -> bool { self.definitions.has_visibility_history() }
+    pub fn has_visibility_history(&self) -> bool { self.head.index.definitions.has_visibility_history() }
 
     pub fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.definitions.tables(self.lookup_basis(basis))
+        self.head.index.definitions.tables(self.lookup_basis(basis))
     }
 
     pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.definitions.tables_at(time)
+        self.head.index.definitions.tables_at(time)
     }
 
     pub fn explain_missing_key(&self, erased: bool) -> Result<Absence> {
         crate::history::explain_missing_key(erased)
     }
 
-    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
+    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.head.index.lineage.fork_pins.fork_pin(child) }
 
-    pub fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_ { self.lineage.fork_pins.fork_pins() }
+    pub fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_ { self.head.index.lineage.fork_pins.fork_pins() }
 
-    pub fn history_window(&self) -> Duration { self.retention.history_window() }
+    pub fn history_window(&self) -> Duration { self.head.index.retention.history_window() }
 
     pub fn live_scoped_hold_floor(&self, witnessed: Option<Timestamp>) -> Option<Timestamp> {
-        self.retention.live_scoped_hold_floor(witnessed)
+        self.head.index.retention.live_scoped_hold_floor(witnessed)
     }
 
-    pub fn oldest_scoped_hold_basis(&self) -> Option<u64> { self.retention.oldest_scoped_hold_basis() }
+    pub fn oldest_scoped_hold_basis(&self) -> Option<u64> { self.head.index.retention.oldest_scoped_hold_basis() }
 
-    pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> { self.retention.oldest_scoped_hold_floor() }
+    pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> { self.head.index.retention.oldest_scoped_hold_floor() }
 
-    pub fn readable_window(&self) -> Duration { self.retention.readable_window() }
+    pub fn readable_window(&self) -> Duration { self.head.index.retention.readable_window() }
 
     pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
-        self.retention.scoped_hold(id, owner)
+        self.head.index.retention.scoped_hold(id, owner)
     }
 
-    pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> { self.erasure.earliest_erase_by(position) }
+    pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> { self.head.index.erasure.earliest_erase_by(position) }
 
-    pub fn erase_by(&self, position: u64) -> EraseBy { self.erasure.erase_by(position) }
+    pub fn erase_by(&self, position: u64) -> EraseBy { self.head.index.erasure.erase_by(position) }
 
-    pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.erasure.applied_erase_mask(ancestor) }
+    pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.head.index.erasure.applied_erase_mask(ancestor) }
 
-    pub fn source_cursor(&self) -> Option<&Cursor> { self.source.cursor() }
+    pub fn source_cursor(&self) -> Option<&Cursor> { self.source().cursor() }
 
-    pub fn source_frontier(&self) -> Option<&Frontier> { self.source.frontier() }
+    pub fn source_frontier(&self) -> Option<&Frontier> { self.source().frontier() }
 
-    pub fn source_phase(&self, position: &Position) -> Result<SourcePhase> { self.source.phase(position) }
+    pub fn source_phase(&self, position: &Position) -> Result<SourcePhase> { self.source().phase(position) }
 
     pub fn source_reinstated(&self, table: &TableRef, iid: Iid) -> Option<&BTreeSet<EraseRef>> {
-        self.source.reinstated(table, iid)
+        self.source().reinstated(table, iid)
     }
 
     pub fn source_replay_below(&self, upstream: &UpstreamId) -> Option<&Cursor> {
-        self.source.replay_below(upstream)
+        self.source().replay_below(upstream)
     }
 
     pub fn source_pending_releases(&self) -> &BTreeMap<u64, PendingRelease> {
-        self.source.pending_releases()
+        self.source().pending_releases()
     }
 
     pub fn source_final_lease_release(&self) -> Option<PendingRelease> {
-        self.source.final_lease_release()
+        self.source().final_lease_release()
     }
 }
 
@@ -1186,8 +1172,8 @@ mod tests {
         assert_eq!(meta.definitions().index_version(&table, &index, meta.head().basis), Some(timed(1, 10).basis),
             "the index's version reaches back through the evicted definition");
         let mut bytes = Vec::new();
-        ciborium::into_writer(&meta.definitions.tables[&table][0], &mut bytes).unwrap();
-        assert_eq!(ciborium::from_reader::<Defined, _>(bytes.as_slice()).unwrap(), meta.definitions.tables[&table][0], "the carried run survives a root");
+        ciborium::into_writer(&meta.definitions().tables[&table][0], &mut bytes).unwrap();
+        assert_eq!(ciborium::from_reader::<Defined, _>(bytes.as_slice()).unwrap(), meta.definitions().tables[&table][0], "the carried run survives a root");
         Ok(())
     }
 
@@ -1295,7 +1281,7 @@ mod tests {
         assert_eq!(decoded.census_register_at(3), &r2);
 
         let evicted = meta.with_edited_census(6, Timestamp(150), crate::census::CensusFold::empty(r3.clone()));
-        assert_eq!(evicted.census_registers.len(), 2);
+        assert_eq!(evicted.head.census().history.len(), 2);
         assert_eq!(evicted.census_register_at(3), &r2);
         assert_eq!(evicted.census_register_at(5), &r2);
         assert_eq!(evicted.census_register_at(6), &r3);

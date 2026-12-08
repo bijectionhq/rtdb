@@ -51,7 +51,7 @@ impl FoldMeta {
     pub fn open_scoped_hold(
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>,
     ) -> Result<&ScopedHold> {
-        let hold = self.retention.scoped_hold(id, owner).filter(|hold| now < hold.expires_at).ok_or_else(unavailable)?;
+        let hold = self.head.index.retention.scoped_hold(id, owner).filter(|hold| now < hold.expires_at).ok_or_else(unavailable)?;
         self.check_scoped_publication(hold, publication)?;
         Ok(hold)
     }
@@ -59,7 +59,7 @@ impl FoldMeta {
     pub fn check_scoped_hold_view(
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>,
     ) -> Result<()> {
-        let hold = self.retention.scoped_hold(id, owner)
+        let hold = self.head.index.retention.scoped_hold(id, owner)
             .filter(|hold| now < hold.expires_at && hold.basis == basis)
             .ok_or_else(unavailable)?;
         self.check_scoped_publication(hold, publication)
@@ -74,19 +74,19 @@ impl FoldMeta {
         match command {
             ScopedHoldCommand::Retain(hold) => {
                 if !(1..=MAX_HOLD_MICROS).contains(&hold.expires_at.0.saturating_sub(now.0))
-                    || self.retention.scoped.contains_key(&(hold.owner, hold.id))
+                    || self.head.index.retention.scoped.contains_key(&(hold.owner, hold.id))
                 {
                     return Err(unavailable());
                 }
-                let live_count = self.retention.scoped.values().filter(|prior| now < prior.hold.expires_at).count();
-                let scope_count = self.retention.scoped.values()
+                let live_count = self.head.index.retention.scoped.values().filter(|prior| now < prior.hold.expires_at).count();
+                let scope_count = self.head.index.retention.scoped.values()
                     .filter(|prior| prior.hold.owner == hold.owner && now < prior.hold.expires_at).count();
                 if live_count >= MAX_DATABASE_HOLDS || scope_count >= MAX_SCOPE_HOLDS {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/scoped-hold-quota", "The projected retention quota is full"));
                 }
                 self.check_scoped_publication(&scoped_hold_address(hold, addresses)?, publication)
             }
-            ScopedHoldCommand::Release { id, owner } => self.retention.scoped.get(&(*owner, *id)).map(|_| ()).ok_or_else(unavailable),
+            ScopedHoldCommand::Release { id, owner } => self.head.index.retention.scoped.get(&(*owner, *id)).map(|_| ()).ok_or_else(unavailable),
         }
     }
 

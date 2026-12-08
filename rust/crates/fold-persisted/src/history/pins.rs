@@ -41,25 +41,25 @@ impl HeldPin {
 impl FoldMeta {
     /// The pin `name`, while it holds.
     pub fn pin(&self, name: &str) -> Option<HeldPin> {
-        self.retention.pins.get(name).copied().filter(|pin| pin.holds(self.head.witnessed_lo))
+        self.head.index.retention.pins.get(name).copied().filter(|pin| pin.holds(self.head.index.witness.0))
     }
 
     /// The lowest time any pin still holds, which the history floor and the compaction horizon stay at or below.
     pub fn oldest_pin(&self) -> Option<Timestamp> {
-        self.retention.pins.values().filter(|pin| pin.holds(self.head.witnessed_lo)).map(|pin| pin.time).min()
+        self.head.index.retention.pins.values().filter(|pin| pin.holds(self.head.index.witness.0)).map(|pin| pin.time).min()
     }
 
     /// The pins that still hold, by name.
     pub fn pins(&self) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
-        self.retention.pins.iter().filter(|(_, pin)| pin.holds(self.head.witnessed_lo)).map(|(name, pin)| (name, *pin))
+        self.head.index.retention.pins.iter().filter(|(_, pin)| pin.holds(self.head.index.witness.0)).map(|(name, pin)| (name, *pin))
     }
 
     /// The pins that still hold by name, judged against the greater of the folded witnessed lower bound and `witnessed`,
     /// a keeper-witnessed lower bound on now the caller fetched itself (never a node's clock), though nothing folded it.
     /// Every decision on retention reads these.
     pub fn live_pins(&self, witnessed: Option<Timestamp>) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
-        let lo = self.head.witnessed_lo.max(witnessed);
-        self.retention.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
+        let lo = self.head.index.witness.0.max(witnessed);
+        self.head.index.retention.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
     }
 }
 
@@ -156,7 +156,7 @@ mod tests {
         assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15), at: None, after: None }));
 
         let cleaned = expired.apply(FoldMetaEffect::ReleasePin { name: "other".into() })?;
-        assert!(cleaned.retention.pins.is_empty());
+        assert!(cleaned.retention().pins.is_empty());
         Ok(())
     }
 

@@ -26,6 +26,9 @@ impl LiveRows {
     /// The census fold over the rows.
     pub fn census(&self) -> &CensusFold { &self.0 }
 
+    /// The census fold over the rows, to advance in place; a shared fold is copied first.
+    pub(crate) fn census_mut(&mut self) -> &mut CensusFold { Arc::make_mut(&mut self.0) }
+
     pub fn aggregate(&self) -> &Aggregate { self.0.aggregate() }
 
     pub fn time(&self) -> Timestamp { self.0.time() }

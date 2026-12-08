@@ -27,7 +27,7 @@ impl FoldMeta {
     /// Erases whose deadline the head has passed are dropped first, oldest first.
     pub fn record_erase(&self) -> Result<Self> {
         let mut next = self.clone();
-        next.erasure.record(self.head.cut);
+        next.index_mut().erasure.record(self.head.index.cut);
         Ok(next)
     }
 
@@ -35,7 +35,7 @@ impl FoldMeta {
     /// fold's head and logical census.
     pub fn record_lineage_masks(&self, erases: &[([u8; 16], u64)]) -> Self {
         let mut next = self.clone();
-        next.erasure.record_lineage_masks(erases);
+        next.index_mut().erasure.record_lineage_masks(erases);
         next
     }
 }

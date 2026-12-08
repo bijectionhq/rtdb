@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "apply_global folds at home's version and time and puts the shard's own cut back": "next\\.head\\.cut\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(self\\.head\\.cut\\.basis\\.database_id\\(\\),\\s*version\\),\\s*system_time:\\s*time\\s*\\};\\s*next\\.apply_effect\\(effect,\\s*Timestamp::MIN,\\s*None\\)\\?;\\s*next\\.head\\.cut\\s*=\\s*self\\.head\\.cut;",
+        "apply_global folds at home's version and time and puts the shard's own cut back": "next\\.index_mut\\(\\)\\.cut\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(self\\.head\\.index\\.cut\\.basis\\.database_id\\(\\),\\s*version\\),\\s*system_time:\\s*time\\s*\\};\\s*next\\.apply_effect\\(effect,\\s*Timestamp::MIN,\\s*None\\)\\?;\\s*next\\.index_mut\\(\\)\\.cut\\s*=\\s*self\\.head\\.index\\.cut;",
         "a definition is set by a cap iff it has no time or one at or below the cap": "pub\\(crate\\)\\s*fn\\s*set_by\\(\\&self,\\s*time:\\s*Timestamp\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.system_time\\.is_none_or\\(\\|set\\|\\s*set\\s*<=\\s*time\\)\\s*\\}"
       }
     },
@@ -24,7 +24,7 @@
       "require": {
         "home's restore keeps the definitions set by the cap": "self\\.tables\\s*=\\s*definitions_set_by\\(\\&self\\.tables,\\s*cap\\);",
         "a replica restore keeps the definitions set by the cap": "let\\s*definitions\\s*=\\s*definitions_set_by\\(\\&self\\.tables,\\s*cap\\);\\s*if\\s*definitions\\s*!=\\s*self\\.tables\\s*\\{\\s*\\*self\\s*=\\s*Definitions\\s*\\{\\s*tables:\\s*definitions,\\s*changed:\\s*Some\\(changed\\)\\s*\\};",
-        "the global replica restore takes the definitions back and records the restore": "restored\\.definitions\\.restore_replica\\(restore\\.cap,\\s*changed\\);\\s*restored\\.lineage\\.record_restore\\(restore\\);",
+        "the global replica restore takes the definitions back and records the restore": "index\\.definitions\\.restore_replica\\(restore\\.cap,\\s*changed\\);\\s*index\\.lineage\\.record_restore\\(restore\\);",
         "definitions_set_by filters each history by set_by and drops empty tables": "let\\s*history\\s*=\\s*history\\.iter\\(\\)\\.filter\\(\\|defined\\|\\s*defined\\.set_by\\(cap\\)\\)\\.cloned\\(\\)\\.collect::<Vec<_>>\\(\\);\\s*\\(!history\\.is_empty\\(\\)\\)\\.then\\(\\|\\|\\s*\\(table\\.clone\\(\\),\\s*Arc::new\\(history\\)\\)\\)",
         "an in-place restore is refused unless the record lies above the head, the position at or below it and the cap below its time": "if\\s*at\\s*<=\\s*head\\.basis\\.position\\(\\)\\s*\\|\\|\\s*restore\\.position\\s*>\\s*head\\.basis\\.position\\(\\)\\s*\\|\\|\\s*cap\\s*>=\\s*head\\.system_time\\s*\\{"
       }

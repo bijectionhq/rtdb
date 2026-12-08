@@ -91,16 +91,17 @@ impl FoldMeta {
     /// source rewinds. Every other register (retention, admitted schemas, erasure, placement and census) is monotone or
     /// erasure state and keeps its value, so a revocation, a transfer or a condemned key after the restore stays in force.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
-        let head = self.head.cut;
+        let head = self.head.index.cut;
         let (cap, at) = (restore.cap, restore.at);
         if at <= head.basis.position() || restore.position > head.basis.position() || cap >= head.system_time {
             return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
         }
         let mut next = self.clone();
-        next.lineage.restore(restore)?;
-        next.definitions.restore(cap, head.basis);
+        let index = next.index_mut();
+        index.lineage.restore(restore)?;
+        index.definitions.restore(cap, head.basis);
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
-        next.source = next.source.rewind(head.basis.database_id(), at)?;
+        next.head.rest.0 = next.source().rewind(head.basis.database_id(), at)?;
         Ok(next)
     }
 
@@ -115,9 +116,10 @@ impl FoldMeta {
     /// names it as its predecessor.
     pub fn restored_global_replica(&self, restore: RestoreRecord) -> Self {
         let mut restored = self.clone();
-        let changed = rtdb_value::coord::Cut::new(self.head.cut.basis.database_id(), restore.at);
-        restored.definitions.restore_replica(restore.cap, changed);
-        restored.lineage.record_restore(restore);
+        let changed = rtdb_value::coord::Cut::new(self.head.index.cut.basis.database_id(), restore.at);
+        let index = restored.index_mut();
+        index.definitions.restore_replica(restore.cap, changed);
+        index.lineage.record_restore(restore);
         restored
     }
 }
@@ -274,21 +276,21 @@ impl Lineage {
 
 impl FoldMeta {
     pub fn undone_restore(&self, position: u64) -> Option<RestoreMark> {
-        self.lineage.undone_restore(position)
+        self.head.index.lineage.undone_restore(position)
     }
 
     pub fn last_restore_marker(&self) -> Option<u64> {
-        self.lineage.last_restore_marker()
+        self.head.index.lineage.last_restore_marker()
     }
 
     pub fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 {
-        self.lineage.surviving_position_at(position, time)
+        self.head.index.lineage.surviving_position_at(position, time)
     }
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
-        if let Some(mark) = self.lineage.undone_restore(position) {
+        if let Some(mark) = self.head.index.lineage.undone_restore(position) {
             let cap_time = (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0);
-            return Err(Anomaly::cut_undone(self.head.cut.basis.database_id(), mark.at, mark.position, cap_time));
+            return Err(Anomaly::cut_undone(self.head.index.cut.basis.database_id(), mark.at, mark.position, cap_time));
         }
         Ok(())
     }
@@ -429,7 +431,7 @@ mod tests {
         assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(10)), Some(Timestamp(300)));
         let kept = Restore { kept: Some(KeptFork { child: [7; 16], name: "orders-before".into() }), ..restore(300) };
         let kept = at(9, 900).restored(kept)?;
-        assert_eq!(kept.lineage.fork_pins.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
+        assert_eq!(kept.lineage().fork_pins.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
             "folding the restore pins the undone head for the kept fork in the same record");
         assert_eq!((kept.lineage().restores()[0].kept, kept.lineage().kept_name(&[7; 16])), (Some([7; 16]), Some("orders-before")));
         assert!(kept.named().kept_names.contains_key(&[7; 16]), "the kept fork's name is named state");

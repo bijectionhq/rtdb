@@ -50,17 +50,17 @@ fn context(index: &super::IndexHead) -> SourceFoldContext {
 
 impl FoldMeta {
     pub fn source_binding(&self) -> Option<&SourceBinding> {
-        self.source.binding()
+        self.source().binding()
     }
 
     /// The source this database runs, if it holds an owned running binding.
     pub fn running_source(&self) -> Option<&OwnedBinding> {
-        self.source.running(self.head.cut.basis.database_id())
+        self.source().running(self.head.index.cut.basis.database_id())
     }
 
     /// Full passive source register for due derivation (`DueInput`) and diagnostics.
     pub fn source_register(&self) -> &SourceRegister {
-        self.source.register()
+        self.source().register()
     }
 }
 
@@ -327,9 +327,9 @@ mod tests {
             frontier_fixed: Some(ff),
             reinstated: Vec::new(),
         })?;
-        let rewound = read.source.rewind(ID, 2)?;
+        let rewound = read.source().rewind(ID, 2)?;
         let mut stopped = read.clone();
-        stopped.source = rewound;
+        stopped.head.rest.0 = rewound;
         let rebound = stopped.apply(bind_effect(
             ID,
             Some(partitions(&[(0, 2)])),

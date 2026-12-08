@@ -73,22 +73,22 @@ use parking_lot::RwLock;
 /// [`crate::HeadState`], so a holder whose registers run ahead of the installed rows holds a rowless head at its own cut.
 #[derive(Clone, Debug)]
 pub struct IndexHead {
-    cut: TimedCut,
-    witness: HeadWitness,
-    lineage: Lineage,
-    definitions: Definitions,
-    retention: Retention,
-    admitted: AdmittedSchemas,
-    erasure: Erasure,
-    catalog: CatalogHead,
-    live: LiveRows,
-    limits: crate::meta::FoldMetaLimits,
+    pub(crate) cut: TimedCut,
+    pub(crate) witness: HeadWitness,
+    pub(crate) lineage: Lineage,
+    pub(crate) definitions: Definitions,
+    pub(crate) retention: Retention,
+    pub(crate) admitted: AdmittedSchemas,
+    pub(crate) erasure: Erasure,
+    pub(crate) catalog: CatalogHead,
+    pub(crate) live: LiveRows,
+    pub(crate) limits: crate::meta::FoldMetaLimits,
 }
 
 #[derive(Clone, Debug)]
 pub struct Head<R: RegisterSet<IndexHead>> {
-    index: Arc<IndexHead>,
-    rest: R,
+    pub(crate) index: Arc<IndexHead>,
+    pub(crate) rest: R,
 }
 
 enum IndexFamily {

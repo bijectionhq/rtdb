@@ -987,13 +987,13 @@ class ShellTests(unittest.TestCase):
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
         home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
         push = "self.restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
-        recorded = "        restored.lineage.record_restore(restore);\n        restored\n    }"
+        recorded = "        index.lineage.record_restore(restore);\n        restored\n    }"
         for law, original, replacement in (
             (replica, recorded, "        restored\n    }"),
             (replica, recorded,
-             "        restored.lineage.record_restore(restore);\n        restored.lineage.caps.push(ForkCap { at: 0, position: 0, system_time: Timestamp::MIN });\n        restored\n    }"),
+             "        index.lineage.record_restore(restore);\n        index.lineage.caps.push(ForkCap { at: 0, position: 0, system_time: Timestamp::MIN });\n        restored\n    }"),
             (replica, "        let mut restored = self.clone();\n        let changed",
-             "        let mut restored = self.clone();\n        restored.lineage.fork_pins = Default::default();\n        let changed"),
+             "        let mut restored = self.clone();\n        restored.index_mut().lineage.fork_pins = Default::default();\n        let changed"),
             (replica, push, push.replace("Restore { position,", "Restore { position: position.min(at),")),
             (replica, "        if self.restores.len() > MAX_RESTORES {", "        if false {"),
             (home, "        if self.restores.len() > MAX_RESTORES {", "        if false {"),
@@ -1012,23 +1012,23 @@ class ShellTests(unittest.TestCase):
         shell = "global-stamp"
         for law, original, replacement in (
             ("a global effect is applied at home's version and time and the shard's cut is put back",
-             "next.head.cut = Cut { basis: Basis::new(self.head.cut.basis.database_id(), version), system_time: time };",
-             "next.head.cut = self.head.cut;"),
+             "next.index_mut().cut = Cut { basis: Basis::new(self.head.index.cut.basis.database_id(), version), system_time: time };",
+             "next.index_mut().cut = self.head.index.cut;"),
             ("a global effect is applied at home's version and time and the shard's cut is put back",
-             "        next.head.cut = self.head.cut;\n        next.require_limits()?;", "        next.require_limits()?;"),
+             "        next.index_mut().cut = self.head.index.cut;\n        next.require_limits()?;", "        next.require_limits()?;"),
             ("a lookup at the head reads unbounded and any other basis reads at itself",
-             "if basis == self.head.cut.basis { Basis::new", "if basis >= self.head.cut.basis { Basis::new"),
+             "if basis == self.head.index.cut.basis { Basis::new", "if basis >= self.head.index.cut.basis { Basis::new"),
             ("the head's table lookup goes through lookup_basis",
-             "self.definitions.definition(table, self.lookup_basis(self.head.cut.basis))",
-             "self.definitions.definition(table, self.head.cut.basis)"),
+             "self.head.index.definitions.definition(table, self.lookup_basis(self.head.index.cut.basis))",
+             "self.head.index.definitions.definition(table, self.head.index.cut.basis)"),
             ("positional definition and table lookups go through lookup_basis",
-             "self.definitions.tables(self.lookup_basis(basis))", "self.definitions.tables(basis)"),
+             "self.head.index.definitions.tables(self.lookup_basis(basis))", "self.head.index.definitions.tables(basis)"),
             ("a replica restore takes definitions back to home's cap and changes the catalog at the restore's version",
              "definitions_set_by(&self.tables, cap);\n        if definitions",
              "self.tables.clone();\n        if definitions"),
             ("a replica restore takes definitions back to home's cap and changes the catalog at the restore's version",
-             "database_id(), restore.at);\n        restored.definitions.restore_replica",
-             "database_id(), restore.position);\n        restored.definitions.restore_replica"),
+             "database_id(), restore.at);\n        let index = restored.index_mut();\n        index.definitions.restore_replica",
+             "database_id(), restore.position);\n        let index = restored.index_mut();\n        index.definitions.restore_replica"),
             ("the speculative head folds a global effect at home's version and time, durable and staged",
              "meta.apply_global(effect.clone(), version, time).map(Arc::new)", "meta.apply(effect.clone()).map(Arc::new)"),
             ("a replay folds a global transaction's table-free effects at its version and the time it took",
@@ -2535,8 +2535,8 @@ class ShellTests(unittest.TestCase):
         law16 = "the replay's restore record is the section's at the frame's version, applied by restored_shard"
         for law, original, replacement in (
             (law0, 'system_time: time };\n        next.apply_effect(effect, Timestamp::MIN, None)?;',
-             'system_time: self.head.cut.system_time };\n        next.apply_effect(effect, Timestamp::MIN, None)?;'),
-            (law0, '        next.head.cut = self.head.cut;\n        next.require_limits()?;\n        Ok(next)\n    }\n\n    /// Applies one resolved effect',
+             'system_time: self.head.index.cut.system_time };\n        next.apply_effect(effect, Timestamp::MIN, None)?;'),
+            (law0, '        next.index_mut().cut = self.head.index.cut;\n        next.require_limits()?;\n        Ok(next)\n    }\n\n    /// Applies one resolved effect',
              '        next.require_limits()?;\n        Ok(next)\n    }\n\n    /// Applies one resolved effect'),
             (law1, 'self.system_time.is_none_or(|set| set <= time)',
              'self.system_time.is_none_or(|set| set < time)'),
@@ -2546,7 +2546,7 @@ class ShellTests(unittest.TestCase):
              'let _ = cap;'),
             (law4, 'let definitions = definitions_set_by(&self.tables, cap);',
              'let definitions = self.tables.clone();'),
-            (law5, 'restored.definitions.restore_replica(restore.cap, changed);\n',
+            (law5, 'index.definitions.restore_replica(restore.cap, changed);\n',
              'let _ = changed;\n'),
             (law6, '.filter(|defined| defined.set_by(cap))',
              ''),
@@ -4783,12 +4783,12 @@ class ShellTests(unittest.TestCase):
 
     def test_inherited_rewind_cannot_reset_the_birth_edge_caps_or_erasure_state(self):
         law = "rewind keeps the existing birth edge caps and erasure state"
-        composed = "        let mut next = self.clone();\n        next.lineage.restore(restore)?;"
+        composed = "        let mut next = self.clone();\n        let index = next.index_mut();\n        index.lineage.restore(restore)?;"
         capped = "        self.record_restore(restore);\n        self.caps.push(ForkCap { at, position, system_time: cap });"
         self.check_rejected_replacements(
             "inherited-restore", law, composed,
-            (composed.replace("self.clone();", "self.clone();\n        next.erasure = Default::default();"),
-             composed.replace("self.clone()", "FoldMeta::new(self.head.cut.basis.database_id())")),
+            (composed.replace("self.clone();", "self.clone();\n        next.index_mut().erasure = Default::default();"),
+             composed.replace("self.clone()", "FoldMeta::new(self.head.index.cut.basis.database_id())")),
         )
         self.check_rejected_replacements(
             "inherited-restore", law, capped,
@@ -5357,18 +5357,25 @@ class ShellTests(unittest.TestCase):
     def test_fold_meta_witness_expires_pins_at_the_new_bound(self):
         body = (
             "            FoldMetaEffect::Witnessed { lo } => {\n"
-            "                self.head.witness(lo);\n"
-            "                self.retention.expire_pins(self.head.witnessed_lo);\n"
+            "                index.witness.witness(lo);\n"
+            "                index.retention.expire_pins(index.witness.0);\n"
             "            }"
         )
         self.check_rejected_replacements(
             "fold-meta", "Witnessed expires pins at the newly folded lower bound",
             body, (body.replace(
-                "                self.head.witness(lo);\n"
-                "                self.retention.expire_pins(self.head.witnessed_lo);",
-                "                self.retention.expire_pins(self.head.witnessed_lo);\n"
-                "                self.head.witness(lo);",
+                "                index.witness.witness(lo);\n"
+                "                index.retention.expire_pins(index.witness.0);",
+                "                index.retention.expire_pins(index.witness.0);\n"
+                "                index.witness.witness(lo);",
             ),),
+        )
+
+    def test_fold_meta_a_witness_never_falls(self):
+        self.check_rejected_replacements(
+            "fold-meta", "a witness folds the maximum lower bound",
+            "self.0 = Some(self.0.map_or(lo, |folded| folded.max(lo)));",
+            ("self.0 = Some(lo);", "self.0 = Some(self.0.map_or(lo, |folded| folded.min(lo)));"),
         )
 
     def test_fold_meta_cannot_return_a_witnessed_head_on_refusal(self):
@@ -5386,11 +5393,11 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):
-        release = "FoldMetaEffect::ForkReleased { child } => self.lineage.fork_pins.release_fork(&child),"
+        release = "FoldMetaEffect::ForkReleased { child } => index.lineage.fork_pins.release_fork(&child),"
         self.check_rejected_replacements(
             "fold-meta", "ForkReleased routes only to lineage pins",
             release, ("FoldMetaEffect::ForkReleased { child } => { "
-                      "self.lineage.fork_pins.release_fork(&child); self.lineage.materialize(0); }",),
+                      "index.lineage.fork_pins.release_fork(&child); index.lineage.materialize(0); }",),
         )
 
     def test_terminal_register_cannot_refuse_a_sealed_decision(self):
@@ -5940,7 +5947,7 @@ class ShellTests(unittest.TestCase):
         shell = "fold-subfolds"
         self.check_rejected_replacements(
             shell, "applying per-family schema admission invokes AdmittedSchemas apply",
-            "next.admitted = self.admitted.apply(admission, inventory)?;",
+            "next.index_mut().admitted = self.head.index.admitted.apply(admission, inventory)?;",
             ("",),
         )
         self.check_rejected_replacements(
@@ -5976,13 +5983,13 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "restore leaves the source cursor in place and requires rebinding",
-            "next.source = next.source.rewind(head.basis.database_id(), at)?;",
-            ("next.source = next.source.clone();",),
+            "next.head.rest.0 = next.source().rewind(head.basis.database_id(), at)?;",
+            ("next.head.rest.0 = next.source().clone();",),
         )
         self.check_rejected_replacements(
             shell, "restore adds its cap while preserving monotone subfolds",
-            "        next.definitions.restore(cap, head.basis);\n",
-            ("        next.definitions.restore(cap, head.basis);\n        next.erasure = Default::default();\n",),
+            "        index.definitions.restore(cap, head.basis);\n",
+            ("        index.definitions.restore(cap, head.basis);\n        index.erasure = Default::default();\n",),
         )
         self.check_rejected_replacements(
             shell, "restoration folds the kept fork pin before reconstructing metadata",
