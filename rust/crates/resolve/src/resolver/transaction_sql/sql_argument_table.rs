@@ -45,20 +45,19 @@ impl TransactionSql<'_, '_> {
             && let Some((index, first)) = rows.next().transpose()?
         {
             let at_argument = |error: Anomaly| error.with_context("arg-idx", index.into());
-            let (mutation, query, context, syntax) = self.plan_sql_mutation(sql, Some(first), &mut planned).map_err(at_argument)?;
+            let (mutation, query, context) = self.plan_sql_mutation(sql, Some(first), &mut planned).map_err(at_argument)?;
             if let rtdb_sql::Mutation::Put { table, input } = &mutation
                 && table.database == self.reads.context.database
                 && input.parameter_count() == page.as_record_batch().num_columns()
-                && let Some(maximum) = row_local_max_column(input)
+                && let Some(maximum) = row_local_max_column(input.as_ref())
                 && let Some(argument_column) = maximum.checked_add(1).map(ColumnId)
             {
                 match self
                     .try_argument_table(
                         &table.table,
-                        input,
+                        input.as_ref(),
                         argument_column,
                         Arc::clone(&context),
-                        Arc::clone(&syntax),
                         page,
                     )
                     .await
@@ -71,7 +70,7 @@ impl TransactionSql<'_, '_> {
                     Err(error) => return Err(error.with_context("sql", sql.into())),
                 }
             }
-            self.execute_mutation(mutation, query, context, Some(first), Some(syntax))
+            self.execute_mutation(mutation, query, context, Some(first), None)
                 .await
                 .map_err(|error| at_argument(error.with_context("sql", sql.into())))?;
         }
@@ -90,7 +89,6 @@ impl TransactionSql<'_, '_> {
         input: &Relation,
         argument_column: ColumnId,
         context: Arc<QueryContext>,
-        syntax: Arc<MemoryReservation>,
         owned_page: &FundedBatch,
     ) -> Result<ArgumentTable> {
         check_table(table)?;
@@ -163,7 +161,7 @@ impl TransactionSql<'_, '_> {
             row: 0,
             types: &types,
         };
-        let mut cursor = execute(plan, Arc::clone(&context), Some(binding), Some(syntax)).await?;
+        let mut cursor = execute(plan, Arc::clone(&context), Some(binding), None, self.reads.claim_reads.as_deref()).await?;
         let first = loop {
             let Some(output) = cursor.next_batch().await? else { return Ok(ArgumentTable::Applied); };
             if output.as_record_batch().num_rows() != 0 {

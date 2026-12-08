@@ -18,7 +18,7 @@ pub struct SystemTime(Timestamp);
 
 impl SystemTime {
     /// Decodes a persisted system time from a committed record (the predecessor or a follower's replay).
-    pub(crate) fn from_persisted(timestamp: Timestamp) -> Result<Self> {
+    pub fn from_persisted(timestamp: Timestamp) -> Result<Self> {
         if timestamp == Timestamp::MAX {
             return Err(exhausted());
         }

@@ -345,6 +345,7 @@ impl LifecycleActs {
         post_seal_records: Vec<PostSealRecord>,
     ) -> Result<SealOutcome> {
         let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. } | SealOp::DeclareLost { .. });
+        let exact_position = plan.exact_position();
 
         // 1. Pre-seal cover report (when needed).
         if let Some(cover) = &plan.cover {
@@ -369,7 +370,7 @@ impl LifecycleActs {
         self.write_post_seal_records(db, post_seal_records).await?;
 
         // 4. Mandatory post-seal exact report (ALWAYS lands before the request's receipt).
-        self.due_reporter.report(db.0, plan.exact_position(), &plan.exact).await?;
+        self.due_reporter.report(db.0, exact_position, &plan.exact).await?;
 
         // 5. Hygiene (read errors propagate; I05-07, I05-08).
         self.heads.run_hygiene(db).await?;

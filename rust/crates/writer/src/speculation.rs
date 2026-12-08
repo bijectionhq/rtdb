@@ -157,11 +157,14 @@ impl SpeculativeHead {
     }
 
     pub(crate) fn assign_witnessed_time(&self, witnessed: &rtdb_log::Witnessed) -> GrantedTime {
-        use rtdb_tx::system_time::{TimeReq, assign};
+        use rtdb_tx::{system_time::TimeRefusal, time::{SystemTime, assign}};
 
         let predecessor = self.predecessor();
-        let previous = (predecessor.basis.position() > 0).then_some(predecessor.system_time.0);
-        assign(None, previous, TimeReq::Observed(witnessed.upper().0)).map(Timestamp)
+        let previous = (predecessor.basis.position() > 0)
+            .then(|| SystemTime::from_persisted(predecessor.system_time))
+            .transpose()
+            .map_err(|_| TimeRefusal::Exhausted)?;
+        assign(previous, witnessed).map(SystemTime::into_persisted).map_err(|_| TimeRefusal::Exhausted)
     }
 
     fn require_after_decided(&self, position: u64) -> Result<()> {

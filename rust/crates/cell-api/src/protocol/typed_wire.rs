@@ -25,9 +25,9 @@ pub fn table_to_wire(table: &TableName) -> proto::Table {
     proto::Table { schema: table.schema.clone(), name: table.name.clone() }
 }
 
-pub fn value(value: Option<&proto::TypedValue>) -> Result<Value, Status> {
+pub fn value(wire: Option<&proto::TypedValue>) -> Result<Value, Status> {
     use proto::typed_value::Value as Wire;
-    Ok(match value.and_then(|value| value.value.as_ref()).ok_or_else(|| invalid("missing typed value"))? {
+    Ok(match wire.and_then(|value| value.value.as_ref()).ok_or_else(|| invalid("missing typed value"))? {
         Wire::Null(_) => Value::Null,
         Wire::Bool(value) => Value::Bool(*value),
         Wire::Int64(value) => Value::Int64(*value),

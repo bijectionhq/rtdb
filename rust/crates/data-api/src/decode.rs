@@ -63,7 +63,7 @@ impl TryFrom<proto::ByteRange> for DecodedByteRange {
 
     fn try_from(range: proto::ByteRange) -> Result<Self> {
         if let Some(end) = &range.end
-            && range.start.as_slice() >= end.as_slice()
+            && range.start.as_ref() >= end.as_ref()
         {
             return Err(Anomaly::from_code(
                 INVALID_DATA_REQUEST,
@@ -71,8 +71,8 @@ impl TryFrom<proto::ByteRange> for DecodedByteRange {
             ));
         }
         Ok(Self {
-            start: range.start,
-            end: range.end,
+            start: range.start.to_vec(),
+            end: range.end.map(|end| end.to_vec()),
         })
     }
 }

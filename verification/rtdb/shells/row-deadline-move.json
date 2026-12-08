@@ -24,7 +24,7 @@
       "require": {
         "copied roots stage only armed work through the destination due queue": "destination\\.copy_from\\(&source, roots\\)\\.await\\?;\\s+destination\\.visit_armed\\(roots, \\|row\\| async move \\{ arm\\(registers, to, db, &row, armed_by\\)\\.await \\}\\)\\.await",
         "the source moved head can only settle against its named destination": "Head::End \\{ cause: EndCause::Moved \\{ to \\}, \\.\\. \\} => \\{\\s+let destination = DbRef \\{ cell: log\\.db\\.cell\\.clone\\(\\), pool: to\\.0\\.clone\\(\\), db: to\\.1 \\};\\s+return settle_moved_invitation\\(&log, &destination, observed\\.version\\)\\.await;",
-        "retiring a source invitation waits for an adopted destination version": "match heads\\.read\\(destination\\)\\.await \\{\\s+Ok\\(adopted\\) if adopted\\.head\\.version > moved => Ok\\(true\\),\\s+Ok\\(_\\) \\| Err\\(Refusal::NotFound\\) => Err\\(rtdb_log::log_error\\(Refusal::Busy\\)\\),",
+        "retiring a source invitation waits for an adopted destination version": "match heads\\.read\\(destination,\\s*None\\)\\.await \\{\\s+Ok\\(adopted\\) if adopted\\.head\\.version > moved => Ok\\(true\\),\\s+Ok\\(_\\) \\| Err\\(Refusal::NotFound\\) => Err\\(rtdb_log::log_error\\(Refusal::Busy\\)\\),",
         "destination work before the head exists remains eligible for retry": "let mut observed = log\\.head\\(\\)\\.await\\.map_err\\(\\|error\\| \\{\\s+rtdb_log::log_error\\(if error == Refusal::NotFound \\{ Refusal::Busy \\} else \\{ error \\}\\)\\s+\\}\\)\\?;"
       }
     }

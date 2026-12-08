@@ -278,12 +278,12 @@ impl ControlRecords {
         let key = self.suspension_key(cell, db)?;
         match observed {
             None => self.suspensions().create(&key, record).await,
-            Some(tag) => self.suspensions().replace(&key, tag, record).await,
+            Some(tag) => self.suspensions().cas(&key, Some(tag), record).await,
         }
     }
 
     pub async fn forget_suspension(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(&self.suspension_key(cell, db)?).await
+        self.store.delete(self.suspension_key(cell, db)?.as_str()).await
     }
 }
 

@@ -35,7 +35,7 @@
         "rust/crates/data-api/src/adapter.rs"
       ],
       "require": {
-        "the read handoff still checks its custody delivery grant": "let view = delivery\\.lock\\(\\)\\.unwrap\\(\\)\\.take\\(\\);\\s*if let Some\\(view\\) = view \\{\\s*let grant = read_grant\\(call\\.as_ref\\(\\), view\\.as_ref\\(\\)\\)\\.await\\?;\\s*database\\.check\\(call\\.as_ref\\(\\)\\)\\?;\\s*call\\.handoff\\(grant\\.into_transport\\(\\), cutoff\\)\\?;\\s*\\}\\s*yield retain_frame\\(frame, call\\.memory\\(\\), 1\\)\\?;"
+        "the read handoff still checks its custody delivery grant": "let view = delivery\\.lock\\(\\)\\.unwrap\\(\\)\\.take\\(\\);\\s*if let Some\\(view\\) = view \\{\\s*let grant = read_grant\\(call\\.as_ref\\(\\), view\\.as_ref\\(\\)\\)\\.await\\?;\\s*database\\.check\\(call\\.as_ref\\(\\)\\)\\?;\\s*call\\.handoff\\(grant\\.into_transport\\(\\), cutoff\\.clone\\(\\)\\)\\?;\\s*\\}\\s*yield retain_frame\\(frame, call\\.memory\\(\\), 1\\)\\?;"
       }
     },
     {

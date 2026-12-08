@@ -44,7 +44,7 @@ mod shared_plans;
 mod statement;
 pub mod statement_batch;
 mod statement_read;
-pub use statement_read::{ReadCpuAllowance, ResultCursor, StatementRead};
+pub use statement_read::{ReadCpuAllowance, ResultCursor, Schema, StatementRead};
 pub use shared_plans::SharedPlans;
 pub use statement::{AdmittedSqlControl, PreparedSql, StatementOptions, prepare_query, prepare_query_at_snapshot};
 

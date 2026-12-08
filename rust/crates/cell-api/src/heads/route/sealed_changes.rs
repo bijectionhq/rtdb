@@ -1,4 +1,4 @@
-use rtdb_cell::head_access::{SealedChangesError, SealedChangesReader, SealedHold};
+use rtdb_cell::head_access::{SealedChangesError, SealedChangesReader, SealedDatabase};
 use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, UNKNOWN_TABLE, read_adapter_changes_from_floor, read_definition, retained_changes::feed::{Poll, Wait}};
 use rtdb_tx::typed::model::{Defined, TableName};
 
@@ -88,7 +88,7 @@ impl BoundHeads {
 
 /// A terminally sealed history's head, read from its pinned restorable floor.
 struct SealedChanges<'a> {
-    sealed: &'a SealedHold,
+    sealed: &'a SealedDatabase,
 }
 
 #[async_trait::async_trait]

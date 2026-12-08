@@ -48,7 +48,7 @@
       ],
       "require": {
         "Flight asks the admitted route for one page and its delivery context": "let \\(page, context\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(error::anomaly\\)\\?;",
-        "Flight re-checks attachment and delivery before emitting change-feed frames": "(?s)let \\(page, context\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(error::anomaly\\)\\?;\\s*self\\.check_attachment\\(&call, &database\\)\\?;.*?service\\.check_query_delivery\\(&call, &database, page\\.through, page\\.key_generation\\)\\.await\\?;\\s*service\\.check_attachment\\(&call, &database\\)\\?;\\s*call\\.handoff\\(initial, cutoff\\)\\.map_err\\(error::map_status\\)\\?;\\s*yield schema_frame;"
+        "Flight re-checks attachment and delivery before emitting change-feed frames": "(?s)let \\(page, context\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(error::anomaly\\)\\?;\\s*self\\.check_attachment\\(&call, &database\\)\\?;.*?service\\.check_query_delivery\\(&call, &database, page\\.through, page\\.key_generation\\)\\.await\\?;\\s*service\\.check_attachment\\(&call, &database\\)\\?;\\s*call\\.handoff\\(initial, cutoff\\.clone\\(\\)\\)\\.map_err\\(error::map_status\\)\\?;\\s*yield schema_frame;"
       }
     },
     {

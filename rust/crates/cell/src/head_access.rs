@@ -3,9 +3,9 @@ use std::sync::Arc;
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::register::{Cell, Db, Pool};
-use crate::records::NameRecord;
+use crate::records::{NameRecord, TenantAccess, suspension::{Resume, Suspension}};
 use crate::registers::Registers;
-use rtdb_store::directory::registers::{named::TenantAccess, suspension::{Resume, Suspension}, terminal::TerminalEvidence};
+use rtdb_store::directory::registers::terminal::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::lineage::ForkFilterOpening;
 use rtdb_writer::DomainStorage;
@@ -252,8 +252,8 @@ impl HeadAccess {
         let hold = self.confirm_sealed_hold(reader, pool, database).await?;
         let log = self.logs.of(&reader.pool)?.database(database);
         let opened = reader.storage.sealed_reader_at_head(log.clone(), hold.head).await?;
-        let head = CapturedHead::from(opened.head());
         let handle = DatabaseHandle::open(opened);
+        let head = handle.current_head().await?;
         Ok(SealedDatabase {
             head, handle, log, registers: self.registers.clone(), cell: self.cell.clone(),
             terminal: hold.terminal, pinned_floor: hold.pinned_floor,

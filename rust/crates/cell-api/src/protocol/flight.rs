@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     future::Future,
     sync::Arc,
 };
@@ -23,13 +24,13 @@ use crate::protocol::{
     feed::poll_changes,
     proto::{self, watch_session_reply::Outcome as WatchReply},
     status::{
-        internal_status, invalid_request_status, limit_exceeded_status, status_after_handoff,
-        status_from_external, status_from_refusal, unsupported_status,
+        RefusalVerbExt as _, internal_status, invalid_request_status, limit_exceeded_status,
+        status_after_handoff, status_from_external, status_from_refusal, unsupported_status,
     },
     validate,
 };
 
-pub(crate) fn verb_from_frame(frame: &FlightData) -> Result<Verb, Status> {
+pub fn verb_from_frame(frame: &FlightData) -> Result<Verb, Status> {
     Verb::from_frame(frame).map_err(frame_error_status)
 }
 
@@ -474,13 +475,13 @@ pub fn exchange(
 const WATCH_SESSION_BYTES: usize = 64 * 1024 * 1024;
 const WATCH_FRAME_BYTES: usize = 80 * 1024;
 
-pub(crate) enum WatchRequest {
+pub enum WatchRequest {
     Database(proto::SubscribeRequest),
     PoolFeed { selection: proto::PoolWatchRequest, capability_chain: Bytes },
 }
 
 impl WatchRequest {
-    pub(crate) fn capability_chain(&self) -> &[u8] {
+    pub fn capability_chain(&self) -> &[u8] {
         match self {
             Self::Database(request) => &request.capability_chain,
             Self::PoolFeed { capability_chain, .. } => capability_chain,
@@ -488,7 +489,7 @@ impl WatchRequest {
     }
 }
 
-pub(crate) enum WatchSubscription {
+pub enum WatchSubscription {
     Database { database_id: Bytes, events: Subscription },
     PoolFeed(PoolFeedSubscription),
 }
@@ -519,17 +520,17 @@ impl WatchRegistration {
     }
 }
 
-pub(crate) fn watch_memory(node: &Arc<rtdb_budget::memory::MemoryBudget>) -> Arc<rtdb_budget::memory::MemoryBudget> {
+pub fn watch_memory(node: &Arc<rtdb_budget::memory::MemoryBudget>) -> Arc<rtdb_budget::memory::MemoryBudget> {
     node.scope_with_limit(WATCH_SESSION_BYTES)
 }
 
-pub(crate) fn watch_bytes_refusal() -> proto::refusal::Reason {
+pub fn watch_bytes_refusal() -> proto::refusal::Reason {
     proto::refusal::Reason::Overloaded(proto::refusal::Overloaded {
         dimension: proto::refusal::OverloadDimension::WatchSessionBytes as i32,
     })
 }
 
-pub(crate) fn watch_session_exchange<F, Admit>(
+pub fn watch_session_exchange<F, Admit>(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -665,7 +666,7 @@ where
     }.boxed())
 }
 
-pub(crate) fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::refusal::Reason {
+pub fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::refusal::Reason {
     use proto::{Empty, refusal::Reason};
     match error.category() {
         _ if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => watch_bytes_refusal(),
@@ -1656,7 +1657,7 @@ fn decode_control<M: Message + Default>(frame: FlightData) -> Result<M, Status> 
     codec::decode_control(frame).map_err(frame_error_status)
 }
 
-pub(crate) fn read_refusal_frame(database: DatabaseId, reason: proto::refusal::Reason) -> Result<FlightData, Status> {
+pub fn read_refusal_frame(database: DatabaseId, reason: proto::refusal::Reason) -> Result<FlightData, Status> {
     let outcome = proto::read_reply::Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true));
     encode_frame(proto::ReadReply { database_id: database.to_wire(), outcome: Some(outcome) }, Rows::empty(), &IpcWriteOptions::default())
 }

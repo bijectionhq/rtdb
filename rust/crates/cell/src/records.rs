@@ -1062,7 +1062,7 @@ impl ControlRecords {
             }
             let outcome = match current.as_ref() {
                 None => reg.create(&key, incident).await?,
-                Some(current) => reg.replace(&key, &current.tag, incident).await?,
+                Some(current) => reg.cas(&key, Some(&current.tag), incident).await?,
             };
             if let PutOutcome::Applied(_) = outcome {
                 return Ok(());
@@ -1079,16 +1079,16 @@ impl ControlRecords {
         status: QuarantineStatus,
     ) -> Result<PutOutcome> {
         self.quarantines()
-            .replace(
+            .cas(
                 &self.quarantine_key(cell, db)?,
-                &current.tag,
+                Some(&current.tag),
                 &QuarantineRecord { status, ..current.value.clone() },
             )
             .await
     }
 
     pub async fn forget_quarantine(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(&self.quarantine_key(cell, db)?).await
+        self.store.delete(self.quarantine_key(cell, db)?.as_str()).await
     }
 
     pub fn route_key(&self, cell: &Cell, name: &DatabaseName) -> Result<RegisterKey> {
@@ -1120,7 +1120,7 @@ impl ControlRecords {
 
     /// Forgets `db`'s drop record once disposal and the retention window are complete.
     pub async fn forget_drop(&self, pool: &Pool, db: Db) -> Result<()> {
-        self.store.delete(&self.drop_key(pool, db)?).await
+        self.store.delete(self.drop_key(pool, db)?.as_str()).await
     }
 
     pub fn parked_seal_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
@@ -1149,7 +1149,7 @@ impl ControlRecords {
     }
 
     pub async fn forget_parked_seal(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(&self.parked_seal_key(cell, db)?).await
+        self.store.delete(self.parked_seal_key(cell, db)?.as_str()).await
     }
 
     pub fn named_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
@@ -1261,7 +1261,7 @@ impl ControlRecords {
 
     /// Deletes the birth record once the database has been disposed of.
     pub async fn forget_named(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(&self.named_key(cell, db)?).await
+        self.store.delete(self.named_key(cell, db)?.as_str()).await
     }
 
     pub fn route_key_str(&self, cell: &Cell, name: &str) -> Result<RegisterKey> {

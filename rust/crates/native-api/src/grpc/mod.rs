@@ -22,7 +22,6 @@ use std::task::{Context, Poll};
 use async_trait::async_trait;
 use futures::Future;
 use rtdb_value::error::{Anomaly, Code, Kind, Result};
-use rtdb_wire::error_codec::status_from_anomaly;
 use rtdb_wire::session::v1::{ArrowFrame, Capabilities, Feature, ServiceLimits};
 use rtdb_wire::v1 as proto;
 use tonic::body::Body;
@@ -57,8 +56,8 @@ pub fn native_capabilities() -> Capabilities {
 /// Session-side execution port driven by [`NativeGrpcService`].
 #[async_trait]
 pub trait NativePort: Send + Sync + 'static {
-    async fn transact(&self, request: proto::TransactRequest) -> Result<proto::TransactionReceipt>;
-    async fn tx_status(&self, request: proto::TxStatusRequest) -> Result<proto::TxStatusResponse>;
+    async fn transact(&self, request: proto::TransactRequest) -> Result<proto::Receipt>;
+    async fn tx_status(&self, request: proto::TxStatusRequest) -> Result<proto::Receipt>;
     async fn query(&self, request: proto::QueryRequest) -> Result<ArrowFrame>;
     async fn changes(&self, request: proto::ChangesRequest) -> Result<ArrowFrame>;
     fn capabilities(&self) -> Capabilities {
@@ -83,7 +82,7 @@ impl<P: NativePort> NamedService for NativeGrpcService<P> {
 }
 
 fn map_err(anomaly: Anomaly) -> Status {
-    status_from_anomaly(&anomaly)
+    crate::error::anomaly(anomaly)
 }
 
 impl<P: NativePort> Service<http::Request<Body>> for NativeGrpcService<P> {
@@ -101,7 +100,7 @@ impl<P: NativePort> Service<http::Request<Body>> for NativeGrpcService<P> {
             "/rtdb.v1.Rtdb/Transact" => {
                 struct Method<P>(Arc<P>);
                 impl<P: NativePort> UnaryService<proto::TransactRequest> for Method<P> {
-                    type Response = proto::TransactionReceipt;
+                    type Response = proto::Receipt;
                     type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
                     fn call(&mut self, request: Request<proto::TransactRequest>) -> Self::Future {
                         let port = Arc::clone(&self.0);
@@ -121,7 +120,7 @@ impl<P: NativePort> Service<http::Request<Body>> for NativeGrpcService<P> {
             "/rtdb.v1.Rtdb/TxStatus" => {
                 struct Method<P>(Arc<P>);
                 impl<P: NativePort> UnaryService<proto::TxStatusRequest> for Method<P> {
-                    type Response = proto::TxStatusResponse;
+                    type Response = proto::Receipt;
                     type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
                     fn call(&mut self, request: Request<proto::TxStatusRequest>) -> Self::Future {
                         let port = Arc::clone(&self.0);
@@ -194,7 +193,7 @@ impl<P: NativePort> Service<http::Request<Body>> for NativeGrpcService<P> {
                 })
             }
             _ => Box::pin(async move {
-                let status = status_from_anomaly(&Anomaly::from_code(
+                let status = crate::error::anomaly(Anomaly::from_code(
                     Code::new("rtdb.native-api/unimplemented", Kind::Unsupported),
                     "Unknown rtdb.v1.Rtdb RPC method",
                 ));
@@ -256,7 +255,7 @@ where
             return Box::pin(svc.call(req));
         }
         Box::pin(async move {
-            let status = status_from_anomaly(&Anomaly::from_code(
+            let status = crate::error::anomaly(Anomaly::from_code(
                 Code::new("rtdb.native-api/service-absent", Kind::Unsupported),
                 "Requested gRPC service is not assembled on this listener",
             ));

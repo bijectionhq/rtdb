@@ -22,7 +22,7 @@
         "rust/crates/ordered-index/src/plugin.rs"
       ],
       "require": {
-        "each live trie must match format generation, declaration generation, and owner view before reading": "let resolved_view = trie\\.owner_view\\(\\);\\s*let Some\\(record\\) = trie\\.artefacts\\.iter\\(\\)\\.find\\(\\|record\\| \\{\\s*record\\.kind\\(\\) == ORDERED_KIND\\.as_str\\(\\)\\s*&& record\\.typed_format_generation\\(\\) == Some\\(ORDERED_FORMAT\\)\\s*&& record\\.definition_version\\(\\) == declaration\\.generation as i64\\s*&& record\\.owner_view\\(\\) == resolved_view\\s*\\}\\) else \\{\\s*return Ok\\(ReadOutcome::Decline\\(Decline::NotCovered\\)\\);\\s*\\};",
+        "each live trie must match format generation, declaration generation, and owner view before reading": "let resolved_view = trie\\.owner_view\\(\\);\\s*let Some\\(record\\) = trie\\.artefacts\\.iter\\(\\)\\.find\\(\\|record\\| \\{\\s*record\\.kind\\(\\) == ORDERED_KIND\\.as_str\\(\\)\\s*&& record\\.typed_format_generation\\(\\) == Some\\(ORDERED_FORMAT\\)\\s*&& record\\.definition_version\\(\\) == declaration\\.generation as i64\\s*&& record\\.typed_owner_view\\(\\) == resolved_view\\s*\\}\\) else \\{\\s*return Ok\\(ReadOutcome::Decline\\(Decline::NotCovered\\)\\);\\s*\\};",
         "each ordered receipt must verify its specification digest before scanning": "let receipt = match OrderedReceipt::decode\\(record\\.stats\\(\\)\\) \\{\\s*Ok\\(receipt\\) if receipt\\.spec_digest == expected_digest => receipt,\\s*_ => return Ok\\(ReadOutcome::Decline\\(Decline::Damaged\\(DamageCause::Corrupt\\)\\)\\),\\s*\\};"
       }
     }

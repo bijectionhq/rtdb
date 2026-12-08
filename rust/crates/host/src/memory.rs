@@ -46,7 +46,7 @@ const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 pub struct MemoryMedia {
     effects: Effects,
     registers: Arc<dyn ObjectStore>,
-    objects: Arc<dyn ObjectStore>,
+    objects: Arc<dyn rtdb_unit_store::ObjectStore>,
     keepers: KeeperSet,
     ports: KeeperPorts,
     authority: Arc<LocalAuthority>,

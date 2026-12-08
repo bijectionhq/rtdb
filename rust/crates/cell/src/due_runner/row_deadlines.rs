@@ -115,7 +115,7 @@ pub(crate) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
 
 async fn settle_moved_invitation(log: &DatabaseLog, destination: &DbRef, moved: logkeeper_contract::HeadVersion) -> Result<bool> {
     let heads = log.scoped_heads.as_ref().ok_or_else(|| rtdb_log::log_error(Refusal::Unreachable))?;
-    match heads.read(destination).await {
+    match heads.read(destination, None).await {
         Ok(adopted) if adopted.head.version > moved => Ok(true),
         Ok(_) | Err(Refusal::NotFound) => Err(rtdb_log::log_error(Refusal::Busy)),
         Err(error) => Err(rtdb_log::log_error(error)),

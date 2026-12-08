@@ -581,6 +581,7 @@ fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_li
         FeedChangeKind::Ended(TerminalDecision::Moved { .. }) => Kind::Moved,
         FeedChangeKind::Ended(TerminalDecision::Lost { .. }) => Kind::Lost,
         FeedChangeKind::Ended(TerminalDecision::Dropped { .. }) => Kind::Dropped,
+        FeedChangeKind::Ended(TerminalDecision::Sealed { .. }) => Kind::Continued,
     }
 }
 
@@ -699,7 +700,7 @@ pub(super) async fn seal_step(
         .await
         .map_err(|error| match error {
             logkeeper_contract::Refusal::Corrupted | logkeeper_contract::Refusal::Equivocated { .. } => incomplete(),
-            error => refusal(&keeper_refusal(error)),
+            error => refusal(&rtdb_log::log_error(error)),
         })
 }
 
@@ -879,7 +880,7 @@ fn expired() -> Reason {
 
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
     match error {
-        FeedPollError::Unavailable(r) => refusal(&keeper_refusal(r)),
+        FeedPollError::Unavailable(r) => refusal(&rtdb_log::log_error(r)),
         FeedPollError::MalformedFrame { .. } => incomplete(),
     }
 }

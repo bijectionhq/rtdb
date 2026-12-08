@@ -443,7 +443,8 @@ impl ShardPort for TrimGate {
             // Home's control frames are counted by the port at their append and never refused or reserved.
             return self.port.submit(batch).await;
         }
-        if let Err(error) = self.lock().reserve_batch(batch.shard, batch_bytes(&batch), batch.frames.len() as u64) {
+        let reserved = self.lock().reserve_batch(batch.shard, batch_bytes(&batch), batch.frames.len() as u64);
+        if let Err(error) = reserved {
             let mut released = batch.released.clone();
             released.extend(batch.frames.iter().map(|frame| frame.version));
             let release = FrameBatch { frames: Vec::new(), released, ..batch };

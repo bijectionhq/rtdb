@@ -339,7 +339,7 @@ pub trait LossStorage: Send + Sync {
     /// The declared-loss birth carried by a `Cold` head's image when `db` is a loss-born database
     /// that holds no continuing frame; `None` once the database has cut a root of its own or for
     /// non-loss births. `rtdb-log::seat::Seat::seal_hot` checks the link before the head becomes `Hot`.
-    fn loss_birth(&self, db: Db, image: &logkeeper_contract::ColdImage) -> Result<Option<rtdb_history::lineage::ForkedBirth>>;
+    fn loss_birth(&self, db: Db, image: &logkeeper_contract::ColdImage) -> rtdb_value::error::Result<Option<rtdb_history::lineage::ForkedBirth>>;
 
     /// A declared loss's durable point: `db`'s newest checkpoint, else its birth basis, with the root bytes it names;
     /// `None` before `db`'s birth root is written.

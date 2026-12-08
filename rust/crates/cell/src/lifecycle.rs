@@ -527,6 +527,7 @@ impl CellLifecycle {
         let log = self.db_log(db);
         let observed = log.head().await.ok();
         let segment = observed.as_ref().and_then(|read| decide::parked_segment(&read.value, self.options.me));
+        let parked_epoch = observed.as_ref().and_then(|read| read.version.0.checked_add(1));
         let suspension = writer.suspension.as_ref();
         let before = self.read_recorded(db, suspension, ReadTo::Head).await?;
         if let Some(reading) = &before && reading.from() < reading.end() {

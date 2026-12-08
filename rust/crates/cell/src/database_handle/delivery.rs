@@ -2,11 +2,12 @@ use std::{future::Future, sync::Arc};
 
 use super::read_capture::CapturedHead;
 use rtdb_effects::{Monotonic, Tick, WallClock};
+pub use rtdb_unit_store::delivery::{PlaintextReleaseCheck, ReleasePermit};
 use rtdb_unit_store::{
     HeldView, ReadContext, ReadLease,
     delivery::{
         AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery,
-        PlaintextView, ReleasePermit,
+        PlaintextView,
     },
 };
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};

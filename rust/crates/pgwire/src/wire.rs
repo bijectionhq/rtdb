@@ -92,7 +92,9 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     async fn send_header(&mut self, tag: u8, body_len: usize) -> Result<()> {
         let length = i32::try_from(body_len.checked_add(4).ok_or_else(|| protocol("Output message too large"))?).map_err(|_| protocol("Output message too large"))?;
         if self.gateway && let Some(deadline) = self.handoff.current_cutoff() {
-            let cutoff = deadline.wire_nanos().ok_or_else(|| network("The answer deadline cannot be relayed"))?;
+            let cutoff = i64::try_from(
+                deadline.wire_nanos().ok_or_else(|| network("The answer deadline cannot be relayed"))?,
+            ).map_err(|_| network("The answer deadline overflows the wire frame"))?;
             let frame = crate::handoff::encode_answer_deadline(cutoff);
             let frame_len = i32::try_from(frame.len().checked_add(4).ok_or_else(|| protocol("Gateway deadline frame too large"))?)
                 .map_err(|_| protocol("Gateway deadline frame too large"))?;

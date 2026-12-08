@@ -80,7 +80,7 @@ impl<'a> TransactionReads<'a> {
             if let Some(reads) = &self.claim_reads { reads.record_iids(table, &iids); }
             return Ok(None);
         }
-        let context = self.context_with(Some(writes), writes.tx_key().system_time, Arc::from([]))?;
+        let context = self.context_with(Some(writes), writes.tx_key().system_time, Arc::new(rtdb_query::SideIndexes::empty()))?;
         let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
             .ok_or_else(|| Anomaly::fault("rtdb.tx/insert-table", "Insert table disappeared from its ordered snapshot"))?;
         let columns = names.iter().copied().enumerate().map(|(index, name)| Field {

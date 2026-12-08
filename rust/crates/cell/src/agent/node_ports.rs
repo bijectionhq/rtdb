@@ -3,7 +3,6 @@ use std::{sync::{Arc, Weak}, time::Duration};
 use bytes::Bytes;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, Versioned, Writer as LogWriter};
 use rtdb_fold_persisted::{persisted::history::ForkFrom, placed_roots::{ColdImage, ColdRoot, recovery::{ResealRefused, Withdrawn, Won}}};
-use rtdb_identity::Clock as _;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::{register::{Db, Millis, Pool}, directory::registers::terminal::TerminalCut};
@@ -50,7 +49,7 @@ async fn prepared_filtered_fork(
         && fork.parent == parent.0
         && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == selection.position
             && image.time.0 == selection.time_micros)
-        && storage.open_staged_fork_filter(child.0, &fork).await?.as_ref() == Some(&selection.filter)
+        && storage.open_staged_fork_filter(child.0, &fork).await?.as_ref().map(|opening| &opening.filter) == Some(&selection.filter)
         && let logkeeper_contract::RootBasis::Fork { parent, .. } = &cold.basis
         && let Some(image) = fork.checkpoint_image(parent)?
     {
@@ -74,8 +73,8 @@ async fn publish_fork_birth(
 ) -> Result<ForkPoint> {
     let buffers = storage.buffers();
     let objects = match staging {
-        Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(buffers.object_store(), staging),
-        None => buffers.object_store(),
+        Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(buffers.object_store()), staging),
+        None => Arc::clone(buffers.object_store()),
     };
     match rtdb_fold_persisted::placed_roots::put_birth_root(objects.as_ref(), child.0, &cold).await {
         Ok(()) => Ok(ForkPoint { fork_root: cold.root, basis: cold.basis }),

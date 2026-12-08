@@ -117,21 +117,11 @@ pub fn extract_event_atoms<'a>(event: &EventRef<'a>, columns: &[String]) -> Resu
             atoms.push(atom);
             continue;
         }
-        let Some(put) = event.put else {
+        let Some((field, array, offset)) = event.put_column(column) else {
             atoms.push(Scalar::Null);
             continue;
         };
-        let Some((pos, field)) = put
-            .array
-            .fields()
-            .iter()
-            .enumerate()
-            .find(|(_, field)| field.name() == column)
-        else {
-            atoms.push(Scalar::Null);
-            continue;
-        };
-        let atom = AtomRef::from_arrow(field, put.array.column(pos).as_ref(), put.offset)?;
+        let atom = AtomRef::from_arrow(field, array, offset)?;
         atoms.push(atom.owned());
     }
     Ok(atoms)

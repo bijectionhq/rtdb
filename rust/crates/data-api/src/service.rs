@@ -13,7 +13,6 @@ use async_trait::async_trait;
 use futures::Future;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_wire::data::v1 as proto;
-use rtdb_wire::error_codec::status_from_anomaly;
 use rtdb_wire::session::v1::{Capabilities, Feature, ServiceLimits};
 use tonic::body::Body;
 use tonic::server::{Grpc, NamedService, UnaryService};
@@ -49,12 +48,12 @@ pub fn data_capabilities() -> Capabilities {
 /// `rtdb-data-api` holds no direct cell, writer, or storage handles.
 #[async_trait]
 pub trait DataPort: Send + Sync + 'static {
-    async fn read(&self, database_id: DecodedDatabaseId, request: proto::ReadRequest) -> Result<proto::ReadReply>;
+    async fn read(&self, database_id: Option<DecodedDatabaseId>, request: proto::ReadRequest) -> Result<proto::ReadReply>;
     async fn submit(&self, database_id: DecodedDatabaseId, request: proto::SubmitRequest) -> Result<proto::SubmitReply>;
     async fn changes(&self, database_id: DecodedDatabaseId, request: proto::ChangesRequest) -> Result<proto::ChangesReply>;
     async fn erase_status(&self, database_id: DecodedDatabaseId, request: proto::EraseStatusRequest) -> Result<proto::EraseStatusReply>;
     async fn hold(&self, database_id: DecodedDatabaseId, request: proto::HoldRequest) -> Result<proto::HoldReply>;
-    async fn logical_census(&self, database_id: DecodedDatabaseId, request: proto::LogicalCensusRequest) -> Result<proto::LogicalCensusReply>;
+    async fn logical_census(&self, request: proto::LogicalCensusRequest) -> Result<proto::LogicalCensusReply>;
     fn capabilities(&self) -> Capabilities {
         data_capabilities()
     }
@@ -79,7 +78,7 @@ impl<P: DataPort> NamedService for DataService<P> {
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 fn map_err(anomaly: Anomaly) -> Status {
-    status_from_anomaly(&anomaly)
+    rtdb_native_api::error::anomaly(anomaly)
 }
 
 impl<P: DataPort> Service<http::Request<Body>> for DataService<P> {
@@ -103,7 +102,12 @@ impl<P: DataPort> Service<http::Request<Body>> for DataService<P> {
                         let port = Arc::clone(&self.0);
                         Box::pin(async move {
                             let body = request.into_inner();
-                            let db = DecodedDatabaseId::from_wire(&body.database_id).map_err(map_err)?;
+                            let db = body
+                                .database_id
+                                .as_deref()
+                                .map(DecodedDatabaseId::from_wire)
+                                .transpose()
+                                .map_err(map_err)?;
                             port.read(db, body).await.map(Response::new).map_err(map_err)
                         })
                     }
@@ -198,8 +202,7 @@ impl<P: DataPort> Service<http::Request<Body>> for DataService<P> {
                         let port = Arc::clone(&self.0);
                         Box::pin(async move {
                             let body = request.into_inner();
-                            let db = DecodedDatabaseId::from_wire(&body.database_id).map_err(map_err)?;
-                            port.logical_census(db, body).await.map(Response::new).map_err(map_err)
+                            port.logical_census(body).await.map(Response::new).map_err(map_err)
                         })
                     }
                 }
@@ -224,7 +227,7 @@ impl<P: DataPort> Service<http::Request<Body>> for DataService<P> {
                 })
             }
             _ => Box::pin(async move {
-                let status = status_from_anomaly(&Anomaly::from_code(
+                let status = rtdb_native_api::error::anomaly(Anomaly::from_code(
                     rtdb_value::error::Code::new("rtdb.data-api/unimplemented", rtdb_value::error::Kind::Unsupported),
                     "Unknown rtdb.data.v1.Data RPC method",
                 ));
@@ -241,12 +244,12 @@ mod tests {
     struct StubPort;
     #[async_trait]
     impl DataPort for StubPort {
-        async fn read(&self, _: DecodedDatabaseId, _: proto::ReadRequest) -> Result<proto::ReadReply> { Ok(proto::ReadReply::default()) }
+        async fn read(&self, _: Option<DecodedDatabaseId>, _: proto::ReadRequest) -> Result<proto::ReadReply> { Ok(proto::ReadReply::default()) }
         async fn submit(&self, _: DecodedDatabaseId, _: proto::SubmitRequest) -> Result<proto::SubmitReply> { Ok(proto::SubmitReply::default()) }
         async fn changes(&self, _: DecodedDatabaseId, _: proto::ChangesRequest) -> Result<proto::ChangesReply> { Ok(proto::ChangesReply::default()) }
         async fn erase_status(&self, _: DecodedDatabaseId, _: proto::EraseStatusRequest) -> Result<proto::EraseStatusReply> { Ok(proto::EraseStatusReply::default()) }
         async fn hold(&self, _: DecodedDatabaseId, _: proto::HoldRequest) -> Result<proto::HoldReply> { Ok(proto::HoldReply::default()) }
-        async fn logical_census(&self, _: DecodedDatabaseId, _: proto::LogicalCensusRequest) -> Result<proto::LogicalCensusReply> { Ok(proto::LogicalCensusReply::default()) }
+        async fn logical_census(&self, _: proto::LogicalCensusRequest) -> Result<proto::LogicalCensusReply> { Ok(proto::LogicalCensusReply::default()) }
     }
 
     #[tokio::test]

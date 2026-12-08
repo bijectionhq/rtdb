@@ -120,7 +120,7 @@ impl CopyTarget {
         let table = match self.0.as_slice() {
             [table] => TableRef::new("public", table.normalized()),
             [schema, table] => TableRef::new(schema.normalized(), table.normalized()),
-            _ => return Err(crate::statement_read::postgres_protocol("COPY table requires a table or schema.table")),
+            _ => return Err(crate::statement_read::protocol_violation("COPY table requires a table or schema.table")),
         };
         Ok((table, format))
     }

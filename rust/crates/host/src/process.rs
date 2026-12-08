@@ -78,7 +78,7 @@ pub fn domain_storage(
     let (units, registers): (_, Arc<dyn rtdb_store::ObjectStore>) = match objects {
         OpenedObjects::Store(store) => (
             rtdb_unit_store::unit_store::UnitStore::open(Arc::clone(&store), Arc::clone(&keyrings), plaintext_tier.clone())?,
-            store,
+            store as Arc<dyn rtdb_store::ObjectStore>,
         ),
         OpenedObjects::Provider(opened) => {
             let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, Arc::clone(&keyrings), plaintext_tier.clone())?;
@@ -197,7 +197,7 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
 
 struct PoolPgwire(rtdb_pgwire::ServerHandle);
 impl PgwireIngress for PoolPgwire {
-    fn client(&self, stream: tokio_rustls::server::TlsStream<TcpStream>, remote: SocketAddr) -> Result<()> {
+    fn client(&self, stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>, remote: SocketAddr) -> Result<()> {
         self.0.accept_pool_client(stream, remote)
     }
 }

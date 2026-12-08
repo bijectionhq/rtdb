@@ -48,7 +48,7 @@ pub trait NativeDelivery: Send + Sync {
 
 /// Per-call context for an admitted `rtdb.v1` native RPC.
 pub struct NativeCall {
-    pub caller: Arc<Caller>,
+    pub caller: Arc<Caller<rtdb_auth::Principal>>,
     pub database: String,
     pub memory: Arc<MemoryBudget>,
     pub reservation: Arc<MemoryReservation>,

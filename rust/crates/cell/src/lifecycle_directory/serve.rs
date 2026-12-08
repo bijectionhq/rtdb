@@ -13,7 +13,7 @@ use {
 use sha2::{Digest, Sha256};
 
 use super::{
-    BirthReservation, Caller, Cell, CellLifecycle, Db, DeadlineCommand, DeadlineEdit, DropOrigin,
+    BirthReservation, Caller, Cell, CellLifecycle, Db, DropOrigin,
     ForkPlacement, LifecycleRefusal, Pool, ReservedBirth, RetryId, RetryRecord, ScopeRef,
     SuspensionState, TerminalCut, TerminalDecision,
 };

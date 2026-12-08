@@ -395,6 +395,18 @@ pub struct EventRef<'a> {
 pub use rtdb_columnar::TextCell as PutText;
 
 impl<'a> EventRef<'a> {
+    /// Returns the event's header (`op`, `iid`, `system_from`, `valid_time`).
+    pub fn header(&self) -> EventHeader {
+        self.header
+    }
+
+    /// Borrows a named column cell (`field`, `array`, `row_offset`) from a put document, if present.
+    pub fn put_column(&self, name: &str) -> Option<(&'a arrow_schema::FieldRef, &'a dyn Array, usize)> {
+        let put = self.put?;
+        let pos = put.position(name)?;
+        Some((&put.array.fields()[pos], put.array.column(pos).as_ref(), put.offset))
+    }
+
     /// Clears any physical recency annotation before rebuilding the event.
     pub fn without_recency(mut self) -> Self {
         self.recency = None;

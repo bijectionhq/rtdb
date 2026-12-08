@@ -287,7 +287,7 @@ async fn row_is_visible(
 ) -> Result<bool> {
     use crate::database_handle::{ordered_reads::SeenRangeErase, read_capture};
     use rtdb_format::{census::COUNTER_FIELD, event::StoredOperation};
-    use rtdb_tx::adapter_request::VALUE_CELL;
+    use rtdb_tx::typed::model::{EXPIRES, PLACE};
     use rtdb_value::value::Value;
 
     let current = head.cut();
@@ -319,7 +319,8 @@ async fn row_is_visible(
                 &event.operation,
                 StoredOperation::Put(cells)
                     if matches!(cells.get(COUNTER_FIELD), Some(Value::I64(_)))
-                        || matches!(cells.get(VALUE_CELL), Some(Value::Binary(_)))
+                        || matches!(cells.get(PLACE), Some(Value::Binary(_)))
+                        || matches!(cells.get(EXPIRES), Some(Value::Timestamp { .. }))
             )));
     }
     Ok(false)

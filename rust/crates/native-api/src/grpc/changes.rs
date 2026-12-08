@@ -129,7 +129,7 @@ impl NativeSessionService {
             let schema_frame = wire::schema_data(&schema, &memory).map_err(error::map_status)?;
             service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
             service.check_attachment(&call, &database)?;
-            call.handoff(initial, cutoff).map_err(error::map_status)?;
+            call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;
             yield schema_frame;
             let database_id = page.through.database_id();
             if let Some(mark) = page.restored {
@@ -176,7 +176,7 @@ impl NativeSessionService {
                         let grant = context.delivery_grant().await.map_err(error::anomaly)?;
                         service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
                         service.check_attachment(&call, &database)?;
-                        call.handoff(grant, cutoff).map_err(error::map_status)?;
+                        call.handoff(grant, cutoff.clone()).map_err(error::map_status)?;
                         yield frame;
                     }
                 }
@@ -184,7 +184,7 @@ impl NativeSessionService {
             let grant = context.delivery_grant().await.map_err(error::anomaly)?;
             service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
             service.check_attachment(&call, &database)?;
-            call.handoff(grant, cutoff).map_err(error::map_status)?;
+            call.handoff(grant, cutoff.clone()).map_err(error::map_status)?;
             yield trailer(proto::ChangesTrailer { through: Some(page.through.into()), complete: page.complete });
         });
         let mut response = Response::new(stream);

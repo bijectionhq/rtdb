@@ -59,7 +59,7 @@ impl Certification {
 /// The objects of a storage domain, opened.
 pub enum OpenedObjects {
     /// One object store holding the domain's objects.
-    Store(Arc<dyn ObjectStore>),
+    Store(Arc<dyn rtdb_unit_store::ObjectStore>),
     /// A provider leaf (S3, Azure, GCS) opened at the domain's root.
     Provider(rtdb_blob::OpenedProvider),
 }

@@ -15,7 +15,6 @@ use futures::{Future, StreamExt};
 use rtdb_cell::peer::Transport;
 use rtdb_native_api::grant_roots::{self, GrantRootAdmin};
 use rtdb_wire::admin::v1 as proto;
-use rtdb_wire::error_codec::status_from_anomaly;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     sync::mpsc,
@@ -118,7 +117,7 @@ impl Service<http::Request<Body>> for RootAdminService {
                 })
             }
             _ => Box::pin(async move {
-                let status = status_from_anomaly(&rtdb_value::error::Anomaly::from_code(
+                let status = rtdb_native_api::error::anomaly(rtdb_value::error::Anomaly::from_code(
                     rtdb_value::error::Code::new("rtdb.cell-api/unimplemented", rtdb_value::error::Kind::Unsupported),
                     "Unknown grant-root admin RPC method",
                 ));

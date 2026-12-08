@@ -50,7 +50,7 @@ impl DatabaseFiles {
 
     /// Returns a view of these database files bound to `source` (Pass G §3.2).
     pub fn with_read_context_source(&self, source: &rtdb_unit_store::ReadContextSource) -> Self {
-        Self(self.0.with_read_context_source(source))
+        Self(self.0.with_read_context_source(source.clone()))
     }
 
     pub fn pool_retained_bytes(&self) -> usize {

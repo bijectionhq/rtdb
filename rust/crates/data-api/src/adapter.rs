@@ -1230,7 +1230,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 database.check(call.as_ref())?;
             }
             if let Some(grant) = first_grant {
-                call.handoff(grant.into_transport(), cutoff)?;
+                call.handoff(grant.into_transport(), cutoff.clone())?;
             }
             yield retain_frame(first, call.memory(), 1)?;
             while let Some(frame) = next_frame(call.as_ref(), &mut frames, RefusalEffect::NotApplied).await? {
@@ -1238,7 +1238,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 if let Some(view) = view {
                     let grant = read_grant(call.as_ref(), view.as_ref()).await?;
                     database.check(call.as_ref())?;
-                    call.handoff(grant.into_transport(), cutoff)?;
+                    call.handoff(grant.into_transport(), cutoff.clone())?;
                 }
                 yield retain_frame(frame, call.memory(), 1)?;
             }

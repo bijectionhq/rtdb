@@ -47,21 +47,21 @@ impl NodeAuthVirtualRelation {
                 database
                     .serving()
                     .query()
-                    .head(ReadSelector::latest(), self.node.factory.clock.now(), &self.cancellation)
+                    .current_head(&self.cancellation)
                     .await?,
             ),
             None => None,
         };
         let read = database.as_ref().zip(head.as_ref()).map(|(database, head)| MembershipRead {
-            head: &head.head,
-            cut: head.cut,
+            head,
+            cut: head.cut(),
             storage: &database.storage,
         });
         role_memberships(
             system_db,
             read,
             &self.node.factory.memory,
-            || self.node.factory.clock.now(),
+            || rtdb_value::timestamp::Timestamp(self.node.factory.clock.now().as_micros()),
             &self.cancellation,
             &self.node.owner,
         )

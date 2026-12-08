@@ -4127,7 +4127,7 @@ class ShellTests(unittest.TestCase):
     def test_erasure_metadata_covers_only_the_patched_blocks_and_dropped_objects(self):
         patched = "let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));"
         sketches = "let (bytes, index) = file.write_run_index(&directory, Vec::new())?;"
-        drops = "file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.owner_view()) == replaced_view)"
+        drops = "file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.typed_owner_view()) == replaced_view)"
         for law, original, replacements in (
             ("metadata adopts the patched block digests without reusing sketches",
              patched, ("let digests = std::iter::empty();",)),
@@ -5150,8 +5150,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;\n            service.check_attachment(&call, &database)?;\n            call.handoff(initial, cutoff).map_err(error::map_status)?;\n            yield schema_frame;",
-            ("call.handoff(initial, cutoff).map_err(error::map_status)?;\n            yield schema_frame;",),
+            "service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;\n            service.check_attachment(&call, &database)?;\n            call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;\n            yield schema_frame;",
+            ("call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;\n            yield schema_frame;",),
         )
 
     def test_adapter_change_feed_cannot_drop_post_snapshot_authority_check(self):
@@ -5622,7 +5622,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_ordered_reader_requires_owner_view_and_format_generation_equality(self):
-        owner_view = "&& record.owner_view() == resolved_view"
+        owner_view = "&& record.typed_owner_view() == resolved_view"
         format_gen = "&& record.typed_format_generation() == Some(ORDERED_FORMAT)"
         self.check_rejected_replacements(
             "ordered-packs", "each live trie must match format generation, declaration generation, and owner view before reading",
@@ -6461,7 +6461,7 @@ class ShellTests(unittest.TestCase):
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (end, _)", "let (end, _)"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
-             "call.handoff(grant.into_transport(), cutoff)?;\n                }\n                yield retain_frame(frame,",
+             "call.handoff(grant.into_transport(), cutoff.clone())?;\n                }\n                yield retain_frame(frame,",
              "}\n                yield retain_frame(frame,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

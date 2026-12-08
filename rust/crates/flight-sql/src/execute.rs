@@ -280,7 +280,7 @@ impl Service {
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let _call = call;
             let schema_data = wire::schema_data(&schema, service.memory())?;
-            _call.handoff(initial, cutoff)?;
+            _call.handoff(initial, cutoff.clone())?;
             yield schema_data;
             let mut encoder = match wire::Encoder::new(&schema, service.memory()) { Ok(encoder) => encoder, Err(error) => { cursor.record_consumer_error(); Err(error)?; unreachable!() } };
             loop {
@@ -300,7 +300,7 @@ impl Service {
                 for data in encoded {
                     {
                         let grant = cursor.delivery_grant().await.map_err(status)?;
-                        _call.handoff(grant, cutoff)?;
+                        _call.handoff(grant, cutoff.clone())?;
                     }
                     yield data;
                 }

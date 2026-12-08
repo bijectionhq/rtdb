@@ -846,10 +846,11 @@ impl RestoreStorage for FakeStorage {
                     shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [0; 32],
                 }],
             };
-            let bytes = rtdb_history::Entry::new(vec![
+            let entry = rtdb_history::Entry::new(vec![
                 rtdb_format::schema::Framed::encode(&restored_section)?.into_untyped(),
                 rtdb_format::schema::Framed::encode(&census_section)?.into_untyped(),
-            ])?.encode()?;
+            ])?;
+            let bytes = rtdb_format::schema::Schema::encode(&entry)?;
             let cap_time_micros = (to.position > 0).then_some(scope_change.cut_time_micros).flatten();
             let record_salt = [0x99; 32];
             let restore_opening = rtdb_log::frame_header::RestoredRecordOpening {
@@ -1316,12 +1317,12 @@ impl Node {
 }
 
 pub fn node(registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, TestLog)>, name: &str, me: KeyDigest) -> Node {
-    node_with_history_policy(registers, storage, logs, name, me, HistoryPolicy::default())
+    node_with_history_policy(registers, storage, logs, name, me, rtdb_cell::records::HistoryPolicy::default())
 }
 
 pub fn node_with_history_policy(
     registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, TestLog)>, name: &str, me: KeyDigest,
-    history_policy: HistoryPolicy,
+    history_policy: rtdb_cell::records::HistoryPolicy,
 ) -> Node {
     let logs: Vec<(Pool, (PoolLog, Arc<MemoryLog>))> = logs.into_iter()
         .map(|(pool, log)| { let bound = log.bind(&pool, &storage.roots); (pool, bound) }).collect();

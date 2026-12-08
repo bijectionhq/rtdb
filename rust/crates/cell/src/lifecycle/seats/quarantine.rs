@@ -3,7 +3,7 @@
 //! that continues the held batch, before the quarantine clears.
 
 use logkeeper_contract::{Admit, BatchSeal, Lsn, Predecessor, Refusal, SegmentGenesis, SegmentRef};
-use rtdb_log::{log_error, write_error};
+use rtdb_log::{log_error, segment_continuity::SegmentContinuation as _, write_error};
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 

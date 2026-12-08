@@ -442,7 +442,7 @@ pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<
 pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {
     let stream = rtdb_format::ipc::OwnedStream::read_buffer(Buffer::from(bytes.clone()), memory)
         .map_err(status)?;
-    let schema = stream.schema();
+    let schema = Arc::clone(stream.schema());
     if let Some(page) = stream.into_pages().into_iter().next() {
         return Ok(page);
     }

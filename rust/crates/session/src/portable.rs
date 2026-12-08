@@ -27,6 +27,7 @@ const INVALID_PORTABLE_STATE: Code = Code::new(
 );
 
 /// Domain key source for pool-scoped session state sealing (`rtdb-seal::Record`).
+#[derive(Clone, Copy)]
 pub struct SessionStateKeySource;
 
 impl KeySource for SessionStateKeySource {

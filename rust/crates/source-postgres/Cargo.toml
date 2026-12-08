@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 bytes.workspace = true
+fallible-iterator = "0.2"
 postgres-protocol = "=0.6.12"
 rtdb-effects.workspace = true
 rtdb-outbound.workspace = true

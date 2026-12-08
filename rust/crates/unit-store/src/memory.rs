@@ -35,6 +35,35 @@ impl ReservedReads for MemoryStore {
     fn permits_shared_read_cache(&self) -> bool { true }
 }
 
+#[async_trait]
+impl<S> ObjectStore for rtdb_store::faulty::Faulty<S>
+where
+    S: rtdb_store::ObjectStore + 'static,
+    Self: rtdb_store::ObjectStore,
+{
+    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
+        let stored = StoredUnit { sha256: rtdb_store::sha256(&bytes), length: bytes.len() as u64, sealed: None };
+        self.put(name.key(), bytes).await?;
+        Ok(stored)
+    }
+
+    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> {
+        let path = source.to_path_buf();
+        let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
+            .await
+            .map_err(|error| Error::Task(error.to_string()))??;
+        self.put_file(name.key(), source, UploadStaging::Plain).await?;
+        Ok(StoredUnit { sha256, length, sealed: None })
+    }
+}
+
+impl<S> ReservedReads for rtdb_store::faulty::Faulty<S>
+where
+    S: rtdb_store::ObjectStore + 'static,
+    Self: rtdb_store::ObjectStore,
+{
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_store::ObjectRead;

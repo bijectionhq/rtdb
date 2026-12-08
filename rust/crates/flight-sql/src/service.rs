@@ -280,7 +280,7 @@ impl Service {
     pub(crate) fn request_bytes(&self) -> usize {
         self.0.config.maximum_message_bytes
     }
-    pub(crate) fn ticket_binding<'a>(&self, call: &'a Call) -> crate::ticket::Binding<'a> {
+    pub(crate) fn ticket_binding<'a>(&'a self, call: &'a Call) -> crate::ticket::Binding<'a> {
         crate::ticket::Binding { keyring: self.0.auth.keyring.keyring(), session: &call.session.id, owner: call.session.caller.owner }
     }
     fn fence_session(&self, session: &FlightClientSession) {
@@ -534,17 +534,20 @@ pub(crate) async fn action_result_stream(
     let (headers, cutoff) = call.delivery_headers(&first, false)?;
     let stream: Output<flight::Result> = Box::pin(futures::stream::unfold(
         (call, values.into_iter(), plaintext, Some(first), false),
-        move |(call, mut values, plaintext, mut first, stopped)| async move {
-            if stopped { return None; }
-            let value = values.next()?;
-            let result = call.cancellation.run_until_cancelled(async {
-                let value = value?;
-                let grant = match first.take() { Some(grant) => grant, None => plaintext.grant().await.map_err(status)? };
-                call.handoff(grant, cutoff)?;
-                Ok(value)
-            }).await.unwrap_or_else(|| Err(cancelled()));
-            let stop = result.is_err();
-            Some((result, (call, values, plaintext, first, stop)))
+        move |(call, mut values, plaintext, mut first, stopped)| {
+            let cutoff = cutoff.clone();
+            async move {
+                if stopped { return None; }
+                let value = values.next()?;
+                let result = call.cancellation.run_until_cancelled(async {
+                    let value = value?;
+                    let grant = match first.take() { Some(grant) => grant, None => plaintext.grant().await.map_err(status)? };
+                    call.handoff(grant, cutoff)?;
+                    Ok(value)
+                }).await.unwrap_or_else(|| Err(cancelled()));
+                let stop = result.is_err();
+                Some((result, (call, values, plaintext, first, stop)))
+            }
         },
     ));
     let mut response = Response::new(stream);

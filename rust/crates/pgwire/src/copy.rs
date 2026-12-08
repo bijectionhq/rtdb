@@ -163,7 +163,7 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     loop {
         let encode = |batch: &FundedBatch| -> Result<_> {
             let batch = schema.conform(batch.clone(), memory)?;
-            let batch = batch.as_record_batch();
+            let batch = batch.batch();
             let bytes = batch.get_array_memory_size().checked_mul(6)
                 .and_then(|bytes| bytes.checked_add(bound)).ok_or_else(copy_output_size)?;
             let reservation = memory.reserve(bytes)?;

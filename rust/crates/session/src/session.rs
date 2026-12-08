@@ -158,12 +158,13 @@ impl Session {
                 "A session image can only be restored into an idle session",
             ));
         }
+        let statement_timeout = image.settings.statement_timeout();
         self.settings = SessionSettings {
             database: image.settings.database,
             timezone: image.settings.timezone,
             search_path: image.settings.search_path,
             default_read_only: image.settings.default_read_only,
-            statement_timeout: image.settings.statement_timeout(),
+            statement_timeout,
             pinned_clock: image.settings.pinned_clock,
             application_name: image.settings.application_name,
             user_gucs: image.settings.user_gucs,

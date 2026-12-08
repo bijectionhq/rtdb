@@ -44,10 +44,20 @@ impl PoolWatch {
         let cancellation = CancellationToken::new();
         let cancel_on_drop = cancellation.clone().drop_guard();
 
-        let mut delivered_position = initial_position.clone();
+        let verifier = Arc::new(verifier);
+        let capability = Arc::new(capability);
+        struct FeedState {
+            cursors: HashMap<Bytes, HeldCursor>,
+            position_memory: Option<Arc<MemoryReservation>>,
+            delivered: Option<FeedPosition>,
+        }
+        let state = Arc::new(tokio::sync::Mutex::new(FeedState {
+            cursors,
+            position_memory: None,
+            delivered: initial_position.clone(),
+        }));
         let subscription = FeedSubscription::new(feed, combined, initial_position, SubscriptionConfig::default());
         tokio::spawn(async move {
-            let mut position_memory: Option<Arc<MemoryReservation>> = None;
             let end = subscription
                 .run(cancellation, |feed_page| {
                     let node = Arc::clone(&node);
@@ -56,12 +66,12 @@ impl PoolWatch {
                     let pool = pool.clone();
                     let tx = tx.clone();
                     let memory = Arc::clone(&memory);
-                    let verifier = &verifier;
-                    let capability = &capability;
-                    let cursors = &mut cursors;
-                    let position_memory = &mut position_memory;
-                    let delivered = &mut delivered_position;
+                    let verifier = Arc::clone(&verifier);
+                    let capability = Arc::clone(&capability);
+                    let state = Arc::clone(&state);
                     async move {
+                        let mut state = state.lock().await;
+                        let FeedState { cursors, position_memory, delivered } = &mut *state;
                         let Some(watch) = node.pool_watch.get() else {
                             let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
                             return false;
@@ -78,7 +88,7 @@ impl PoolWatch {
                         for change in &feed_page.changes {
                             loop {
                                 match watch
-                                    .apply_feed_change(verifier, capability, &ranges, change, cursors, &mut changes)
+                                    .apply_feed_change(&verifier, &capability, &ranges, change, cursors, &mut changes)
                                     .await
                                 {
                                     Ok(Applied::Consumed) => break,

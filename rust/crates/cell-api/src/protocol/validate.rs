@@ -1326,7 +1326,7 @@ pub(super) fn bind_source(request: &proto::BindSourceRequest) -> Result<(), Stat
         "adapter bind_source names a source kind and its credential",
     )?;
     require(
-        request.cursor.as_ref().is_none_or(|cursor| cursor.position.is_some()),
+        request.cursor.as_ref().is_none_or(|cursor| cursor.upstream.is_some()),
         "adapter bind_source cursor names a position",
     )
 }
@@ -1350,7 +1350,7 @@ pub(super) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, t
             use proto::restore_cut_evidence::Proof;
             match evidence.proof.as_ref() {
                 Some(Proof::Exact(exact)) => {
-                    read_provenance(cut, Some(exact), &[], 0, true, false)?;
+                    read_provenance(cut, Some(exact), true)?;
                     standalone_seal(exact.sealed.as_ref(), cut.position)?;
                     if let Some(sealed) = &exact.sealed {
                         let (genesis, _) = crate::protocol::seal_evidence::decode(sealed, None)
@@ -1367,7 +1367,7 @@ pub(super) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, t
             let invalid = || internal("adapter restore's marker evidence is invalid");
             let marker_cut = marker_evidence.cut.as_ref().ok_or_else(invalid)?;
             outcome_cut(Some(marker_cut), database_id)?;
-            read_provenance(marker_cut, marker_evidence.exact.as_ref(), &[], 0, true, false)?;
+            read_provenance(marker_cut, marker_evidence.exact.as_ref(), true)?;
             let marker_seal = marker_evidence.exact.as_ref().and_then(|exact| exact.sealed.as_ref()).ok_or_else(invalid)?;
             standalone_seal(Some(marker_seal), marker_cut.position)?;
             let (genesis, batch) = crate::protocol::seal_evidence::decode(marker_seal, None).map_err(|_| invalid())?;

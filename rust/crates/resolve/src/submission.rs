@@ -24,6 +24,7 @@ use rtdb_columnar::documents::{canonical_float_field, compatible_float_cell};
 
 struct StaticEval<'a> {
     ctx: EvalContext<'a>,
+    allocation: &'a rtdb_budget::allocation::AllocationScope,
     params: Parameters<'a>,
     timezone: &'a str,
 }
@@ -46,6 +47,7 @@ impl<'a> StaticEval<'a> {
         );
         Self {
             ctx,
+            allocation: scope,
             params,
             timezone: session.timezone_str(),
         }
@@ -699,7 +701,7 @@ fn materialize<'a>(
                 }
                 let values = row.iter().enumerate().map(|(position, cell)| {
                     if !computed_inputs.contains(&position) { return Ok(Value::Null); }
-                    if let Some(scope) = context.allocation { scope.reserve(cell.bound()?)?; }
+                    context.allocation.reserve(cell.bound()?)?;
                     cell.value().map(Cow::into_owned)
                 }).collect::<Result<Vec<_>>>()?;
                 let projected = expressions.iter().map(|expression| {
@@ -708,7 +710,7 @@ fn materialize<'a>(
                         return Ok(match cell {
                             DocumentCell::Arrow { cell, declared } => DocumentCell::Arrow { cell: *cell, declared: *declared },
                             DocumentCell::Value(value) => {
-                                if let Some(scope) = context.allocation { scope.reserve(value.retained_bytes()?)?; }
+                                context.allocation.reserve(value.retained_bytes()?)?;
                                 DocumentCell::Value(Cow::Owned(value.as_ref().clone()))
                             }
                         });

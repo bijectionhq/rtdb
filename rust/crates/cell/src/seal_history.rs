@@ -100,7 +100,7 @@ impl SealHistory {
             Some(0) => return Err(HistoryError::Discontinuous),
             Some(marker) => {
                 if marker < floor.position {
-                    let evidence = crate::head_evidence::restorable_floor(log, &observed, Some(self), registers).await?;
+                    let evidence = crate::head_evidence::restorable_floor(log, &observed, Some(self)).await?;
                     return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Floor(evidence) });
                 }
                 if last.as_ref().is_none_or(|last| marker > last.marker_position()) {
@@ -116,7 +116,7 @@ impl SealHistory {
                 return Ok(RestoreChainPage { entries, end: ChainEnd::More(marker) });
             }
             if marker < floor.position {
-                let evidence = crate::head_evidence::restorable_floor(log, &observed, Some(self), registers).await?;
+                let evidence = crate::head_evidence::restorable_floor(log, &observed, Some(self)).await?;
                 return Ok(RestoreChainPage { entries, end: ChainEnd::Floor(evidence) });
             }
             let entry = if let Some(head_last) = last.as_ref().filter(|entry| entry.marker_position() == marker) {

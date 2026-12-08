@@ -485,7 +485,7 @@ impl QueryPort<'_> {
 
     pub async fn release_read(
         &self, _generation: Option<u64>, cancellation: &CancellationToken,
-    ) -> Result<Option<rtdb_unit_store::delivery::ReleasePermit>> {
+    ) -> Result<Option<rtdb_cell::database_handle::delivery::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
             let admitted = self.0.writer_gate.enter()?;
             let monotonic = self.0.handle.monotonic();

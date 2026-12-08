@@ -7,7 +7,7 @@
 //! next node of the ring. A wake refuses past its share of the activations. A recovery storm after a zone loss queues on
 //! activations and paces rather than refusing, up to a bounded queue and wait.
 
-use std::collections::{HashMap, VecDeque};
+use std::{collections::{HashMap, VecDeque}, sync::Arc};
 use std::time::Duration;
 
 use parking_lot::Mutex;

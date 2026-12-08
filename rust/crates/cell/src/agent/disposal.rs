@@ -266,7 +266,7 @@ impl Registers {
                     cell.as_str(),
                     &[&db.to_string(), bound_pool.as_str(), name],
                 )?;
-                records.store().delete(&reg_key).await?;
+                records.store().delete(reg_key.as_str()).await?;
             }
         }
         if let Some(record) = records.named(cell, db).await?

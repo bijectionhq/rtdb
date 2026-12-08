@@ -49,7 +49,7 @@ impl PgSignature {
     }
 
     /// Checks that an execution's logical result schema matches the prepared PostgreSQL types.
-    pub fn admits_logical(expected: &[PgType], actual: &rtdb_value::schema::Schema) -> Result<()> {
+    pub fn admits_logical(expected: &[PgType], actual: &rtdb_session::Schema) -> Result<()> {
         if expected.len() != actual.len() {
             return Err(Anomaly::from_code(
                 PREPARED_QUERY_OUT_OF_DATE,

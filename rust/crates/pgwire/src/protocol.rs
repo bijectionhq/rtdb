@@ -309,8 +309,10 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             .collect();
         let mut user_gucs = BTreeMap::new();
         for (k, v) in state.parameter_entries() {
-            if !matches!(k.as_str(), "timezone" | "search_path" | "application_name") {
-                user_gucs.insert(k, v);
+            if !matches!(k, "timezone" | "search_path" | "application_name")
+                && let Some(v) = v
+            {
+                user_gucs.insert(k.to_owned(), v.to_owned());
             }
         }
         let image = rtdb_session::portable::SessionImage {

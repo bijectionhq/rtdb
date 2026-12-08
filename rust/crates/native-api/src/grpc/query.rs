@@ -117,7 +117,7 @@ impl NativeSessionService {
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(error::map_status)?;
             let schema_frame = wire::schema_data(&schema, &memory).map_err(error::map_status)?;
             service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
-            call.handoff(initial, cutoff).map_err(error::map_status)?;
+            call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;
             yield schema_frame;
             let mut skip = page.offset;
             let mut remaining = limit;
@@ -153,7 +153,7 @@ impl NativeSessionService {
                     if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
                     let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
                     service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
-                    call.handoff(grant, cutoff).map_err(error::map_status)?;
+                    call.handoff(grant, cutoff.clone()).map_err(error::map_status)?;
                     yield item;
                 }
                 if more {
@@ -537,7 +537,7 @@ impl NativeSessionService {
         let types = parameters.as_ref().map_or(&[][..], QueryArguments::types);
         let prepared = self
             .plans
-            .prepare(scope, &request.sql, &context, types, shared_plans)
+            .prepare(scope, &request.sql, &context, types, shared_plans.as_ref())
             .map_err(error::anomaly)?;
         let (cursor, footprint) = context
             .execute_query(&prepared, parameters.as_ref(), request.track)

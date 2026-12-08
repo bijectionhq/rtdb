@@ -28,7 +28,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
     let DomainMedia { storage, due_keys, credentials } = domain;
     let StorageMedia { domain, objects, keys, keyrings } = storage;
     let objects = match objects {
-        OpenedObjects::Store(store) => OpenedObjects::Store(Arc::new(FaultyStore::new(store, consultation.clone(), process.clone()))),
+        OpenedObjects::Store(store) => OpenedObjects::Store(Arc::new(FaultyStore::new(store as Arc<dyn rtdb_store::ObjectStore>, consultation.clone(), process.clone()))),
         OpenedObjects::Provider(provider) => OpenedObjects::Provider(provider),
     };
     let keys = match keys {

@@ -388,15 +388,16 @@ unsafe extern "C" fn error_bytes(handle: u64, out: *mut RtdbSlice, error: *mut u
     unsafe {
         call(error, || {
             let out = output(out)?;
-            let slice = if handle == 1 {
-                handles::emergency_error_bytes()
+            if handle == 1 {
+                let slice = handles::emergency_error_bytes();
+                *out = RtdbSlice { data: slice.as_ptr(), length: slice.len() };
             } else {
                 let Handle::Error(diagnostic) = handles::get(handle)? else {
                     return Err(invalid("Expected an error handle"));
                 };
-                diagnostic.wire.as_ref()
-            };
-            *out = RtdbSlice { data: slice.as_ptr(), length: slice.len() };
+                let slice = diagnostic.wire.as_ref();
+                *out = RtdbSlice { data: slice.as_ptr(), length: slice.len() };
+            }
             Ok(())
         })
     }
@@ -1049,10 +1050,12 @@ unsafe extern "C" fn database_catalog_status(database: u64, out: *mut u64, error
                     let head = attached
                         .serving()
                         .query()
-                        .head(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), node.now(), node.cancellation())
+                        .current_head(node.cancellation())
                         .await?;
-                    let read = head.head.read(head.cut, &[]).await?;
-                    applied.push((name.clone(), read.tx_basis()));
+                    let cut = head.cut();
+                    let key = (cut.basis.position() > 0)
+                        .then_some((cut.basis.position(), cut.system_time.0));
+                    applied.push((name.clone(), key));
                 }
                 Ok(applied)
             })?;
@@ -1061,7 +1064,7 @@ unsafe extern "C" fn database_catalog_status(database: u64, out: *mut u64, error
                 .map(|(name, key)| {
                     let entry = match key {
                         None => serde_json::Value::Null,
-                        Some(key) => serde_json::json!([key.tx_id.0, key.system_time.0]),
+                        Some((tx_id, system_time)) => serde_json::json!([tx_id, system_time]),
                     };
                     (name, serde_json::Value::Array(vec![entry]))
                 })

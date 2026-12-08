@@ -14,7 +14,6 @@ use futures::Future;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_wire::cell::v1 as proto;
 use rtdb_wire::data::v1::Empty;
-use rtdb_wire::error_codec::status_from_anomaly;
 use rtdb_wire::session::v1::{Capabilities, Feature, ServiceLimits};
 use tonic::body::Body;
 use tonic::server::{Grpc, NamedService, UnaryService};
@@ -84,7 +83,7 @@ impl<P: CellPort> NamedService for CellService<P> {
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 fn map_err(anomaly: Anomaly) -> Status {
-    status_from_anomaly(&anomaly)
+    rtdb_native_api::error::anomaly(anomaly)
 }
 
 impl<P: CellPort> Service<http::Request<Body>> for CellService<P> {
@@ -287,7 +286,7 @@ impl<P: CellPort> Service<http::Request<Body>> for CellService<P> {
                 })
             }
             _ => Box::pin(async move {
-                let status = status_from_anomaly(&Anomaly::from_code(
+                let status = rtdb_native_api::error::anomaly(Anomaly::from_code(
                     rtdb_value::error::Code::new("rtdb.cell-api/unimplemented", rtdb_value::error::Kind::Unsupported),
                     "Unknown rtdb.cell.v1.Cell RPC method",
                 ));

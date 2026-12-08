@@ -14,6 +14,7 @@ async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
 http.workspace = true
+hyper-util = { version = "=0.1.18", features = ["tokio"] }
 prost.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-auth.workspace = true

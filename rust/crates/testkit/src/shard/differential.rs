@@ -135,7 +135,7 @@ pub fn at(index: usize) -> i64 {
 /// The request a write sends, `None` for a flush.
 pub fn request(write: Write, index: usize) -> Option<Transact> {
     let row = |id: i64, text: &str| Row {
-        id: EntityId::Integer(id), valid: None, custody_group: None, protected_columns: Vec::new(), custody_payload: None,
+        id: EntityId::Integer(id), valid: None,
         cells: StructFields::from([("text".into(), Cell::Value(Value::Utf8(text.into())))]),
     };
     let op = match write {
@@ -147,7 +147,7 @@ pub fn request(write: Write, index: usize) -> Option<Transact> {
         Write::Flush | Write::Park => return None,
     };
     Some(Transact {
-        custody_request_digest: None, request_memory: None, anchor: rtdb_value::id::Place::Home, key: vec![index as u8 + 1; 16], require: vec![],
+        request_digest: None, request_memory: None, anchor: rtdb_value::id::Place::Home, key: vec![index as u8 + 1; 16], require: vec![],
         window: Window::default(), guards: vec![], ops: vec![op], otherwise: vec![], requires: vec![],
     })
 }

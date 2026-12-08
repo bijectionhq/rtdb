@@ -2,7 +2,8 @@
 //! explicit plaintext — NO `SslMode::Prefer`, NO `webpki_roots`, every socket admitted through
 //! `EgressPolicy` with `NonZeroTimeout`).
 
-use bytes::{BufMut, BytesMut};
+use bytes::{Buf, BufMut, BytesMut};
+use fallible_iterator::FallibleIterator;
 use postgres_protocol::message::{backend, frontend};
 use rtdb_outbound::{NonZeroTimeout, OutboundConnector, OutboundStream, TransportSecurity};
 use rtdb_source::{PgCredential, PgErrorInput};
@@ -254,13 +255,31 @@ impl PgConnection {
 
     /// Initiates `CopyBoth` streaming (e.g. `START_REPLICATION SLOT ...`).
     pub async fn start_copy_both(&mut self, command: &str) -> Result<(), PgWireError> {
+        const COPY_BOTH_RESPONSE_TAG: u8 = b'W';
         let mut msg = BytesMut::new();
         frontend::query(command, &mut msg)
             .map_err(|e| PgWireError::check(RtdbCheck::InvalidWireFrame, e.to_string()))?;
         self.write_all(&msg).await?;
         loop {
+            while self.buf.len() < 5 {
+                self.read_more().await?;
+            }
+            if self.buf[0] == COPY_BOTH_RESPONSE_TAG {
+                let len = u32::from_be_bytes([self.buf[1], self.buf[2], self.buf[3], self.buf[4]]) as usize;
+                if len < 4 {
+                    return Err(PgWireError::check(
+                        RtdbCheck::InvalidWireFrame,
+                        "CopyBothResponse frame length below 4",
+                    ));
+                }
+                let total = 1 + len;
+                while self.buf.len() < total {
+                    self.read_more().await?;
+                }
+                self.buf.advance(total);
+                return Ok(());
+            }
             match self.read_message().await? {
-                backend::Message::CopyBothResponse(_) => return Ok(()),
                 backend::Message::ErrorResponse(err) => return Err(extract_error_response(err)),
                 backend::Message::NoticeResponse(_) => {}
                 _ => {
@@ -327,6 +346,17 @@ impl PgConnection {
         Ok(())
     }
 
+    async fn read_more(&mut self) -> Result<(), PgWireError> {
+        let read = timeout(self.io_timeout.as_duration(), self.stream.read_buf(&mut self.buf))
+            .await
+            .map_err(|_| PgWireError::transport("Timed out reading from PostgreSQL"))?
+            .map_err(|e| PgWireError::transport(format!("PostgreSQL read failed: {e}")))?;
+        if read == 0 {
+            return Err(PgWireError::transport("PostgreSQL connection closed unexpectedly"));
+        }
+        Ok(())
+    }
+
     async fn read_message(&mut self) -> Result<backend::Message, PgWireError> {
         loop {
             if let Some(msg) = backend::Message::parse(&mut self.buf)
@@ -334,13 +364,7 @@ impl PgConnection {
             {
                 return Ok(msg);
             }
-            let read = timeout(self.io_timeout.as_duration(), self.stream.read_buf(&mut self.buf))
-                .await
-                .map_err(|_| PgWireError::transport("Timed out reading from PostgreSQL"))?
-                .map_err(|e| PgWireError::transport(format!("PostgreSQL read failed: {e}")))?;
-            if read == 0 {
-                return Err(PgWireError::transport("PostgreSQL connection closed unexpectedly"));
-            }
+            self.read_more().await?;
         }
     }
 }

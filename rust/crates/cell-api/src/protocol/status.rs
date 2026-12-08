@@ -14,7 +14,7 @@ use tonic::{Code, Status, metadata::MetadataMap};
 use crate::protocol::{
     Verb, anomaly_refusal,
     proto::{
-        Cut, Empty, Refusal,
+        Empty, Refusal,
         refusal::{
             Effect, Gone, GoneCause, LimitExceeded, LimitKind, OverloadDimension, Overloaded,
             Reason, Unsupported,
@@ -22,46 +22,17 @@ use crate::protocol::{
     },
 };
 
-/// Whether a refused adapter operation may have mutated durable state.
-///
-/// Cannot represent `EFFECT_UNSPECIFIED`, making unspecified wire refusals unconstructible.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RefusalEffect {
-    NotApplied,
-    MayHaveApplied,
-}
+pub use rtdb_wire::data::v1::RefusalEffect;
 
-impl From<RefusalEffect> for Effect {
-    fn from(effect: RefusalEffect) -> Self {
-        match effect {
-            RefusalEffect::NotApplied => Self::NotApplied,
-            RefusalEffect::MayHaveApplied => Self::MayHaveApplied,
-        }
-    }
-}
-
-impl Refusal {
-    /// Construct a wire refusal with an explicit non-unspecified effect.
-    pub fn new(reason: Reason, effect: RefusalEffect) -> Self {
-        Self {
-            reason: Some(reason),
-            recorded_cut: None,
-            effect: Effect::from(effect).into(),
-        }
-    }
-
-    /// Construct a durably recorded Submit refusal (DEFINITE: no mutation applied).
-    pub fn recorded(cut: Cut, reason: Reason) -> Self {
-        Self {
-            reason: Some(reason),
-            recorded_cut: Some(cut),
-            effect: Effect::NotApplied.into(),
-        }
-    }
-
+/// Verb-derived refusal construction for [`Refusal`].
+pub trait RefusalVerbExt: Sized {
     /// Construct a wire refusal whose effect is derived from the verb, reason, and whether
     /// execution had already handed off to a mutating backend.
-    pub fn for_verb(verb: Verb, reason: Reason, after_handoff: bool) -> Self {
+    fn for_verb(verb: Verb, reason: Reason, after_handoff: bool) -> Self;
+}
+
+impl RefusalVerbExt for Refusal {
+    fn for_verb(verb: Verb, reason: Reason, after_handoff: bool) -> Self {
         let effect = effect_for(verb, &reason, after_handoff);
         Self::new(reason, effect)
     }
@@ -343,7 +314,7 @@ fn reason_for_code(code: Code) -> Reason {
 }
 
 
-pub(crate) fn invalid_request_status(message: impl Into<String>) -> Status {
+pub fn invalid_request_status(message: impl Into<String>) -> Status {
     status_from_refusal(
         Refusal::new(Reason::InvalidRequest(Empty {}), RefusalEffect::NotApplied),
         message,
@@ -367,7 +338,7 @@ pub(crate) fn limit_exceeded_status(
     )
 }
 
-pub(crate) fn unsupported_status(
+pub fn unsupported_status(
     feature: impl Into<String>,
     message: impl Into<String>,
 ) -> Status {
@@ -382,32 +353,32 @@ pub(crate) fn unsupported_status(
     )
 }
 
-pub(crate) fn unauthorized_status(message: impl Into<String>) -> Status {
+pub fn unauthorized_status(message: impl Into<String>) -> Status {
     status_from_refusal(
         Refusal::new(Reason::Unauthorized(Empty {}), RefusalEffect::NotApplied),
         message,
     )
 }
 
-pub(crate) fn forbidden_status(message: impl Into<String>) -> Status {
+pub fn forbidden_status(message: impl Into<String>) -> Status {
     status_from_refusal(
         Refusal::new(Reason::Forbidden(Empty {}), RefusalEffect::NotApplied),
         message,
     )
 }
 
-pub(crate) fn unavailable_status(message: impl Into<String>, effect: RefusalEffect) -> Status {
+pub fn unavailable_status(message: impl Into<String>, effect: RefusalEffect) -> Status {
     status_from_refusal(Refusal::new(Reason::Unavailable(Empty {}), effect), message)
 }
 
-pub(crate) fn cancelled_status(effect: RefusalEffect) -> Status {
+pub fn cancelled_status(effect: RefusalEffect) -> Status {
     status_from_refusal(
         Refusal::new(Reason::Cancelled(Empty {}), effect),
         "Flight call cancelled",
     )
 }
 
-pub(crate) fn internal_status(message: impl Into<String>, effect: RefusalEffect) -> Status {
+pub fn internal_status(message: impl Into<String>, effect: RefusalEffect) -> Status {
     status_from_refusal(Refusal::new(Reason::Internal(Empty {}), effect), message)
 }
 

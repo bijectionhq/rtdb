@@ -515,7 +515,7 @@ impl Submitting {
             if cancellation.is_cancelled() {
                 return Err(self.finish_cancelled());
             }
-            let now = clock.now();
+            let now = Timestamp(clock.now().as_micros());
             if now >= self.budget_end {
                 return Err(self.finish_budget_lapsed());
             }
@@ -584,7 +584,7 @@ impl Submitting {
         SleepFut: Future<Output = ()>,
     {
         let now = clock.now();
-        let remaining_micros = self.budget_end.0.saturating_sub(now.0);
+        let remaining_micros = self.budget_end.0.saturating_sub(now.as_micros());
         if remaining_micros <= 0 {
             return Ok(false);
         }

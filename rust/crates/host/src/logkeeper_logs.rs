@@ -360,7 +360,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         for entry in page.entries {
             let evidence = entry.advance.evidence;
             let db = evidence.genesis.db.clone();
-            let observed = scoped_heads.read(&db).await.map_err(ReadRangeError::Unavailable)?;
+            let observed = scoped_heads.read(&db, None).await.map_err(ReadRangeError::Unavailable)?;
             let birth = observed
                 .birth(&db)
                 .ok()
@@ -490,7 +490,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         let mut entries = Vec::with_capacity(page.changes.len());
         for change in page.changes {
             let db = DbRef { cell: self.cell_id.clone(), pool: self.own.clone(), db: change.db };
-            let observed = match scoped_heads.read(&db).await {
+            let observed = match scoped_heads.read(&db, None).await {
                 Ok(obs) => obs,
                 Err(Refusal::NotFound) => {
                     return Ok(ReplayOutcome::ReplayRefused {

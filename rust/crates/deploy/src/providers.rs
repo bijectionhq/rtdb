@@ -81,6 +81,19 @@ pub async fn open_identity(trust: &Path, source: &IdentitySource, effects: &Effe
     }
 }
 
+fn fixed_identity(
+    files: &CertificateFiles,
+    trust: Trust,
+    wall: Arc<dyn WallClock>,
+    monotonic: Arc<dyn Monotonic>,
+) -> Result<(NodeIdentity, Certification)> {
+    let certificate = Certificate::from_pem(&read(&files.certificate)?)?;
+    let key = NodeKey::from_pkcs8(&read(&files.private_key)?)?;
+    let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
+    let identity = NodeIdentity::new(key, certificate, trust, now)?;
+    Ok((identity.clone(), Certification::Fixed(static_standing(identity, wall, monotonic))))
+}
+
 /// A certificate that is never renewed still hands off before it expires: `Expiring` one lead before `not_after`, then
 /// `Expired`.
 fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: Arc<dyn Monotonic>) -> watch::Receiver<Standing> {
@@ -135,7 +148,7 @@ pub async fn domain_media(
 ) -> Result<DomainMedia> {
     let domain = key_home.domain().clone();
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
-    let root = rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?;
+    let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
     let objects = match deployment {
         Deployment::Local(local) => OpenedObjects::Store(Arc::new(LocalStore::open(
             local.directory.join("objects").join(domain.as_str()),
