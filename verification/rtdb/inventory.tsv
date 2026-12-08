@@ -175,15 +175,15 @@ rust/crates/fold/src/store/store_watch_window.rs	retained_change_history	verus	r
 rust/crates/format/src/catalog/checkpoint_files.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	retired
 rust/crates/format/src/catalog/checkpoint_files.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/format/src/certified_checkpoint.rs	certified_checkpoint	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
-rust/crates/format/src/envelope/decoder.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+rust/crates/format/src/envelope/decoder.rs	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 rust/crates/format/src/envelope/decoder.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
-rust/crates/format/src/envelope/framing_bytes.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery.Framing	design	active
-rust/crates/format/src/envelope/log_headers.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+rust/crates/format/src/envelope/framing_bytes.rs	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+rust/crates/format/src/envelope/log_headers.rs	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 rust/crates/format/src/envelope/log_headers.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 rust/crates/format/src/envelope/log_headers.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	retired
 rust/crates/format/src/envelope/log_headers.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-rust/crates/format/src/envelope/prost_port.rs	protobuf_wire_port	verus	keep	r-w2-replication	whole-buffer Protobuf boundary for RTDB.Recovery.Framing	design	active
-rust/crates/format/src/envelope/wire.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+rust/crates/format/src/envelope/prost_port.rs	protobuf_wire_port	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+rust/crates/format/src/envelope/wire.rs	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 rust/crates/format/src/envelope/wire.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 rust/crates/format/src/publication_identity.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/format/src/publication_identity.rs	certified_checkpoint	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
@@ -191,7 +191,7 @@ rust/crates/format/src/publication_identity.rs	fold	verus	retire	r-w2-replicatio
 rust/crates/format/src/publication_identity.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
 rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	retire	r-w2-replication	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
 rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
+rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
 rust/crates/format/src/term.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/format/src/trie/leaf_load_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -1173,12 +1173,12 @@ verification/tla/WriterClockLease.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla 
 verification/tla/WriterClockLease.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/WriterClockLease_control_fence_last_stamp.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/WriterClockLease_witness.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
-verification/verus/acceptance_stage/area.json	-	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
-verification/verus/acceptance_stage/area.json	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
-verification/verus/acceptance_stage/laws.rs	-	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
-verification/verus/acceptance_stage/laws.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
-verification/verus/acceptance_stage/proof.rs	-	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
-verification/verus/acceptance_stage/proof.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
+verification/verus/acceptance_stage/area.json	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/acceptance_stage/area.json	acceptance_stage	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/acceptance_stage/laws.rs	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/acceptance_stage/laws.rs	acceptance_stage	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/acceptance_stage/proof.rs	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/acceptance_stage/proof.rs	acceptance_stage	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 verification/verus/adapter_submit_judge/area.json	-	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
 verification/verus/adapter_submit_judge/area.json	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
 verification/verus/adapter_submit_judge/laws.rs	-	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
@@ -1295,26 +1295,26 @@ verification/verus/footprint_grant_order/laws.rs	footprint_grant_order	verus	mer
 verification/verus/footprint_grant_order/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/footprint_grant_order/proof.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/foreign_contracts/leaves.json	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active
-verification/verus/foreign_contracts/prost.md	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active
-verification/verus/foreign_contracts/prost_replay.rs	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active
+verification/verus/foreign_contracts/prost.md	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/foreign_contracts/prost_replay.rs	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 verification/verus/foreign_contracts/prost_replay.rs	reclaim_kernel	verus	keep	r-w0-infra	RTDB.Reclaim	design	retired
 verification/verus/foreign_contracts/prost_replay.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/foreign_contracts/replay_inputs.rs	-	verus	keep	r-w3-reclaim	verification/verus/foreign_contracts	design	retired
 verification/verus/foreign_contracts/replay_inputs.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	retired
-verification/verus/framing_decoders/README.md	-	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/area.json	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/bounds.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/bounds.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/decoder_leaves.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/decoder_leaves.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+verification/verus/framing_decoders/README.md	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/area.json	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/area.json	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/bounds.rs	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/bounds.rs	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/decoder_leaves.rs	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/decoder_leaves.rs	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 verification/verus/framing_decoders/decoder_leaves.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
-verification/verus/framing_decoders/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/laws.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/native_append.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/native_append.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/proof.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+verification/verus/framing_decoders/laws.rs	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/laws.rs	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/native_append.rs	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/native_append.rs	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/proof.rs	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/framing_decoders/proof.rs	framing_decoders	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 verification/verus/guarded_append_sample/area.json	-	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
 verification/verus/guarded_append_sample/area.json	guarded_append_sample	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
 verification/verus/guarded_append_sample/proof.rs	-	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
@@ -1539,10 +1539,10 @@ verification/verus/prepared_landing_basis/laws.rs	-	verus	retire	r-w9-retire-doc
 verification/verus/prepared_landing_basis/laws.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 verification/verus/prepared_landing_basis/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: retire with the C.4 / D.3 mechanism	design	retired
 verification/verus/prepared_landing_basis/proof.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
-verification/verus/protobuf_wire_port/area.json	-	verus	keep	r-w2-replication	whole-buffer Protobuf boundary for RTDB.Recovery.Framing	design	active
-verification/verus/protobuf_wire_port/area.json	protobuf_wire_port	verus	keep	r-w2-replication	whole-buffer Protobuf boundary for RTDB.Recovery.Framing	design	active
-verification/verus/protobuf_wire_port/proof.rs	-	verus	keep	r-w2-replication	whole-buffer Protobuf boundary for RTDB.Recovery.Framing	design	active
-verification/verus/protobuf_wire_port/proof.rs	protobuf_wire_port	verus	keep	r-w2-replication	whole-buffer Protobuf boundary for RTDB.Recovery.Framing	design	active
+verification/verus/protobuf_wire_port/area.json	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/protobuf_wire_port/area.json	protobuf_wire_port	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/protobuf_wire_port/proof.rs	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
+verification/verus/protobuf_wire_port/proof.rs	protobuf_wire_port	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 verification/verus/rank_cutoff/area.json	-	verus	keep	r-w4-query	RTDB.Query	design	retired
 verification/verus/rank_cutoff/area.json	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	retired
 verification/verus/rank_cutoff/laws.rs	-	verus	keep	r-w4-query	RTDB.Query	design	retired

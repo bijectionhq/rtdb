@@ -6,8 +6,8 @@ SHARD-v1 F6: `image_complete` per shard root of the root of roots (SHARD-v1 §4,
 Source, bound in `shells/shard-image.json`:
 - `fold-persisted/src/pages/pages.rs`: `FoldImage::with_frontier(frontier, through)` records `frontier` only where it
   differs from `Version(through)`, and `FoldImage::frontier(through)` reads the record, else `Version(through)`;
-  `BoundedCatalog::frontier` reads it at the root's own position. `format/src/envelope/chained.rs` writes and reads
-  `CheckpointPublish.frontier` the same way and refuses a recorded frontier equal to the covered position.
+  `BoundedCatalog::frontier` reads it at the root's own position. `fold-persisted/src/sections/catalog.rs` writes and reads
+  `RootPublish.frontier` the same way and refuses a recorded frontier equal to the covered position.
 - `writer/src/multi/shard/catalog_flush.rs` (`flush_shard`): a shard's root records `with_frontier(frontier, through)`
   and its root of roots entry is `ShardRoot { .., frontier, through }`, the same pair.
 - `fold-persisted/src/pages/pages/shards.rs`: `ShardRoot::serves_exact_read(v)` is `frontier <= v`, and
@@ -25,7 +25,7 @@ namespace RTDB.Repr.ShardImage
 
 open RTDB.Repr.Flush
 
-/-- `FoldImage::with_frontier`'s record, and `CheckpointPublish`'s wire field: `none` where the frontier is the
+/-- `FoldImage::with_frontier`'s record, and `RootPublish`'s wire field: `none` where the frontier is the
 version of the covered position. -/
 def recordFrontier (frontier : Version) (through : Pos) : Option Version :=
   if frontier = ⟨through⟩ then none else some frontier

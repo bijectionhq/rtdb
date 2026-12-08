@@ -26,7 +26,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let files = [
         "xtdb/database/proto/db.proto",
         "xtdb/log/proto/log.proto",
-        "xtdb/log/proto/replica-log.proto",
         "xtdb/meta/block/proto/block.proto",
         "xtdb/cols/proto/cols.proto",
         "xtdb/trie.proto",
@@ -42,18 +41,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut config = prost_build::Config::new();
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     config.btree_map(["."]);
-    config.bytes([
-        ".xtdb.log.proto.Tx.tx_ops",
-        ".xtdb.log.proto.Tx.user_metadata",
-        ".xtdb.log.proto.Tx.external_source_token",
-        ".xtdb.log.proto.Tx.placed_attempt_seed",
-        // Prost resolves a map's synthetic value field under the containing message.
-        ".xtdb.log.proto.ResolvedTx.value",
-        ".xtdb.log.proto.ResolvedTx.error",
-        ".xtdb.log.proto.ResolvedTx.placed_attempt",
-        ".xtdb.log.proto.NoOp.serving_record",
-        ".xtdb.log.proto.SourceLogMessage.serving_transact",
-    ]);
     config.include_file("xtdb.rs");
     for field in [
         "Listy.el",

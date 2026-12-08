@@ -3,8 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_array::Array;
-use prost::Message;
-use rtdb_format::{basis, columns, event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, envelope::SourceMessage, ipc};
+use rtdb_format::{basis, columns, event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc};
 use rtdb_columnar::object_keys::*;
 use rtdb_format::generated::xtdb::log::proto as pb;
 use rtdb_value::{coord::Version, position::{TxBasis, TxId}, time::{EventOp, Interval}, id::Iid, logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, ordered_hex::lex_hex, timestamp::Timestamp, value::Value};
@@ -137,16 +136,6 @@ fn trie_recency_parser_keeps_lenient_year_width_and_smart_month_ends() {
     for recency in ["0101", "00000000010101", "20200001", "20201301", "20200100", "20200132", "20200299", "2020+101", "202001+1", "++20200101", "-20200101", "+", " 20200101", "20200101 ", "2020a101"] {
         assert!(format!("l01-r{recency}-b00").parse::<TrieKey>().is_err(), "{recency}");
     }
-}
-
-#[test]
-fn unsequenced_flush_requests_remain_ignored() {
-    let empty_flush = pb::SourceLogMessage { message: Some(pb::source_log_message::Message::FlushBlock(pb::FlushBlock { expected_block_idx: None })) };
-    let mut bytes = vec![3];
-    bytes.extend(empty_flush.encode_to_vec());
-    assert_eq!(SourceMessage::decode(&bytes).unwrap(), None);
-    assert_eq!(SourceMessage::decode_wire(&bytes).unwrap(), empty_flush.message.map(SourceMessage::Protobuf));
-    assert!(SourceMessage::decode(&[]).is_err());
 }
 
 #[test]

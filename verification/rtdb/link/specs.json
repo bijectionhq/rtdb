@@ -35,11 +35,6 @@
       "fences_superseded": "RTDB.Log.Kafka.staleTerm"
     }
   },
-  "framing_decoders": {
-    "verification/verus/framing_decoders/bounds.rs": {
-      "bounded_field_end": "RTDB.Recovery.Framing.boundedFieldEnd"
-    }
-  },
   "retained_change_history": {
     "rust/crates/session/src/feeds/retained_changes.rs": {
       "pending": "RTDB.Read.Changes.shouldWait"

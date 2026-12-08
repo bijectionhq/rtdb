@@ -21,10 +21,10 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/envelope/chained.rs"
+        "rust/crates/fold-persisted/src/sections/catalog.rs"
       ],
       "require": {
-        "a checkpoint publication writes a frontier only where it differs from its position and refuses one equal to it": "let\\s+frontier\\s+=\\s+\\(root_publish\\.frontier\\s+!=\\s+Version\\(root_publish\\.through\\.0\\)\\)\\.then_some\\(root_publish\\.frontier\\.0\\);[\\s\\S]*?if\\s+wire\\.frontier\\s+==\\s+Some\\(through\\)\\s+\\{[\\s\\S]*?frontier:\\s+Version\\(wire\\.frontier\\.unwrap_or\\(through\\)\\),"
+        "a root publish section writes a frontier only where it differs from its position and refuses one equal to it": "let\\s+frontier\\s+=\\s+\\(self\\.0\\.frontier\\s+!=\\s+Version\\(self\\.0\\.through\\.0\\)\\)\\.then_some\\(self\\.0\\.frontier\\.0\\);[\\s\\S]*?if\\s+wire\\.frontier\\s+==\\s+Some\\(through\\)\\s+\\{[\\s\\S]*?frontier:\\s+Version\\(wire\\.frontier\\.unwrap_or\\(through\\)\\),"
       }
     },
     {

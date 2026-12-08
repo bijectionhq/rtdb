@@ -9,61 +9,6 @@ option java_multiple_files = true;
 // Every field RTDB adds to a message XTDB declares is numbered from 1000, far above upstream's fields,
 // so that a field upstream adds next cannot collide with it. The numbers RTDB used before this rule are reserved.
 
-message SourceLogMessage {
-    // 5 was block_uploaded, only ever written by unreleased builds between 2.1 and 2.2.
-    // 2 was tries_added, retired with the block catalog.
-    // 1000 and 1001 were artefacts_added and artefacts_removed, retired with derived publication.
-    // 3 and 4 were attach_database and detach_database, retired with database attachment.
-    reserved 2, 3, 4, 5, 1000, 1001;
-    reserved attach_database, detach_database;
-
-    oneof message {
-        FlushBlock flush_block = 1;
-        Tx tx = 6;
-        bytes serving_transact = 1002;
-    }
-
-    reserved 7 to 9;
-}
-
-message Tx {
-    bytes tx_ops = 1;
-    int64 system_time_micros = 2;
-    string default_tz = 3;
-    string user = 4;
-    bytes user_metadata = 5;
-    bytes external_source_token = 6;
-    IdempotencyGuard idempotency_guard = 1000;
-    ReplaySubmission replay_submission = 1001;
-    // The intake position comes from the log record's metadata.
-    bytes placed_attempt_seed = 1002;
-    BoundedRetry bounded_retry = 1003;
-    bool direct_placed_commit = 1004;
-    reserved 7 to 11;
-    reserved prepared_landing;
-}
-
-message BoundedRetry {
-    bytes nonce = 1;
-    int64 not_after_micros = 2;
-}
-
-message IdempotencyGuard {
-    int64 submitted_at_micros = 1;
-    bool after_bootstrap = 2;
-}
-
-message ReplaySubmission {
-    string key = 1;
-    int64 submitted_at_micros = 2;
-    int64 not_after_micros = 3;
-    reserved 4;
-}
-
-message FlushBlock {
-    int64 expected_block_idx = 2;
-}
-
 message Publication {
     message ObjectName {
         bytes database_id = 1;

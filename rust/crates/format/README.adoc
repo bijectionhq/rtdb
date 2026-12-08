@@ -13,21 +13,18 @@ File and stream readers derive unknown field null counts from physical validity 
 Projection retains the full source schema for that traversal, and null counts below the unknown sentinel remain invalid.
 Callers reserve those bounds before decoding and retain their guards until the decoded buffers are released.
 Generated protobuf messages retain field presence from XTDB's edition-2023 schemas.
-The Rust source and replica log schemas live in `proto/xtdb/log/proto/`.
+The catalog publication schema lives in `proto/xtdb/log/proto/log.proto`; RTDB reads and writes no XTDB source or replica log, so no XTDB log envelope, log header or replica schema is compiled.
 The build script resolves those schemas first and maps edition-2023 explicit field presence to prost's proto2 descriptor model.
 Repeated scalar fields retain edition-2023 packed encoding.
 Neither protobuf generation nor compilation has run during Phase 1.
 
-The source and replica envelopes retain the source header, optional term sequence, optional external token, database operation, and transaction payload bytes.
 The log and storage formats are RTDB's own: an XTDB node cannot open an RTDB store or follow an RTDB log, and RTDB opens no XTDB store.
-Source records that use RTDB-only features still take header byte `4`, and replica records a leading zero byte after the header, so an XTDB node reading one stops rather than misapplying it.
 Every field RTDB adds to XTDB's shared protobuf messages is numbered from `1000`.
 `basis::encode_time_basis` and `basis::decode_time_basis` encode and decode XTDB's `TimeBasis` SQL snapshot tokens, matching Java's `Base64.getDecoder()` leniency on optional padding and trailing bits.
 The Transit codec retains tagged values, legacy error tags, and cache substitutions while decoding MessagePack.
 Budgeted MessagePack decoding admits the packing graph, decoded containers and each cache expansion before allocating them.
 The returned Transit value retains its own reservation after the packing graph is consumed.
 The current schema writer records version 6; other storage generations must be qualified and registered before recovery accepts them.
-Legacy source transaction bytes and obsolete flush records retain the JVM dispatch behavior.
 Trie recency keys use `CivilDate` across the nonnegative Java calendar range through year 999999999, rendering unsigned years of at least four digits.
 The key format retains its two-digit month and day fields.
 Parsing follows the reference formatter's lenient year width and SMART date resolution: one through nine year digits with an optional plus sign, valid month and day ranges, and clamping to the month's last day.
@@ -79,7 +76,6 @@ Custom YAML registration, exact parser error text and input allocation qualifica
 [cols="2,3,1"]
 |===
 |Reference source |Rust test source |Execution
-|`core/src/test/kotlin/xtdb/api/log/ReplicaMessageTermSeqTest.kt` |`tests/term_sequence.rs` |Pending
 |`core/src/main/kotlin/xtdb/api/storage/Storage.kt`, `Trie.kt`, `TableSlug.kt` |`tests/persistence.rs` |Pending
 |`api/src/main/kotlin/xtdb/database/Basis.kt` |`tests/persistence.rs` |Pending
 |`core/src/main/kotlin/xtdb/table/ColumnMeta.kt` |`tests/persistence.rs` |Pending

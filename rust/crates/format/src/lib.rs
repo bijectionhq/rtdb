@@ -11,8 +11,6 @@ pub mod cow_page;
 pub mod event;
 pub mod derived;
 pub mod diagnostics;
-pub mod envelope;
-mod stage_binding;
 pub mod entity_history;
 pub mod hll;
 pub mod ipc;
@@ -83,17 +81,7 @@ impl log::proto::PublishedObjectVersion {
 }
 
 
-#[path = "envelope/log_headers.rs"]
-mod log_headers;
-pub use log_headers::{
-    PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX,
-};
-
 pub mod log_record;
-
-mod placed_admission;
-
-pub use placed_admission::{PlacedAttempt, PlacedAttemptScope, PlacedAttemptSeed, PlacedReservation};
 
 pub mod trie;
 
