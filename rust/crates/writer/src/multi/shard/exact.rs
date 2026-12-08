@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use logkeeper_contract::Lsn;
 use rtdb_format::{log_record::{Record, shard::{ShardId, ShardRecord}}, schema::Schema};
 use rtdb_fold_persisted::{catalog::{ShardRoot, exact_read_root}, history::{KeptFork, RestoreRecord}};
-use rtdb_tx::{replay::StreamIndexes, transact::{Effect, TransactState, TransactionRecord}};
+use rtdb_tx::{replay::StreamIndexes, transact::{TransactState, TransactionRecord}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
 
 use super::port::{CommittedFrame, GlobalRecord};
@@ -79,8 +79,8 @@ pub async fn exact_suffix(log: &dyn StreamTail, part: &ExactShard, v: Version) -
 /// effects that address no table. Home's own frames fold whole.
 ///
 /// A `Restored` at or below `v` caps the read as the single-stream read is capped (SHARD-v1 §8 "Restore"): every batch
-/// of the stream in `(position, at)` reads as never written, so its rows are not folded, while its metadata effects
-/// that address no table are, so that the restore takes the definitions and custody back to the cap and keeps every
+/// of the stream in `(position, at)` reads as never written, so its rows are not folded, while its metadata that
+/// names no row is, so that the restore takes the definitions and custody back to the cap and keeps every
 /// revocation, as [`DbHead::restored`] keeps them. At the record itself the shard restores as its live writer does
 /// ([`HeadState::restored_shard`]): a root holding rows above the restored batch is restored in place under the cap,
 /// its live index still empty since every frame after the root was undone, and a shard whose head lies at or below the
@@ -208,19 +208,13 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
     }
 }
 
-/// Folds the metadata effects of the transaction an entry's `sections` carry (its `TxBatch`) that address no table
-/// (definitions, custody), stamped at home's cut, the global record's `version` and the time the transaction took, and
-/// the placement classes it declares into the table catalog. An entry without a transaction folds nothing here.
+/// Folds the metadata of the transaction an entry's `sections` carry (its metadata sections and `TxBatch`) that names no
+/// row (definitions, a released hold, a source step), stamped at home's cut, the global record's `version` and the time
+/// the transaction took, and the placement classes it declares into the table catalog. An entry without a transaction
+/// folds nothing here.
 fn fold_table_free_meta(state: &mut TransactState, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
     let Some(TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::from_entry(sections)? else { return Ok(()) };
-    let time = tx.receipt().system_time;
-    for effect in tx.effects() {
-        if let Effect::Meta(change) = effect
-            && change.addressed_table().is_none()
-        {
-            state.fold_global(change.clone(), version.0, time)?;
-        }
-    }
+    state.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;
     state.fold_declared_placements(&tx)?;
     Ok(())
 }

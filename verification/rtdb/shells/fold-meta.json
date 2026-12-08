@@ -5,16 +5,9 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "Define routes only to definitions": "^ {12}FoldMetaEffect::Define\\s+\\{\\s+table,\\s+definition\\s+\\}\\s+=>\\s+\\{\\s+index\\.definitions\\.define\\(table,\\s+definition,\\s+head,\\s+floor,\\s+index\\.limits\\.definitions_per_table\\)\\?;\\s+\\}$",
-        "ScopedHold routes only to retention": "^ {12}FoldMetaEffect::ScopedHold\\s+\\{\\s+command,\\s+observed_at,\\s+floor\\s+\\}\\s+=>\\s+index\\.retention\\.apply_scoped\\(command,\\s+observed_at,\\s+floor,\\s+addresses\\)\\?,$",
-        "BindSource routes only to source": "^ {12}FoldMetaEffect::BindSource\\s+\\{\\s+owner,\\s+kind,\\s+settings,\\s+credential,\\s+decode_env,\\s+mapper,\\s+refusal_policy,\\s+cursor,\\s+frontier,\\s+upstream,\\s+from_start,\\s+\\}\\s+=>\\s+source\\.bind\\(\\s+owner,\\s+kind,\\s+settings,\\s+credential,\\s+decode_env,\\s+mapper,\\s+refusal_policy,\\s+cursor,\\s+frontier,\\s+upstream,\\s+from_start,\\s+head,\\s+\\)\\?,$",
-        "AdvanceSource routes only to source": "^ {12}FoldMetaEffect::AdvanceSource\\s+\\{\\s+bound_at,\\s+end,\\s+frontier_fixed,\\s+reinstated\\s+\\}\\s+=>\\s+\\{\\s+source\\.advance\\(own,\\s+head\\.basis\\.position\\(\\),\\s+bound_at,\\s+end,\\s+frontier_fixed,\\s+reinstated\\)\\?;\\s+\\}$",
-        "HaltSource routes only to source": "^ {12}FoldMetaEffect::HaltSource\\s+\\{\\s+bound_at,\\s+reason\\s+\\}\\s+=>\\s+\\{\\s+source\\.halt\\(own,\\s+head\\.basis\\.position\\(\\),\\s+bound_at,\\s+reason\\)\\?;\\s+\\}$",
-        "LeaseReleased routes only to source": "^ {12}FoldMetaEffect::LeaseReleased\\s+\\{\\s+generation\\s+\\}\\s+=>\\s+\\{\\s+source\\.lease_released\\(own,\\s+head\\.basis\\.position\\(\\),\\s+generation\\)\\?;\\s+\\}$",
-        "UnbindSource routes only to source": "^ {12}FoldMetaEffect::UnbindSource\\s+=>\\s+source\\.unbind\\(own,\\s+head\\.basis\\.position\\(\\)\\)\\?,$",
-        "apply returns only the successful checked clone": "pub\\s+fn\\s+apply\\(&self,\\s+effect:\\s+FoldMetaEffect\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.apply_effect\\(effect,\\s+Timestamp::MIN,\\s+None\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
-        "apply_above returns only the successful checked clone": "pub\\s+fn\\s+apply_above\\(&self,\\s+effect:\\s+FoldMetaEffect,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+&Addresses<'_>\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.apply_effect\\(effect,\\s+floor,\\s+Some\\(addresses\\)\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
-        "dispatch uses the current cut and returns after the effect": "fn\\s+apply_effect\\(&mut\\s+self,\\s+effect:\\s+FoldMetaEffect,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+Option<&Addresses<'_>>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+index\\s+=\\s+Arc::make_mut\\(&mut\\s+self\\.index\\);\\s*let\\s+\\(source,\\s+_,\\s+shard_placement\\)\\s+=\\s+&mut\\s+self\\.rest;\\s*let\\s+head\\s+=\\s+index\\.cut;\\s*let\\s+own\\s+=\\s+head\\.basis\\.database_id\\(\\);\\s*match\\s+effect\\s+\\{[\\s\\S]*?^ {8}\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
+        "a definition folds only into the definitions register at the head's cut and returns only the successful checked clone": "pub\\s+fn\\s+define\\(&self,\\s+table:\\s+TableRef,\\s+definition:\\s+BranchTable,\\s+floor:\\s+Timestamp\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*let\\s+index\\s+=\\s+next\\.index_mut\\(\\);\\s*let\\s+\\(head,\\s+per_table\\)\\s+=\\s+\\(index\\.cut,\\s+index\\.limits\\.definitions_per_table\\);\\s*index\\.definitions\\.define\\(table,\\s+definition,\\s+head,\\s+floor,\\s+per_table\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
+        "a hold folds only into retention and returns only the successful checked clone": "pub\\s+fn\\s+hold\\(\\s*&self,\\s+command:\\s+ScopedHoldCommand,\\s+observed_at:\\s+Timestamp,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+Option<&Addresses<'_>>,\\s*\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.index_mut\\(\\)\\.retention\\.apply_scoped\\(command,\\s+observed_at,\\s+floor,\\s+addresses\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
+        "a source step folds only into the source register at the head's database and position": "pub\\s+fn\\s+source_step\\(&self,\\s+step:\\s+&rtdb_source_state::SourceSection\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*let\\s+basis\\s+=\\s+self\\.index\\.cut\\.basis;\\s*let\\s+\\(source,\\s+_,\\s+_\\)\\s+=\\s+&mut\\s+next\\.rest;\\s*source\\.step\\(step,\\s+basis\\.database_id\\(\\),\\s+basis\\.position\\(\\)\\)\\?;\\s*Ok\\(next\\)\\s*\\}"
       }
     },
     {
@@ -49,6 +42,22 @@
         "a control frame's witness folds into a clone of the head": "pub\\s+fn\\s+witnessed\\(&self,\\s+lo:\\s+Timestamp\\)\\s+->\\s+Self\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+Arc::make_mut\\(&mut\\s+next\\.index\\)\\.witness\\(lo\\);\\s+next\\s+\\}",
         "a control section folds only a control family, stamped at its version, and leaves the head's cut where it was": "pub\\s+fn\\s+fold_control\\(&self,\\s+section:\\s+&Section,\\s+version:\\s+u64\\)\\s+->\\s+Result<Self>\\s+\\{\\s+if\\s+!IndexHead::is_control\\(section\\.family\\(\\)\\)\\s+\\{\\s+return\\s+Err\\([\\s\\S]*?\\);\\s+\\}\\s+let\\s+record\\s+=\\s+IndexFamily::decode\\(section\\)\\?[\\s\\S]*?;\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+let\\s+index\\s+=\\s+Arc::make_mut\\(&mut\\s+next\\.index\\);\\s+let\\s+cut\\s+=\\s+index\\.cut;\\s+index\\.cut\\s+=\\s+TimedCut\\s+\\{\\s+basis:\\s+Cut::new\\(cut\\.basis\\.database_id\\(\\),\\s+version\\),\\s+system_time:\\s+cut\\.system_time\\s+\\};\\s+index\\.fold\\(record,\\s+cut,\\s+&SchemaInventory::default\\(\\)\\)\\?;\\s+index\\.cut\\s+=\\s+cut;\\s+index\\.require_limits\\(\\)\\?;\\s+Ok\\(next\\)\\s+\\}",
         "the control families are the fork pins and their release and materialization, the history pins and their release, and the history window": "const\\s+CONTROL:\\s+&\\[&str\\]\\s+=\\s+&\\[\\s+ForkPinned::NAME,\\s+ForkReleased::NAME,\\s+ForkMaterialized::NAME,\\s+HistoryPin::NAME,\\s+HistoryPinReleased::NAME,\\s+HistoryWindow::NAME,\\s+\\];"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/source.rs"
+      ],
+      "require": {
+        "the source register folds a step at the database and position it is given": "pub\\(crate\\)\\s+fn\\s+step\\(&mut\\s+self,\\s+step:\\s+&SourceSection,\\s+own:\\s+\\[u8;\\s+16\\],\\s+at:\\s+u64\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+ctx\\s+=\\s+SourceFoldContext\\s+\\{\\s*database_id:\\s+own,\\s*record_position:\\s+at,\\s*\\};\\s*self\\.register\\s+=\\s+self\\.register\\.apply_section\\(step,\\s+ctx\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "a transaction's metadata folds its definitions, then its hold over its write's addresses, then its source step": "pub\\(crate\\)\\s+fn\\s+fold\\(&self,\\s+head:\\s+&DbHead,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+&Addresses<'_>\\)\\s+->\\s+Result<DbHead>\\s+\\{\\s*let\\s+mut\\s+head\\s+=\\s+self\\.defines\\.iter\\(\\)\\s*\\.try_fold\\(head\\.clone\\(\\),\\s+\\|head,\\s+\\(table,\\s+definition\\)\\|\\s+head\\.define\\(table\\.clone\\(\\),\\s+definition\\.clone\\(\\),\\s+floor\\)\\)\\?;\\s*if\\s+let\\s+Some\\(HoldStep\\s+\\{\\s+command,\\s+observed_at,\\s+floor\\s+\\}\\)\\s+=\\s+&self\\.hold\\s+\\{\\s*head\\s+=\\s+head\\.hold\\(command\\.clone\\(\\),\\s+\\*observed_at,\\s+\\*floor,\\s+Some\\(addresses\\)\\)\\?;\\s*\\}\\s*match\\s+&self\\.source\\s+\\{\\s*Some\\(step\\)\\s+=>\\s+head\\.source_step\\(step\\),\\s*None\\s+=>\\s+Ok\\(head\\),\\s*\\}\\s*\\}"
       }
     }
   ]

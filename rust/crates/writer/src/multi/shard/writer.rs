@@ -43,7 +43,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::transact::{
-    Cell, Decision, Effect, Receipt, RowEffect, GuardedWrite, TransactState, TransactionRecord,
+    Cell, Decision, Receipt, RowEffect, GuardedWrite, TransactState, TransactionRecord,
 };
 use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
@@ -813,14 +813,7 @@ impl ShardWriter {
         }
         // A global transaction is home's transaction entry: its metadata sections and its `TxBatch` (Pass B).
         if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&global.sections)? {
-            let time = tx.receipt().system_time;
-            for effect in tx.effects() {
-                if let Effect::Meta(change) = effect
-                    && change.addressed_table().is_none()
-                {
-                    self.pipeline.fold_global(change.clone(), global.version.0, time)?;
-                }
-            }
+            self.pipeline.fold_global(tx.metadata(), global.version.0, tx.receipt().system_time)?;
             // A table's placement class reaches every shard here (SHARD-v1 V6, §7), before any later version:
             // the shard keys and routes the table's rows by it from its next decision on.
             let placements = tx.declared_placements();

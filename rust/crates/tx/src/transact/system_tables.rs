@@ -18,49 +18,34 @@ use rtdb_value::{
     value::Value,
 };
 
-use super::db_writer::{DbHead, FoldMetaEffect};
+use super::db_writer::DbHead;
 use super::{BranchTable, CountRange, GroupedCount, IndexDefinition};
 
 const ORDERED_KIND: KindId = KindId::literal("ordered-index");
 
 pub fn count_constraints() -> TableRef { TableRef::new("xt", "count_constraints") }
 
-/// What one record changed in the catalog tables and side-index declarations, collected while its
-/// metadata effects apply.
-#[derive(Default)]
-pub(super) struct Changes {
-    declared: Vec<(TableRef, BranchTable)>,
-}
-
-impl Changes {
-    pub(super) fn observe(&mut self, effect: &FoldMetaEffect) {
-        if let FoldMetaEffect::Define { table, definition } = effect {
-            self.declared.push((table.clone(), definition.clone()));
-        }
-    }
-
-    /// `before` is the metadata the record started from: a declaration updates only the
-    /// declarations and count-constraint rows it added, changed or removed.
-    pub(super) fn write(
-        self,
-        before: &DbHead,
-        _after: &DbHead,
-        cut: Cut,
-        buffer: &mut TransactionBuffer<Snapshot>,
-    ) -> Result<()> {
-        let mut constraints_declared = false;
-        for (table, definition) in &self.declared {
-            let previous = before.definition(table, before.head().basis).cloned().unwrap_or_default();
-            for ((target, name), change) in index_declaration_changes(table, &previous, definition, cut.basis.position()) {
-                match change {
-                    Some(declaration) => buffer.declare_index(declaration)?,
-                    None => buffer.drop_index(target, name),
-                }
+/// Writes what one record's definitions `declared` change in the catalog tables and side-index declarations.
+/// `before` is the metadata the record started from: a declaration updates only the declarations and count-constraint
+/// rows it added, changed or removed.
+pub(super) fn write_declarations(
+    declared: &[(TableRef, BranchTable)],
+    before: &DbHead,
+    cut: Cut,
+    buffer: &mut TransactionBuffer<Snapshot>,
+) -> Result<()> {
+    let mut constraints_declared = false;
+    for (table, definition) in declared {
+        let previous = before.definition(table, before.head().basis).cloned().unwrap_or_default();
+        for ((target, name), change) in index_declaration_changes(table, &previous, definition, cut.basis.position()) {
+            match change {
+                Some(declaration) => buffer.declare_index(declaration)?,
+                None => buffer.drop_index(target, name),
             }
-            write_constraints(buffer, &mut constraints_declared, table, &previous, definition)?;
         }
-        Ok(())
+        write_constraints(buffer, &mut constraints_declared, table, &previous, definition)?;
     }
+    Ok(())
 }
 
 /// The side-index declaration additions/updates (`Some`) and drops (`None`) implied by moving from

@@ -338,7 +338,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use crate::catalog::PageCache;
     use rtdb_value::coord::TimedCut as Cut;
-    use crate::meta::{BranchTable, FoldMetaEffect, FoldMetaLimits};
+    use crate::meta::{BranchTable, FoldMetaLimits};
     use rtdb_store::memory::MemoryStore;
     use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
 
@@ -387,13 +387,13 @@ mod tests {
 
     fn parent_meta() -> DbHead {
         let cut = |position, time| Cut { basis: Basis::new(*PARENT.as_bytes(), position), system_time: Timestamp(time) };
-        let define = |generation| FoldMetaEffect::Define { table: table(), definition: BranchTable { generation, ..BranchTable::default() } };
+        let define = |generation| BranchTable { generation, ..BranchTable::default() };
         let inventory = host_inventory();
         let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
         DbHead::genesis(*PARENT.as_bytes()).admit_schemas(admission, &inventory).unwrap().advance(cut(1, 100)).unwrap()
-            .apply(define(1)).unwrap()
+            .define(table(), define(1), Timestamp::MIN).unwrap()
             .advance(cut(2, 200)).unwrap()
-            .apply(define(2)).unwrap()
+            .define(table(), define(2), Timestamp::MIN).unwrap()
     }
 
     /// The parent's root at its fold's head, as a flush publishes it.

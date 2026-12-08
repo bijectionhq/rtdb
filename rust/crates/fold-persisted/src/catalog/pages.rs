@@ -2063,7 +2063,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_top_page_and_fold_metadata_hold_no_names_and_each_name_resolves_through_the_schema_page() {
-        use crate::meta::{BranchTable, FoldMetaEffect, IndexDefinition};
+        use crate::meta::{BranchTable, IndexDefinition};
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let secret = TableRef::new("public", "secret_table");
@@ -2074,7 +2074,7 @@ mod tests {
             ..BranchTable::default()
         };
         let meta = DbHead::genesis([1; 16])
-            .apply(FoldMetaEffect::Define { table: secret.clone(), definition: definition.clone() }).unwrap()
+            .define(secret.clone(), definition.clone(), Timestamp::MIN).unwrap()
             .fold_control(&crate::history::control_section(&crate::sections::HistoryPin {
                 name: "secret_pin".into(), time: 0, expires: 1_000, after: None, original_at: None,
             }), 1).unwrap();

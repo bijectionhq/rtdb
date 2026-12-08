@@ -280,15 +280,14 @@ mod tests {
     #[test]
     fn index_resolution_at_a_past_cut_uses_that_cuts_definitions() -> Result<()> {
         use crate::live::LiveIndex;
-        use crate::meta::FoldMetaEffect;
         use rtdb_value::position::{TransactionKey, TxId};
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         let old = BranchTable { generation: 1, ..BranchTable::default() };
         let altered = BranchTable { generation: 2, ..BranchTable::default() };
         let meta = DbHead::genesis([7; 16]).advance(timed(1, 100))?
-            .apply(FoldMetaEffect::Define { table: docs(), definition: old.clone() })?
+            .define(docs(), old.clone(), Timestamp::MIN)?
             .advance(timed(2, 300))?
-            .apply(FoldMetaEffect::Define { table: docs(), definition: altered.clone() })?;
+            .define(docs(), altered.clone(), Timestamp::MIN)?;
         let empty = head();
         let live = LiveIndex::new(Some(TransactionKey { tx_id: TxId(2), system_time: Timestamp(300) }), Default::default());
         let snapshot = Snapshot::new(Arc::default(), Arc::clone(empty.catalog().table_catalog()), Arc::new(live), rtdb_keys::memory::lineage_keys());

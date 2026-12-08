@@ -273,7 +273,7 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     );
     let table = TableRef::new("public", "docs");
     let tx = |effects: Vec<Effect>| ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), effects, receipt_namespace: None, admitted_at: Timestamp(30),
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
         commit_ts: Timestamp(30), request: None, adapter_frame: None, receipt_elsewhere: false, appended: None,
     };
     let paths = [
@@ -301,8 +301,8 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     Ok(())
 }
 
-/// SHARD-v1 V6: a transaction whose only global effect is metadata that addresses no table, a source step standing for
-/// a retention-class effect, gates no shard grant, yet a shard's replay and a live shard fold it, so home ships it to
+/// SHARD-v1 V6: a transaction whose only global change is metadata that names no row, a source step standing for a
+/// retention-class change, gates no shard grant, yet a shard's replay and a live shard fold it, so home ships it to
 /// every shard (`folds_on_shards`); a transaction with no such effect ships nothing.
 #[test]
 fn a_retention_only_record_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
@@ -313,29 +313,27 @@ fn a_retention_only_record_gates_no_grant_and_is_folded_on_shards() -> Result<()
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
-    let entry_of = |effects: Vec<Effect>| -> Result<rtdb_log::segment_log::Entry<rtdb_format::log_record::Record>> {
+    let entry_of = |metadata: Metadata| -> Result<rtdb_log::segment_log::Entry<rtdb_format::log_record::Record>> {
+        let sections = metadata.sections(Timestamp(0), &head.snapshot().addresses())?;
         let tx = ResolvedTransact {
-            fingerprint: [9; 32], receipt: receipt(b"key"), effects: effects.clone(), receipt_namespace: None, admitted_at: Timestamp(30),
+            fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: Timestamp(30),
             commit_ts: Timestamp(30), request: None, adapter_frame: None, receipt_elsewhere: false, appended: None,
         };
-        let mut metadata = Metadata::default();
-        for effect in &effects {
-            if let Effect::Meta(change) = effect {
-                metadata.observe(change, Timestamp(0), &head.snapshot().addresses())?;
-            }
-        }
         Ok(rtdb_log::segment_log::Entry {
             epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::Record::Beacon, fork: None,
-            sections: TransactionRecord::Tx(tx).entry(&metadata)?, witnessed: Vec::new(),
+            sections: TransactionRecord::Tx(tx).entry(&sections)?, witnessed: Vec::new(),
             coordinates: rtdb_log::frame_header::FrameCoordinates::default(),
         })
     };
 
-    let retention = entry_of(vec![Effect::Meta(FoldMetaEffect::UnbindSource)])?;
+    let mut unbind = Metadata::default();
+    unbind.step_source(rtdb_source_state::register::SourceSection::Unbind)?;
+    assert!(unbind.folds_globally());
+    let retention = entry_of(unbind)?;
     assert!(!crate::log_entry::gates_shard_grants(&retention)?, "a retention-only record gates no grant");
     assert!(crate::log_entry::folds_on_shards(&retention)?, "a shard's replay folds it, so home ships it");
 
-    let empty = entry_of(Vec::new())?;
+    let empty = entry_of(Metadata::default())?;
     assert!(!crate::log_entry::gates_shard_grants(&empty)?);
     assert!(!crate::log_entry::folds_on_shards(&empty)?, "a transaction with no global effect ships nothing");
     Ok(())

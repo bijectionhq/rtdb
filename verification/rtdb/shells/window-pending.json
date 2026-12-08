@@ -73,7 +73,7 @@
       "require": {
         "a write's deadline is judged on its decision time, the later of its witnessed lower bound and its grant's assigned time": "let\\s+decision_time\\s+=\\s+now\\.max\\(cut\\.system_time\\);[\\s\\S]*?let\\s+result\\s+=\\s+decide_ops\\(view,\\s+claims,\\s+OpsDecisionInput\\s+\\{\\s+request,\\s+cut,\\s+sample:\\s+now,\\s+time:\\s+decision_time,\\s+features,\\s+scope\\s+\\}\\);",
         "a write at or past its deadline is refused rtdb/window-expired as a caller error": "if\\s+before\\.is_some_and\\(\\|before\\|\\s+time\\s+>=\\s+before\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Conflict,\\s+\\\"rtdb/window-expired\\\"",
-        "a caller refusal is decided as a receipted Refused outcome with no effects": "Err\\(error\\)\\s+if\\s+error\\.is_caller_error\\(\\)\\s+=>\\s+\\(Outcome::Refused\\s+\\{\\s+error\\s+\\},\\s+Vec::new\\(\\)\\),",
+        "a caller refusal is decided as a receipted Refused outcome with no effects and no metadata": "Err\\(error\\)\\s+if\\s+error\\.is_caller_error\\(\\)\\s+=>\\s+\\(Outcome::Refused\\s+\\{\\s+error\\s+\\},\\s+Decided::default\\(\\)\\),",
         "no ordinary timed write reserves a terminal position, so it publishes at its own": "else\\s+if\\s+request\\.window\\.before\\.is_some\\(\\)\\s+&&\\s+!features\\.contains\\(&TIMED_TRANSACT\\)\\s+\\{\\s+return\\s+Err\\(feature_required\\(TIMED_TRANSACT\\)\\);\\s+\\}[\\s\\S]*?Cut\\s+\\{\\s+basis:\\s+Basis::new\\(head\\.basis\\.database_id\\(\\),\\s+position\\),\\s+system_time\\s+\\}"
       }
     },

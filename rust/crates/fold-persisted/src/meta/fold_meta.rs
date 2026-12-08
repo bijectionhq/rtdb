@@ -8,7 +8,7 @@ use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, IncorrectKind, Kind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
     rtdb_budget::kernel::{Cut as KernelCut, EraseBy, ForkEdge as KernelEdge, DatabaseId, LineageId},
 };
-use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, EraseRef, Frontier, FrontierFixed, HaltedReason, MapperSpec, PendingRelease, Position, Reinstated, RefusalPolicy, SourceKindId, SourcePhase, UpstreamId}};
+use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{Cursor, EraseRef, Frontier, PendingRelease, Position, SourcePhase, UpstreamId}};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
@@ -279,55 +279,6 @@ impl Default for FoldMetaLimits {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum FoldMetaEffect {
-    Define { table: TableRef, definition: BranchTable },
-    /// `floor` is the history floor when the hold was decided, which bounds from below the system time its basis reads.
-    ScopedHold { command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp },
-    /// Binds or rebinds the database's external source (Pass F §2, X7).
-    BindSource {
-        owner: [u8; 16],
-        kind: SourceKindId,
-        settings: Vec<u8>,
-        credential: CredentialRef,
-        decode_env: DecodeEnvironment,
-        mapper: MapperSpec,
-        refusal_policy: RefusalPolicy,
-        cursor: Option<Cursor>,
-        frontier: Option<Frontier>,
-        upstream: Option<UpstreamId>,
-        from_start: bool,
-    },
-    /// An ingest record consumed upstream through `end`, optionally fixing the frontier atomically.
-    AdvanceSource {
-        bound_at: u64,
-        end: Cursor,
-        frontier_fixed: Option<FrontierFixed>,
-        reinstated: Vec<Reinstated>,
-    },
-    /// Halts the running binding at `bound_at` with a durable `HaltedReason` (Pass F X12).
-    HaltSource {
-        bound_at: u64,
-        reason: HaltedReason,
-    },
-    /// Clears a superseded upstream lease after `DueRunner` releases it (Pass F X7-k).
-    LeaseReleased {
-        generation: u64,
-    },
-    /// Stops the database's external source.
-    UnbindSource,
-}
-
-impl FoldMetaEffect {
-    /// The table of the row this effect names by its id, which folding it keys into an oid and an iid.
-    pub fn addressed_table(&self) -> Option<&TableRef> {
-        match self {
-            Self::ScopedHold { command: ScopedHoldCommand::Retain(hold), .. } => Some(&hold.publication.table),
-            _ => None,
-        }
-    }
-}
-
 
 
 /// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
@@ -506,72 +457,54 @@ impl DbHead {
         Ok(next)
     }
 
-    /// Applies an effect that names no row at the head with no history floor, so a full definition history evicts
-    /// nothing. An effect that does name one ([`FoldMetaEffect::addressed_table`]) faults.
+    /// Folds a definition of `table` that a transaction sets, at the head above the image's history floor `floor` (the
+    /// catalog root's read floor), which a full definition history may evict below. The leader's resolve and every
+    /// replica's apply pass the floor of the head they apply over, so they evict alike; a test passes
+    /// [`Timestamp::MIN`], so a full definition history evicts nothing.
     /// A refusal leaves `self` as it was, including a full map's `Busy`.
-    pub fn apply(&self, effect: FoldMetaEffect) -> Result<Self> {
+    pub fn define(&self, table: TableRef, definition: BranchTable, floor: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        next.apply_effect(effect, Timestamp::MIN, None)?;
+        let index = next.index_mut();
+        let (head, per_table) = (index.cut, index.limits.definitions_per_table);
+        index.definitions.define(table, definition, head, floor, per_table)?;
         next.require_limits()?;
         Ok(next)
     }
 
-    /// Applies the effect of home's global record at `version` on a shard other than home (SHARD-v1 V6) as
-    /// [`DbHead::apply`] does, stamped at home's cut `(version, time)`: a definition, a catalog change or a custody
-    /// group it sets or revokes carries the version and the time home's own fold gives it, so a basis home issued, a
-    /// read by time and a restore to a cap judge it as home does. The shard's own cut stays where it is, and a lookup
-    /// at it sees the effect ([`DbHead::lookup_basis`]). Nothing calls this at N = 1; at the head's own
-    /// version and time it is [`DbHead::apply`].
-    pub fn apply_global(&self, effect: FoldMetaEffect, version: u64, time: Timestamp) -> Result<Self> {
+    /// Folds the scoped hold a transaction takes or releases at the head; `floor` is the history floor when the hold was
+    /// decided, which bounds from below the system time its basis reads. `addresses` keys the publication row a
+    /// retain names, over the catalog of the write that carries it; a retain without them faults.
+    /// A refusal leaves `self` as it was.
+    pub fn hold(
+        &self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
+    ) -> Result<Self> {
         let mut next = self.clone();
-        next.index_mut().cut = Cut { basis: Basis::new(self.index.cut.basis.database_id(), version), system_time: time };
-        next.apply_effect(effect, Timestamp::MIN, None)?;
+        next.index_mut().retention.apply_scoped(command, observed_at, floor, addresses)?;
+        next.require_limits()?;
+        Ok(next)
+    }
+
+    /// Folds a transaction's source step (Pass F §2, X7) at the head. A binding's owner is the database whose log
+    /// holds the step, so the step names none. A refusal leaves `self` as it was.
+    pub fn source_step(&self, step: &rtdb_source_state::SourceSection) -> Result<Self> {
+        let mut next = self.clone();
+        let basis = self.index.cut.basis;
+        let (source, _, _) = &mut next.rest;
+        source.step(step, basis.database_id(), basis.position())?;
+        Ok(next)
+    }
+
+    /// Folds the metadata of home's global record at `version` on a shard other than home (SHARD-v1 V6) through `fold`,
+    /// stamped at home's cut `(version, time)`: a definition, or a hold or source step that names no row, carries the
+    /// version and the time home's own fold gives it, so a basis home issued, a read by time and a restore to a cap
+    /// judge it as home does. The shard's own cut stays where it is, and a lookup at it sees the fold
+    /// ([`DbHead::lookup_basis`]). Nothing calls this at N = 1; at the head's own version and time it is `fold` itself.
+    pub fn apply_global(&self, version: u64, time: Timestamp, fold: impl FnOnce(&Self) -> Result<Self>) -> Result<Self> {
+        let mut stamped = self.clone();
+        stamped.index_mut().cut = Cut { basis: Basis::new(self.index.cut.basis.database_id(), version), system_time: time };
+        let mut next = fold(&stamped)?;
         next.index_mut().cut = self.index.cut;
-        next.require_limits()?;
         Ok(next)
-    }
-
-    /// Applies one resolved effect at the head above the image's history floor `floor`
-    /// (the catalog root's read floor), which a full definition history may evict below.
-    /// The leader's resolve and every replica's apply pass the floor of the head they apply over, so they evict alike.
-    /// `addresses` keys the rows the effect names, over the catalog of the write that carries it.
-    pub fn apply_above(&self, effect: FoldMetaEffect, floor: Timestamp, addresses: &Addresses<'_>) -> Result<Self> {
-        let mut next = self.clone();
-        next.apply_effect(effect, floor, Some(addresses))?;
-        next.require_limits()?;
-        Ok(next)
-    }
-
-    /// Hands `effect` to the one register it changes: definitions, retention or the source.
-    fn apply_effect(&mut self, effect: FoldMetaEffect, floor: Timestamp, addresses: Option<&Addresses<'_>>) -> Result<()> {
-        let index = Arc::make_mut(&mut self.index);
-        let (source, _, shard_placement) = &mut self.rest;
-        let head = index.cut;
-        let own = head.basis.database_id();
-        match effect {
-            FoldMetaEffect::Define { table, definition } => {
-                index.definitions.define(table, definition, head, floor, index.limits.definitions_per_table)?;
-            }
-            FoldMetaEffect::ScopedHold { command, observed_at, floor } => index.retention.apply_scoped(command, observed_at, floor, addresses)?,
-            FoldMetaEffect::BindSource {
-                owner, kind, settings, credential, decode_env, mapper, refusal_policy,
-                cursor, frontier, upstream, from_start,
-            } => source.bind(
-                owner, kind, settings, credential, decode_env, mapper, refusal_policy,
-                cursor, frontier, upstream, from_start, head,
-            )?,
-            FoldMetaEffect::AdvanceSource { bound_at, end, frontier_fixed, reinstated } => {
-                source.advance(own, head.basis.position(), bound_at, end, frontier_fixed, reinstated)?;
-            }
-            FoldMetaEffect::HaltSource { bound_at, reason } => {
-                source.halt(own, head.basis.position(), bound_at, reason)?;
-            }
-            FoldMetaEffect::LeaseReleased { generation } => {
-                source.lease_released(own, head.basis.position(), generation)?;
-            }
-            FoldMetaEffect::UnbindSource => source.unbind(own, head.basis.position())?,
-        }
-        Ok(())
     }
 
     fn require_limits(&self) -> Result<()> {
@@ -739,9 +672,9 @@ pub(crate) fn require_limits(limits: &FoldMetaLimits, definitions: &Definitions,
     }
 }
 
-/// An effect that names a row reached a fold with no catalog to key it by: a control record carried it.
+/// A hold that names a row reached a fold with no catalog to key it by: no transaction's write carried it.
 pub(crate) fn unaddressed() -> Anomaly {
-    Anomaly::fault("rtdb.fold/unaddressed-effect", "A control record names a row")
+    Anomaly::fault("rtdb.fold/unaddressed-effect", "A hold names a row no write keyed")
 }
 
 #[cfg(test)]
@@ -757,12 +690,12 @@ mod tests {
     fn a_full_map_refuses_busy_and_leaves_the_state_unchanged() -> Result<()> {
         let limits = FoldMetaLimits { tables: 1, ..FoldMetaLimits::default() };
         let meta = DbHead::genesis([1; 16]).with_limits(limits).advance(cut(1))?;
-        let define = |table: &str| FoldMetaEffect::Define { table: TableRef::new("public", table), definition: BranchTable::default() };
-        let meta = meta.apply(define("a"))?;
-        let refused = meta.apply(define("b")).unwrap_err();
+        let define = |meta: &DbHead, table: &str| meta.define(TableRef::new("public", table), BranchTable::default(), Timestamp::MIN);
+        let meta = define(&meta, "a")?;
+        let refused = define(&meta, "b").unwrap_err();
         assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/fold-meta-full"));
         assert_eq!(meta.definitions().tables(meta.head().basis).count(), 1);
-        assert!(meta.apply(define("a")).is_ok(), "a further definition of a known table takes no table slot");
+        assert!(define(&meta, "a").is_ok(), "a further definition of a known table takes no table slot");
         Ok(())
     }
 
@@ -796,9 +729,9 @@ mod tests {
     fn definitions_are_read_as_of_their_basis() -> Result<()> {
         let table = TableRef::new("public", "docs");
         let meta = DbHead::genesis([1; 16]).advance(cut(1))?
-            .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() })?
+            .define(table.clone(), BranchTable::default(), Timestamp::MIN)?
             .advance(cut(2))?
-            .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { dropped: true, ..BranchTable::default() } })?;
+            .define(table.clone(), BranchTable { dropped: true, ..BranchTable::default() }, Timestamp::MIN)?;
         assert!(meta.definitions().definition(&table, cut(1).basis).is_some_and(|definition| !definition.dropped));
         assert!(meta.table(&table).is_none());
         assert_eq!(meta.definitions().tables(cut(1).basis).count(), 1);
@@ -822,9 +755,9 @@ mod tests {
         let old = declared(&[("_id", I64)]);
         let altered = declared(&[("_id", I64), ("name", Utf8)]);
         let meta = DbHead::genesis([1; 16]).advance(timed(1, 100))?
-            .apply(FoldMetaEffect::Define { table: table.clone(), definition: old.clone() })?
+            .define(table.clone(), old.clone(), Timestamp::MIN)?
             .advance(timed(2, 300))?
-            .apply(FoldMetaEffect::Define { table: table.clone(), definition: altered.clone() })?;
+            .define(table.clone(), altered.clone(), Timestamp::MIN)?;
         assert_eq!(meta.definitions().definition_at(&table, Timestamp(99)), None);
         assert_eq!(meta.definitions().definition_at(&table, Timestamp(100)), Some(&old));
         assert_eq!(meta.definitions().definition_at(&table, Timestamp(299)), Some(&old));
@@ -850,11 +783,10 @@ mod tests {
     fn a_full_definition_history_refuses_the_ddl_rather_than_evicting() -> Result<()> {
         let limits = FoldMetaLimits { definitions_per_table: 2, ..FoldMetaLimits::default() };
         let table = TableRef::new("public", "docs");
-        let define = |generation| FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation, ..BranchTable::default() } };
-        let meta = DbHead::genesis([1; 16]).with_limits(limits).advance(timed(1, 100))?.apply(define(1))?
-            .advance(timed(2, 200))?.apply(define(2))?
+        let define = |meta: &DbHead, generation| meta.define(table.clone(), BranchTable { generation, ..BranchTable::default() }, Timestamp::MIN);
+        let meta = define(&define(&DbHead::genesis([1; 16]).with_limits(limits).advance(timed(1, 100))?, 1)?.advance(timed(2, 200))?, 2)?
             .advance(timed(3, 300))?;
-        let refused = meta.apply(define(3)).unwrap_err();
+        let refused = define(&meta, 3).unwrap_err();
         assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
         assert_eq!(meta.definitions().definition_at(&table, Timestamp(150)).map(|definition| definition.generation), Some(1));
         assert_eq!(meta.table(&table).map(|definition| definition.generation), Some(2));
@@ -862,9 +794,7 @@ mod tests {
     }
 
     fn define_at(meta: &DbHead, table: &TableRef, position: u64, definition: BranchTable, floor: Timestamp) -> Result<DbHead> {
-        let (catalog, key) = (crate::catalog::TableCatalog::default(), rtdb_keys::memory::lineage_keys());
-        meta.advance(timed(position, position as i64 * 10))?
-            .apply_above(FoldMetaEffect::Define { table: table.clone(), definition }, floor, &Addresses::new(&catalog, &key))
+        meta.advance(timed(position, position as i64 * 10))?.define(table.clone(), definition, floor)
     }
 
     fn generation(generation: u64) -> BranchTable { BranchTable { generation, ..BranchTable::default() } }
@@ -942,24 +872,22 @@ mod tests {
         let (catalog, key) = (crate::catalog::TableCatalog::default().with_entries_for([docs.clone()])?, rtdb_keys::memory::lineage_keys());
         let addresses = Addresses::new(&catalog, &key);
         let hold = hold_request(docs.clone(), EntityId::Integer(1));
-        let retain = FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(hold), observed_at: Timestamp(10), floor: Timestamp(5) };
-        let meta = DbHead::genesis([1; 16]).advance(cut(1))?.apply_above(retain, Timestamp::MIN, &addresses)?;
+        let meta = DbHead::genesis([1; 16]).advance(cut(1))?
+            .hold(ScopedHoldCommand::Retain(hold), Timestamp(10), Timestamp(5), Some(&addresses))?;
         assert_eq!(meta.retention().oldest_scoped_hold_floor(), Some(Timestamp(5)), "the horizon stays at or below the hold's floor");
         assert_eq!(meta.retention().scoped_hold([1; 16], [2; 32]).map(|hold| hold.publication), Some(PublicationAddress {
             table: catalog.entry(&docs).unwrap().oid, iid: key.table(&docs).of(&EntityId::Integer(1)),
         }), "the hold names its publication by oid and keyed iid");
-        let release = FoldMetaEffect::ScopedHold {
-            command: ScopedHoldCommand::Release { id: [1; 16], owner: [2; 32] }, observed_at: Timestamp(20), floor: Timestamp(50),
-        };
-        assert_eq!(meta.apply(release)?.retention().oldest_scoped_hold_floor(), None);
+        let release = ScopedHoldCommand::Release { id: [1; 16], owner: [2; 32] };
+        assert_eq!(meta.hold(release, Timestamp(20), Timestamp(50), None)?.retention().oldest_scoped_hold_floor(), None);
         Ok(())
     }
 
     #[test]
-    fn a_control_record_cannot_fold_an_effect_that_names_a_row() -> Result<()> {
+    fn a_hold_without_the_addresses_of_its_write_cannot_fold_a_retain_that_names_a_row() -> Result<()> {
         let hold = hold_request(TableRef::new("public", "docs"), EntityId::Integer(1));
-        let retain = FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(hold), observed_at: Timestamp(10), floor: Timestamp(5) };
-        let refused = DbHead::genesis([1; 16]).advance(cut(1))?.apply(retain).unwrap_err();
+        let refused = DbHead::genesis([1; 16]).advance(cut(1))?
+            .hold(ScopedHoldCommand::Retain(hold), Timestamp(10), Timestamp(5), None).unwrap_err();
         assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Fault, "rtdb.fold/unaddressed-effect"));
         Ok(())
     }
@@ -984,10 +912,7 @@ mod tests {
         let key = rtdb_keys::memory::lineage_keys();
         let addresses = Addresses::new(&catalog, &key);
         let meta = DbHead::genesis([1; 16]).advance(cut(1))?
-            .apply_above(FoldMetaEffect::ScopedHold {
-                command: ScopedHoldCommand::Retain(hold_request(publications.clone(), publication.clone())),
-                observed_at: Timestamp(1), floor: Timestamp::MIN,
-            }, Timestamp::MIN, &addresses)?;
+            .hold(ScopedHoldCommand::Retain(hold_request(publications.clone(), publication.clone())), Timestamp(1), Timestamp::MIN, Some(&addresses))?;
         let encoded = valueless_snapshots(&meta);
         let holds = |needle: &str| encoded.windows(needle.len()).any(|window| window == needle.as_bytes());
         for needle in ["release-2026-ward-b", "press_releases"] {
@@ -1089,8 +1014,7 @@ mod tests {
     fn a_global_record_is_stamped_at_home_s_version_and_seen_at_the_shard_s_head() -> Result<()> {
         let table = TableRef::new("public", "t");
         let shard = DbHead::genesis([1; 16]).advance(cut(2))?;
-        let define = FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() };
-        let defined = shard.apply_global(define, 7, Timestamp(70))?;
+        let defined = shard.apply_global(7, Timestamp(70), |stamped| stamped.define(table.clone(), BranchTable::default(), Timestamp::MIN))?;
         assert_eq!(defined.head(), cut(2), "the shard's own cut stays");
         assert_eq!(defined.definitions().defined_at(&table), Some(cut(7).basis));
         assert_eq!(defined.definitions().changed_catalog(), Some(cut(7).basis));
@@ -1103,16 +1027,16 @@ mod tests {
     }
 
     /// At N = 1 nothing folds a global record (V6). Folded at the head's own version and time, `apply_global` is home's
-    /// `apply`, byte for byte, and a lookup at home's head reads what it read before.
+    /// own fold, byte for byte, and a lookup at home's head reads what it read before.
     #[test]
     fn a_global_record_at_the_head_s_cut_folds_as_home_folds_it() -> Result<()> {
         let table = TableRef::new("public", "t");
         let bytes = |meta: &DbHead| meta.snapshots().unwrap();
         let home = DbHead::genesis([1; 16]).advance(cut(4))?;
-        let effect = FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() };
+        let define = |meta: &DbHead| meta.define(table.clone(), BranchTable::default(), Timestamp::MIN);
         let at = home.advance(cut(5))?;
-        let applied = at.apply(effect.clone())?;
-        let global = at.apply_global(effect, 5, cut(5).system_time)?;
+        let applied = define(&at)?;
+        let global = at.apply_global(5, cut(5).system_time, define)?;
         assert_eq!(bytes(&global), bytes(&applied));
         assert_eq!(global.definitions().tables, applied.definitions().tables);
         assert_eq!(applied.definition(&table, applied.head().basis),
@@ -1126,8 +1050,7 @@ mod tests {
     fn an_idle_shard_restores_its_global_replica_to_home_s_cut() -> Result<()> {
         let table = TableRef::new("public", "t");
         let shard = DbHead::genesis([1; 16]).advance(cut(2))?;
-        let define = FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() };
-        let defined = shard.apply_global(define, 6, Timestamp(6))?;
+        let defined = shard.apply_global(6, Timestamp(6), |stamped| stamped.define(table.clone(), BranchTable::default(), Timestamp::MIN))?;
         let restored = defined.restored_global_replica(RestoreRecord {
             position: 4, cap: Timestamp(4), at: 9, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
         });

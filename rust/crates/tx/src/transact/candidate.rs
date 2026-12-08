@@ -1,7 +1,8 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
 use rtdb_value::coord::TimedCut as Cut;
-use super::db_writer::{Effect, DbHead, FoldMetaEffect, PlacedWrite, Reads, Version, visible};
+use super::db_writer::{Effect, DbHead, PlacedWrite, Reads, Version, visible};
+use rtdb_source_state::register::SourceSection;
 use super::state::{Rows, View, current_generation};
 use super::*;
 
@@ -18,6 +19,8 @@ pub(super) struct Candidate<'a> {
     view: &'a View<'a>,
     meta: DbHead,
     cut: Cut,
+    /// The definitions and source step this arm takes, which its record carries beside its effects.
+    metadata: Metadata,
     effects: Vec<Effect>,
     own: BTreeMap<(TableRef, EntityId), Own>,
     touched: BTreeSet<TableRef>,
@@ -33,10 +36,13 @@ pub(super) struct Candidate<'a> {
     census_indexes: BTreeMap<TableRef, Vec<(rtdb_value::id::Iid, Vec<(Interval, u64)>)>>,
     /// The placement class each table this arm declared placed holds (SHARD-v1 §7).
     placements: BTreeMap<TableRef, rtdb_value::id::PlacementClass>,
-    /// The head's table catalog with an oid for each table a custody or hold effect of this arm names that the head
-    /// does not hold yet, assigned as the arm first names it.
-    /// Staging the record assigns the oids it folds; these only keep the arm's own checks consistent.
-    provisional: Option<rtdb_fold_persisted::catalog::TableCatalog>,
+}
+
+/// What one arm decided: its metadata, and its effects in the order its record carries them.
+#[derive(Default)]
+pub(super) struct Decided {
+    pub(super) metadata: Metadata,
+    pub(super) effects: Vec<Effect>,
 }
 
 impl Rows for Candidate<'_> {
@@ -98,10 +104,10 @@ impl<'a> Candidate<'a> {
     pub(super) fn new(view: &'a View<'a>, cut: Cut, scope: Option<&'a LabelScope>) -> Result<Self> {
         Ok(Self {
             view, meta: if cut == view.meta().head() { view.meta().clone() } else { view.meta().advance(cut)? },
-            cut, effects: Vec::new(), own: BTreeMap::new(),
+            cut, metadata: Metadata::default(), effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
-            census_indexes: BTreeMap::new(), placements: BTreeMap::new(), provisional: None,
+            census_indexes: BTreeMap::new(), placements: BTreeMap::new(),
         })
     }
 
@@ -184,46 +190,34 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    /// The decision's effects in the order its entry carries them: its metadata effects first, definitions leading
-    /// (Pass B §3.4), then its row effects in decision order, then the tallies they moved. A definition takes effect at
-    /// the transaction's start: a typed batch whose definition adds a column to a table it already put to is refused
-    /// `IncompatibleDefinition`, and a visibility declared after rows is refused here, so a put is staged under the
-    /// definition decision order gave it.
-    pub(super) fn into_effects(mut self) -> Vec<Effect> {
-        super::entry::metadata_first(&mut self.effects);
+    /// The decision: its metadata, which the head folds ahead of its rows (Pass B §3.4), then its row effects in
+    /// decision order, then the tallies they moved. A definition takes effect at the transaction's start: a typed batch
+    /// whose definition adds a column to a table it already put to is refused `IncompatibleDefinition`, and a visibility
+    /// declared after rows is refused here, so a put is staged under the definition decision order gave it.
+    pub(super) fn into_decided(mut self) -> Decided {
         self.effects.extend(std::mem::take(&mut self.counts).into_iter().map(|(group, count)| Effect::CountGroup { group, count }));
         self.effects.extend(std::mem::take(&mut self.census_indexes).into_iter()
             .filter(|(_, rows)| !rows.is_empty())
             .map(|(table, rows)| Effect::CensusIndex { table, rows }));
-        self.effects
+        Decided { metadata: self.metadata, effects: self.effects }
     }
 
     fn terms(&self) -> Cut {
         self.cut
     }
 
-    pub(super) fn push_meta(&mut self, effect: FoldMetaEffect) -> Result<()> {
-        if let Some(table) = effect.addressed_table() { self.provision(table)?; }
-        let snapshot = self.view.head.snapshot();
-        let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
-        let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, snapshot.lineage_keys());
-        self.meta = self.meta.apply_above(effect.clone(), self.view.head.catalog().fold().read_floor(), &addresses)?;
-        self.effects.push(Effect::Meta(effect));
+    /// Sets `definition` of `table` at the arm's cut, above the head's history floor, as staging the record folds it.
+    fn define(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
+        let floor = self.view.head.catalog().fold().read_floor();
+        self.meta = self.meta.define(table.clone(), definition.clone(), floor)?;
+        self.metadata.define(table.clone(), definition.clone());
         Ok(())
     }
 
-    fn provision(&mut self, table: &TableRef) -> Result<()> {
-        let snapshot = self.view.head.snapshot();
-        let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
-        if catalog.entry(table).is_none() {
-            self.provisional = Some(catalog.with_entries_for([table.clone()])?);
-        }
-        Ok(())
-    }
-
-    fn addresses(&self) -> rtdb_fold_persisted::history::Addresses<'_> {
-        let snapshot = self.view.head.snapshot();
-        rtdb_fold_persisted::history::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.lineage_keys())
+    /// Takes the source step `step` at the arm's cut, as staging the record folds it.
+    pub(super) fn step_source(&mut self, step: SourceSection) -> Result<()> {
+        self.meta = self.meta.source_step(&step)?;
+        self.metadata.step_source(step)
     }
 
     fn own(&mut self, table: &TableRef, id: &EntityId) -> &mut Own {
@@ -682,7 +676,7 @@ impl<'a> Candidate<'a> {
                 self.single_label = true;
             }
         }
-        self.push_meta(FoldMetaEffect::Define { table: table.clone(), definition: definition.clone() })?;
+        self.define(table, &definition)?;
         self.count_declared_groups(table, previous.as_ref(), &definition)?;
         self.recount_declared_indexes(table, &definition)?;
         self.declared.insert(table.clone());

@@ -1,12 +1,14 @@
 use super::*;
 
+/// 10: a record carries its metadata (definitions, scoped hold, source step) as its own field ahead of its effects, and
+/// `Effect` has no metadata variant, so every effect after `Erase` takes an earlier tag than in version 9.
 /// 9: the metadata effects only control frames carried (the history window, fork and history pins, the witness and the
 /// SHARD-v1 placement records) are gone from `Effect::Meta`, so the source effects take earlier tags than in version 8.
 /// 8: a record's canonical request carries each branch as typed catalog and row effects ([`Effects`]) where version 7
 /// carried one list of operations.
-pub(super) const RECORD_VERSION: u8 = 9;
-/// A record carrying an adapter submission's submit frame beside the transaction; 21 for the same reasons as 9.
-pub(super) const ADAPTER_RECORD_VERSION: u8 = 21;
+pub(super) const RECORD_VERSION: u8 = 10;
+/// A record carrying an adapter submission's submit frame beside the transaction; 22 for the same reasons as 10.
+pub(super) const ADAPTER_RECORD_VERSION: u8 = 22;
 
 impl TransactionRecord {
     pub fn encode(&self) -> Result<Bytes> {

@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "apply_global folds at home's version and time and puts the shard's own cut back": "next\\.index_mut\\(\\)\\.cut\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(self\\.index\\.cut\\.basis\\.database_id\\(\\),\\s*version\\),\\s*system_time:\\s*time\\s*\\};\\s*next\\.apply_effect\\(effect,\\s*Timestamp::MIN,\\s*None\\)\\?;\\s*next\\.index_mut\\(\\)\\.cut\\s*=\\s*self\\.index\\.cut;",
+        "apply_global folds at home's version and time and puts the shard's own cut back": "stamped\\.index_mut\\(\\)\\.cut\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(self\\.index\\.cut\\.basis\\.database_id\\(\\),\\s*version\\),\\s*system_time:\\s*time\\s*\\};\\s*let\\s*mut\\s*next\\s*=\\s*fold\\(&stamped\\)\\?;\\s*next\\.index_mut\\(\\)\\.cut\\s*=\\s*self\\.index\\.cut;",
         "a definition is set by a cap iff it has no time or one at or below the cap": "pub\\(crate\\)\\s*fn\\s*set_by\\(\\&self,\\s*time:\\s*Timestamp\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.system_time\\.is_none_or\\(\\|set\\|\\s*set\\s*<=\\s*time\\)\\s*\\}"
       }
     },
@@ -42,7 +42,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the transaction state folds a global effect through apply_global": "let\\s*meta\\s*=\\s*self\\.head\\.meta\\.apply_global\\(effect,\\s*version,\\s*time\\)\\?;"
+        "the transaction state folds global metadata through apply_global": "let\\s*meta\\s*=\\s*metadata\\.fold_global\\(&self\\.head\\.meta,\\s*version,\\s*time\\)\\?;"
       }
     },
     {
@@ -50,7 +50,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "the speculation folds a global effect through apply_global, durable and staged alike": "self\\.durable\\.fold_global\\(effect\\.clone\\(\\),\\s*version,\\s*time\\)\\?;\\s*self\\.update_staged_meta\\(\\|meta\\|\\s*meta\\.apply_global\\(effect\\.clone\\(\\),\\s*version,\\s*time\\)\\.map\\(Arc::new\\)\\)"
+        "the speculation folds global metadata through apply_global, durable and staged alike": "self\\.durable\\.fold_global\\(metadata,\\s*version,\\s*time\\)\\?;\\s*self\\.update_staged_meta\\(\\|meta\\|\\s*metadata\\.fold_global\\(meta,\\s*version,\\s*time\\)\\.map\\(Arc::new\\)\\)"
       }
     },
     {
@@ -59,7 +59,7 @@
       ],
       "require": {
         "the live writer restores at the global record's version": "<rtdb_history::lineage::Restored\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*self\\.apply_restored\\(global\\.version,\\s*\\&global\\.sections\\)\\.await\\?;",
-        "the live writer folds a global definition at home's version and the transaction's time": "let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;\\s*for\\s*effect\\s*in\\s*tx\\.effects\\(\\)\\s*\\{\\s*if\\s*let\\s*Effect::Meta\\(change\\)\\s*=\\s*effect\\s*\\&\\&\\s*change\\.addressed_table\\(\\)\\.is_none\\(\\)\\s*\\{\\s*self\\.pipeline\\.fold_global\\(change\\.clone\\(\\),\\s*global\\.version\\.0,\\s*time\\)\\?;"
+        "the live writer folds a global definition at home's version and the transaction's time": "self\\.pipeline\\.fold_global\\(tx\\.metadata\\(\\),\\s*global\\.version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;"
       }
     },
     {
@@ -76,7 +76,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "the replay folds a global definition at home's version and the transaction's time": "let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;\\s*for\\s*effect\\s*in\\s*tx\\.effects\\(\\)\\s*\\{\\s*if\\s*let\\s*Effect::Meta\\(change\\)\\s*=\\s*effect\\s*\\&\\&\\s*change\\.addressed_table\\(\\)\\.is_none\\(\\)\\s*\\{\\s*self\\.transactions\\.fold_global\\(change\\.clone\\(\\),\\s*version\\.0,\\s*time\\)\\?;",
+        "the replay folds a global definition at home's version and the transaction's time": "self\\.transactions\\.fold_global\\(tx\\.metadata\\(\\),\\s*version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;",
         "the replay's restore record is the section's at the frame's version, applied by restored_shard": "position:\\s*position\\.0,\\s*cap:\\s*Timestamp\\(cap\\),\\s*at:\\s*version\\.0,\\s*through:\\s*at\\.0,\\s*root,[\\s\\S]{0,400}?let\\s+restored\\s*=\\s*self\\.transactions\\.head\\(\\)\\.restored_shard\\(restore\\)\\?;"
       }
     }

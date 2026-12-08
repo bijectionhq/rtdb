@@ -158,7 +158,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::meta::{BranchTable, FoldMetaEffect, ForkCap};
+    use crate::meta::{BranchTable, ForkCap};
 
     const PARENT: [u8; 16] = [1; 16];
     const CHILD: [u8; 16] = [2; 16];
@@ -176,9 +176,9 @@ mod tests {
         let inventory = crate::catalog::roots::host_inventory();
         let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory)?.unwrap();
         DbHead::genesis(PARENT).advance(timed(1, 100))?
-            .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation: 1, ..BranchTable::default() } })?
+            .define(table.clone(), BranchTable { generation: 1, ..BranchTable::default() }, Timestamp::MIN)?
             .advance(timed(2, 200))?
-            .apply(FoldMetaEffect::Define { table, definition: BranchTable { generation: 2, ..BranchTable::default() } })?
+            .define(table, BranchTable { generation: 2, ..BranchTable::default() }, Timestamp::MIN)?
             .fold_control(&crate::history::control_section(&crate::sections::HistoryWindow { micros: 5 }), 2)?
             .fold_control(&crate::history::control_section(&rtdb_history::lineage::ForkPinned {
                 child: rtdb_value::coord::DatabaseId([9; 16]), at: rtdb_value::coord::Lsn(1), root: [3; 32],
@@ -191,7 +191,7 @@ mod tests {
     fn a_fork_child_holds_its_parents_source_cursor_and_runs_no_source() -> Result<()> {
         use rtdb_source_state::{
             CredentialRef, Cursor, DecodeEnvironment, Frontier, Lane, LaneCursor, MapperSpec,
-            Mark, RefusalPolicy, SourceBinding, SourceKindId, UpstreamId,
+            Mark, RefusalPolicy, SourceBinding, SourceKindId, SourceSection, UpstreamId,
         };
         let upstream = UpstreamId::kafka("cluster-a", "orders")?;
         let cursor = Cursor::new(
@@ -200,8 +200,7 @@ mod tests {
                 .into_iter()
                 .collect(),
         );
-        let parent = parent()?.apply(FoldMetaEffect::BindSource {
-            owner: PARENT,
+        let parent = parent()?.source_step(&SourceSection::Bind {
             kind: SourceKindId::Kafka,
             settings: Vec::new(),
             credential: CredentialRef::new("lineage/source/1")?,
@@ -220,7 +219,7 @@ mod tests {
         assert!(child.running_source().is_none(), "the parent owns the binding");
         assert!(child.source().pending_releases().is_empty());
         assert_eq!(
-            child.apply(FoldMetaEffect::AdvanceSource {
+            child.source_step(&SourceSection::Advance {
                 bound_at: 0,
                 end: cursor,
                 frontier_fixed: None,

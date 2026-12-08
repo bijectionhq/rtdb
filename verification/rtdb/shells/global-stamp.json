@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "a global effect is applied at home's version and time and the shard's cut is put back": "pub\\s*fn\\s*apply_global\\(&self,\\s*effect:\\s*FoldMetaEffect,\\s*version:\\s*u64,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s*mut\\s*next\\s*=\\s*self\\.clone\\(\\);\\s*next\\.index_mut\\(\\)\\.cut\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(self\\.index\\.cut\\.basis\\.database_id\\(\\),\\s*version\\),\\s*system_time:\\s*time\\s*\\};\\s*next\\.apply_effect\\(effect,\\s*Timestamp::MIN,\\s*None\\)\\?;\\s*next\\.index_mut\\(\\)\\.cut\\s*=\\s*self\\.index\\.cut;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
+        "a global fold is stamped at home's version and time and the shard's cut is put back": "pub\\s*fn\\s*apply_global\\(&self,\\s*version:\\s*u64,\\s*time:\\s*Timestamp,\\s*fold:\\s*impl\\s+FnOnce\\(&Self\\)\\s*->\\s*Result<Self>\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s*mut\\s*stamped\\s*=\\s*self\\.clone\\(\\);\\s*stamped\\.index_mut\\(\\)\\.cut\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(self\\.index\\.cut\\.basis\\.database_id\\(\\),\\s*version\\),\\s*system_time:\\s*time\\s*\\};\\s*let\\s*mut\\s*next\\s*=\\s*fold\\(&stamped\\)\\?;\\s*next\\.index_mut\\(\\)\\.cut\\s*=\\s*self\\.index\\.cut;\\s*Ok\\(next\\)\\s*\\}",
         "a lookup at the head reads unbounded and any other basis reads at itself": "pub\\(crate\\)\\s*fn\\s*lookup_basis\\(&self,\\s*basis:\\s*Basis\\)\\s*->\\s*Basis\\s*\\{\\s*if\\s*basis\\s*==\\s*self\\.index\\.cut\\.basis\\s*\\{\\s*Basis::new\\(basis\\.database_id\\(\\),\\s*u64::MAX\\)\\s*\\}\\s*else\\s*\\{\\s*basis\\s*\\}\\s*\\}",
         "the head's table lookup goes through lookup_basis": "pub\\s*fn\\s*table\\(&self,\\s*table:\\s*&TableRef\\)\\s*->\\s*Option<&BranchTable>\\s*\\{\\s*self\\.index\\.definitions\\.definition\\(table,\\s*self\\.lookup_basis\\(self\\.index\\.cut\\.basis\\)\\)"
       }
@@ -39,7 +39,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the durable state folds a global effect at home's version and time": "pub\\s*fn\\s*fold_global\\(&mut\\s*self,\\s*effect:\\s*FoldMetaEffect,\\s*version:\\s*u64,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s*meta\\s*=\\s*self\\.head\\.meta\\.apply_global\\(effect,\\s*version,\\s*time\\)\\?;"
+        "the durable state folds a global transaction's metadata at home's version and time": "pub\\s*fn\\s*fold_global\\(&mut\\s*self,\\s*metadata:\\s*&super::Metadata,\\s*version:\\s*u64,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*!metadata\\.folds_globally\\(\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s*meta\\s*=\\s*metadata\\.fold_global\\(&self\\.head\\.meta,\\s*version,\\s*time\\)\\?;"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "the speculative head folds a global effect at home's version and time, durable and staged": "pub\\(crate\\)\\s*fn\\s*fold_global\\(&mut\\s*self,\\s*effect:\\s*FoldMetaEffect,\\s*version:\\s*u64,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.durable\\.fold_global\\(effect\\.clone\\(\\),\\s*version,\\s*time\\)\\?;\\s*self\\.update_staged_meta\\(\\|meta\\|\\s*meta\\.apply_global\\(effect\\.clone\\(\\),\\s*version,\\s*time\\)\\.map\\(Arc::new\\)\\)"
+        "the speculative head folds a global transaction's metadata at home's version and time, durable and staged": "pub\\(crate\\)\\s*fn\\s*fold_global\\(&mut\\s*self,\\s*metadata:\\s*&Metadata,\\s*version:\\s*u64,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*!metadata\\.folds_globally\\(\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.durable\\.fold_global\\(metadata,\\s*version,\\s*time\\)\\?;\\s*self\\.update_staged_meta\\(\\|meta\\|\\s*metadata\\.fold_global\\(meta,\\s*version,\\s*time\\)\\.map\\(Arc::new\\)\\)"
       }
     },
     {
@@ -55,7 +55,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay folds a global transaction's table-free effects at its version and the time it took": "fn\\s*fold_global_effects\\(&mut\\s*self,\\s*version:\\s*Version,\\s*tx:\\s*&crate::transact::ResolvedTransact\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.transactions\\.fold_global\\(change\\.clone\\(\\),\\s*version\\.0,\\s*time\\)\\?;"
+        "a replay folds a global transaction's metadata at its version and the time it took": "fn\\s*fold_global_metadata\\(&mut\\s*self,\\s*version:\\s*Version,\\s*tx:\\s*&crate::transact::ResolvedTransact\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.transactions\\.fold_global\\(tx\\.metadata\\(\\),\\s*version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;"
       }
     },
     {
@@ -63,7 +63,7 @@
         "rust/crates/writer/src/multi/shard/exact.rs"
       ],
       "require": {
-        "an exact image folds a global transaction's table-free effects at its version and the time it took": "fn\\s*fold_table_free_meta\\(state:\\s*&mut\\s*TransactState,\\s*version:\\s*Version,\\s*sections:\\s*&rtdb_history::Entry\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*rtdb_tx::transact::TransactionRecord::from_entry\\(sections\\)\\?\\s*else(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;(?:(?!\\n\\}\\n)[\\s\\S])*?state\\.fold_global\\(change\\.clone\\(\\),\\s*version\\.0,\\s*time\\)\\?;"
+        "an exact image folds a global transaction's metadata at its version and the time it took": "fn\\s*fold_table_free_meta\\(state:\\s*&mut\\s*TransactState,\\s*version:\\s*Version,\\s*sections:\\s*&rtdb_history::Entry\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*rtdb_tx::transact::TransactionRecord::from_entry\\(sections\\)\\?\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};\\s*state\\.fold_global\\(tx\\.metadata\\(\\),\\s*version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;"
       }
     },
     {
@@ -71,7 +71,15 @@
         "rust/crates/writer/src/multi/shard/writer.rs"
       ],
       "require": {
-        "a live shard writer folds a global transaction's table-free effects at its version and the time it took": "async\\s*fn\\s*apply_global\\(&mut\\s*self,\\s*global:\\s*&GlobalRecord\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(&global\\.sections\\)\\?\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.pipeline\\.fold_global\\(change\\.clone\\(\\),\\s*global\\.version\\.0,\\s*time\\)\\?;"
+        "a live shard writer folds a global transaction's metadata at its version and the time it took": "async\\s*fn\\s*apply_global\\(&mut\\s*self,\\s*global:\\s*&GlobalRecord\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(&global\\.sections\\)\\?\\s*\\{\\s*self\\.pipeline\\.fold_global\\(tx\\.metadata\\(\\),\\s*global\\.version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "a transaction's global metadata folds through apply_global at home's version and time, a hold only as a release": "pub\\s+fn\\s+fold_global\\(&self,\\s+head:\\s+&DbHead,\\s+version:\\s+u64,\\s+time:\\s+Timestamp\\)\\s+->\\s+Result<DbHead>\\s+\\{\\s*head\\.apply_global\\(version,\\s+time,\\s+\\|stamped\\|\\s+\\{\\s*let\\s+mut\\s+head\\s+=\\s+self\\.defines\\.iter\\(\\)\\s*\\.try_fold\\(stamped\\.clone\\(\\),\\s+\\|head,\\s+\\(table,\\s+definition\\)\\|\\s+head\\.define\\(table\\.clone\\(\\),\\s+definition\\.clone\\(\\),\\s+Timestamp::MIN\\)\\)\\?;\\s*if\\s+let\\s+Some\\(HoldStep\\s+\\{\\s+command:\\s+command\\s+@\\s+ScopedHoldCommand::Release\\s+\\{\\s+\\.\\.\\s+\\},\\s+observed_at,\\s+floor\\s+\\}\\)\\s+=\\s+&self\\.hold\\s+\\{\\s*head\\s+=\\s+head\\.hold\\(command\\.clone\\(\\),\\s+\\*observed_at,\\s+\\*floor,\\s+None\\)\\?;\\s*\\}\\s*match\\s+&self\\.source\\s+\\{\\s*Some\\(step\\)\\s+=>\\s+head\\.source_step\\(step\\),\\s*None\\s+=>\\s+Ok\\(head\\),\\s*\\}\\s*\\}\\)\\s*\\}"
       }
     }
   ]

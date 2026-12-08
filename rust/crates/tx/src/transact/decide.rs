@@ -1,6 +1,6 @@
 //! One decision: the checks, guards and operations of a request, judged at a [`View`].
 
-use super::candidate::Candidate;
+use super::candidate::{Candidate, Decided};
 
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::Effect;
@@ -91,10 +91,10 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let decision_time = now.max(cut.system_time);
     let scope = authority.map(|authority| authority.labels);
     let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope });
-    let (outcome, effects) = match result {
+    let (outcome, Decided { metadata, effects }) = match result {
         Ok(decision) => decision,
         Err(error) if error.code == db_writer::NEED_READS => return Err(error),
-        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),
+        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),
         Err(error) => return Err(error),
     };
     let receipt = Receipt {
@@ -108,7 +108,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     }
     let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let tx = ResolvedTransact {
-        fingerprint, receipt, effects, receipt_namespace, admitted_at: now, commit_ts,
+        fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, commit_ts,
         request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false, appended: None,
     };
     Ok(Decision::Append { position, tx, cut })
@@ -124,7 +124,7 @@ pub(super) struct OpsDecisionInput<'a> {
 }
 
 /// The requirements, guards and arms of an ordinary request, at `cut`.
-pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>) -> Result<(Outcome, Vec<Effect>)> {
+pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>) -> Result<(Outcome, Decided)> {
     let OpsDecisionInput { request, cut, sample, time, features, scope } = input;
     if let Some(feature) = request.require.iter().filter(|feature| !features.contains(&feature.as_str())).min() {
         return Err(feature_required(feature));
@@ -171,13 +171,13 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         }
         if failed.is_empty() {
             if !request.then.is_empty() { then.check_constraints()?; }
-            return Ok((Outcome::Then, then.into_effects()));
+            return Ok((Outcome::Then, then.into_decided()));
         }
     }
     let mut otherwise = Candidate::new(view, cut, scope)?;
     otherwise.execute(&request.otherwise, &request.key)?;
     if !request.otherwise.is_empty() { otherwise.check_constraints()?; }
-    Ok((Outcome::Otherwise { failed }, otherwise.into_effects()))
+    Ok((Outcome::Otherwise { failed }, otherwise.into_decided()))
 }
 
 impl Guard {

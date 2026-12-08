@@ -519,7 +519,7 @@ impl ShardWriter {
         let mut missed = BTreeSet::new();
         for shard in every {
             let share = tx.retaining_places(&head, |place| placement.owner(place).shard == shard)?;
-            let writes = share.effects().iter().any(|effect| !matches!(effect, Effect::Meta(_) | Effect::Place { .. }));
+            let writes = share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;
             }

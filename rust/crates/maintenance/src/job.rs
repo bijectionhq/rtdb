@@ -399,12 +399,12 @@ pub(crate) mod tests {
 
     #[test]
     fn an_ordered_index_only_tables_cap_rewrite_ranks_before_compaction() {
-        use rtdb_fold_persisted::meta::{BranchTable, FoldMetaEffect, IndexDefinition};
+        use rtdb_fold_persisted::meta::{BranchTable, IndexDefinition};
         let (ordered, plain) = (TableRef::new("public", "ordered"), TableRef::new("public", "plain"));
         let index = IndexDefinition { name: "by_v".into(), column: "v".into(), additional_columns: Vec::new() };
         let definition = BranchTable { indexes: BTreeMap::from([(index.name.clone(), index)]), ..BranchTable::default() };
-        let meta = DbHead::genesis([1; 16]).apply(FoldMetaEffect::Define { table: ordered.clone(), definition }).unwrap()
-            .apply(FoldMetaEffect::Define { table: plain.clone(), definition: BranchTable::default() }).unwrap();
+        let meta = DbHead::genesis([1; 16]).define(ordered.clone(), definition, Timestamp::MIN).unwrap()
+            .define(plain.clone(), BranchTable::default(), Timestamp::MIN).unwrap();
         assert!(meta.declares_accelerators(&ordered) && !meta.declares_accelerators(&plain));
         let rewrite = job("ordered", vec![input(1, FileClass::Current, Some(Timestamp(5)))], None, None);
         let compaction = job("plain", (2..6).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None);

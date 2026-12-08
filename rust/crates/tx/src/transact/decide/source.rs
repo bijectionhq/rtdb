@@ -2,7 +2,7 @@ use crate::{
     ingest::{SourceWrite, source_not_running},
     request::{SourceRetry, SourceStep},
 };
-use rtdb_source_state::register::rebound as source_rebound;
+use rtdb_source_state::register::{SourceSection, rebound as source_rebound};
 
 use super::*;
 
@@ -51,10 +51,10 @@ pub(crate) fn decide_source(
         basis: Basis::new(view.cut.basis.database_id(), position),
         system_time: time,
     };
-    let (outcome, effects) = match effects(view, step, cut, &retry.key.key) {
-        Ok(effects) => (Outcome::Then, effects),
+    let (outcome, Decided { metadata, effects }) = match decided(view, step, cut, &retry.key.key) {
+        Ok(decided) => (Outcome::Then, decided),
         Err(error) if error.code == db_writer::NEED_READS => return Err(error),
-        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),
+        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),
         Err(error) => return Err(error),
     };
     let receipt = Receipt {
@@ -77,6 +77,7 @@ pub(crate) fn decide_source(
     let tx = ResolvedTransact {
         fingerprint: retry.fingerprint,
         receipt,
+        metadata,
         effects,
         receipt_namespace: retry.key.namespace,
         admitted_at: now,
@@ -100,9 +101,11 @@ pub(in crate::transact) fn retry_receipt(view: &View<'_>, retry: &SourceRetry) -
     Ok(Some(replay(&stored.receipt)))
 }
 
-fn effects(view: &View<'_>, step: &SourceStep, cut: Cut, key: &[u8]) -> Result<Vec<Effect>> {
+/// The source step `step` decides at `cut`, with the rows an ingest writes: a binding names its owner, which must be the
+/// database whose log takes the step, as every later step of the binding is judged against that log's own database.
+fn decided(view: &View<'_>, step: &SourceStep, cut: Cut, key: &[u8]) -> Result<Decided> {
     let mut candidate = Candidate::new(view, cut, None)?;
-    let effect = match step {
+    let section = match step {
         SourceStep::Bind {
             owner,
             kind,
@@ -116,20 +119,24 @@ fn effects(view: &View<'_>, step: &SourceStep, cut: Cut, key: &[u8]) -> Result<V
             upstream,
             from_start,
             ..
-        } => FoldMetaEffect::BindSource {
-            owner: *owner,
-            kind: *kind,
-            settings: settings.clone(),
-            credential: credential.clone(),
-            decode_env: decode_env.clone(),
-            mapper: mapper.clone(),
-            refusal_policy: *refusal_policy,
-            cursor: cursor.clone(),
-            frontier: frontier.clone(),
-            upstream: upstream.clone(),
-            from_start: *from_start,
-        },
-        SourceStep::Unbind { .. } => FoldMetaEffect::UnbindSource,
+        } => {
+            if *owner != cut.basis.database_id() {
+                return Err(rtdb_source_state::register::not_owner());
+            }
+            SourceSection::Bind {
+                kind: *kind,
+                settings: settings.clone(),
+                credential: credential.clone(),
+                decode_env: decode_env.clone(),
+                mapper: mapper.clone(),
+                refusal_policy: *refusal_policy,
+                cursor: cursor.clone(),
+                frontier: frontier.clone(),
+                upstream: upstream.clone(),
+                from_start: *from_start,
+            }
+        }
+        SourceStep::Unbind { .. } => SourceSection::Unbind,
         SourceStep::Restart { bound_at } => {
             let running = view.meta().running_source().ok_or_else(source_not_running)?;
             if running.bound_at != *bound_at {
@@ -137,8 +144,7 @@ fn effects(view: &View<'_>, step: &SourceStep, cut: Cut, key: &[u8]) -> Result<V
             }
             // M9 restart: rebinds from-start (unfixed frontier, new lease generation superseding
             // the previous lease into pending_releases).
-            FoldMetaEffect::BindSource {
-                owner: running.owner,
+            SourceSection::Bind {
                 kind: running.kind,
                 settings: running.settings.clone(),
                 credential: running.credential.clone(),
@@ -151,18 +157,18 @@ fn effects(view: &View<'_>, step: &SourceStep, cut: Cut, key: &[u8]) -> Result<V
                 from_start: true,
             }
         }
-        SourceStep::Halt { bound_at, reason } => FoldMetaEffect::HaltSource {
+        SourceStep::Halt { bound_at, reason } => SourceSection::Halt {
             bound_at: *bound_at,
             reason: reason.clone(),
         },
-        SourceStep::LeaseReleased { generation } => FoldMetaEffect::LeaseReleased {
+        SourceStep::LeaseReleased { generation } => SourceSection::LeaseReleased {
             generation: *generation,
         },
         SourceStep::Ingest(ingest) => {
             let writes = ingest.rows.iter().map(ingest_effect).collect::<Result<Vec<_>>>()?;
             candidate.execute(&Effects::rows(writes), key)?;
             candidate.check_constraints()?;
-            FoldMetaEffect::AdvanceSource {
+            SourceSection::Advance {
                 bound_at: ingest.bound_at,
                 end: ingest.end.clone(),
                 frontier_fixed: ingest.frontier_fixed.clone(),
@@ -170,8 +176,8 @@ fn effects(view: &View<'_>, step: &SourceStep, cut: Cut, key: &[u8]) -> Result<V
             }
         }
     };
-    candidate.push_meta(effect)?;
-    Ok(candidate.into_effects())
+    candidate.step_source(section)?;
+    Ok(candidate.into_decided())
 }
 
 fn ingest_effect(write: &SourceWrite) -> Result<RowEffect> {

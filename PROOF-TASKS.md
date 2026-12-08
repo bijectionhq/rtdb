@@ -286,6 +286,7 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: every `FoldMetaEffect` variant reaches exactly the sub-folds P7 names and leaves every other sub-fold equal; `Witnessed` alone changes two (`Head::witness` then `Retention::expire_pins` over the new bound) within one clone; a refused effect leaves the whole `FoldMeta` value unchanged, including any sub-fold a two-sub-fold effect had already stepped.
 - maps-to: `dev/doc/db.allium` FoldMeta apply; P7 dispatcher list
 - mutation-controls: `Witnessed` stepping Retention against the old bound; a refusal after `Head::witness` that keeps the witnessed head; an effect routed to an extra sub-fold — each must fail.
+- moved (bx-meta): `FoldMetaEffect` and its dispatcher are deleted. A transaction's metadata is `rtdb_tx::transact::Metadata`, folded by one typed fold per register (`DbHead::{define, hold, source_step}`, in that order, by `Metadata::fold`), and a control frame routes through `IndexHead`'s `IndexFamily` routing (`DbHead::fold_control`); the `fold-meta` shell binds both, so the obligation now ranges over those folds rather than effect variants.
 
 ## Held row admission correspondence
 - status: written 83f6bd0395

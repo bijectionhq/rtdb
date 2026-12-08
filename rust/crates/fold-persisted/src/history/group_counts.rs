@@ -157,7 +157,7 @@ mod tests {
     use rtdb_value::coord::Cut as Basis;
 
     use super::*;
-    use crate::{history::DbHead, meta::{FoldMetaEffect, GroupedCount}};
+    use crate::{history::DbHead, meta::GroupedCount};
     use rtdb_value::coord::TimedCut as Cut;
 
     const DATABASE_ID: [u8; 16] = [3; 16];
@@ -174,7 +174,7 @@ mod tests {
     }
 
     fn define(meta: &DbHead, position: u64, definition: BranchTable) -> DbHead {
-        at(meta, position).apply(FoldMetaEffect::Define { table: table(), definition }).unwrap()
+        at(meta, position).define(table(), definition, Timestamp::MIN).unwrap()
     }
 
     #[test]

@@ -7,9 +7,10 @@ use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_value::coord::TimedCut as Cut;
 
 use super::db_writer::{
-    Effect, DbHead, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,
+    Effect, DbHead, HeadState, NEED_READS, ReceiptRow, Reads, RecordBody, Staged,
     Version, head_cut, point, stage, visible, whole_table,
 };
+use rtdb_source_state::register::SourceSection;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use super::*;
 
@@ -30,8 +31,8 @@ pub struct PreparedAppend {
     pub(super) record: TransactionRecord,
     /// The metadata once the record publishes.
     pub(super) meta: Arc<DbHead>,
-    /// The owner sections of the record's metadata effects, as its staged write built them.
-    pub(super) metadata: super::Metadata,
+    /// The owner sections of the record's metadata, as its staged write built them.
+    pub(super) sections: super::MetadataSections,
     pub(super) cut: Cut,
 }
 
@@ -39,7 +40,7 @@ impl PreparedAppend {
     pub fn position(&self) -> u64 { self.position }
     pub fn record(&self) -> &TransactionRecord { &self.record }
     /// The entry the record appends: its metadata sections as its staged write built them, then its batch.
-    pub fn entry(&self) -> Result<rtdb_history::Entry> { self.record.entry(&self.metadata) }
+    pub fn entry(&self) -> Result<rtdb_history::Entry> { self.record.entry(&self.sections) }
     pub fn into_record(self) -> TransactionRecord { self.record }
     pub fn meta(&self) -> &Arc<DbHead> { &self.meta }
     pub fn update_meta(&mut self, update: impl FnOnce(&Arc<DbHead>) -> Result<Arc<DbHead>>) -> Result<()> {
@@ -237,11 +238,14 @@ impl TransactState {
         Ok(())
     }
 
-    /// Folds the metadata effect of home's global record at `version` on a shard other than home (SHARD-v1 V6), stamped
-    /// at home's cut, `version` and `time`, the system time home's record took
-    /// ([`rtdb_fold_persisted::history::DbHead::apply_global`]).
-    pub fn fold_global(&mut self, effect: FoldMetaEffect, version: u64, time: Timestamp) -> Result<()> {
-        let meta = self.head.meta.apply_global(effect, version, time)?;
+    /// Folds the metadata of home's global record at `version` that names no row on a shard other than home (SHARD-v1
+    /// V6), stamped at home's cut, `version` and `time`, the system time home's record took
+    /// ([`super::Metadata::fold_global`]).
+    pub fn fold_global(&mut self, metadata: &super::Metadata, version: u64, time: Timestamp) -> Result<()> {
+        if !metadata.folds_globally() {
+            return Ok(());
+        }
+        let meta = metadata.fold_global(&self.head.meta, version, time)?;
         let index_changes = super::system_tables::meta_index_declaration_changes(&self.head.meta, &meta, version);
         let mut head = self.head.clone().with_meta(Arc::new(meta));
         if !index_changes.is_empty() {
@@ -332,7 +336,7 @@ impl TransactState {
             || tx.commit_ts < self.head.meta.census_fold().moment_time()
             || (head.basis.position() > 0 && receipt.system_time <= head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
-            || (matches!(&receipt.outcome, Outcome::Refused { .. }) && !tx.effects.is_empty())
+            || (matches!(&receipt.outcome, Outcome::Refused { .. }) && (!tx.effects.is_empty() || !tx.metadata.is_empty()))
             || receipt.erasure != expected_erasure
         {
             return Err(invalid_record());
@@ -352,7 +356,7 @@ impl TransactState {
         if cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
             return Err(invalid_record());
         }
-        check_publication(&tx.receipt, tx, &tx.effects)?;
+        check_publication(&tx.receipt, tx)?;
         let (taints, owed) = taints(&meta, &tx.effects, &write, position)?;
         self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
         self.taint(taints, owed)?;
@@ -360,16 +364,17 @@ impl TransactState {
     }
 
     fn publish(&mut self, receipt: Receipt, tx: &ResolvedTransact, effects: Vec<Effect>) -> Result<Applied> {
-        check_publication(&receipt, tx, &effects)?;
+        check_publication(&receipt, tx)?;
         let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
         let stored = StoredReceipt::of(receipt.clone(), tx);
         // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
         let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_namespace)?) };
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
         // the metadata sections that entry carries: the same definitions, hold address and source step.
-        let floor = tx.appended.as_ref().and_then(super::Metadata::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
-        let Staged { write, meta, metadata } = stage(&self.head, cut, tx.commit_ts, &effects, row, floor, &self.memory, tx.adapter_frame.as_deref())?;
-        if tx.appended.as_ref().is_some_and(|appended| *appended != metadata) {
+        let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
+        let record = RecordBody { metadata: &tx.metadata, effects: &effects };
+        let Staged { write, meta, sections } = stage(&self.head, cut, tx.commit_ts, record, row, floor, &self.memory, tx.adapter_frame.as_deref())?;
+        if tx.appended.as_ref().is_some_and(|appended| *appended != sections) {
             return Err(Anomaly::fault("rtdb.tx/entry-metadata", "An entry's metadata sections differ from those staging its record builds"));
         }
         let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
@@ -419,29 +424,25 @@ fn taints(
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 
-/// The bindings between a record's receipt and the metadata effects only a dedicated command may carry.
-fn check_publication(receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect]) -> Result<()> {
+/// The bindings between a record's receipt and the source step only a dedicated command may carry.
+fn check_publication(receipt: &Receipt, tx: &ResolvedTransact) -> Result<()> {
     let namespace = tx.receipt_namespace;
-    for effect in effects {
-        let Effect::Meta(effect) = effect else { continue; };
-        match effect {
-            FoldMetaEffect::BindSource { .. }
-            | FoldMetaEffect::UnbindSource
-            | FoldMetaEffect::HaltSource { .. }
-            | FoldMetaEffect::LeaseReleased { .. } => {
-                if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then {
-                    return Err(invalid_record());
-                }
+    match tx.metadata.source() {
+        None => {}
+        Some(SourceSection::Bind { .. } | SourceSection::Unbind | SourceSection::Halt { .. } | SourceSection::LeaseReleased { .. }) => {
+            if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then {
+                return Err(invalid_record());
             }
-            FoldMetaEffect::AdvanceSource { bound_at, end, .. } => {
-                if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then
-                    || receipt.key != crate::request::ingest_key(*bound_at, end)
-                {
-                    return Err(invalid_record());
-                }
-            }
-            _ => {}
         }
+        Some(SourceSection::Advance { bound_at, end, .. }) => {
+            if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then
+                || receipt.key != crate::request::ingest_key(*bound_at, end)
+            {
+                return Err(invalid_record());
+            }
+        }
+        // A restore's rewind and a fork child's inheritance are their own entries' sections, never a transaction's.
+        Some(SourceSection::Rewind | SourceSection::ForkInherit) => return Err(invalid_record()),
     }
     Ok(())
 }
@@ -491,9 +492,10 @@ pub(crate) fn prepare(
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
             let row = stored.row(tx.receipt_namespace)?;
             let floor = head.catalog().fold().read_floor();
-            let Staged { write, meta, metadata } = stage(head, cut, tx.commit_ts, &tx.effects, Some(row), floor, memory, tx.adapter_frame.as_deref())?;
+            let record = RecordBody { metadata: &tx.metadata, effects: &tx.effects };
+            let Staged { write, meta, sections } = stage(head, cut, tx.commit_ts, record, Some(row), floor, memory, tx.adapter_frame.as_deref())?;
             let record = TransactionRecord::Tx(tx);
-            Ok(Resolved::Decided(PreparedAppend { position, record, meta, metadata, cut }, write))
+            Ok(Resolved::Decided(PreparedAppend { position, record, meta, sections, cut }, write))
         }
     }
 }

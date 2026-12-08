@@ -21,12 +21,12 @@ use codec::record_receipt;
 pub(crate) mod decide;
 pub mod encoding;
 mod entry;
-pub use entry::Metadata;
+pub use entry::{Metadata, MetadataSections};
 pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use rtdb_value::coord::TimedCut as Cut;
-pub(crate) use rtdb_fold_persisted::{history::DbHead, meta::FoldMetaEffect};
+pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 pub mod peer;
 pub(crate) mod frame;
@@ -499,6 +499,9 @@ pub struct ResolvedTransact {
     fingerprint: [u8; 32],
     #[serde(with = "record_receipt")]
     receipt: Receipt,
+    /// What it changes beyond its rows, which the head folds ahead of its effects (Pass B §3.4). A record its entry
+    /// carries holds none in its batch: the entry carries it as its owners' sections.
+    metadata: Metadata,
     effects: Vec<Effect>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
@@ -515,7 +518,7 @@ pub struct ResolvedTransact {
     /// §3.4): set only by [`TransactionRecord::from_entry`]; absent from a record decided here or carried whole by a
     /// cross-shard share.
     #[serde(skip)]
-    appended: Option<Metadata>,
+    appended: Option<MetadataSections>,
 }
 
 impl ResolvedTransact {
@@ -536,8 +539,11 @@ impl ResolvedTransact {
 
     pub fn effects(&self) -> &[Effect] { &self.effects }
 
+    /// What it changes beyond its rows: its definitions, scoped hold and source step.
+    pub fn metadata(&self) -> &Metadata { &self.metadata }
+
     /// This transaction as a shard taking over places from another stream applies it (SHARD-v1 V8, §9 step 2): each row
-    /// effect whose row lies at a place `owns` holds, every definition and placement class, which every shard applies,
+    /// effect whose row lies at a place `owns` holds, its metadata and every placement class, which every shard applies,
     /// and the Store and erase-scope effects only where `owns` holds `Home`, where every Store and the erase ledger
     /// are. A row's place is its iid's prefix for a placed table and `Home` otherwise, its class read from `head`, or
     /// from the transaction's own `Place` effect where it declares one. Its receipt row moves with its anchor place:
@@ -551,7 +557,6 @@ impl ResolvedTransact {
         for effect in &self.effects {
             let class = |table: &TableRef| class_of(&declared, head, table);
             let keep = match effect {
-                Effect::Meta(_) => true,
                 Effect::Place { .. } => true,
                 Effect::Put { table, cells, .. } => {
                     let id = cells.get("_id")
@@ -628,16 +633,17 @@ impl ResolvedTransact {
                 .and_then(|id| id.entity_id())
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
-            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::Meta(_)
+            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. }
             | Effect::CensusIndex { .. } => None,
         }).collect()
     }
 
-    /// Whether it changes anything other than individual rows: an erase, or a fold metadata effect.
+    /// Whether it changes anything other than individual rows: an erase, a placement class or its metadata.
     pub fn has_non_row_writes(&self) -> bool {
-        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
-            | Effect::Meta(_) | Effect::Place { .. }))
+        !self.metadata.is_empty()
+            || self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
+                | Effect::Place { .. }))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
@@ -647,8 +653,6 @@ impl ResolvedTransact {
     pub fn tx_key(&self) -> TxKey {
         TxKey { namespace: self.receipt_namespace, key: self.receipt.key.clone() }
     }
-
-    pub fn into_effects(self) -> Vec<Effect> { self.effects }
 
     pub fn immediate_clear_cut(&self) -> Option<Cut> {
         (self.receipt.erasure.is_none()

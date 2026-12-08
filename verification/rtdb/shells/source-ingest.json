@@ -50,7 +50,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "publication accepts an advance only with its source receipt and binding-scoped key": "FoldMetaEffect::AdvanceSource \\{ bound_at, end, \\.\\. \\} => \\{\\s*if namespace != Some\\(crate::request::receipt_namespace\\(\\)\\) \\|\\| receipt\\.outcome != Outcome::Then\\s*\\|\\| receipt\\.key != crate::request::ingest_key\\(\\*bound_at, end\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
+        "publication accepts an advance only with its source receipt and binding-scoped key": "Some\\(SourceSection::Advance \\{ bound_at, end, \\.\\. \\}\\) => \\{\\s*if namespace != Some\\(crate::request::receipt_namespace\\(\\)\\) \\|\\| receipt\\.outcome != Outcome::Then\\s*\\|\\| receipt\\.key != crate::request::ingest_key\\(\\*bound_at, end\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
       }
     },
     {
@@ -112,8 +112,9 @@
         "rust/crates/tx/src/transact/decide/source.rs"
       ],
       "require": {
-        "ingest rows and cursor advance become one list of effects": "(?s)SourceStep::Ingest\\(ingest\\) => \\{\\s*let writes = ingest\\.rows\\.iter\\(\\)\\.map\\(ingest_effect\\)\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*candidate\\.execute\\(&Effects::rows\\(writes\\), key\\)\\?;\\s*candidate\\.check_constraints\\(\\)\\?;\\s*FoldMetaEffect::AdvanceSource \\{\\s*bound_at: ingest\\.bound_at,\\s*end: ingest\\.end\\.clone\\(\\),\\s*frontier_fixed: ingest\\.frontier_fixed\\.clone\\(\\),\\s*reinstated: ingest\\.reinstated\\.clone\\(\\),\\s*\\}\\s*\\}\\s*\\};\\s*candidate\\.push_meta\\(effect\\)\\?;\\s*Ok\\(candidate\\.into_effects\\(\\)\\)",
-        "source effects and their receipt are decided for one record": "(?s)let \\(outcome, effects\\) = match effects\\(view, step, cut, &retry\\.key\\.key\\) \\{.*?let receipt = Receipt \\{\\s*key: retry\\.key\\.key\\.clone\\(\\),\\s*basis: cut\\.basis,\\s*system_time: cut\\.system_time,.*?let tx = ResolvedTransact \\{\\s*fingerprint: retry\\.fingerprint,\\s*receipt,\\s*effects,.*?Ok\\(Decision::Append \\{ position, tx, cut \\}\\)"
+        "ingest rows and cursor advance become one decision": "(?s)SourceStep::Ingest\\(ingest\\) => \\{\\s*let writes = ingest\\.rows\\.iter\\(\\)\\.map\\(ingest_effect\\)\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*candidate\\.execute\\(&Effects::rows\\(writes\\), key\\)\\?;\\s*candidate\\.check_constraints\\(\\)\\?;\\s*SourceSection::Advance \\{\\s*bound_at: ingest\\.bound_at,\\s*end: ingest\\.end\\.clone\\(\\),\\s*frontier_fixed: ingest\\.frontier_fixed\\.clone\\(\\),\\s*reinstated: ingest\\.reinstated\\.clone\\(\\),\\s*\\}\\s*\\}\\s*\\};\\s*candidate\\.step_source\\(section\\)\\?;\\s*Ok\\(candidate\\.into_decided\\(\\)\\)",
+        "a source step, its rows and their receipt are decided for one record": "(?s)let \\(outcome, Decided \\{ metadata, effects \\}\\) = match decided\\(view, step, cut, &retry\\.key\\.key\\) \\{.*?let receipt = Receipt \\{\\s*key: retry\\.key\\.key\\.clone\\(\\),\\s*basis: cut\\.basis,\\s*system_time: cut\\.system_time,.*?let tx = ResolvedTransact \\{\\s*fingerprint: retry\\.fingerprint,\\s*receipt,\\s*metadata,\\s*effects,.*?Ok\\(Decision::Append \\{ position, tx, cut \\}\\)",
+        "a binding is decided only by the database it names as its owner": "if \\*owner != cut\\.basis\\.database_id\\(\\) \\{\\s*return Err\\(rtdb_source_state::register::not_owner\\(\\)\\);\\s*\\}\\s*SourceSection::Bind \\{"
       }
     }
   ]

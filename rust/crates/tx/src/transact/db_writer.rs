@@ -11,7 +11,7 @@ use rtdb_fold_persisted::census;
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-pub(crate) use rtdb_fold_persisted::{history::DbHead, meta::FoldMetaEffect};
+pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::meta::{CountRange, IndexDefinition};
 use rtdb_fold_persisted::history::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, group_counts_table};
 pub use rtdb_fold_persisted::head::HeadState;
@@ -319,14 +319,14 @@ impl<'a> Reads<'a> {
     }
 }
 
-/// One effect of a resolved transaction, as the record carries it. Replaying the list onto a
-/// [`TransactionBuffer`] and [`DbHead`] reproduces the leader's staged write exactly.
+/// One effect of a resolved transaction on its rows, as the record carries it. Replaying the list onto a
+/// [`TransactionBuffer`] and [`DbHead`], after the record's [`super::Metadata`], reproduces the leader's staged write
+/// exactly.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Effect {
     Put { table: TableRef, valid: Interval, cells: StructFields<Value> },
     Delete { table: TableRef, id: EntityId, valid: Interval },
     Erase { table: TableRef, id: EntityId },
-    Meta(FoldMetaEffect),
     /// A grouped constraint's group count after the record's writes, written as its row of `store.group_counts`.
     CountGroup { group: CountedGroup, count: GroupCount },
     EraseIid { table: TableRef, iid: Iid },
@@ -348,7 +348,7 @@ impl Effect {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.owned_entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. }
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
-            Self::EraseIid { .. } | Self::Meta(_)
+            Self::EraseIid { .. }
             | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } => None,
         }
     }
@@ -357,13 +357,12 @@ impl Effect {
         matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseVersions { .. })
     }
 
-    /// The table a row or definition this effect writes lives in.
+    /// The table a row or placement class this effect writes lives in.
     fn written_table(&self) -> Option<&TableRef> {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
-            | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } => Some(table),
-            Self::Meta(FoldMetaEffect::Define { table, .. }) | Self::Place { table, .. } => Some(table),
-            Self::Meta(_) | Self::CountGroup { .. } | Self::CensusIndex { .. } => None,
+            | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
+            Self::CountGroup { .. } | Self::CensusIndex { .. } => None,
         }
     }
 
@@ -373,41 +372,46 @@ impl Effect {
     }
 }
 
-/// The staged write of one record, the metadata after it, and the owner sections of its metadata effects.
+/// The staged write of one record, the metadata after it, and the owner sections of the record's metadata.
 pub(crate) struct Staged {
     pub(crate) write: Arc<StagedWrite>,
     pub(crate) meta: Arc<DbHead>,
-    pub(crate) metadata: super::Metadata,
+    pub(crate) sections: super::MetadataSections,
 }
 
-/// Stages `effects` and the receipt row at `cut` over `base`. Both the leader's resolve and a
+/// The record a staging stages: its metadata, which folds first, and its effects on rows.
+#[derive(Clone, Copy)]
+pub(crate) struct RecordBody<'a> {
+    pub(crate) metadata: &'a super::Metadata,
+    pub(crate) effects: &'a [Effect],
+}
+
+/// Stages `record` and the receipt row at `cut` over `base`. Both the leader's resolve and a
 /// follower's apply call this, so they cannot disagree about what a record writes. A definition evicts below `floor`:
 /// the leader passes its head's history floor, and a replay the floor the record's entry carries.
 ///
-/// Fold metadata names the rows an effect names by their table's oid. A table the record writes for the first time
+/// A hold names its publication row by its table's oid. A table the record writes for the first time
 /// takes its oid from the whole staged write, the system tables staging adds included, so such a record is staged
 /// over an estimate first and again over the oids its write gives when the estimate missed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
-    base: &HeadState, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, floor: Timestamp,
+    base: &HeadState, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>, floor: Timestamp,
     memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
 ) -> Result<Staged> {
     let catalog = base.snapshot().table_catalog();
-    let addressed: BTreeSet<&TableRef> = effects.iter().filter_map(|effect| match effect {
-        Effect::Meta(change) => change.addressed_table(),
-        _ => None,
-    }).collect();
-    let renewed = renewed_tables(&base.meta, effects);
+    let addressed: BTreeSet<&TableRef> = record.metadata.addressed_table().into_iter().collect();
+    let renewed = renewed_tables(&base.meta, record.metadata);
     if renewed.is_empty() && addressed.iter().all(|table| catalog.entry(table).is_some()) {
-        return stage_over(base, catalog, cut, commit_ts, effects, receipt, floor, memory, adapter_frame);
+        return stage_over(base, catalog, cut, commit_ts, record, receipt, floor, memory, adapter_frame);
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
+    let defined = record.metadata.defines().iter().map(|(table, _)| table);
     let estimate = catalog.with_renewed_oids(&renewed)?
-        .with_entries_for(effects.iter().filter_map(Effect::written_table).chain(addressed.iter().copied()).cloned())?;
-    let staged = stage_over(base, &estimate, cut, commit_ts, effects, receipt.clone(), floor, memory, adapter_frame)?;
+        .with_entries_for(defined.chain(record.effects.iter().filter_map(Effect::written_table)).chain(addressed.iter().copied()).cloned())?;
+    let staged = stage_over(base, &estimate, cut, commit_ts, record, receipt.clone(), floor, memory, adapter_frame)?;
     let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
-    let restaged = stage_over(base, &written, cut, commit_ts, effects, receipt, floor, memory, adapter_frame)?;
+    let restaged = stage_over(base, &written, cut, commit_ts, record, receipt, floor, memory, adapter_frame)?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::fault("rtdb.tx/unstable-oids", "Restaging a record changed the tables its write registers"));
     }
@@ -416,19 +420,23 @@ pub(crate) fn stage(
 
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
-    base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>,
+    base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
 ) -> Result<Staged> {
+    let RecordBody { metadata, effects } = record;
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
-    let mut meta = before.advance_at(cut, commit_ts)?;
-    let mut system = super::system_tables::Changes::default();
+    // The record's metadata folds ahead of its rows (Pass B §3.4): a definition takes effect at the transaction's start.
+    for (table, definition) in metadata.defines() {
+        buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
+    }
+    let mut meta = metadata.fold(&before.advance_at(cut, commit_ts)?, floor, &addresses)?;
+    let sections = metadata.sections(floor, &addresses)?;
     let mut labels = Vec::new();
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
-    let mut metadata = super::Metadata::default();
     for effect in effects {
         match effect {
             // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
@@ -463,18 +471,10 @@ fn stage_over(
                 buffer.declare_table(table.clone(), std::iter::empty::<String>())?;
                 buffer.declare_placement(table.clone(), placement.clone())?;
             }
-            Effect::Meta(change) => {
-                if let FoldMetaEffect::Define { table, definition } = change {
-                    buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
-                }
-                system.observe(change);
-                metadata.observe(change, floor, &addresses)?;
-                meta = meta.apply_above(change.clone(), floor, &addresses)?;
-            }
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
     }
-    system.write(before, &meta, cut, &mut buffer)?;
+    super::system_tables::write_declarations(metadata.defines(), before, cut, &mut buffer)?;
     if let Some(frame_bytes) = adapter_frame {
         let frame = crate::adapter::SubmitFrame::decode(frame_bytes)?;
         if let crate::adapter::BatchOutcome::Writes { writes, row_deadlines, .. } = frame.outcome() {
@@ -520,7 +520,7 @@ fn stage_over(
         }
     }
     if let Some(row) = receipt { row.append(cut, &mut buffer)?; }
-    let renewed = renewed_tables(before, effects);
+    let renewed = renewed_tables(before, metadata);
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
     let keys = base.snapshot().lineage_keys();
     for table in &renewed {
@@ -547,18 +547,15 @@ fn stage_over(
             }
         }
     }
-    Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), metadata })
+    Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), sections })
 }
 
-/// The tables `effects` redeclare after their drop, each of which takes a fresh oid, so that what named the dropped
+/// The tables `metadata` redeclares after their drop, each of which takes a fresh oid, so that what named the dropped
 /// table by its oid, a custody address or an erasure notice, names no table rather than the redeclared one.
-fn renewed_tables(before: &DbHead, effects: &[Effect]) -> BTreeSet<TableRef> {
-    effects.iter().filter_map(|effect| match effect {
-        Effect::Meta(FoldMetaEffect::Define { table, definition })
-            if !definition.dropped && before.definition(table, before.head().basis).is_some_and(|previous| previous.dropped) =>
-                Some(table.clone()),
-        _ => None,
-    }).collect()
+fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<TableRef> {
+    metadata.defines().iter().filter(|(table, definition)| {
+        !definition.dropped && before.definition(table, before.head().basis).is_some_and(|previous| previous.dropped)
+    }).map(|(table, _)| table.clone()).collect()
 }
 
 /// One `rtdb$receipts` row: its `_id` is `hash(namespace ‖ key)`, so a lookup is a point read. A row anchored at a

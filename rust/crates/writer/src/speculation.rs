@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{
     live::StagedWrite,
-    history::DbHead, meta::FoldMetaEffect,
+    history::DbHead,
     persisted::{ReadKey, ReadSet},
 };
 use rtdb_keys::claims::ClaimVerifier;
@@ -20,7 +20,7 @@ use rtdb_tx::{
     decide::{DecisionContext, Dispatched, dispatch_request, read_keys as dispatch_read_keys},
     request::{PublicationDecision, Request},
     transact::{
-        Decision, Frame, GrantedTime, HeadState, Lookup, PreparedAppend,
+        Decision, Frame, GrantedTime, HeadState, Lookup, Metadata, PreparedAppend,
         Receipt, ResolvedTransact, ScopedTransact, GuardedWrite, TransactState,
         TransactionRecord, TxKey, read_keys_for_write,
     },
@@ -127,11 +127,15 @@ impl SpeculativeHead {
         self.update_staged_meta(|meta| fold(meta.as_ref()).map(Arc::new))
     }
 
-    /// Folds the metadata effect of home's global record at `version` on a shard other than home, stamped at home's cut,
-    /// `version` and `time` (SHARD-v1 V6, [`rtdb_tx::transact::TransactState::fold_global`]).
-    pub(crate) fn fold_global(&mut self, effect: FoldMetaEffect, version: u64, time: Timestamp) -> Result<()> {
-        self.durable.fold_global(effect.clone(), version, time)?;
-        self.update_staged_meta(|meta| meta.apply_global(effect.clone(), version, time).map(Arc::new))
+    /// Folds the metadata of home's global record at `version` that names no row on a shard other than home, stamped at
+    /// home's cut, `version` and `time` (SHARD-v1 V6, [`rtdb_tx::transact::TransactState::fold_global`]), into the
+    /// durable head and into the metadata every staged decision publishes.
+    pub(crate) fn fold_global(&mut self, metadata: &Metadata, version: u64, time: Timestamp) -> Result<()> {
+        if !metadata.folds_globally() {
+            return Ok(());
+        }
+        self.durable.fold_global(metadata, version, time)?;
+        self.update_staged_meta(|meta| metadata.fold_global(meta, version, time).map(Arc::new))
     }
 
     fn update_staged_meta(&mut self, update: impl Fn(&Arc<DbHead>) -> Result<Arc<DbHead>>) -> Result<()> {

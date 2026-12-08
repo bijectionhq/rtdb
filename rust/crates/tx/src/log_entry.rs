@@ -2,7 +2,6 @@
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
 use rtdb_format::log_record::{Record, shard::ShardRecord};
-use rtdb_fold_persisted::meta::FoldMetaEffect;
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
 use rtdb_log::frame_header::{FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput};
@@ -359,32 +358,24 @@ pub fn share_for(
     Ok(TransactionRecord::Tx(tx.with_receipt_elsewhere(elsewhere)))
 }
 
+/// Whether an effect masks what an older cut reads. A transaction's metadata never does, and is no effect: a cut below
+/// the head reads the definitions in force at its own system time, and a hold or source step changes no row.
 fn effect_masks(effect: &Effect) -> bool {
     match effect {
         Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } => true,
-        Effect::Meta(change) => fold_meta_masks(change),
         Effect::Put { .. } | Effect::Delete { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. }
         | Effect::CensusIndex { .. } => false,
     }
 }
 
-fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
-    match change {
-        // A cut below the head reads the definitions in force at its own system time.
-        FoldMetaEffect::Define { .. } => false,
-        FoldMetaEffect::ScopedHold { .. } => false,
-        FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } | FoldMetaEffect::HaltSource { .. }
-        | FoldMetaEffect::LeaseReleased { .. } | FoldMetaEffect::UnbindSource => false,
-    }
-}
-
-/// Whether an effect commits anything beyond erasure: what no record a suspended database appends may carry.
+/// Whether an effect commits anything beyond erasure: what no record a suspended database appends may carry, as no
+/// record's metadata may ([`tx_commits_beyond_erasure`]).
 /// A size or group tally follows the row effects of its record, an erase's included, and commits nothing of its own.
 pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
     match effect {
         Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
         | Effect::CountGroup { .. } => false,
-        Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,
+        Effect::Put { .. } | Effect::Delete { .. } => true,
         Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
     }
 }
@@ -427,10 +418,13 @@ pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::Gu
     })
 }
 
-/// Whether the resolved transaction `tx` commits anything beyond erasure ([`effects_commit_beyond_erasure`]); its
-/// canonical request is decoded only when an effect would otherwise commit, and one that does not decode derives
-/// nothing, so the record commits.
+/// Whether the resolved transaction `tx` commits anything beyond erasure: any metadata (a definition, hold or source
+/// step), or an effect that does ([`effects_commit_beyond_erasure`]); its canonical request is decoded only when an
+/// effect would otherwise commit, and one that does not decode derives nothing, so the record commits.
 fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
+    if !tx.metadata().is_empty() {
+        return true;
+    }
     if !tx.effects().iter().any(effect_commits_beyond_erasure) {
         return false;
     }
@@ -476,9 +470,8 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
         return Ok(true);
     }
     if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections)?
-        && tx.effects().iter().any(|effect| {
-            effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(FoldMetaEffect::Define { .. }))
-        })
+        && (!tx.metadata().defines().is_empty()
+            || tx.effects().iter().any(|effect| effect_masks(effect) || matches!(effect, Effect::Place { .. })))
     {
         return Ok(true);
     }
@@ -490,14 +483,13 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
 }
 
 /// Whether a shard's replay of home's log folds `entry`'s transaction, which home must therefore ship to every shard
-/// (SHARD-v1 V6, §7): a metadata effect that addresses no table (a released hold, a source step, a definition) or a
-/// placement class it declares, as `Committed::fold_global` and a live shard's `apply_global` fold
-/// them. A record that only retention changes shipped is global but gates no grant ([`gates_shard_grants`]); the live
+/// (SHARD-v1 V6, §7): metadata that names no row (a definition, a released hold, a source step,
+/// [`crate::transact::Metadata::folds_globally`]) or a placement class it declares, as `Committed::fold_global` and a
+/// live shard's `apply_global` fold them. A record that only retention changes shipped is global but gates no grant ([`gates_shard_grants`]); the live
 /// shard and its replay fold the same records.
 pub fn folds_on_shards(entry: &Entry<Record>) -> Result<bool> {
     let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections)? else { return Ok(false) };
-    Ok(tx.effects().iter().any(|effect| matches!(effect, Effect::Meta(change) if change.addressed_table().is_none()))
-        || !tx.declared_placements().is_empty())
+    Ok(tx.metadata().folds_globally() || !tx.declared_placements().is_empty())
 }
 
 #[cfg(test)]
@@ -641,7 +633,6 @@ mod tests {
         assert!(!effect_masks(&Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: rtdb_value::id::Iid([7; 16]), valid: Interval::ALL }),
             "a placed delete is a row write, as a delete is");
         assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
-        assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::UnbindSource)));
 
         for entry in [
             section_entry(&rtdb_fold_persisted::sections::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),

@@ -155,7 +155,6 @@ mod tests {
     use rtdb_value::{time::Interval, ordered::StructFields, value::Value};
 
     use super::*;
-    use crate::meta::FoldMetaEffect;
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_format::SystemColumn;
     use crate::catalog::TableCatalog;
@@ -170,9 +169,8 @@ mod tests {
             id: [1; 16], owner: [2; 32], basis: written, valid_at: Timestamp(1), expires_at: Timestamp(1_000),
             publication: PublicationRow { table: docs.clone(), id: EntityId::Integer(7) }, publication_written: written,
         };
-        let meta = DbHead::genesis([1; 16]).advance(Cut { basis: written, system_time: Timestamp(1) })?.apply_above(
-            FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(request), observed_at: Timestamp(1), floor: Timestamp::MIN },
-            Timestamp::MIN, &Addresses::new(&catalog, &key),
+        let meta = DbHead::genesis([1; 16]).advance(Cut { basis: written, system_time: Timestamp(1) })?.hold(
+            ScopedHoldCommand::Retain(request), Timestamp(1), Timestamp::MIN, Some(&Addresses::new(&catalog, &key)),
         )?;
         let row = |id: i64| StoredEvent {
             position: None, origin: None, entity_key: None, iid: key.table(&docs).of(&EntityId::Integer(id)), system_from: Timestamp(1),

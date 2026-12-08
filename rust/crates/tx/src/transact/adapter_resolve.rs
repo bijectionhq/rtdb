@@ -9,7 +9,7 @@
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::coord::Version};
 
-use super::candidate::Candidate;
+use super::candidate::{Candidate, Decided};
 use super::decide::Decision;
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{Effect, point, whole_table};
@@ -581,14 +581,14 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let frame = batch.encode_frame()?;
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
-    let (outcome, effects) = match batch.outcome() {
+    let (outcome, Decided { metadata, effects }) = match batch.outcome() {
         BatchOutcome::Writes { writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
             then.execute_adapter(&lower(writes, position)?, &request.key)?;
             then.check_constraints()?;
-            (Outcome::Then, then.into_effects())
+            (Outcome::Then, then.into_decided())
         }
-        BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Vec::new()),
+        BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Decided::default()),
     };
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
@@ -598,7 +598,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     Ok(Decision::Append {
         position,
         tx: ResolvedTransact {
-            fingerprint: *batch.fingerprint(), receipt, effects, receipt_namespace: None, admitted_at: now, commit_ts,
+            fingerprint: *batch.fingerprint(), receipt, metadata, effects, receipt_namespace: None, admitted_at: now, commit_ts,
             request: Some(canonical_request),
             adapter_frame: Some(frame), receipt_elsewhere: false, appended: None,
         },
@@ -799,7 +799,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 LoweredOp::EraseVersions { table, id, .. } => vec![(table.clone(), id.clone(), 2)],
                 _ => Vec::new(),
             }).collect::<BTreeSet<_>>();
-            let effected = tx.effects.iter().filter(|effect| !effect.is_tally() && !matches!(effect, Effect::Meta(_))).map(|effect| match effect {
+            let effected = tx.effects.iter().filter(|effect| !effect.is_tally()).map(|effect| match effect {
                 Effect::Put { table, cells, .. } => match cells.get("_id") {
                     Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), 0)),
                     _ => Err(invalid_record()),
@@ -813,7 +813,9 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             }
         }
         BatchOutcome::Refused(_) => {
-            if !matches!(&receipt.outcome, Outcome::Refused { error } if error.code == ADAPTER_CLOCK_REFUSED) || !tx.effects.is_empty() {
+            if !matches!(&receipt.outcome, Outcome::Refused { error } if error.code == ADAPTER_CLOCK_REFUSED)
+                || !tx.effects.is_empty() || !tx.metadata.is_empty()
+            {
                 return Err(invalid_record());
             }
         }

@@ -5202,7 +5202,6 @@
    "Effect::Erase",
    "Effect::EraseIid",
    "Effect::EraseVersions",
-   "Effect::Meta",
    "Effect::Place",
    "Effect::Put",
    "EffectDispatch::PerLeg",
@@ -5274,13 +5273,6 @@
    "Filter::Prefix",
    "Fixed::Literal",
    "Fixed::Parameter",
-   "FoldMetaEffect::AdvanceSource",
-   "FoldMetaEffect::BindSource",
-   "FoldMetaEffect::Define",
-   "FoldMetaEffect::HaltSource",
-   "FoldMetaEffect::LeaseReleased",
-   "FoldMetaEffect::ScopedHold",
-   "FoldMetaEffect::UnbindSource",
    "FoldedRowDeadline::Armed",
    "FoldedRowDeadline::Cleared",
    "ForbiddenKind::authentication-failed",
@@ -8586,6 +8578,19 @@
     "serde.variant Op::RowDeadline"
    ],
    "reason": "ex-transact-2: the adapter batch's adapter_request::Op is renamed Mutation (Op::Drop -> Mutation::DropTable) to match rtdb.data.v1 Mutation.op and pass A \u00a72 'Mutation'; variant order is unchanged, so the bincode record bytes are unchanged"
+  },
+  {
+   "names": [
+    "serde.variant Effect::Meta",
+    "serde.variant FoldMetaEffect::AdvanceSource",
+    "serde.variant FoldMetaEffect::BindSource",
+    "serde.variant FoldMetaEffect::Define",
+    "serde.variant FoldMetaEffect::HaltSource",
+    "serde.variant FoldMetaEffect::LeaseReleased",
+    "serde.variant FoldMetaEffect::ScopedHold",
+    "serde.variant FoldMetaEffect::UnbindSource"
+   ],
+   "reason": "bx-meta: a transaction's metadata leaves Effect (Pass B \u00a73.4): Effect::Meta and FoldMetaEffect are deleted; a record carries its definitions, scoped hold and source step as its own Metadata field beside its effects (transaction records 9 -> 10, adapter records 21 -> 22), and its entry as the owners' sections (TableDefinitions, ScopedHoldEdit, SourceSection)"
   }
  ]
 }

@@ -473,12 +473,12 @@ mod tests {
 
     /// A transaction's definitions take effect at its start (Pass B §3.4): its entry carries them as one definitions
     /// section ahead of its batch, a declaration of a table it puts no row to included, and the batch carries no
-    /// metadata effect; a replica splices them back and folds the definitions the leader folded.
+    /// metadata; a replica takes them back and folds the definitions the leader folded.
     #[tokio::test]
     async fn a_transaction_s_entry_carries_its_definitions_ahead_of_its_batch_and_a_replica_folds_them_as_the_leader_did() {
         use rtdb_format::schema::Schema;
-        use rtdb_fold_persisted::{history::TableDefinitions, meta::FoldMetaEffect, sections::TxBatch};
-        use crate::transact::{CatalogEffect, Declaration, Effect, TransactionRecord};
+        use rtdb_fold_persisted::{history::TableDefinitions, sections::TxBatch};
+        use crate::transact::{CatalogEffect, Declaration, TransactionRecord};
 
         let (_store, buffers, memory, state) = setup();
         let claims = NoClaims;
@@ -497,10 +497,7 @@ mod tests {
             panic!("the write appends");
         };
         let TransactionRecord::Tx(decided) = prepared.record();
-        let defined: Vec<TableRef> = decided.effects().iter().map_while(|effect| match effect {
-            Effect::Meta(FoldMetaEffect::Define { table, .. }) => Some(table.clone()),
-            _ => None,
-        }).collect();
+        let defined: Vec<TableRef> = decided.metadata().defines().iter().map(|(table, _)| table.clone()).collect();
         assert_eq!(defined, [docs.clone(), other.clone()]);
 
         let entry = prepared.entry().unwrap();
@@ -508,13 +505,19 @@ mod tests {
         assert_eq!(families, [TableDefinitions::NAME, TxBatch::NAME]);
         let batch: TxBatch = entry.decode_section().unwrap().unwrap();
         let TransactionRecord::Tx(bare) = TransactionRecord::decode(&batch.payload).unwrap();
-        assert!(!bare.effects().iter().any(|effect| matches!(effect, Effect::Meta(_))));
+        assert!(bare.metadata().is_empty(), "the batch carries no metadata of its own");
+        assert_eq!(bare.effects(), decided.effects());
         let Some(TransactionRecord::Tx(replayed)) = TransactionRecord::from_entry(&entry).unwrap() else {
             panic!("the entry holds a transaction");
         };
-        assert_eq!(replayed.effects(), decided.effects());
+        assert_eq!((replayed.metadata(), replayed.effects()), (decided.metadata(), decided.effects()));
         let unsectioned = TransactionRecord::Tx(replayed.clone()).entry(&Default::default()).unwrap_err();
         assert_eq!(unsectioned.code, "rtdb.tx/entry-metadata");
+        let smuggled = rtdb_history::Entry::new(vec![rtdb_format::schema::Framed::encode(&TxBatch {
+            payload: prepared.record().encode().unwrap().to_vec(), objects: Vec::new(),
+        }).unwrap().into_untyped()]).unwrap();
+        assert_eq!(TransactionRecord::from_entry(&smuggled).unwrap_err().code, "rtdb/invalid-resolved-transaction",
+            "a batch that carries metadata of its own is refused");
 
         let mut leader = state.clone();
         let mut replica = state;

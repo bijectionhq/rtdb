@@ -12,7 +12,7 @@ use rtdb_fold_persisted::history::{KeptFork, Restore};
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_value::coord::WriterEpoch;
-use crate::transact::{Effect, Receipt, TransactState, TransactionRecord};
+use crate::transact::{Receipt, TransactState, TransactionRecord};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
     rtdb_budget::kernel::{RootPublish, Cut, ForkEdge, ObjectRef},
@@ -47,8 +47,8 @@ pub enum FoldScope {
 enum Folds {
     /// Every effect: a frame of the scope's own stream.
     All,
-    /// Only what a global record of home's changes for every shard: its placement and its metadata effects that
-    /// address no table.
+    /// Only what a global record of home's changes for every shard: its placement and its metadata that names no
+    /// row.
     Global,
     /// Nothing: another stream's frame. Its position is still applied.
     Nothing,
@@ -859,7 +859,7 @@ impl Committed {
     }
 
     /// Folds what home's global record at `version` changes for another shard (V6): a `Place` into its placement map,
-    /// a transaction's metadata effects that address no table (definitions, custody) at the time home's record took
+    /// a transaction's metadata that names no row (definitions, a released hold, a source step) at the time home's record took
     /// and the placement classes it declares, and a `Restored` into the shard's own restore ([`HeadState::restored_shard`]), as its live writer applies them.
     /// Home's rows are home's; a retention-only transaction folds here too, as home ships it to every shard without
     /// its gating a grant ([`crate::log_entry::folds_on_shards`]). An erase-ledger record or another masking record
@@ -895,7 +895,7 @@ impl Committed {
                     let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else {
                         return Err(invalid("A transaction batch decodes to no transaction"));
                     };
-                    self.fold_global_effects(version, &tx)?;
+                    self.fold_global_metadata(version, &tx)?;
                 }
                 _ => {}
             }
@@ -913,18 +913,10 @@ impl Committed {
         Ok(())
     }
 
-    /// Folds home's transaction `tx`'s metadata effects that address no table at home's cut, the
-    /// global record's `version` and the time it took, and the placement classes it declares, as a shard applies a
-    /// global record.
-    fn fold_global_effects(&mut self, version: Version, tx: &crate::transact::ResolvedTransact) -> Result<()> {
-        let time = tx.receipt().system_time;
-        for effect in tx.effects() {
-            if let Effect::Meta(change) = effect
-                && change.addressed_table().is_none()
-            {
-                self.transactions.fold_global(change.clone(), version.0, time)?;
-            }
-        }
+    /// Folds home's transaction `tx`'s metadata that names no row at home's cut, the global record's `version` and the
+    /// time it took, and the placement classes it declares, as a shard applies a global record.
+    fn fold_global_metadata(&mut self, version: Version, tx: &crate::transact::ResolvedTransact) -> Result<()> {
+        self.transactions.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;
         self.transactions.fold_declared_placements(tx)?;
         Ok(())
     }

@@ -821,8 +821,8 @@ class ShellTests(unittest.TestCase):
             (judged, "time: decision_time", "time: now"),
             (expired, "|before| time >= before", "|before| sample >= before"),
             (expired, 'AnomalyCategory::Conflict, "rtdb/window-expired"', 'AnomalyCategory::Busy, "rtdb/window-expired"'),
-            ("a caller refusal is decided as a receipted Refused outcome with no effects",
-             "        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),\n", ""),
+            ("a caller refusal is decided as a receipted Refused outcome with no effects and no metadata",
+             "        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),\n", ""),
             ("no ordinary timed write reserves a terminal position, so it publishes at its own",
              "Cut { basis: Basis::new(head.basis.database_id(), position), system_time }",
              "Cut { basis: Basis::new(head.basis.database_id(), position + 1), system_time }"),
@@ -1012,11 +1012,18 @@ class ShellTests(unittest.TestCase):
     def test_a_global_record_is_stamped_at_home_s_version_on_every_shard(self):
         shell = "global-stamp"
         for law, original, replacement in (
-            ("a global effect is applied at home's version and time and the shard's cut is put back",
-             "next.index_mut().cut = Cut { basis: Basis::new(self.index.cut.basis.database_id(), version), system_time: time };",
-             "next.index_mut().cut = self.index.cut;"),
-            ("a global effect is applied at home's version and time and the shard's cut is put back",
-             "        next.index_mut().cut = self.index.cut;\n        next.require_limits()?;", "        next.require_limits()?;"),
+            ("a global fold is stamped at home's version and time and the shard's cut is put back",
+             "stamped.index_mut().cut = Cut { basis: Basis::new(self.index.cut.basis.database_id(), version), system_time: time };",
+             "stamped.index_mut().cut = self.index.cut;"),
+            ("a global fold is stamped at home's version and time and the shard's cut is put back",
+             "        next.index_mut().cut = self.index.cut;\n        Ok(next)", "        Ok(next)"),
+            ("a transaction's global metadata folds through apply_global at home's version and time, a hold only as a release",
+             "head.apply_global(version, time, |stamped| {", "head.apply_global(head.head().basis.position(), time, |stamped| {"),
+            ("a transaction's global metadata folds through apply_global at home's version and time, a hold only as a release",
+             "Some(HoldStep { command: command @ ScopedHoldCommand::Release { .. }, observed_at, floor })",
+             "Some(HoldStep { command, observed_at, floor })"),
+            ("the durable state folds a global transaction's metadata at home's version and time",
+             "metadata.fold_global(&self.head.meta, version, time)?", "metadata.fold_global(&self.head.meta, self.head.meta.head().basis.position(), time)?"),
             ("a lookup at the head reads unbounded and any other basis reads at itself",
              "if basis == self.index.cut.basis { Basis::new", "if basis >= self.index.cut.basis { Basis::new"),
             ("the head's table lookup goes through lookup_basis",
@@ -1030,17 +1037,19 @@ class ShellTests(unittest.TestCase):
             ("a replica restore takes definitions back to home's cap and changes the catalog at the restore's version",
              "database_id(), restore.at);\n        let index = restored.index_mut();\n        index.definitions.restore_replica",
              "database_id(), restore.position);\n        let index = restored.index_mut();\n        index.definitions.restore_replica"),
-            ("the speculative head folds a global effect at home's version and time, durable and staged",
-             "meta.apply_global(effect.clone(), version, time).map(Arc::new)", "meta.apply(effect.clone()).map(Arc::new)"),
-            ("a replay folds a global transaction's table-free effects at its version and the time it took",
-             "self.transactions.fold_global(change.clone(), version.0, time)?;",
-             "self.transactions.fold_global(change.clone(), self.transactions.head().cut().basis.position(), time)?;"),
-            ("an exact image folds a global transaction's table-free effects at its version and the time it took",
-             "state.fold_global(change.clone(), version.0, time)?;",
-             "state.fold_global(change.clone(), state.head().cut().basis.position(), time)?;"),
-            ("a live shard writer folds a global transaction's table-free effects at its version and the time it took",
-             "self.pipeline.fold_global(change.clone(), global.version.0, time)?;",
-             "self.pipeline.fold_global(change.clone(), self.pipeline.durable().head().cut().basis.position(), time)?;"),
+            ("the speculative head folds a global transaction's metadata at home's version and time, durable and staged",
+             "metadata.fold_global(meta, version, time).map(Arc::new)", "metadata.fold_global(meta, meta.head().basis.position(), time).map(Arc::new)"),
+            ("the speculative head folds a global transaction's metadata at home's version and time, durable and staged",
+             "        self.durable.fold_global(metadata, version, time)?;\n", ""),
+            ("a replay folds a global transaction's metadata at its version and the time it took",
+             "self.transactions.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;",
+             "self.transactions.fold_global(tx.metadata(), self.transactions.head().cut().basis.position(), tx.receipt().system_time)?;"),
+            ("an exact image folds a global transaction's metadata at its version and the time it took",
+             "state.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;",
+             "state.fold_global(tx.metadata(), state.head().cut().basis.position(), tx.receipt().system_time)?;"),
+            ("a live shard writer folds a global transaction's metadata at its version and the time it took",
+             "self.pipeline.fold_global(tx.metadata(), global.version.0, tx.receipt().system_time)?;",
+             "self.pipeline.fold_global(tx.metadata(), self.pipeline.durable().head().cut().basis.position(), tx.receipt().system_time)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1579,25 +1588,26 @@ class ShellTests(unittest.TestCase):
              "let decision_time = now.max(cut.system_time);", "let decision_time = now;"),
             ("a write decided at or past its deadline is refused rtdb/window-expired",
              "if before.is_some_and(|before| time >= before) {", "if before.is_some_and(|before| time > before) {"),
-            ("a caller error is refused with no effects and still appended",
-             "Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),",
+            ("a caller error is refused with no effects and no metadata and still appended",
+             "Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),",
              "Err(error) if error.is_caller_error() => (Outcome::Refused { error }, request_effects(request)),"),
             ("a conflict is a caller error",
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict)",
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden)"),
-            ("a transaction gates shard grants only by an effect that masks, places or defines",
-             "effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(FoldMetaEffect::Define { .. }))",
-             "effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(_))"),
-            ("a replay folds a global transaction's unaddressed metadata effects and its declared placements",
+            ("a transaction gates shard grants only by an effect that masks or places, or by a definition",
+             "&& (!tx.metadata().defines().is_empty()", "&& (!tx.metadata().is_empty()"),
+            ("a transaction gates shard grants only by an effect that masks or places, or by a definition",
+             "&& (!tx.metadata().defines().is_empty()", "&& (false"),
+            ("a replay folds a global transaction's metadata that names no row and its declared placements",
              "        self.transactions.fold_declared_placements(tx)?;\n", ""),
-            ("a live shard applies a shipped transaction's unaddressed metadata effects and its declared placements",
+            ("a live shard applies a shipped transaction's metadata that names no row and its declared placements",
              "if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&global.sections)? {",
              "if let Some(TransactionRecord::Tx(tx)) = None::<TransactionRecord> {"),
             ("a decided transaction's frame holds its transaction's entry alone",
              "                sections: entry,\n", "                sections: rtdb_history::Entry::default(),\n"),
             ("a transaction's entry is its metadata sections, then its TxBatch, and nothing else",
-             "        let mut sections = metadata.sections()?;\n", "        let mut sections = Vec::new();\n"),
-            ("a replay folds a global transaction's unaddressed metadata effects and its declared placements",
+             "        let mut entry = sections.encode()?;\n", "        let mut entry = Vec::new();\n"),
+            ("a replay folds a global transaction's metadata that names no row and its declared placements",
              "let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else {\n                        return Err(invalid(\"A transaction batch decodes to no transaction\"));",
              "let Some(TransactionRecord::Tx(tx)) = None::<TransactionRecord> else {\n                        return Err(invalid(\"A transaction batch decodes to no transaction\"));"),
             ("home's write that is not only puts and deletes may write a global record",
@@ -1610,11 +1620,15 @@ class ShellTests(unittest.TestCase):
             ("a transaction frame ships exactly when it gates shard grants or a shard's replay folds it",
              "rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)", "false"),
             ("every global a shard's replay folds is shipped to the live shard",
-             "matches!(effect, Effect::Meta(change) if change.addressed_table().is_none())", "false"),
+             "Ok(tx.metadata().folds_globally() ||", "Ok(false ||"),
             ("every global a shard's replay folds is shipped to the live shard",
-             "\n        || !tx.declared_placements().is_empty())", ")"),
+             " || !tx.declared_placements().is_empty())\n}", ")\n}"),
             ("every global a shard's replay folds is shipped to the live shard",
-             "else { return Ok(false) };\n    Ok(tx.effects()", "else { return Ok(false) };\n    Ok(false && tx.effects()"),
+             "else { return Ok(false) };\n    Ok(tx.metadata()", "else { return Ok(false) };\n    Ok(false && tx.metadata()"),
+            ("a transaction's metadata folds on shards for a definition, a released hold or a source step",
+             "!self.defines.is_empty() || self.source.is_some()", "self.source.is_some()"),
+            ("a transaction's metadata folds on shards for a definition, a released hold or a source step",
+             "matches!(hold.command, ScopedHoldCommand::Release { .. })", "false"),
             ("home's own global ask is outstanding and armed at its version",
              "                                state.armed.insert(grant.version);\n", ""),
             ("a frame of home's passes its outstanding holes out of the gate before settling its own",
@@ -2435,7 +2449,7 @@ class ShellTests(unittest.TestCase):
         law7 = "a version is rooted iff it is at or below the opened root's frontier"
         law8 = "the rooted bound is the home root's frontier, else the listed shard root's"
         law9 = "a shard replay opens with no home root and its listed root's frontier"
-        law10 = 'retaining_places keeps every definition and placement class'
+        law10 = "retaining_places keeps the transaction's metadata and every placement class"
         law11 = 'retaining_places keeps a group-count effect iff Home is owned'
         law12 = "retaining_places keeps a put iff its row's place is owned"
         law13 = "retaining_places keeps a delete or erase iff its row's place is owned"
@@ -2475,8 +2489,10 @@ class ShellTests(unittest.TestCase):
              ''),
             (law9, 'state.shard_frontier = listed.as_ref().map(|root| root.frontier);',
              'state.shard_frontier = None;'),
-            (law10, 'Effect::Meta(_) => true,',
-             'Effect::Meta(_) => owns(Place::Home),'),
+            (law10, 'Effect::Place { .. } => true,',
+             'Effect::Place { .. } => owns(Place::Home),'),
+            (law10, 'Ok(Self { effects, receipt_elsewhere, appended: None, ..self.clone() })',
+             'Ok(Self { effects, receipt_elsewhere, appended: None, metadata: Metadata::default(), ..self.clone() })'),
             (law11, 'Effect::CountGroup { .. } => owns(Place::Home),',
              'Effect::CountGroup { .. } => true,'),
             (law12, 'owns(row_place(keys, table, &class(table), &id, Some(cells))?)',
@@ -2515,8 +2531,8 @@ class ShellTests(unittest.TestCase):
         law6 = 'definitions_set_by filters each history by set_by and drops empty tables'
         law7 = 'an in-place restore is refused unless the record lies above the head, the position at or below it and the cap below its time'
         law8 = 'a shard that never wrote or is at or below the cap restores only its global replica, keeping rows and cut; else in place at its own last batch at or below the position'
-        law9 = 'the transaction state folds a global effect through apply_global'
-        law10 = 'the speculation folds a global effect through apply_global, durable and staged alike'
+        law9 = 'the transaction state folds global metadata through apply_global'
+        law10 = 'the speculation folds global metadata through apply_global, durable and staged alike'
         law11 = "the live writer restores at the global record's version"
         law12 = "the live writer folds a global definition at home's version and the transaction's time"
         law13 = "the live writer's restore record is the section's at the global record's version, applied by restored_shard"
@@ -2524,10 +2540,10 @@ class ShellTests(unittest.TestCase):
         law15 = "the replay folds a global definition at home's version and the transaction's time"
         law16 = "the replay's restore record is the section's at the frame's version, applied by restored_shard"
         for law, original, replacement in (
-            (law0, 'system_time: time };\n        next.apply_effect(effect, Timestamp::MIN, None)?;',
-             'system_time: self.index.cut.system_time };\n        next.apply_effect(effect, Timestamp::MIN, None)?;'),
-            (law0, '        next.index_mut().cut = self.index.cut;\n        next.require_limits()?;\n        Ok(next)\n    }\n\n    /// Applies one resolved effect',
-             '        next.require_limits()?;\n        Ok(next)\n    }\n\n    /// Applies one resolved effect'),
+            (law0, 'system_time: time };\n        let mut next = fold(&stamped)?;',
+             'system_time: self.index.cut.system_time };\n        let mut next = fold(&stamped)?;'),
+            (law0, '        let mut next = fold(&stamped)?;\n        next.index_mut().cut = self.index.cut;\n',
+             '        let mut next = fold(&stamped)?;\n'),
             (law1, 'self.system_time.is_none_or(|set| set <= time)',
              'self.system_time.is_none_or(|set| set < time)'),
             (law2, 'system_time: Some(head.system_time), definition,',
@@ -2548,20 +2564,20 @@ class ShellTests(unittest.TestCase):
              'let position = restore.position;'),
             (law8, 'cut.system_time <= restore.cap {',
              'cut.system_time < restore.cap {'),
-            (law9, 'self.head.meta.apply_global(effect, version, time)?',
-             'self.head.meta.apply(effect)?'),
-            (law10, 'meta.apply_global(effect.clone(), version, time).map(Arc::new)',
-             'meta.apply(effect.clone()).map(Arc::new)'),
+            (law9, 'metadata.fold_global(&self.head.meta, version, time)?',
+             'metadata.fold_global(&self.head.meta, version, self.head.meta.head().system_time)?'),
+            (law10, 'metadata.fold_global(meta, version, time).map(Arc::new)',
+             'Ok(Arc::clone(meta))'),
             (law11, 'self.apply_restored(global.version, &global.sections).await?;',
              'let _ = &global.sections;'),
-            (law12, 'self.pipeline.fold_global(change.clone(), global.version.0, time)?;',
-             'self.pipeline.fold_global(change.clone(), global.version.0, self.pipeline.durable().cut().system_time)?;'),
+            (law12, 'self.pipeline.fold_global(tx.metadata(), global.version.0, tx.receipt().system_time)?;',
+             'self.pipeline.fold_global(tx.metadata(), global.version.0, self.pipeline.durable().cut().system_time)?;'),
             (law13, 'at: version.0, through: at.0,',
              'at: at.0, through: at.0,'),
             (law14, 'durable.head().restored_shard(restore.clone())?',
              'durable.head().restored(restore.clone())?'),
-            (law15, 'self.transactions.fold_global(change.clone(), version.0, time)?;',
-             'self.transactions.fold_global(change.clone(), version.0, self.transactions.cut().system_time)?;'),
+            (law15, 'self.transactions.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;',
+             'self.transactions.fold_global(tx.metadata(), version.0, self.transactions.cut().system_time)?;'),
             (law16, '                        position: position.0, cap: Timestamp(cap), at: version.0, through: at.0, root,',
              '                        position: position.0, cap: Timestamp(cap), at: at.0, through: at.0, root,'),
             (law16, 'self.transactions.head().restored_shard(restore)?',
@@ -3444,8 +3460,8 @@ class ShellTests(unittest.TestCase):
              "                self.fold_global(frame_version, &entry.record, &entry.sections)?;\n"),
             ("the Tx arm applies the record at the frame's own version unless the opened root holds it",
              "receipt = self.transactions.apply(frame_version.0, record)?;", "receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;"),
-            ("fold_global skips a rooted record and folds only metadata that addresses no table, and the Place",
-             "                && change.addressed_table().is_none()\n", ""),
+            ("fold_global skips a rooted record and folds only metadata that names no row, and the Place",
+             "self.transactions.fold_global(tx.metadata(),", "self.transactions.apply_metadata(tx.metadata(),"),
             ("home seals each frame under its writer epoch at the coordinates it placed the frame at",
              "epoch: self.epoch, record: frame.record,", "epoch: WriterEpoch(0), record: frame.record,"),
             ("an acknowledged group moves next past it, and another head or an error past the head the log holds",
@@ -5367,17 +5383,42 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_fold_meta_cannot_return_a_witnessed_head_on_refusal(self):
+        define = "a definition folds only into the definitions register at the head's cut and returns only the successful checked clone"
         body = (
-            "    pub fn apply(&self, effect: FoldMetaEffect) -> Result<Self> {\n"
-            "        let mut next = self.clone();\n"
-            "        next.apply_effect(effect, Timestamp::MIN, None)?;\n"
+            "        index.definitions.define(table, definition, head, floor, per_table)?;\n"
             "        next.require_limits()?;\n"
             "        Ok(next)\n"
             "    }"
         )
         self.check_rejected_replacements(
-            "fold-meta", "apply returns only the successful checked clone",
-            body, (body.replace("next.require_limits()?;", "if next.require_limits().is_err() { return Ok(next); }"),),
+            "fold-meta", define,
+            body, (body.replace("next.require_limits()?;", "if next.require_limits().is_err() { return Ok(next); }"),
+                   body.replace("head, floor, per_table)?;", "head, Timestamp::MIN, per_table)?;")),
+        )
+        hold = "a hold folds only into retention and returns only the successful checked clone"
+        retain = "next.index_mut().retention.apply_scoped(command, observed_at, floor, addresses)?;\n        next.require_limits()?;"
+        self.check_rejected_replacements(
+            "fold-meta", hold, retain,
+            (retain.replace("next.require_limits()?;", "if next.require_limits().is_err() { return Ok(next); }"),
+             retain.replace("observed_at, floor, addresses", "observed_at, Timestamp::MIN, addresses")),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", "a source step folds only into the source register at the head's database and position",
+            "source.step(step, basis.database_id(), basis.position())?;", ("source.step(step, basis.database_id(), 0)?;",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", "the source register folds a step at the database and position it is given",
+            "            record_position: at,\n        };\n        self.register = self.register.apply_section(step, ctx)?;",
+            ("            record_position: 0,\n        };\n        self.register = self.register.apply_section(step, ctx)?;",),
+        )
+        order = "a transaction's metadata folds its definitions, then its hold over its write's addresses, then its source step"
+        self.check_rejected_replacements(
+            "fold-meta", order, "head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;",
+            ("head = head.hold(command.clone(), *observed_at, Timestamp::MIN, Some(addresses))?;",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", order, "|head, (table, definition)| head.define(table.clone(), definition.clone(), floor))?;",
+            ("|head, (table, definition)| head.define(table.clone(), definition.clone(), Timestamp::MIN))?;",),
         )
 
     def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):
@@ -5760,6 +5801,26 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "source-ingest", "cursor admission admits positions strictly above the inclusive through mark",
             bound, (bound.replace(">", ">="),),
+        )
+
+    def test_a_source_step_is_decided_for_its_own_database_in_one_record(self):
+        self.check_rejected_replacements(
+            "source-ingest", "a binding is decided only by the database it names as its owner",
+            "if *owner != cut.basis.database_id() {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "source-ingest", "publication accepts an advance only with its source receipt and binding-scoped key",
+            "|| receipt.key != crate::request::ingest_key(*bound_at, end)", ("",),
+        )
+        self.check_rejected_replacements(
+            "source-ingest", "ingest rows and cursor advance become one decision",
+            "            candidate.check_constraints()?;\n            SourceSection::Advance {",
+            ("            SourceSection::Advance {",),
+        )
+        self.check_rejected_replacements(
+            "source-ingest", "a source step, its rows and their receipt are decided for one record",
+            "        receipt,\n        metadata,\n        effects,\n        receipt_namespace: retry.key.namespace,",
+            ("        receipt,\n        metadata: Metadata::default(),\n        effects,\n        receipt_namespace: retry.key.namespace,",),
         )
 
     def test_source_cursor_cannot_fall_back_to_an_older_batch_end(self):
@@ -6216,8 +6277,10 @@ class ShellTests(unittest.TestCase):
              "| Effect::CountGroup { .. } => false,",
              "=> false,\n            Effect::CountGroup { .. } => true,"),
             ("erase tallies may pass but puts are commits",
-             "Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,",
-             "Effect::Put { .. } => false, Effect::Delete { .. } | Effect::Meta(_) => true,"),
+             "Effect::Put { .. } | Effect::Delete { .. } => true,",
+             "Effect::Put { .. } => false, Effect::Delete { .. } => true,"),
+            ("a transaction's metadata commits beyond erasure",
+             "if !tx.metadata().is_empty() {\n        return true;", "if false {\n        return true;"),
             ("erase tallies may pass but puts are commits",
              "Effect::EraseIid { .. } | Effect::EraseVersions { .. }\n        | Effect::CountGroup { .. } => false,",
              "Effect::EraseIid { .. }\n        | Effect::CountGroup { .. } => false,\n        Effect::EraseVersions { .. } => true,"),
@@ -6585,7 +6648,7 @@ class ShellTests(unittest.TestCase):
             (appended, "            return Ok(Resolution::Append(PreparedBatch {",
              "            return Err(Refusal::OutsideWindow(side.into()));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
-            (recorded, "BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Vec::new()),",
+            (recorded, "BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Decided::default()),",
              "BatchOutcome::Refused(_) => return Err(clock_refused()),"),
         ):
             self.check_rejected_replacements("adapter-window", law, original, (replacement,))

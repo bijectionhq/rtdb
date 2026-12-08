@@ -45,23 +45,23 @@ pub(super) fn decode_prefix<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_persisted::meta::{BranchTable, FoldMetaEffect};
+    use rtdb_fold_persisted::meta::BranchTable;
     use rtdb_value::id::TableRef;
 
-    use super::super::Effect;
+    use super::super::{Effect, Metadata};
     use super::*;
 
     #[test]
     fn a_declared_definition_and_the_effect_after_it_round_trip_whether_or_not_the_table_is_erasable() {
         for erasable in [false, true] {
-            let definition = BranchTable { erasable, ..BranchTable::default() };
+            let mut metadata = Metadata::default();
+            metadata.define(TableRef::new("public", "docs"), BranchTable { erasable, ..BranchTable::default() });
             let effects = vec![
-                Effect::Meta(FoldMetaEffect::Define { table: TableRef::new("public", "docs"), definition }),
                 Effect::EraseVersions { table: TableRef::new("public", "docs"), id: rtdb_value::id::EntityId::Integer(1),
                     iid: rtdb_value::id::Iid([1; 16]), versions: Vec::new() },
             ];
-            let decoded: Vec<Effect> = decode(&encode(&effects).unwrap()).unwrap();
-            assert_eq!(format!("{decoded:?}"), format!("{effects:?}"), "erasable: {erasable}");
+            let decoded: (Metadata, Vec<Effect>) = decode(&encode(&(&metadata, &effects)).unwrap()).unwrap();
+            assert_eq!(decoded, (metadata, effects), "erasable: {erasable}");
         }
     }
 

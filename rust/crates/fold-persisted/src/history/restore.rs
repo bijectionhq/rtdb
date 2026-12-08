@@ -403,8 +403,7 @@ mod tests {
         let upstream = UpstreamId::postgres("sys-1", "app")?;
         let frontier = Frontier::postgres(upstream.clone(), 10)?;
         let cursor = Cursor::single(upstream.clone(), LaneCursor::Through(Mark::stream(40)));
-        let bind = |cursor| crate::meta::FoldMetaEffect::BindSource {
-            owner: [1; 16],
+        let bind = |cursor| rtdb_source_state::SourceSection::Bind {
             kind: SourceKindId::Postgres,
             settings: Vec::new(),
             credential: CredentialRef::new("lineage/source/1").unwrap(),
@@ -416,11 +415,11 @@ mod tests {
             upstream: Some(upstream.clone()),
             from_start: false,
         };
-        let bound = at(9, 900).apply(bind(cursor.clone()))?;
+        let bound = at(9, 900).source_step(&bind(cursor.clone()))?;
         let restored = bound.restored(restore(300))?;
         assert!(restored.running_source().is_none(), "the cursor is the head's, above the cap");
         assert_eq!(restored.source().cursor(), Some(&cursor));
-        let rebound = restored.apply(bind(Cursor::single(upstream.clone(), LaneCursor::Through(Mark::stream(12)))))?;
+        let rebound = restored.source_step(&bind(Cursor::single(upstream.clone(), LaneCursor::Through(Mark::stream(12)))))?;
         assert!(rebound.running_source().is_some());
         Ok(())
     }
