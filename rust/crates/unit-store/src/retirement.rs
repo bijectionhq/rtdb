@@ -10,7 +10,7 @@ use std::sync::Arc;
 use rtdb_blob::{EraseOutcome, RetirementHandle, key::ObjectKey};
 use rtdb_value::error::{Anomaly, Code, Kind, Result, UnavailableKind};
 
-use crate::{ObjectStore, ReservedReads as _, unit_name::{FamilySpace, KeyFamily}};
+use crate::unit_name::{FamilySpace, KeyFamily};
 
 /// The error code returned when a provider refuses physical deletion because an object hold is still active.
 pub const OBJECT_HELD: Code = Code::new("rtdb.storage/object-held", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -18,7 +18,7 @@ pub const OBJECT_HELD: Code = Code::new("rtdb.storage/object-held", Kind::Unavai
 /// How pass D's collector physically deletes a retired object key.
 #[derive(Clone, Default)]
 pub enum ObjectRetirement {
-    /// Local filesystem or in-memory [`ObjectStore`]: deletes missing-ok directly.
+    /// No provider retirement handle: deletes through the unit store, missing-ok.
     #[default]
     Store,
     /// Cloud provider leaf: routes every deletion by [`KeyFamily::space`] through the provider's

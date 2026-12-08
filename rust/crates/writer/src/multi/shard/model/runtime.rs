@@ -48,7 +48,6 @@ use rtdb_tx::transact::{
     Version as RowVersion, Window,
 };
 use rtdb_tx::transaction_api::settlement::Outcome;
-use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};

@@ -18,7 +18,6 @@ use uuid::Uuid;
 
 use crate::catalog::{PageCache, Successors, database_id};
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_name::UnitName;
 
 /// Where replay reads the catalog root it opens from.
@@ -336,7 +335,6 @@ pub async fn write_root(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
     use crate::catalog::PageCache;
     use rtdb_value::coord::TimedCut as Cut;
     use crate::meta::{BranchTable, HeadLimits};

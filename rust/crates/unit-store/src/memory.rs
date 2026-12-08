@@ -9,11 +9,11 @@ use bytes::Bytes;
 use rtdb_blob::error::Result;
 use rtdb_columnar::page_layout::ObjectForm;
 
-use rtdb_blob::{BlobStore, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+use rtdb_blob::{BlobStore, RetirementHandle, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_budget::kernel::LineageId;
 
 use crate::{
-    ObjectStore, StoredUnit,
+    StoredUnit,
     keyrings::UnitKeyrings,
     publication::{UploadTag, WriterEpoch},
     unit_name::UnitName,
@@ -53,14 +53,23 @@ pub struct MemoryUnits {
     leaf: Arc<MemoryBlobStore>,
     keyrings: Arc<UnitKeyrings>,
     writer: Arc<UnitStore>,
+    retirement: RetirementHandle,
 }
 
 impl MemoryUnits {
     pub fn new() -> Self {
         let leaf = MemoryBlobStore::new("memory-units");
         let keyrings = rtdb_keys::memory::boot_clock_keyrings();
-        let writer = publisher(&units_of(&leaf, Arc::clone(&keyrings)), WRITER_LINEAGE);
-        Self { leaf, keyrings, writer }
+        let (opened, retirement) = leaf.open_with_retirement(&StorageRoot::root()).expect("a memory leaf opens at its root");
+        let units = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)
+            .expect("a unit store opens over a memory leaf").0;
+        let writer = publisher(&units, WRITER_LINEAGE);
+        Self { leaf, keyrings, writer, retirement }
+    }
+
+    /// Erases the unit `key` from the leaf, as pass D's collector retires one: the key may then be published again.
+    pub async fn retire(&self, key: &ObjectKey) -> Result<()> {
+        self.retirement.erase_unit(key).await.map(drop)
     }
 
     /// The writer of these units, as [`writer`] makes one.

@@ -30,7 +30,6 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use logkeeper_contract::Lsn;
 use rtdb_log::frame_header::{ContinuingTime, FrameHeader};
-use rtdb_store::ObjectStore as _;
 use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::{EntityId, TableRef};

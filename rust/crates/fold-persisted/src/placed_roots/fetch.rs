@@ -17,7 +17,6 @@ use logkeeper_contract::{DbRef, Digest32, FetchedRoot, Head, HeadReads, Identity
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::lru::Lru;
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::ObjectStore;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 

@@ -10,9 +10,8 @@
 //! A scan reads a unit's ranges through the store and opens only the frames it covers. With a [`PlaintextCache`], a whole unit's opened bytes are kept for the lease of the
 //! keyring that opened them (DEC-E6).
 
-use rtdb_store::ObjectStore as _;
 use std::{ops::Range, path::Path, sync::Arc, time::Duration};
-use crate::{ReservedReads, publication::{TagOrigin, UploadTag, WriterEpoch}};
+use crate::publication::{TagOrigin, UploadTag, WriterEpoch};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -24,13 +23,17 @@ pub use super::plaintext_cache::PlaintextTier;
 use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
 use crate::{keyrings::ObjectErasure, keyrings::PublicationKeys, keyrings::UnitKeyrings, unit, unit::FIXED_BYTES, unit::UnitHeader};
 use rtdb_store::{
-    ExpectedObject, ObjectRead, Condition, StoredObject, UploadStaging, digest_mismatch, sha256,
-    fork_upload::staging::WritingForkStaging,
+    ExpectedObject, ObjectObservation, ObjectRead, ObservedRead, StoredObject, UploadStaging, digest_mismatch, sha256,
+    wrong_size,
+    fork_upload::{ForkUpload, ForkUploadSettler, UploadOutcome, staging::WritingForkStaging},
 };
-use rtdb_blob::{ReadContext, ReadContextSource, error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{CreateOutcome, ReadContext, ReadContextSource, ReplaceOutcome, Tag, error::Error, key::ObjectKey, error::Result};
 use crate::unit_name::{FamilySpace, KeyFamily, UnitName};
 use crate::page_view::{PageView, UnitSource};
-use crate::{ObjectStore, SealedPages, StoredUnit};
+use crate::{
+    SealedPages, StoredUnit,
+    object_store::{ObjectReadAllocation, ReadReservation, RetainedBytes, ScanRange, ScanRead},
+};
 use rtdb_read_tiers::ReadTiers;
 
 /// A unit sealed under a publication keyring leased for it, ready to store. Only a [`Sealer`] builds one, and
@@ -223,10 +226,6 @@ impl UnitStore {
                 read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
             })
         })
-    }
-
-    fn with_read_context_source(&self, source: &ReadContextSource) -> Self {
-        Self { read_ctx: self.read_ctx.overlay(source), ..self.clone() }
     }
 
     /// Attaches a node-local [`rtdb_read_tiers::DiskCache`] as sealed-byte read tiers over this
@@ -692,7 +691,7 @@ impl UnitStore {
 
     /// Reads a unit's stored bytes from this node's cache, then the zone peer its rank prefers, then the provider,
     /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
-    /// With its length known, the peer's copy is fetched in ranges by [`ObjectStore::prefetch_sealed`], whatever its
+    /// With its length known, the peer's copy is fetched in ranges by [`Self::prefetch_sealed`], whatever its
     /// size; without it, in one request of at most [`rtdb_read_tiers::peer_cache::MAX_PEER_RANGE_BYTES`].
     async fn read_sealed(
         &self,
@@ -738,9 +737,11 @@ impl UnitStore {
     }
 }
 
-#[async_trait]
-impl rtdb_store::ObjectStore for UnitStore {
-    async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
+/// The object operations every holder of a unit store calls: reads of every family, unit publication, the
+/// plaintext families' create-only and tag-CAS writes, and the reserved reads a scan admits before it reads (Pass L
+/// §3.3: the sealed store is `UnitStore`, the one owner of every unit and plaintext object it reads and writes).
+impl UnitStore {
+    pub async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         if !sealed_family(key)? {
             let ctx = self.read_ctx.current();
             return self.inner.head(key, &ctx).await;
@@ -752,7 +753,8 @@ impl rtdb_store::ObjectStore for UnitStore {
         Ok(StoredObject { key: key.clone(), size: length })
     }
 
-    async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> {
+    /// Current metadata for `key` from the provider; a missing key is `Error::MissingObject`.
+    pub async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> {
         if !sealed_family(key)? {
             let ctx = self.read_ctx.current();
             return self.inner.head_fresh(key, &ctx).await;
@@ -760,65 +762,88 @@ impl rtdb_store::ObjectStore for UnitStore {
         self.head(key).await
     }
 
+    /// A fresh metadata read; a unit store observes no provider version for it.
+    pub async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
+        Ok(ObjectObservation { value: self.head_fresh(key).await?, version: None })
+    }
 
-
-
-    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+    /// Reads an object's bytes as `read` asks; see [`ObjectRead`] for what each variant may be served from.
+    pub async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
         match read {
             ObjectRead::Whole => self.read_whole(key).await,
             ObjectRead::Expecting(expected) => self.read_expecting(key, expected).await,
             ObjectRead::Sealed(expected) => self.read_sealed(key, expected).await,
             ObjectRead::Fresh => self.read_fresh(key).await,
-            ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::FreshExact(length) => self.read_fresh_exact(key, length).await,
             ObjectRead::Range(range) => self.read_range(key, range).await,
         }
     }
 
+    /// [`ObjectRead::FreshExact`]: the provider cannot check the size in the same response, so it is read first.
+    async fn read_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
+        if self.head_fresh(key).await?.size != length as u64 {
+            return Err(wrong_size(key, length));
+        }
+        let bytes = self.read_fresh(key).await?;
+        if bytes.len() != length { return Err(wrong_size(key, length)); }
+        Ok(bytes)
+    }
 
+    /// Reads bytes with the physical version of the response that supplied them: a unit store identifies none.
+    pub async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> {
+        let value = match read {
+            ObservedRead::Exact(length) => self.read_fresh_exact(key, length).await?,
+            ObservedRead::Range(range) => self.read_range(key, range).await?,
+        };
+        Ok(ObjectObservation { value, version: None })
+    }
 
-    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+    /// Fresh bytes of a plaintext-family object and the tag a [`Self::replace`] or [`Self::delete_tagged`] of them
+    /// names, from one observation.
+    pub async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
         raw_family(key)?;
         let ctx = self.read_ctx.current();
         self.inner.get_tagged(key, &ctx).await
     }
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition, staging: UploadStaging<'_>) -> Result<rtdb_store::PutOutcome> {
+
+    /// Creates the plaintext-family object `key` holding `bytes` iff it is absent.
+    pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         raw_family(key)?;
-        let staging = match staging {
-            UploadStaging::Fork(staging) => UploadStaging::Fork(staging),
-            UploadStaging::Plain => self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork),
-        };
-        self.inner.put_if(key, bytes, precondition, staging).await
+        self.inner.create(key, bytes).await
     }
 
-    async fn settle_fork_upload(&self, upload: &rtdb_store::fork_upload::ForkUpload) -> Result<rtdb_store::fork_upload::UploadOutcome> {
-        self.inner.settle_fork_upload(upload).await
+    /// Publishes the plaintext-family object `key`, accepting an identical existing object as a completed retry; a
+    /// key holding other bytes is `Error::ConflictingObject`.
+    pub async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        raw_family(key)?;
+        self.inner.publish(key, bytes).await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> Result<bool> {
+    /// Replaces the register `key` iff its tag is still `tag`.
+    pub async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        raw_family(key)?;
+        self.inner.replace(key, tag, bytes).await
+    }
+
+    /// Deletes the register `key` iff its tag is still `tag`, or confirms it is already absent.
+    pub async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
         raw_family(key)?;
         self.inner.delete_tagged(key, tag).await
     }
 
-    async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()> {
-        raw_family(key)?;
-        let staging = match staging {
-            UploadStaging::Fork(staging) => UploadStaging::Fork(staging),
-            UploadStaging::Plain => self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork),
-        };
-        self.inner.put_file(key, source, staging).await
-    }
-
-    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
+    /// The object names reported under a directory. A listing may observe concurrent writes or deletions.
+    pub async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
         let ctx = self.read_ctx.current();
         self.inner.list(directory, &ctx).await
     }
 
-    async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
+    /// At most `limit` keys strictly after `after` within `directory`, in key order.
+    pub async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
         let ctx = self.read_ctx.current();
         self.inner.list_page(directory, after, limit, &ctx).await
     }
 
-    async fn delete(&self, key: &ObjectKey) -> Result<()> {
+    pub async fn delete(&self, key: &ObjectKey) -> Result<()> {
         KeyFamily::of(key)?;
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
         let tiers = self.tiers(key);
@@ -828,14 +853,9 @@ impl rtdb_store::ObjectStore for UnitStore {
         Ok(())
     }
 
-    fn bind_read_context(&self, source: &ReadContextSource) -> Option<Arc<UnitStore>> {
-        Some(Arc::new(self.with_read_context_source(source)))
-    }
-}
-
-#[async_trait]
-impl ObjectStore for UnitStore {
-    async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
+    /// Publishes the unit `name`: a data file, catalog page or derived artefact, laid out in pages as `form` declares,
+    /// sealed under this store's publication keyring.
+    pub async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
         let unit = self.sealer(name).await?.seal(name.clone(), form, &bytes).await?;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),
@@ -843,7 +863,7 @@ impl ObjectStore for UnitStore {
         }
     }
 
-    async fn put_unit_file(&self, name: &UnitName, form: ObjectForm, source: &Path) -> Result<StoredUnit> {
+    pub async fn put_unit_file(&self, name: &UnitName, form: ObjectForm, source: &Path) -> Result<StoredUnit> {
         let unit = self.sealer(name).await?.seal_file(name.clone(), form, source).await?;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),
@@ -854,7 +874,7 @@ impl ObjectStore for UnitStore {
         }
     }
 
-    async fn put_unit_scratch(&self, name: &UnitName, form: ObjectForm, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {
+    pub async fn put_unit_scratch(&self, name: &UnitName, form: ObjectForm, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {
         let unit = self.sealer(name).await?.seal_scratch(name.clone(), form, source).await?;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),
@@ -869,16 +889,19 @@ impl ObjectStore for UnitStore {
         }
     }
 
-    fn bind_unit_read_context(&self, source: &ReadContextSource) -> Option<Arc<UnitStore>> {
-        Some(Arc::new(self.with_read_context_source(source)))
+    /// The same store, its reads run under `ctx` instead of task-locals (Pass G §3.2).
+    pub fn with_read_context(&self, ctx: &ReadContext) -> Self {
+        self.with_read_context_source(&ReadContextSource::fixed(ctx.clone()))
     }
-}
 
-#[async_trait::async_trait]
-impl ReservedReads for UnitStore {
+    /// The same store, its reads run under `source` overlaid on its own (Pass G §3.2).
+    pub fn with_read_context_source(&self, source: &ReadContextSource) -> Self {
+        Self { read_ctx: self.read_ctx.overlay(source), ..self.clone() }
+    }
+
     /// Fills this node's cache with a unit from the zone peer its rank prefers, in ranges, where the cache holds
     /// none of it and `expected` records its length; the copy is kept only once its stored bytes match.
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> {
+    pub async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> {
         if PageView::parse(key)?.is_some() { return Ok(()) }
         let (Some(tiers), Some(_)) = (self.tiers(key), expected.length) else { return Ok(()) };
         if tiers.holds(key) { return Ok(()) }
@@ -889,15 +912,103 @@ impl ReservedReads for UnitStore {
         Ok(())
     }
 
-    /// Drops this node's sealed copy of a unit from its read tiers.
-    async fn forget(&self, key: &ObjectKey) -> Result<()> {
+    /// Drops this node's sealed copy of a unit from its read tiers, leaving the provider's object untouched.
+    pub async fn forget(&self, key: &ObjectKey) -> Result<()> {
         if let Some(tiers) = self.tiers(key) { tiers.forget(key); }
         Ok(())
     }
 
     /// A unit read through this node's disk cache keeps the sealed pages a scan reads, so reading a range again is
-    /// served by the cache, not the provider; every other key is read from the provider each time.
-    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.tiers(key).is_some() }
+    /// served by the cache, not the provider; every other key is read from the provider each time. A reader of such a
+    /// unit can read it in windows rather than spilling it to a file of its own.
+    pub fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.tiers(key).is_some() }
+
+    /// Retains the allocation charge during the read and with the returned bytes.
+    pub async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+        reservation.check_range(&range)?;
+        reservation.finish(self.read_object(key, ObjectRead::Range(range)).await?)
+    }
+
+    /// How much storage the pool must admit before reading the object body.
+    pub fn whole_object_allocation(&self, _key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
+        Ok(ObjectReadAllocation { retained_bytes: length, scratch_bytes: 0 })
+    }
+
+    /// How much storage an exact whole-object read must admit before reading the body.
+    pub fn exact_object_allocation(&self, key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
+        self.whole_object_allocation(key, length)
+    }
+
+    /// Reads a whole immutable object of the reserved length.
+    pub async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> Result<RetainedBytes> {
+        self.get_reserved_range(key, 0..reservation.length() as u64, reservation).await
+    }
+
+    /// Charges any expanded storage window needed for a scan's requested plaintext bytes.
+    pub fn scan_range_allocation(&self, _key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
+        Ok(ObjectReadAllocation { retained_bytes: length, scratch_bytes: 0 })
+    }
+
+    /// Reads part of an object without filling a whole-object disk cache on a miss.
+    pub async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+        self.get_reserved_range(key, range, reservation).await
+    }
+
+    async fn get_reserved_scan_range_with_length(
+        &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        if range.start > range.end || range.end > length {
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
+        }
+        self.get_reserved_scan_range(key, range, reservation).await
+    }
+
+    async fn get_reserved_versioned_scan_range(
+        &self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion, length: u64,
+        range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        reservation.check_range(&range)?;
+        if range.end > length {
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
+        }
+        let bound = self.with_read_context(&reservation.read_context(&ReadContext::foreground()));
+        let observed = bound.observe_object(key, ObservedRead::Range(range)).await?;
+        if observed.version.as_ref() != Some(version) {
+            return Err(Error::Remote { key: key.to_string(), message: "read did not supply the published object version".into() });
+        }
+        reservation.finish(observed.value)
+    }
+
+    /// Reads exactly the requested provider extent while allowing reuse of cached coverage.
+    async fn get_reserved_exact_scan_range(
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
+        range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        match version {
+            Some(version) => self.get_reserved_versioned_scan_range(key, version, length, range, reservation).await,
+            None => self.get_reserved_scan_range_with_length(key, length, range, reservation).await,
+        }
+    }
+
+    /// Reads each range of `read` in order, each under its own reservation.
+    pub fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {
+        use futures::StreamExt;
+        futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation, .. }| {
+            let key = read.key.clone();
+            let version = read.version.clone();
+            let store = Arc::clone(&self);
+            async move {
+                store.get_reserved_exact_scan_range(&key, read.length, version.as_ref(), range, reservation).await
+            }
+        }).boxed()
+    }
+}
+
+#[async_trait]
+impl ForkUploadSettler for UnitStore {
+    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome> {
+        self.inner.settle_fork_upload(upload).await
+    }
 }
 
 /// The page of `header` that holds byte `offset` of its plaintext.
@@ -1072,90 +1183,45 @@ impl ProviderBackend {
         }
     }
 
-    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, rtdb_store::Tag)>> {
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
         match KeyFamily::of(key)?.space() {
             FamilySpace::Unit => Err(Error::InvalidKey(key.to_string())),
-            FamilySpace::Register => Ok(self.registers.get_tagged(key, ctx).await?.map(|(b, t)| (
-                b.clone(),
-                rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                    .unwrap_or_else(|| rtdb_store::Tag::content(&b)),
-            ))),
-            FamilySpace::Immutable => Ok(self.immutable.get_tagged(key, ctx).await?.map(|(b, t)| (
-                b.clone(),
-                rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                    .unwrap_or_else(|| rtdb_store::Tag::content(&b)),
-            ))),
+            FamilySpace::Register => self.registers.get_tagged(key, ctx).await,
+            FamilySpace::Immutable => self.immutable.get_tagged(key, ctx).await,
         }
     }
 
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition, staging: UploadStaging<'_>) -> Result<rtdb_store::PutOutcome> {
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         match KeyFamily::of(key)?.space() {
             FamilySpace::Unit => Err(Error::InvalidKey(key.to_string())),
-            FamilySpace::Immutable => match precondition {
-                Condition::Absent => match self.immutable.create(key, bytes.clone()).await? {
-                    rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
-                        rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                            .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
-                    )),
-                    rtdb_blob::CreateOutcome::Occupied => Ok(rtdb_store::PutOutcome::Conflict),
+            FamilySpace::Immutable => self.immutable.create(key, bytes).await,
+            FamilySpace::Register => self.registers.create(key, bytes).await,
+        }
+    }
+
+    /// Creates `key` holding `bytes`, or accepts it already holding exactly `bytes`.
+    async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        match KeyFamily::of(key)?.space() {
+            FamilySpace::Unit => Err(Error::InvalidKey(key.to_string())),
+            FamilySpace::Immutable => self.immutable.publish(key, bytes).await.map(drop),
+            FamilySpace::Register => match self.registers.create(key, bytes.clone()).await? {
+                CreateOutcome::Created(_) => Ok(()),
+                CreateOutcome::Occupied => match self.registers.get_tagged(key, &ReadContext::foreground()).await? {
+                    Some((existing, _)) if existing == bytes => Ok(()),
+                    _ => Err(Error::ConflictingObject(key.to_string())),
                 },
-                Condition::AbsentOrIdentical => {
-                    match self.immutable.publish(key, bytes.clone()).await {
-                        Ok(_) => Ok(rtdb_store::PutOutcome::Applied(rtdb_store::Tag::content(&bytes))),
-                        Err(Error::ConflictingObject(_)) => Ok(rtdb_store::PutOutcome::Conflict),
-                        Err(error) => Err(error),
-                    }
-                }
-                Condition::Matches(_) => Err(Error::Unsupported(
-                    "ImmutableSpace does not permit in-place replace; use RegisterSpace".into(),
-                )),
-            },
-            FamilySpace::Register => match precondition {
-                Condition::Absent => match self.registers.create(key, bytes.clone()).await? {
-                    rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
-                        rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                            .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
-                    )),
-                    rtdb_blob::CreateOutcome::Occupied => Ok(rtdb_store::PutOutcome::Conflict),
-                },
-                Condition::AbsentOrIdentical => match self.registers.create(key, bytes.clone()).await? {
-                    rtdb_blob::CreateOutcome::Created(t) => Ok(rtdb_store::PutOutcome::Applied(
-                        rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                            .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
-                    )),
-                    rtdb_blob::CreateOutcome::Occupied => {
-                        let ctx = ReadContext::foreground();
-                        match self.registers.get_tagged(key, &ctx).await? {
-                            Some((existing, t)) if existing == bytes => Ok(rtdb_store::PutOutcome::Applied(
-                                rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                                    .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
-                            )),
-                            _ => Ok(rtdb_store::PutOutcome::Conflict),
-                        }
-                    }
-                },
-                Condition::Matches(tag) => {
-                    let blob_tag = rtdb_blob::Tag::provider(
-                        tag.entity_tag().map(str::to_owned),
-                        tag.generation().map(str::to_owned),
-                    )
-                    .unwrap_or_else(|| rtdb_blob::Tag::new(""));
-                    match self.registers.replace(key, &blob_tag, bytes.clone()).await? {
-                        rtdb_blob::ReplaceOutcome::Replaced(t) => Ok(rtdb_store::PutOutcome::Applied(
-                            rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned))
-                                .unwrap_or_else(|| rtdb_store::Tag::content(&bytes)),
-                        )),
-                        rtdb_blob::ReplaceOutcome::Conflict => Ok(rtdb_store::PutOutcome::Conflict),
-                    }
-                }
             },
         }
     }
 
-    async fn settle_fork_upload(
-        &self,
-        upload: &rtdb_store::fork_upload::ForkUpload,
-    ) -> Result<rtdb_store::fork_upload::UploadOutcome> {
+    async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        match KeyFamily::of(key)?.space() {
+            FamilySpace::Register => self.registers.replace(key, tag, bytes).await,
+            FamilySpace::Unit | FamilySpace::Immutable => Err(Error::InvalidKey(key.to_string())),
+        }
+    }
+
+    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome> {
         let rtdb_store::fork_upload::ForkUploadFence::Intent(intent_key) = &upload.fence else {
             return Err(Error::Closed(format!(
                 "The provider cannot settle a non-intent fork upload at {}",
@@ -1171,29 +1237,16 @@ impl ProviderBackend {
             });
         }
         match crate::publication::settle_intent(&intent, &self.units, &ctx).await? {
-            crate::publication::Settlement::Written => Ok(rtdb_store::fork_upload::UploadOutcome::Written),
-            crate::publication::Settlement::Abandoned => Ok(rtdb_store::fork_upload::UploadOutcome::Abandoned),
+            crate::publication::Settlement::Written => Ok(UploadOutcome::Written),
+            crate::publication::Settlement::Abandoned => Ok(UploadOutcome::Abandoned),
         }
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
         match KeyFamily::of(key)?.space() {
-            FamilySpace::Register => {
-                let blob_tag = rtdb_blob::Tag::provider(
-                    tag.entity_tag().map(str::to_owned),
-                    tag.generation().map(str::to_owned),
-                )
-                .unwrap_or_else(|| rtdb_blob::Tag::new(""));
-                self.registers.delete_tagged(key, &blob_tag).await
-            }
+            FamilySpace::Register => self.registers.delete_tagged(key, tag).await,
             FamilySpace::Unit | FamilySpace::Immutable => Err(Error::InvalidKey(key.to_string())),
         }
-    }
-
-    async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()> {
-        // Provider-backed UnitStore never permits generic raw `put_file`; sealed units write
-        // exclusively via `put_unit_file` -> `Sealer::seal_file` -> `UnitStore::store`.
-        Err(Error::InvalidKey(key.to_string()))
     }
 
     async fn list(&self, directory: Option<&ObjectKey>, ctx: &ReadContext) -> Result<Vec<StoredObject>> {
@@ -1316,7 +1369,6 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
     use rtdb_budget::memory::MemoryBudget;
 
     use rtdb_budget::kernel::LineageId;
@@ -1438,19 +1490,21 @@ mod tests {
         store.put(&root, Bytes::from_static(b"root")).await.expect("an identical retry is a completed write");
 
         let register = ObjectKey::new("collection/roots/ab").unwrap();
-        let rtdb_store::PutOutcome::Applied(first) = store.put_if(&register, Bytes::from_static(b"one"), Condition::Absent, UploadStaging::Plain).await.unwrap() else {
+        let CreateOutcome::Created(first) = store.create(&register, Bytes::from_static(b"one")).await.unwrap() else {
             panic!("an absent register is created in the register space");
         };
-        let rtdb_store::PutOutcome::Applied(_) = store.put_if(&register, Bytes::from_static(b"two"), Condition::Matches(first.clone()), UploadStaging::Plain).await.unwrap() else {
+        assert!(matches!(store.create(&register, Bytes::from_static(b"other")).await.unwrap(), CreateOutcome::Occupied));
+        let ReplaceOutcome::Replaced(_) = store.replace(&register, &first, Bytes::from_static(b"two")).await.unwrap() else {
             panic!("a swap under the observed tag lands");
         };
-        assert_eq!(store.put_if(&register, Bytes::from_static(b"three"), Condition::Matches(first), UploadStaging::Plain).await.unwrap(), rtdb_store::PutOutcome::Conflict);
+        assert!(matches!(store.replace(&register, &first, Bytes::from_static(b"three")).await.unwrap(), ReplaceOutcome::Conflict));
+        assert!(matches!(store.replace(&root, &first, Bytes::from_static(b"root")).await, Err(Error::InvalidKey(_))), "only a register is replaced");
         assert_eq!(&spaces.registers.get_tagged(&register, &ctx).await.unwrap().unwrap().0[..], b"two");
         store.delete(&register).await.unwrap();
         assert!(spaces.registers.get_tagged(&register, &ctx).await.unwrap().is_none());
 
         let elsewhere = ObjectKey::new("placed-reclaim/domain/fork-staging/x").unwrap();
-        assert!(matches!(store.put_if(&elsewhere, Bytes::from_static(b"x"), Condition::Absent, UploadStaging::Plain).await, Err(Error::UnsealedKeyFamily { .. })),
+        assert!(matches!(store.create(&elsewhere, Bytes::from_static(b"x")).await, Err(Error::UnsealedKeyFamily { .. })),
             "a register outside the unit store's families belongs in the domain's register store");
     }
 
@@ -1539,12 +1593,11 @@ mod tests {
     async fn a_raw_write_to_a_sealed_family_refuses_even_under_a_publication() {
         let (raw, store, _) = store().await;
         let writer = store.untagged_publication(LINEAGE);
-        let staged = tempfile::NamedTempFile::new().unwrap();
         for key in ["~objects/a/0", "catalog/ab/0000000000000001", "data/d/erase-ledger/a", "data/d/patches/a"] {
             let key = ObjectKey::new(key).unwrap();
             for store in [&*writer, &store as &UnitStore] {
                 assert!(matches!(store.put(&key, Bytes::from_static(b"x")).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
-                assert!(matches!(store.put_file(&key, staged.path(), UploadStaging::Plain).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
+                assert!(matches!(store.create(&key, Bytes::from_static(b"x")).await, Err(Error::InvalidKey(_))), "{key} is created only as a unit");
             }
             assert!(raw.read_object(&key, ObjectRead::Whole).await.is_err(), "and nothing reached the provider");
         }
@@ -1763,13 +1816,10 @@ mod tests {
         let stored_bytes = raw.read(&full_unit, None, &ctx).await.unwrap();
         assert_ne!(stored_bytes, plaintext, "units/ holds only sealed ciphertext");
 
-        // Raw put and generic put_file to any sealed family or non-unit file are refused.
-        let staged = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(staged.path(), b"raw-bytes").unwrap();
+        // A plaintext put or create to a sealed family is refused.
         let unsealed = ObjectKey::new("~objects/a/unsealed").unwrap();
         assert!(matches!(writer.put(&unsealed, Bytes::from_static(b"raw")).await, Err(Error::InvalidKey(_))));
-        assert!(matches!(writer.put_file(&unsealed, staged.path(), UploadStaging::Plain).await, Err(Error::InvalidKey(_))));
-        assert!(matches!(store.put_file(&ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/r").unwrap(), staged.path(), UploadStaging::Plain).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(writer.create(&unsealed, Bytes::from_static(b"raw")).await, Err(Error::InvalidKey(_))));
         assert!(matches!(raw.read(&ObjectKey::new("data/test/units/~objects/a/unsealed").unwrap(), None, &ctx).await, Err(Error::MissingObject(_))));
 
         // Non-unit families route to their own disjoint spaces, never `units/`.

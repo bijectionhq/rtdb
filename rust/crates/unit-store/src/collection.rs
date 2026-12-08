@@ -19,13 +19,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_budget::kernel::{KeyringId, LineageId};
-use rtdb_store::{Condition, ObjectRead, PutOutcome};
+use rtdb_blob::{CreateOutcome, ReplaceOutcome};
+use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    ObjectStore,
     crypt::{lineage, lineage_secrets},
     passthrough::{Passthrough, delete_missing_ok},
     unit_name::KeyFamily,
@@ -696,11 +696,11 @@ impl<'a> CollectionRecords<'a> {
                     ));
                 }
             }
-            let condition = observed.as_ref().map_or(Condition::Absent, |(_, tag)| Condition::Matches(tag.clone()));
-            match self.store.put_if(&key, encoded.clone(), condition, rtdb_store::UploadStaging::Plain).await? {
-                PutOutcome::Applied(_) => return Ok(()),
-                PutOutcome::Conflict => continue,
-            }
+            let applied = match &observed {
+                None => matches!(self.store.create(&key, encoded.clone()).await?, CreateOutcome::Created(_)),
+                Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded.clone()).await?, ReplaceOutcome::Replaced(_)),
+            };
+            if applied { return Ok(()); }
         }
     }
 
@@ -741,9 +741,8 @@ impl<'a> CollectionRecords<'a> {
         let root_prefix: [u8; 8] = retirement.root[..8].try_into().expect("32-byte digest has 8-byte prefix");
         let key = CollectionKey::Retirement { database, at: retirement.at, root_prefix }.encode()?;
         let bytes = retirement.encode()?;
-        match self.store.put_if(&key, bytes, Condition::AbsentOrIdentical, rtdb_store::UploadStaging::Plain).await {
-            Ok(PutOutcome::Applied(_)) | Err(StorageError::ConflictingObject(_)) => Ok(()),
-            Ok(PutOutcome::Conflict) => Ok(()),
+        match self.store.put(&key, bytes).await {
+            Ok(()) | Err(StorageError::ConflictingObject(_)) => Ok(()),
             Err(error) => Err(error.into()),
         }
     }
@@ -779,11 +778,7 @@ impl<'a> CollectionRecords<'a> {
     pub async fn write_final_retirement(&self, record: &FinalRetirement) -> Result<()> {
         let key = CollectionKey::FinalRetirement { database: record.database }.encode()?;
         let bytes = record.encode()?;
-        match self.store.put_if(&key, bytes, Condition::AbsentOrIdentical, rtdb_store::UploadStaging::Plain).await {
-            Ok(PutOutcome::Applied(_)) => Ok(()),
-            Ok(PutOutcome::Conflict) => Err(StorageError::ConflictingObject(key.to_string()).into()),
-            Err(error) => Err(error.into()),
-        }
+        Ok(self.store.put(&key, bytes).await?)
     }
 
     pub async fn final_retirement(&self, database: Uuid) -> Result<Option<FinalRetirement>> {
@@ -821,11 +816,8 @@ impl<'a> CollectionRecords<'a> {
             object: object.clone(),
         }
         .encode()?;
-        match self.store.put_if(&claim_key, Bytes::from_static(&[1]), Condition::AbsentOrIdentical, rtdb_store::UploadStaging::Plain).await {
-            Ok(PutOutcome::Applied(_)) | Err(StorageError::ConflictingObject(_)) => {
-                Ok(Claimed { object, claim_key })
-            }
-            Ok(PutOutcome::Conflict) => Ok(Claimed { object, claim_key }),
+        match self.store.put(&claim_key, Bytes::from_static(&[1])).await {
+            Ok(()) | Err(StorageError::ConflictingObject(_)) => Ok(Claimed { object, claim_key }),
             Err(error) => Err(error.into()),
         }
     }
@@ -903,11 +895,10 @@ impl<'a> CollectionRecords<'a> {
 
     pub async fn write_tombstone(&self, database: Uuid, parent: Option<Uuid>) -> Result<()> {
         let key = CollectionKey::Tombstone { database, version: Uuid::new_v4() }.encode()?;
-        self.store
-            .put_if(&key, Bytes::copy_from_slice(parent.unwrap_or(database).as_bytes()), Condition::Absent, rtdb_store::UploadStaging::Plain)
-            .await?
-            .publication(&key)?;
-        Ok(())
+        match self.store.create(&key, Bytes::copy_from_slice(parent.unwrap_or(database).as_bytes())).await? {
+            CreateOutcome::Created(_) => Ok(()),
+            CreateOutcome::Occupied => Err(StorageError::ConflictingObject(key.to_string()).into()),
+        }
     }
 
     /// Reads all tombstones for `database`. Refuses any unknown or malformed key under its tombstone prefix.
@@ -1032,8 +1023,8 @@ mod tests {
 
         let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
         let bad = br#"{"format":99,"register":{"epoch":1,"live":[],"pending":[]}}"#;
-        let (_, tag) = rtdb_store::ObjectStore::get_tagged(&store, &key).await.unwrap().unwrap();
-        rtdb_store::ObjectStore::put_if(&store, &key, Bytes::from_static(bad), Condition::Matches(tag), rtdb_store::UploadStaging::Plain).await.unwrap();
+        let (_, tag) = store.get_tagged(&key).await.unwrap().unwrap();
+        assert!(matches!(store.replace(&key, &tag, Bytes::from_static(bad)).await.unwrap(), ReplaceOutcome::Replaced(_)));
         let refused = records.read_root_register(db).await.unwrap_err();
         assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
     }
@@ -1081,7 +1072,7 @@ mod tests {
         assert_eq!(records.claims(db).await.unwrap()[&obj].len(), 1);
 
         let bogus = ObjectKey::new(format!("collection/claims/{}/bogus/-/x", db.simple())).unwrap();
-        store.put_if(&bogus, Bytes::from_static(&[1]), Condition::Absent, rtdb_store::UploadStaging::Plain).await.unwrap();
+        assert!(matches!(store.create(&bogus, Bytes::from_static(&[1])).await.unwrap(), CreateOutcome::Created(_)));
         assert_eq!(records.claims(db).await.unwrap_err().code, "rtdb/collection-key");
     }
 
@@ -1101,7 +1092,7 @@ mod tests {
         assert_eq!(records.tombstones(db).await.unwrap().len(), 1);
 
         let bad = ObjectKey::new(format!("collection/tombstone/{}", db.simple())).unwrap();
-        rtdb_store::ObjectStore::put_if(&store, &bad, Bytes::new(), Condition::Absent, rtdb_store::UploadStaging::Plain).await.unwrap();
+        assert!(matches!(store.create(&bad, Bytes::new()).await.unwrap(), CreateOutcome::Created(_)));
         assert_eq!(records.tombstones(db).await.unwrap_err().code, "rtdb/collection-key");
     }
 }

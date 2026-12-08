@@ -4,7 +4,6 @@ use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, root_digest};
 use super::{ColdImage, ColdRoot, RootRef, malformed, root_key, root_object};
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::ObjectStore;
 use rtdb_value::error::Result;
 use uuid::Uuid;
 

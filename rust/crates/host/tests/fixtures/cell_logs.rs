@@ -11,7 +11,6 @@ use logkeeper_contract::{
     HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
 };
 use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
-use rtdb_unit_store::ObjectStore;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 

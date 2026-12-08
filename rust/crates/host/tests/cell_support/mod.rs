@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::placed_roots::{ColdImage};
+use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, WriterHandle};
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
@@ -224,7 +224,6 @@ impl Cell {
     /// A bucket of its own holding the units S3 holds now, as their sealed bytes, and their keys: a backup taken now.
     pub async fn backup_units(&self) -> (Arc<rtdb_blob::memory::MemoryBlobStore>, Vec<rtdb_blob::key::ObjectKey>) {
         use rtdb_blob::BlobStore as _;
-        use rtdb_store::ObjectStore as _;
         let backup = rtdb_blob::memory::MemoryBlobStore::new("backup");
         let mut units = Vec::new();
         for object in self.objects().list(None).await.unwrap() {

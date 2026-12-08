@@ -34,7 +34,7 @@ use rtdb_fold_persisted::{
     head::HeadState,
 };
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
-use rtdb_unit_store::{ObjectStore, keyrings::PublicationKeys};
+use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, coord::{Lsn, Version}, timestamp::Timestamp};
 
 use crate::flush_cut::{PublicationStores, flush_cut};

@@ -31,7 +31,6 @@ use rtdb_format::census::CensusRegister;
 use crate::meta::MAX_HISTORY_WINDOW;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::ObjectStore;
 use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
 };
@@ -847,7 +846,6 @@ async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Res
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
     use std::sync::Arc;
 
     use rtdb_value::coord::Version;

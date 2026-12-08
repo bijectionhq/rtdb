@@ -244,7 +244,6 @@ mod tests {
     use rtdb_value::error::HISTORY_WINDOW;
     use std::collections::BTreeMap;
 
-    use rtdb_unit_store::ObjectStore;
     use {rtdb_value::{id::Iid, coord::Cut as Basis}, rtdb_budget::kernel::DatabaseId};
 
     use super::*;

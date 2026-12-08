@@ -15,7 +15,6 @@ pub(crate) mod patch;
 pub(crate) mod plan;
 mod swap;
 
-use rtdb_store::ObjectStore as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::catalog::proto::publication;
@@ -23,7 +22,6 @@ use rtdb_columnar::object_keys::{TableSlug, published_object_key};
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::Successors;
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
-use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};

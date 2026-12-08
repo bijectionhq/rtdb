@@ -4,7 +4,6 @@
 //! through the node's lifecycle, every write through `rtdb.v1.Transact`'s serving call and every read through pgwire.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -32,7 +31,6 @@ use rtdb_cell::peer::Verdict;
 use rtdb_cell::records::{LifecycleOutcome, TerminalSealEvidenceRecord};
 use rtdb_cell::standing::SuspensionId;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::ObjectStore;
 
 fn docs(rows: &[(i64, &str)]) -> BTreeMap<i64, String> {
     rows.iter().map(|(id, v)| (*id, (*v).to_owned())).collect()

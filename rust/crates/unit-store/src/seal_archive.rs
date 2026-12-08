@@ -5,7 +5,8 @@ use std::{collections::BTreeSet, ops::Range};
 
 use bytes::Bytes;
 use crate::keyrings::{PublicationKeys, UnitKeyrings};
-use rtdb_store::{Condition, ObjectRead, PutOutcome, Tag};
+use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
+use rtdb_store::ObjectRead;
 use {
     rtdb_value::error::Result,
     rtdb_log::{seal_pack, sealed_frame::{FrameProof, SealedFrames}, writer_seal::WriterSeal},
@@ -14,7 +15,7 @@ use {
 };
 use uuid::Uuid;
 
-use super::{ObjectStore, receipt_seals};
+use super::receipt_seals;
 
 pub struct Archive<'a> {
     store: &'a UnitStore,
@@ -143,9 +144,11 @@ impl<'a> Archive<'a> {
     }
 
     async fn replace_manifest(&self, manifest: &Manifest, tag: Option<Tag>) -> Result<bool> {
-        let condition = tag.map_or(Condition::Absent, Condition::Matches);
-        let outcome = self.store.put_if(&self.manifest_key()?, manifest.encode(), condition, rtdb_store::UploadStaging::Plain).await?;
-        Ok(matches!(outcome, PutOutcome::Applied(_)))
+        let key = self.manifest_key()?;
+        Ok(match tag {
+            None => matches!(self.store.create(&key, manifest.encode()).await?, CreateOutcome::Created(_)),
+            Some(tag) => matches!(self.store.replace(&key, &tag, manifest.encode()).await?, ReplaceOutcome::Replaced(_)),
+        })
     }
 
     pub async fn contains(&self, range: SegmentRange) -> Result<bool> {

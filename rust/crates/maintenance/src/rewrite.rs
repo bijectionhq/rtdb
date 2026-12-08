@@ -11,7 +11,6 @@ use rtdb_columnar::object_keys::{PhysicalObjectName, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_name::UnitName;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::{ObjectName, ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;

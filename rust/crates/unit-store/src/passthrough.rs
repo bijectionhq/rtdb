@@ -7,10 +7,8 @@ use crate::unit_store::UnitStore;
 use bytes::Bytes;
 use uuid::Uuid;
 
-use rtdb_store::{Condition, UploadStaging};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_value::error::Anomaly;
-use crate::ObjectStore;
 
 /// The roots whose objects are registers: replaceable values and their index entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,8 +66,8 @@ impl Passthrough {
     }
 
     /// Writes `bytes`; a key holding other bytes reports [`Error::ConflictingObject`].
-    pub async fn write(&self, store: &UnitStore, bytes: Bytes) -> Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
-        store.put_if(&self.key, bytes, Condition::AbsentOrIdentical, UploadStaging::Plain).await?.publication(&self.key)
+    pub async fn write(&self, store: &UnitStore, bytes: Bytes) -> Result<()> {
+        store.put(&self.key, bytes).await
     }
 }
 
@@ -107,7 +105,6 @@ fn segment(name: &str) -> Result<&str> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
     use super::*;
     use crate::unit_name::KeyFamily;
 

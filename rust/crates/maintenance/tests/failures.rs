@@ -1,4 +1,3 @@
-use rtdb_store::ObjectStore as _;
 use rtdb_value::ordered::StructFields;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicUsize, Ordering}};
 use async_trait::async_trait;
@@ -14,7 +13,6 @@ use rtdb_fold_persisted::catalog::Decision;
 use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
 use rtdb_blob::{BlobStore, ReadContext, StorageRoot, UNIT_SPACE_PREFIX, error::Error as StorageError, key::ObjectKey, memory::MemoryBlobStore};
-use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::{StoredUnit, unit_name::UnitName, unit_store::{PlaintextTier, UnitStore}};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_format::trie::TrieConfig;

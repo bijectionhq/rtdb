@@ -1,7 +1,6 @@
 //! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
 
@@ -496,7 +495,7 @@ async fn a_lost_marker_places_no_database_in_a_lineage() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put(1, 1, "erased")).await.unwrap();
     let marker = rtdb_blob::key::ObjectKey::new(format!("lost/{}", DATABASE.simple())).unwrap();
-    rtdb_store::ObjectStore::put(cell.store.as_ref(), &marker, bytes::Bytes::copy_from_slice(SIBLING.as_bytes())).await.unwrap();
+    cell.store.put(&marker, bytes::Bytes::copy_from_slice(SIBLING.as_bytes())).await.unwrap();
     cell.at(2_000);
     writer.transact(erase(2, 1)).await.unwrap();
     writer.retained_root(None).await.unwrap();
@@ -1935,7 +1934,6 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
 #[tokio::test]
 async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_before_it_and_the_one_it_could_not_load() {
     use rtdb_observe::reclaim::erasure_incidents;
-    use rtdb_unit_store::ObjectStore as _;
     let cell = Cell::new();
     let (mut writer, _) = erased_from_a_small_file(&cell).await;
     cell.at(3_000);

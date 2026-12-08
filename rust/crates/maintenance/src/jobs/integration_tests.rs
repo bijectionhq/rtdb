@@ -6,7 +6,6 @@ use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint};
 use rtdb_fold_persisted::catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
-use rtdb_unit_store::{ObjectStore};
 use {rtdb_budget::kernel::{Edge, Name}, rtdb_columnar::object_keys::PhysicalObjectName};
 use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
 

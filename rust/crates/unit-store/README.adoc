@@ -33,7 +33,6 @@ The open source file retains admission in the source region until the destinatio
 `RemoteStore::copy_to` accepts an explicit destination prefix backed by the same provider client.
 Remote copies use provider-side conditional publication and compare existing destinations in one-MiB ranges.
 Both source and destination regions retain a copy until provider completion.
-The ordinary `ObjectStore::copy` method uses these paths within its configured root.
 
 Native database buffer pools reserve cache entry metadata from the node execution memory budget before inserting a key.
 An entry holds that charge while cached or in use by concurrent fetchers.
@@ -57,7 +56,7 @@ Regions are evicted whole under S3-FIFO by the writer alone: an extent enters pr
 Probation's oldest region goes first while probation holds more than a tenth of the cache; its extents read again move to main, and main's extents read again since they were written are written once more rather than dropped.
 Deleting, forgetting or releasing an object drops its extents, including any in flight, and appends a synced tombstone so that a restart does not recover records written before it; the tombstone file keeps only what a remaining region may need.
 File uploads warm the cache from the local source after durable remote publication.
-Use `ObjectStore::head_fresh` when a decision depends on the current presence of a shared object; the cache sends fresh reads to its provider.
+Use `UnitStore::head_fresh` when a decision depends on the current presence of a shared object; the cache sends fresh reads to its provider.
 Scoped cache stores admit cache hits and provider requests through their database region.
 The cache holds an exclusive lock on its directory, and on opening removes the layouts of earlier versions: whole files under their namespaces and the `.tmp`, `.ranges` and `.blocks` directories.
 The region owner calls `close_and_wait` to reject new work, cancel fetches, join admitted operations and drain the writer before shutting down the runtime.

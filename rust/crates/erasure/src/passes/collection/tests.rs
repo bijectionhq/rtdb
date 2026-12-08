@@ -1,6 +1,5 @@
 use rtdb_unit_store::collection::{CollectionRecords, FinalRetirement, Retirement};
 use rtdb_unit_store::crypt::{StorageDomain, lineage, lineage_secrets};
-use rtdb_store::ObjectStore as _;
 
 use bytes::Bytes;
 use logkeeper_contract::{CellId, EndCause, Head, KeyDigest, NodeId, PoolId, RootFetch, Scope};

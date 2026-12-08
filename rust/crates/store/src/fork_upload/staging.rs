@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{ObjectStore, fork_upload::ForkUpload, register::{CasOutcome, Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
+use crate::{fork_upload::{ForkUpload, ForkUploadSettler}, register::{CasOutcome, Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
 use rtdb_blob::Tag;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
@@ -54,7 +54,7 @@ pub struct PendingForkStaging {
     tag: Tag,
 }
 
-/// Explicit fork-staging parameter for legacy `ObjectStore` uploads (Pass G §3.2, §6).
+/// Explicit fork-staging parameter for a sealed unit upload (Pass G §3.2, §6).
 #[derive(Clone, Copy)]
 pub enum UploadStaging<'a> {
     Plain,
@@ -181,7 +181,7 @@ impl ForkStaging {
     }
 
     /// Finishes a closed attempt. An absent provider object is usable only after fencing its upload.
-    pub async fn drain(&self, attempt: Uuid, provider: &dyn ObjectStore) -> Result<()> {
+    pub async fn drain(&self, attempt: Uuid, provider: &dyn ForkUploadSettler) -> Result<()> {
         let Some(observed) = self.observe(attempt).await? else { return Ok(()); };
         let uploads = match observed.value {
             ForkStagingPhase::Draining { uploads } => uploads,

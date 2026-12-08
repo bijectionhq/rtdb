@@ -2,7 +2,6 @@
 
 #![allow(dead_code)]
 
-use rtdb_store::ObjectStore as _;
 use std::{
     collections::BTreeMap,
     net::SocketAddr,

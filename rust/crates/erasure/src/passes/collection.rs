@@ -20,7 +20,6 @@
 //!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
 use crate::storage::{DisposalStep, ErasureStorage};
 
-use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use super::reach::{BirthEdges, CatalogRoot};
 use rtdb_reclaim::{
@@ -38,7 +37,6 @@ use logkeeper_contract::{Head, Versioned};
 use futures::StreamExt;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, Successors, reachable_index_pages, reachable_pages};
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::ObjectStore;
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;

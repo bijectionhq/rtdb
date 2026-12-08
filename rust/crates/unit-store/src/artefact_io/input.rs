@@ -9,7 +9,7 @@ use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
-use crate::{ObjectStore, ReadReservation, RetainedBytes};
+use crate::{ReadReservation, RetainedBytes};
 
 // The codes are persisted names, kept from when these reads lived in rtdb-maintenance.
 fn invalid(message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {

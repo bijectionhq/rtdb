@@ -228,7 +228,7 @@ mod tests {
     use rtdb_fold_persisted::catalog::PublishRecord;
     use rtdb_source_state::{CredentialRef, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
     use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
-    use rtdb_unit_store::{ObjectStore, cache::BufferPool};
+    use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{
         coord::{Lsn, Version},
         error::{Anomaly, AnomalyCategory},

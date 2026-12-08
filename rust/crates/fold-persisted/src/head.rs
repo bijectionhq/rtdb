@@ -1,7 +1,6 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_unit_store::ObjectStore;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
@@ -686,7 +685,6 @@ fn scan_tries(tries: &TableTries, meta: &DbHead) -> Result<Vec<CatalogTrie>> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use std::collections::BTreeMap;
 

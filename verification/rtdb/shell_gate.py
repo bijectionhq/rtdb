@@ -1238,6 +1238,12 @@ class ShellTests(unittest.TestCase):
              "if super::lineage_secrets::has_birth(store, child).await? {", "if true {"),
             ("only the observed immutable tombstone version is deleted",
              "delete_missing_ok(self.store, &tombstone.key).await", "Ok(())"),
+            ("only the observed immutable tombstone version is deleted",
+             "CreateOutcome::Occupied => Err(StorageError::ConflictingObject(key.to_string()).into()),",
+             "CreateOutcome::Occupied => Ok(()),"),
+            ("only the observed immutable tombstone version is deleted",
+             "match self.store.create(&key, Bytes::copy_from_slice(parent.unwrap_or(database).as_bytes())).await? {",
+             "match self.store.replace(&key, &rtdb_blob::Tag::new(\"\"), Bytes::copy_from_slice(parent.unwrap_or(database).as_bytes())).await? {"),
             ("a still marked disposal leaves its timer armed",
              "if opener.disposed(ended.db()).await? {", "if false {"),
         ):

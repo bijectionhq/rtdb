@@ -1,6 +1,5 @@
 //! The same workload read live from a writer and from a fresh reader after each flush.
 
-use rtdb_store::ObjectStore as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};

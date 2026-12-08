@@ -581,7 +581,7 @@ impl PageReader for ResidencyPageReader {
 #[cfg(test)]
 mod packed_residency_tests {
     use super::*;
-    use rtdb_unit_store::{ObjectStore as _, unit_name::UnitName};
+    use rtdb_unit_store::unit_name::UnitName;
 
     #[tokio::test]
     async fn packed_cow_tree_round_trips_through_node_residency() {

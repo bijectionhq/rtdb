@@ -43,7 +43,6 @@ use imbl::OrdMap;
 use rtdb_fold_core::intake::Watermarks;
 use crate::catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
-use rtdb_store::ObjectStore;
 use rtdb_budget::kernel::{Edge, Name};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_format::trie::FileMeta;
@@ -1087,7 +1086,6 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
 
     use rtdb_columnar::page_layout::ObjectForm;
@@ -1098,7 +1096,6 @@ mod tests {
     use crate::history::DbHead;
     use rtdb_format::schema::Schema as _;
     use crate::catalog::TableMeta;
-    use rtdb_unit_store::ObjectStore;
 
     fn database_id() -> DatabaseId { DatabaseId([3; 32]) }
     fn table() -> TableRef { TableRef::new("public", "docs") }

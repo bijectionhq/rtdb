@@ -5,7 +5,7 @@ use futures::StreamExt;
 use logkeeper_contract::{Head, Lsn, RootBasis};
 use rtdb_fold_persisted::{catalog, placed_roots::{self, ColdImage, ColdRoot}};
 use rtdb_blob::{error::Error as StoreError};
-use rtdb_store::{ObjectRead, ObjectStore};
+use rtdb_store::ObjectRead;
 
 use super::*;
 

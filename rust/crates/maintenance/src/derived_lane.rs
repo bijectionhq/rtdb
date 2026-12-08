@@ -27,7 +27,7 @@ use rtdb_fold_persisted::{
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
     },
     catalog::{CatalogTrie, TrieState},
-    io::{DerivedOutput, TriePublication, publish_derived_file, read_page, retire_derived},
+    io::{TriePublication, publish_derived_file, read_page, retire_derived},
     catalog::Decision,
 };
 use rtdb_format::{
@@ -37,7 +37,7 @@ use rtdb_format::{
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_fold_persisted::catalog::Retirement;
 use rtdb_scratch::ScratchRegion;
-use rtdb_unit_store::{HeldView, ObjectStore, ReadContext};
+use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Result},
     id::TableRef,
@@ -552,7 +552,7 @@ pub async fn build_derived_job(
     let entry = snapshot.table_catalog().require_entry(&job.table)?.clone();
     let view = HeldView::new(snapshot.clone());
     let read_ctx = ReadContext::foreground().with_held_view(view);
-    let store = rtdb_unit_store::with_read_context(&store, &read_ctx);
+    let store = Arc::new(store.with_read_context(&read_ctx));
     let owner_events = read_owner_events(job, &snapshot, &store, &memory, cancellation).await?;
     let stager = TempDirStager::new()?;
     let built = builder.build(job.declaration.as_ref(), &owner_events, &stager, cancellation).await?;
@@ -591,7 +591,7 @@ pub async fn build_derived_job(
         ..Default::default()
     };
     publish_derived_file(
-        DerivedOutput::Unit(store.as_ref()),
+        store.as_ref(),
         publisher,
         &TriePublication(snapshot.trie_catalog().as_ref()),
         &entry,

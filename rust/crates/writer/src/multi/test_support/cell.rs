@@ -1,10 +1,9 @@
 use rtdb_erasure::{ByReachability, Collected, ErasureOptions, ErasureStorage, ParkedFloorReader, Reclamation};
 use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, catalog::Successors};
-use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
+use rtdb_unit_store::unit_store::UnitStore;
 
 use crate::reclaim::DomainReclaim;
 
-use rtdb_store::ObjectStore as _;
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use logkeeper_contract::Lsn;
@@ -17,7 +16,7 @@ use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::PlaintextTier};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::placed_roots::{ForkCut};
+use rtdb_fold_persisted::placed_roots::ForkCut;
 use crate::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, multi::WriterCore};
 
 use crate::cell_logs::CellLogs;

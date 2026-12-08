@@ -18,7 +18,6 @@ pub mod page_view;
 pub mod passthrough;
 pub mod publication;
 pub mod provider_publication;
-mod reserved_reads;
 pub mod collection;
 pub mod receipt_seals;
 pub mod retirement;
@@ -29,11 +28,8 @@ pub use rtdb_blob::{
     HeldView, IoClass, IoLane, IoRegion, ReadContext, ReadContextGuard, ReadContextSlot,
     ReadContextSource, ReadLease,
 };
-pub use reserved_reads::ReservedReads;
 pub use object_store::{
-    ObjectReadAllocation, ObjectStore,
-    ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, with_read_context,
-    with_read_context_source,
+    ObjectReadAllocation, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit,
 };
 
 pub use rtdb_keys::keyrings;

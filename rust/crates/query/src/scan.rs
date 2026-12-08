@@ -38,7 +38,7 @@ use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 #[cfg(test)]
 use rtdb_fold_persisted::live::IndexBatch;
-use rtdb_format::metadata::iid_path::{path_range};
+use rtdb_format::metadata::iid_path::path_range;
 use rtdb_fold_persisted::persisted::point_cancelled;
 use rtdb_query_scan::file_iid_range;
 #[cfg(test)]
@@ -48,12 +48,12 @@ use rtdb_query_scan::visit_buffered_pages;
 use rtdb_plan::{BinaryOp, Catalog, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 #[cfg(test)]
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::cache::{BufferPool};
+use rtdb_unit_store::cache::BufferPool;
 #[cfg(test)]
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow};
 #[cfg(test)]
 use rtdb_query_scan::gather;
-use rtdb_format::trie::{PageSummary};
+use rtdb_format::trie::PageSummary;
 use rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, error::{BusyKind, Kind, Result}, id::{EntityId, Iid}, logical::TimeUnit, timestamp::Timestamp, value::Value};
 
 use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_operators::expressions::{BatchFilter, admitted_predicate_selection}};
@@ -395,7 +395,6 @@ mod tests {
     mod erased_under_view;
     mod recency;
 
-    use rtdb_store::ObjectStore as _;
 
     async fn visit_trie_iids(
         context: &QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie,
@@ -461,7 +460,6 @@ mod tests {
 
     use rtdb_value::ordered::StructFields;
     use super::*;
-    use rtdb_unit_store::ReservedReads;
     use std::ops::Range;
 
     fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
@@ -477,7 +475,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_store::ObjectRead;
     use rtdb_blob::probe::Probe;
     use rtdb_unit_store::{memory::MemoryUnits, unit_store::UnitStore};
-    use rtdb_unit_store::ObjectStore;
     use rtdb_format::trie::TrieConfig;
     use rtdb_value::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, coord::Version, position::{TransactionKey, TxId}};
     use tokio_util::sync::CancellationToken;
@@ -986,7 +983,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
         use rtdb_fold_persisted::catalog::proto::publication;
         use rtdb_columnar::object_keys::PhysicalObjectName;
 
-        let (state, table, events, store, _) = persisted_page_fixture().await;
+        let units = MemoryUnits::new();
+        let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
         let snapshot = state.value().snapshot();
         let slug = snapshot.table_entry(&table).unwrap().slug.clone();
         let keyed = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
@@ -1001,8 +999,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
         }).unwrap();
         rtdb_unit_store::memory::put(&store, &published.data_key(&slug).unwrap(), data.to_vec().into()).await.unwrap();
         rtdb_unit_store::memory::put(&store, &published.metadata_key(&slug).unwrap(), metadata.to_vec().into()).await.unwrap();
-        store.delete(&keyed.data_key(&slug).unwrap()).await.unwrap();
-        store.delete(&keyed.metadata_key(&slug).unwrap()).await.unwrap();
+        units.retire(&keyed.data_key(&slug).unwrap()).await.unwrap();
+        units.retire(&keyed.metadata_key(&slug).unwrap()).await.unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
         let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
         let context = execution.context.as_ref();
@@ -1240,10 +1238,10 @@ use rtdb_query_operators::expression_execution::OuterRows;
     }
 
     /// Replaces the unit `key` with `bytes` laid out in fixed pages: a damaged Arrow file need not parse as one.
-    async fn replace_damaged(units: &UnitStore, key: &ObjectKey, bytes: Vec<u8>) {
-        units.delete(key).await.unwrap();
+    async fn replace_damaged(units: &MemoryUnits, key: &ObjectKey, bytes: Vec<u8>) {
+        units.retire(key).await.unwrap();
         let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
-        units.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes.into()).await.unwrap();
+        units.writer().put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes.into()).await.unwrap();
     }
 
     #[tokio::test]
@@ -1336,7 +1334,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let original = inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         let mut damaged = original.to_vec();
         damaged[0] ^= 1;
-        replace_damaged(&inner, &key, damaged).await;
+        replace_damaged(&units, &key, damaged).await;
         let storage = Arc::new(BufferPool::new(observed, 8 << 20, rtdb_effects::system::monotonic()));
         assert!(read_point_directory(&storage, &key, Some(record), &memory).await.is_err(), "a prefix without its magic is refused");
     }
@@ -1389,7 +1387,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             if corrupt {
                 let mut damaged = bytes.to_vec();
                 damaged[last.start as usize] ^= 1;
-                replace_damaged(&inner, &key, damaged).await;
+                replace_damaged(&units, &key, damaged).await;
             }
             let probe = Probe::new();
             let directory = tempfile::tempdir().unwrap();
@@ -1445,7 +1443,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn buffered_primary_points_surface_a_page_fault_only_when_the_visitor_reaches_it() {
         use rtdb_format::{batch::build_event_batch_with_recency, metadata::MetadataBuilder};
 
-        let (state, table, events, store, _) = persisted_page_fixture().await;
+        let units = MemoryUnits::new();
+        let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
         let trie = fixture_l0(value.live());
@@ -1466,9 +1465,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let second_leaf = metadata.write_leaf(&pages[1]).unwrap();
         metadata.write_recency_branch(vec![(Timestamp(100), first_leaf), (Timestamp::MAX, second_leaf)]).unwrap();
         let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        store.delete(&metadata_key).await.unwrap();
+        units.retire(&metadata_key).await.unwrap();
         rtdb_unit_store::memory::put(&store, &metadata_key, metadata.write().unwrap().into()).await.unwrap();
-        store.delete(&key).await.unwrap();
+        units.retire(&key).await.unwrap();
         rtdb_unit_store::memory::put(&store, &key, write_file(pages[0].schema().as_ref(), &pages).unwrap().into()).await.unwrap();
 
         let storage = Arc::new(BufferPool::new(store.clone(), 8 << 20, rtdb_effects::system::monotonic()));
@@ -1487,8 +1486,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         drop(reader);
         let mut bytes = store.read_object(&key, ObjectRead::Whole).await.unwrap().to_vec();
         bytes[bad..bad + 8].fill(0);
-        store.delete(&key).await.unwrap();
-        rtdb_unit_store::memory::put(&store, &key, bytes.into()).await.unwrap();
+        replace_damaged(&units, &key, bytes).await;
 
         let keys = [events[0].iid].into();
         let scope = Some(IidScope::Set(&keys));
@@ -1633,11 +1631,12 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[tokio::test]
     async fn point_and_gap_reads_surface_a_missing_data_file_instead_of_declining() {
-        let (state, table, events, store, _) = persisted_page_fixture().await;
+        let units = MemoryUnits::new();
+        let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
         let trie = fixture_l0(value.live());
-        store.delete(&ObjectKey::new(entry.slug.data_key(&trie)).unwrap()).await.unwrap();
+        units.retire(&ObjectKey::new(entry.slug.data_key(&trie)).unwrap()).await.unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());

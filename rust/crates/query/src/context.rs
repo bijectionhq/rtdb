@@ -1,6 +1,5 @@
 use rtdb_query_operators::expression_execution::{ExpressionContext, ExpressionExecution, ExpressionInputs, OuterInput, OuterRows, outer_bindings_size};
 use rtdb_query_operators::spill::{SpillFile, SpillReader, SpillRegion};
-use rtdb_store::ObjectStore as _;
 use rtdb_eval::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
 use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};

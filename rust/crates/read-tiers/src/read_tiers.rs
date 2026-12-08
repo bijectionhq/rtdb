@@ -1,7 +1,7 @@
 //! Concrete sealed-byte read tiers over the node's disk cache, zone peers and `BlobStore` (Pass L §3.3).
 //!
 //! `ReadTiers` holds ONLY sealed bytes (never keys, never plaintext, never `UnitOpener`),
-//! and exposes concrete reserved-read methods directly (replacing the `ReservedReads` trait).
+//! and exposes concrete reserved-read methods directly.
 
 use std::{ops::Range, path::Path, sync::Arc};
 

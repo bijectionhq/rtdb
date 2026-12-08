@@ -4,7 +4,7 @@ use rtdb_store::ObservedRead;
 use rtdb_store::ObjectRead;
 use rtdb_store::FrameRange;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-use crate::{ObjectStore, ReadPriority, object_store::{ReadReservation, RetainedBytes, ScanRange, ScanRead}};
+use crate::{ReadPriority, object_store::{ReadReservation, RetainedBytes, ScanRange, ScanRead}};
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::Monotonic;
@@ -129,7 +129,7 @@ impl BufferPool {
     /// read to `source` (Pass G §3.2).
     pub fn with_read_context_source(&self, source: crate::ReadContextSource) -> Arc<Self> {
         let read_ctx = self.read_ctx.overlay(&source);
-        let store = crate::with_read_context_source(&self.store, &source);
+        let store = Arc::new(self.store.with_read_context_source(&source));
         Arc::new(Self {
             store,
             publication: self.publication.clone(),
@@ -311,7 +311,7 @@ impl BufferPool {
         let reservation = self.reserve_exact_read(key, length, fallback)?;
         self.budget.missed();
         let ctx = reservation.read_context(&self.read_ctx.current());
-        let store = crate::with_read_context(&self.store, &ctx);
+        let store = self.store.with_read_context(&ctx);
         let bytes = store.read_object(key, ObjectRead::FreshExact(length)).await?;
         let allocation = Arc::new(reservation.finish(bytes)?);
         Ok(CacheLease::new(allocation, 0..length))
@@ -324,7 +324,7 @@ impl BufferPool {
         let reservation = self.reserve_exact_read(key, length, fallback)?;
         self.budget.missed();
         let ctx = reservation.read_context(&self.read_ctx.current());
-        let store = crate::with_read_context(&self.store, &ctx);
+        let store = self.store.with_read_context(&ctx);
         let observed = store.observe_object(key, ObservedRead::Exact(length)).await?;
         if observed.version.as_ref() != publication { return Ok(None); }
         let allocation = Arc::new(reservation.finish(observed.value)?);
@@ -402,7 +402,7 @@ mod fairness_tests {
 mod pool_tests {
     use super::*;
     use bytes::Bytes;
-    use crate::{ObjectStore as _, ReservedReads as _, unit_name::UnitName};
+    use crate::unit_name::UnitName;
     use rtdb_columnar::page_layout::ObjectForm;
 
     /// `bytes` published as the unit `~objects/pool/<name>` of `store`, and its key.

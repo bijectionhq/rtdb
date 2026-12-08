@@ -1,4 +1,3 @@
-use rtdb_store::ObjectStore as _;
 use std::{net::SocketAddr, ops::Range, sync::atomic::{AtomicUsize, Ordering}, time::Duration};
 
 use async_trait::async_trait;
@@ -15,7 +14,7 @@ use rtdb_blob::{
     memory::MemoryBlobStore,
 };
 use rtdb_read_tiers::{DiskCache, Geometry};
-use rtdb_unit_store::{ObjectStore, ReservedReads, retirement::ObjectRetirement};
+use rtdb_unit_store::retirement::ObjectRetirement;
 use rtdb_store::{ObjectRead, ExpectedObject, sha256};
 use rtdb_read_tiers::peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers};
 use rtdb_keys::memory::ManualLeaseClock;

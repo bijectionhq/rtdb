@@ -1357,7 +1357,6 @@ async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_read
 
 #[tokio::test]
 async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_reads() {
-    use rtdb_store::ObjectStore as _;
 
     // Cold restore: reading the exposed parked head reads no rows.
     let cell = Cell::new();
@@ -1407,7 +1406,6 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
 #[tokio::test]
 async fn a_register_edit_persists_its_census_for_cold_and_sealing_reads_without_row_reads() {
     use rtdb_format::census::{CensusGroup, CensusRegister};
-    use rtdb_store::ObjectStore as _;
 
     let replacement = CensusRegister::new(2, vec![CensusGroup { name: "all".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(Vec::new()) }]).unwrap();
 

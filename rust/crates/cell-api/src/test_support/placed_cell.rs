@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{catalog::Limits, derived::DerivedBuilder};
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_log::CellLimits;
 use rtdb_unit_store::{
-    ObjectStore, cache::BufferPool, crypt::StorageDomain, keyrings::L_KEY, retirement::ObjectRetirement,
+    cache::BufferPool, crypt::StorageDomain, keyrings::L_KEY, retirement::ObjectRetirement,
     unit_store::{PlaintextTier, UnitStore},
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};

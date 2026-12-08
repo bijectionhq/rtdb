@@ -1348,7 +1348,7 @@ def main():
         "rust/crates/flight-sql/src/service.rs",
         "Cargo.lock",
         "rust/crates/unit-store/src/object_store.rs",
-        "rust/crates/store/src/io.rs",
+        "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/s3/src/lib.rs",
         "rust/crates/s3/src/blob_store.rs",
         "rust/crates/budget/src/position.rs",

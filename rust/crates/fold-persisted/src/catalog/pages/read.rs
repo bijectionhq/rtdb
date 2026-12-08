@@ -6,7 +6,6 @@ use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
 use rtdb_blob::key::ObjectKey;
-use rtdb_store::ObjectStore;
 use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, kernel::ObjectRef, lru::Lru}, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 
 use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, WireRef,

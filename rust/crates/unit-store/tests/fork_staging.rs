@@ -12,15 +12,13 @@ use rtdb_budget::kernel::LineageId;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_store::{
-    ObjectRead, ObjectStore as _,
-    fork_upload::{
+    ObjectRead, fork_upload::{
         ForkUpload, ForkUploadFence,
         staging::{ForkStaging, ForkStagingPhase},
     },
     register::{Db, RegisterStore},
 };
 use rtdb_unit_store::{
-    ObjectStore as _,
     publication::{
         Submission, TagOrigin, UploadIntent, UploadTag, WriterEpoch, intents_prefix, read_intent, write_intent,
     },

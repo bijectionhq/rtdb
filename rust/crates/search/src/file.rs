@@ -457,7 +457,6 @@ fn corrupt(message: &str) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_format::{batch::owned_event_batch, event::{StoredEvent, StoredOperation}};
-    use rtdb_unit_store::ObjectStore as _;
     use crate::Query;
     use crate::{bm25::{Corpus, Statistics}, scorer::Scorer};
     use rtdb_value::{

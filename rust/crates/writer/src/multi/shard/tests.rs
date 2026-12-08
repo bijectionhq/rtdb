@@ -15,7 +15,6 @@ use rtdb_tx::{
     system_time::TimeReq,
     transact::{CatalogEffect, Effects, Receipt, RowEffect, GuardedWrite, TransactState, Window},
 };
-use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
 
 use super::*;

@@ -6,7 +6,7 @@ pub mod staging;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
+use rtdb_blob::{error::Result, key::ObjectKey};
 
 /// How a store fences an in-flight fork-staging upload before drain can trust absence (Pass L §3.2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,9 +46,9 @@ pub enum UploadOutcome {
     Abandoned,
 }
 
-impl ForkUpload {
-    pub(crate) fn invalid_provider(&self) -> Error {
-        Error::Closed(format!("The store cannot fence fork staging at {}", self.key))
-    }
-
+/// The store that fences and settles the uploads of a closed fork-staging attempt, so drain can trust what each left.
+#[async_trait::async_trait]
+pub trait ForkUploadSettler: Send + Sync {
+    async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome>;
 }
+

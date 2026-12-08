@@ -105,7 +105,7 @@ impl WriterCore {
             IoClass::Replay
         };
         let mut catalogs = self.catalogs.clone();
-        catalogs.store = rtdb_unit_store::with_read_context(&catalogs.store, &ReadContext::new(class));
+        catalogs.store = std::sync::Arc::new(catalogs.store.with_read_context(&ReadContext::new(class)));
         let result = match end {
             Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous).await,
             None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous).await,

@@ -11,7 +11,6 @@ use keyhome::LineageSecrets as KeyHomeSecrets;
 use rtdb_blob::error::Error as StorageError;
 use crate::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
-use crate::ObjectStore;
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;
 

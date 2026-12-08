@@ -13,7 +13,6 @@ use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
 use rtdb_observe::reclaim::ReclaimIncidents;
 use rtdb_store::{register::Db, directory::Registers, fork_upload::staging::ForkStaging};
 use rtdb_unit_store::{
-    ObjectStore,
     cache::BufferPool,
     collection::CollectionRecords,
     crypt::{KeyService, StorageDomain, lineage_secrets::KeyHomeLineageSecrets},

@@ -29,7 +29,7 @@ Persisted partition metadata and scan ceilings check the separate signed 64-bit 
 The final layout supports IID branches, bounded recency cells, single-entity recency pages, and optional run-end encoded historical IIDs.
 Data page copies retain signed decimal precision and scale and preserve raw coefficients under the merged field schema.
 They reject parameter relabeling and check physical coefficient width without imposing ordinary writer precision limits on stored cells.
-Data and metadata files are published through `ObjectStore::put_file` before a notification is returned.
+Data and metadata files are published as sealed units through `UnitStore::put_unit_file` before a notification is returned.
 Repeated publication accepts only identical bytes at an existing object key.
 An upload in progress must finish before the job's temporary files are released.
 Publication errors retain the storage anomaly's category, code, message, and context, and add the requested relative object key and `put_file` operation.

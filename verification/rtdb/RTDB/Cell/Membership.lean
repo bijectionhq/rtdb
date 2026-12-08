@@ -94,11 +94,11 @@ def renew {Tag : Type} (ttl now : Int) : Presence Tag → Outcome Tag → Presen
   | .active tag expiresAt, outcome => answered ttl now (.active tag expiresAt) outcome
   | .lapsed since lastTag, outcome => answered ttl now (.lapsed since lastTag) outcome
 
-/-- A conditional write applies only over the tag it expects (`Condition::Matches`, or `Condition::Absent`). -/
+/-- A conditional write applies only over the tag it expects (a register `cas` over the observed tag, or over none). -/
 def casApplies {Tag : Type} [DecidableEq Tag] (current expected : Option Tag) : Bool :=
   decide (current = expected)
 
-/-- A conditional write's reply: `PutOutcome::{Applied, Conflict}`, or a store error. -/
+/-- A conditional write's reply: `CasOutcome::{Applied, Conflict}`, or a store error. -/
 inductive Cas (Tag : Type) where
   | applied (tag : Tag)
   | conflict

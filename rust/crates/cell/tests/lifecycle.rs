@@ -4,7 +4,6 @@
 #[allow(dead_code)]
 mod support;
 
-use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use support::cell::*;
 

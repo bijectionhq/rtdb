@@ -13,9 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 
 use crate::passthrough::{Passthrough, Register, framed, unframed};
-use rtdb_store::{Condition, ObjectRead, PutOutcome, Tag, UploadStaging};
+use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
+use rtdb_store::ObjectRead;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
-use crate::ObjectStore;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -124,11 +124,11 @@ impl Manifest {
     /// Replaces `observed` with `bytes`, creating the manifest when `observed` found none; false if another writer
     /// changed it first.
     async fn swap(&self, store: &UnitStore, observed: &Observed, bytes: Bytes) -> Result<bool> {
-        let condition = match &observed.tag {
-            None => Condition::Absent,
-            Some(tag) => Condition::Matches(tag.clone()),
-        };
-        Ok(matches!(store.put_if(&self.key()?, bytes, condition, UploadStaging::Plain).await?, PutOutcome::Applied(_)))
+        let key = self.key()?;
+        Ok(match &observed.tag {
+            None => matches!(store.create(&key, bytes).await?, CreateOutcome::Created(_)),
+            Some(tag) => matches!(store.replace(&key, tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+        })
     }
 
     /// Whether the manifest still holds what `observed` read.

@@ -11,7 +11,6 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
 use logkeeper_contract::Lsn;
-use rtdb_unit_store::ObjectStore;
 use rtdb_tx::transact::{
     Decision, TransactState, TransactionRecord,
 };
@@ -532,10 +531,7 @@ impl WriterCore {
         self.assign_follower(owner).await?;
         let target_head = self.follower_state(owner)?.head;
         let mut catalogs = self.catalogs.clone();
-        catalogs.store = rtdb_unit_store::with_read_context(
-            &catalogs.store,
-            &rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay),
-        );
+        catalogs.store = Arc::new(catalogs.store.with_read_context(&rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay)));
         let mut follower = match &self.seat.opening_root {
             Some(root) => rtdb_tx::follower::Follower::from_cold(
                 root,

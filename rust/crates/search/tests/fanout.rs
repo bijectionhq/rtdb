@@ -14,7 +14,7 @@ use rtdb_format::{
 };
 use rtdb_search::{SearchReceipt, SearchSpec, build_packed_search_tree, read_term_postings};
 use rtdb_text::Analyzer;
-use rtdb_unit_store::{ObjectStore, cache::BufferPool};
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     id::Iid,
     ordered::StructFields,

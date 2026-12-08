@@ -426,7 +426,6 @@ mod tests {
         transact::{CatalogEffect, Declaration, Effects, RowEffect, Window},
         transaction_api::TIMED_TRANSACT,
     };
-    use rtdb_unit_store::ObjectStore;
     use rtdb_value::id::{EntityId, TableRef};
 
     use super::*;

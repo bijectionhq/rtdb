@@ -1,5 +1,4 @@
 use super::super::{collection::Disposal, reach::BranchWalk};
-use rtdb_store::ObjectStore as _;
 use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};
 use rtdb_unit_store::collection::{CollectionRecords, RegisteredRoot};
 use rtdb_fold_persisted::catalog::root_ref;

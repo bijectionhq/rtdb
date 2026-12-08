@@ -1,6 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::TryStreamExt;
-use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};
 
@@ -3011,7 +3010,7 @@ async fn a_disposal_that_fails_part_way_completes_on_the_next_dispose_and_a_thir
 }
 
 async fn stored_keys(cell: &Cell) -> std::collections::BTreeSet<rtdb_blob::key::ObjectKey> {
-    rtdb_store::ObjectStore::list(cell.store.as_ref(), None).await.unwrap().into_iter().map(|object| object.key).collect()
+    cell.store.list(None).await.unwrap().into_iter().map(|object| object.key).collect()
 }
 
 #[tokio::test]

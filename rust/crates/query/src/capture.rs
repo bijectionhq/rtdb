@@ -288,7 +288,6 @@ mod tests {
     use rtdb_fold_persisted::HeadState;
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_fold_persisted::catalog::PageCache;
-    use rtdb_unit_store::ObjectStore;
 
     fn sample_read() -> (Read, Arc<BufferPool>) {
         let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());

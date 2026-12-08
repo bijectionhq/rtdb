@@ -1,13 +1,7 @@
-use crate::unit_store::UnitStore;
-use std::{ops::Range, path::Path, sync::Arc};
+use std::{ops::Range, sync::Arc};
 
-use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_columnar::page_layout::ObjectForm;
-use crate::unit_name::UnitName;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-
-use crate::ReservedReads;
 
 /// What a unit write stored: the SHA-256 digest of the bytes stored, the plaintext length readers address, and the
 /// publication keyring object those bytes are sealed as, which is `None` for a store that does not seal.
@@ -63,35 +57,6 @@ pub struct ScanRead {
     pub version: Option<rtdb_value::position::PhysicalObjectVersion>,
     pub ranges: Vec<ScanRange>,
     pub query_memory: Option<Arc<rtdb_budget::memory::MemoryBudget>>,
-}
-
-pub type ScanSink = Box<dyn FnMut(Range<u64>, RetainedBytes) -> Result<()> + Send>;
-
-pub struct ScanFetch {
-    pub key: ObjectKey,
-    pub length: u64,
-    pub version: Option<rtdb_value::position::PhysicalObjectVersion>,
-    pub range: Range<u64>,
-    pub ends: Vec<u64>,
-    pub reservation: ReadReservation,
-}
-
-impl ScanFetch {
-    pub fn validate(&self) -> Result<()> {
-        self.reservation.check_range(&self.range)?;
-        if self.range.end > self.length {
-            return Err(Error::InvalidRange { key: self.key.to_string(), start: self.range.start, end: self.range.end, length: self.length });
-        }
-        let mut start = self.range.start;
-        for end in &self.ends {
-            if *end <= start || *end > self.range.end {
-                return Err(Error::Task("Scan fetch has an invalid frame boundary".into()));
-            }
-            start = *end;
-        }
-        if start != self.range.end { return Err(Error::Task("Scan fetch does not cover its range".into())); }
-        Ok(())
-    }
 }
 
 impl ReadReservation {
@@ -198,37 +163,6 @@ impl RetainedBytes {
         self.bytes = self.bytes.slice(bytes..);
         self
     }
-}
-
-#[async_trait]
-pub trait ObjectStore: ReservedReads {
-    /// Publishes the unit `name`: a data file, catalog page or derived artefact, laid out in pages as `form` declares.
-    /// A sealing store seals it first; a leaf stores the bytes as given.
-    async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit>;
-    async fn put_unit_file(&self, name: &UnitName, form: ObjectForm, source: &Path) -> Result<StoredUnit>;
-    async fn put_unit_scratch(&self, name: &UnitName, form: ObjectForm, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {
-        let bytes = source.read_all().map_err(|error| Error::io(source.path(), error))?;
-        self.put_unit(name, form, Bytes::from(bytes)).await
-    }
-    /// Returns a view of this unit store whose reads run under `source` instead of task-locals
-    /// (Pass G §3.2).
-    fn bind_unit_read_context(&self, _source: &crate::ReadContextSource) -> Option<Arc<UnitStore>> {
-        None
-    }
-}
-
-/// Returns `store` bound to an explicit [`crate::ReadContext`], or `store` unchanged if the leaf
-/// does not use an [`crate::IoRegion`] or [`rtdb_blob::BlobStore`].
-pub fn with_read_context(store: &Arc<UnitStore>, ctx: &crate::ReadContext) -> Arc<UnitStore> {
-    with_read_context_source(store, &crate::ReadContextSource::fixed(ctx.clone()))
-}
-
-/// Returns `store` bound to an explicit [`crate::ReadContextSource`].
-pub fn with_read_context_source(
-    store: &Arc<UnitStore>,
-    source: &crate::ReadContextSource,
-) -> Arc<UnitStore> {
-    store.bind_unit_read_context(source).unwrap_or_else(|| Arc::clone(store))
 }
 
 pub fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Range<usize>> {

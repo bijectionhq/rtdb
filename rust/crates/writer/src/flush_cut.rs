@@ -17,7 +17,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::{ObjectStore, StoredUnit};
+use rtdb_unit_store::StoredUnit;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
@@ -420,7 +420,6 @@ fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use super::*;
 

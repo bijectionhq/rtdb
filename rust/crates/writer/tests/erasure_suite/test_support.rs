@@ -1,6 +1,5 @@
 //! The erasure unit tests' cell: a head register, a domain store and key service, and a clock the test moves.
 
-use rtdb_store::ObjectStore as _;
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use logkeeper_contract::Lsn;
@@ -13,7 +12,7 @@ use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::placed_roots::{ForkCut};
+use rtdb_fold_persisted::placed_roots::ForkCut;
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 
 use super::cell_logs::CellLogs;

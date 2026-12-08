@@ -23,7 +23,7 @@ use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::{HeldView, ObjectStore, ReadContext, ReadReservation, RetainedBytes};
+use rtdb_unit_store::{HeldView, ReadContext, ReadReservation, RetainedBytes};
 use rtdb_value::{error::{BusyKind, Kind, Result}, time::EventOp, id::{Iid, StatsSeed, TableRef}, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
@@ -485,7 +485,7 @@ impl CompactionExecutor for SegmentCompactor {
         let view = HeldView::new(snapshot.clone());
         let read_ctx = ReadContext::foreground().with_held_view(view);
         let mut executor = self.clone();
-        executor.store = rtdb_unit_store::with_read_context(&executor.store, &read_ctx);
+        executor.store = Arc::new(executor.store.with_read_context(&read_ctx));
         let job = job.clone();
         let cancellation = cancellation.child_token();
         let _cancel_on_drop = cancellation.clone().drop_guard();
@@ -800,9 +800,7 @@ impl MergeOutput {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
     use super::*;
-    use rtdb_unit_store::ReservedReads;
     use rtdb_unit_store::artefact_io::create_file;
     use rtdb_format::event::StoredOperation;
     use rtdb_format::event::StoredEvent;
