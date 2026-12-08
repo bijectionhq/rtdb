@@ -19,7 +19,8 @@ fn search_err(msg: &str) -> Anomaly {
     Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
 }
 
-fn vector_component(view: rtdb_value::list_value::ListView<'_>, index: usize) -> Result<f64> {
+/// Component `index` of a `cosine_distance` operand, as the kernel reads it: a finite number.
+pub fn vector_component(view: rtdb_value::list_value::ListView<'_>, index: usize) -> Result<f64> {
     let val = match view {
         rtdb_value::list_value::ListView::Values(values) => {
             rtdb_value::numeric::number(&values[index])
@@ -29,6 +30,48 @@ fn vector_component(view: rtdb_value::list_value::ListView<'_>, index: usize) ->
     val.filter(|v| v.is_finite()).ok_or_else(|| {
         Anomaly::incorrect("rtdb.vector/component", "Vector components must be finite numbers")
     })
+}
+
+/// The one `cosine_distance` kernel over two operands of `len` components each, read through `left` and `right`:
+/// each side is scaled by its largest magnitude, and a zero side is refused. Side-index readers rank with it so
+/// their bounds are the rows' exact order keys (Pass K K-31).
+pub fn cosine_distance_with(
+    len: usize,
+    left: impl Fn(usize) -> Result<f64>,
+    right: impl Fn(usize) -> Result<f64>,
+) -> Result<f64> {
+    let mut left_scale = 0.0f64;
+    for i in 0..len {
+        left_scale = left_scale.max(left(i)?.abs());
+    }
+    if left_scale == 0.0 {
+        return Err(Anomaly::incorrect(
+            "rtdb.vector/zero-norm",
+            "Cosine distance requires a nonzero vector",
+        ));
+    }
+    let mut right_scale = 0.0f64;
+    for i in 0..len {
+        right_scale = right_scale.max(right(i)?.abs());
+    }
+    if right_scale == 0.0 {
+        return Err(Anomaly::incorrect(
+            "rtdb.vector/zero-norm",
+            "Cosine distance requires a nonzero vector",
+        ));
+    }
+    let mut dot = 0.0f64;
+    let mut norm_a = 0.0f64;
+    let mut norm_b = 0.0f64;
+    for i in 0..len {
+        let x = left(i)? / left_scale;
+        let y = right(i)? / right_scale;
+        dot += x * y;
+        norm_a += x * x;
+        norm_b += y * y;
+    }
+    let similarity = dot / (norm_a * norm_b).sqrt();
+    Ok(1.0 - similarity.clamp(-1.0, 1.0))
 }
 
 fn eval_cosine_distance(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -47,38 +90,8 @@ fn eval_cosine_distance(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value>
             format!("Cosine distance requires equal non-empty dimensions: {} vs {}", va.len(), vb.len()),
         ));
     }
-    let mut left_scale = 0.0f64;
-    for i in 0..va.len() {
-        left_scale = left_scale.max(vector_component(va, i)?.abs());
-    }
-    if left_scale == 0.0 {
-        return Err(Anomaly::incorrect(
-            "rtdb.vector/zero-norm",
-            "Cosine distance requires a nonzero vector",
-        ));
-    }
-    let mut right_scale = 0.0f64;
-    for i in 0..vb.len() {
-        right_scale = right_scale.max(vector_component(vb, i)?.abs());
-    }
-    if right_scale == 0.0 {
-        return Err(Anomaly::incorrect(
-            "rtdb.vector/zero-norm",
-            "Cosine distance requires a nonzero vector",
-        ));
-    }
-    let mut dot = 0.0f64;
-    let mut norm_a = 0.0f64;
-    let mut norm_b = 0.0f64;
-    for i in 0..va.len() {
-        let x = vector_component(va, i)? / left_scale;
-        let y = vector_component(vb, i)? / right_scale;
-        dot += x * y;
-        norm_a += x * x;
-        norm_b += y * y;
-    }
-    let similarity = dot / (norm_a * norm_b).sqrt();
-    Ok(Value::F64(1.0 - similarity.clamp(-1.0, 1.0)))
+    let distance = cosine_distance_with(va.len(), |i| vector_component(va, i), |i| vector_component(vb, i))?;
+    Ok(Value::F64(distance))
 }
 
 fn eval_cosine_distance_f32(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
