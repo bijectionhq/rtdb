@@ -10,7 +10,9 @@ use std::{cmp::Ordering, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::model::{ColumnType, MAX_FILTER_TERMS, MAX_PLACES, Row, TableDef, TableName, ValidTime, Value, family_of, row_key};
+use rtdb_format::place::{family_of, row_key};
+
+use super::model::{ColumnType, MAX_FILTER_TERMS, MAX_PLACES, Row, TableDef, TableName, ValidTime, Value};
 
 /// A column a predicate or an order names. `_place` is not one: places are selected by [`Predicate::places`] alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

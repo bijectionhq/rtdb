@@ -9,7 +9,8 @@ use sha2::{Digest as _, Sha256};
 
 use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Cut, Digest, DatabaseId}};
 
-use crate::typed::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue, row_key}};
+use crate::typed::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue}};
+use rtdb_format::place::row_key;
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
 /// seal needs.

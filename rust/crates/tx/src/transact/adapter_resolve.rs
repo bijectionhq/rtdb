@@ -373,7 +373,7 @@ fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predicate, since
     keys.extend(in_families.into_iter().flatten()
         .filter_map(|(key, _)| index::split_changes_key(key))
         .filter(|(_, position, _)| *position > since.0)
-        .map(|(place, _, id)| typed::row_key(&place, id)));
+        .map(|(place, _, id)| rtdb_format::place::row_key(&place, id)));
     Ok(keys)
 }
 

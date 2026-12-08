@@ -324,7 +324,7 @@ impl Selection {
     pub fn admits(&self, place: &[u8]) -> bool {
         (self.places.is_empty() && self.families.is_empty())
             || self.places.contains(place)
-            || self.families.contains(rtdb_tx::typed::model::family_of(place))
+            || self.families.contains(rtdb_format::place::family_of(place))
     }
 }
 

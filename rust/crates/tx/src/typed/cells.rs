@@ -143,7 +143,7 @@ pub fn written_position(cells: &StructFields<Stored>) -> Option<u64> {
 /// column the version predates reads its backfill, and every other column the version's own cell.
 pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>) -> Result<Row> {
     let def = &defined.def;
-    let (keyed, id) = super::model::split_key(key).ok_or_else(|| invalid(format!("A row of {} has no place in its key", def.table)))?;
+    let (keyed, id) = rtdb_format::place::split_key(key).ok_or_else(|| invalid(format!("A row of {} has no place in its key", def.table)))?;
     let place = match cells.get(PLACE) {
         Some(Stored::Binary(place)) if place.as_slice() == keyed => place.clone(),
         _ => return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table))),
@@ -316,7 +316,7 @@ mod tests {
     }
 
     fn read(defined: &Defined, stored: &StructFields<Stored>) -> BTreeMap<String, Value> {
-        let key = super::super::model::row_key(b"p", b"k");
+        let key = rtdb_format::place::row_key(b"p", b"k");
         self::row(defined, &key, interval(&defined.def, ValidTime { from: 10, to: None }).unwrap(), stored).unwrap().columns
     }
 

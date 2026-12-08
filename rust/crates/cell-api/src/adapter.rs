@@ -104,7 +104,7 @@ pub async fn project_typed_changes(
         for touch in touches {
             if touch.at <= read.after || touch.at > through || !touch.visible || touch.withheld { continue; }
             // A typed row's storage key names its place and id.
-            let (place, id) = rtdb_tx::typed::model::split_key(&touch.key).ok_or_else(incomplete)?;
+            let (place, id) = rtdb_format::place::split_key(&touch.key).ok_or_else(incomplete)?;
             let row = match &touch.change {
                 AdapterChange::Put { cells, valid } => {
                     let row = rtdb_tx::typed::cells::row(def, &touch.key, *valid, cells).map_err(|_| incomplete())?;

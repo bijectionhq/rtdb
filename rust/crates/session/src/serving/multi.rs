@@ -2423,7 +2423,7 @@ mod tests {
             panic!("no restore lies under the cursor")
         };
         assert_eq!(through, second.basis.position());
-        let key = rtdb_tx::typed::model::row_key(b"public", b"k");
+        let key = rtdb_format::place::row_key(b"public", b"k");
         let texts = touches.iter().map(|touch| match &touch.change {
             AdapterChange::Put { cells, .. } => (touch.at, touch.key.clone(), cells.get("text").cloned()),
             other => panic!("only puts: {other:?}"),
@@ -2513,7 +2513,7 @@ mod tests {
         };
         assert_eq!(
             touches.iter().map(|touch| (touch.at, touch.key.clone(), matches!(touch.change, AdapterChange::Put { .. }))).collect::<Vec<_>>(),
-            vec![(kept_put, rtdb_tx::typed::model::row_key(b"public", b"kept"), true)],
+            vec![(kept_put, rtdb_format::place::row_key(b"public", b"kept"), true)],
         );
     }
 

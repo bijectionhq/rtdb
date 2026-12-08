@@ -29,11 +29,12 @@
 
 use std::collections::BTreeSet;
 
+use rtdb_format::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
 
 use super::{
     filter::{Column, Compare, Filter, Predicate},
-    model::{IndexKind, Row, TableDef, TableName, Value, family_of, row_key, split_key},
+    model::{IndexKind, Row, TableDef, TableName, Value},
 };
 
 /// One index a typed table keeps.

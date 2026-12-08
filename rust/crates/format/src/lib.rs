@@ -3,6 +3,7 @@ pub mod bloom;
 pub mod catalog;
 pub mod catalog_time;
 pub mod census;
+pub mod place;
 pub mod columns;
 pub mod config;
 pub mod batch;

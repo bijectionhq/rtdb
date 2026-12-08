@@ -38,7 +38,7 @@ async fn stored_rows(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>
 /// The adapter rows holding a value that `database` reads at `cut`, as (id, value).
 async fn adapter_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, Vec<u8>)> {
     stored_rows_at(database, cut).await.into_iter().filter_map(|(key, cells)| {
-        let (_, id) = rtdb_tx::typed::model::split_key(&key)?;
+        let (_, id) = rtdb_format::place::split_key(&key)?;
         let Some(Value::Binary(value)) = cells.get("value") else { return None; };
         Some((id.to_vec(), value.clone()))
     }).collect()
