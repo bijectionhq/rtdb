@@ -538,22 +538,6 @@ impl Home {
         self.log.census_fence().await
     }
 
-    /// Adds the global records among `frames`, committed frames of home's own stream read from the log, to those home
-    /// ships (V6), so a shard whose applied global records lie below them still receives them after home resumed.
-    pub fn restore_globals(&self, frames: &[CommittedFrame]) {
-        let mut ordered: Vec<(Version, Record, rtdb_history::Entry)> = frames.iter()
-            .map(|frame| (frame.version, frame.record.clone(), frame.sections.clone())).collect();
-        ordered.sort_by_key(|(version, ..)| *version);
-        let mut state = self.lock();
-        let mut globals: BTreeMap<Version, GlobalRecord> = state.globals.drain(..).map(|global| (global.version, global)).collect();
-        for (version, record, sections) in ordered {
-            if ships_to_shards(&record, &sections) {
-                globals.entry(version).or_insert(GlobalRecord { version, record, sections });
-            }
-        }
-        state.globals = globals.into_values().collect();
-    }
-
     /// The placement map as of home's committed global records.
     pub fn placement(&self) -> ShardPlacement { self.lock().meta.shard_placement().clone() }
 

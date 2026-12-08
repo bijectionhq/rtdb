@@ -2417,3 +2417,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   2. `verification/rtdb/RTDB/Writer/Sequencer.lean` (`request.lead` at lines 194 and 308; `GrantRequest` loses `lead`, `assign` is applied to `none`), `verification/rtdb/link/areas/system_time/{Equivalences.lean,controls.json}` (`.explicit`, `lean_interprets_a_hint_as_an_explicit_time`), and the Lean reference trace `verification/traces/temporal.tsv`: its seven `explicit` time cases are no longer run (`system_time/trace_tests.rs` skips the kind and asserts 9 cases); regenerate it without them and restore the case count there.
 - maps-to: SHARD-v1 §5 (system time is the grant's, from the keepers' witness; no client names a time).
 - mutation-controls: `shells/funded-clock-range.json` forbid `the writer's grant asks carry no explicit time and no lead` with mutants that put `TimeReq::Explicit` and a `lead` field back.
+
+## `Home::restore_globals` deleted (RT-C)
+
+- status: open (proof-text re-point only; behaviour-neutral).
+- cause: it had no caller anywhere in the repository; a resumed home's shipped list is `HomeResume::of_frames`'s `globals` (and a shard's `topology::global_records`).
+- files: the `SHARD-v1 V6: home's own timed write ...` entry above names `Home::restore_globals` in its files and in obligation (d): read "`HomeResume::of_frames`" alone; `verification/rtdb/TRACE.md` and the `RTDB.Multi.TimedGlobal` text that cite it, if any, likewise.
+- maps-to: SHARD-v1 V6.
+- mutation-controls: `shells/home-resume.json` forbid `a resumed home rebuilds its shipped globals only from its log's frames, never by a later restore`, with a mutant that puts the function back.

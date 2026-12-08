@@ -1651,6 +1651,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_resumed_home_has_no_second_way_to_rebuild_its_shipped_globals(self):
+        self.check_forbidden_replacements(
+            "home-resume", "a resumed home rebuilds its shipped globals only from its log's frames, never by a later restore",
+            "    /// The placement map as of home's committed global records.\n",
+            ("    pub fn restore_globals(&self, _frames: &[CommittedFrame]) {}\n\n    /// The placement map as of home's committed global records.\n",),
+        )
+
     def test_a_refused_batch_s_versions_are_holes_at_once_and_a_lost_one_s_at_the_next_frame(self):
         shell = "refused-holes"
         for law, original, replacement in (
