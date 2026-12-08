@@ -55,18 +55,8 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
-rcgen = "=0.14.10"
 rtdb-unit-store.workspace = true
-rtdb-adapter-api.workspace = true
-rtdb-cell-api.workspace = true
-rtdb-data-api.workspace = true
-logkeeper-contract = { workspace = true }
-logkeeper-testkit = { workspace = true }
-hyper-util = { version = "=0.1.18", features = ["tokio"] }
-tower = { version = "=0.5.3", features = ["util"] }
 tokio = { workspace = true, features = ["test-util"] }
-rtdb-flight-sql = { path = ".", features = ["multi"] }
-rtdb-testkit.workspace = true
 
 [lints]
 workspace = true

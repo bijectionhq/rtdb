@@ -1788,10 +1788,15 @@ mod tests {
         }
     }
 
+    struct LocalTestCell {
+        _lease: Arc<rtdb_keys::memory::ManualLeaseClock>,
+        _world: Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>>,
+    }
+
     /// A session on `xtdb`, a Multi writer placed on an in-memory test cell, which the caller keeps alive with the session.
-    async fn test_frontend() -> (ProtocolSession<rtdb_session::node_runtime::Node>, rtdb_session::node_runtime::NodeDriver, rtdb_testkit::placed::TestCell) {
+    async fn test_frontend() -> (ProtocolSession<rtdb_session::node_runtime::Node>, rtdb_session::node_runtime::NodeDriver, LocalTestCell) {
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_effects::WallClock;
+        use std::time::Duration;
 
         struct Services;
         #[async_trait::async_trait]
@@ -1806,25 +1811,146 @@ mod tests {
             }
         }
 
+        struct NoneFollowed;
+        impl rtdb_fold_persisted::catalog::roots::FollowedSuccessors for NoneFollowed {
+            fn of(&self, _: &rtdb_fold_persisted::meta::FoldMeta) -> Arc<dyn rtdb_fold_persisted::catalog::Successors> {
+                Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)
+            }
+        }
+
+        struct NoopCollection;
+        #[async_trait::async_trait]
+        impl rtdb_writer::Collection for NoopCollection {
+            async fn dispose(
+                &self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::PoolLog, _: rtdb_store::directory::log_ended::LogEnded,
+            ) -> Result<rtdb_writer::domain::DisposalStep> {
+                Ok(rtdb_writer::domain::DisposalStep::Gone)
+            }
+            async fn collect_parked(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::PoolLog, _: uuid::Uuid) -> Result<()> { Ok(()) }
+            async fn close_fork_edge(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::DatabaseLog, _: uuid::Uuid) -> Result<()> { Ok(()) }
+            async fn audit(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::KeeperTime, _: uuid::Uuid) -> Result<()> { Ok(()) }
+            async fn page_unfinished_drop(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::KeeperTime, _: uuid::Uuid, _: Option<rtdb_value::timestamp::Timestamp>) {}
+            async fn page_unread_suspension(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::KeeperTime, _: uuid::Uuid, _: u64, _: rtdb_value::timestamp::Timestamp) {}
+            async fn collect(
+                &self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::DatabaseLog,
+                _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+            ) -> Result<()> { Ok(()) }
+            async fn run_erasures(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::KeeperTime, _: uuid::Uuid) -> Result<()> { Ok(()) }
+            fn followed_successors(
+                &self, _: Arc<dyn rtdb_unit_store::ObjectStore>, _: rtdb_unit_store::unit_store::UnitStore, _: uuid::Uuid,
+            ) -> Arc<dyn rtdb_fold_persisted::catalog::roots::FollowedSuccessors> {
+                Arc::new(NoneFollowed)
+            }
+            fn successors_through(
+                &self, _: Arc<dyn rtdb_unit_store::ObjectStore>, _: rtdb_unit_store::unit_store::UnitStore, _: uuid::Uuid, _: &[uuid::Uuid],
+            ) -> Arc<dyn rtdb_fold_persisted::catalog::Successors> {
+                Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)
+            }
+        }
+
         let fixtures = Arc::new(Services);
         let auth = rtdb_auth::Authenticator::open(
             rtdb_auth::AuthConfig::SingleRootUser { password: None },
             MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), fixtures.clone(),
         ).await.unwrap();
         let identity = auth.authenticate_trusted("xtdb").unwrap();
-        let services = rtdb_testkit::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth, fixtures);
-        let (node, driver) = rtdb_testkit::node::open(rtdb_session::node_runtime::NodeOptions::default(), services).await.unwrap();
-        let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(rtdb_effects::system::wall().now().as_micros())));
+        let services = rtdb_session::node_runtime::NodeServices {
+            cpu: None,
+            entropy: Some(rtdb_effects::system::entropy()),
+            monotonic: rtdb_effects::system::monotonic(),
+            clock: rtdb_effects::system::wall(),
+            transaction_authorization: Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())),
+            catalog_users: auth,
+            catalog_metrics: fixtures,
+            execution_observer: None,
+            tracer: None,
+            scan_fragmenter: None,
+            side_indexes: Arc::new(rtdb_query::SideIndexes::default()),
+        };
+        let node_options = rtdb_session::node_runtime::NodeOptions::default();
+        let node_memory = MemoryBudget::new(node_options.execution_memory_bytes);
+        let assembly = rtdb_session::node_runtime::RuntimeAssembly {
+            write_resolver: |input| Arc::new(rtdb_resolve::SqlResolve::new(rtdb_resolve::ResolveContext {
+                database: input.database,
+                storage: Arc::clone(input.files.engine_files()),
+                memory: input.memory,
+                query_options: input.query_options,
+                side_indexes: input.side_indexes,
+                cancellation: input.cancellation,
+                default_tz: input.default_timezone,
+                authorization: input.authorization,
+                execution_observer: input.execution_observer,
+                tracer: input.tracer,
+            })),
+        };
+        let (node, driver) = rtdb_session::node_runtime::Node::open_with_memory(node_options, services, node_memory, assembly).await.unwrap();
+
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let cell_memory = MemoryBudget::new(64 << 20);
+        let domain_options = rtdb_writer::DomainOptions {
+            monotonic: rtdb_effects::system::monotonic(),
+            wall: rtdb_effects::system::wall(),
+            limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
+            fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
+            flush_max_age: Duration::from_secs(60),
+            cache_bytes: 1 << 20,
+            memory: Arc::clone(&cell_memory),
+            buffer_bytes: 1 << 20,
+            disposal_pace: Duration::from_secs(5 * 60),
+            derived_kinds: Default::default(),
+            read_cache: None,
+            plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
+            lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
+            erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
+            erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+            adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
+        };
+        let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).await.expect("a key home in memory opens");
+        let keys = Arc::new(rtdb_keys::memory::LocalKeyService::default());
+        let storage = rtdb_writer::DomainStorage::new(
+            rtdb_unit_store::crypt::StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, domain_options,
+            Arc::new(NoopCollection),
+        ).unwrap().with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
+        let world = logkeeper_testkit::MemoryLog::world(Duration::from_millis(100));
+        {
+            let mut guard = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.set_time(0);
+            guard.skew(logkeeper_contract::KeeperId(1), 0);
+            guard.skew(logkeeper_contract::KeeperId(2), 1);
+            guard.skew(logkeeper_contract::KeeperId(3), 0);
+        }
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let scope = logkeeper_contract::Scope {
+            cell: logkeeper_contract::CellId::new("cell").expect("cell"),
+            pool: logkeeper_contract::PoolId::new("pool").expect("pool"),
+        };
+        let limits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
         let database = uuid::Uuid::from_u128(0x5047_5749_5245);
-        cell.create(database).await;
-        let multi = Arc::new(rtdb_session::serving::Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(database, 1).await), Arc::clone(&cell.memory)));
+        let handle = Arc::new(logkeeper_testkit::MemoryLog::handle(
+            &world, [1; 32], logkeeper_contract::NodeId(1), scope.cell.clone(), scope.pool.clone(), storage.parent_roots(),
+        ));
+        let log = rtdb_log::DatabaseLog::open(handle, verifier, limits, &scope, database);
+        let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), database, &cold).await.unwrap();
+        let created = log.create(cold.root.clone()).await.unwrap();
+        let logkeeper_contract::Sealed::Hot { head, writer } = log.heads
+            .seal(&log.db, created.version, logkeeper_contract::Next::Hot { checkpoint: None }).await.unwrap()
+        else { panic!("expected Hot seal") };
+        let won = rtdb_fold_persisted::placed_roots::recovery::Won { log, writer, version: head.version, root: cold, tail: Vec::new() };
+        let writer_handle = storage.writer_database(database).await.unwrap();
+        writer_handle.open_writer(won).await.unwrap();
+
+        let multi = Arc::new(rtdb_session::serving::Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(writer_handle), cell_memory));
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = rtdb_cell::PlacementAt { database, version: 1, segment: 0 };
         node.attach_multi("xtdb".to_owned(), multi, placement, permit).await.unwrap();
         let session = node.session("xtdb", identity).unwrap();
         let startup = Startup { parameters: BTreeMap::new(), gateway_listener: false, database_id: *database.as_bytes(), _reservation: node.memory().reserve(0).unwrap() };
         let frontend = ProtocolSession::new(session, node, Arc::new(ServerConfig::default()), startup, Arc::new(CancellationSlot::default()));
-        (frontend, driver, cell)
+        (frontend, driver, LocalTestCell { _lease: lease, _world: world })
     }
 
     #[tokio::test]

@@ -16,11 +16,11 @@ use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
 #[path = "flight/adapter.rs"]
 mod adapter;
 
-#[path = "support/multi.rs"]
+#[path = "flight_support/multi.rs"]
 mod support;
 use support::{DEFAULT_DATABASE, ManualClock, Metrics, NoHttp, Running, TickClock};
 
-#[path = "support/client.rs"]
+#[path = "flight_support/client.rs"]
 mod flight_client;
 use flight_client::Client;
 
