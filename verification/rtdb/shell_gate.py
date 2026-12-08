@@ -2089,6 +2089,78 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_stage_one_runtime_routes_each_write_and_splits_merges_and_parks_through_roots(self):
+        shell = "shard-runtime"
+        law0 = 'a request answered Moved is routed again at most REROUTES times'
+        law1 = 'only a Moved answer under the bound is routed again; every other answer is the reply'
+        law2 = 'a moved request is routed again only once the writer caught up on the placement map'
+        law3 = "routing sends a home-only operation to home and every other to its anchor's owner by home's committed map"
+        law4 = 'dispatch routes by that owner'
+        law5 = 'a writer answers Moved before applying a request its own map gives another shard, or a home-only one off home'
+        law6 = "a split's receiver opens from the giver's root at its frontier"
+        law7 = "the receiver's base is the giver's head taken before the Place"
+        law8 = 'the receiver is under its own catalog id and the moved places'
+        law9 = "the receiver adopts the giver's tail from the frontier"
+        law10 = 'the receiver flushes, the giver flushes again, and home publishes the root of roots'
+        law11 = "a park takes every writer other than home's and every listed root"
+        law12 = "a park's givers are every shard other than home"
+        law13 = 'start_shards opens every listed shard and every stream the log holds'
+        law14 = 'a shard that owns no place runs no writer'
+        law15 = "each shard opens from its listed root plus its stream's suffix"
+        law16 = 'a listed shard resumes its next root no earlier than the listed one'
+        law17 = 'a database of one shard builds no runtime'
+        law18 = 'home resumes after the newest version replay found on any stream'
+        law19 = 'run routes to the shard writers only while a runtime runs'
+        for law, original, replacement in (
+            (law0, 'pub const REROUTES: usize = 2;',
+             'pub const REROUTES: usize = usize::MAX;'),
+            (law1, 'if error.code == SHARD_MOVED && hops < REROUTES =>',
+             'if hops < REROUTES =>'),
+            (law1, 'moved.push(Job { request, hops: hops + 1, reply }),',
+             'moved.push(Job { request, hops, reply }),'),
+            (law2, 'match writer.catch_up().await {\n                Ok(()) =>',
+             'match Ok::<(), Anomaly>(()) {\n                Ok(()) =>'),
+            (law3, 'if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }',
+             'self.home.route(transact.anchor).shard'),
+            (law4, 'let shard = self.owner(&job.request);',
+             'let shard = ShardId::HOME;'),
+            (law5, 'if self.shard != ShardId::HOME && home_only(request) {',
+             'if false {'),
+            (law5, 'let owner = placement.owner(request.anchor);\n        if owner.shard != self.shard {',
+             'let owner = placement.owner(request.anchor);\n        if false {'),
+            (law6, '{ self.flush_shard(giver).await?.frontier };\n        let giving',
+             '{ Version(0) };\n        let giving'),
+            (law7, '.frontier };\n        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let base = giving.head().clone();\n        let handoff = split(&self.home, giving, receiver, places.clone()).await?;',
+             '.frontier };\n        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let handoff = split(&self.home, giving, receiver, places.clone()).await?;\n        let base = self.writers.get(&giver).ok_or_else(|| invalid("giver"))?.head().clone();'),
+            (law8, '.with_catalog_id(catalog_id(self.database, receiver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts(',
+             '.with_catalog_id(catalog_id(self.database, giver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts('),
+            (law9, '&handoff, &mut writer, frontier).await?;',
+             '&handoff, &mut writer, handoff.place).await?;'),
+            (law10, '        if giver != ShardId::HOME {\n            self.flush_shard(giver).await?;\n        }\n        self.publish().await?;\n        Ok(handoff)',
+             '        self.publish().await?;\n        Ok(handoff)'),
+            (law11, 'std::mem::take(&mut self.roots).into_values().collect();',
+             'self.roots.values().cloned().collect();'),
+            (law12, 'let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard != ShardId::HOME).collect();\n        // A giver whose frames',
+             'let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard == ShardId(1)).collect();\n        // A giver whose frames'),
+            (law13, '            opened.extend(self.state().streams.heads().map(|(ordinal, _)| ShardId(ordinal)));\n',
+             '            let _ = self.state().streams.heads();\n'),
+            (law13, '        opened.remove(&ShardId::HOME);\n',
+             '\n'),
+            (law14, 'for shard in opened {\n            let Some(epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else',
+             'for shard in opened {\n            let Some(epoch) = placement.epoch(shard) else'),
+            (law15, 'Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home_head, shard)',
+             'Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home_head, ShardId::HOME)'),
+            (law16, 'frames above it the replay skips at or below the frontier.\n                writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));',
+             'frames above it the replay skips at or below the frontier.\n                let _ = root;'),
+            (law17, 'if shards.get() == 1 {\n            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED,',
+             'if shards.get() == 0 {\n            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED,'),
+            (law18, 'streams.values().copied().max()',
+             'streams.get(&ShardId::HOME).copied()'),
+            (law19, 'let submission = if database.sharded.is_some() {',
+             'let submission = if true {'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_park_hand_back_resumes_today_s_writer_as_stream_zero_at_the_last_frame_s_offset(self):
         shell = "multi-replay"
         hand_back = ("a home-scope multiplexed replay hands back the aligned map at the highest version any stream holds, "

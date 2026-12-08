@@ -1,0 +1,59 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/lane.rs"
+      ],
+      "require": {
+        "a request answered Moved is routed again at most REROUTES times": "pub\\s*const\\s*REROUTES:\\s*usize\\s*=\\s*2;",
+        "only a Moved answer under the bound is routed again; every other answer is the reply": "Err\\(error\\)\\s*if\\s*error\\.code\\s*==\\s*SHARD_MOVED\\s*\\&\\&\\s*hops\\s*<\\s*REROUTES\\s*=>\\s*moved\\.push\\(Job\\s*\\{\\s*request,\\s*hops:\\s*hops\\s*\\+\\s*1,\\s*reply\\s*\\}\\),\\s*result\\s*=>\\s*reply\\.send\\(result\\),",
+        "a moved request is routed again only once the writer caught up on the placement map": "match\\s*writer\\.catch_up\\(\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*moved\\.into_iter\\(\\)\\.for_each\\(\\|job\\|\\s*routes\\.dispatch\\(job\\)\\),",
+        "routing sends a home-only operation to home and every other to its anchor's owner by home's committed map": "if\\s*home_only\\(transact\\)\\s*\\{\\s*ShardId::HOME\\s*\\}\\s*else\\s*\\{\\s*self\\.home\\.route\\(transact\\.anchor\\)\\.shard\\s*\\}",
+        "dispatch routes by that owner": "let\\s*shard\\s*=\\s*self\\.owner\\(\\&job\\.request\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "a writer answers Moved before applying a request its own map gives another shard, or a home-only one off home": "let\\s*owner\\s*=\\s*placement\\.owner\\(request\\.anchor\\);\\s*if\\s*owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*owner\\.shard\\)\\);\\s*\\}\\s*if\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*home_only\\(request\\)\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*ShardId::HOME\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a split's receiver opens from the giver's root at its frontier": "pub\\s*async\\s*fn\\s*split\\(\\&mut\\s*self,\\s*giver:\\s*ShardId,\\s*receiver:\\s*ShardId,\\s*places:\\s*Vec<PlaceRange>\\)\\s*\\->\\s*Result<Handoff>\\s*\\{[\\s\\S]*?let\\s*frontier\\s*=\\s*if\\s*giver\\s*==\\s*ShardId::HOME\\s*\\{\\s*self\\.publish\\(\\)\\.await\\?\\.frontier\\s*\\}\\s*else\\s*\\{\\s*self\\.flush_shard\\(giver\\)\\.await\\?\\.frontier\\s*\\};\\s*let\\s*giving",
+        "the receiver's base is the giver's head taken before the Place": "pub\\s*async\\s*fn\\s*split\\(\\&mut\\s*self,\\s*giver:\\s*ShardId,\\s*receiver:\\s*ShardId,\\s*places:\\s*Vec<PlaceRange>\\)\\s*\\->\\s*Result<Handoff>\\s*\\{[\\s\\S]*?let\\s*base\\s*=\\s*giving\\.head\\(\\)\\.clone\\(\\);\\s*let\\s*handoff\\s*=\\s*split\\(\\&self\\.home,\\s*giving,\\s*receiver,\\s*places\\.clone\\(\\)\\)\\.await\\?;",
+        "the receiver is under its own catalog id and the moved places": "pub\\s*async\\s*fn\\s*split\\(\\&mut\\s*self,\\s*giver:\\s*ShardId,\\s*receiver:\\s*ShardId,\\s*places:\\s*Vec<PlaceRange>\\)\\s*\\->\\s*Result<Handoff>\\s*\\{[\\s\\S]*?\\.with_catalog_id\\(catalog_id\\(self\\.database,\\s*receiver\\)\\)\\s*\\.with_places\\(Some\\(places\\)\\)\\?\\s*\\.with_shard_roots\\(Vec::new\\(\\)\\)\\?;\\s*let\\s*base\\s*=\\s*base\\.with_catalog\\(Arc::new\\(catalog\\)\\);\\s*let\\s*durable\\s*=\\s*TransactState::new\\(base,\\s*Arc::clone\\(\\&self\\.memory\\)\\);\\s*let\\s*mut\\s*writer\\s*=\\s*ShardWriter::new\\(self\\.parts\\(",
+        "the receiver adopts the giver's tail from the frontier": "adopt\\(\\&self\\.home,\\s*self\\.log\\.as_ref\\(\\),\\s*\\&handoff,\\s*\\&mut\\s*writer,\\s*frontier\\)\\.await\\?;",
+        "the receiver flushes, the giver flushes again, and home publishes the root of roots": "self\\.flush_shard\\(receiver\\)\\.await\\?;\\s*if\\s*giver\\s*!=\\s*ShardId::HOME\\s*\\{\\s*self\\.flush_shard\\(giver\\)\\.await\\?;\\s*\\}\\s*self\\.publish\\(\\)\\.await\\?;\\s*Ok\\(handoff\\)",
+        "a park takes every writer other than home's and every listed root": "let\\s*givers:\\s*Vec<ShardWriter>\\s*=\\s*shards\\.iter\\(\\)\\.filter_map\\(\\|shard\\|\\s*self\\.writers\\.remove\\(shard\\)\\)\\.collect\\(\\);\\s*let\\s*roots:\\s*Vec<ShardRoot>\\s*=\\s*std::mem::take\\(\\&mut\\s*self\\.roots\\)\\.into_values\\(\\)\\.collect\\(\\);",
+        "a park's givers are every shard other than home": "pub\\s*async\\s*fn\\s*merge_for_park\\(\\&mut\\s*self\\)[\\s\\S]*?let\\s*shards:\\s*Vec<ShardId>\\s*=\\s*self\\.writers\\.keys\\(\\)\\.copied\\(\\)\\.filter\\(\\|shard\\|\\s*\\*shard\\s*!=\\s*ShardId::HOME\\)\\.collect\\(\\);\\s*//\\s*A\\s*giver\\s*whose\\s*frames",
+        "start_shards opens every listed shard and every stream the log holds": "let\\s*mut\\s*opened:\\s*BTreeSet<ShardId>\\s*=\\s*listed\\.iter\\(\\)\\.map\\(\\|root\\|\\s*root\\.shard\\)\\.collect\\(\\);\\s*if\\s*self\\.state\\(\\)\\.multiplexed\\(\\)\\s*\\{\\s*opened\\.extend\\(self\\.state\\(\\)\\.streams\\.heads\\(\\)\\.map\\(\\|\\(ordinal,\\s*_\\)\\|\\s*ShardId\\(ordinal\\)\\)\\);\\s*\\}\\s*opened\\.remove\\(\\&ShardId::HOME\\);",
+        "a shard that owns no place runs no writer": "for\\s*shard\\s*in\\s*opened\\s*\\{\\s*let\\s*Some\\(epoch\\)\\s*=\\s*placement\\.epoch\\(shard\\)\\.filter\\(\\|_\\|\\s*!placement\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s*else\\s*\\{\\s*continue\\s*\\};",
+        "each shard opens from its listed root plus its stream's suffix": "let\\s*committed\\s*=\\s*Committed::open_shard\\(\\&self\\.db_log,\\s*\\&self\\.catalogs,\\s*retention,\\s*end,\\s*\\&home_head,\\s*shard\\)\\.await",
+        "a listed shard resumes its next root no earlier than the listed one": "if\\s*let\\s*Some\\(root\\)\\s*=\\s*listed\\.iter\\(\\)\\.find\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\)\\s*\\{\\s*//\\s*Its\\s*next\\s*root\\s*resumes\\s*no\\s*earlier\\s*than\\s*this\\s*one;\\s*frames\\s*above\\s*it\\s*the\\s*replay\\s*skips\\s*at\\s*or\\s*below\\s*the\\s*frontier\\.\\s*writer\\.note_frame\\(root\\.frontier,\\s*logkeeper_contract::Lsn\\(root\\.through\\.0\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/runtime.rs"
+      ],
+      "require": {
+        "a database of one shard builds no runtime": "if\\s*shards\\.get\\(\\)\\s*==\\s*1\\s*\\{\\s*return\\s*Err\\(Anomaly::unsupported\\(SHARD_UNSUPPORTED,",
+        "home resumes after the newest version replay found on any stream": "let\\s*last\\s*=\\s*match\\s*streams\\.values\\(\\)\\.copied\\(\\)\\.max\\(\\)\\s*\\{\\s*Some\\(last\\)\\s*=>\\s*last,\\s*None\\s*=>\\s*stream\\.version\\(head\\)\\?,\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "run routes to the shard writers only while a runtime runs": "let\\s*submission\\s*=\\s*if\\s*database\\.sharded\\.is_some\\(\\)\\s*\\{"
+      }
+    }
+  ]
+}
