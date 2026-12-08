@@ -61,10 +61,6 @@ pub(super) enum WriterControl {
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, reply: Reply<Cut> },
     EraseSite(Reply<crate::EraseSite>),
-    ErasePublication(Reply<crate::Publication>),
-    CheckExpectedHead { expected: Option<rtdb_tx::adapter_erase::ExpectedHead>, reply: Reply<()> },
-    CommittedSince { key: Vec<u8>, from: u64, reply: Reply<Option<bool>> },
-    SealPredicate { key: Vec<u8>, predicate: rtdb_fold_core::erasure::ErasePredicate, reply: Reply<()> },
     ObserveHead(Reply<()>),
     Roll(Reply<Roll>),
     SealParked { parked: ColdParked, reply: Reply<Versioned<Head>> },
@@ -282,22 +278,6 @@ impl WriterControl {
             }
             Self::EraseSite(reply) => {
                 let result = Ok(db.erasure().erase_site());
-                finish(db, status, reply, result);
-            }
-            Self::ErasePublication(reply) => {
-                let result = Ok(db.erasure().erase_publication());
-                finish(db, status, reply, result);
-            }
-            Self::CheckExpectedHead { expected, reply } => {
-                let result = db.erasure().check_expected_head(expected).await;
-                finish(db, status, reply, result);
-            }
-            Self::CommittedSince { key, from, reply } => {
-                let result = db.erasure().committed_since(&key, from).await;
-                finish(db, status, reply, result);
-            }
-            Self::SealPredicate { key, predicate, reply } => {
-                let result = db.erasure().seal_predicate(&key, &predicate).await;
                 finish(db, status, reply, result);
             }
             Self::ObserveHead(reply) => {
@@ -670,28 +650,6 @@ impl WriterHandle {
 
     pub async fn erase_site(&self) -> Result<crate::EraseSite> {
         self.call_control(WriterControl::EraseSite).await
-    }
-
-    pub async fn erase_publication(&self) -> Result<crate::Publication> {
-        self.call_control(WriterControl::ErasePublication).await
-    }
-
-    pub async fn check_expected_head(&self, expected: Option<rtdb_tx::adapter_erase::ExpectedHead>) -> Result<()> {
-        self.call_control(|reply| WriterControl::CheckExpectedHead { expected, reply }).await
-    }
-
-    pub async fn committed_since(&self, key: &[u8], from: u64) -> Result<Option<bool>> {
-        let key = key.to_vec();
-        self.call_control(|reply| WriterControl::CommittedSince { key, from, reply }).await
-    }
-
-    pub async fn seal_predicate(
-        &self,
-        key: &[u8],
-        predicate: &rtdb_fold_core::erasure::ErasePredicate,
-    ) -> Result<()> {
-        let (key, predicate) = (key.to_vec(), predicate.clone());
-        self.call_control(|reply| WriterControl::SealPredicate { key, predicate, reply }).await
     }
 
     pub async fn observe_head(&self) -> Result<()> {

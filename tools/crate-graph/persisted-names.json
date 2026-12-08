@@ -5029,8 +5029,6 @@
    "EraseForm::Iids",
    "EraseForm::Placed",
    "EraseForm::Scope",
-   "EraseKey::Bytes",
-   "EraseKey::Id",
    "EraseProgress::Audited",
    "EraseProgress::Covered",
    "EraseProgress::Judged",
@@ -6550,6 +6548,13 @@
     "proto.field rtdb.data.v1.ColumnDef.default=4"
    ],
    "reason": "rtdb.data.v1 ColumnDef field 4 renamed default to backfill (same number and type); no production data"
+  },
+  {
+   "names": [
+    "serde.variant EraseKey::Bytes",
+    "serde.variant EraseKey::Id"
+   ],
+   "reason": "erase-legacy: rtdb_tx::adapter_erase (EraseRows, ErasedRows, EraseSeal, EraseSelector, EraseKey, EraseReach, ExpectedHead) deleted with no caller left after the byte adapter erase was removed in 9aa3679e45 (owner ruling 2026-12-08, Remove 5, then restate); EraseKey was never persisted by the typed erase path, which erases by unit"
   }
  ]
 }

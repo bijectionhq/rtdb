@@ -27,7 +27,6 @@ pub fn overflow() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::fa
 pub mod adapter_request;
 pub mod typed;
 
-pub mod adapter_erase;
 
 pub mod transaction_api;
 pub mod transaction_result;

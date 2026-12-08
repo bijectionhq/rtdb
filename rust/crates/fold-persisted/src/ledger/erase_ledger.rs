@@ -356,15 +356,6 @@ fn predicate_key(domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Object
     Ok(ObjectKey::new(format!("{}/{digest}", predicates(domain, issuer)))?)
 }
 
-/// Records, through `sealing`, the predicate of `issuer`'s erase request `request` sealed under its predicate key;
-/// create-only, so a retry's sealing of the same predicate leaves the first standing.
-pub async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32], sealed: Bytes) -> Result<()> {
-    match put_unit(sealing, predicate_key(domain, issuer, request)?, sealed).await {
-        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
 /// The sealed predicate of `issuer`'s erase request `request`, or `None` for a request that named none.
 pub async fn sealed_predicate(store: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Option<Bytes>> {
     match store.read_object(&predicate_key(domain, issuer, request)?, ObjectRead::Whole).await {

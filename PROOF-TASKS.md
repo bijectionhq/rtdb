@@ -2330,3 +2330,13 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - maps-to: SHARD-v1 V5, A7, §4 (reads), §13; the design partner's ruling (a), 2026-12-08.
 - mutation-controls: `verification/rtdb/shells/idle-marker.json` and its `shell_gate.py` mutants (the park path writes the section; a fresh read returns the marker; `is_idle_marker` classifies by `Beacon && sections.is_empty()`); `a_fresh_read_on_an_idle_shard_that_covered_its_stream_with_a_marker_answers_below_the_marker` must fail if `fresh` returns the head, and `an_idle_database_s_head_is_its_last_real_version_and_a_follower_at_least_it_returns_at_once` if `complete_cuts` leaves `complete` unmapped.
 
+
+## Byte-erase retry scan retired (erase-legacy)
+
+- status: open (proof-text re-point only; the code binding is gone by design).
+- cause: the owner ruling of 2026-12-08 ("Remove 5, then restate") and 9aa3679e45 removed the byte adapter erase, whose retry kept a stored attempt and cleared it by scanning the writer log.
+  Its last pieces had no caller and are deleted: `WriteView::committed_since`, `committed_attempt`, `ATTEMPT_SCAN_RECORDS` and the `WriterHandle::{committed_since, check_expected_head, erase_publication, seal_predicate}` controls.
+  A typed submit's retry is decided by its retained receipt alone (`tx/src/adapter.rs` `SubmitJudge::judge_at` over `judge_step::decide_receipt`, still bound in `shells/adapter-erase.json`).
+- files: `verification/rtdb/RTDB/Erase/AdapterRetry.lean` (`recorded_retry_requires_clear_scan`, `recorded_retry_past_scan_budget_expires`): drop any production-correspondence text naming `committed_since`, `ATTEMPT_SCAN_RECORDS` or `erase_port.rs`, and mark both theorems as models of the retired byte-erase retry with no product binding.
+  The earlier entry's mutation control on `committed_attempt` (the `Ok(None)` to `Ok(Some(false))` replacement and `record_scan_erase_retry_requires_a_complete_absence`) is retired with the code.
+- maps-to: `verification/rtdb/TRACE.md` P6 and P18 rows.

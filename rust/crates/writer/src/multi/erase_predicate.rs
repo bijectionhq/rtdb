@@ -1,5 +1,5 @@
-//! A database's side of an erase by predicate (rtdb `PredicateEraseReachesDescendants`): the issuer seals its
-//! predicate under the erase's own key, and every database of its scope resolves an ancestor's predicate at its head.
+//! A database's side of an erase by predicate (rtdb `PredicateEraseReachesDescendants`): every database of its scope
+//! resolves an ancestor's sealed predicate at its head.
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{erasure::ErasureView, flush::Publications};
 use rtdb_fold_persisted::ledger::erase_ledger;
-use rtdb_fold_core::erasure::predicate::{Resolver, key_id, request_digest};
+use rtdb_fold_core::erasure::predicate::{Resolver, key_id};
 
 /// The most bytes a predicate's resolve reads at the latest cut; a predicate over more is refused
 /// `Overloaded{UnpublishedBytes}`, and its caller erases the rows by keys in smaller ranges.
@@ -36,25 +36,6 @@ pub(crate) async fn resolve_at(head: &HeadState, buffers: &Arc<BufferPool>, tabl
 }
 
 impl ErasureView<'_> {
-    /// Seals `predicate` under the predicate key of this database's erase request under `key`, created on first use,
-    /// and records it create-only beside the request's selection.
-    pub async fn seal_predicate(&self, key: &[u8], predicate: &ErasePredicate) -> Result<()> {
-        let (issuer, request) = (self.database.options.database, request_digest(key));
-        let store = self.database.store.as_ref();
-        if erase_ledger::sealed_predicate(store, &self.database.options.domain, issuer, request).await?.is_some() {
-            return Ok(());
-        }
-        let vault = vault(issuer, &self.database.options.predicate_keys);
-        let group = key_id(issuer, request);
-        vault.create(group).await?;
-        let mut plain = zeroize::Zeroizing::new(Vec::new());
-        ciborium::into_writer(predicate, &mut *plain).map_err(corrupt)?;
-        let sealed = vault.seal(group, request, &plain).await?;
-        let publication = self.database.flush_read().publications().publication();
-        erase_ledger::record_predicate(publication.store.as_ref(), &self.database.options.domain, issuer, request, sealed.into()).await?;
-        Ok(publication.keys.publish().await?)
-    }
-
     /// How this database resolves an ancestor's predicate at its committed head: as its writer where it holds one.
     pub(super) fn predicate_resolver(&self) -> Option<HeadPredicates> {
         let head = self.database.seat.health.prefix()?.transactions.head().clone();

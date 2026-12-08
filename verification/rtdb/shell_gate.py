@@ -3672,7 +3672,6 @@ class ShellTests(unittest.TestCase):
 
     def test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results(self):
         cursor = "replay_order::PageProgress::Fetch(from) => Some(Lsn(from)),"
-        missing = "Err(FindTxError::Scan(ScanError::Trimmed { .. } | ScanError::Gap | ScanError::Regressed)) => Ok(None),"
         for shell, law, original, replacement in (
             ("multi-replay", "the shared scan validates each position against its page and selected end",
              cursor, cursor.replace("Lsn(from)", "Lsn(from + 1)")),
@@ -3683,8 +3682,6 @@ class ShellTests(unittest.TestCase):
              "if let Some(at) = verify.take() {", "if let None = verify.take() {"),
             ("suspension", "the scan rejects pruned records and gaps and returns the first matching position",
              "let (at, bytes) = record.map_err(FindTxError::Scan)?;", "let Ok((at, bytes)) = record else { break };"),
-            ("adapter-erase", "the writer cannot clear a retry across a missing record",
-             missing, missing.replace("Ok(None)", "Ok(Some(false))")),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3708,13 +3705,6 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "view-cache", "the residence makes its buffer pool from its confined unit store",
             pool, (pool.replace("Arc::clone(&store)", "Arc::clone(&options.domain_storage.store)"),),
-        )
-
-    def test_adapter_retry_cannot_clear_a_scan_past_its_budget(self):
-        bound = "if start < floor || head.0.saturating_sub(start.0) > ATTEMPT_SCAN_RECORDS { return Ok(None); }"
-        self.check_rejected_replacements(
-            "adapter-erase", "the writer cannot clear a retry below its floor or past its scan budget",
-            bound, (bound.replace("Ok(None)", "Ok(Some(false))"),),
         )
 
     def test_adapter_retry_cannot_ignore_a_recorded_frame(self):

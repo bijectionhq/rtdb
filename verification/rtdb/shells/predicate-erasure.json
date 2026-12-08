@@ -62,7 +62,6 @@
         "rust/crates/writer/src/multi/erase_predicate.rs"
       ],
       "require": {
-        "predicate retries seal in the issuer vault under the same key": "let\\s+vault\\s+=\\s+vault\\(issuer,\\s+\\&self\\.database\\.options\\.predicate_keys\\);\\s+let\\s+group\\s+=\\s+key_id\\(issuer,\\s+request\\);\\s+vault\\.create\\(group\\)\\.await\\?;\\s+let\\s+mut\\s+plain\\s+=\\s+zeroize::Zeroizing::new\\(Vec::new\\(\\)\\);\\s+ciborium::into_writer\\(predicate,\\s+\\&mut\\s+\\*plain\\)\\.map_err\\(corrupt\\)\\?;\\s+let\\s+sealed\\s+=\\s+vault\\.seal\\(group,\\s+request,\\s+\\&plain\\)\\.await\\?;",
         "a spent predicate is absent from the reader vault": "if\\s+vault\\.destroyed\\(group\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}",
         "a reader resolves against the captured historical head": "resolve_at\\(\\&self\\.head,\\s+\\&self\\.buffers,\\s+table,\\s+predicate\\)\\.await"
       }
