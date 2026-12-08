@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/slots.rs"
+      ],
+      "require": {
+        "a shard is held while an open slot names it and it has not ended it": "pub\\(super\\)\\s*fn\\s+holds\\(\\&self,\\s*shard:\\s*ShardId\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.open\\.values\\(\\)\\.any\\(\\|open\\|\\s*open\\.holds\\.contains_key\\(\\&shard\\)\\s*\\&\\&\\s*!open\\.ended\\.contains\\(\\&shard\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a cross-shard write's participants are the owners of every row place it writes and the decider": "let\\s+mut\\s+shards:\\s*BTreeSet<ShardId>\\s*=\\s*row_places\\(\\&ready\\.transact,\\s*self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|place\\|\\s*placement\\.owner\\(place\\)\\.shard\\)\\.collect\\(\\);\\s*if\\s+shards\\.iter\\(\\)\\.all\\(\\|shard\\|\\s*\\*shard\\s*==\\s*self\\.shard\\)\\s*\\{\\s*return\\s+None;\\s*\\}\\s*shards\\.insert\\(self\\.shard\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a held shard is granted nothing": "let\\s+held\\s*=\\s*state\\.slots\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*\\(gate\\s*==\\s*GlobalGate::Owner\\s*\\|\\|\\s*state\\.armed\\.is_empty\\(\\)\\)\\s*\\{",
+        "a grant carries the slot frames and endings home appended on the shard's behalf above its applied version": "fn\\s+pushed_frames\\(state:\\s*\\&HomeState,\\s*shard:\\s*ShardId,\\s*after:\\s*Version\\)\\s*\\->\\s*Vec<CommittedFrame>\\s*\\{\\s*state\\.forwarded\\.get\\(\\&shard\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\s*\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*after\\s*\\&\\&\\s*matches!\\(frame\\.record,\\s*Record::Shard\\(ShardRecord::Slot\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Apply\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Void\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\)\\s*\\.cloned\\(\\)\\.collect\\(\\)\\s*\\}"
+      }
+    }
+  ]
+}

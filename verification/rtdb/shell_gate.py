@@ -1915,6 +1915,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_move_s_participant_hold_serialises_writes_at_the_old_place(self):
+        shell = "slot-hold"
+        for law, original, replacement in (
+            ("a shard is held while an open slot names it and it has not ended it",
+             "self.open.values().any(|open| open.holds.contains_key(&shard) && !open.ended.contains(&shard))",
+             "self.open.values().any(|open| false)"),
+            ("a cross-shard write's participants are the owners of every row place it writes and the decider",
+             ".map(|place| placement.owner(place).shard).collect();", ".map(|_| self.shard).collect();"),
+            ("a grant carries the slot frames and endings home appended on the shard's behalf above its applied version",
+             "ShardRecord::Slot { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }))", "ShardRecord::Slot { .. }))"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"
