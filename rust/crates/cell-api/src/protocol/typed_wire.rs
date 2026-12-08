@@ -240,9 +240,9 @@ pub fn predicate(predicate: Option<&proto::Predicate>) -> Result<Predicate, Stat
     let predicate = predicate.ok_or_else(|| invalid("missing typed predicate"))?;
     let places: BTreeSet<Vec<u8>> = predicate.places.iter().map(|place| place.to_vec()).collect();
     let families: BTreeSet<Vec<u8>> = predicate.families.iter().map(|family| family.to_vec()).collect();
-    let selectors = places.len() + families.len();
-    if selectors == 0 || selectors > rtdb_tx::typed::model::MAX_PLACES {
-        return Err(invalid("a predicate names 1 to 64 places and families"));
+    // Neither places nor families selects every place, which admission grants the writer epoch alone.
+    if places.len() + families.len() > rtdb_tx::typed::model::MAX_PLACES {
+        return Err(invalid("a predicate names at most 64 places and families"));
     }
     Ok(Predicate {
         table: table(predicate.table.as_ref())?,
@@ -320,12 +320,21 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// Whether the selection names no place and no family, and so follows every place of its table.
+    pub fn every_place(&self) -> bool { self.places.is_empty() && self.families.is_empty() }
+
     /// Whether the selection reads `place`.
     pub fn admits(&self, place: &[u8]) -> bool {
-        (self.places.is_empty() && self.families.is_empty())
+        self.every_place()
             || self.places.contains(place)
             || self.families.contains(rtdb_format::place::family_of(place))
     }
+}
+
+/// Whether a wire selection names no place and no family, and so follows every place of its table: admission grants
+/// it only to the database's writer epoch.
+pub fn selects_every_place(selection: &proto::Selection) -> bool {
+    selection.places.is_empty() && selection.families.is_empty()
 }
 
 pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {

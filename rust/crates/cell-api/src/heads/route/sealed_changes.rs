@@ -37,6 +37,10 @@ impl BoundHeads {
             .map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let database = DatabaseId(*id.as_bytes());
         let pool = self.sealed_changes_pool(id).await?;
+        // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
+        if request.selections.iter().any(crate::protocol::typed_wire::selects_every_place) {
+            return Err(Reason::Unauthorized(Empty {}));
+        }
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
         let terminal = sealed.terminal();

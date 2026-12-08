@@ -1,6 +1,8 @@
 //! Predicates: the one `where` language of typed reads, guards and feed selections, and its single evaluator.
-//! A [`Predicate`] always names its table and a nonempty set of places, so neither a read nor a guard can be written
-//! without the place filter.
+//! A [`Predicate`] always names its table and its places: explicit places and place families, or none of either, which
+//! selects every place.
+//! Admission grants an every-place predicate only to the database's writer epoch, so no other reader or guard escapes
+//! the place filter.
 //!
 //! Evaluation is two-valued: a comparison, membership, prefix or containment test with a `Null` side is false, `IsNull`
 //! is the only test that holds on `Null`, and `Not` negates.
@@ -249,11 +251,12 @@ impl ValidSelect {
     }
 }
 
-/// The rows of one table, at named places, that satisfy an optional filter.
+/// The rows of one table, at named places or at every place, that satisfy an optional filter.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Predicate {
     pub table: TableName,
-    /// Explicit places. With `families`, nonempty and at most [`MAX_PLACES`].
+    /// Explicit places. With `families`, at most [`MAX_PLACES`]; neither names any where the predicate selects every
+    /// place ([`Predicate::every_place`]).
     pub places: BTreeSet<Vec<u8>>,
     /// Place families: a family selects every place whose bytes up to the member separator (a zero byte) are it.
     #[serde(default)]
@@ -267,15 +270,19 @@ impl Predicate {
         self.admits_place(&row.place) && self.valid.admits(&row.valid) && self.filter.as_ref().is_none_or(|filter| filter.matches(row))
     }
 
-    /// Whether `place` is one of the predicate's places or a member of one of its families.
+    /// Whether the predicate names neither a place nor a family, and so selects every place of its table.
+    pub fn every_place(&self) -> bool { self.places.is_empty() && self.families.is_empty() }
+
+    /// Whether `place` is one of the predicate's places or a member of one of its families, or the predicate selects
+    /// every place.
     pub fn admits_place(&self, place: &[u8]) -> bool {
-        self.places.contains(place) || self.families.contains(family_of(place))
+        self.every_place() || self.places.contains(place) || self.families.contains(family_of(place))
     }
 
-    /// The rows a predicate pins by id, as storage keys: each pinned id at each explicit place. A family names no
-    /// closed set of places, so a predicate with one pins no key.
+    /// The rows a predicate pins by id, as storage keys: each pinned id at each explicit place. A family, and the
+    /// selection of every place, names no closed set of places, so such a predicate pins no key.
     pub fn pinned_keys(&self) -> Option<BTreeSet<Vec<u8>>> {
-        if !self.families.is_empty() { return None; }
+        if !self.families.is_empty() || self.every_place() { return None; }
         let ids = self.pinned_ids()?;
         Some(self.places.iter().flat_map(|place| ids.iter().map(move |id| row_key(place, id))).collect())
     }
@@ -293,9 +300,8 @@ impl Predicate {
         if def.table != self.table {
             return Err("A predicate is checked against another table".to_owned());
         }
-        let selectors = self.places.len() + self.families.len();
-        if selectors == 0 || selectors > MAX_PLACES {
-            return Err("A predicate names between one and 64 places and families".to_owned());
+        if self.places.len() + self.families.len() > MAX_PLACES {
+            return Err("A predicate names at most 64 places and families".to_owned());
         }
         if !def.valid_time && self.valid != ValidSelect::All {
             return Err(format!("Table {} has no valid time", def.table));
@@ -340,6 +346,20 @@ mod tests {
         assert!(predicate.matches(&row(b"a", b"p", 2)));
         assert!(!predicate.matches(&row(b"a", b"q", 2)), "another place");
         assert!(!predicate.matches(&row(b"a", b"p", 1)));
+    }
+
+    #[test]
+    fn a_predicate_naming_no_place_or_family_selects_every_place_and_pins_no_key() {
+        let mut every = Predicate {
+            table: TableName::new("app", "t").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"a".to_vec()) }),
+        };
+        assert!(every.every_place());
+        assert!(every.matches(&row(b"a", b"p", 1)) && every.matches(&row(b"a", b"q\0member", 1)));
+        assert_eq!(every.pinned_keys(), None, "an id pinned at every place names no closed set of keys");
+        every.places.insert(b"p".to_vec());
+        assert!(!every.every_place());
+        assert_eq!(every.pinned_keys(), Some(BTreeSet::from([row_key(b"p", b"a")])));
     }
 
     #[test]

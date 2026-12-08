@@ -1942,7 +1942,9 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         through: None,
         limit_groups: 10,
         selections: vec![proto::Selection {
-            table: Some(proto::Table { schema: "public".into(), name: "rows".into() }), ..Default::default()
+            table: Some(proto::Table { schema: "public".into(), name: "rows".into() }),
+            places: vec![Bytes::from_static(b"home")],
+            ..Default::default()
         }],
     };
 
@@ -1954,6 +1956,11 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 
     let authorized = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: None };
     assert_eq!(authorized.sealed_changes(request.clone()).await.err(), Some(Reason::Unavailable(Empty {})));
+    let every_place = proto::SealedChangesRequest {
+        selections: vec![proto::Selection { places: Vec::new(), ..request.selections[0].clone() }], ..request.clone()
+    };
+    assert_eq!(authorized.sealed_changes(every_place).await.err(), Some(Reason::Unauthorized(Empty {})),
+        "a sealed read binds no writer epoch, so it never follows every place");
 
     let bad_id = proto::SealedChangesRequest { database_id: Bytes::from_static(b"short"), ..request };
     assert!(matches!(authorized.sealed_changes(bad_id).await.err(), Some(Reason::InvalidRequest(_))));

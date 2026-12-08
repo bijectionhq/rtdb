@@ -11,5 +11,7 @@ The generic adapter seam splits into `rtdb.data.v1` (`rtdb-data-api`) and `rtdb.
 `rtdb.data.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
 A typed table is an ordinary table keyed by `_id`; its definition is a row of `sys._tables`, and a replacing definition drops the table to a new generation.
 `rtdb_tx::adapter::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
+A guard predicate naming no place and no family selects every place: `Absent` seeks the table whole and `Unchanged` the whole `changes` index, each as one range, and `rtdb-data-api` admits such a guard only to a submission bound to the database's current writer epoch under the writer's own authority, refusing any other `Unauthorized`.
+An `Absent` guard whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries instead of the rows at its places.
 An erase by unit erases each reached row whole, puts back the visible versions that carry no erased unit, and copies every erased version to `sys.held` under its hold; the erase ledger carries it to forks.
 Regular expressions across SQL and XTQL run in guaranteed linear time via `rtdb-lang::regex`.

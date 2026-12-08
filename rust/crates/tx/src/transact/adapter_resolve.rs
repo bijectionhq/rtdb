@@ -47,9 +47,10 @@ pub(super) fn adapter_shape() -> Anomaly {
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
 /// it writes or adds to, the rows each `absent` guard that pins no `_id` seeks at its places, the change index entries
-/// of each `unchanged` guard's places after its basis, and that basis's batch time. No read covers a whole table.
-/// What these reads reveal (a family's member places, the rows a change or expiry entry names, the tables an erase
-/// reaches) the next round reads.
+/// of each `unchanged` guard's places after its basis, and that basis's batch time. Only a guard selecting every place,
+/// which admission grants the writer epoch alone, seeks a whole table or its whole change index.
+/// What these reads reveal (a family's member places, the rows a change, unit or expiry entry names, the tables an
+/// erase reaches) the next round reads.
 pub(super) fn read_keys(
     lineage_keys: &rtdb_keys::lineage::LineageKeys, submit: &adapter::Submit, keys: &mut BTreeSet<ReadKey>,
 ) {
@@ -75,34 +76,58 @@ fn range(table: &TableRef, (lo, hi): index::KeyRange) -> ReadKey {
     ReadKey::Seek { table: table.clone(), lo, hi }
 }
 
-/// The first seeks of an `absent` guard's rows: where its filter bounds `_expires` above, the expiry index at each
-/// place and family; otherwise each explicit place's rows and each family's member places.
+/// How an `absent` guard that pins no `_id` seeks its rows.
+enum GuardSeek {
+    /// The `units` entries of the unit its filter requires, at every place.
+    Units(Vec<u8>),
+    /// The expiry index, at each place and family, where its filter bounds `_expires` above.
+    Expires(Option<i64>, i64),
+    /// The rows at its places ([`PlaceSeeks`]), the whole table where it selects every place.
+    Places,
+}
+
+impl GuardSeek {
+    fn of(predicate: &Predicate) -> Self {
+        let filter = predicate.filter.as_ref();
+        if let Some(unit) = filter.and_then(index::sought_unit) {
+            return Self::Units(unit);
+        }
+        match filter.and_then(index::expiry_range) {
+            Some((from, to)) if !predicate.every_place() => Self::Expires(from, to),
+            _ => Self::Places,
+        }
+    }
+}
+
+/// The first seeks of an `absent` guard's rows ([`GuardSeek`]): the required unit's entries; the expiry index at each
+/// place and family; or each explicit place's rows and each family's member places, or the whole table.
 fn sought_keys(predicate: &Predicate) -> Vec<ReadKey> {
     let name = &predicate.table;
-    match predicate.filter.as_ref().and_then(index::expiry_range) {
-        Some((from, to)) => {
+    match GuardSeek::of(predicate) {
+        GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::unit_entries(&unit))],
+        GuardSeek::Expires(from, to) => {
             let expires = Index::Expires.of(name);
             predicate.places.iter().map(|place| range(&expires, index::expiring_at(place, from, Some(to))))
                 .chain(predicate.families.iter().map(|family| range(&expires, index::family_entries(family))))
                 .collect()
         }
-        None => {
+        GuardSeek::Places => {
             let table = name.table_ref();
+            let seeks = PlaceSeeks::of(predicate);
             let places = Index::Places.of(name);
-            predicate.places.iter().map(|place| range(&table, index::place_rows(place)))
-                .chain(predicate.families.iter().map(|family| range(&places, index::family_entries(family))))
+            seeks.row_ranges(std::iter::empty()).into_iter().map(|rows| range(&table, rows))
+                .chain(seeks.family_ranges().into_iter().map(|family| range(&places, family)))
                 .collect()
         }
     }
 }
 
-/// The change index entries of a predicate's places after `since`: each explicit place's from `since + 1`, and each
-/// family's whole, its entries at or below `since` dropped once read.
+/// The change index entries of a predicate's places after `since` ([`PlaceSeeks::change_ranges`]): each explicit
+/// place's from `since + 1`, each family's whole and, for every place, the whole index, the entries at or below `since`
+/// dropped once read.
 fn change_keys(predicate: &Predicate, since: u64) -> Vec<ReadKey> {
     let changes = Index::Changes.of(&predicate.table);
-    predicate.places.iter().map(|place| range(&changes, index::changed_after(place, since)))
-        .chain(predicate.families.iter().map(|family| range(&changes, index::family_entries(family))))
-        .collect()
+    PlaceSeeks::of(predicate).change_ranges(since).into_iter().map(|entries| range(&changes, entries)).collect()
 }
 
 fn entity_id(id: &[u8]) -> EntityId {
@@ -328,22 +353,33 @@ fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> 
     }))
 }
 
-/// The places a predicate selects: its explicit places, and each family's members the places index names.
-fn selected_places(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<BTreeSet<Vec<u8>>> {
+/// The key ranges of a predicate's rows: each explicit place's, each family member's the places index names, or the
+/// whole table where it selects every place.
+fn selected_rows(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<Vec<index::KeyRange>> {
     let selection = PlaceSeeks::of(predicate);
-    let families = seeks(view, &Index::Places.of(table), selection.families.iter().map(|family| index::family_entries(family)))?;
+    let families = seeks(view, &Index::Places.of(table), selection.family_ranges())?;
     let members = families.into_iter().flatten().filter_map(|(key, _)| index::split_ordered_place(key).map(|(place, _)| place));
-    Ok(selection.with_members(members))
+    Ok(selection.row_ranges(members))
 }
 
-/// The visible versions an `absent` guard may match, sought at its places alone: through the expiry index where its
-/// filter bounds `_expires` above, and each selected place's own key range otherwise.
+/// The visible versions an `absent` guard may match ([`GuardSeek`]): the rows the required unit's entries name at its
+/// places, the rows the expiry index names where its filter bounds `_expires` above, and each selected place's own key
+/// range, or the whole table for every place, otherwise.
 fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate) -> Result<Vec<typed::Row>> {
     let def = &defined.def;
     let table = def.table.table_ref();
     let mut rows = Vec::new();
-    match predicate.filter.as_ref().and_then(index::expiry_range) {
-        Some((from, to)) => {
+    match GuardSeek::of(predicate) {
+        GuardSeek::Units(unit) => {
+            let keys = seeks(view, &Index::Units.of(&def.table), [index::unit_entries(&unit)])?.into_iter().flatten()
+                .filter_map(|(entry, _)| index::unit_row(entry))
+                .filter(|key| rtdb_format::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(place)))
+                .collect();
+            for (id, events) in points(view, &table, keys)? {
+                rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter())?);
+            }
+        }
+        GuardSeek::Expires(from, to) => {
             let ranges = predicate.places.iter().map(|place| index::expiring_at(place, from, Some(to)))
                 .chain(predicate.families.iter().map(|family| index::family_entries(family)));
             let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
@@ -352,9 +388,8 @@ fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate) -> Res
                 rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter())?);
             }
         }
-        None => {
-            let places = selected_places(view, &def.table, predicate)?;
-            for (id, events) in seeks(view, &table, places.iter().map(|place| index::place_rows(place)))?.into_iter().flatten() {
+        GuardSeek::Places => {
+            for (id, events) in seeks(view, &table, selected_rows(view, &def.table, predicate)?)?.into_iter().flatten() {
                 rows.extend(cells::visible_rows(defined, id, unmasked(view, &table, events).iter())?);
             }
         }
@@ -362,19 +397,16 @@ fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate) -> Res
     Ok(rows.into_iter().filter(|row| predicate.admits_place(&row.place)).collect())
 }
 
-/// The storage keys of the rows the change index names at a predicate's places after `since`.
+/// The storage keys of the rows the change index names at a predicate's places after `since`, or at every place.
 fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predicate, since: Version) -> Result<BTreeSet<Vec<u8>>> {
     let changes = Index::Changes.of(table);
-    let at_places = seeks(view, &changes, predicate.places.iter().map(|place| index::changed_after(place, since.0)));
-    let in_families = seeks(view, &changes, predicate.families.iter().map(|family| index::family_entries(family)));
-    // Both reads are requested before either refuses, so one round fetches what each lacks.
-    let (at_places, in_families) = (at_places?, in_families?);
-    let mut keys: BTreeSet<Vec<u8>> = at_places.into_iter().flatten().filter_map(|(key, _)| index::entry_row(key, 8)).collect();
-    keys.extend(in_families.into_iter().flatten()
+    // Every range is requested before any refuses, so one round fetches what each lacks.
+    let entries = seeks(view, &changes, PlaceSeeks::of(predicate).change_ranges(since.0))?;
+    Ok(entries.into_iter().flatten()
         .filter_map(|(key, _)| index::split_changes_key(key))
         .filter(|(_, position, _)| *position > since.0)
-        .map(|(place, _, id)| rtdb_format::place::row_key(&place, id)));
-    Ok(keys)
+        .map(|(place, _, id)| rtdb_format::place::row_key(&place, id))
+        .collect())
 }
 
 /// The changes at a predicate's places after `since`, over the rows the change index names there: for every row
@@ -888,6 +920,43 @@ mod tests {
         let guarded: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&table())).chain([table().table_ref()]).collect();
         assert!(!keys.iter().any(|key| matches!(key, ReadKey::Range { table, .. } if guarded.contains(table))),
             "no read scans the guarded table or its indexes");
+    }
+
+    fn every_place(filter: Option<crate::typed::filter::Filter>) -> Predicate {
+        Predicate {
+            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: crate::typed::filter::ValidSelect::All, filter,
+        }
+    }
+
+    fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
+        let submit = adapter::Submit { database_id: [0; 32], retry_key: vec![1; 16], ops: Vec::new(), alternative: None, within: None, guards };
+        let mut keys = BTreeSet::new();
+        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &submit, &mut keys);
+        keys
+    }
+
+    #[test]
+    fn an_every_place_guard_seeks_the_whole_table_and_its_whole_change_index_once() {
+        let predicate = every_place(None);
+        let keys = guarded(vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }]);
+        let seek = |table: TableRef| ReadKey::Seek { table, lo: Vec::new(), hi: Vec::new() };
+        assert!(keys.contains(&seek(table().table_ref())));
+        assert!(keys.contains(&seek(Index::Changes.of(&table()))));
+        assert!(!keys.iter().any(|key| matches!(key, ReadKey::Seek { table: sought, .. } if *sought == Index::Places.of(&table()))),
+            "every place reads no family's members");
+    }
+
+    #[test]
+    fn a_guard_requiring_a_unit_seeks_that_unit_s_entries_instead_of_its_places() {
+        use crate::typed::filter::{Column, Filter};
+        let unit = Filter::Contains { column: Column::Units, value: typed::Value::Binary(b"subject".to_vec()) };
+        for predicate in [every_place(Some(unit.clone())), Predicate { places: [b"solo".to_vec()].into(), ..every_place(Some(Filter::And(vec![unit.clone()]))) }] {
+            let keys = guarded(vec![adapter::Guard::Absent { predicate }]);
+            let (lo, hi) = index::unit_entries(b"subject");
+            assert!(keys.contains(&ReadKey::Seek { table: Index::Units.of(&table()), lo, hi }));
+            assert!(!keys.iter().any(|key| matches!(key, ReadKey::Seek { table: sought, .. } if *sought == table().table_ref())),
+                "no row range of the table is sought");
+        }
     }
 
     #[test]

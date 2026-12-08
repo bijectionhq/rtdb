@@ -251,6 +251,10 @@ message Filter {
     Column column = 1;
     TypedValue prefix = 2;
   }
+  // The column's list holds the value. A top-level conjunct
+  // Contains{_units, binary unit} is served from the table's units index:
+  // the read or guard seeks that unit's rows at every place at once instead
+  // of the rows at its places, then applies its whole filter.
   message Contains {
     Column column = 1;
     TypedValue value = 2;
@@ -286,9 +290,13 @@ message ValidSelect {
   }
 }
 
-// The rows of one table, at the named places and place families (1 to 64
+// The rows of one table, at the named places and place families (at most 64
 // together), that satisfy an optional filter. A family selects every place
 // whose bytes up to the member separator (a zero byte) are the family.
+// Empty places and families select every place of the table. RTDB admits an
+// every-place read or guard only to a request bound to the database's current
+// writer epoch (x-rtdb-writer-epoch) under the writer's own authority, not a
+// workload grant; any other request is refused Unauthorized.
 message Predicate {
   Table table = 1;
   repeated bytes places = 2;
@@ -977,7 +985,10 @@ message ReadReply {
 // The rows of one table, at named places, a change feed selects.
 message Selection {
   Table table = 1;
-  // Empty places and families select every place.
+  // Empty places and families select every place, admitted only to a request
+  // bound to the database's current writer epoch under the writer's own
+  // authority; any other request, a SealedChanges read included, is refused
+  // Unauthorized.
   repeated bytes places = 2;
   repeated bytes families = 5;
   Filter filter = 3;

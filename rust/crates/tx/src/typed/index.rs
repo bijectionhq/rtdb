@@ -9,12 +9,17 @@
 //!   names a key range of member places.
 //! * `units`: one entry per unit and row that ever carried it, keyed by the unit then the row's storage key.
 //!   Erasing a unit erases its entries.
+//!   A guard or read whose filter's top-level conjunction requires `_units` to contain a unit ([`sought_unit`]) seeks
+//!   that unit's entries, at every place at once, instead of the rows at its places.
 //! * `expires`: one entry per row version with a lifetime, keyed by its place, its expiry and its id.
 //! * `changes`: one entry per row a batch wrote, deleted or erased, keyed by its place, the batch's position and its
 //!   id; an `unchanged` guard reads the entries of its places after its basis.
 //!
 //! The ordered form of a place escapes each zero byte as `00 FF` and ends with `00 01`, so the members of a family
 //! (the places whose bytes up to the first zero byte are the family) are the keys from `family ‖ 00` to `family ‖ 01`.
+//!
+//! A predicate naming no place and no family selects every place ([`Predicate::every_place`]): its rows are the table's
+//! whole key range, and its changes the whole `changes` index, each one seek rather than one per place.
 //!
 //! Each declared ordered index ([`IndexKind::Ordered`]) is one more ordinary table beside the typed table
 //! ([`ordered_of`]), declared with the table and dropped with it or with the index.
@@ -147,6 +152,30 @@ pub fn unit_entries(unit: &[u8]) -> KeyRange {
     (prefix, end)
 }
 
+/// The storage key of the row a `units` entry names: the key after the entry's unit.
+pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> {
+    let length = usize::from(u16::from_be_bytes(entry.get(..2)?.try_into().ok()?));
+    let key = entry.get(2 + length..)?;
+    (!key.is_empty()).then(|| key.to_vec())
+}
+
+/// The unit a top-level conjunct of `filter` requires `_units` to contain: every row the filter admits carries it, so a
+/// seek of that unit's `units` entries finds every row it can match, at every place.
+/// Where several conjuncts each require one, the first is sought and the filter applies the rest.
+pub fn sought_unit(filter: &Filter) -> Option<Vec<u8>> {
+    let terms: &[Filter] = match filter {
+        Filter::And(terms) => terms,
+        other => std::slice::from_ref(other),
+    };
+    terms.iter().find_map(|term| match term {
+        Filter::Contains { column: Column::Units, value: Value::Binary(unit) } => Some(unit.clone()),
+        _ => None,
+    })
+}
+
+/// Every key: the whole of a table or an index as one range.
+pub fn whole_range() -> KeyRange { (Vec::new(), Vec::new()) }
+
 /// A signed instant as eight bytes ordered as the instants are.
 fn ordered_instant(micros: i64) -> [u8; 8] { ((micros as u64) ^ (1 << 63)).to_be_bytes() }
 
@@ -225,25 +254,61 @@ pub fn removal_entries(table: &TableName, key: &[u8], position: u64, erased: boo
     entries
 }
 
-/// Where a predicate's rows are sought: each explicit place's own key range, and each family's members, read from the
-/// `places` index.
+/// Where a predicate's rows are sought: the whole table where it selects every place, and otherwise each explicit
+/// place's own key range and each family's members, read from the `places` index.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlaceSeeks {
-    pub places: BTreeSet<Vec<u8>>,
-    pub families: BTreeSet<Vec<u8>>,
+pub enum PlaceSeeks {
+    Every,
+    Named { places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>> },
 }
 
 impl PlaceSeeks {
     pub fn of(predicate: &Predicate) -> Self {
-        Self { places: predicate.places.clone(), families: predicate.families.clone() }
+        if predicate.every_place() { return Self::Every; }
+        Self::Named { places: predicate.places.clone(), families: predicate.families.clone() }
     }
 
-    /// The explicit places together with the family members the `places` index names: whatever it names beyond a
-    /// family's members is dropped.
+    /// The `places` index ranges holding the members of each family; none where every place is sought.
+    pub fn family_ranges(&self) -> Vec<KeyRange> {
+        match self {
+            Self::Every => Vec::new(),
+            Self::Named { families, .. } => families.iter().map(|family| family_entries(family)).collect(),
+        }
+    }
+
+    /// The ranges of the table's rows to seek: the whole table where every place is sought, and otherwise each explicit
+    /// place together with each family member the `places` index names, whatever it names beyond a family's members
+    /// dropped.
+    pub fn row_ranges(&self, members: impl IntoIterator<Item = Vec<u8>>) -> Vec<KeyRange> {
+        match self {
+            Self::Every => vec![whole_range()],
+            Self::Named { .. } => self.with_members(members).iter().map(|place| place_rows(place)).collect(),
+        }
+    }
+
+    /// The explicit places together with the family members the `places` index names; empty where every place is
+    /// sought, which names no closed set of places.
     pub fn with_members(&self, members: impl IntoIterator<Item = Vec<u8>>) -> BTreeSet<Vec<u8>> {
-        let mut places = self.places.clone();
-        places.extend(members.into_iter().filter(|place| self.families.contains(family_of(place))));
-        places
+        match self {
+            Self::Every => BTreeSet::new(),
+            Self::Named { places, families } => {
+                let mut selected = places.clone();
+                selected.extend(members.into_iter().filter(|place| families.contains(family_of(place))));
+                selected
+            }
+        }
+    }
+
+    /// The `changes` index ranges holding every change at the sought places after `since`: each explicit place's from
+    /// `since + 1`, each family's whole, and the whole index where every place is sought. A reader drops the entries of
+    /// a range at or below `since` ([`split_changes_key`]).
+    pub fn change_ranges(&self, since: u64) -> Vec<KeyRange> {
+        match self {
+            Self::Every => vec![whole_range()],
+            Self::Named { places, families } => places.iter().map(|place| changed_after(place, since))
+                .chain(families.iter().map(|family| family_entries(family)))
+                .collect(),
+        }
     }
 }
 
@@ -412,8 +477,11 @@ pub const MAX_ORDERED_PREFIXES: usize = 1024;
 /// How a read seeks one query's rows at its places.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadSeek {
-    /// Every row at each place.
+    /// Every row at each place; every row of the table where the predicate selects every place.
     Places,
+    /// The `units` entries of `unit`, which the filter requires every row it admits to carry, then the rows they name
+    /// at the predicate's places.
+    Units { unit: Vec<u8> },
     /// The entries of the ordered index `index` at each place whose leading values are one of `prefixes`, then the rows
     /// they name. No prefixes: the filter matches no row.
     Ordered { index: String, arity: usize, prefixes: Vec<Vec<Value>> },
@@ -475,6 +543,19 @@ pub fn read_seek(def: &TableDef, seekable: impl Fn(&str) -> bool, filter: Option
         })).collect();
     }
     ReadSeek::Ordered { index: index.to_owned(), arity, prefixes }
+}
+
+/// How a read seeks the rows `predicate` may match: through the `units` index where its filter requires a unit
+/// ([`sought_unit`]); every row of the table where it selects every place, since an ordered index's entries lead with
+/// their place; and otherwise as [`read_seek`] chooses.
+pub fn predicate_seek(def: &TableDef, seekable: impl Fn(&str) -> bool, predicate: &Predicate) -> ReadSeek {
+    if let Some(unit) = predicate.filter.as_ref().and_then(sought_unit) {
+        return ReadSeek::Units { unit };
+    }
+    if predicate.every_place() {
+        return ReadSeek::Places;
+    }
+    read_seek(def, seekable, predicate.filter.as_ref())
 }
 
 #[cfg(test)]
@@ -554,9 +635,50 @@ mod tests {
 
     #[test]
     fn family_members_join_explicit_places_and_a_stray_entry_is_dropped() {
-        let seeks = PlaceSeeks { places: [b"solo".to_vec()].into(), families: [b"t".to_vec()].into() };
+        let seeks = PlaceSeeks::Named { places: [b"solo".to_vec()].into(), families: [b"t".to_vec()].into() };
         let places = seeks.with_members([b"t".to_vec(), b"t\0a".to_vec(), b"u\0a".to_vec()]);
         assert_eq!(places, [b"solo".to_vec(), b"t".to_vec(), b"t\0a".to_vec()].into());
+    }
+
+    fn every_place(filter: Option<Filter>) -> Predicate {
+        Predicate {
+            table: TableName::new("app", "t").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            valid: super::super::filter::ValidSelect::All, filter,
+        }
+    }
+
+    #[test]
+    fn every_place_seeks_the_whole_table_and_the_whole_change_index_once() {
+        let seeks = PlaceSeeks::of(&every_place(None));
+        assert_eq!(seeks, PlaceSeeks::Every);
+        assert!(seeks.family_ranges().is_empty());
+        assert_eq!(seeks.row_ranges([b"t\0a".to_vec()]), vec![whole_range()]);
+        assert_eq!(seeks.change_ranges(5), vec![whole_range()]);
+        for key in [row_key(b"", b"a"), row_key(b"t\0a", b"z"), row_key(b"\xff", b"\xff")] {
+            assert!(within(&whole_range(), &key));
+        }
+    }
+
+    #[test]
+    fn a_units_entry_names_its_row_and_a_required_unit_is_sought_at_every_place() {
+        for (unit, key) in [(b"u1".as_slice(), row_key(b"home", b"a")), (b"", row_key(b"t\0a", b"\0")), (b"\0\xff", row_key(b"", b"x"))] {
+            assert_eq!(unit_row(&units_key(unit, &key)), Some(key.clone()));
+            assert!(within(&unit_entries(unit), &units_key(unit, &key)));
+        }
+        let unit = |bytes: &[u8]| Filter::Contains { column: Column::Units, value: Value::Binary(bytes.to_vec()) };
+        let field = Filter::Compare { column: Column::Field("part".to_owned()), op: Compare::Eq, value: Value::Binary(b"a".to_vec()) };
+        assert_eq!(sought_unit(&unit(b"u1")), Some(b"u1".to_vec()));
+        assert_eq!(sought_unit(&Filter::And(vec![field.clone(), unit(b"u2"), unit(b"u3")])), Some(b"u2".to_vec()));
+        assert_eq!(sought_unit(&Filter::Or(vec![unit(b"u1")])), None, "only the top-level conjunction requires a unit");
+        assert_eq!(sought_unit(&Filter::Not(Box::new(unit(b"u1")))), None);
+        let def = parts_table();
+        assert_eq!(predicate_seek(&def, |_| true, &every_place(Some(Filter::And(vec![field.clone(), unit(b"u1")])))),
+            ReadSeek::Units { unit: b"u1".to_vec() }, "the unit index serves an every-place read before any ordered index");
+        assert_eq!(predicate_seek(&def, |_| true, &every_place(Some(field.clone()))), ReadSeek::Places,
+            "an ordered index seeks place by place, so an every-place read reads the table whole");
+        let mut named = every_place(Some(field));
+        named.places.insert(b"home".to_vec());
+        assert!(matches!(predicate_seek(&def, |_| true, &named), ReadSeek::Ordered { .. }));
     }
 
     fn parts_table() -> TableDef {

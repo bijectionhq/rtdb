@@ -160,6 +160,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
             .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
         let tables = queries.iter().map(|query| query.predicate.table.table_ref()).collect::<Vec<_>>();
         call.authorize_tables(&tables, std::iter::empty())?;
+        call.admit_every_place(queries.iter().any(|query| query.predicate.every_place()))?;
         let read_evidence = match rtdb_cell_api::protocol::read_seal_kind(&request) {
             Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
             Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
@@ -600,6 +601,7 @@ impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit {
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
         authorize_submit_tables(call, &submit)?;
+        call.admit_every_place(submit.all_guards().any(|guard| guard.predicate().every_place()))?;
         let principal = match call.principal.user_id() {
             Some(user) => rtdb_tx::adapter_request::principal_digest(user),
             None => call.principal.receipt_namespace().into_bytes(),
@@ -765,6 +767,7 @@ impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
                 .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
             call.authorize_tables(&tables, std::iter::empty())?;
         }
+        call.admit_every_place(request.selections.iter().any(typed_wire::selects_every_place))?;
         let polled = poll_adapter_changes(call.adapter(), database, &call.principal, request, wait, &call.cancellation).await?;
         let mut page = match polled {
             Poll::Ready(RowChangeResponse::Page(page)) => page,
@@ -994,6 +997,17 @@ where
     ) -> Outcome<()> {
         let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
         self.principal.authorize_tables(self.database.database_id(), reads, writes, now).map_err(|error| refusal_of(&error))
+    }
+
+    /// Admits a typed read, guard or change feed that selects every place of a table (`every`): only a call bound to
+    /// the database's writer epoch, under the writer's own authority rather than a workload grant, reads, guards or
+    /// follows every place. [`Self::bound_scope`] checks the bound epoch is current before the route runs, and a submit
+    /// bound to an epoch other than its writer's is refused `Fenced`; anyone else is refused `Unauthorized`.
+    fn admit_every_place(&self, every: bool) -> Outcome<()> {
+        if every && (self.writer_epoch.is_none() || self.principal.workload().is_some()) {
+            return Err(Reason::Unauthorized(proto::Empty {}));
+        }
+        Ok(())
     }
 
     /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
@@ -1879,6 +1893,19 @@ mod tests {
         scoped.revoke();
         assert!(status.erase_status(proto::EraseStatusRequest::default()).await.is_err());
         assert_eq!(route.0.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn only_a_call_bound_to_the_writer_epoch_reads_guards_or_follows_every_place() {
+        let bound = call(Arc::new(Scoped::default())).await;
+        assert!(bound.admit_every_place(true).is_ok());
+        let unbound = AdapterCall { writer_epoch: None, ..call(Arc::new(Scoped::default())).await };
+        assert!(matches!(unbound.admit_every_place(true), Err(Reason::Unauthorized(_))));
+        assert!(unbound.admit_every_place(false).is_ok(), "named places need no writer epoch");
+        let every = proto::Selection::default();
+        assert!(typed_wire::selects_every_place(&every));
+        assert!(!typed_wire::selects_every_place(&proto::Selection { places: vec![bytes::Bytes::from_static(b"home")], ..every.clone() }));
+        assert!(!typed_wire::selects_every_place(&proto::Selection { families: vec![bytes::Bytes::from_static(b"tenant")], ..every }));
     }
 
     #[test]

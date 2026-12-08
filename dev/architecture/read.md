@@ -18,7 +18,9 @@ Stateless `QueryContinuation` tokens reopen the exact same basis, statement inst
 
 `RTDB.Read` defines `Snapshot`, `visible`, and `names` and imports no `RTDB.Query` item; `RTDB.Query` (owned by Pass I in `proof/RTDB/Query/`) imports `RTDB.Read` to evaluate bound plans, CTEs, aggregates, `ORDER BY`, `LEFT JOIN`, `RANK_ADMITTED_COUNT`, and `ENTITY_SORT_KEY`.
 Side indexes satisfy `CandidatesNarrowResolution`: candidate IIDs are a superset of visible matching rows at the cut, visibility is decided solely by cut resolution, and uncovered or damaged partitions fall back to exact scan.
-The adapter reads typed tables: at most 64 queries answered at one cut (none reads the cut alone), each over its table read whole, its rows resolved against the table's definition there.
+The adapter reads typed tables: at most 64 queries answered at one cut (none reads the cut alone), each over the rows its seeks at its places read, resolved against the table's definition there.
+A query naming no place and no family selects every place and seeks its table whole as one key range; `rtdb-data-api` admits it, and an every-place change-feed selection, only to a request bound to the database's current writer epoch under the writer's own authority, refusing any other `Unauthorized` (a `SealedChanges` read binds no epoch, so it never follows every place).
+A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_tx::typed::index::predicate_seek`).
 The page returns each queried table's definition at the cut, so a client that ranks the rows a query selected finds its index's column; RTDB builds no further ranking into the adapter.
 A row whose `_expires` has passed at the cut, and a version an erase masked, reads as absent.
 The typed change feed delivers each selected table's row changes by batch under the table's definition at the head, matched against each selection's places and filter.

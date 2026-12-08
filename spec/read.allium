@@ -87,15 +87,23 @@ entity TypedRead {
     -- A query is sought at its places alone: every row at each place, or, where its filter pins the leading columns of
     -- a seekable ordered index by equality or membership in its top-level conjunction, the rows that index's entries
     -- at its places name for the pinned values, each then read by its key.
+    -- A query whose filter's top-level conjunction requires _units to contain a unit is sought through the table's
+    -- units index instead: that unit's entries, at every place at once, name the rows read by key at its places.
     -- An entry may name a row that no longer holds its values; the query applies its whole filter to the rows read, so
     -- its answer is the one a seek of every row at its places gives.
     -- A read never seeks an index an evolving definition added, which misses the rows put before it.
+    -- A query naming no place and no family selects every place: its table is sought whole, as one key range.
+    -- Admission grants such a query only to a read bound to the database's current writer epoch under the writer's own
+    -- authority, never a workload grant; any other read is refused Unauthorized.
     cut: history/Version
     query_count: Integer
     expired_rows_answered: Integer
     erased_versions_answered: Integer
     index_seek_answer_digest: String
     place_seek_answer_digest: String
+    every_place_queries: Integer
+    bound_to_current_writer_epoch: Boolean
+    under_workload_grant: Boolean
 
     invariant BoundedQueries {
         -- A read with no query reads the cut alone.
@@ -111,14 +119,25 @@ entity TypedRead {
         -- A row whose _expires has passed at the cut, and a version an erase masked, reads as absent.
         expired_rows_answered == 0 and erased_versions_answered == 0
     }
+
+    invariant EveryPlaceOnlyToTheWriterEpoch {
+        -- Only the database's writer reads past the place filter.
+        every_place_queries > 0 implies (bound_to_current_writer_epoch and not under_workload_grant)
+    }
 }
 
 entity TypedFeedPage {
     -- One page of the typed change feed: each selected table's row changes in (after, through], by batch.
+    -- A selection naming no place and no family follows every place; admission grants it only to a feed bound to the
+    -- database's current writer epoch under the writer's own authority, so a sealed read, which binds no epoch, never
+    -- follows every place; any other feed is refused Unauthorized.
     after: Integer
     through: Integer
     selection_count: Integer
     erased_units_delivered: Integer
+    every_place_selections: Integer
+    bound_to_current_writer_epoch: Boolean
+    under_workload_grant: Boolean
 
     invariant BoundedSelections {
         selection_count >= 1 and selection_count <= 64
@@ -131,6 +150,10 @@ entity TypedFeedPage {
     invariant ErasedUnitsNeverDelivered {
         -- An erased version reads as Erased; its units never reach a feed.
         erased_units_delivered == 0
+    }
+
+    invariant EveryPlaceOnlyToTheWriterEpoch {
+        every_place_selections > 0 implies (bound_to_current_writer_epoch and not under_workload_grant)
     }
 }
 

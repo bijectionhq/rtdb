@@ -159,6 +159,10 @@ invariant InvalidWindowNeverCommits {
 -- A row's storage key leads with its place, so a place's rows are one key range of the table.
 -- Guards, erasure by unit and reads seek these ranges and indexes and never scan a table, so what a judge or a read
 -- decides depends only on the rows at the places it names; a read's estimate counts only what those seeks decoded.
+-- A predicate naming no place and no family selects every place: it seeks the whole table, or the whole change index,
+-- as one range, and admission grants it only to the database's writer epoch.
+-- A guard or read whose filter's top-level conjunction requires _units to contain a unit seeks that unit's entries of
+-- the units index, at every place at once, and reads by key the rows they name at its places.
 -- Each declared ordered index is one more table beside it, keyed by place, the indexed values and the row's id.
 -- The judge names its entries in the batch: each put writes the entry of the version it puts, and each erase by unit
 -- erases the entries of the versions it erases; a delete leaves them, and a read applies its whole filter to the rows
@@ -173,6 +177,7 @@ enum Overflow {
 
 value TypedPredicate {
     -- A family selects every place whose bytes up to the member separator are the family.
+    -- At most 64 places and families together; none of either selects every place of the table.
     table: String
     places: Set<String>
     families: Set<String>
@@ -192,6 +197,11 @@ entity TypedTable {
 
 entity TypedSubmit {
     guards: List<TypedGuard>
+    -- The submission is bound to the database's current writer epoch under the writer's own authority, not a workload
+    -- grant.
+    bound_to_writer_epoch: Boolean
+    -- Some guard's predicate names no place and no family.
+    guards_every_place: Boolean
     names_undefined_table: Boolean
     absent_match: Boolean
     unchanged_conflict: Boolean
@@ -209,12 +219,25 @@ rule RefuseUnknownTypedTable {
         submit.applied = false
 }
 
+rule RefuseEveryPlaceGuardOutsideTheWriterEpoch {
+    -- A guard whose predicate names no place and no family reads every place of its table.
+    -- Admission grants it only to a submission bound to the database's current writer epoch under the writer's own
+    -- authority; any other submission is refused Unauthorized before it is judged, and records nothing.
+    when: TypedSubmitJudged(submit)
+    requires: submit.guards_every_place and not submit.bound_to_writer_epoch
+    ensures:
+        submit.applied = false
+}
+
 rule JudgeTypedGuards {
     -- Absent fails when a row version visible at the predecessor satisfies the predicate.
-    -- Absent seeks the rows at its places, or the expiry index where its filter bounds _expires above.
+    -- Absent seeks the unit's entries of the units index where its filter requires _units to contain a unit, the
+    -- expiry index at its places where its filter bounds _expires above, and otherwise the rows at its places, or the
+    -- whole table where it selects every place.
     -- Unchanged fails when a commit in (since, predecessor] wrote, deleted or erased a version whose before- or
     -- after-image satisfies the predicate.
-    -- Unchanged judges only the rows the change index names at its places after since.
+    -- Unchanged judges only the rows the change index names at its places after since, or anywhere in the table where
+    -- it selects every place.
     -- A row an erase after since hides counts by the images of its versions, so an erase fails only the guards whose
     -- predicate its rows satisfy; a restore, a new generation or a new definition of the table after since fails every
     -- guard on it.
