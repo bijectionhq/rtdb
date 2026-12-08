@@ -95,7 +95,7 @@ async fn open_probed(
     let root_path = config.root.clone();
     let apple_sync = config.apple_sync;
     let (canonical, durability) = io
-        .run(move || {
+        .run(&ReadContext::foreground(), move || {
             if !root_path.exists() {
                 return Err(Error::probe_refused(
                     "store-fs",

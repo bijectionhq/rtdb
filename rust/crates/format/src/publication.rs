@@ -395,7 +395,7 @@ impl PublishRecord {
 
     /// Refuses a record that adds a derived file with no planned mark: one of a format before the mark, whose files an
     /// erase could not tell from those built after it.
-    pub(crate) fn check_planned(&self) -> Result<()> {
+    pub fn check_planned(&self) -> Result<()> {
         match self.derivations.iter().flat_map(Derivation::artefacts).find(|(_, file)| file.planned.is_none()) {
             Some((name, _)) => Err(invalid_publication(format!("The derived file {name:?} records no ledger mark it was planned under"))),
             None => Ok(()),

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_source_state::{
     CredentialRef, Cursor, DecodeEnvironment, EraseRef, Frontier, FrontierFixed, HaltedReason, MapperSpec,
     OwnedBinding, PendingRelease, Position, RefusalPolicy, SourceBinding, SourceFoldContext,
-    Reinstated, SourceKindId, SourcePhase, SourceRegister, SourceSection, UpstreamId, not_owner,
+    Reinstated, SourceKindId, SourcePhase, SourceRegister, SourceSection, UpstreamId, register::not_owner,
 };
 use rtdb_value::{
     error::Result,

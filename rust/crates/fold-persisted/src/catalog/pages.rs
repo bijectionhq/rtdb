@@ -795,9 +795,8 @@ impl BoundedCatalog {
             };
             let slot = next.tables.get_mut(table).expect("loaded table");
             let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
-            let revocations = slot.revocations.clone();
             slot.body = Some(body);
-            next.tables.put_table(table, TableCat { flushed, last_write, last_erase, revocations, floor, retired, ..cat }, &mut next.root, &next.store, &next.cache);
+            next.tables.put_table(table, TableCat { flushed, last_write, last_erase, floor, retired, ..cat }, &mut next.root, &next.store, &next.cache);
         }
         next.root.at = at;
         Ok(Ok(next))

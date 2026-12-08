@@ -527,11 +527,6 @@ impl Relation {
             }
         }
         let inputs: BTreeSet<ColumnId> = if matches!(self.node, RelationNode::Scan(_)) { self.schema.ids() } else { self.children().iter().flat_map(|child| child.schema.ids()).collect() };
-        if let RelationNode::PatchGaps { from, to, .. } = &self.node {
-            for endpoint in [from, to] {
-                if let crate::PatchEndpoint::Parameter(index) = endpoint { indices.insert(index.0); }
-            }
-        }
         for expr in self.expressions() { expr.validate_columns(&inputs)?; }
         let invalid = |message| Err(Anomaly::fault("rtdb.plan/invalid-relation", message));
         match &self.node {

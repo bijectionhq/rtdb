@@ -33,11 +33,11 @@ impl PatchDateTime {
         Self::Instant(Instant::from(timestamp))
     }
 
-    pub const fn from_date(date: CivilDate) -> Self {
+    pub fn from_date(date: CivilDate) -> Self {
         Self::Date { epoch_day: date.epoch_day() }
     }
 
-    pub const fn from_local_datetime(dt: CivilDateTime) -> Self {
+    pub fn from_local_datetime(dt: CivilDateTime) -> Self {
         Self::LocalDateTime {
             epoch_day: dt.date().epoch_day(),
             nano_of_day: dt.nano_of_day(),
@@ -137,7 +137,7 @@ impl PatchEndpoint {
         Self::At(PatchDateTime::from_instant(instant))
     }
 
-    pub const fn at_date(date: CivilDate) -> Self {
+    pub fn at_date(date: CivilDate) -> Self {
         Self::At(PatchDateTime::from_date(date))
     }
 

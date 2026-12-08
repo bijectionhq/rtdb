@@ -202,7 +202,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
     parent_meta.admitted_schemas().require_readable_by(&host_inventory())?;
     let cut = match (pin.exact, pin.cap) {
         (Some((position, time)), _) => {
-            if time < catalog.fold().read_floor() || position < parent_meta.store().history_floor() {
+            if time < catalog.fold().read_floor() {
                 return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's exact cut is below the parent's history floor"));
             }
             Some(Cut { basis: Basis::new(*parent.as_bytes(), position), system_time: time })
@@ -289,9 +289,6 @@ async fn capped_cut(
         catalogs.lineage_keys.clone())?;
     let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, Arc::clone(&catalogs.monotonic)));
     let position = catalogs.batch_times.batch_at(&head, &storage, time).await?;
-    if position < parent_meta.store().history_floor() {
-        return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's cap is below the parent's store history floor"));
-    }
     Ok(Cut { basis: Basis::new(parent, position), system_time: time })
 }
 

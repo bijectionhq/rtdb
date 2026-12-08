@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::temporal::time_map::{BATCH_T, batch_iid, batches_table};
-use rtdb_format::data::StoredOperation;
+use rtdb_format::event::StoredOperation;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::TimeUnit, position::TransactionKey, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;

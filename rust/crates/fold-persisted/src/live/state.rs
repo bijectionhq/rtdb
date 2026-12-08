@@ -1081,7 +1081,6 @@ impl LiveIndex {
         next.batch_times = self.batch_times.range(boundary.saturating_add(1)..).map(|(position, time)| (*position, *time)).collect();
         next.last_writes.retain(|_, written| written.tx_id > hi.tx_id);
         next.flushed = Some(hi);
-        next.search = None;
         Ok(next)
     }
 

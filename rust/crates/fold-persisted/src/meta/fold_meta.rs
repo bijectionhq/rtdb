@@ -482,7 +482,7 @@ struct FoldMetaWire {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ancestors: Vec<Ancestor>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    fork_pins: ForkPins,
+    fork_pins: Map<[u8; 16], PinnedRoot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     fork_caps: Vec<ForkCap>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -512,6 +512,7 @@ impl From<FoldMeta> for FoldMetaWire {
         let Head { index, rest: (Source { register: source }, CensusHostRegister { history: census_registers, filtered_birth: filtered_birth_census, .. }, shard_placement) } = meta.head;
         let IndexHead { cut: head, witness: HeadWitness(witnessed_lo), lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases }, live, .. } = Arc::unwrap_or_clone(index);
         let admitted_schemas = admitted.encode_bytes().unwrap_or_default();
+        let fork_pins = fork_pins.fork_pins().collect();
         Self { head, lineage, edge, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census: live.census().summary(), census_registers, filtered_birth_census, applied_lineage_erases }
     }
 }
@@ -522,6 +523,7 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
     fn try_from(wire: FoldMetaWire) -> Result<Self> {
         let FoldMetaWire { head, lineage, edge, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census, census_registers, filtered_birth_census, applied_lineage_erases } = wire;
         let admitted = AdmittedSchemas::decode_bytes(&admitted_schemas)?;
+        let fork_pins = fork_pins.into_iter().try_fold(ForkPins::default(), |mut pins, (child, pin)| pins.pin_fork(child, pin).map(|()| pins))?;
         let census: crate::census::CensusFold = census.into();
         if census_registers.is_empty()
             || !census_registers.windows(2).all(|pair| pair[0].at < pair[1].at)

@@ -468,6 +468,11 @@ impl Anomaly {
         Self::new(AnomalyCategory::Fault, code, message)
     }
 
+    /// Work stopped because its caller cancelled it.
+    pub fn interrupted(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::new(AnomalyCategory::Interrupted, code, message)
+    }
+
     pub fn ended() -> Self {
         Self::gone("The database has ended").with_context("cause", "ended".into())
     }

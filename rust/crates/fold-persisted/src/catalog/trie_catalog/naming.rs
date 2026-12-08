@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Result};
 
 use super::{TrieCatalog, TrieState, invalid};
 
@@ -23,7 +23,6 @@ impl TrieCatalog {
         &self,
         mut primary: Self,
         through: Version,
-        as_of: Timestamp,
     ) -> Result<(Self, u64)> {
         let files_epoch = reset_epochs::recovery_file_epoch(through.0 as i64)
             .ok_or_else(|| invalid("Recovery file epoch exhausted"))?;
@@ -49,7 +48,6 @@ impl TrieCatalog {
         }
         for (table, old) in &self.tables {
             let table = primary.table_or_default(table.clone());
-            table.search = Arc::clone(&old.search);
             if let Some(retired) = old.retired {
                 table.retire(retired);
             }
@@ -59,7 +57,7 @@ impl TrieCatalog {
                 for (block, previous) in &old.tries {
                     new.tries.entry(*block).or_insert_with(|| {
                         let mut source = previous.clone();
-                        source.garbage(as_of);
+                        source.garbage();
                         source
                     });
                 }
