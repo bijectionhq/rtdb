@@ -1,29 +1,28 @@
-edition = "2023";
+syntax = "proto2";
 
-package xtdb.cols.proto;
+package rtdb.format.cols;
 
-option java_multiple_files = true;
 
 message Struct {
   map<string, ColumnMeta> children = 1;
 }
 
 message Listy {
-  ColumnMeta el = 1;
+  optional ColumnMeta el = 1;
 }
 
 message FixedSizeList {
-  int32 size = 1;
-  ColumnMeta el = 2;
+  optional int32 size = 1;
+  optional ColumnMeta el = 2;
 }
 
 message MapType {
-  bool keys_sorted = 1;
-  ColumnMeta el = 2;
+  optional bool keys_sorted = 1;
+  optional ColumnMeta el = 2;
 }
 
 message Maybe {
-  VecType mono = 1;
+  optional VecType mono = 1;
 }
 
 message Poly {
@@ -39,20 +38,20 @@ enum TimeUnit {
 }
 
 message Decimal {
-  int32 precision = 1;
-  int32 scale = 2;
-  int32 bit_width = 3;
+  optional int32 precision = 1;
+  optional int32 scale = 2;
+  optional int32 bit_width = 3;
 }
 
 message Timestamp {
-  TimeUnit unit = 1;
+  optional TimeUnit unit = 1;
   // absent for a local timestamp, present for a zoned one
-  string timezone = 2;
+  optional string timezone = 2;
 }
 
 message Time {
-  TimeUnit unit = 1;
-  int32 bit_width = 2;
+  optional TimeUnit unit = 1;
+  optional int32 bit_width = 2;
 }
 
 message Date {
@@ -61,7 +60,7 @@ message Date {
     MILLI = 1;
   }
 
-  Unit unit = 1;
+  optional Unit unit = 1;
 }
 
 message Interval {
@@ -72,7 +71,7 @@ message Interval {
     MONTH_DAY_MICRO = 3;
   }
 
-  Unit unit = 1;
+  optional Unit unit = 1;
 }
 
 message VecType {
@@ -120,6 +119,6 @@ message VecType {
 }
 
 message ColumnMeta {
-  VecType type = 1;
-  bytes hll = 2;
+  optional VecType type = 1;
+  optional bytes hll = 2;
 }

@@ -2,7 +2,7 @@ use prost::Message;
 use crate::trie::{PersistedNode, PersistedTrie};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::generated::xtdb::trie::proto as pb;
+use crate::generated::rtdb::format::trie as pb;
 
 pub fn encode(trie: &PersistedTrie) -> Result<Vec<u8>> {
     let mut root = encode_node(Some(&trie.root))?;

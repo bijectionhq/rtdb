@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit}};
 
-use crate::generated::xtdb::cols::proto as pb;
+use crate::generated::rtdb::format::cols as pb;
 use pb::vec_type::Type;
 
 pub fn logical_type(column: &pb::ColumnMeta) -> Result<LogicalType> {

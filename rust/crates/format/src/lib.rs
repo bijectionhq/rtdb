@@ -26,10 +26,10 @@ pub use statistics::columns_for_event_page;
 mod publication;
 
 pub mod generated {
-    include!(concat!(env!("OUT_DIR"), "/xtdb.rs"));
+    include!(concat!(env!("OUT_DIR"), "/protos.rs"));
 }
 
-pub use generated::xtdb::{cols, database, log};
+pub use generated::xtdb::{database, log};
 pub use schema::BEHIND_SCHEMA;
 pub use publication::{Derivation, IID_PREFIX_BYTES, IidPrefixRange, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, publication_files, sealed_under};
 impl From<rtdb_value::position::PhysicalObjectVersion> for log::proto::PublishedObjectVersion {

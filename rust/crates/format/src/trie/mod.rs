@@ -10,7 +10,7 @@ mod event_row;
 mod metadata;
 mod summary_step;
 
-pub use crate::generated::xtdb::trie::proto;
+pub use crate::generated::rtdb::format::trie as proto;
 pub use bucketer::{Bucketer, Path};
 pub use partition_step::base4_bucket;
 pub use memory::{Leaf, MemoryHashTrie, PersistedNode, PersistedTrie, TrieConfig, TrieNode};

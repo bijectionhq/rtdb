@@ -1,0 +1,27 @@
+syntax = "proto2";
+
+package rtdb.format.trie;
+
+
+message Branch {
+    repeated HashTrieNode children = 1;
+}
+
+message Leaf {
+    repeated int32 data = 1 [packed = true];
+}
+
+message HashTrieNode {
+    optional bytes path = 1;
+
+    oneof node {
+        Branch branch = 2;
+        Leaf leaf = 3;
+    }
+}
+
+message HashTrie {
+    optional HashTrieNode root_node = 1;
+    optional int32 log_limit = 2;
+    optional int32 page_limit = 3;
+}

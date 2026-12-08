@@ -26,8 +26,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let files = [
         "xtdb/database/proto/db.proto",
         "xtdb/log/proto/log.proto",
-        "xtdb/cols/proto/cols.proto",
-        "xtdb/trie.proto",
+        "cols.proto",
+        "trie.proto",
         "xtdb/proto/basis.proto",
         "modules/azure/src/main/proto/azure.proto",
         "modules/google-cloud/src/main/proto/gcs.proto",
@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut config = prost_build::Config::new();
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     config.btree_map(["."]);
-    config.include_file("xtdb.rs");
+    config.include_file("protos.rs");
     for field in [
         "Listy.el",
         "FixedSizeList.el",
@@ -61,7 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "VecType.type.maybe",
         "VecType.type.poly",
     ] {
-        config.boxed(format!(".xtdb.cols.proto.{field}"));
+        config.boxed(format!(".rtdb.format.cols.{field}"));
     }
     let includes = [proto, protoc_bin_vendored::include_path()?];
     let mut descriptors = config.load_fds(&files, &includes)?;
