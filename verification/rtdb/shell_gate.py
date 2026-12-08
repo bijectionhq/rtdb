@@ -1890,6 +1890,71 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_restored_takes_every_shard_s_global_replica_back_to_the_cap(self):
+        shell = "replica-restore"
+        law0 = "apply_global folds at home's version and time and puts the shard's own cut back"
+        law1 = 'a definition is set by a cap iff it has no time or one at or below the cap'
+        law2 = 'a definition is stamped at the cut it is folded at'
+        law3 = "home's restore keeps the definitions set by the cap"
+        law4 = 'a replica restore keeps the definitions set by the cap'
+        law5 = 'the global replica restore takes the definitions back and records the restore'
+        law6 = 'definitions_set_by filters each history by set_by and drops empty tables'
+        law7 = 'an in-place restore is refused unless the record lies above the head, the position at or below it and the cap below its time'
+        law8 = 'a shard that never wrote or is at or below the cap restores only its global replica, keeping rows and cut; else in place at its own last batch at or below the position'
+        law9 = 'the transaction state folds a global effect through apply_global'
+        law10 = 'the speculation folds a global effect through apply_global, durable and staged alike'
+        law11 = "the live writer restores at the global record's version"
+        law12 = "the live writer folds a global definition at home's version and the transaction's time"
+        law13 = "the live writer's restore record is the section's at the global record's version, applied by restored_shard"
+        law14 = 'the live writer restores its durable head through restored_shard'
+        law15 = "the replay folds a global definition at home's version and the transaction's time"
+        law16 = "the replay's restore record is the section's at the frame's version, applied by restored_shard"
+        for law, original, replacement in (
+            (law0, 'system_time: time };\n        next.apply_effect(effect, Timestamp::MIN, None)?;',
+             'system_time: self.head.cut.system_time };\n        next.apply_effect(effect, Timestamp::MIN, None)?;'),
+            (law0, '        next.head.cut = self.head.cut;\n        next.require_limits()?;\n        Ok(next)\n    }\n\n    /// Applies one resolved effect',
+             '        next.require_limits()?;\n        Ok(next)\n    }\n\n    /// Applies one resolved effect'),
+            (law1, 'self.system_time.is_none_or(|set| set <= time)',
+             'self.system_time.is_none_or(|set| set < time)'),
+            (law2, 'system_time: Some(head.system_time), definition,',
+             'system_time: None, definition,'),
+            (law3, 'self.tables = definitions_set_by(&self.tables, cap);',
+             'let _ = cap;'),
+            (law4, 'let definitions = definitions_set_by(&self.tables, cap);',
+             'let definitions = self.tables.clone();'),
+            (law5, 'restored.definitions.restore_replica(restore.cap, changed);\n',
+             'let _ = changed;\n'),
+            (law6, '.filter(|defined| defined.set_by(cap))',
+             ''),
+            (law7, '|| cap >= head.system_time {',
+             '{'),
+            (law8, 'let meta = Arc::new(self.meta.restored_global_replica(restore));\n            return Ok(self.clone().with_meta(meta));',
+             'return Ok(self.clone());'),
+            (law8, 'let position = restore.position.min(cut.basis.position());',
+             'let position = restore.position;'),
+            (law8, 'cut.system_time <= restore.cap {',
+             'cut.system_time < restore.cap {'),
+            (law9, 'self.head.meta.apply_global(effect, version, time)?',
+             'self.head.meta.apply(effect)?'),
+            (law10, 'meta.apply_global(effect.clone(), version, time).map(Arc::new)',
+             'meta.apply(effect.clone()).map(Arc::new)'),
+            (law11, 'self.apply_restored(global.version, &global.sections).await?;',
+             'let _ = &global.sections;'),
+            (law12, 'self.pipeline.fold_global(change.clone(), global.version.0, time)?;',
+             'self.pipeline.fold_global(change.clone(), global.version.0, self.pipeline.durable().cut().system_time)?;'),
+            (law13, 'at: version.0, through: at.0,',
+             'at: at.0, through: at.0,'),
+            (law14, 'durable.head().restored_shard(restore.clone())?',
+             'durable.head().restored(restore.clone())?'),
+            (law15, 'self.transactions.fold_global(change.clone(), version.0, time)?;',
+             'self.transactions.fold_global(change.clone(), version.0, self.transactions.cut().system_time)?;'),
+            (law16, '                        position: position.0, cap: Timestamp(cap), at: version.0, through: at.0, root,',
+             '                        position: position.0, cap: Timestamp(cap), at: at.0, through: at.0, root,'),
+            (law16, 'self.transactions.head().restored_shard(restore)?',
+             'self.transactions.head().restored(restore)?'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_park_hand_back_resumes_today_s_writer_as_stream_zero_at_the_last_frame_s_offset(self):
         shell = "multi-replay"
         hand_back = ("a home-scope multiplexed replay hands back the aligned map at the highest version any stream holds, "

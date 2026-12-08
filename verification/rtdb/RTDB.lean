@@ -57,6 +57,7 @@ import RTDB.Multi.SlotHold
 import RTDB.Multi.ParkHandBack
 import RTDB.Multi.ReceiptHandoff
 import RTDB.Multi.AdoptedReplay
+import RTDB.Multi.ReplicaRestore
 import RTDB.Multi.MultiplexedReplay
 import RTDB.Multi.RootChain
 import RTDB.Multi.ReaderEpoch
