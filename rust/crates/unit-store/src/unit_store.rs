@@ -343,18 +343,18 @@ impl UnitStore {
 
     /// The same store, sealing units with the publication `keys` and tagging objects, catalog pages and adapter
     /// evidence with `tag` before upload.
-    pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: UploadTag) -> Arc<dyn ObjectStore> {
+    pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: UploadTag) -> Arc<UnitStore> {
         Arc::new(Self { sealing: Some(Sealing { keys, tag: Some(tag) }), ..self.clone() })
     }
 
     #[cfg(test)]
-    pub(crate) fn untagged_sealing(&self, keys: Arc<PublicationKeys>) -> Arc<dyn ObjectStore> {
+    pub(crate) fn untagged_sealing(&self, keys: Arc<PublicationKeys>) -> Arc<UnitStore> {
         Arc::new(Self { sealing: Some(Sealing { keys, tag: None }), ..self.clone() })
     }
 
     /// An untagged writer under a new publication keyring of the fork family `lineage`.
     #[cfg(test)]
-    pub(crate) fn untagged_publication(&self, lineage: rtdb_budget::kernel::LineageId) -> Arc<dyn ObjectStore> {
+    pub(crate) fn untagged_publication(&self, lineage: rtdb_budget::kernel::LineageId) -> Arc<UnitStore> {
         self.untagged_sealing(Arc::new(PublicationKeys::new(Arc::clone(&self.keys), lineage)))
     }
 
@@ -641,8 +641,8 @@ impl LineageStore {
     /// The fork family this store reads.
     pub fn lineage(&self) -> LineageId { self.lineage }
 
-    /// The confined store, as an object store.
-    pub fn store(&self) -> Arc<dyn ObjectStore> { Arc::new(self.units.clone()) }
+    /// The confined store, shared.
+    pub fn store(&self) -> Arc<UnitStore> { Arc::new(self.units.clone()) }
 
     pub fn keys(&self) -> &Arc<UnitKeyrings> { self.units.keys() }
 
@@ -656,7 +656,7 @@ impl LineageStore {
 
     /// The confined store, sealing the units it writes under a new publication keyring of this fork family and tagging
     /// each published object and catalog page with `tag` before uploading it.
-    pub fn publication(&self, tag: UploadTag) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {
+    pub fn publication(&self, tag: UploadTag) -> (Arc<PublicationKeys>, Arc<UnitStore>) {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), self.lineage));
         (Arc::clone(&keys), self.units.sealing(keys, tag))
     }

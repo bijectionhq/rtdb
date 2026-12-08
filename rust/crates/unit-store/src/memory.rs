@@ -38,7 +38,7 @@ pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> Uni
 
 /// A writer of `units` confined to the fork family `lineage`, sealing under a new publication keyring of it and
 /// tagging its uploads as the genesis writer of the nil database.
-pub fn publisher(units: &UnitStore, lineage: LineageId) -> Arc<dyn ObjectStore> {
+pub fn publisher(units: &UnitStore, lineage: LineageId) -> Arc<UnitStore> {
     let tag = UploadTag::writer(Arc::new(units.clone()), uuid::Uuid::nil(), WriterEpoch::GENESIS);
     units.clone().confined_to(lineage).publication(tag).1
 }
