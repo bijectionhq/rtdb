@@ -1588,7 +1588,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §5/§8: shard timed writes are admitted as today and home's writer is under the trim gate
 
-- status: todo
+- status: claimed RT-B 2026-12-08T05:45
 - restated (RT-C, 67f2e3c84e, 9d2d9492d5 and 3006f24173): `ShardWriter::{terminal, submit_terminal}` and `admit_before` in `entry.rs` no longer exist; every shard batch is built with `AppendTerms { admit_before: None, .. }` (`writer.rs`, `home.rs` own path), so (a) is a lemma of `admit_terms` alone (a batch with `Some(t)` lands only if the witnessed lower read under home's lock is below `t`; with `None` no time check runs) and needs no shard caller; (b) is retired with 3006f24173 (funding and `admit_timed` are deleted, no funded shard write exists). What remains to prove is (a) as stated of `admit_terms`, (d) as restated and (e).
 - restated (RT-A, 67f2e3c84e and 9d2d9492d5): clause (c) is retired, since no `Settle` or `Refuse` exists; clause (d) now reads "the trim gate exempts no batch (its terminal exemption is deleted), and the bytes above the trim point stay within 2U"; the mutation controls "refuse a terminal-only batch at the gate" and "let a Settle refused late stay owed" are retired. Applied to the task text, with RT-C's (b) retirement, by RT-B 2026-12-08.
 - files: `rust/crates/writer/src/multi/shard/home.rs` (`Home::append_group`, `admit_terms`), `rust/crates/writer/src/multi/shard/home_log.rs` (`HomeLog::witnessed_lower`), `rust/crates/writer/src/multi/shard/writer.rs` (`decide_granted`), `rust/crates/writer/src/multi/shard/flush.rs` (`TrimGate::submit`), `rust/crates/writer/src/multi/shard/sharded.rs` (`start_shards`).
