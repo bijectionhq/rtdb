@@ -122,6 +122,11 @@ impl GrantRoots {
         TrustRootAdmin::new(PoolRegister { grants: self, pool })
     }
 
+    /// The pool's current grant root set, when it has published one.
+    pub async fn current(&self, pool: &Pool) -> Result<Option<RootSet>> {
+        Ok(GrantRootRegisters::new(self.registers.objects()).current(pool).await?.map(|held| held.value))
+    }
+
     pub async fn apply(&self, pool: &Pool, version: u64, transition: RootTransition) -> Result<()> {
         self.admin(pool).apply(version, transition).await
     }

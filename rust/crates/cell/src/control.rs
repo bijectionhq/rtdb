@@ -15,6 +15,7 @@
 //! | `route` | `route → pool`, once `pool` binds the name | none |
 //! | `set_history_window` | unchanged; read for its tier's cap | `SetHistoryWindow` on the writer (O7) |
 //! | `restore_points` | unchanged | `RestorePoints` on the writer (O7) |
+//! | `pool_signer` | unchanged | none: reads the pool's current grant root set |
 //! | `set_tier` | `tier` rewritten by CAS | downgrade: `RestorePoints`, then `SetHistoryWindow(cap)` if wider |
 //!
 //! The tier (O7, [`Tier`]) lives on the route: `free` caps the history window at 1 day and defaults it to 1 day,
@@ -288,6 +289,15 @@ impl ControlPlane {
                     Outcome::Gone => Ok(Reply::Gone),
                     other => Err(unexpected(&other)),
                 }
+            }
+            Request::PoolSigner { name, pool } => {
+                let pool = peer::data_pool(pool.as_str())?;
+                let roots = self.grant_roots.current(&pool).await?;
+                let slot = roots.as_ref().and_then(|roots| roots.pool_signer()).ok_or_else(|| Anomaly::new(
+                    AnomalyCategory::Unavailable, "rtdb.multi/pool-signer", "The pool has published no pool signer",
+                ))?;
+                let pool_signer = crate::admin::PublishedPoolSigner::new(self.control.cell.as_str(), pool.as_str(), slot);
+                Ok(Reply::PoolSigner { name, pool_signer })
             }
             Request::RestorePoints { name } => {
                 let pool = self.edge.route(&name).await?;

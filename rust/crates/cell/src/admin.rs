@@ -59,6 +59,9 @@ pub enum Request {
     ReadQuarantine { name: String },
     /// Accept the verified held seal for a particular database.
     AcceptQuarantine { name: String, db: Db, seal: Vec<u8> },
+    /// The pool-signer entry of `pool`'s current grant root set, which verifies the pool's signed births, restore
+    /// markers and purge receipts. `name` is the database the operator binds under it; the answer echoes it.
+    PoolSigner { name: String, pool: Pool },
 }
 
 /// The answer to an admin request.
@@ -85,6 +88,31 @@ pub enum Reply {
         db: Db,
         incident: Option<crate::records::QuarantineRecord>,
     },
+    /// The pool-signer entry of a pool's current grant root set, for the database `name`.
+    PoolSigner { name: String, pool_signer: PublishedPoolSigner },
+}
+
+/// The pool-signer entry of a pool's published grant root set: its cell, pool, activation version and key
+/// (base64 DER SubjectPublicKeyInfo), as a standalone installation's binding names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedPoolSigner {
+    pub cell: String,
+    pub pool: String,
+    pub activation: u64,
+    pub key: String,
+}
+
+impl PublishedPoolSigner {
+    pub fn new(cell: &str, pool: &str, slot: &rtdb_trust::capability::PoolSignerSlot) -> Self {
+        use base64::Engine as _;
+        Self {
+            cell: cell.to_owned(),
+            pool: pool.to_owned(),
+            activation: slot.version(),
+            key: base64::engine::general_purpose::STANDARD.encode(slot.key().spki()),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -115,6 +143,22 @@ mod tests {
         assert_eq!(request, Request::Create { name: "x".into(), pool: Pool::new("p"), window_secs: None });
         let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","window_secs":60}"#).unwrap();
         assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, window_secs: Some(60) });
+        let request: Request = serde_json::from_str(r#"{"operation":"pool_signer","name":"x","pool":"p"}"#).unwrap();
+        assert_eq!(request, Request::PoolSigner { name: "x".into(), pool: Pool::new("p") });
+    }
+
+    #[test]
+    fn pool_signer_answers_the_published_entry() {
+        let slot = rtdb_trust::capability::PoolSigner::new(3, &[7; 32]).slot();
+        let signer = PublishedPoolSigner::new("cell", "local", &slot);
+        let wire = serde_json::to_value(Reply::PoolSigner { name: "x".into(), pool_signer: signer.clone() }).unwrap();
+        assert_eq!(wire["outcome"], "pool_signer");
+        assert_eq!(wire["name"], "x");
+        assert_eq!(wire["pool_signer"]["activation"], 3);
+        assert_eq!(wire["pool_signer"]["pool"], "local");
+        use base64::Engine as _;
+        let der = base64::engine::general_purpose::STANDARD.decode(&signer.key).unwrap();
+        assert_eq!(der, slot.key().spki());
     }
 
     #[test]

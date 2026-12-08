@@ -58,7 +58,7 @@ reuses keeper-witnessed time (default 1000).\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
-resolve or restore_points; see `admin::Request`.\n\
+resolve, restore_points or pool_signer (pool); see `admin::Request`.\n\
 source-credential stores the file's credential in the key home of the configuration's storage domain as NAME, the name a\n\
 source binding's credential reference gives; it replaces what NAME held. It runs where the operator holds the key home's\n\
 write role, never over the wire: a source's credential never travels in a lifecycle request.\n\
