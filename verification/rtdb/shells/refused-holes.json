@@ -27,7 +27,7 @@
         "rust/crates/writer/src/multi/shard/port.rs"
       ],
       "require": {
-        "only a stale, overloaded or late refusal is definite": "pub\\s*fn\\s*is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|\\s*error\\.code\\s*==\\s*rtdb_fold_persisted::catalog::OVERLOADED_UNPUBLISHED_BYTES\\s*\\|\\|\\s*error\\.code\\s*==\\s*SHARD_LATE\\s*\\}"
+        "only a stale, overloaded or late refusal is definite": "pub\\s*fn\\s*is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|\\s*error\\.code\\s*==\\s*rtdb_fold_persisted::catalog::OVERLOADED_UNPUBLISHED_BYTES\\s*\\|\\|\\s*error\\.code\\s*==\\s*SHARD_LATE\\s*\\|\\|\\s*error\\.code\\s*==\\s*SHARD_BATCH_TOO_LARGE\\s*\\}"
       }
     }
   ]

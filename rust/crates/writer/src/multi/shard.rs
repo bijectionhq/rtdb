@@ -56,7 +56,7 @@ pub use own_log::{
 };
 pub use own_db::LogShardDatabases;
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
-pub use port::{
+pub use port::{SHARD_BATCH_TOO_LARGE, 
     AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, SlotAsk, StreamRound, is_definite, is_stale,
 };

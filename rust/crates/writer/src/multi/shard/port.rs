@@ -14,6 +14,9 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, time
 /// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
 /// was appended, so the shard re-admits the work.
 pub const SHARD_STALE: &str = "rtdb.shard/stale";
+/// The code of the definite refusal of a shard's batch of more bytes than `MAX_BATCH_BYTES` ([`TrimLedger::max_batch_bytes`]),
+/// which no admitted batch reaches: each request of one is admitted against the shard's `U` ([`UnpublishedBudget`]).
+pub const SHARD_BATCH_TOO_LARGE: &str = "rtdb.shard/batch-too-large";
 /// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
 /// version and the shard that owns the place.
 pub const SHARD_MOVED: &str = "rtdb.shard/moved";
@@ -57,6 +60,7 @@ pub fn is_definite(error: &Anomaly) -> bool {
     is_stale(error)
         || error.code == rtdb_fold_persisted::catalog::OVERLOADED_UNPUBLISHED_BYTES
         || error.code == SHARD_LATE
+        || error.code == SHARD_BATCH_TOO_LARGE
 }
 
 /// One arrived transaction's ask (SHARD-v1 §3 step 2).

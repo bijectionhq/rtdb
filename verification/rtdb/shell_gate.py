@@ -1742,6 +1742,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_shard_batch_never_exceeds_max_batch_bytes(self):
+        for law, original, replacement in (
+            ("a shard batch never exceeds MAX_BATCH_BYTES",
+             "if shard != ShardId::HOME && bytes > self.max_batch_bytes() {", "if false {"),
+            ("a shard batch never exceeds MAX_BATCH_BYTES",
+             "if shard != ShardId::HOME && bytes > self.max_batch_bytes() {", "if shard != ShardId::HOME && bytes > u64::MAX {"),
+            ("MAX_BATCH_BYTES is U", "pub fn max_batch_bytes(&self) -> u64 { self.unpublished }",
+             "pub fn max_batch_bytes(&self) -> u64 { u64::MAX }"),
+        ):
+            self.check_rejected_replacements("stage-one-trim", law, original, (replacement,))
+
     def test_a_batch_is_admitted_only_if_it_fits_in_2u(self):
         law = "a batch is admitted only if it fits: its own bytes count against 2U, unless nothing is above the trim point, or it is home's or the laggard's"
         for original, replacement in (
