@@ -62,10 +62,38 @@ impl<S: KeySource> fmt::Debug for KeyMaterial<S> {
 }
 
 /// Sealed bytes typed by the [`KeySource`] that sealed them.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Sealed<S: KeySource> {
     bytes: Bytes,
     _source: PhantomData<fn() -> S>,
+}
+
+impl<S: KeySource> Clone for Sealed<S> {
+    fn clone(&self) -> Self {
+        Self { bytes: self.bytes.clone(), _source: PhantomData }
+    }
+}
+
+impl<S: KeySource> fmt::Debug for Sealed<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sealed")
+            .field("domain", &S::DOMAIN)
+            .field("len", &self.bytes.len())
+            .finish()
+    }
+}
+
+impl<S: KeySource> PartialEq for Sealed<S> {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes == other.bytes
+    }
+}
+
+impl<S: KeySource> Eq for Sealed<S> {}
+
+impl<S: KeySource> std::hash::Hash for Sealed<S> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.bytes.hash(state);
+    }
 }
 
 impl<S: KeySource> Sealed<S> {

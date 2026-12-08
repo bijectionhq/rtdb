@@ -147,7 +147,7 @@ mod tests {
         let Holds::Retention(holds) = &spaces.profile.holds else {
             panic!("expected retention holds");
         };
-        let until = Timestamp::from_micros(5_000_000);
+        let until = Timestamp(5_000_000);
         holds.place_hold(&full_unit, meta.version.as_ref().unwrap(), until).await.unwrap();
 
         store.set_clock_micros(1_000_000);

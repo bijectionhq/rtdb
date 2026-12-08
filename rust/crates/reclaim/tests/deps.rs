@@ -23,8 +23,9 @@ fn deps_stay_within_the_kernel_dag() {
         .map(|package| (package["name"].as_str().unwrap(), package))
         .collect();
     let allowed: BTreeMap<&str, &[&str]> = BTreeMap::from([
-        ("rtdb-blob", &["rtdb-value"][..]),
+        ("rtdb-blob", &["rtdb-budget", "rtdb-effects", "rtdb-value"][..]),
         ("rtdb-budget", &["rtdb-value"][..]),
+        ("rtdb-effects", &["rtdb-value"][..]),
         ("rtdb-reclaim", &["rtdb-blob", "rtdb-budget", "rtdb-value"][..]),
         ("rtdb-value", &[][..]),
     ]);

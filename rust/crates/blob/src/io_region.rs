@@ -812,7 +812,7 @@ mod tests {
             Arc::new(move || now.load(Ordering::Relaxed))
         };
         let lease = Arc::new(ReadLease::new(10, clock));
-        let owner = Arc::new(());
+        let owner: Arc<dyn Send + Sync> = Arc::new(());
         let weak = Arc::downgrade(&owner);
         let slot = ReadContextSlot::new(ReadContext::foreground());
         {

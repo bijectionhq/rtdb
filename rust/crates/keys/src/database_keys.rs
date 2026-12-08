@@ -359,7 +359,7 @@ mod tests {
             keys.create_next().await.unwrap();
             // Fault fires on the decorated service's wrap path.
             let err = keys
-                .seal_log_frame(1, &Binding::new("log-frame").field("lsn", &1u64.to_be_bytes()), b"payload")
+                .seal_log_frame(1, &Binding::new("log-frame").with_str("lsn").with_u64(1), b"payload")
                 .await
                 .unwrap_err();
             assert_eq!(err.code, "rtdb.test/key-wrap-fault");
@@ -382,12 +382,12 @@ mod tests {
         let keys = DatabaseKeys::new(service, Uuid::from_bytes([41; 16]), domain);
         keys.create_next().await.unwrap();
 
-        let binding = Binding::new("entry").field("seq", &7u64.to_be_bytes());
+        let binding = Binding::new("entry").with_str("seq").with_u64(7);
         let sealed_log = keys.seal_log_frame(1, &binding, b"frame-bytes").await.unwrap();
         let sealed_reclaim = keys.seal_reclaim(1, &binding, b"reclaim-bytes").await.unwrap();
 
-        assert_eq!(keys.open_log_frame(&binding, &sealed_log).await.unwrap(), b"frame-bytes");
-        assert_eq!(keys.open_reclaim(&binding, &sealed_reclaim).await.unwrap(), b"reclaim-bytes");
+        assert_eq!(keys.open_log_frame(&binding, &sealed_log).await.unwrap().as_slice(), b"frame-bytes");
+        assert_eq!(keys.open_reclaim(&binding, &sealed_reclaim).await.unwrap().as_slice(), b"reclaim-bytes");
 
         // Cross-purpose opening fails because the key-source domain is bound into wrap context + Record AAD.
         let cross = Sealed::<DatabaseReclaimKey>::from_bytes(sealed_log.as_bytes().to_vec());
