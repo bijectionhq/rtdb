@@ -6312,13 +6312,14 @@ class ShellTests(unittest.TestCase):
             ("self.require_scope_admitting(writer_epoch, pool, rtdb_tx::request::RequestKind::Erasure).await",),
         )
         for original, replacement in (
-            # A capability without the write right, or any workload grant, would carry erase rights.
+            # A capability without the write right would carry erase rights;
             ("erases: cap.rights().contains(Right::Write),", "erases: true,"),
-            ("expiry: grant.expires_at, erases: false }", "expiry: grant.expires_at, erases: true }"),
+            # or the grant's expiry would not be the capability's.
+            ("expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),",
+             "expiry: rtdb_value::timestamp::Timestamp(i64::MAX),"),
         ):
             self.check_rejected_replacements(
-                "suspension", "a capability erases under the write right and a workload grant never erases",
-                original, (replacement,))
+                "suspension", "a capability erases under the write right", original, (replacement,))
 
     def test_an_erasure_s_own_puts_are_classified_by_origin_and_a_client_put_never_is(self):
         law = "an erasure's own puts are classified by their origin and a client put never is"

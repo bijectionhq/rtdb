@@ -4746,7 +4746,6 @@
    "NameRecord=snake_case",
    "NodeProcess=camelCase",
    "NotFoundKind=kebab-case",
-   "Operation=kebab-case",
    "Overlay=snake_case",
    "PgSite=snake_case",
    "PhysicalObjectPublication=snake_case",
@@ -4771,7 +4770,6 @@
    "Size=snake_case",
    "SourceKindId=snake_case",
    "SplitChildRefusal=snake_case",
-   "StoreProvisioning=kebab-case",
    "Submission=snake_case",
    "SuspensionAnswer=snake_case",
    "SuspensionRefusal=snake_case",
@@ -4812,7 +4810,6 @@
    "RootRef=kind",
    "RootRule=kind",
    "RowTransform=op",
-   "StoreProvisioning=role",
    "Submission=mode",
    "SuspensionAnswer=outcome",
    "SuspensionRefusal=refusal",
@@ -5648,8 +5645,6 @@
    "Op::Put",
    "Op::RowDeadline",
    "Op::ScopedHold",
-   "Operation::read",
-   "Operation::submit",
    "OrderKey::Binary",
    "OrderKey::Bool",
    "OrderKey::Day",
@@ -6255,7 +6250,6 @@
    "Statement::Dml",
    "Statement::Explain",
    "Statement::Query",
-   "StoreProvisioning::install-declarations",
    "StoredOutcome::Created",
    "StoredOutcome::Dropped",
    "StoredOutcome::ForkDiscarded",
@@ -6919,6 +6913,17 @@
     "metric kms.key"
    ],
    "reason": "rtdb-deploy owns the configuration document and production provider opening (pass O \u00a73.3): Process sections are new; rtdb.multi/* and rtdb.server domain-storage/hosted-key-home codes retire with command.rs and the hosted KMS check (KMS key home now required by the Deployment type); kms.key is the file KMS key file name, now opened in rtdb-deploy"
+  },
+  {
+   "names": [
+    "serde.rename_all Operation=kebab-case",
+    "serde.rename_all StoreProvisioning=kebab-case",
+    "serde.tag StoreProvisioning=role",
+    "serde.variant Operation::read",
+    "serde.variant Operation::submit",
+    "serde.variant StoreProvisioning::install-declarations"
+   ],
+   "reason": "mx-trust-3 (owner ruling 2026-12-08, restore pass M): auth/src/workload_grant.rs (the rtdb_workload_grant OIDC claim's Operation and StoreProvisioning shapes) is deleted again with Authority::Workload, per M invariant 6 and Q1.11 as cc76221794 did; RTDB interprets no issuer claims, and the claim was never persisted (no production data)"
   }
  ]
 }

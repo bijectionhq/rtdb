@@ -530,6 +530,47 @@ mod tests {
     }
 
     #[test]
+    fn a_provisioning_leaf_reads_and_writes_only_its_database_at_its_expiry() {
+        use crate::access::{ASSIGNMENT_ROOT, Access, AccessVerb};
+        use rtdb_crypto::signed::Signed;
+        let det = DeterministicEffects::new(Seed(6), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let key = PoolSigner::new(1, &[8; 32]);
+        let assignment = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
+        let set = RootSet::genesis()
+            .apply(RootTransition::Register {
+                id: assignment.clone(),
+                ceiling: RootCeiling { coverage: Coverage::Pool, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
+                rule: RootRule::Single { key: key.slot().key().clone() },
+            })
+            .unwrap();
+        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        roots.install(set, monotonic.now());
+        let now = WallTime::from_micros(1);
+        let leaf = Leaf {
+            cell: cell(),
+            pool: pool(),
+            root: RootRef::Operator(assignment),
+            root_version: 1,
+            parent_digest: [0; 32],
+            subject_key: [3; 32],
+            coverage: Coverage::Database { id: [1; 16], birth_key: vec![4], labels: LabelCoverage::All },
+            rights: RightSet::only(Right::Read).with(Right::Write),
+            expires_at: Timestamp(300),
+            access: Some(Access::READ.union(Access::WRITE)),
+        };
+        let chain = Chain::single_leaf(cell(), pool(), leaf.root.clone(), 1, Signed::sign(&leaf, &key).unwrap()).unwrap();
+        let provisioner = roots.admit(&chain, [3; 32], now).unwrap();
+
+        let database = AccessTarget::Database { id: [1; 16], birth_key: &[4], labels: &LabelCoverage::All };
+        assert_eq!(provisioner.rights_on(database, now).unwrap(), RightSet::only(Right::Read).with(Right::Write));
+        let another = AccessTarget::Database { id: [9; 16], birth_key: &[4], labels: &LabelCoverage::All };
+        assert!(provisioner.rights_on(another, now).unwrap().is_empty());
+        assert!(!provisioner.admits_lifecycle(AccessVerb::Create, now).unwrap());
+        assert!(provisioner.check(WallTime::from_micros(300)).is_err(), "the leaf's expiry is exclusive");
+    }
+
+    #[test]
     fn rotation_withdraws_the_signer_and_wakes_waiters_only_for_fresh_roots() {
         let det = DeterministicEffects::new(Seed(4), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());

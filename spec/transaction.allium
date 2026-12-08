@@ -197,8 +197,7 @@ entity TypedTable {
 
 entity TypedSubmit {
     guards: List<TypedGuard>
-    -- The submission is bound to the database's current writer epoch under the writer's own authority, not a workload
-    -- grant.
+    -- The submission is bound to the database's current writer epoch.
     bound_to_writer_epoch: Boolean
     -- Some guard's predicate names no place and no family.
     guards_every_place: Boolean

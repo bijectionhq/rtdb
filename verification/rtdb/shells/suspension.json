@@ -290,7 +290,7 @@
         "rust/crates/data-api/src/adapter.rs"
       ],
       "require": {
-        "a capability erases under the write right and a workload grant never erases": "fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_tx::adapter_request::SubmitGrant>\\s+\\{[\\s\\S]*?\\(Some\\(cap\\),\\s+_\\)\\s+=>\\s+Some\\(SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Write\\),\\s+\\}\\),\\s+\\(None,\\s+Some\\(grant\\)\\)\\s+=>\\s+Some\\(SubmitGrant\\s+\\{\\s+expiry:\\s+grant\\.expires_at,\\s+erases:\\s+false\\s+\\}\\),\\s+\\(None,\\s+None\\)\\s+=>\\s+None,[\\s\\S]*?\\.adapter_submit\\(writer\\.epoch\\.0,\\s+principal,\\s+submit,\\s+seal,\\s+submit_grant\\(&call\\.principal\\),\\s+&call\\.cancellation\\)"
+        "a capability erases under the write right": "fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_tx::adapter_request::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_tx::adapter_request::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Write\\),\\s+\\}\\)\\s+\\}[\\s\\S]*?\\.adapter_submit\\(writer\\.epoch\\.0,\\s+principal,\\s+submit,\\s+seal,\\s+submit_grant\\(&call\\.principal\\),\\s+&call\\.cancellation\\)"
       }
     },
     {
