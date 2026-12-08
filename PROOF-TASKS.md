@@ -1558,7 +1558,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 V9: a shard reader reads under the epoch its writer holds now
 
-- status: todo
+- status: claimed RT-C 2026-12-08 05:02
 - restated (RT-C, 67f2e3c84e and 9d2d9492d5): `ShardWriter::settle_owed` no longer exists (no write owes a terminal); the files read `ShardWriter::{hold_epoch, reader}` and its one fence site `ShardWriter::reopen_lost` (`self.hold_epoch(reopened.epoch)`). The obligation is unchanged.
 - files: `rust/crates/writer/src/multi/shard/read.rs` (`ShardProgress::{epoch, hold_epoch}`, `ShardReader::{fresh, epoch}`), `rust/crates/writer/src/multi/shard/writer.rs` (`ShardWriter::{hold_epoch, settle_owed, reader}`).
 - obligation: every `stream_round` a `ShardReader` sends names the epoch its writer holds at that moment; the writer publishes a fence's epoch to its progress in the same step it takes it, so no reader cloned before a self-recovery fence names the fenced epoch afterwards, and a round under a fenced epoch is refused `Stale` by home, so no fresh read is answered under it.
