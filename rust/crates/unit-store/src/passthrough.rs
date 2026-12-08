@@ -8,9 +8,10 @@ use uuid::Uuid;
 
 use rtdb_store::{Condition, UploadStaging};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+use rtdb_value::error::Anomaly;
 use crate::ObjectStore;
 
-/// The roots whose objects are revisions of a replaceable value.
+/// The roots whose objects are registers: replaceable values and their index entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Register {
     /// `lineage/`: fork-family manifests.
@@ -37,9 +38,8 @@ impl Passthrough {
         Self::publication(format!("db/{database}/roots/{}", segment(name)?))
     }
 
-    /// `<register>/<name>`: one revision of a replaceable value. A register holds values, not leases: a writer that
-    /// finds its exact bytes already there has written the same value.
-    pub(crate) fn register_revision(register: Register, name: &str) -> Result<Self> {
+    /// `<register>/<name>`: one register object, replaced only by tag-CAS, or an index entry written once.
+    pub(crate) fn register_entry(register: Register, name: &str) -> Result<Self> {
         Self::publication(format!("{}/{}", register.root(), segment(name)?))
     }
 
@@ -72,6 +72,31 @@ impl Passthrough {
     }
 }
 
+/// Deletes `key`, treating an already absent object as deleted.
+pub async fn delete_missing_ok(store: &dyn ObjectStore, key: &ObjectKey) -> rtdb_value::error::Result<()> {
+    match store.delete(key).await {
+        Ok(()) | Err(Error::MissingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// `body` behind the leading byte that names its record format (L8).
+pub fn framed(format: u8, body: &[u8]) -> Bytes {
+    let mut bytes = Vec::with_capacity(body.len() + 1);
+    bytes.push(format);
+    bytes.extend_from_slice(body);
+    Bytes::from(bytes)
+}
+
+/// The body of a record `what` framed at `format`, refusing a record of any other format before reading its body.
+pub fn unframed<'a>(bytes: &'a [u8], format: u8, code: &'static str, what: &str) -> rtdb_value::error::Result<&'a [u8]> {
+    match bytes.split_first() {
+        Some((found, body)) if *found == format => Ok(body),
+        Some((found, _)) => Err(Anomaly::unsupported(code, format!("{what} format {found} is not known to this node"))),
+        None => Err(Anomaly::fault(code, format!("{what} is empty"))),
+    }
+}
+
 fn segment(name: &str) -> Result<&str> {
     if name.is_empty() || name.starts_with('/') {
         return Err(Error::InvalidKey(name.to_owned()));
@@ -91,7 +116,7 @@ mod tests {
         let database = Uuid::from_u128(7);
         let cases = [
             (Passthrough::root_object(database, "00000000000000000001").unwrap(), KeyFamily::RootOfPositions),
-            (Passthrough::register_revision(Register::Lineage, "a/0000000000000001").unwrap(), KeyFamily::ManifestOfIds),
+            (Passthrough::register_entry(Register::Lineage, "a/0000000000000001").unwrap(), KeyFamily::ManifestOfIds),
             (Passthrough::birth_record(database).unwrap(), KeyFamily::ManifestOfIds),
             (Passthrough::collection("retired/a").unwrap(), KeyFamily::CollectionOfNames),
             (Passthrough::wrapped_token_key("a/b").unwrap(), KeyFamily::WrappedTokenKey),
@@ -104,10 +129,19 @@ mod tests {
         assert!(Passthrough::collection("/a").is_err());
     }
 
+    #[test]
+    fn a_framed_record_reads_back_only_at_its_own_format() {
+        let bytes = framed(1, b"body");
+        assert_eq!(unframed(&bytes, 1, "rtdb/test-format", "A test record").unwrap(), b"body");
+        let refused = unframed(&bytes, 2, "rtdb/test-format", "A test record").unwrap_err();
+        assert_eq!((refused.category, refused.code.as_str()), (rtdb_value::error::AnomalyCategory::Unsupported, "rtdb/test-format"));
+        assert!(unframed(&[], 1, "rtdb/test-format", "A test record").is_err());
+    }
+
     #[tokio::test]
     async fn a_passthrough_write_repeats_over_its_own_bytes_and_conflicts_over_others() {
         let store = MemoryStore::default();
-        for write in [Passthrough::register_revision(Register::Lineage, "a/0000000000000001").unwrap(), Passthrough::collection("retired/a").unwrap()] {
+        for write in [Passthrough::register_entry(Register::Lineage, "a/0000000000000001").unwrap(), Passthrough::collection("retired/a").unwrap()] {
             write.write(&store, Bytes::from_static(b"one")).await.unwrap();
             write.write(&store, Bytes::from_static(b"one")).await.unwrap();
             assert!(matches!(write.write(&store, Bytes::from_static(b"two")).await, Err(Error::ConflictingObject(_))), "{}", write.key());

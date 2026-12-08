@@ -5,7 +5,7 @@
 use rtdb_store::ObjectRead;
 use std::{future::Future, pin::Pin, sync::{Arc, Mutex}};
 
-use crate::versioned::{framed, unframed};
+use crate::passthrough::{framed, unframed};
 use keyhome::LineageSecrets as KeyHomeSecrets;
 use rtdb_blob::error::Error as StorageError;
 use crate::passthrough::Passthrough;
@@ -45,7 +45,7 @@ pub async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent: Uuid) 
 
 /// Removes a disposed database's birth record.
 pub async fn forget_birth(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
-    crate::versioned::delete_missing_ok(store, &record_key(database)?).await
+    crate::passthrough::delete_missing_ok(store, &record_key(database)?).await
 }
 
 /// Whether `database`'s birth record identifies it as its family's founder.

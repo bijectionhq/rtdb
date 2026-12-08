@@ -9,15 +9,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::passthrough::{Passthrough, Register};
-use rtdb_store::ObjectRead;
+use bytes::Bytes;
+
+use crate::passthrough::{Passthrough, Register, framed, unframed};
+use rtdb_store::{Condition, ObjectRead, PutOutcome, Tag, UploadStaging};
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use crate::ObjectStore;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
-use crate::versioned::{Versioned, framed, unframed};
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
 /// successor that never wakes beside the one a later declaration made.
@@ -92,8 +92,56 @@ struct ChildEdit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum ChildChange { Link(Birth), Unlink }
 
-fn manifest(database: Uuid) -> Versioned {
-    Versioned::new(Register::Lineage, format!("{}/manifest", database.simple()))
+fn manifest(database: Uuid) -> Manifest {
+    Manifest { database }
+}
+
+/// `database`'s lineage manifest: one tag-CAS register at `lineage/<database>/manifest`, with no revision chain
+/// (Pass L §3.2, `unit-store/versioned.rs` deleted).
+struct Manifest {
+    database: Uuid,
+}
+
+/// One read of a manifest; only it can be replaced.
+struct Observed {
+    tag: Option<Tag>,
+    bytes: Option<Bytes>,
+}
+
+impl Manifest {
+    fn key(&self) -> Result<ObjectKey> {
+        Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/manifest", self.database.simple()))?.key().clone())
+    }
+
+    async fn read(&self, store: &dyn ObjectStore) -> Result<Observed> {
+        Ok(match store.get_tagged(&self.key()?).await? {
+            None => Observed { tag: None, bytes: None },
+            Some((bytes, tag)) => Observed { tag: Some(tag), bytes: Some(bytes) },
+        })
+    }
+
+    /// Replaces `observed` with `bytes`, creating the manifest when `observed` found none; false if another writer
+    /// changed it first.
+    async fn swap(&self, store: &dyn ObjectStore, observed: &Observed, bytes: Bytes) -> Result<bool> {
+        let condition = match &observed.tag {
+            None => Condition::Absent,
+            Some(tag) => Condition::Matches(tag.clone()),
+        };
+        Ok(matches!(store.put_if(&self.key()?, bytes, condition, UploadStaging::Plain).await?, PutOutcome::Applied(_)))
+    }
+
+    /// Whether the manifest still holds what `observed` read.
+    async fn is_current(&self, store: &dyn ObjectStore, observed: &Observed) -> Result<bool> {
+        Ok(self.read(store).await?.tag == observed.tag)
+    }
+
+    async fn remove(&self, store: &dyn ObjectStore) -> Result<()> {
+        let key = self.key()?;
+        loop {
+            let Some((_, tag)) = store.get_tagged(&key).await? else { return Ok(()) };
+            if store.delete_tagged(&key, &tag).await? { return Ok(()); }
+        }
+    }
 }
 
 fn malformed() -> Anomaly { Anomaly::fault("rtdb/lineage-manifest", "A lineage manifest is malformed") }
@@ -147,7 +195,7 @@ pub async fn close_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> R
 }
 
 fn child_entry(parent: Uuid, index: &str, child: Uuid) -> Result<Passthrough> {
-    Ok(Passthrough::register_revision(Register::Lineage, &format!("{}/{index}/{}", parent.simple(), child.simple()))?)
+    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/{index}/{}", parent.simple(), child.simple()))?)
 }
 
 async fn contains(store: &dyn ObjectStore, entry: &Passthrough) -> Result<bool> {
@@ -214,7 +262,7 @@ pub async fn reference_birth_root(
 }
 
 pub async fn release_birth_root(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
-    crate::versioned::delete_missing_ok(store, child_entry(parent, BIRTH_ROOTS, child)?.key()).await
+    crate::passthrough::delete_missing_ok(store, child_entry(parent, BIRTH_ROOTS, child)?.key()).await
 }
 
 pub async fn birth_root_reference(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<Option<(u64, [u8; 32])>> {
@@ -324,7 +372,7 @@ async fn change_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid, change
         }
         let pending = ChildEdit { id: Uuid::new_v4(), child, change };
         current.child_edit = Some(pending);
-        if register.swap_current(store, &observed, encode(&current)?).await? {
+        if register.swap(store, &observed, encode(&current)?).await? {
             finish_child_edit(store, parent, pending).await?;
             return Ok(());
         }
@@ -368,13 +416,13 @@ async fn finish_child_edit(store: &dyn ObjectStore, parent: Uuid, pending: Child
             }
         }
         current.child_edit = None;
-        if register.swap_current(store, &observed, encode(&current)?).await? { return Ok(()); }
+        if register.swap(store, &observed, encode(&current)?).await? { return Ok(()); }
     }
 }
 
 async fn delete_child_entries(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
-    crate::versioned::delete_missing_ok(store, child_entry(parent, LOSSES, child)?.key()).await?;
-    crate::versioned::delete_missing_ok(store, child_entry(parent, CHILDREN, child)?.key()).await
+    crate::passthrough::delete_missing_ok(store, child_entry(parent, LOSSES, child)?.key()).await?;
+    crate::passthrough::delete_missing_ok(store, child_entry(parent, CHILDREN, child)?.key()).await
 }
 
 async fn edit(store: &dyn ObjectStore, database: Uuid, mut change: impl FnMut(&mut Lineage) -> Result<bool>) -> Result<()> {
@@ -383,7 +431,7 @@ async fn edit(store: &dyn ObjectStore, database: Uuid, mut change: impl FnMut(&m
         let observed = manifest.read(store).await?;
         let mut lineage = decode(observed.bytes.as_ref())?;
         if !change(&mut lineage)? { return Ok(()); }
-        if manifest.swap_current(store, &observed, encode(&lineage)?).await? { return Ok(()); }
+        if manifest.swap(store, &observed, encode(&lineage)?).await? { return Ok(()); }
     }
 }
 
@@ -467,7 +515,7 @@ pub async fn remove(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await?;
     for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {
         for child in indexed(store, database, index).await? {
-            crate::versioned::delete_missing_ok(store, child_entry(database, index, child)?.key()).await?;
+            crate::passthrough::delete_missing_ok(store, child_entry(database, index, child)?.key()).await?;
         }
     }
     Ok(())
@@ -577,6 +625,27 @@ mod tests {
         other.unwrap();
         assert_eq!(children(&store, parent).await.unwrap(), BTreeSet::from([first, second]));
         assert_eq!(lineage(&store, parent).await.unwrap().live_children, 2);
+    }
+
+    #[tokio::test]
+    async fn of_writers_racing_different_manifests_from_one_read_exactly_one_wins_and_a_removed_manifest_reads_absent() {
+        let store = MemoryStore::default();
+        let register = manifest(Uuid::from_u128(1));
+        let observed = register.read(&store).await.unwrap();
+        assert_eq!(observed.bytes, None);
+        let mut won = Vec::new();
+        for body in [&b"one"[..], b"two", b"three"] {
+            won.push(register.swap(&store, &observed, framed(FORMAT, body)).await.unwrap());
+        }
+        assert_eq!(won, [true, false, false], "a register is created once from an absent read");
+        let current = register.read(&store).await.unwrap();
+        assert_eq!(current.bytes, Some(framed(FORMAT, b"one")));
+        assert!(!register.is_current(&store, &observed).await.unwrap());
+        assert!(register.swap(&store, &current, framed(FORMAT, b"two")).await.unwrap());
+        assert!(!register.swap(&store, &current, framed(FORMAT, b"three")).await.unwrap(), "a stale witness loses");
+        register.remove(&store).await.unwrap();
+        register.remove(&store).await.unwrap();
+        assert_eq!(register.read(&store).await.unwrap().bytes, None);
     }
 
     #[tokio::test]

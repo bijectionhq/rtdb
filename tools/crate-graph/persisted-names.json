@@ -1527,7 +1527,6 @@
    "rtdb/untagged-upload",
    "rtdb/value-size-overflow",
    "rtdb/version-unmapped",
-   "rtdb/versioned-object",
    "rtdb/visibility-declaration",
    "rtdb/visibility-label",
    "rtdb/window-expired",
@@ -6693,6 +6692,12 @@
     "serde.variant JobKind::Pass"
    ],
    "reason": "rv-k: the old ArtefactBuilder lanes (search, vector, spatial, ordered-index), the maintenance default derived-build refusal and the job protocol's per-kind Pass job are deleted; every derived kind builds through DerivedLane's one build path over the DerivedBuilder port (pass K K-20, K-21)"
+  },
+  {
+   "names": [
+    "error.code rtdb/versioned-object"
+   ],
+   "reason": "rv-l: rtdb/versioned-object left with unit-store/versioned.rs; lineage manifests are one tag-CAS register with no revision to exhaust (Pass L \u00a76 'unit-store/versioned.rs | delete | one tag-CAS Register')"
   }
  ]
 }

@@ -773,14 +773,11 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED, "the End names another successor");
 }
 
-/// The newest revision of `db`'s lineage manifest in the storage double's objects, as storage frames it: one format
-/// byte, then JSON.
+/// `db`'s lineage manifest register in the storage double's objects, as storage frames it: one format byte, then JSON.
 async fn lineage_manifest(objects: &rtdb_store::memory::MemoryStore, db: Db) -> serde_json::Value {
     use rtdb_unit_store::ObjectStore;
-    let prefix = rtdb_blob::key::ObjectKey::new(format!("lineage/{}", db.0.simple())).unwrap();
-    let newest = objects.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str()))
-        .expect("a lineage manifest");
-    serde_json::from_slice(&objects.read_object(&newest, ObjectRead::Fresh).await.unwrap()[1..]).expect("a lineage manifest body")
+    let manifest = rtdb_blob::key::ObjectKey::new(format!("lineage/{}/manifest", db.0.simple())).unwrap();
+    serde_json::from_slice(&objects.read_object(&manifest, ObjectRead::Fresh).await.unwrap()[1..]).expect("a lineage manifest body")
 }
 
 /// `db`, awake on `x` and never flushed, whose segment's keepers the operator terminated: declared lost from `o`.

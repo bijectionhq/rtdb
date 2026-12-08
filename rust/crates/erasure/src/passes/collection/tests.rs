@@ -7,7 +7,7 @@ use bytes::Bytes;
 use logkeeper_contract::{EndCause, Head};
 use rtdb_log::lost_end::LostEnd;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::{ObjectStore, versioned::delete_missing_ok};
+use rtdb_unit_store::{ObjectStore, passthrough::delete_missing_ok};
 
 use std::sync::Arc;
 use uuid::Uuid;

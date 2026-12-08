@@ -19,7 +19,6 @@ pub mod passthrough;
 pub mod publication;
 pub mod provider_publication;
 mod reserved_reads;
-pub mod versioned;
 pub mod collection;
 pub mod receipt_seals;
 pub mod seal_archive;

@@ -48,7 +48,7 @@ use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
 use rtdb_unit_store::collection::{Claim, Claimant, CollectionRecords, FinalRetirement, Retirement, RootRegister, Tombstone};
-use rtdb_unit_store::versioned::delete_missing_ok;
+use rtdb_unit_store::passthrough::delete_missing_ok;
 use rtdb_unit_store::crypt::{lineage, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 

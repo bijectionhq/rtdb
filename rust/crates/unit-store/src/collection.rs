@@ -30,9 +30,8 @@ use uuid::Uuid;
 use crate::{
     ObjectStore,
     crypt::{lineage, lineage_secrets},
-    passthrough::Passthrough,
+    passthrough::{Passthrough, delete_missing_ok},
     unit_name::KeyFamily,
-    versioned::delete_missing_ok,
 };
 
 pub const COLLECTION_PREFIX: &str = "collection";
