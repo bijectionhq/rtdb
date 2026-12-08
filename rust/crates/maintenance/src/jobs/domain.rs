@@ -1,8 +1,8 @@
-//! A domain worker's side of the job protocol (`rtdb_maintenance::jobs`), and the writer's planning and acceptance.
+//! A domain worker's side of the job protocol, and the planning a writer's job loop asks of it.
 //!
 //! A worker installs the root a request names from the store, read-only: it needs no log, since a job reads only the
 //! files a root names. It plans the job again there and builds it with the compactor, or with the derived lane's one
-//! build path over the builder port of the domain's registered kinds (`rtdb_maintenance::build_derived_job`).
+//! build path over the builder port of the domain's registered kinds (`crate::build_derived_job`).
 //!
 //! A job whose root is collected while it reads fails on the missing file, and the writer plans it again at a newer
 //! root; outputs it uploaded are reached by no root, and collection takes them once their writer epoch ends.
@@ -12,29 +12,67 @@
 
 use std::sync::{Arc, Mutex};
 
-use rtdb_format::PublishRecord;
-use rtdb_fold_persisted::{PartitionValue, head::HeadState};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, root_name};
+use rtdb_budget::{kernel::{LineageId, ObjectRef}, memory::MemoryBudget};
+use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, PageCache, Successors, root_name, roots::FollowedSuccessors};
+use rtdb_fold_persisted::derived::{DerivedBuilder, DerivedKinds, DerivedPublisher, entity_history::DESCRIPTOR as ENTITY_HISTORY};
+use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
-use rtdb_fold_persisted::catalog::Decision;
-use rtdb_fold_core::erasure::LedgerMark;
-use rtdb_maintenance::{CompactionExecutor, MergeConfig, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
-use rtdb_fold_persisted::derived::DerivedBuilder;
-use rtdb_format::derived::KindId;
-use rtdb_maintenance::{SnapshotSource, build_derived_job, plan_derived_jobs, uncovered_records};
-use rtdb_fold_persisted::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY;
-use rtdb_unit_store::ObjectStore;
+use rtdb_fold_persisted::{PartitionValue, head::HeadState};
+use rtdb_format::{PublishRecord, derived::KindId, trie::TrieConfig};
+use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
+use rtdb_unit_store::collection::CollectionRecords;
+use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_unit_store::keyrings::PublicationKeys;
-use rtdb_format::trie::TrieConfig;
-use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TransactionKey, TxId}},
-    rtdb_budget::kernel::{LineageId, ObjectRef},
-};
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::ObjectStore;
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, position::{TransactionKey, TxId}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use rtdb_unit_store::collection::CollectionRecords;
-use super::DomainStorage;
+use super::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction};
+use crate::{CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource, available_jobs_erasing, build_derived_job,
+    plan_derived_jobs, uncovered_records};
+
+/// The successors a database's files are read through, as its erase jobs recorded them: the port the domain's
+/// collection serves and a job's reads of a root follow, as that database's writer's head does.
+pub trait SuccessorSource: Send + Sync {
+    /// The successors `database`'s heads read its files through, whichever fold metadata they are at.
+    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors>;
+
+    /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved.
+    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors>;
+}
+
+/// The writer of one database, as its job loop reaches it: the root it plans at, and the publication of each result.
+#[async_trait::async_trait]
+pub trait JobWriter: Send + Sync {
+    /// The newest root the writer published, which a pass plans at; `None` before its first.
+    async fn job_root(&self) -> Option<JobRoot>;
+
+    /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes.
+    async fn publish_job(&self, record: PublishRecord, planned: LedgerMark) -> Result<Decision>;
+}
+
+/// `db_id` followed by its lineage chain through `ancestors`, nearest first, declared losses included, from the birth
+/// records `store` holds.
+pub async fn lineage_chain(store: &dyn ObjectStore, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
+    let lost = rtdb_unit_store::crypt::lineage::loss_links(store, std::iter::once(db_id).chain(ancestors.iter().copied())).await?;
+    Ok(std::iter::once(db_id).chain(rtdb_unit_store::crypt::lineage::through_losses(db_id, ancestors, &lost)).collect())
+}
+
+/// Passive: one storage domain's job planning and building, over the domain's units read as stored.
+pub struct DomainJobs {
+    domain: StorageDomain,
+    units: UnitStore,
+    store: Arc<dyn ObjectStore>,
+    page_cache: Arc<PageCache>,
+    lineage_secrets: Arc<dyn LineageSecrets>,
+    successors: Arc<dyn SuccessorSource>,
+    derived_kinds: DerivedKinds,
+    memory: Arc<MemoryBudget>,
+    erase_ledger_bytes: u64,
+}
 
 /// One job output's publication: its keyring, and the store that seals the output under it, tagged with the writer epoch the
 /// job was planned under.
@@ -44,7 +82,7 @@ struct JobPublication {
 }
 
 /// A fixed partition: the files of the root a job was planned at.
-pub(super) struct AtRoot(pub(super) Arc<PartitionValue>);
+struct AtRoot(Arc<PartitionValue>);
 impl SnapshotSource for AtRoot {
     fn snapshot(&self) -> Arc<PartitionValue> { Arc::clone(&self.0) }
 }
@@ -54,7 +92,7 @@ impl SnapshotSource for AtRoot {
 struct Captured { record: Mutex<Option<PublishRecord>>, stop: CancellationToken }
 
 #[async_trait::async_trait]
-impl rtdb_fold_persisted::derived::DerivedPublisher for Captured {
+impl DerivedPublisher for Captured {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
         let mut captured = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if captured.is_some() {
@@ -79,19 +117,59 @@ impl Captured {
     }
 }
 
-impl DomainStorage {
+/// Passive: a retirement's publication through a job's writer, planned against the erase ledgers as `planned`
+/// records them, so the writer refuses one an erase overtook while it was planned.
+struct Planned<'a> {
+    writer: &'a dyn JobWriter,
+    planned: LedgerMark,
+}
+
+#[async_trait::async_trait]
+impl DerivedPublisher for Planned<'_> {
+    async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
+        self.writer.publish_job(record, self.planned.clone()).await
+    }
+}
+
+impl DomainJobs {
+    /// The jobs of `domain`, over `units` as stored (the read cache applied, unconfined, so every fork family's files
+    /// are read), installing roots through `page_cache` under each database's lineage secret from `lineage_secrets`,
+    /// reading each database's files through the successors `successors` serves, and building the derived artefacts of
+    /// `derived_kinds` within `memory`. `erase_ledger_bytes` bounds what one job reads of a chain's ledgers.
+    #[expect(clippy::too_many_arguments, reason = "each is a separate port the host assembles; no bundle type carries them")]
+    pub fn new(
+        domain: StorageDomain, units: UnitStore, page_cache: Arc<PageCache>, lineage_secrets: Arc<dyn LineageSecrets>,
+        successors: Arc<dyn SuccessorSource>, derived_kinds: DerivedKinds, memory: Arc<MemoryBudget>, erase_ledger_bytes: u64,
+    ) -> Self {
+        let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
+        Self { domain, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory, erase_ledger_bytes }
+    }
+
+    /// The storage domain the jobs are for.
+    pub fn domain(&self) -> &StorageDomain { &self.domain }
+
+    /// The key every iid of `db_id` is derived under, from its lineage secret.
+    async fn lineage_keys(&self, db_id: Uuid) -> Result<LineageKeys> {
+        LineageKeys::of(&*self.lineage_secrets.of(*db_id.as_bytes())).await
+    }
+
+    /// The key `db_id`'s catalog top pages are named under, from its lineage secret.
+    async fn object_names(&self, db_id: Uuid) -> Result<ObjectNameKey> {
+        Ok(self.lineage_keys(db_id).await?.object_names().clone())
+    }
+
     /// The catalog `root` of `db_id` names, reading its files through the successors `db_id` follows, as its writer's
     /// head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
         if CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await? { return Ok(None); }
         let name = root_name(rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(root.through));
         let names = self.object_names(db_id).await?;
-        match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, self.store.clone(), names, Arc::clone(self.page_cache())).await {
+        match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, Arc::clone(&self.store), names, Arc::clone(&self.page_cache)).await {
             Ok(catalog) => {
                 let (store, units) = (Arc::clone(&self.store), self.units.clone());
                 let successors = match catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()? {
-                    Some(meta) => self.collection.followed_successors(store, units, db_id).of(&meta),
-                    None => self.collection.successors_through(store, units, db_id, &[]),
+                    Some(meta) => self.successors.followed_successors(store, units, db_id).of(&meta),
+                    None => self.successors.successors_through(store, units, db_id, &[]),
                 };
                 Ok(Some(Arc::new(catalog.with_successors(successors))))
             }
@@ -104,10 +182,10 @@ impl DomainStorage {
     /// `db_id`'s lineage chain as they stand now.
     pub async fn compaction_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
-        let chain = self.lineage_chain(db_id, &catalog).await?;
-        let ledger = rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
-        let erased = Arc::new(rtdb_fold_persisted::ledger::erase_ledger::chain_erasures(
-            self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.options.erase_ledger_bytes,
+        let chain = self.catalog_chain(db_id, &catalog).await?;
+        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let erased = Arc::new(erase_ledger::chain_erasures(
+            self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
         ).await?);
         Ok(available_jobs_erasing(&catalog, Some(erased), root.compaction_horizon()).await?.iter()
             .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
@@ -115,23 +193,10 @@ impl DomainStorage {
 
     /// `db_id` and every database whose erase reaches it, from the ancestors `catalog`'s fold records and the declared
     /// losses: each ancestor's ledger is read whole, its entries after the fork included, since they still cover `db_id`.
-    pub(crate) async fn lineage_chain(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Vec<Uuid>> {
+    async fn catalog_chain(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Vec<Uuid>> {
         let ancestors = catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()?.map(|meta| meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
-        self.chain_of(db_id, ancestors).await
-    }
-
-    /// `db_id` followed by its lineage chain through `ancestors`, nearest first, losses included.
-    pub(crate) async fn chain_of(&self, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
-        let lost = rtdb_unit_store::crypt::lineage::loss_links(self.store.as_ref(), std::iter::once(db_id).chain(ancestors.iter().copied())).await?;
-        Ok(std::iter::once(db_id).chain(rtdb_unit_store::crypt::lineage::through_losses(db_id, ancestors, &lost)).collect())
-    }
-
-    /// Whether some erase ledger of `db_id`'s lineage chain through `ancestors` holds an entry newer than `planned`, so
-    /// that a job planned against `planned` may carry versions that entry erases into a new object.
-    pub(crate) async fn ledger_overtaken(&self, db_id: Uuid, ancestors: Vec<Uuid>, planned: &LedgerMark) -> Result<bool> {
-        let chain = self.chain_of(db_id, ancestors).await?;
-        rtdb_fold_persisted::ledger::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, planned).await
+        lineage_chain(self.store.as_ref(), db_id, ancestors).await
     }
 
     /// The fork family `root` of `db_id` belongs to, or `None` once collection has removed the root.
@@ -143,59 +208,34 @@ impl DomainStorage {
     }
 
     /// The partition `root` of `db_id` names, with `tables` resident, or `None` once collection has removed the root.
-    pub(crate) async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[rtdb_value::id::TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
+    pub async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let erased = self.chain_erasures_now(db_id, &catalog).await?;
         partition_of(&catalog, root.frontier(), tables, self.lineage_keys(db_id).await?, erased).await.map(Some)
     }
 
     /// Every erase of `db_id`'s lineage chain as the ledgers stand now: what a job's reads of `catalog` filter by.
-    pub(crate) async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<rtdb_fold_core::erasure::LineageErasures>> {
-        let chain = self.lineage_chain(db_id, catalog).await?;
-        let mark = rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
-        let erased = rtdb_fold_persisted::ledger::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.options.erase_ledger_bytes).await?;
+    async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<LineageErasures>> {
+        let chain = self.catalog_chain(db_id, catalog).await?;
+        let mark = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let erased = erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.erase_ledger_bytes).await?;
         Ok(Arc::new(erased))
     }
-}
-
-/// The partition `catalog`, exact at the version `frontier` its root covers, holds, with `tables` resident, or every
-/// table where `None`. The partition's flushed transaction is named by that version (engine audit A22), never by the
-/// root's log position.
-pub(super) async fn partition_of(
-    catalog: &BoundedCatalog, frontier: u64, tables: Option<&[rtdb_value::id::TableRef]>, lineage_keys: rtdb_keys::lineage::LineageKeys,
-    erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
-) -> Result<Arc<PartitionValue>> {
-    {
-        let meta = catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()?
-            .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
-        let all = catalog.tables().cloned().collect::<Vec<_>>();
-        let head = HeadState::from_parts(catalog.clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), lineage_keys)?
-            .make_resident(tables.unwrap_or(&all)).await?
-            .with_lineage_erasures(erased);
-        let flushed = TransactionKey {
-            tx_id: TxId(i64::try_from(frontier).map_err(|_| Anomaly::incorrect("rtdb.jobs/root", "The root's frontier overflows"))?),
-            system_time: head.cut().system_time,
-        };
-        Ok(Arc::new(PartitionValue::at_head(&head, Some(flushed), TrieConfig::default())))
-    }
-}
-
-impl DomainStorage {
 
     #[expect(clippy::too_many_arguments, reason = "the job's coordinates, each from a different source at the one caller")]
     async fn build_compaction(
-        &self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, table: &rtdb_value::id::TableRef, output: &str,
+        &self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, table: &TableRef, output: &str,
         store: &Arc<dyn ObjectStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        let chain = self.lineage_chain(db_id, &catalog).await?;
-        let erased = Arc::new(rtdb_fold_persisted::ledger::erase_ledger::chain_erasures(
-            self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.options.erase_ledger_bytes,
+        let chain = self.catalog_chain(db_id, &catalog).await?;
+        let erased = Arc::new(erase_ledger::chain_erasures(
+            self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.erase_ledger_bytes,
         ).await?);
         let Some(job) = offered_compaction(&catalog, Some(erased), table, output, root.compaction_horizon()).await? else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
-            Arc::clone(&self.options.memory), MergeConfig::default())?;
+            Arc::clone(&self.memory), MergeConfig::default())?;
         compactor.execute(&job, cancellation).await.map(Some)
     }
 
@@ -209,7 +249,7 @@ impl DomainStorage {
     /// The intrinsic history builder and each registered plug-in builder, by kind: the builders a database's derived
     /// lane runs (K-20, K-21).
     fn derived_builders(&self) -> std::collections::BTreeMap<KindId, Arc<dyn DerivedBuilder>> {
-        let kinds = &self.options.derived_kinds;
+        let kinds = &self.derived_kinds;
         kinds.plugins().map(|builder| (builder.descriptor().id, builder))
             .chain(std::iter::once((ENTITY_HISTORY.id, Arc::new(kinds.entity_history()) as Arc<dyn DerivedBuilder>)))
             .collect()
@@ -219,8 +259,8 @@ impl DomainStorage {
     /// build.
     pub async fn artefact_requests(&self, db_id: Uuid, root: JobRoot, _cancellation: &CancellationToken) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
-        let chain = self.lineage_chain(db_id, &catalog).await?;
-        let ledger = rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let chain = self.catalog_chain(db_id, &catalog).await?;
+        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(Vec::new()); };
         let jobs = plan_derived_jobs(&value, &self.derived_builders(), &std::collections::BTreeSet::new(), &mut 0);
         Ok(jobs.iter().map(|job| JobRequest::derived(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
@@ -229,15 +269,15 @@ impl DomainStorage {
     /// Retires, through `db_writer`, every derived record `root` of `db_id` no longer covers: over a superseded owner
     /// view, of a superseded format, or of a declaration that left the snapshot (K-06, K-28). A retirement builds
     /// nothing, so the writer publishes it itself, planned against the chain's ledgers as they stand now like any job.
-    pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, db_writer: &crate::WriterHandle,
+    pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, db_writer: &dyn JobWriter,
         _cancellation: &CancellationToken) -> Result<()>
     {
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(()); };
         let head = value.head()?;
         let base = head.catalog().at();
-        let chain = self.lineage_chain(db_id, head.catalog()).await?;
-        let ledger = rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
-        let publisher = &db_writer.planned(ledger);
+        let chain = self.catalog_chain(db_id, head.catalog()).await?;
+        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let publisher = &Planned { writer: db_writer, planned: ledger };
         for (table, retirements) in uncovered_records(&value, &self.derived_builders()) {
             if retirements.is_empty() { continue; }
             let entry = value.table_catalog().require_entry(&table)?;
@@ -261,33 +301,10 @@ impl DomainStorage {
         };
         let captured = Captured::new(cancellation);
         let built = build_derived_job(&derived, builder.as_ref(), &AtRoot(value), &captured, Arc::clone(store),
-            Arc::clone(&self.options.memory), &captured.stop).await;
+            Arc::clone(&self.memory), &captured.stop).await;
         captured.take(built.map(drop))
     }
-}
 
-fn unregistered(kind: &str) -> Anomaly {
-    Anomaly::unsupported("rtdb.jobs/kind-unregistered", format!("This domain registers no {kind} artefact builder"))
-}
-
-/// The domain's worker: builds every request against the root it names.
-pub(crate) struct DomainJobs<'a>(pub(crate) &'a DomainStorage);
-
-#[async_trait::async_trait]
-impl JobBuilder for DomainJobs<'_> {
-    async fn build(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
-        let db_id = Uuid::from_bytes(request.database_id);
-        let storage = self.0;
-        let root = request.root;
-        if !CollectionRecords::new(storage.store.as_ref()).registered_root(db_id, root.through, root.digest).await? {
-            return Ok(None);
-        }
-        // A job whose root is collected under it fails on the missing file, and the planner offers it again at a newer root.
-        storage.build_job(db_id, root, &request.ledger, &request.job, cancellation).await
-    }
-}
-
-impl DomainStorage {
     /// Builds `job` as one publication of its own, and records its objects' names in the publication's keyring before
     /// returning the `Publish` the writer appends.
     async fn build_job(&self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, job: &JobKind, cancellation: &CancellationToken)
@@ -304,5 +321,43 @@ impl DomainStorage {
             publication.keys.publish().await?;
         }
         Ok(built)
+    }
+}
+
+/// The partition `catalog`, exact at the version `frontier` its root covers, holds, with `tables` resident, or every
+/// table where `None`. The partition's flushed transaction is named by that version (engine audit A22), never by the
+/// root's log position.
+async fn partition_of(
+    catalog: &BoundedCatalog, frontier: u64, tables: Option<&[TableRef]>, lineage_keys: LineageKeys,
+    erased: Arc<LineageErasures>,
+) -> Result<Arc<PartitionValue>> {
+    let meta = catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()?
+        .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
+    let all = catalog.tables().cloned().collect::<Vec<_>>();
+    let head = HeadState::from_parts(catalog.clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), lineage_keys)?
+        .make_resident(tables.unwrap_or(&all)).await?
+        .with_lineage_erasures(erased);
+    let flushed = TransactionKey {
+        tx_id: TxId(i64::try_from(frontier).map_err(|_| Anomaly::incorrect("rtdb.jobs/root", "The root's frontier overflows"))?),
+        system_time: head.cut().system_time,
+    };
+    Ok(Arc::new(PartitionValue::at_head(&head, Some(flushed), TrieConfig::default())))
+}
+
+fn unregistered(kind: &str) -> Anomaly {
+    Anomaly::unsupported("rtdb.jobs/kind-unregistered", format!("This domain registers no {kind} artefact builder"))
+}
+
+/// The domain's worker: builds every request against the root it names.
+#[async_trait::async_trait]
+impl JobBuilder for DomainJobs {
+    async fn build(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
+        let db_id = Uuid::from_bytes(request.database_id);
+        let root = request.root;
+        if !CollectionRecords::new(self.store.as_ref()).registered_root(db_id, root.through, root.digest).await? {
+            return Ok(None);
+        }
+        // A job whose root is collected under it fails on the missing file, and the planner offers it again at a newer root.
+        self.build_job(db_id, root, &request.ledger, &request.job, cancellation).await
     }
 }

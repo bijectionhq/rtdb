@@ -46,6 +46,7 @@ rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
+rtdb-maintenance.workspace = true
 rtdb-store.workspace = true
 rtdb-plan.workspace = true
 rtdb-sql.workspace = true

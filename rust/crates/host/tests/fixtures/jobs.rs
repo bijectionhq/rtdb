@@ -5,7 +5,8 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_value::{error::Result, names::NodeId};
-use rtdb_writer::{DomainId, DomainStorage, JobDispatcher, JobPacing, WorkerDirectory};
+use rtdb_maintenance::jobs::{JobDispatcher, JobPacing, WorkerDirectory};
+use rtdb_writer::{DomainId, DomainStorage};
 
 struct NoWorkers;
 
@@ -20,7 +21,7 @@ impl WorkerDirectory for NoWorkers {
 pub fn without_workers(storage: &DomainStorage) -> JobDispatcher {
     let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions().unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
-    JobDispatcher::new(storage.clone(), Arc::new(NoWorkers), Arc::new(tls))
+    JobDispatcher::new(Arc::clone(storage.jobs()), Arc::new(NoWorkers), Arc::new(tls))
 }
 
 /// A pacing that runs a database's jobs every 30 seconds, with a 10-minute backstop.

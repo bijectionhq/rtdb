@@ -41,7 +41,7 @@ use crate::{
     records::MemberRole,
     registers::{Registers, ring_position},
 };
-use rtdb_writer::JobDispatcher;
+use rtdb_maintenance::jobs::JobDispatcher;
 
 use admission::AdmissionOptions;
 use disposal::DisposalRunner;
@@ -382,7 +382,7 @@ impl Agent {
         let workers = databases.workers().unwrap_or_else(|| MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(&databases.storage().options().wall)));
         let membership = Arc::clone(workers.membership());
         let jobs = Arc::new(JobDispatcher::new(
-            databases.storage().clone(),
+            Arc::clone(databases.storage().jobs()),
             workers,
             worker_client_tls(&identity)?,
         ));

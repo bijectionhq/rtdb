@@ -35,7 +35,8 @@ use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Kind, RouteRefusal, Result},
     rtdb_source_state::{Cursor, SourceBinding},
 };
-use rtdb_writer::{BindSourceRequest, JobDispatcher, JobPacing, Parked, Role, WriterHandle, start_source_ingest};
+use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
+use rtdb_writer::{BindSourceRequest, Parked, Role, WriterHandle, start_source_ingest};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -218,7 +219,7 @@ impl DatabaseHandle {
         }
         let cancellation = CancellationToken::new();
         let (writes, db_id, token) = (Arc::clone(&self.writes), Uuid::from_bytes(self.database_id), cancellation.clone());
-        tokio::spawn(async move { dispatcher.run(db_id, &writes, pacing, &demand, token).await });
+        tokio::spawn(async move { dispatcher.run(db_id, writes.as_ref(), pacing, &demand, token).await });
         if let Some(previous) = self.jobs.lock().expect("job loop lock").replace(cancellation) {
             previous.cancel();
         }

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_erasure::{ByReachability, DisposalStep as ErasureDisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 use rtdb_fold_persisted::catalog::{Successors, roots::FollowedSuccessors};
+use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, restorable_floor::RestorableFloor};
 use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
@@ -107,7 +108,9 @@ impl Collection for DomainCollection {
         let erasure = erasure_storage(storage);
         self.0.run_erasures(&erasure, time, issuer).await
     }
+}
 
+impl SuccessorSource for DomainCollection {
     fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
         self.0.followed_successors(store, units, database)
     }

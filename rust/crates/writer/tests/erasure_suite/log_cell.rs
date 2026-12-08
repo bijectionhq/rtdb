@@ -193,9 +193,9 @@ impl LogCell {
     pub async fn compact_all(&self, db_id: Uuid, writer: &WriterHandle) -> Result<()> {
         use rtdb_maintenance::jobs::{JobBuilder, JobReply};
         let Some(root) = writer.job_root().await else { return Ok(()) };
-        let worker = self.storage.job_builder();
+        let worker = self.storage.jobs();
         let cancellation = tokio_util::sync::CancellationToken::new();
-        for request in self.storage.compaction_requests(db_id, root).await? {
+        for request in self.storage.jobs().compaction_requests(db_id, root).await? {
             if let Some(built) = worker.build(&request, &cancellation).await? {
                 writer.accept_job(request, JobReply::Built(built)).await?;
             }

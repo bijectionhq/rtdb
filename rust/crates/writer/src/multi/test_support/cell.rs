@@ -421,7 +421,9 @@ impl Collection for DomainCollection {
         let erasure = erasure_storage(storage);
         self.0.run_erasures(&erasure, time, issuer).await
     }
+}
 
+impl rtdb_maintenance::jobs::SuccessorSource for DomainCollection {
     fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
         self.0.followed_successors(store, units, db)
     }
@@ -469,7 +471,9 @@ impl Collection for FixtureCollection {
     async fn run_erasures(&self, _: &DomainStorage, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         ByReachability::without_retirement().run_erasures(&self.0, time, issuer).await
     }
+}
 
+impl rtdb_maintenance::jobs::SuccessorSource for FixtureCollection {
     fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
         ByReachability::without_retirement().followed_successors(store, units, db)
     }

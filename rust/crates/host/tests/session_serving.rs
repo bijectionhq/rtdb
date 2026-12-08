@@ -626,7 +626,7 @@ async fn rewrite_erasures(cell: &TestCell, id: Uuid, writer: &Attachment) {
     let maintenance = writer.maintenance();
     maintenance.retained_root(None).await.unwrap();
     let root = maintenance.job_root().await.unwrap();
-    for request in cell.storage().compaction_requests(id, root).await.unwrap() {
+    for request in cell.storage().jobs().compaction_requests(id, root).await.unwrap() {
         if let Some(reply @ rtdb_maintenance::jobs::JobReply::Built(_)) = dispatcher.dispatch(request.clone()).await.unwrap() {
             maintenance.accept_job(request, reply).await.unwrap();
         }

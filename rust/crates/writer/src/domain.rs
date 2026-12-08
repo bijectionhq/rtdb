@@ -26,14 +26,9 @@ use crate::{MultiOptions, WriterHandle};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_unit_store::crypt::lineage::{self, LossLinks};
 use rtdb_unit_store::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
-use rtdb_fold_persisted::catalog::Successors;
 
-mod dispatch;
 use rtdb_fold_persisted::ledger::erase_ledger;
-mod jobs;
-
-pub(crate) use jobs::DomainJobs;
-pub use dispatch::{JobDispatcher, JobPacing, WorkerDirectory};
+use rtdb_maintenance::jobs::{DomainJobs, SuccessorSource};
 
 pub use rtdb_unit_store::crypt::StorageDomain as DomainId;
 
@@ -140,6 +135,8 @@ pub struct DomainStorage {
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
     collection: Arc<dyn Collection>,
+    /// The domain's job planning and building (`rtdb_maintenance::jobs`), over its units as stored.
+    jobs: Arc<DomainJobs>,
     incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
 }
 
@@ -163,9 +160,10 @@ pub trait TerminalRetentionReader: Send + Sync {
     async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool>;
 }
 
-/// The domain's collection and erase passes, as its writers and timers ask for them.
+/// The domain's collection and erase passes, as its writers and timers ask for them, and the successors its erase jobs
+/// recorded, which every database's heads and jobs read its files through.
 #[async_trait::async_trait]
-pub trait Collection: Send + Sync {
+pub trait Collection: SuccessorSource {
     async fn dispose(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep>;
 
     async fn collect_parked(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()>;
@@ -182,13 +180,6 @@ pub trait Collection: Send + Sync {
 
     /// Runs the erase jobs `issuer`'s erase ledger owes.
     async fn run_erasures(&self, storage: &DomainStorage, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
-
-    /// The successors the erase jobs recorded that `database`'s heads read its files through, whichever fold metadata
-    /// they are at.
-    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors>;
-
-    /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved.
-    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors>;
 }
 
 impl DomainStorage {
@@ -227,9 +218,14 @@ impl DomainStorage {
         let page_cache = crate::page_cache(options.cache_bytes, &options.memory);
         let parent_roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
         attach_root_objects(&parent_roots, Arc::clone(&store));
+        let jobs = Arc::new(DomainJobs::new(
+            domain.clone(), units.clone(), Arc::clone(&page_cache), Arc::clone(&options.lineage_secrets),
+            Arc::clone(&collection) as Arc<dyn SuccessorSource>, options.derived_kinds.clone(), Arc::clone(&options.memory),
+            options.erase_ledger_bytes,
+        ));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, page_cache, due_reporter: None, masking_marks: None, lease_clock,
-            row_deadline_store: None, census_fence_reader: None, terminal_retention_reader: None, parent_roots, collection,
+            row_deadline_store: None, census_fence_reader: None, terminal_retention_reader: None, parent_roots, collection, jobs,
             reclaim_registers, incidents: Arc::default(),
         })
     }
@@ -527,8 +523,23 @@ impl DomainStorage {
         lineage::loss_links(self.store.as_ref(), seeds).await
     }
 
-    pub fn job_builder(&self) -> impl rtdb_maintenance::jobs::JobBuilder + '_ {
-        DomainJobs(self)
+    /// The domain's job planning and building, which a writer's job loop dispatches and a worker serves.
+    pub fn jobs(&self) -> &Arc<DomainJobs> {
+        &self.jobs
+    }
+
+    /// `db_id` followed by its lineage chain through `ancestors`, nearest first, losses included.
+    pub(crate) async fn chain_of(&self, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
+        rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), db_id, ancestors).await
+    }
+
+    /// Whether some erase ledger of `db_id`'s lineage chain through `ancestors` holds an entry newer than `planned`, so
+    /// that a job planned against `planned` may carry versions that entry erases into a new object.
+    pub(crate) async fn ledger_overtaken(
+        &self, db_id: Uuid, ancestors: Vec<Uuid>, planned: &rtdb_fold_core::erasure::LedgerMark,
+    ) -> Result<bool> {
+        let chain = self.chain_of(db_id, ancestors).await?;
+        rtdb_fold_persisted::ledger::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, planned).await
     }
 
     /// Serves the domain's workers' side of the job protocol (`rtdb_maintenance::jobs`) on `listener` until `cancel`.
@@ -537,7 +548,7 @@ impl DomainStorage {
         &self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken,
     ) -> Result<()> {
         let acceptor = tokio_rustls::TlsAcceptor::from(tls);
-        let worker = self.job_builder();
+        let worker: &dyn rtdb_maintenance::jobs::JobBuilder = self.jobs.as_ref();
         let mut connections = futures::stream::FuturesUnordered::new();
         loop {
             tokio::select! {
@@ -545,7 +556,7 @@ impl DomainStorage {
                 Some(()) = futures::StreamExt::next(&mut connections), if !connections.is_empty() => {}
                 accepted = listener.accept() => match accepted {
                     Ok((stream, peer)) => {
-                        let (acceptor, worker, cancel) = (acceptor.clone(), &worker, &cancel);
+                        let (acceptor, worker, cancel) = (acceptor.clone(), worker, &cancel);
                         connections.push(async move {
                             let served = match acceptor.accept(stream).await {
                                 Ok(mut stream) => rtdb_maintenance::jobs::serve_connection(&mut stream, worker, cancel).await,
@@ -602,7 +613,7 @@ impl DomainStorage {
 
     /// Asks the domain's [`Collection`] for the successors `database`'s heads read its files through.
     pub(crate) fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
-        self.collection.followed_successors(store, units, database)
+        SuccessorSource::followed_successors(self.collection.as_ref(), store, units, database)
     }
 }
 

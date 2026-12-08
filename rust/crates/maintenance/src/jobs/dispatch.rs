@@ -6,18 +6,17 @@
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use rtdb_value::names::NodeId;
 use rtdb_fold_persisted::catalog::Decision;
-use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, request_job};
+use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::names::NodeId;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpStream;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{DomainId, DomainJobs, DomainStorage};
-use crate::WriterHandle;
+use super::{DomainJobs, JobBuilder, JobReply, JobRequest, JobWriter, request_job};
 
 /// How long a writer waits to reach a worker before it tries the next.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -25,28 +24,29 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The workers serving a domain's jobs, and where each listens.
 #[async_trait::async_trait]
 pub trait WorkerDirectory: Send + Sync {
-    async fn workers(&self, domain: &DomainId) -> Result<Vec<(NodeId, SocketAddr)>>;
+    async fn workers(&self, domain: &StorageDomain) -> Result<Vec<(NodeId, SocketAddr)>>;
 }
 
 /// Passive: sends a writer's jobs to the domain's workers.
 pub struct JobDispatcher {
-    storage: DomainStorage,
+    jobs: Arc<DomainJobs>,
     directory: Arc<dyn WorkerDirectory>,
     tls: Arc<rustls::ClientConfig>,
 }
 
 impl JobDispatcher {
-    /// `tls` presents the writer's identity and admits the domain's workers.
-    pub fn new(storage: DomainStorage, directory: Arc<dyn WorkerDirectory>, tls: Arc<rustls::ClientConfig>) -> Self {
-        Self { storage, directory, tls }
+    /// `jobs` plans each pass and builds in this process when the domain has no workers; `tls` presents the writer's
+    /// identity and admits the domain's workers.
+    pub fn new(jobs: Arc<DomainJobs>, directory: Arc<dyn WorkerDirectory>, tls: Arc<rustls::ClientConfig>) -> Self {
+        Self { jobs, directory, tls }
     }
 
     /// Builds `request` on the first worker in its rendezvous order that answers, or in this process when the domain
     /// has no workers. `None` when no worker could be reached: the job is planned again on the next pass.
     pub async fn dispatch(&self, request: JobRequest) -> Result<Option<JobReply>> {
-        let workers = self.directory.workers(&self.storage.domain()).await?;
+        let workers = self.directory.workers(self.jobs.domain()).await?;
         if workers.is_empty() {
-            let built = DomainJobs(&self.storage).build(&request, &CancellationToken::new()).await?;
+            let built = self.jobs.build(&request, &CancellationToken::new()).await?;
             return Ok(Some(built.map_or(JobReply::NotOffered, JobReply::Built)));
         }
         for (node, address) in ranked(&request.affinity(), workers) {
@@ -73,13 +73,13 @@ impl JobDispatcher {
 
     /// One pass over `db_id`'s jobs at its writer's newest root: its retirements, then each compaction and artefact job
     /// it offers, dispatched and decided in turn. Reports the decision on each built job.
-    pub async fn pass(&self, db_id: Uuid, db_writer: &WriterHandle, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
+    pub async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
         let Some(root) = db_writer.job_root().await else { return Ok(Vec::new()) };
-        if let Err(error) = self.storage.retire_artefacts(db_id, root, db_writer, cancellation).await {
+        if let Err(error) = self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await {
             tracing::warn!(code = %error.code, "Retiring derived files failed; the next pass retries");
         }
-        let mut requests = self.storage.compaction_requests(db_id, root).await?;
-        requests.extend(self.storage.artefact_requests(db_id, root, cancellation).await?);
+        let mut requests = self.jobs.compaction_requests(db_id, root).await?;
+        requests.extend(self.jobs.artefact_requests(db_id, root, cancellation).await?);
         let mut decisions = Vec::new();
         for request in requests {
             if cancellation.is_cancelled() { break; }
@@ -99,7 +99,7 @@ impl JobDispatcher {
     /// Runs a pass now, then one each time `demand` is notified, at most one per `pacing.every`, and one
     /// `pacing.backstop` after the last when nothing asked, until `cancellation`. A demand during a pass or its spacing is
     /// kept, so the next pass covers it.
-    pub async fn run(&self, db_id: Uuid, db_writer: &WriterHandle, pacing: JobPacing, demand: &Notify, cancellation: CancellationToken) {
+    pub async fn run(&self, db_id: Uuid, db_writer: &dyn JobWriter, pacing: JobPacing, demand: &Notify, cancellation: CancellationToken) {
         let cancellation = &cancellation;
         paced(pacing, demand, cancellation, || async move {
             if let Err(error) = self.pass(db_id, db_writer, cancellation).await {

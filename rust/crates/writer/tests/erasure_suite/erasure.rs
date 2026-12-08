@@ -36,19 +36,19 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
     };
     assert_eq!(tainted(&child).await, 1, "the inherited file may hold the erased row");
 
-    let worker = cell.storage.job_builder();
+    let worker = cell.storage.jobs();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let mut applied = Vec::new();
     for _ in 0..8 {
         child.retained_root(None).await.unwrap();
-        let requests = cell.storage.compaction_requests(CHILD, child.job_root().await.unwrap()).await.unwrap();
+        let requests = cell.storage.jobs().compaction_requests(CHILD, child.job_root().await.unwrap()).await.unwrap();
         if requests.is_empty() { break; }
         for request in requests {
             let Some(built) = worker.build(&request, &cancellation).await.unwrap() else { continue };
             applied.push((request.job.clone(), child.accept_job(request.clone(), JobReply::Built(built)).await.unwrap()));
         }
     }
-    assert!(cell.storage.compaction_requests(CHILD, child.job_root().await.unwrap()).await.unwrap().is_empty(), "no job is offered for ever: {applied:?}");
+    assert!(cell.storage.jobs().compaction_requests(CHILD, child.job_root().await.unwrap()).await.unwrap().is_empty(), "no job is offered for ever: {applied:?}");
     assert!(applied.iter().all(|(_, decision)| *decision == Some(rtdb_fold_persisted::catalog::Decision::Applied)), "{applied:?}");
     assert_eq!(tainted(&child).await, 0, "the child rewrote the inherited file as its own, without the row: {applied:?}");
 
@@ -381,16 +381,16 @@ async fn a_descendant_compaction_planned_before_a_ledger_entry_is_refused_and_pl
     cell.at(5_000);
     child.transact(put(5, 7, "another flush")).await.unwrap();
     child.retained_root(None).await.unwrap();
-    let request = cell.storage.compaction_requests(CHILD, child.job_root().await.unwrap()).await.unwrap().into_iter().next()
+    let request = cell.storage.jobs().compaction_requests(CHILD, child.job_root().await.unwrap()).await.unwrap().into_iter().next()
         .expect("the child's files offer a compaction");
-    let built = cell.storage.job_builder().build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
+    let built = cell.storage.jobs().build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the job");
 
     cell.at(6_000);
     parent.transact(erase(6, 2)).await.unwrap();
     assert_eq!(child.accept_job(request.clone(), JobReply::Built(built)).await.unwrap(), None,
         "a job planned before the parent's newer ledger entry is not decided");
-    let replanned = cell.storage.compaction_requests(CHILD, child.job_root().await.unwrap()).await.unwrap();
+    let replanned = cell.storage.jobs().compaction_requests(CHILD, child.job_root().await.unwrap()).await.unwrap();
     assert!(replanned.iter().all(|planned| planned.ledger != request.ledger), "the next plan records the newer entry");
 }
 
@@ -402,8 +402,8 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
     let artefact = |requests: Vec<rtdb_maintenance::jobs::JobRequest>| requests.into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
         .expect("the child's flushed trie lacks its entity history");
-    let request = artefact(cell.storage.artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap());
-    let built = cell.storage.job_builder().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
+    let request = artefact(cell.storage.jobs().artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap());
+    let built = cell.storage.jobs().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
     assert!(built.is_derived());
 
     cell.at(6_000);
@@ -412,9 +412,9 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
         "an artefact planned before the parent's newer ledger entry is not decided");
 
     child.retained_root(None).await.unwrap();
-    let replanned = artefact(cell.storage.artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap());
+    let replanned = artefact(cell.storage.jobs().artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap());
     assert_ne!(replanned.ledger, request.ledger, "the next plan records the newer entry");
-    let rebuilt = cell.storage.job_builder().build(&replanned, &cancellation).await.unwrap().expect("the root offers it again");
+    let rebuilt = cell.storage.jobs().build(&replanned, &cancellation).await.unwrap().expect("the root offers it again");
     assert_eq!(child.accept_job(replanned.clone(), JobReply::Built(rebuilt)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
 }
 
@@ -425,9 +425,9 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
     cell.at(5_000);
     child.transact(put(5, 7, "another flush")).await.unwrap();
     child.retained_root(None).await.unwrap();
-    let request = cell.storage.compaction_requests(CHILD, child.job_root().await.unwrap()).await.unwrap().into_iter().next()
+    let request = cell.storage.jobs().compaction_requests(CHILD, child.job_root().await.unwrap()).await.unwrap().into_iter().next()
         .expect("the child's files offer a compaction");
-    let Some(JobReply::Built(built)) = cell.storage.job_builder().build(&request, &tokio_util::sync::CancellationToken::new())
+    let Some(JobReply::Built(built)) = cell.storage.jobs().build(&request, &tokio_util::sync::CancellationToken::new())
         .await.unwrap().map(JobReply::Built) else { panic!("the root offers the job") };
     assert!(!rtdb_fold_persisted::ledger::erase_ledger::overtaken(cell.store.as_ref(), "test", &[CHILD, DATABASE], &request.ledger).await.unwrap(), "nothing overtook it when it came back");
 
@@ -1567,7 +1567,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
 async fn history_request(cell: &Cell, writer: &WriterHandle) -> Option<rtdb_maintenance::jobs::JobRequest> {
     use rtdb_maintenance::jobs::JobKind;
     let cancellation = tokio_util::sync::CancellationToken::new();
-    cell.storage.artefact_requests(DATABASE, writer.job_root().await.unwrap(), &cancellation).await.unwrap().into_iter()
+    cell.storage.jobs().artefact_requests(DATABASE, writer.job_root().await.unwrap(), &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
             if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str() && *offered == table()))
 }
@@ -1576,7 +1576,7 @@ async fn history_request(cell: &Cell, writer: &WriterHandle) -> Option<rtdb_main
 async fn build_history(cell: &Cell, writer: &WriterHandle) {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let request = history_request(cell, writer).await.expect("the file lacks its entity history");
-    let built = cell.storage.job_builder().build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
+    let built = cell.storage.jobs().build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the artefact");
     assert_eq!(writer.accept_job(request.clone(), JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
     writer.retained_root(None).await.unwrap();
@@ -2156,10 +2156,10 @@ async fn a_childs_history_built_before_an_erase() -> (Cell, WriterHandle, Writer
     child.transact(put(3, 1, "the child's own, before the erase")).await.unwrap();
     child.retained_root(None).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let request = cell.storage.artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap().into_iter()
+    let request = cell.storage.jobs().artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
         .expect("the child's tries lack their entity history");
-    let built = cell.storage.job_builder().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
+    let built = cell.storage.jobs().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
     (cell, parent, child, request, built)
 }
 
@@ -2226,11 +2226,11 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
 
     child.retained_root(None).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let request = cell.storage.artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap().into_iter()
+    let request = cell.storage.jobs().artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
         .expect("the child's tries lack their entity history");
     assert_eq!(request.ledger.newest(*DATABASE.as_bytes()), Some(position), "the job is planned under the erase");
-    let built = cell.storage.job_builder().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
+    let built = cell.storage.jobs().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
     assert_eq!(child.accept_job(request.clone(), JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
     child.retained_root(None).await.unwrap();
     let histories = history_objects(&cell.reader(CHILD).await).await;

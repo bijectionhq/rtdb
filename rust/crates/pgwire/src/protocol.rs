@@ -1836,6 +1836,8 @@ mod tests {
                 _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
             ) -> Result<()> { Ok(()) }
             async fn run_erasures(&self, _: &rtdb_writer::DomainStorage, _: &rtdb_log::KeeperTime, _: uuid::Uuid) -> Result<()> { Ok(()) }
+        }
+        impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {
             fn followed_successors(
                 &self, _: Arc<dyn rtdb_unit_store::ObjectStore>, _: rtdb_unit_store::unit_store::UnitStore, _: uuid::Uuid,
             ) -> Arc<dyn rtdb_fold_persisted::catalog::roots::FollowedSuccessors> {

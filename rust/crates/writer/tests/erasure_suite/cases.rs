@@ -71,9 +71,9 @@ macro_rules! writer_case_helpers {
         /// Runs once every compaction `writer`'s root offers.
         pub(crate) async fn compact_all(cell: &Cell, db_id: Uuid, writer: &WriterHandle) {
             use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-            let worker = cell.storage.job_builder();
+            let worker = cell.storage.jobs();
             let cancellation = tokio_util::sync::CancellationToken::new();
-            for request in cell.storage.compaction_requests(db_id, writer.job_root().await.unwrap()).await.unwrap() {
+            for request in cell.storage.jobs().compaction_requests(db_id, writer.job_root().await.unwrap()).await.unwrap() {
                 if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
                     writer.accept_job(request, JobReply::Built(built)).await.unwrap();
                 }
@@ -84,12 +84,12 @@ macro_rules! writer_case_helpers {
         /// retained root names what they replaced.
         pub(crate) async fn drain(cell: &Cell, db_id: Uuid, writer: &WriterHandle, key: u8) {
             use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-            let worker = cell.storage.job_builder();
+            let worker = cell.storage.jobs();
             let cancellation = tokio_util::sync::CancellationToken::new();
             writer.transact(put(key, i64::from(key), "drain")).await.unwrap();
             writer.flush().await.unwrap();
             let root = writer.job_root().await.unwrap();
-            for request in cell.storage.compaction_requests(db_id, root).await.unwrap() {
+            for request in cell.storage.jobs().compaction_requests(db_id, root).await.unwrap() {
                 if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
                     writer.accept_job(request, JobReply::Built(built)).await.unwrap();
                 }

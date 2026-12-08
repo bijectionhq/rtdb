@@ -104,10 +104,19 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/domain/jobs.rs"
+        "rust/crates/writer/src/domain.rs"
       ],
       "require": {
+        "the domain's lineage chain is the maintenance chain over the domain store": "rtdb_maintenance::jobs::lineage_chain\\(self\\.store\\.as_ref\\(\\),\\s+db_id,\\s+ancestors\\)\\.await",
         "the final check reads the whole lineage including declared loss links": "let\\s+chain\\s+=\\s+self\\.chain_of\\(db_id,\\s+ancestors\\)\\.await\\?;\\s+rtdb_fold_persisted::ledger::erase_ledger::overtaken\\(self\\.store\\.as_ref\\(\\),\\s+self\\.domain\\.as_str\\(\\),\\s+\\&chain,\\s+planned\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/jobs/domain.rs"
+      ],
+      "require": {
+        "a lineage chain follows every declared loss link": "let\\s+lost\\s+=\\s+rtdb_unit_store::crypt::lineage::loss_links\\(store,\\s+std::iter::once\\(db_id\\)\\.chain\\(ancestors\\.iter\\(\\)\\.copied\\(\\)\\)\\)\\.await\\?;\\s+Ok\\(std::iter::once\\(db_id\\)\\.chain\\(rtdb_unit_store::crypt::lineage::through_losses\\(db_id,\\s+ancestors,\\s+&lost\\)\\)\\.collect\\(\\)\\)"
       }
     },
     {

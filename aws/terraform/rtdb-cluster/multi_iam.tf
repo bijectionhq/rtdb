@@ -224,7 +224,7 @@ locals {
       },
       local.multi_key_posture,
       local.multi_key_list,
-      # GetObject: what its jobs read (rtdb db domain/jobs.rs): the lineage keys of its jobs' inputs and outputs, with
+      # GetObject: what its jobs read (rtdb-maintenance jobs/domain.rs): the lineage keys of its jobs' inputs and outputs, with
       # each lineage's `destroyed` marker, which keyhome reads beside every lineage key; their keyrings; token keys.
       {
         Sid      = "KeyObjectsRead"

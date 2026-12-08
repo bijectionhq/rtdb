@@ -572,6 +572,19 @@ impl WriterHandle {
     }
 }
 
+/// A database's job loop (`rtdb_maintenance::jobs::JobDispatcher`) plans at the writer's newest root and publishes
+/// each result through its pipeline.
+#[async_trait::async_trait]
+impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
+    async fn job_root(&self) -> Option<rtdb_maintenance::jobs::JobRoot> {
+        WriterHandle::job_root(self).await
+    }
+
+    async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
+        WriterHandle::publish_job(self, record, planned).await
+    }
+}
+
 /// Passive: a builder's derived publications through a writer's pipeline, each planned against the erase ledgers as
 /// `planned` records them, so the writer refuses one an erase overtook while it was built.
 pub struct PlannedPublisher<'a> {

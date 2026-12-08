@@ -8,7 +8,7 @@ use rtdb_store::register::Db;
 use rtdb_tx::ingest::SourceRuntime;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_effects::Monotonic};
 use crate::residency::ResidencyOverload;
-use rtdb_writer::{JobDispatcher, JobPacing};
+use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 
 #[cfg(test)]

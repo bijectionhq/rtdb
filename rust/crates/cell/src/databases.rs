@@ -161,7 +161,7 @@ impl MemberWorkers {
 }
 
 #[async_trait::async_trait]
-impl rtdb_writer::WorkerDirectory for MemberWorkers {
+impl rtdb_maintenance::jobs::WorkerDirectory for MemberWorkers {
     async fn workers(&self, _domain: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_value::names::NodeId, std::net::SocketAddr)>> {
         let now = self.wall.now().as_millis().max(0);
         let Some(snapshot) = self.membership.pool(&self.pool) else { return Ok(Vec::new()); };

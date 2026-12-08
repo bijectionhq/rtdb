@@ -117,7 +117,9 @@ impl rtdb_writer::Collection for TestCollection {
         let erasure = erasure_storage(storage);
         self.0.run_erasures(&erasure, time, issuer).await
     }
+}
 
+impl rtdb_maintenance::jobs::SuccessorSource for TestCollection {
     fn followed_successors(
         &self,
         store: std::sync::Arc<dyn rtdb_unit_store::ObjectStore>,

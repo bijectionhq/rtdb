@@ -71,10 +71,10 @@ impl DatabaseMaintenance<'_> {
 
     pub async fn compact_once(&self, storage: &DomainStorage) -> Result<()> {
         let Some(root) = self.job_root().await else { return Ok(()) };
-        let worker = storage.job_builder();
+        let worker = storage.jobs();
         let cancellation = CancellationToken::new();
         let db_id = Uuid::from_bytes(self.0.database_id());
-        for request in storage.compaction_requests(db_id, root).await? {
+        for request in worker.compaction_requests(db_id, root).await? {
             if let Some(built) = worker.build(&request, &cancellation).await? {
                 self.accept_job(request, JobReply::Built(built)).await?;
             }

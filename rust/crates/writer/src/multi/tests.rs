@@ -815,12 +815,12 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let worker = crate::domain::DomainJobs(&cell.storage);
+    let worker = cell.storage.jobs();
     let cancellation = tokio_util::sync::CancellationToken::new();
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     writer.apply_transaction(&put(2, 2, "kept")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-    let rollup = cell.storage.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
+    let rollup = cell.storage.jobs().compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
     let built = worker.build(&rollup, &cancellation).await.unwrap().expect("the L0 roll-up is offered");
     let rollup_keyrings = output_keyrings(&built);
     assert_eq!(writer.flush_writer().accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
@@ -836,7 +836,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let root = writer.flush_read().job_root().unwrap();
     // The new L0 file rolls up with the tainted level-1 file, so the roll-up is its rewrite; alone, it would be
     // rewritten at its own level (`table_jobs`).
-    let rewrite = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+    let rewrite = cell.storage.jobs().compaction_requests(DATABASE, root).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Compaction { .. }))
         .expect("the tainted file is offered for compaction");
     let built = worker.build(&rewrite, &cancellation).await.unwrap().expect("offered");
@@ -1058,13 +1058,13 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
 /// Runs every compaction `writer`'s root offers until no file its fork caps name remains, flushing a write first.
 async fn materialize(cell: &Cell, db_id: Uuid, writer: &mut WriterCore, key: u8) {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    let worker = crate::domain::DomainJobs(&cell.storage);
+    let worker = cell.storage.jobs();
     let cancellation = tokio_util::sync::CancellationToken::new();
     writer.apply_transaction(&put(key, i64::from(key), "materialize")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     for _ in 0..16 {
         if !writer.forks().settle_fork_caps().await.unwrap() { return; }
-        for request in cell.storage.compaction_requests(db_id, writer.flush_read().job_root().unwrap()).await.unwrap() {
+        for request in cell.storage.jobs().compaction_requests(db_id, writer.flush_read().job_root().unwrap()).await.unwrap() {
             if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
                 writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
             }
@@ -1123,9 +1123,9 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     let root = writer.flush_read().job_root().unwrap();
     let record = writer.head().meta.restores().last().unwrap().at;
     assert_eq!(root.through, record, "the root published after the restore runs through its record");
-    let worker = crate::domain::DomainJobs(&cell.storage);
+    let worker = cell.storage.jobs();
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let requests = cell.storage.compaction_requests(DATABASE, root).await.unwrap();
+    let requests = cell.storage.jobs().compaction_requests(DATABASE, root).await.unwrap();
     let request = requests.first().expect("the files the restore caps are offered for rewrite");
     let built = worker.build(request, &cancellation).await.unwrap().expect("a job planned on the new root builds");
     assert_eq!(writer.flush_writer().accept_job(request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied),
@@ -1138,12 +1138,12 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     let mut applied = BTreeSet::new();
     for _ in 0..32 {
         let root = writer.flush_read().job_root().unwrap();
-        let Some(request) = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter().next() else { break };
+        let Some(request) = cell.storage.jobs().compaction_requests(DATABASE, root).await.unwrap().into_iter().next() else { break };
         let built = worker.build(&request, &cancellation).await.unwrap().expect("a job planned at the newest root builds");
         assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
         applied.insert(table(&request));
     }
-    assert!(cell.storage.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().is_empty(),
+    assert!(cell.storage.jobs().compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().is_empty(),
         "re-planning at each newer root runs the compaction out");
     assert!(offered.is_subset(&applied), "each table the restore's root offered a job for after the first is offered again and compacted");
 }
@@ -1188,7 +1188,7 @@ async fn a_never_written_fork_childs_compaction_publishes_and_runs_out() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
-    let worker = crate::domain::DomainJobs(&cell.storage);
+    let worker = cell.storage.jobs();
     let cancellation = tokio_util::sync::CancellationToken::new();
     parent.apply_transaction(&put(1, 1, "before the cut")).await.unwrap();
     parent.flush_writer().flush().await.unwrap().expect("live rows are due");
@@ -1199,7 +1199,7 @@ async fn a_never_written_fork_childs_compaction_publishes_and_runs_out() {
     child.forks().retained_root(None).await.unwrap();
     let mut decisions = Vec::new();
     for _ in 0..8 {
-        let requests = cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap();
+        let requests = cell.storage.jobs().compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap();
         if requests.is_empty() { break; }
         for request in requests {
             let Some(built) = worker.build(&request, &cancellation).await.unwrap() else { continue };
@@ -1207,7 +1207,7 @@ async fn a_never_written_fork_childs_compaction_publishes_and_runs_out() {
             decisions.push((table.table.clone(), output.clone(), child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap()));
         }
     }
-    assert!(cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().is_empty(),
+    assert!(cell.storage.jobs().compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().is_empty(),
         "the child's compaction runs out: {decisions:?}");
     assert!(decisions.iter().all(|(_, _, decision)| *decision == Some(rtdb_fold_persisted::catalog::Decision::Applied)), "{decisions:?}");
     assert!(!child.forks().settle_fork_caps().await.unwrap(), "no file the cap names remains");
@@ -1220,13 +1220,13 @@ async fn a_fork_childs_cap_rewrite_of_an_inherited_file_is_offered_once_and_then
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
-    let worker = crate::domain::DomainJobs(&cell.storage);
+    let worker = cell.storage.jobs();
     let cancellation = tokio_util::sync::CancellationToken::new();
     parent.apply_transaction(&put(1, 1, "before the cut")).await.unwrap();
     parent.flush_writer().flush().await.unwrap().expect("live rows are due");
     for _ in 0..8 {
         parent.forks().retained_root(None).await.unwrap();
-        let requests = cell.storage.compaction_requests(DATABASE, parent.flush_read().job_root().unwrap()).await.unwrap();
+        let requests = cell.storage.jobs().compaction_requests(DATABASE, parent.flush_read().job_root().unwrap()).await.unwrap();
         if requests.is_empty() { break; }
         for request in requests {
             if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
@@ -1245,7 +1245,7 @@ async fn a_fork_childs_cap_rewrite_of_an_inherited_file_is_offered_once_and_then
     let mut offered = Vec::new();
     for _ in 0..8 {
         child.forks().retained_root(None).await.unwrap();
-        let requests = cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap();
+        let requests = cell.storage.jobs().compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap();
         if requests.is_empty() { break; }
         for request in requests {
             let JobKind::Compaction { table, output } = &request.job else { continue };
@@ -1254,7 +1254,7 @@ async fn a_fork_childs_cap_rewrite_of_an_inherited_file_is_offered_once_and_then
             offered.push((table.table.clone(), output.clone()));
         }
     }
-    assert!(cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().is_empty(), "{offered:?}");
+    assert!(cell.storage.jobs().compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().is_empty(), "{offered:?}");
     let tries: BTreeSet<_> = offered.iter().map(|(table, output)| (table, output.rsplit_once("-e").map_or(output.as_str(), |(trie, _)| trie))).collect();
     assert_eq!(tries.len(), offered.len(), "no trie is rewritten twice: {offered:?}");
     assert_eq!(offered.iter().filter(|(table, output)| table == "docs" && output.contains("-e")).count(), 1,
@@ -2065,8 +2065,8 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-    let request = cell.storage.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
-    let record = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
+    let request = cell.storage.jobs().compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
+    let record = cell.storage.jobs().build(&request, &tokio_util::sync::CancellationToken::new())
         .await.unwrap().expect("the root offers the roll-up");
 
     writer.apply_transaction(&put(2, 2, "cut")).await.unwrap();
@@ -2199,10 +2199,10 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     writer.apply_transaction(&put(1, 1, "compacted")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let root = writer.flush_read().job_root().expect("a published root");
-    let request = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+    let request = cell.storage.jobs().compaction_requests(DATABASE, root).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
         .expect("the flushed L0 file is offered for compaction");
-    let compaction = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
+    let compaction = cell.storage.jobs().build(&request, &tokio_util::sync::CancellationToken::new())
         .await.unwrap().expect("the root offers the job");
 
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
@@ -2280,10 +2280,10 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
     let root = writer.flush_read().job_root().expect("a published root");
     assert_eq!(root.horizon, writer.state().compaction_horizon());
     assert!(root.compaction_horizon().is_some(), "the narrowed window put the floor above the first versions");
-    let request = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+    let request = cell.storage.jobs().compaction_requests(DATABASE, root).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
         .expect("the flushed files are offered for compaction");
-    let worker = crate::domain::DomainJobs(&cell.storage);
+    let worker = cell.storage.jobs();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
     let again = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
@@ -2432,10 +2432,10 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
 
     let root = writer.flush_read().job_root().expect("a published root");
-    let request = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+    let request = cell.storage.jobs().compaction_requests(DATABASE, root).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
         .expect("the flushed L0 file is offered for compaction");
-    let worker = crate::domain::DomainJobs(&cell.storage);
+    let worker = cell.storage.jobs();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let mut unregistered = request.clone();
     unregistered.root.digest = [0; 32];
@@ -2486,10 +2486,10 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none(), "the child's own root released the pin");
 
     let job_root = parent.flush_read().job_root().expect("a published root");
-    let request = cell.storage.compaction_requests(DATABASE, job_root).await.unwrap().into_iter()
+    let request = cell.storage.jobs().compaction_requests(DATABASE, job_root).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
         .expect("the inherited L0 file is offered for compaction");
-    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
+    let built = cell.storage.jobs().build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the job");
     assert_eq!(parent.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
     for key in 2..=3 {
@@ -3322,7 +3322,7 @@ async fn tls_identity(authority: &Arc<rtdb_identity::local::LocalAuthority>, cel
 
 struct Workers(Vec<(rtdb_value::names::NodeId, std::net::SocketAddr)>);
 #[async_trait::async_trait]
-impl crate::WorkerDirectory for Workers {
+impl rtdb_maintenance::jobs::WorkerDirectory for Workers {
     async fn workers(&self, _: &crate::DomainId) -> Result<Vec<(rtdb_value::names::NodeId, std::net::SocketAddr)>> { Ok(self.0.clone()) }
 }
 
@@ -3337,8 +3337,8 @@ async fn a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let workers = || Arc::new(Workers(vec![(worker.node(), listener.local_addr().unwrap())]));
     let (writer_jobs, stranger_jobs) = (
-        crate::JobDispatcher::new(cell.storage.clone(), workers(), db_writer.client_config(PeerPolicy::Pool(PoolAddress::new("cell", "pool").unwrap())).unwrap()),
-        crate::JobDispatcher::new(cell.storage.clone(), workers(), stranger.client_config(PeerPolicy::Any).unwrap()),
+        rtdb_maintenance::jobs::JobDispatcher::new(Arc::clone(cell.storage.jobs()), workers(), db_writer.client_config(PeerPolicy::Pool(PoolAddress::new("cell", "pool").unwrap())).unwrap()),
+        rtdb_maintenance::jobs::JobDispatcher::new(Arc::clone(cell.storage.jobs()), workers(), stranger.client_config(PeerPolicy::Any).unwrap()),
     );
     let cancellation = tokio_util::sync::CancellationToken::new();
     let served = tokio::spawn({
@@ -3368,11 +3368,11 @@ async fn a_worker_builds_a_derived_artefact_at_the_writers_root_and_the_writer_r
 
     let root = writer.flush_read().job_root().expect("a published root");
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let request = cell.storage.artefact_requests(DATABASE, root, &cancellation).await.unwrap().into_iter()
+    let request = cell.storage.jobs().artefact_requests(DATABASE, root, &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
             if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str() && *offered == table()))
         .expect("the flushed trie lacks its entity history");
-    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap()
+    let built = cell.storage.jobs().build(&request, &cancellation).await.unwrap()
         .expect("the root offers the artefact");
     assert!(built.is_derived(), "an artefact job publishes a derived file");
     assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
@@ -3389,7 +3389,7 @@ async fn a_derived_job_reads_its_roots_definitions_through_the_read_law() {
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
 
     let root = writer.flush_read().job_root().expect("a published root");
-    let value = cell.storage.root_partition(DATABASE, root, None).await.unwrap().expect("the root is held");
+    let value = cell.storage.jobs().root_partition(DATABASE, root, None).await.unwrap().expect("the root is held");
     value.head().expect("a job's partition has its root installed");
     value.read(value.snapshot()).expect("a definition read goes through the read law under the root");
 }
@@ -3405,7 +3405,7 @@ async fn a_derived_job_reads_its_roots_definitions_under_the_chains_erasures() {
     writer.flush_writer().flush().await.unwrap();
 
     let root = writer.flush_read().job_root().expect("a published root");
-    let value = cell.storage.root_partition(DATABASE, root, None).await.unwrap().expect("the root is held");
+    let value = cell.storage.jobs().root_partition(DATABASE, root, None).await.unwrap().expect("the root is held");
     let head = value.head().expect("a job's partition has its root installed");
     assert!(head.snapshot().lineage_erasures().subjects() > 0, "the job reads under the erase its ledger holds");
     value.read(value.snapshot()).expect("a definition read goes through the read law under the root");
