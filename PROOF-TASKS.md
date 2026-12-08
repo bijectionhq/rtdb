@@ -2455,7 +2455,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §8 trim: the three run premises of the 2U bound closed in code (trim-premises lane)
 
-- status: todo
+- status: claimed RT-C 2026-12-08 06:45
 - cause: RT-B proved the per-step trim bound; the full `above ≤ 2U + control allowance + 2 × max_batch_bytes` rests on run premises the code did not establish. Each commit closes one.
 - files: `rust/crates/writer/src/multi/shard/flush.rs` (`TrimLedger`, `TrimGate`), `rust/crates/writer/src/multi/shard/sharded.rs` (`trim_home_log`, `trim_own`), `rust/crates/writer/src/multi/shard/home.rs` (`is_control_frame`); shells `stage-one-trim`, `trim-bound`, `trim-admission`, `home-trim`, `own-wake`.
 - obligation (1a, `fix(writer,shard): the laggard lands one unchecked batch per round`): `TrimLedger::reserve_batch` spends the laggard's exemption when it admits a batch the fit check would refuse (`admission` answers `Ok(true)`); `exempt` is false for the laggard from then until `end_round`, so the laggard lands at most one batch that skips the fit check per round, whatever its flush's latency. The two-batch premise of `RTDB.Multi.TrimBound` becomes: at most one unfit batch per round beyond the empty-log one.
