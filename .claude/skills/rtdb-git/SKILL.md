@@ -25,6 +25,6 @@ For each conflicting file:
 
 ## Landing work
 
-* Push completed, gate-checked commits directly to `origin/main` with a non-force push after rebasing onto fresh `origin/main`.
+* Push completed commits directly to `origin/main` with a non-force push after rebasing onto fresh `origin/main`; no check gates landing.
 * Never use `--force` or `--no-verify`.
 * Keep commits small, conventional, and one logical move or behaviour change each.

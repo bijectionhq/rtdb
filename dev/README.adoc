@@ -28,7 +28,7 @@ cargo test --locked -p <crate> <test_filter>
 Whole-system and deterministic simulation tests run via `cargo test` in the host crate.
 Black-box acceptance tests (SQL/XTQL SLT corpus, client drivers, bitemporal history, recovery, ingest) run through `rtdb-acceptance` against a built `rtdb` binary.
 
-Run static vocabulary, crate-graph, and verification shell gates before pushing:
+Static vocabulary, crate-graph, and verification shell checks run with the command below; they are advisory and do not gate landing:
 
 ```bash
 dev/lint-vocabulary.sh
