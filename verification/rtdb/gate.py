@@ -20,7 +20,7 @@ RUST = ROOT / "rust"
 GUARD = "BIJECTION_LOCAL_EXECUTION=owner-authorized"
 MIN_FREE = 30 * 1024**3
 KERNEL_CRATES = {"rtdb-fold", "rtdb-reclaim", "rtdb-temporal"}
-REQUIRED_FEATURES = {"rtdb-node": "multi", "rtdb-host": "hosted"}
+REQUIRED_FEATURES = {"rtdb-host": "hosted"}
 TARGETS = dict(zip(
     ("W0", "W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W11"),
     ("t1", "t1", "t2", "t3", "t4", "t3", "t4", "t3", "t4", "t4", "t4"),
@@ -31,7 +31,6 @@ TARGETS.update({
     )
 })
 READINESS_FEATURES = {
-    "rtdb-node": {"multi"},
     "rtdb-cli": set(),
     "rtdb-host": {"hosted"},
     "rtdb-directory": {"network", "dynamodb"},

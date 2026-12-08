@@ -15,7 +15,6 @@ CONFIGS = [
     ('rtdb-host default', ['-p', 'rtdb-host']),
     ('rtdb-host --features hosted', ['-p', 'rtdb-host', '--features', 'hosted']),
     ('rtdb-cli (the rtdb binary)', ['-p', 'rtdb-cli']),
-    ('rtdb-node default', ['-p', 'rtdb-node']),
     ('rtdb-flight-sql default', ['-p', 'rtdb-flight-sql']),
 ]
 # (label, base config, config with the feature): what the feature adds.

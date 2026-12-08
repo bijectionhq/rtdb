@@ -236,7 +236,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-acceptance`, `rtdb-cloud-identity`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-node`, `rtdb-simulation`, `rtdb-source-import`, `rtdb-testkit`, `rtdb-xtdb-import`.
+**Crates.** `rtdb-acceptance`, `rtdb-cloud-identity`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-simulation`, `rtdb-source-import`, `rtdb-testkit`, `rtdb-xtdb-import`.
 
 **Owns.** Roots wire parts together and own no library logic.
 
@@ -249,7 +249,6 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers.
 - `rtdb-metrics` installs concrete observers and exposes their measurements to process exporters.
 - `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
-- `rtdb-node` exercises placed node assembly through shared fixtures.
 - `rtdb-simulation` assembles deterministic clocks, schedules and fault inputs for protocol scenarios.
 - `rtdb-source-import` is the offline compatibility tool translating legacy Java properties, JAAS, keystores (into typed DER credentials and PEM files via `rtdb-source-import keystore`), Connect converters/SMTs, and `SimpleDateFormat` patterns into typed RTDB source bindings and credentials.
 - `rtdb-testkit` assembles shared fixtures for storage, logs and placed databases.
@@ -266,7 +265,7 @@ The only incoming edges to other Roots are the exceptions below.
 - `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
 - `rtdb-deploy` may use `rtdb-cloud-identity` to wire cloud credential ports into provider leaves.
 - Roots other than `rtdb-testkit` may use `rtdb-metrics` to install or inspect the concrete observation implementation; `rtdb-testkit` records spans through its own recorder at the `rtdb-observe` port (see [Forbidden edges](#forbidden-edges)).
-- The `rtdb-node` and `rtdb-acceptance` test harnesses may use other Roots through dev-dependencies to exercise real assembly.
+- The `rtdb-acceptance` test harness may use other Roots through dev-dependencies to exercise real assembly.
 
 ## Upward test dependencies
 

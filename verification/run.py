@@ -576,7 +576,7 @@ def replay_bounded_worker_stack(args, source):
         "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
         "CARGO_PROFILE_TEST_DEBUG": "0",
     }
-    result = run_case(["cargo", "test", "--locked", "-p", "rtdb-node", "--test", "statement", test, "--", "--exact"],
+    result = run_case(["cargo", "test", "--locked", "-p", "rtdb-host", "--test", "statement", test, "--", "--exact"],
                       source / "rust", args.evidence, "rust-residence-worker-stack", env)
     if result.returncode or f"{test} ... ok" not in result.stdout:
         raise ValueError("the deep statement did not execute through cursor disposal on the worker stack")
@@ -868,7 +868,7 @@ def verify_replay_prefix(args, source):
         "CARGO_INCREMENTAL": "0",
     }
     test = "startup_selects_a_newer_checkpoint_when_its_initial_replica_prefix_was_trimmed"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-node", "--test", "native", test, "--", "--exact"]
+    command = ["cargo", "test", "--locked", "-p", "rtdb-host", "--test", "native", test, "--", "--exact"]
     baseline = run_case(command, source / "rust", args.evidence, "rust-replay-prefix-baseline", env)
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
         raise ValueError("native checkpoint selection after replica prefix trimming failed")
@@ -896,7 +896,7 @@ def verify_native_trie_gc_retry(args, source):
         "CARGO_PROFILE_TEST_DEBUG": "0",
     }
     test = "a_successor_retires_an_old_leaders_trie_only_after_its_query_finishes"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-node", "--test", "native", test, "--", "--exact"]
+    command = ["cargo", "test", "--locked", "-p", "rtdb-host", "--test", "native", test, "--", "--exact"]
     baseline = run_case(command, source / "rust", args.evidence, "rust-trie-gc-retry", env)
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout:
         raise ValueError("trie collection must resume after the held query finishes")
@@ -1331,8 +1331,8 @@ def main():
         "rust/crates/maintenance/src/merge.rs",
         "rust/crates/maintenance/src/merge/planner.rs",
         "rust/crates/format/src/trie/bucketer.rs",
-        "rust/crates/node/tests/native.rs",
-        "rust/crates/node/tests/statement.rs",
+        "rust/crates/host/tests/native.rs",
+        "rust/crates/host/tests/statement.rs",
         "rust/crates/session/src/node_runtime/database.rs",
         "rust/crates/resolve/src/resolver/writer_batch.rs",
         "rust/crates/tx/src/transact/decide.rs",

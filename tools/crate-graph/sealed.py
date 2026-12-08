@@ -115,9 +115,9 @@ def selftest():
             'pub async fn raw_file(self) { let _ = self.units.publish_file(&k, path).await; }\n',
         ),
         (
-            'node units.stage outside storage',
-            'rtdb-node',
-            'crates/node/src/lib.rs',
+            'host units.stage outside storage',
+            'rtdb-host',
+            'crates/host/src/lib.rs',
             'pub async fn raw_stage(units: &T) { let _ = units.stage(&k, payload).await; }\n',
         ),
         (
