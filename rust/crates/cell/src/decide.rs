@@ -12,7 +12,7 @@ use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_store::register::{Db, Pool};
 use crate::due_queue::DueKind;
 use crate::records::HistoryPolicy;
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use logkeeper_contract::{
     Checkpoint, DbId, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,

@@ -355,7 +355,7 @@ async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
 #[tokio::test]
 async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_gc() {
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_store::directory::registers::terminal::TerminalCut;
+    use rtdb_value::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreScopeChange;
 
     let cell = Cell::new();
@@ -613,7 +613,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
         predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
         pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
-    let to = rtdb_store::directory::registers::terminal::TerminalCut { position: cap, time_micros: Some(first.system_time.0) };
+    let to = rtdb_value::coord::TerminalCut { position: cap, time_micros: Some(first.system_time.0) };
     let (sealed, recorded) = restorer.forks().restore_cold_cut(&handle, to, predecessor.version, scope.clone()).await.unwrap();
     let recorded = recorded.unwrap();
     let at = Lsn(predecessor.value.recorded().0 + 1);
@@ -768,10 +768,10 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
         pool: child.db.pool.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
-    let below = rtdb_store::directory::registers::terminal::TerminalCut { position: position - 1, time_micros: None };
+    let below = rtdb_value::coord::TerminalCut { position: position - 1, time_micros: None };
     let refused = restorer.forks().restore_cold_cut(&child, below, born.version, scope.clone()).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
-    let floor = rtdb_store::directory::registers::terminal::TerminalCut { position, time_micros: None };
+    let floor = rtdb_value::coord::TerminalCut { position, time_micros: None };
     assert_eq!(restorer.forks().restore_cold_cut(&child, floor, born.version, scope).await.unwrap(), (born.clone(), None));
     assert_eq!(child.head().await.unwrap(), born);
 }
@@ -1497,7 +1497,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
         predecessor_epoch: parked.version.0, successor_epoch: parked.version.0 + 1,
         pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
-    let target = rtdb_store::directory::registers::terminal::TerminalCut {
+    let target = rtdb_value::coord::TerminalCut {
         position: first.basis.position(), time_micros: Some(first.system_time.0),
     };
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();

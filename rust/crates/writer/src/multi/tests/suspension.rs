@@ -1,6 +1,6 @@
 use rtdb_store::register::Db;
 use crate::{Narrowing, ScopeRef, SeatGrant, WriterAdmission};
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
 
 use super::*;

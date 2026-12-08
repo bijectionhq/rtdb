@@ -21,17 +21,9 @@ use crate::{PutOutcome, Tag};
 
 use logkeeper_contract::{EndCause, Head};
 use rtdb_log::{fence_backed::FenceBacked, terminal_memo::TerminalMemo};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
 
 const TERMINAL_REGISTER_FORMAT: u32 = 6;
-
-/// A position in the database's history and its optional cut time.
-/// At a restore marker the time is the restore cap, if present.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TerminalCut {
-    pub position: u64,
-    pub time_micros: Option<i64>,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalSource {

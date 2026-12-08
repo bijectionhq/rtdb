@@ -4,7 +4,8 @@ use logkeeper_contract::{EndCause, Head};
 use order::{TerminalMode, TerminalReply};
 use rtdb_store::register::Db;
 use crate::records::NameRecord;
-use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalRefusal};
+use rtdb_value::coord::TerminalCut;
+use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalDecision, TerminalRefusal};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place, SuccessorFork};

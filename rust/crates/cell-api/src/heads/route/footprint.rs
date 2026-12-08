@@ -162,7 +162,7 @@ impl BoundHeads {
         let node = &self.heads;
         let result = node.access.logical_census(pool, *database, query.expected_head_version, node.footprint_inventory.get()).await;
         access.check()?;
-        let cut_message = |cut: rtdb_store::directory::registers::terminal::TerminalCut| proto::Cut {
+        let cut_message = |cut: rtdb_value::coord::TerminalCut| proto::Cut {
             database_id: query.database_id.clone(), position: cut.position, time_micros: cut.time_micros,
         };
         Ok(match result.map_err(|error| refusal(&error))? {

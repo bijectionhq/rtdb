@@ -44,7 +44,7 @@ use rtdb_cell::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as C
 use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing};
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use rtdb_cell::seam::{BirthStorage, ChildWindow, DisposalStorage, DisposalWriter, Durable, ForkAt, ForkPoint, ForkSelection, ForkStorage, ForkWriter, Fut, LifecycleStorage, LossStorage, Owed, ParkWriter, ParkedStorage, PreparedPark, RestoreCheck, RestoreStorage, RestoreWriter, SeatStorage, SeatWriter, SettledHead, SourceWriter, SuspensionWriter, WriterPorts};
 use rtdb_cell::lifecycle::{restore_points::{ReadableFloor, RestorableRange, RestorePoints}, source_declaration::SourceDeclaration};
 use rtdb_cell::lifecycle::DueTimers;

@@ -1,6 +1,7 @@
 //! Cell-scoped suspension record (`ControlFamily::Suspension`) and its CAS state machine.
 
-use rtdb_store::{register::{Cell, Db}, directory::registers::terminal::TerminalCut};
+use rtdb_store::{register::{Cell, Db}};
+use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::{Register, RegisterKey, Tagged};
 use rtdb_store::{PutOutcome, Tag};
 use rtdb_value::error::Result;

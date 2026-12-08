@@ -12,7 +12,8 @@ use rtdb_fold_persisted::{
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
-use rtdb_store::{directory::registers::terminal::TerminalCut, fork_upload::staging::WritingForkStaging};
+use rtdb_value::coord::TerminalCut;
+use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
 use {
     rtdb_history::lineage::ForkFilter,

@@ -4,7 +4,7 @@ use rtdb_store::register::Db;
 use rtdb_store::register::Tagged;
 use rtdb_store::PutOutcome;
 use crate::records::{Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord};
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place};

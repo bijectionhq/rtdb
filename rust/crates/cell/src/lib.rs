@@ -36,6 +36,7 @@ pub(crate) fn wall_millis(wall: &dyn rtdb_effects::WallClock) -> i64 {
     wall.now().as_millis().max(0)
 }
 
+pub mod adapter_lifecycle;
 pub(crate) mod admin;
 pub mod agent;
 pub mod control;
@@ -59,7 +60,7 @@ pub mod lifecycle;
 pub mod lifecycle_directory;
 pub mod lifecycle_retries;
 pub mod log_registers;
-pub use lifecycle::{AdapterLifecycle, ErasureState, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
+pub use adapter_lifecycle::{AdapterLifecycle, ErasureState, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
 mod local_catalog;
 pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, OpenDatabases, PlacementAt, PlacementToken, Reopen};
 pub mod peer;

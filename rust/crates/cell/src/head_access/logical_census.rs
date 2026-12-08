@@ -2,7 +2,7 @@ use rtdb_fold_persisted::{census::Aggregate, placed_roots::{ColdImage, ColdRoot}
 use rtdb_format::census::CensusRegister;
 use rtdb_log::scoped_head::HeadObservation;
 pub use crate::records::HeldSuspension;
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use rtdb_value::timestamp::Timestamp;
 
 use super::*;

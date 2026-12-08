@@ -17,7 +17,7 @@ use rtdb_store::register::{Db, Millis};
 use crate::due_queue::DueKind;
 use crate::records::SurvivingCut;
 use crate::records::WriterAdmission;
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, RootBasis, Versioned, Writer as LogWriter};
 use rtdb_log::DatabaseLog;
 use serde::{Deserialize, Serialize};

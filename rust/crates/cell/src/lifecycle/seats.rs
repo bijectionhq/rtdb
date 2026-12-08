@@ -32,7 +32,7 @@ use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error, write_error};
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use rtdb_store::fork_upload::staging::{WritingForkStaging, staging_pending};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::PutOutcome;

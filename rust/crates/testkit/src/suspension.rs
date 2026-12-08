@@ -2,6 +2,8 @@
 //! writer seat and control records without naming the store's registers, the writer's seat grants or the
 //! fold's ledger.
 
+use rtdb_value::coord::TerminalCut;
+
 use rtdb_cell::{
     database_handle::maintenance::DatabaseMaintenance,
     records::{Resume, ScopeRef, Suspension, SuspensionRecord},
@@ -10,7 +12,6 @@ use rtdb_cell::{
 use rtdb_fold_persisted::ledger::erase_ledger::{self, Entry};
 use rtdb_store::{
     PutOutcome,
-    directory::registers::terminal::TerminalCut,
     register::{Cell, Db},
 };
 use rtdb_writer::{Narrowing, SeatGrant, WriterAdmission, WriterHandle};

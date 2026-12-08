@@ -125,7 +125,8 @@ mod tests {
 
     use bytes::Bytes;
     use logkeeper_contract::{DbId, PoolId, RootBasis};
-    use crate::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalRecord};
+    use rtdb_value::coord::TerminalCut;
+    use crate::directory::registers::terminal::{TerminalDecision, TerminalRecord};
     use crate::memory::MemoryStore;
 
     use rtdb_log::terminal_memo::TerminalMemo;

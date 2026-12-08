@@ -10,7 +10,8 @@ use super::*;
 
 use logkeeper_contract::{EndCause, Ending, Refusal, WriteError};
 use rtdb_store::ObjectStore;
-use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
+use rtdb_value::coord::TerminalCut;
+use rtdb_store::directory::registers::terminal::{TerminalDecision};
 
 use rtdb_cell::wire::{self, Act, TerminalAnswer};
 

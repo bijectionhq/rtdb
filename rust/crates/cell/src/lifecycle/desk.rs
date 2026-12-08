@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_store::PutOutcome;
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
@@ -610,7 +610,7 @@ pub enum LifecycleReadAnswer {
     /// `None` until the child's head carries a signed birth.
     ForkBirth(Option<Vec<u8>>),
     ForkTime { lo_micros: i64, hi_micros: i64 },
-    RestoreTime { writer_epoch: u64, cut: rtdb_store::directory::registers::terminal::TerminalCut },
+    RestoreTime { writer_epoch: u64, cut: rtdb_value::coord::TerminalCut },
     Terminal(TerminalReplay),
 }
 

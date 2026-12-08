@@ -32,7 +32,7 @@ use rtdb_cell::standing::{Standing, TerminalDecision};
 use rtdb_format::census::CensusRegister;
 use rtdb_format::place::Selector;
 use rtdb_history::lineage::{ForkFilter, ForkFilterEntry};
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use rtdb_store::memory::MemoryStore;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};

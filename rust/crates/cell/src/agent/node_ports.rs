@@ -5,7 +5,8 @@ use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, Versioned, Writer
 use rtdb_fold_persisted::{persisted::history::ForkFrom, placed_roots::{ColdImage, ColdRoot, recovery::{ResealRefused, Withdrawn, Won}}};
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
-use rtdb_store::{register::{Db, Millis, Pool}, directory::registers::terminal::TerminalCut};
+use rtdb_store::{register::{Db, Millis, Pool}};
+use rtdb_value::coord::TerminalCut;
 use crate::records::{SurvivingCut, WriterAdmission};
 use rtdb_tx::ingest::SourceRuntime;
 use {

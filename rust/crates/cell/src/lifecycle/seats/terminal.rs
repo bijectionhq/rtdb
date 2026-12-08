@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{EndCause, Head, Refusal};
 use rtdb_log::log_error;
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::Db;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};

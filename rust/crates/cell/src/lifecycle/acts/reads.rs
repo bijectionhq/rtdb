@@ -82,7 +82,7 @@ impl LifecycleActs {
         &self,
         db: Db,
         as_of_micros: i64,
-    ) -> Result<(u64, rtdb_store::directory::registers::terminal::TerminalCut)> {
+    ) -> Result<(u64, rtdb_value::coord::TerminalCut)> {
         let tenancy = self.residency.tenancy(db);
         let resolved = {
             let _turn = tenancy.lock_turn().await;

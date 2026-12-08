@@ -299,7 +299,7 @@ async fn a_moved_fork_child_rewinds_to_its_reported_inherited_floor() {
 
 async fn rewind_fork_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
-    use rtdb_store::directory::registers::terminal::TerminalCut;
+    use rtdb_value::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreCutProof;
 
     let cell = Cell::new();
@@ -453,7 +453,7 @@ async fn a_moved_loss_successor_rewinds_to_its_reported_inherited_floor() {
 
 async fn rewind_loss_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
-    use rtdb_store::directory::registers::terminal::TerminalCut;
+    use rtdb_value::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreCutProof;
 
     let cell = Cell::new();
@@ -1249,7 +1249,7 @@ async fn a_restore_in_place_ends_a_sessions_placement() {
     let session = node.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before"), (2, "undone")]));
     let scope = node.lifecycle().serving_scope(db).await.unwrap().r#ref;
-    let to = rtdb_store::directory::registers::terminal::TerminalCut { position, time_micros: Some(time_micros) };
+    let to = rtdb_value::coord::TerminalCut { position, time_micros: Some(time_micros) };
     let (outcome, _, receipt) = node.lifecycle().restore("orders", scope, to, None, None, None).await.unwrap();
     assert_eq!(outcome, Outcome::Done);
     assert_eq!(receipt.unwrap().restored.unwrap().mark.cap, to.position);
@@ -2009,7 +2009,7 @@ fn exact_seal(sealed: Option<Vec<u8>>, at: u64) -> logkeeper_contract::BatchSeal
     seal
 }
 
-async fn seal_terminal(node: &Node, name: &str, successor: Db, expected: rtdb_store::directory::registers::terminal::TerminalCut) -> rtdb_cell::wire::Acted {
+async fn seal_terminal(node: &Node, name: &str, successor: Db, expected: rtdb_value::coord::TerminalCut) -> rtdb_cell::wire::Acted {
     let decision = rtdb_store::directory::registers::terminal::TerminalDecision::successor(successor, expected, [5; 32]);
     wire::run(node.lifecycle(), Act::SealTerminal { name: name.into(), decision, replay: false }).await.unwrap()
 }
@@ -2132,7 +2132,8 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut() {
     use rtdb_cell::wire::TerminalAnswer;
-    use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalEvidence};
+    use rtdb_value::coord::TerminalCut;
+    use rtdb_store::directory::registers::terminal::{TerminalEvidence};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2181,7 +2182,7 @@ async fn a_terminal_seal_after_pool_adoption_accepts_the_restore_cap_reported_by
 
 async fn seal_at_restore_marker(move_to_another_pool: bool) {
     use rtdb_cell::{head_evidence::ConfirmedKind, seam::ForkAt, wire::TerminalAnswer};
-    use rtdb_store::directory::registers::terminal::TerminalCut;
+    use rtdb_value::coord::TerminalCut;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2249,7 +2250,8 @@ async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_its_exact_seal() 
 async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires() {
     use rtdb_cell::wire::TerminalAnswer;
     use rtdb_log::{restorable_floor::RestorableFloor, sealed_frame::SealedBirth};
-    use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
+    use rtdb_value::coord::TerminalCut;
+    use rtdb_store::directory::registers::terminal::{TerminalDecision, TerminalEvidence};
     use {rtdb_history::lineage::ForkFilter, rtdb_value::error::{CUT_RETIRED, CUT_UNSEALABLE}};
 
     let cell = Cell::new();
@@ -2329,7 +2331,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
-    use rtdb_store::directory::registers::terminal::TerminalCut;
+    use rtdb_value::coord::TerminalCut;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();

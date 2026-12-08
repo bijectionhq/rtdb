@@ -7,7 +7,8 @@ pub use rtdb_store::register::{Cell, Db, Pool};
 use crate::records::{DropOrigin, DropRecord, ForkDisposition, ForkName, ForkSource, NamedRecord, Provisioned, TenantAccess};
 use crate::lifecycle_retries::{ForkReceipt, LifecycleRetries, RetryId, RetryRecord};
 pub use crate::records::{DatabaseClass, ScopeRef};
-pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource};
+pub use rtdb_value::coord::TerminalCut;
+pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalDecision, TerminalEvidence, TerminalSource};
 
 use crate::registers::Registers;
 use crate::records::{HistoryPolicy, NameRecord, Suspension, SuspensionRecord};

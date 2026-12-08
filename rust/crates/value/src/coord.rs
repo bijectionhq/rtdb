@@ -134,6 +134,14 @@ pub struct TimedCut {
     pub system_time: Timestamp,
 }
 
+/// A position in a database's history and its optional cut time in microseconds.
+/// At a restore marker the time is the restore cap, if present.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalCut {
+    pub position: u64,
+    pub time_micros: Option<i64>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::Cut;

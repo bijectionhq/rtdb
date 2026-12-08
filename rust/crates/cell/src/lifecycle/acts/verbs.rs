@@ -241,7 +241,7 @@ impl LifecycleActs {
         let named = NamedRecord {
             fork_source: Some(ForkSource {
                 parent,
-                cut: rtdb_store::directory::registers::terminal::TerminalCut { position: cut_position, time_micros: None },
+                cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None },
             }),
             ..NamedRecord::new(name.as_str())
         };

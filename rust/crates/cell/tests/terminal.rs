@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use rtdb_cell::{decide::Outcome, wire::TerminalAnswer};
-use rtdb_store::{register::Db, directory::registers::terminal::{TerminalCut, TerminalDecision}};
+use rtdb_value::coord::TerminalCut;
+use rtdb_store::{register::Db, directory::registers::terminal::{TerminalDecision}};
 use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node, pool, registers};
 
 #[tokio::test]

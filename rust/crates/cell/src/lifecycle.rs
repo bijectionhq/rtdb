@@ -45,7 +45,6 @@ use super::timers::{Requests as TimerRequests, arm_owed, awake_marker, orphan_ma
 use super::{PoolLogs, pool_id};
 
 pub mod acts;
-mod adapter;
 pub mod desk;
 pub mod node_heads;
 pub mod pool_heads;
@@ -54,7 +53,6 @@ pub mod restore_points;
 pub mod seats;
 pub mod source_declaration;
 pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};
-pub use adapter::{AdapterLifecycle, ErasureState, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
 pub(crate) mod create;
 pub use create::Planned;
 mod drop;

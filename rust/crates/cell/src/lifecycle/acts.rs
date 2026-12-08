@@ -30,7 +30,7 @@ use crate::records::{
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::HeadView;
 use crate::lifecycle::pool_heads::RetireOutcome;
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_value::coord::TerminalCut;
 use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::seats::Rolled;
 use crate::lifecycle::source_declaration::SourceDeclaration;

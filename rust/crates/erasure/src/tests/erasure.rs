@@ -1385,7 +1385,8 @@ async fn retained_end(
     cell: &Cell, db: Uuid, until: Timestamp,
 ) -> (rtdb_log::PoolLog, rtdb_store::directory::Registers, rtdb_store::register::Cell, logkeeper_contract::Head) {
     use logkeeper_contract::{Next, Lsn};
-    use rtdb_store::{register::{Cell as CellName, Db, Pool}, directory::{Registers, log_ended::LogEnded, registers::terminal::{ScopedTerminalRecord, TerminalCut, TerminalDecision, TerminalRecord}}};
+    use rtdb_value::coord::TerminalCut;
+    use rtdb_store::{register::{Cell as CellName, Db, Pool}, directory::{Registers, log_ended::LogEnded, registers::terminal::{ScopedTerminalRecord, TerminalDecision, TerminalRecord}}};
 
     let scope = super::log_cell::LogCell::scope();
     let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone());

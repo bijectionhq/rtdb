@@ -413,7 +413,7 @@ mod tests {
     #[tokio::test]
     async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
         use crate::records::{ScopeRef, Suspension, SuspensionRecord};
-        use rtdb_store::directory::registers::terminal::TerminalCut;
+        use rtdb_value::coord::TerminalCut;
 
         let objects = Arc::new(MemoryStore::default());
         let pool = Pool::new("pool");

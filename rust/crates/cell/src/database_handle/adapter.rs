@@ -109,8 +109,8 @@ impl DatabaseHandle {
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained.
     pub async fn erase_status(
         &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::CapturedHead, held: Option<u64>,
-    ) -> Result<crate::lifecycle::ErasureState> {
-        use crate::lifecycle::ErasureState;
+    ) -> Result<crate::adapter_lifecycle::ErasureState> {
+        use crate::adapter_lifecycle::ErasureState;
         let observed = head.cut().system_time;
         let site = self.writes.erase_site().await?;
         let position = erased.position();
@@ -156,8 +156,8 @@ struct PurgeReach<'a> {
 
 /// The receipt evidence of a covered erase, from the job's records and the read. Every digest is domain-separated
 /// and binds the issuer, the position and the sorted facts it counts.
-fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: &PurgeReach<'_>) -> crate::lifecycle::PurgeEvidence {
-    use crate::lifecycle::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
+fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: &PurgeReach<'_>) -> crate::adapter_lifecycle::PurgeEvidence {
+    use crate::adapter_lifecycle::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
     use sha2::{Digest, Sha256};
     let (issuer, position, logged) = (reach.issuer, reach.position, reach.logged);
     let digest = |tag: &str, parts: &mut dyn Iterator<Item = Vec<u8>>| -> [u8; 32] {

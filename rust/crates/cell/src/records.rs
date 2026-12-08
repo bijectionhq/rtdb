@@ -432,7 +432,7 @@ pub struct ForkName {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkSource {
     pub parent: Db,
-    pub cut: rtdb_store::directory::registers::terminal::TerminalCut,
+    pub cut: rtdb_value::coord::TerminalCut,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -463,7 +463,7 @@ pub struct RestoredCut {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkDiscardTarget {
     pub parent: Db,
-    pub cut: rtdb_store::directory::registers::terminal::TerminalCut,
+    pub cut: rtdb_value::coord::TerminalCut,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<rtdb_history::lineage::ForkFilter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

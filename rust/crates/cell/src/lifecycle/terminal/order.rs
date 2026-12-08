@@ -345,7 +345,7 @@ mod tests {
         CellId, DbRef, Digest32, FetchedRoot, Head, NoRoots, NodeId, PoolId, Record, RootBasis, RootFetch, Scope, root_digest,
     };
     use logkeeper_testkit::MemoryLog;
-    use rtdb_store::directory::{registers::terminal::TerminalCut};
+    use rtdb_value::coord::TerminalCut;
     use rtdb_store::memory::MemoryStore;
     use uuid::Uuid;
 
