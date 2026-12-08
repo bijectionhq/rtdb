@@ -398,7 +398,7 @@ async fn adapter_submit_uses_one_authenticated_writer_binding() {
 
 struct PoolRoute {
     writer: rtdb_flight_sql::ServerHandle,
-    readers: Arc<crate::fixtures::placed::TestCell>,
+    readers: Arc<crate::fixtures::placed_cell::PlacedCell>,
 }
 
 impl std::fmt::Debug for PoolRoute {
@@ -755,7 +755,7 @@ mod writer_scope {
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
     use rtdb_cell::registers::{Registers};
-    use crate::fixtures::placed::TestCell;
+    use crate::fixtures::placed_cell::PlacedCell;
     use rtdb_value::timestamp::Timestamp;
     use crate::fixtures::suspension;
     use tokio::sync::Notify;
@@ -845,12 +845,12 @@ mod writer_scope {
         }
     }
 
-    async fn start(read: Arc<dyn AdapterRoute<Database>>, cell: &TestCell, registers: &Registers) -> (Running, u64, Arc<Attachment>) {
+    async fn start(read: Arc<dyn AdapterRoute<Database>>, cell: &PlacedCell, registers: &Registers) -> (Running, u64, Arc<Attachment>) {
         start_with(read, Arc::new(NodeChanges), cell, registers).await
     }
 
     async fn start_with(
-        read: Arc<dyn AdapterRoute<Database>>, changes: Arc<dyn AdapterChangesRoute<Database>>, cell: &TestCell, registers: &Registers,
+        read: Arc<dyn AdapterRoute<Database>>, changes: Arc<dyn AdapterChangesRoute<Database>>, cell: &PlacedCell, registers: &Registers,
     ) -> (Running, u64, Arc<Attachment>) {
         let running = Running::start_with_ports_and_options(
             Some("secret"),
@@ -950,7 +950,7 @@ mod writer_scope {
     #[tokio::test]
     async fn writer_epoch_mismatch_refuses_typed_reads_retained_reads_and_typed_changes() {
         let registers = crate::fixtures::cell::registers();
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let (running, epoch, writer) = start(Arc::new(NodeRead), &cell, &registers).await;
         define(&writer).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
@@ -974,7 +974,7 @@ mod writer_scope {
     #[tokio::test]
     async fn a_read_delayed_past_writer_retirement_returns_gone_without_a_page() {
         let registers = crate::fixtures::cell::registers();
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
@@ -1018,7 +1018,7 @@ mod writer_scope {
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
             let registers = crate::fixtures::cell::registers();
-            let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let delay = Arc::new(DelayedRead::default());
             let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
             define(&writer).await;
@@ -1050,7 +1050,7 @@ mod writer_scope {
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
             let registers = crate::fixtures::cell::registers();
-            let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let delay = Arc::new(DelayedGrant::default());
             let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
             define(&writer).await;
@@ -1075,7 +1075,7 @@ mod writer_scope {
     #[tokio::test]
     async fn a_suspend_during_a_scoped_read_refuses_delivery_on_the_same_segment() {
         let registers = crate::fixtures::cell::registers();
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
         define(&writer).await;
@@ -1095,7 +1095,7 @@ mod writer_scope {
     #[tokio::test]
     async fn a_suspend_during_a_scoped_typed_change_poll_delivers_no_page() {
         let registers = crate::fixtures::cell::registers();
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedChanges::default());
         let (running, epoch, writer) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
@@ -1120,7 +1120,7 @@ mod writer_scope {
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
             let registers = crate::fixtures::cell::registers();
-            let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let delay = Arc::new(DelayedChanges::default());
             let (running, epoch, writer) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
             let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
@@ -1145,7 +1145,7 @@ mod writer_scope {
     #[tokio::test]
     async fn a_scoped_typed_change_page_valid_at_its_final_scope_check_is_delivered() {
         let registers = crate::fixtures::cell::registers();
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedChanges::default());
         let (running, epoch, _) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
@@ -1172,7 +1172,7 @@ mod erase {
     use rtdb_session::node_runtime::NodeOptions;
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
-    use crate::fixtures::placed::TestCell;
+    use crate::fixtures::placed_cell::PlacedCell;
     use rtdb_tx::typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
@@ -1288,7 +1288,7 @@ mod erase {
     #[tokio::test]
     async fn a_typed_erase_by_unit_over_flight_masks_exactly_the_unit_rows_at_every_cut_and_reports_its_purge() {
         let running = Running::start_with_ports_and_options(Some("secret"), FlightTransport::default(), server(), &[], None, NodeOptions::default()).await;
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)));
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
@@ -1358,7 +1358,7 @@ mod erase {
         use rtdb_session::Adapter;
 
         let running = Running::start_with_ports_and_options(Some("secret"), FlightTransport::default(), server(), &[], None, NodeOptions::default()).await;
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let fence = {
             let initial = Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory));

@@ -1,4 +1,4 @@
-//! Successor, suspension and erase-ledger fixtures over a [`TestCell`], so a protocol test drives a database's
+//! Successor, suspension and erase-ledger fixtures over a [`PlacedCell`], so a protocol test drives a database's
 //! writer seat and control records without naming the store's registers, the writer's seat grants or the
 //! fold's ledger.
 
@@ -17,15 +17,15 @@ use rtdb_store::{
 use rtdb_writer::{Narrowing, SeatGrant, WriterAdmission, WriterHandle};
 use uuid::Uuid;
 
-use super::placed::TestCell;
+use super::placed_cell::PlacedCell;
 
 /// Node `node`'s writer of `database`, seated as the successor that retires every epoch through `retired_through`.
-pub async fn successor(cell: &TestCell, database: Uuid, node: u8, retired_through: u64) -> WriterHandle {
+pub async fn successor(cell: &PlacedCell, database: Uuid, node: u8, retired_through: u64) -> WriterHandle {
     cell.writer_with_grant(database, node, SeatGrant::Serving { retired_through }).await
 }
 
 /// Node `node`'s writer of `database`, seated suspended at writer epoch 1 behind a fence at log position `fence`.
-pub async fn suspended(cell: &TestCell, database: Uuid, node: u8, fence: u64) -> WriterHandle {
+pub async fn suspended(cell: &PlacedCell, database: Uuid, node: u8, fence: u64) -> WriterHandle {
     let admission = WriterAdmission::Suspended {
         scope: rtdb_writer::ScopeRef { database_id: Db(database), writer_epoch: 1 },
         fence: Some(TerminalCut { position: fence, time_micros: None }),
@@ -66,6 +66,6 @@ async fn record(registers: &Registers, database: Uuid, record: &SuspensionRecord
 }
 
 /// The erase ledger's entry for the erase `database` committed at log position `position`, in `domain`.
-pub async fn erase_ledger_entry(cell: &TestCell, domain: &str, database: Uuid, position: u64) -> Entry {
+pub async fn erase_ledger_entry(cell: &PlacedCell, domain: &str, database: Uuid, position: u64) -> Entry {
     erase_ledger::entry(cell.storage().units(), domain, database, position).await.unwrap()
 }

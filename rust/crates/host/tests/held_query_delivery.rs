@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_cell::LocalAttachment;
 use rtdb_session::node_runtime::{Database, Node, NodeOptions};
 use rtdb_session::serving::{HeldQueryDelivery, Attachment};
-use fixtures::placed::TestCell;
+use fixtures::placed_cell::PlacedCell;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -21,7 +21,7 @@ impl rtdb_observe::CatalogMetrics for Placed {
 }
 
 /// Attaches a reader of `db_id` to `node` as `name`, as the head CAS to `version` installing `segment` placed it.
-async fn attach(node: &Node, cell: &TestCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
+async fn attach(node: &Node, cell: &PlacedCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
     let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.reader(db_id).await), Arc::clone(&cell.memory)));
     let permit = node.try_reserve_placed_open().unwrap().unwrap();
     let placement = rtdb_cell::PlacementAt { database: db_id, version, segment };
@@ -34,7 +34,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services)
         .await.unwrap();
     tokio::spawn(driver.run());
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let db_id = Uuid::from_u128(7);
     cell.create(db_id).await;
     let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
@@ -68,7 +68,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let services = rtdb_host::node_assembly::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed));
     let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     tokio::spawn(driver.run());
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(7);
     cell.create(id).await;
     let database = attach(&node, &cell, "tenant", id, 2, 1).await;

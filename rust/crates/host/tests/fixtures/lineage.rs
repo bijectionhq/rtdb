@@ -17,7 +17,7 @@ use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;
 use uuid::Uuid;
 
-use super::placed::TestCell;
+use super::placed_cell::PlacedCell;
 
 /// The birth image of an empty database under `register`, with the default history window.
 pub fn empty_birth(register: CensusRegister) -> ColdImage {
@@ -26,13 +26,13 @@ pub fn empty_birth(register: CensusRegister) -> ColdImage {
 
 /// Bears `child` in `cell` as a fork of `parent` at its retained root `(at, root)`, cut at the head, with the default
 /// history window.
-pub async fn bear_head_fork(cell: &TestCell, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
+pub async fn bear_head_fork(cell: &PlacedCell, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
     cell.logs().bear_fork(child, parent, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 }
 
 /// Bears `child` in `cell` as a native cold fork of the parked `parent` from `position`, or from its head when `None`,
 /// and adopts it in `child`'s log.
-pub async fn adopt_native_fork(cell: &TestCell, parent: &WriterHandle, child: Uuid, position: Option<u64>) {
+pub async fn adopt_native_fork(cell: &PlacedCell, parent: &WriterHandle, child: Uuid, position: Option<u64>) {
     let from = position.map_or(ForkFrom::Head, ForkFrom::Position);
     let origin = parent.cold_fork_point(child, from).await.unwrap();
     let birth = parent.shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
@@ -41,13 +41,13 @@ pub async fn adopt_native_fork(cell: &TestCell, parent: &WriterHandle, child: Uu
 
 /// Bears `child` in `cell` as a cold fork of the parked `parent` at `cut` keeping only the rows `filter` selects, and
 /// adopts it in `child`'s log.
-pub async fn adopt_filtered_fork(cell: &TestCell, parent: &WriterHandle, child: Uuid, cut: TimedCut, filter: &ForkFilter) {
+pub async fn adopt_filtered_fork(cell: &PlacedCell, parent: &WriterHandle, child: Uuid, cut: TimedCut, filter: &ForkFilter) {
     let origin = parent.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let birth = parent.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None).await.unwrap();
     adopt(cell, child, &birth).await;
 }
 
-async fn adopt(cell: &TestCell, child: Uuid, birth: &ColdImage) {
+async fn adopt(cell: &PlacedCell, child: Uuid, birth: &ColdImage) {
     put_birth_root(cell.storage().store().as_ref(), child, birth).await.unwrap();
     cell.logs().database_log(Arc::new(cell.logs().handle(1)), child).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
 }

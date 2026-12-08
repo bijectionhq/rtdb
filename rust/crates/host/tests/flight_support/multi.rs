@@ -18,7 +18,7 @@ use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
-use crate::fixtures::placed::TestCell;
+use crate::fixtures::placed_cell::PlacedCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::lineage::TableIids};
 use sha2::{Digest, Sha256};
@@ -66,7 +66,7 @@ pub struct Running {
     pub server: ServerHandle,
     server_task: JoinHandle<Result<()>>,
     pub clock: Arc<ManualClock>,
-    pub cell: Arc<TestCell>,
+    pub cell: Arc<PlacedCell>,
     /// The clock the node and the cell read, which a restart keeps.
     node_clock: Arc<TickClock>,
     setup: Setup,
@@ -92,7 +92,7 @@ impl Running {
         let setup = Setup { password: password.map(str::to_owned), transport, ports, options, tracer };
         Box::pin(async move {
             let node_clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
-            let cell = Arc::new(TestCell::new(Arc::new({
+            let cell = Arc::new(PlacedCell::new(Arc::new({
                 let clock = Arc::clone(&node_clock);
                 move || Timestamp(clock.now().as_micros())
             })));
@@ -104,7 +104,7 @@ impl Running {
         })
     }
 
-    async fn open(setup: Setup, cell: Arc<TestCell>, ticks: Arc<TickClock>, names: Names) -> Self {
+    async fn open(setup: Setup, cell: Arc<PlacedCell>, ticks: Arc<TickClock>, names: Names) -> Self {
         let node_clock: Arc<dyn WallClock> = ticks.clone();
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), Arc::new(NoHttp)).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),

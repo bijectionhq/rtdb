@@ -28,8 +28,7 @@ use rtdb_effects::{WallClock, WallTime};
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
 
-use fixtures::placed::TestCell;
-use rtdb_store::memory::MemoryStore;
+use fixtures::placed_cell::PlacedCell;
 use rtdb_tx::transact::{Cell, Effects, Receipt, Row, RowEffect, GuardedWrite, ValidTime, Window};
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio::task::JoinHandle;
@@ -100,7 +99,7 @@ struct Attached {
 
 pub struct Placed {
     pub node: Node,
-    pub cell: TestCell,
+    pub cell: PlacedCell,
     pub clock: Arc<TestClock>,
     driver: JoinHandle<Result<()>>,
     jobs: JobDispatcher,
@@ -149,8 +148,7 @@ impl Placed {
 
     async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, builders: Vec<Arc<dyn DerivedBuilder>>) -> Self {
         let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
-        let cell = TestCell::building(
-            Arc::new(MemoryStore::default()),
+        let cell = PlacedCell::building(
             Arc::new({
                 let clock = clock.clone();
                 move || Timestamp(clock.now().as_micros())

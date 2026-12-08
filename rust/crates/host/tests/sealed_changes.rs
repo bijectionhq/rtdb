@@ -37,10 +37,7 @@ use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, writer_seal::Verified
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{register::{Cell, Db, Pool}, directory::registers::terminal::{ScopedTerminalRecord, TerminalDecision, TerminalRecord}};
 use rtdb_store::memory::MemoryStore;
-use fixtures::{
-    log_cell::LogCell,
-    placed::TestCell,
-};
+use fixtures::placed_cell::PlacedCell;
 use rtdb_tx::{
     adapter_request as adapter,
     typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value},
@@ -52,14 +49,14 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-struct CellLogs(LogCell);
+struct CellLogs(fixtures::cell_logs::CellLogs);
 
 impl PoolLogs for CellLogs {
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         if pool.as_str() != "pool" {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.test/pool", "Unknown pool"));
         }
-        Ok(PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, LogCell::scope()))
+        Ok(PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, fixtures::cell_logs::CellLogs::scope()))
     }
 }
 
@@ -226,15 +223,11 @@ fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
 
 #[tokio::test]
 async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_refuses_outside_hold_or_floor() {
-    let store = Arc::new(MemoryStore::default());
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::over(
-        Arc::clone(&store) as Arc<dyn rtdb_unit_store::ObjectStore>,
-        {
-            let clock = Arc::clone(&clock);
-            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-        },
-    );
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
@@ -297,7 +290,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     drop(writer);
 
     let retain_until = Timestamp(1_000_000_000);
-    cell.logs().log().lock().unwrap().set_time(500_000_000);
+    cell.logs().set_time(500_000_000);
     let terminal = seal_with_hold(
         &logs,
         &registers,
@@ -368,7 +361,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     );
 
     // Hold expired: keeper lower bound reaches retain_until.
-    cell.logs().log().lock().unwrap().set_time(retain_until.0);
+    cell.logs().set_time(retain_until.0);
     assert_eq!(
         authorized.sealed_changes(sealed_request(db, floor_pos, None, 1)).await.err(),
         Some(Reason::BasisRetired(BasisRetired {
@@ -378,9 +371,10 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         }))
     );
 
-    // Disposed: even with keeper time inside the hold window, a disposal tombstone refuses BasisRetired{Disposed}.
-    cell.logs().log().lock().unwrap().set_time(500_000_000);
-    CollectionRecords::new(store.as_ref()).write_tombstone(db.0, None).await.unwrap();
+    // Disposed: even with keeper time inside the hold window (a keeper that lost its media witnesses 500_000_000, so
+    // the witnessed lower bound falls back below retain_until), a disposal tombstone refuses BasisRetired{Disposed}.
+    cell.logs().replace_keeper(logkeeper_contract::KeeperId(1), 500_000_000);
+    CollectionRecords::new(cell.store().as_ref()).write_tombstone(db.0, None).await.unwrap();
     assert_eq!(
         authorized.sealed_changes(sealed_request(db, floor_pos, None, 1)).await.err(),
         Some(Reason::BasisRetired(BasisRetired {
@@ -393,15 +387,11 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
 #[tokio::test]
 async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
-    let store = Arc::new(MemoryStore::default());
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::over(
-        Arc::clone(&store) as Arc<dyn rtdb_unit_store::ObjectStore>,
-        {
-            let clock = Arc::clone(&clock);
-            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-        },
-    );
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
@@ -459,7 +449,7 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     child.park().await.unwrap();
     drop(child);
 
-    cell.logs().log().lock().unwrap().set_time(500_000_000);
+    cell.logs().set_time(500_000_000);
     let _terminal = seal_with_hold(
         &logs,
         &registers,
@@ -498,13 +488,10 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::over(
-        Arc::new(MemoryStore::default()) as Arc<dyn rtdb_unit_store::ObjectStore>,
-        {
-            let clock = clock.clone();
-            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-        },
-    );
+    let cell = PlacedCell::new({
+        let clock = clock.clone();
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
     let directory = Arc::new(MemoryStore::default());
     let registers = Registers::new(directory.clone());
     let logs = Arc::new(CellLogs(cell.logs().clone()));
@@ -609,7 +596,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     registers.shared().terminals().put_terminal(&Cell::new("cell"), db, None, &ScopedTerminalRecord {
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Sealed(decision), retain_until: Some(retain_until),
     }).await.unwrap();
-    cell.logs().log().lock().unwrap().set_time(500_000_000);
+    cell.logs().set_time(500_000_000);
     let rtdb_cell_api::protocol::PendingRowDuesResponse::Page(frozen) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
         panic!("expected frozen pending row dues page");
     };
@@ -619,21 +606,17 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     assert_eq!(frozen.dues.len(), 1);
     assert_eq!(frozen.dues[0].event_id.as_ref(), fired_event.as_bytes());
 
-    cell.logs().log().lock().unwrap().set_time(retain_until.0 + 1_000_000);
+    cell.logs().set_time(retain_until.0 + 1_000_000);
     assert!(matches!(route().bind(principal, None).pending_row_dues(request).await, Err(Reason::Gone(_))));
 }
 
 #[tokio::test]
 async fn sealed_changes_refuses_undone_after_and_through_positions() {
-    let store = Arc::new(MemoryStore::default());
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::over(
-        Arc::clone(&store) as Arc<dyn rtdb_unit_store::ObjectStore>,
-        {
-            let clock = Arc::clone(&clock);
-            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-        },
-    );
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
@@ -683,7 +666,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     drop(writer);
 
     let retain_until = Timestamp(1_000_000_000);
-    cell.logs().log().lock().unwrap().set_time(500_000_000);
+    cell.logs().set_time(500_000_000);
     let terminal = seal_with_hold(&logs, &registers, "orders", db, successor, None, Some(retain_until)).await;
     assert!(terminal >= after_restore);
 

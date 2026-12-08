@@ -9,7 +9,7 @@ use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
-use crate::fixtures::placed::TestCell;
+use crate::fixtures::placed_cell::PlacedCell;
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -43,7 +43,7 @@ pub struct Running {
     server_task: JoinHandle<Result<()>>,
     multi: Arc<Attachment>,
     clock: TickClock,
-    _cell: TestCell,
+    _cell: PlacedCell,
 }
 
 impl Running {
@@ -53,7 +53,7 @@ impl Running {
     }
     pub async fn start_with_services(config: ServerConfig, authentication: AuthConfig, configure: impl FnOnce(&mut NodeServices)) -> Self {
         let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
-        let cell = TestCell::new({
+        let cell = PlacedCell::new({
             let clock = clock.clone();
             Arc::new(move || clock.tick())
         });

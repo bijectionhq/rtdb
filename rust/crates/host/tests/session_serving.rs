@@ -28,7 +28,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, value::Value};
 use uuid::Uuid;
 
-use fixtures::placed::TestCell;
+use fixtures::placed_cell::PlacedCell;
 
 fn write(key: u8, title: &str, before: Option<Timestamp>) -> GuardedWrite {
     GuardedWrite {
@@ -63,7 +63,7 @@ fn write(key: u8, title: &str, before: Option<Timestamp>) -> GuardedWrite {
 fn latest() -> ReadSelector { ReadSelector::latest() }
 
 /// The titles a statement over `read` reads, opening the table it scans.
-async fn titles(read: HeldRead, cell: &TestCell) -> Vec<Value> {
+async fn titles(read: HeldRead, cell: &PlacedCell) -> Vec<Value> {
     let cut = read.cut();
     let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
     let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)])).unwrap();
@@ -83,7 +83,7 @@ async fn titles(read: HeldRead, cell: &TestCell) -> Vec<Value> {
 
 #[tokio::test]
 async fn an_owned_writer_gate_drains_after_read_delivery() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory))
@@ -103,7 +103,7 @@ async fn an_owned_writer_gate_drains_after_read_delivery() {
 
 #[tokio::test]
 async fn a_scratch_database_refuses_writes() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let cancellation = CancellationToken::new();
@@ -116,7 +116,7 @@ async fn a_scratch_database_refuses_writes() {
 
 #[tokio::test]
 async fn a_scratch_database_refuses_to_run_jobs() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let scratch = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
@@ -146,7 +146,7 @@ async fn assigned_query_uses_the_local_cut_and_reports_a_separate_writer_head() 
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::Relaxed)))
     };
-    let cell = TestCell::new(node_clock);
+    let cell = PlacedCell::new(node_clock);
     let (memory, buffers) = (Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
@@ -211,7 +211,7 @@ async fn assigned_query_uses_the_local_cut_and_reports_a_separate_writer_head() 
 
 #[tokio::test]
 async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     let buffers = Arc::clone(&cell.buffers);
     cell.create(id).await;
@@ -297,7 +297,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
 
 #[tokio::test]
 async fn a_waiting_change_page_answers_when_the_next_write_applies() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let driver = Arc::new(Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory)));
@@ -326,7 +326,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     use rtdb_tx::transaction_api::REQUIREMENT_FAILED;
     use rtdb_value::labels::LabelScope;
 
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let driver = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -409,7 +409,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
 
 #[tokio::test]
 async fn a_writer_reports_its_epoch_and_unflushed_bytes_and_a_reader_reports_that_it_follows() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -434,9 +434,9 @@ async fn a_requested_block_flushes_a_writer_whose_policy_calls_for_a_cut() {
     assert!(unflushed_bytes < before, "the cut absorbs the write");
 }
 
-async fn clocked_writer() -> (TestCell, Arc<AtomicI64>, Attachment) {
+async fn clocked_writer() -> (PlacedCell, Arc<AtomicI64>, Attachment) {
     let clock = Arc::new(AtomicI64::new(10));
-    let cell = TestCell::new({
+    let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::Relaxed)))
     });
@@ -621,7 +621,7 @@ async fn notes_tainted(writer: &Attachment) -> bool {
 }
 
 /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.
-async fn rewrite_erasures(cell: &TestCell, id: Uuid, writer: &Attachment) {
+async fn rewrite_erasures(cell: &PlacedCell, id: Uuid, writer: &Attachment) {
     let dispatcher = fixtures::jobs::without_workers(cell.storage());
     let maintenance = writer.maintenance();
     maintenance.retained_root(None).await.unwrap();
@@ -635,7 +635,7 @@ async fn rewrite_erasures(cell: &TestCell, id: Uuid, writer: &Attachment) {
 
 /// A writer that flushed rows 1 ("erased") and 2 ("kept") into a file and then erased row 1, which that file still
 /// holds: the basis of the first write and of the erase.
-async fn erased_in_a_flushed_file() -> (TestCell, Uuid, Attachment, Basis, Basis) {
+async fn erased_in_a_flushed_file() -> (PlacedCell, Uuid, Attachment, Basis, Basis) {
     let (cell, _clock, writer) = clocked_writer().await;
     let cancellation = CancellationToken::new();
     let written = writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap().basis;
@@ -691,7 +691,7 @@ async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_ho
 
 #[tokio::test]
 async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_bases() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -717,7 +717,7 @@ async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_b
 
 #[tokio::test]
 async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_the_snapshot_it_opened_at() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -739,7 +739,7 @@ async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_t
 
 #[tokio::test]
 async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_raises_it() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -876,9 +876,9 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
 /// A parent and its fork child, whose leases on the parent's masking mark start half a key lease after its leases on
 /// the keys of the rows it inherits: the child reads the rows, then re-reads the parent's mark afresh with a flush.
 async fn a_child_whose_key_leases_end_before_its_mark_lease()
-    -> (TestCell, Attachment, Attachment) {
+    -> (PlacedCell, Attachment, Attachment) {
     use rtdb_unit_store::keyrings::L_KEY;
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
     cell.create(parent_id).await;
     let parent = Attachment::new(DatabaseHandle::open(cell.writer(parent_id, 1).await), Arc::clone(&cell.memory));
@@ -898,7 +898,7 @@ async fn a_child_whose_key_leases_end_before_its_mark_lease()
 }
 
 /// The titles `view` reads through a buffer pool of its own.
-async fn opened_titles(view: HeldRead, cell: &TestCell) -> Result<Vec<Value>> {
+async fn opened_titles(view: HeldRead, cell: &PlacedCell) -> Result<Vec<Value>> {
     let cut = view.cut();
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
     let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)]))?;
@@ -930,7 +930,7 @@ async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_a_row_its_pare
 }
 
 /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
-async fn scanned_titles(view: HeldRead, cell: &TestCell) -> Result<Vec<Value>> {
+async fn scanned_titles(view: HeldRead, cell: &PlacedCell) -> Result<Vec<Value>> {
     let cut = view.cut();
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
     let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)]))?;
@@ -949,8 +949,7 @@ async fn scanned_titles(view: HeldRead, cell: &TestCell) -> Result<Vec<Value>> {
 
 #[tokio::test]
 async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
-    let raw = fixtures::fold::memory_store();
-    let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let cancellation = CancellationToken::new();
@@ -960,10 +959,10 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
     writer.maintenance().retained_root(None).await.unwrap();
     writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
     let mut stale = Some(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap());
-    let superseded = fixtures::fold::stored_objects(&raw).await;
+    let superseded = cell.stored_units().await;
 
     rewrite_erasures(&cell, id, &writer).await;
-    fixtures::fold::delete_objects(&raw, &superseded).await;
+    cell.lose_units(&superseded).await;
     let mut attempts = 0;
     let read = rtdb_session::restart::on_newest_root(|| {
         attempts += 1;
@@ -987,7 +986,7 @@ async fn both_heads_give_a_scoped_read_the_same_label_filter() {
     use rtdb_tx::transact::Declaration;
     use rtdb_value::labels::LabelScope;
 
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -1019,8 +1018,8 @@ async fn both_heads_give_a_scoped_read_the_same_label_filter() {
 
 /// A writer that committed row 1 ("one"), for a successor on another node to supersede and write on while the first
 /// writer's mirror stays where it was: the cell, the first writer and the basis of row 1.
-async fn superseded_writer() -> (TestCell, Attachment, Basis) {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+async fn superseded_writer() -> (PlacedCell, Attachment, Basis) {
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -1093,7 +1092,7 @@ async fn an_exact_read_at_an_old_cut_takes_the_confirmed_path_past_an_erase_and_
 fn linearizable() -> ReadSelector { ReadSelector::linearizable() }
 
 /// Node 1 writes `id`, then node 2 takes it over and writes too: the deposed writer and its successor.
-async fn deposed_writer(cell: &TestCell, id: Uuid) -> (Attachment, Attachment, Basis) {
+async fn deposed_writer(cell: &PlacedCell, id: Uuid) -> (Attachment, Attachment, Basis) {
     let serving = |database| Attachment::new(DatabaseHandle::open(database), Arc::clone(&cell.memory));
     cell.create(id).await;
     let cancellation = CancellationToken::new();
@@ -1108,7 +1107,7 @@ async fn deposed_writer(cell: &TestCell, id: Uuid) -> (Attachment, Attachment, B
 
 #[tokio::test]
 async fn a_resend_to_the_writer_with_the_same_fingerprint_returns_the_decided_outcome() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(9);
     cell.create(id).await;
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -1125,7 +1124,7 @@ async fn a_resend_to_the_writer_with_the_same_fingerprint_returns_the_decided_ou
 
 #[tokio::test]
 async fn a_deposed_writer_refuses_a_linearizable_read_instead_of_serving_it_stale() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let cancellation = CancellationToken::new();
     let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
     let refusal = db_writer.query().admit(linearizable(), Timestamp(1000), &cancellation).await.err().unwrap();
@@ -1136,7 +1135,7 @@ async fn a_deposed_writer_refuses_a_linearizable_read_instead_of_serving_it_stal
 
 #[tokio::test]
 async fn a_deposed_writer_cannot_commit_once_another_member_takes_over() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let cancellation = CancellationToken::new();
     let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
     let refused = db_writer.write().transact(note(99, 99, "deposed").into(), &cancellation).await;
@@ -1147,7 +1146,7 @@ async fn a_deposed_writer_cannot_commit_once_another_member_takes_over() {
 
 #[tokio::test]
 async fn adapter_empty_read_keeps_a_bounded_delivery_view() {
-    let cell = TestCell::new(Arc::new(|| Timestamp(100)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let driver = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
@@ -1257,9 +1256,9 @@ fn note_text(row: &rtdb_tx::typed::model::Row) -> Option<&str> {
 /// A typed-table writer that defines `public.notes`, then flushes after each of its writes but the last, so that
 /// each earlier write lands in a file of its own and the last stays live. The clock passes the cell's flush age
 /// before each flush, so every flush cuts, and nothing compacts: the cell runs no compaction job.
-async fn notes_table(writes: &[(&[u8], Option<&str>)]) -> (TestCell, Attachment) {
+async fn notes_table(writes: &[(&[u8], Option<&str>)]) -> (PlacedCell, Attachment) {
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::new({
+    let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -1341,7 +1340,7 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
 async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
     use rtdb_session::feeds::AdapterReadEvidence::Exact;
 
-    let cell = TestCell::new(Arc::new(|| Timestamp(100)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
@@ -1373,7 +1372,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     use rtdb_tx::adapter_request::Evidence;
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::new({
+    let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -1439,7 +1438,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::new({
+    let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -1510,7 +1509,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor};
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::new({
+    let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -1561,7 +1560,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
 async fn adapter_read_reports_genesis_census_register_identity() {
     use rtdb_format::census::{CensusGroup, CensusRegister};
 
-    let cell = TestCell::new(Arc::new(|| Timestamp(100)));
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
     let id = Uuid::from_u128(101);
     let register = CensusRegister::new(3, vec![
         CensusGroup { name: "data".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"d".to_vec()) },
@@ -1585,7 +1584,7 @@ async fn adapter_read_tracks_census_register_identity_across_edits_and_historica
     use rtdb_format::census::{CensusGroup, CensusRegister};
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::new({
+    let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -1637,7 +1636,7 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
     use rtdb_history::lineage::ForkFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::new({
+    let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -1696,7 +1695,7 @@ async fn adapter_read_preserves_census_register_identity_across_restores() {
     use rtdb_format::census::{CensusGroup, CensusRegister};
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::new({
+    let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
@@ -1744,7 +1743,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     use rtdb_session::feeds::AdapterReadEvidence;
 
     let clock = Arc::new(AtomicI64::new(100));
-    let cell = TestCell::new({
+    let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
