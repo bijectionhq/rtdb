@@ -1396,7 +1396,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: count the read's requests before the round instead of after (a frame the round saw is then missing from the head); settle the guard before `acknowledge` (the M1 test then sees B's head below its pending version); skip `await_complete` in `fresh_across` (the B1 test then answers before B's grant commits); skip the epoch check in `stream_round` (a fenced writer then answers).
 
 ### Audit-4 B4: a pool watch persists the issuing owner and its stream
-status: folded into Pass C5 (blocked: source)
+status: folded into Pass C5, written 5ecd97d8d4 (source eaaf0cfb00; aa14ee7eba deleted the owner-page code this item names). A poll addresses only the ranges of the lookup that intersect its interval (`the_initial_position_covers_every_range_in_the_interval`); a range's cursor is replaced only by its own `More` page or dropped by its own terminal page once consumed (`a_more_page_moves_only_its_own_range`, `a_range_leaves_the_position_only_through_its_own_terminal_page`); a child starts at the exact start cursor its parent's terminal page carries (`every_successor_in_the_interval_is_live_or_pending`), never at the parent's position. The duplicate-seal clause is `seal_step`'s, bound in `shells/seal-evidence.json` (`the keeper path accepts only links and genuine reseals`); the retired per-keeper cursor shape was removed in 6dac070ae6 and `FeedPosition::decode` refuses any position without its tag; neither is modelled here.
 ruling: (coordinator 2026-12-07) folded into Pass C5 (blocked on source).
 Obligation: Poll and position sampling address only owners of the intersecting head-feed leaves.
 A continuation keeps its issuing stream, owner, generation and exclusive sequence until an owner page is consumed.
@@ -1444,7 +1444,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## AUDIT4-B4: a busy shard preserves the pool watch position
 
-- status: folded into Pass C5 (blocked: source)
+- status: folded into Pass C5, written 5ecd97d8d4 (source eaaf0cfb00, aa14ee7eba): a Busy (`Unavailable`) answer to a read or to the repair fails the page with a retryable error that carries no position, whatever the earlier iterations of the page advanced or repaired, so the caller's input position stands and no reset is published (`an_unavailable_read_fails_the_page`, `an_unavailable_repair_fails_the_page`; shell rule `an unavailable or malformed keeper answer fails the page`); a `Reset` is only a `Gap` from a refused replay, at the unchanged position.
 - ruling: (coordinator 2026-12-07) folded into Pass C5 (blocked on source).
 - files: `rust/crates/adapter-server/src/heads/route/pool_watch.rs`, `pool_watch/row_feed.rs`.
 - obligation: If any selected keeper shard replies Busy, the selection yields a retryable refusal and publishes no cursor or snapshot reset, even if a sibling's cursor expired. Recovery from a keeper expiry can start only after all selected shards have answered without a retryable refusal.
@@ -1668,7 +1668,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## AUDIT4-B4 keeper range continuation
 
-status: folded into Pass C5 (blocked: source)
+status: folded into Pass C5, written 5ecd97d8d4 (source eaaf0cfb00, aa14ee7eba): one cursor per range (`the_initial_position_holds_a_range_once`, `a_successor_is_held_at_most_once`), a predecessor kept until its terminal page is consumed (`a_terminal_page_s_entries_are_delivered`, `a_range_leaves_the_position_only_through_its_own_terminal_page`), a merge successor activated only once no held predecessor overlaps it (`an_activated_successor_overlaps_no_live_cursor`, `a_pending_merge_waits_on_a_live_predecessor`), and Busy failing the page with no position; the listed mutants are `Controls` and shell mutants in `shells/pool-feed.json`.
 ruling: (coordinator 2026-12-07) folded into Pass C5 (blocked on source).
 obligation: Each selected Logkeeper range birth has one exclusive cursor even when several selected intervals intersect it.
 A predecessor remains present until its terminal page is fully consumed.
@@ -1933,13 +1933,13 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C5 — `PoolFeed` LKVIEW-v1 cursors
 
-- status: claimed RT-sweep 2026-12-08 (source landed: eaaf0cfb00, aa14ee7eba, 4d8573d77b)
+- status: written 5ecd97d8d4 (source eaaf0cfb00, cut over in aa14ee7eba, 4d8573d77b; `RTDB.Cell.PoolFeed`: per-range `More` advancement, retention drain through the range's own terminal page, successor expansion with the merge gate, the one-cursor-per-range initial position, repair from the expired cursor's own position with a refused replay returned at the same position; six controls, the four listed among them; `shells/pool-feed.json` gains five rules with eleven mutants)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
 - obligation: `PoolFeed` LKVIEW-v1 opaque `FeedPosition` per-range cursor advancement, closed-range retention drain, successor expansion, and lossless `keeper_floor` repair.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: none listed in the original task; add one ablation theorem per guard (a cursor advanced past an unconsumed range, a closed range dropped before its retention drain, a successor not expanded, a `keeper_floor` repair that loses a position).
-- blocked: source — closed/drained/lossless repair to be defined against LKVIEW-v1 Successors and wired.
+- source: landed (eaaf0cfb00 defines the closed-range drain, the merge-gated successor expansion and the inline lossless replay repair against LKVIEW-v1 `Successors`; aa14ee7eba wires `head_feed` and `pool_watch` to it).
 
 ## Pass C6 — writer takeover laws replacing `RTDBTakeover` and `RTDBTakeoverReceipts`
 
