@@ -43,7 +43,7 @@ class Architecture(unittest.TestCase):
     def test_roots_and_leaves_have_incoming_restrictions(self):
         self.assertTrue(ideal.permits('rtdb-cli', 'rtdb-host', 'normal'))
         self.assertTrue(ideal.permits('rtdb-host', 'rtdb-source-kafka', 'normal'))
-        self.assertTrue(ideal.permits('rtdb-e2e', 'rtdb-host', 'dev'))
+        self.assertTrue(ideal.permits('rtdb-acceptance', 'rtdb-host', 'dev'))
         self.assertTrue(ideal.permits('rtdb-query', 'rtdb-testkit', 'dev'))
         self.assertFalse(ideal.permits('rtdb-query', 'rtdb-testkit', 'normal'))
         self.assertFalse(ideal.permits('rtdb-host', 'rtdb-simulation', 'build'))

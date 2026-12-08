@@ -1,3 +1,5 @@
+#![cfg(feature = "hosted")]
+
 //! RTDB Multi on Logkeeper end to end: one cell of Logkeeper's in-process keepers, two nodes, every database act
 //! through the node's lifecycle, every write through `rtdb.v1.Transact`'s serving call and every read through pgwire.
 
@@ -10,7 +12,8 @@ use std::time::Duration;
 use rtdb_store::register::Db;
 use rtdb_cell::due_queue::{DueKind, DueMarker};
 use rtdb_cell::records::SurvivingCut;
-mod support;
+mod cell_support;
+use cell_support as support;
 
 use support::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
 use logkeeper_contract::{

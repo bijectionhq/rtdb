@@ -4640,48 +4640,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-e2e"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "chrono",
- "keyhome",
- "logkeeper",
- "logkeeper-contract",
- "logkeeper-proto",
- "logkeeper-testkit",
- "rtdb-blob",
- "rtdb-budget",
- "rtdb-cell",
- "rtdb-crypto",
- "rtdb-effects",
- "rtdb-erasure",
- "rtdb-fold-core",
- "rtdb-fold-persisted",
- "rtdb-format",
- "rtdb-history",
- "rtdb-host",
- "rtdb-identity",
- "rtdb-keys",
- "rtdb-log",
- "rtdb-maintenance",
- "rtdb-observe",
- "rtdb-reclaim",
- "rtdb-search",
- "rtdb-session",
- "rtdb-store",
- "rtdb-tx",
- "rtdb-unit-store",
- "rtdb-value",
- "rtdb-writer",
- "tokio",
- "tokio-postgres",
- "tokio-util",
- "uuid",
-]
-
-[[package]]
 name = "rtdb-edge"
 version = "0.1.0"
 dependencies = [
@@ -5055,10 +5013,12 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-history",
  "rtdb-identity",
  "rtdb-keys",
  "rtdb-lang",
  "rtdb-log",
+ "rtdb-maintenance",
  "rtdb-metrics",
  "rtdb-native-api",
  "rtdb-net",

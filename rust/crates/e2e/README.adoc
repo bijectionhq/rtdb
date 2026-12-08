@@ -1,3 +1,0 @@
-= rtdb-e2e
-
-Exercises deployed contracts across complete RTDB processes and providers.

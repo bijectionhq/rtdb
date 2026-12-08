@@ -1,7 +1,6 @@
 # One unrestricted public declaration per row.
 # Crate, source path, scoped item, and assembly or harness reason are tab-separated.
 # rtdb-node, rtdb-cli and rtdb-identity-issuer currently declare no unrestricted public items.
-# rtdb-e2e has only an integration-test target.
 
 # rtdb-acceptance
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum AcceptanceTier	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.

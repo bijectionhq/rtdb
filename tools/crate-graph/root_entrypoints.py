@@ -14,7 +14,7 @@ PROCESS_ROOTS = {
     "rtdb-node", "rtdb-host", "rtdb-cli", "rtdb-ffi",
     "rtdb-identity-issuer",
 }
-HARNESS_ROOTS = {"rtdb-acceptance", "rtdb-e2e", "rtdb-simulation"}
+HARNESS_ROOTS = {"rtdb-acceptance", "rtdb-simulation"}
 LIB_TARGETS = {"lib", "rlib", "cdylib", "staticlib", "proc-macro"}
 ITEM = re.compile(
     r'\bpub\s+(?:(?:async|const|safe|unsafe|default|extern\s*(?:"[^"]*")?)\s+)*'

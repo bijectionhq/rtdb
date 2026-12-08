@@ -109,9 +109,12 @@ ring = "0.17"
 rtdb-store.workspace = true
 rtdb-testkit.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }
+rtdb-history.workspace = true
+rtdb-maintenance.workspace = true
 rtdb-outbound.workspace = true
 rtdb-source.workspace = true
 rtdb-source-postgres.workspace = true
+rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-flight = "=58.4.1"
 prost.workspace = true
 prost-types.workspace = true
