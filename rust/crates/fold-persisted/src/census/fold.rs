@@ -95,7 +95,7 @@ impl CensusFold {
                 };
                 let (key, size) = super::measure(table, definition, cells)?;
                 let contribution = Contribution { size, counter, system_from, ordinal };
-                self.put_version(id, &key, counter_slots, event.valid_time, contribution)
+                self.put_version(id, table, &key, counter_slots, event.valid_time, contribution)
             }
             StoredOperation::Delete => self.delete_at(id, at, event.valid_time),
             StoredOperation::Erase => self.erase(id),
@@ -147,17 +147,18 @@ impl CensusFold {
         Ok(())
     }
 
-    pub fn put(&mut self, id: RowId, key: &[u8], at: Timestamp, valid: Interval, size: RowSize) -> Result<()> {
+    /// Puts a version of the row of `table` at storage key `key`.
+    pub fn put(&mut self, id: RowId, table: &TableRef, key: &[u8], at: Timestamp, valid: Interval, size: RowSize) -> Result<()> {
         self.advance(at)?;
         let contribution = Contribution { size, counter: 0, system_from: at, ordinal: 0 };
-        self.put_version(id, key, Vec::new(), valid, contribution)
+        self.put_version(id, table, key, Vec::new(), valid, contribution)
     }
 
     fn put_version(
-        &mut self, id: RowId, key: &[u8], counter_slots: Vec<u8>, valid: Interval, contribution: Contribution,
+        &mut self, id: RowId, table: &TableRef, key: &[u8], counter_slots: Vec<u8>, valid: Interval, contribution: Contribution,
     ) -> Result<()> {
         let old = self.rows.get(&id).cloned();
-        let bucket = self.aggregate.bucket(key);
+        let bucket = self.aggregate.register().bucket(table, key);
         let mut next = old.clone().unwrap_or_else(|| Row {
             bucket, counter_slots: counter_slots.clone(), timeline: RowTimeline::empty(self.time),
         });

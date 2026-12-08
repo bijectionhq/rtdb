@@ -2,9 +2,24 @@ syntax = "proto3";
 
 package rtdb.fold;
 
+// The places of one table a census group selects: explicit places, or one family.
+message CensusSelector {
+  message Places {
+    repeated bytes places = 1;
+  }
+  oneof kind {
+    Places places = 1;
+    bytes family = 2;
+  }
+}
+
 message CensusGroup {
+  reserved 2;
+  reserved "prefix";
   optional string name = 1;
-  optional bytes prefix = 2;
+  optional string schema = 3;
+  optional string table = 4;
+  optional CensusSelector selector = 5;
 }
 
 message CensusCounter {

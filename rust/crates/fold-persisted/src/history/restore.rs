@@ -312,7 +312,7 @@ mod tests {
     fn a_restore_keeps_the_census_register() -> Result<()> {
         use rtdb_format::census::{CensusGroup, CensusRegister};
 
-        let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), prefix: vec![1] }])?;
+        let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(vec![1]) }])?;
         let restored = at(9, 900).with_census_register(register.clone()).restored(restore(300))?;
         assert_eq!(restored.census_register(), &register);
         Ok(())
@@ -322,9 +322,9 @@ mod tests {
     fn a_restore_keeps_the_active_census_register_and_its_history() -> Result<()> {
         use rtdb_format::census::{CensusGroup, CensusRegister};
 
-        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }])?;
-        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }])?;
-        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), prefix: b"c/".to_vec() }])?;
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }])?;
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }])?;
+        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }])?;
         let meta = FoldMeta::new([1; 16])
             .with_census_register(r1.clone())
             .advance(Cut { basis: Basis::new([1; 16], 2), system_time: Timestamp(200) })?

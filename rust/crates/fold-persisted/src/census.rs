@@ -168,15 +168,12 @@ impl Aggregate {
         self.register.counters().iter().zip(&self.counters).map(|(counter, total)| (counter.name.as_str(), *total))
     }
 
-    fn bucket(&self, key: &[u8]) -> usize {
-        self.register.groups().iter().position(|group| key.starts_with(&group.prefix))
-            .unwrap_or(self.register.groups().len())
-    }
-
-    /// Moves one row's measured size at `key`, as a test recount does, here and in the writer.
+    /// Moves one row's measured size, the row of `table` at storage key `key`, as a test recount does, here and in the
+    /// writer.
     #[doc(hidden)]
-    pub fn replace(&mut self, key: &[u8], before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
-        self.replace_in(self.bucket(key), &[], before.map(Contribution::measured), after.map(Contribution::measured), Timestamp(0))
+    pub fn replace(&mut self, table: &TableRef, key: &[u8], before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
+        let bucket = self.register.bucket(table, key);
+        self.replace_in(bucket, &[], before.map(Contribution::measured), after.map(Contribution::measured), Timestamp(0))
     }
 
     fn replace_in(

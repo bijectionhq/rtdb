@@ -261,7 +261,14 @@ pub(crate) fn declaration_to_proto(declaration: &rtdb_format::census::CensusRegi
         version: Some(declaration.version()),
         groups: declaration.groups().iter().map(|group| proto::CensusGroup {
             name: Some(group.name.clone()),
-            prefix: Some(group.prefix.clone()),
+            schema: Some(group.table.schema.clone()),
+            table: Some(group.table.table.clone()),
+            selector: Some(proto::CensusSelector { kind: Some(match &group.selector {
+                rtdb_format::place::Selector::Places(places) => proto::census_selector::Kind::Places(
+                    proto::census_selector::Places { places: places.iter().cloned().collect() },
+                ),
+                rtdb_format::place::Selector::Family(family) => proto::census_selector::Kind::Family(family.clone()),
+            }) }),
         }).collect(),
         counters: declaration.counters().iter().map(|counter| proto::CensusCounter {
             name: Some(counter.name.clone()),
@@ -279,8 +286,16 @@ pub(crate) fn declaration_from_proto(declaration: proto::CensusDeclaration) -> R
     let version = declaration.version.ok_or_else(|| invalid("A census declaration requires its version"))?;
     let groups = declaration.groups.into_iter().map(|group| {
         let name = group.name.ok_or_else(|| invalid("A census group requires its name"))?;
-        let prefix = group.prefix.ok_or_else(|| invalid("A census group requires its prefix"))?;
-        Ok(rtdb_format::census::CensusGroup { name, prefix })
+        let schema = group.schema.ok_or_else(|| invalid("A census group requires its schema"))?;
+        let table = group.table.ok_or_else(|| invalid("A census group requires its table"))?;
+        let selector = match group.selector.and_then(|selector| selector.kind) {
+            Some(proto::census_selector::Kind::Places(places)) => {
+                rtdb_format::place::Selector::Places(places.places.into_iter().collect())
+            }
+            Some(proto::census_selector::Kind::Family(family)) => rtdb_format::place::Selector::Family(family),
+            None => return Err(invalid("A census group requires its selector")),
+        };
+        Ok(rtdb_format::census::CensusGroup { name, table: rtdb_value::id::TableRef::new(schema, table), selector })
     }).collect::<Result<Vec<_>>>()?;
     let counters = declaration.counters.into_iter().map(|counter| {
         let name = counter.name.ok_or_else(|| invalid("A census counter requires its name"))?;
@@ -451,7 +466,7 @@ mod tests {
 
         let register = rtdb_format::census::CensusRegister::with_counters(
             2,
-            vec![rtdb_format::census::CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() }],
+            vec![rtdb_format::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"d".to_vec()) }],
             vec![rtdb_format::census::CensusCounter {
                 name: "balance".into(),
                 table: rtdb_value::id::TableRef::new("public", "balances"),

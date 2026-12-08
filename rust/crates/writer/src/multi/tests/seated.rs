@@ -1336,7 +1336,7 @@ async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_read
     let mut writer = wake(&cell, &parent, cold).await;
     let first = writer.apply_transaction(&put(1, 1, "before the register edit")).await.unwrap();
     let expected = writer.head().meta.census_aggregate().clone();
-    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "all".into(), prefix: Vec::new() }]).unwrap();
+    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "all".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(Vec::new()) }]).unwrap();
     writer.edit_census_register(replacement).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
@@ -1409,7 +1409,7 @@ async fn a_register_edit_persists_its_census_for_cold_and_sealing_reads_without_
     use rtdb_format::census::{CensusGroup, CensusRegister};
     use rtdb_store::ObjectStore as _;
 
-    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "all".into(), prefix: Vec::new() }]).unwrap();
+    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "all".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(Vec::new()) }]).unwrap();
 
     // Cold read after a register edit and park reads no rows.
     let cell = Cell::new();

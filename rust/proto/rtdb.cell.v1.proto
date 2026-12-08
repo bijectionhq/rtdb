@@ -613,9 +613,30 @@ message CensusCounter {
   string field = 4;
 }
 
+// The rows of one typed table at the places a selector admits. Groups of one
+// table must be disjoint.
 message CensusGroup {
+  reserved 2;
+  reserved "prefix";
   string name = 1;
-  bytes prefix = 2;
+  rtdb.data.v1.Table table = 3;
+  Selector selector = 4;
+}
+
+// The places of one typed table a census group or fork filter entry selects.
+// A row's storage key is its place length (two bytes, big-endian), its place,
+// then its id; a selector matches the place.
+message Selector {
+  // 1 to 64 distinct explicit places.
+  message Places {
+    repeated bytes places = 1;
+  }
+  oneof kind {
+    Places places = 1;
+    // A place family: every place whose bytes up to the member separator (a
+    // zero byte) are the family. The family itself holds no zero byte.
+    bytes family = 2;
+  }
 }
 
 // An external source a database ingests through its own writer. A source

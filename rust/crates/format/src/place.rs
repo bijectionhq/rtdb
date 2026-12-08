@@ -1,6 +1,10 @@
 //! A typed row's storage key: its place and its id. A row's identity is both, so the same id at two places names two
 //! rows, and places group into families by their bytes up to the member separator.
 
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
 /// The family a place belongs to: its bytes up to the member separator, a zero byte.
 pub fn family_of(place: &[u8]) -> &[u8] {
     place.iter().position(|byte| *byte == 0).map_or(place, |end| &place[..end])
@@ -22,4 +26,121 @@ pub fn split_key(key: &[u8]) -> Option<(&[u8], &[u8])> {
     let length = usize::from(u16::from_be_bytes(key.get(..2)?.try_into().ok()?));
     let place = key.get(2..2 + length)?;
     Some((place, &key[2 + length..]))
+}
+
+/// The most explicit places one selector names.
+pub const MAX_SELECTOR_PLACES: usize = 64;
+
+/// The places of one table a census group or a fork filter entry selects: a set of explicit places, or one place
+/// family, which matches every place whose bytes up to the member separator ([`family_of`]) are the family.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Selector {
+    Places(BTreeSet<Vec<u8>>),
+    Family(Vec<u8>),
+}
+
+impl Selector {
+    /// Refuses an empty or oversized place set, a place or family no storage key can hold, and a family holding the
+    /// member separator, which no place's family can equal.
+    pub fn check(&self) -> Result<(), &'static str> {
+        let keyable = |bytes: &[u8]| bytes.len() <= usize::from(u16::MAX);
+        match self {
+            Self::Places(places) if places.is_empty() || places.len() > MAX_SELECTOR_PLACES => {
+                Err("A selector names between one and 64 places")
+            }
+            Self::Places(places) if !places.iter().all(|place| keyable(place)) => Err("A selected place is too long"),
+            Self::Family(family) if !keyable(family) => Err("A selected family is too long"),
+            Self::Family(family) if family.contains(&0) => Err("A family holds no member separator"),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether `place` is one of the selected places or a member of the selected family.
+    pub fn admits(&self, place: &[u8]) -> bool {
+        match self {
+            Self::Places(places) => places.contains(place),
+            Self::Family(family) => family_of(place) == family.as_slice(),
+        }
+    }
+
+    /// Whether some place is admitted by both selectors.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Places(left), Self::Places(right)) => !left.is_disjoint(right),
+            (Self::Places(places), Self::Family(family)) | (Self::Family(family), Self::Places(places)) => {
+                places.iter().any(|place| family_of(place) == family.as_slice())
+            }
+            (Self::Family(left), Self::Family(right)) => left == right,
+        }
+    }
+
+    /// The selector's canonical digest input: a tag byte (0 for places, 1 for a family), then for places their count
+    /// and each in ascending order, each byte string preceded by its length, all lengths and counts big-endian u64.
+    pub fn digest_bytes(&self) -> Vec<u8> {
+        fn field(bytes: &mut Vec<u8>, value: &[u8]) {
+            bytes.extend_from_slice(&(value.len() as u64).to_be_bytes());
+            bytes.extend_from_slice(value);
+        }
+        let mut bytes = Vec::new();
+        match self {
+            Self::Places(places) => {
+                bytes.push(0);
+                bytes.extend_from_slice(&(places.len() as u64).to_be_bytes());
+                for place in places {
+                    field(&mut bytes, place);
+                }
+            }
+            Self::Family(family) => {
+                bytes.push(1);
+                field(&mut bytes, family);
+            }
+        }
+        bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn places(places: &[&[u8]]) -> Selector { Selector::Places(places.iter().map(|place| place.to_vec()).collect()) }
+
+    #[test]
+    fn a_family_matches_place_bytes_up_to_the_member_separator() {
+        let family = Selector::Family(b"acct".to_vec());
+        assert!(family.admits(b"acct"));
+        assert!(family.admits(b"acct\0eu"));
+        assert!(!family.admits(b"accts"));
+        assert!(!family.admits(b"acc"));
+        assert!(places(&[b"acct\0eu"]).admits(b"acct\0eu"));
+        assert!(!places(&[b"acct\0eu"]).admits(b"acct"));
+    }
+
+    #[test]
+    fn selectors_overlap_exactly_when_some_place_is_admitted_by_both() {
+        let family = Selector::Family(b"acct".to_vec());
+        assert!(family.overlaps(&places(&[b"acct\0eu"])));
+        assert!(places(&[b"acct"]).overlaps(&family));
+        assert!(!family.overlaps(&places(&[b"accts", b"other"])));
+        assert!(!family.overlaps(&Selector::Family(b"acct\0".to_vec())));
+        assert!(places(&[b"a", b"b"]).overlaps(&places(&[b"b"])));
+        assert!(!places(&[b"a"]).overlaps(&places(&[b"b"])));
+    }
+
+    #[test]
+    fn a_selector_refuses_empty_oversized_and_separator_bearing_forms() {
+        assert!(Selector::Places(BTreeSet::new()).check().is_err());
+        assert!(Selector::Places((0..=64u8).map(|place| vec![place]).collect()).check().is_err());
+        assert!(Selector::Family(b"a\0b".to_vec()).check().is_err());
+        assert!(Selector::Family(Vec::new()).check().is_ok());
+        assert!(places(&[b""]).check().is_ok());
+    }
+
+    #[test]
+    fn a_row_key_splits_back_into_its_place_and_id() {
+        let key = row_key(b"acct\0eu", b"id");
+        assert_eq!(split_key(&key), Some((b"acct\0eu".as_slice(), b"id".as_slice())));
+        assert_eq!(split_key(&[0, 9, 1]), None);
+    }
 }

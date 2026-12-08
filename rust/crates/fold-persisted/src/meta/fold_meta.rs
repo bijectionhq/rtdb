@@ -1274,9 +1274,9 @@ mod tests {
     fn census_register_history_tracks_edits_evicts_below_floor_and_validates_decode() -> Result<()> {
         use rtdb_format::census::{CensusGroup, CensusRegister};
 
-        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }])?;
-        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }])?;
-        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), prefix: b"c/".to_vec() }])?;
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }])?;
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }])?;
+        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }])?;
 
         let meta = FoldMeta::new([1; 16]).with_census_register(r1.clone())
             .advance(timed(2, 100))?
@@ -1340,7 +1340,7 @@ mod tests {
             Timestamp(10),
         )?;
         let size = crate::census::RowSize { key_bytes: 3, value_bytes: 5, index_bytes: 0 };
-        meta.census_fold_mut().put((Iid::MIN, Iid([1; 16])), b"row", Timestamp(10), Interval::new(Timestamp(10), Timestamp(15))?, size)?;
+        meta.census_fold_mut().put((Iid::MIN, Iid([1; 16])), &rtdb_value::id::TableRef::new("app", "rows"), b"row", Timestamp(10), Interval::new(Timestamp(10), Timestamp(15))?, size)?;
 
         // Bitemporal cut advances past valid_to while keeper commit_ts stays at 10 (e.g., same keeper microsecond).
         let next = meta.advance_at(

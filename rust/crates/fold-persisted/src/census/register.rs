@@ -235,7 +235,7 @@ mod tests {
     use rtdb_format::census::CensusGroup;
 
     fn grouped() -> CensusRegister {
-        CensusRegister::with_counters(2, vec![CensusGroup { name: "a".into(), prefix: b"a".to_vec() }], Vec::new()).unwrap()
+        CensusRegister::with_counters(2, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }], Vec::new()).unwrap()
     }
 
     #[test]

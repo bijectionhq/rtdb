@@ -7,8 +7,20 @@
 use "./history.allium" as history
 use "./storage.allium" as storage
 
+value PlaceSelector {
+    -- Exactly one of places (1 to 64 explicit places) or family (bytes holding no zero byte).
+    -- A family admits every place whose bytes up to the member separator, a zero byte, equal it.
+    places: Set<Bytes>
+    family: Bytes?
+}
+
 value CensusEntry {
+    -- A group names a table and a selector; a counter names a table, a row key and its BoundedAdd field.
+    -- A row is in the group of its table whose selector admits the place its storage key names, else ungrouped.
+    -- Groups of one table are disjoint; there is no raw key-prefix group.
     name: String
+    table: String?
+    selector: PlaceSelector?
     quantity: Integer
     moment_mod_u128: Integer
 }
@@ -52,7 +64,7 @@ entity ReclamationState {
     }
 
     invariant CensusRegisterAtMost64Entries {
-        -- Amendment 2: a per-database CensusRegister holds at most 64 key-prefix groups and BoundedAdd counters combined.
+        -- Amendment 2: a per-database CensusRegister holds at most 64 typed-selector groups and BoundedAdd counters combined.
         census_register.entries.length <= 64
     }
 }

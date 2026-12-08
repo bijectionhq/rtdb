@@ -2526,8 +2526,8 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(100)));
         let id = Uuid::from_u128(101);
         let register = CensusRegister::new(3, vec![
-            CensusGroup { name: "data".into(), prefix: b"d/".to_vec() },
-            CensusGroup { name: "search".into(), prefix: b"s/".to_vec() },
+            CensusGroup { name: "data".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"d".to_vec()) },
+            CensusGroup { name: "search".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"s".to_vec()) },
         ]).unwrap();
         let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register.clone()).unwrap();
         cell.logs().bear(id, &birth).await.unwrap();
@@ -2553,9 +2553,9 @@ mod tests {
             Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
         });
         let id = Uuid::from_u128(102);
-        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }]).unwrap();
-        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }]).unwrap();
-        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), prefix: b"c/".to_vec() }]).unwrap();
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
+        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }]).unwrap();
         let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, r1.clone()).unwrap();
         cell.logs().bear(id, &birth).await.unwrap();
 
@@ -2613,8 +2613,8 @@ mod tests {
         let filtered_before_edit = Uuid::from_u128(106);
         let filtered_after_edit = Uuid::from_u128(107);
 
-        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }]).unwrap();
-        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }]).unwrap();
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
         let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, r1.clone()).unwrap();
         cell.logs().bear(parent_id, &birth).await.unwrap();
 
@@ -2680,9 +2680,9 @@ mod tests {
             Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
         });
         let id = Uuid::from_u128(108);
-        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }]).unwrap();
-        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }]).unwrap();
-        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), prefix: b"c/".to_vec() }]).unwrap();
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
+        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }]).unwrap();
         let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, r1.clone()).unwrap();
         cell.logs().bear(id, &birth).await.unwrap();
 

@@ -2350,7 +2350,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
             }
             if let Some(cells) = active {
                 let (key, size) = census::measure(&table(), definition, cells).unwrap();
-                expected.replace(&key, None, Some(size)).unwrap();
+                expected.replace(&table(), &key, None, Some(size)).unwrap();
             }
         }
         assert_eq!(head.meta.census_aggregate(), &expected);
@@ -2409,7 +2409,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     assert_recount(&writer).await;
 
     // Register edit and cold replay preserve the exact secondary-index bytes.
-    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "positive".into(), prefix: vec![0x80] }]).unwrap();
+    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "positive".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(vec![0x80]) }]).unwrap();
     writer.edit_census_register(replacement).await.unwrap();
     assert_recount(&writer).await;
 

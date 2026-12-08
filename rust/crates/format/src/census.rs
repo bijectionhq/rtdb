@@ -2,13 +2,24 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::place::{Selector, split_key};
+
 pub const MAX_CENSUS_ENTRIES: usize = 64;
 pub const COUNTER_FIELD: &str = "n";
 
+/// The rows of one table at the places a selector admits.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CensusGroup {
     pub name: String,
-    pub prefix: Vec<u8>,
+    pub table: TableRef,
+    pub selector: Selector,
+}
+
+impl CensusGroup {
+    /// Whether the row of `table` at storage key `key` ([`crate::place::row_key`]) is in this group.
+    pub fn admits(&self, table: &TableRef, key: &[u8]) -> bool {
+        self.table == *table && split_key(key).is_some_and(|(place, _)| self.selector.admits(place))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -65,10 +76,16 @@ impl CensusRegister {
         }) {
             return Err(invalid("A census counter must name a table and its BoundedAdd field"));
         }
-        let mut prefixes: Vec<&[u8]> = groups.iter().map(|group| group.prefix.as_slice()).collect();
-        prefixes.sort_unstable();
-        if prefixes.windows(2).any(|pair| pair[1].starts_with(pair[0])) {
-            return Err(invalid("Census group prefixes must be disjoint"));
+        for group in &groups {
+            if group.table.schema.is_empty() || group.table.table.is_empty() {
+                return Err(invalid("A census group must name a table"));
+            }
+            group.selector.check().map_err(invalid)?;
+        }
+        if groups.iter().enumerate().any(|(index, group)| groups[index + 1..].iter()
+            .any(|other| other.table == group.table && other.selector.overlaps(&group.selector)))
+        {
+            return Err(invalid("Census groups must be disjoint"));
         }
         Ok(Self { version, groups, counters })
     }
@@ -81,16 +98,23 @@ impl CensusRegister {
 
     pub fn counters(&self) -> &[CensusCounter] { &self.counters }
 
+    /// The index of the group holding the row of `table` at storage key `key`, or the group count for the ungrouped
+    /// remainder.
+    pub fn bucket(&self, table: &TableRef, key: &[u8]) -> usize {
+        self.groups.iter().position(|group| group.admits(table, key)).unwrap_or(self.groups.len())
+    }
+
     pub fn digest(&self) -> [u8; 32] {
         let mut hash = Sha256::new();
-        hash.update(b"rtdb/census-register/v1\0");
+        hash.update(b"rtdb/census-register/v2\0");
         hash.update(self.version.to_be_bytes());
         hash.update((self.groups.len() as u64).to_be_bytes());
         for group in &self.groups {
-            for bytes in [group.name.as_bytes(), group.prefix.as_slice()] {
+            for bytes in [group.name.as_bytes(), group.table.schema.as_bytes(), group.table.table.as_bytes()] {
                 hash.update((bytes.len() as u64).to_be_bytes());
                 hash.update(bytes);
             }
+            hash.update(group.selector.digest_bytes());
         }
         if !self.counters.is_empty() {
             hash.update(b"rtdb/census-counters/v1\0");
@@ -113,22 +137,43 @@ fn invalid(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.census/register"
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::place::row_key;
 
-    fn group(name: &str, prefix: &[u8]) -> CensusGroup {
-        CensusGroup { name: name.into(), prefix: prefix.to_vec() }
+    fn table() -> TableRef { TableRef::new("app", "rows") }
+
+    fn group(name: &str, selector: Selector) -> CensusGroup {
+        CensusGroup { name: name.into(), table: table(), selector }
     }
 
+    fn family(bytes: &[u8]) -> Selector { Selector::Family(bytes.to_vec()) }
+
+    fn places(places: &[&[u8]]) -> Selector { Selector::Places(places.iter().map(|place| place.to_vec()).collect()) }
+
     #[test]
-    fn census_register_canonicalizes_order_and_binds_the_version_and_prefixes() {
-        let groups = vec![group("rows", b"x"), group("search", b"y")];
+    fn census_register_canonicalizes_order_and_binds_the_version_tables_and_selectors() {
+        let groups = vec![group("rows", places(&[b"x"])), group("search", family(b"y"))];
         let register = CensusRegister::new(1, groups.clone()).unwrap();
         assert_eq!(register, CensusRegister::new(1, groups.iter().rev().cloned().collect()).unwrap());
         assert_eq!(register.digest(), [
-            0xda, 0x62, 0xf3, 0xd1, 0xf9, 0xc9, 0x32, 0x97, 0x85, 0xeb, 0x22, 0xe2, 0x85, 0xea, 0x6b, 0x70,
-            0x41, 0x9e, 0xa3, 0xe5, 0xe3, 0xd5, 0x90, 0xbf, 0x52, 0xac, 0x84, 0x6a, 0x93, 0x01, 0x36, 0x09,
+            0xea, 0x26, 0xba, 0x71, 0xd5, 0xcf, 0xbd, 0x19, 0xa0, 0xfd, 0xcd, 0x3a, 0x62, 0x50, 0x46, 0x67,
+            0x65, 0x4b, 0xe6, 0x28, 0x20, 0x53, 0x32, 0xb9, 0xc2, 0x10, 0x4f, 0xe0, 0x1e, 0x7d, 0x82, 0x9b,
         ]);
         assert!(register.digest() != CensusRegister::new(2, groups).unwrap().digest());
-        assert!(register.digest() != CensusRegister::new(1, vec![group("rows", b"z"), group("search", b"y")]).unwrap().digest());
+        assert!(register.digest() != CensusRegister::new(1, vec![group("rows", places(&[b"z"])), group("search", family(b"y"))]).unwrap().digest());
+        assert!(register.digest() != CensusRegister::new(1, vec![group("rows", family(b"x")), group("search", family(b"y"))]).unwrap().digest());
+        let elsewhere = CensusGroup { table: TableRef::new("app", "other"), ..group("rows", places(&[b"x"])) };
+        assert!(register.digest() != CensusRegister::new(1, vec![elsewhere, group("search", family(b"y"))]).unwrap().digest());
+    }
+
+    #[test]
+    fn a_row_falls_in_the_group_whose_table_and_selector_admit_its_place() {
+        let register = CensusRegister::new(1, vec![group("accounts", family(b"acct")), group("home", places(&[b"home"]))]).unwrap();
+        assert_eq!(register.bucket(&table(), &row_key(b"acct\0eu", b"1")), 0);
+        assert_eq!(register.bucket(&table(), &row_key(b"acct", b"2")), 0);
+        assert_eq!(register.bucket(&table(), &row_key(b"home", b"acct")), 1);
+        assert_eq!(register.bucket(&table(), &row_key(b"accts", b"3")), 2);
+        assert_eq!(register.bucket(&TableRef::new("app", "other"), &row_key(b"acct", b"4")), 2);
+        assert_eq!(register.bucket(&table(), b"\x00"), 2, "a key with no place is ungrouped");
     }
 
     #[test]
@@ -137,7 +182,7 @@ mod tests {
             name: "balance".into(), table: TableRef::new("public", "accounts"),
             key: b"a".to_vec(), field: COUNTER_FIELD.into(),
         };
-        let groups: Vec<_> = (0..63).map(|id| group(&id.to_string(), &[id])).collect();
+        let groups: Vec<_> = (0..63).map(|id| group(&id.to_string(), places(&[&[id]]))).collect();
         let register = CensusRegister::with_counters(1, groups.clone(), vec![counter.clone()]).unwrap();
         let amended = CensusRegister::with_counters(1, groups.clone(), vec![CensusCounter {
             key: b"b".to_vec(), ..counter.clone()
@@ -150,18 +195,24 @@ mod tests {
     }
 
     #[test]
-    fn census_register_refuses_overlaps_and_duplicate_names_on_admission_and_decode() {
+    fn census_register_refuses_overlaps_duplicate_names_and_malformed_selectors_on_admission_and_decode() {
         for groups in [
-            vec![group("a", b"x"), group("b", b"xy")],
-            vec![group("a", b"x"), group("b", b"x")],
-            vec![group("a", b"x"), group("a", b"y")],
-            vec![group("", b"x")],
-            (0..=64).map(|id| group(&id.to_string(), &[id])).collect(),
+            vec![group("a", family(b"x")), group("b", places(&[b"x\0y"]))],
+            vec![group("a", family(b"x")), group("b", family(b"x"))],
+            vec![group("a", places(&[b"x", b"y"])), group("b", places(&[b"y"]))],
+            vec![group("a", family(b"x")), group("a", family(b"y"))],
+            vec![group("", family(b"x"))],
+            vec![group("a", family(b"x\0"))],
+            vec![group("a", places(&[]))],
+            vec![CensusGroup { table: TableRef::new("", "rows"), ..group("a", family(b"x")) }],
+            (0..=64).map(|id| group(&id.to_string(), places(&[&[id]]))).collect(),
         ] {
             assert!(CensusRegister::new(1, groups.clone()).is_err());
             assert!(serde_json::from_value::<CensusRegister>(serde_json::json!({ "version": 1, "groups": groups, "counters": [] })).is_err());
         }
         assert!(CensusRegister::new(0, Vec::new()).is_err());
-        assert!(CensusRegister::new(1, vec![group("all", b"")]).is_ok());
+        assert!(CensusRegister::new(1, vec![group("all", family(b"")), group("x", family(b"x"))]).is_ok());
+        let other = CensusGroup { table: TableRef::new("app", "other"), ..group("b", family(b"x")) };
+        assert!(CensusRegister::new(1, vec![group("a", family(b"x")), other]).is_ok(), "groups of two tables never overlap");
     }
 }

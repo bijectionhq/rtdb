@@ -144,7 +144,7 @@ async fn recount_parked_docs(
         let key = ((id as u64) ^ (1 << 63)).to_be_bytes();
         let Some(Value::Utf8(text)) = cells.get("text") else { panic!("expected the fixture document"); };
         let value = [("text".into(), Value::Utf8(text.clone()))].into();
-        let total = register.groups().iter().find(|group| key.starts_with(&group.prefix))
+        let total = register.groups().iter().find(|group| group.admits(&table, &key))
             .map_or(&mut remainder, |group| grouped.get_mut(&group.name).unwrap());
         total.live_keys += 1;
         total.logical_key_bytes += 9;
@@ -189,7 +189,9 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
 
     let mut writer = fixture.cell.writer(database, 1).await;
     let old = fixture.log.head().await.unwrap();
-    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "positive".into(), prefix: vec![0x80] }]).unwrap();
+    let replacement = CensusRegister::new(2, vec![CensusGroup {
+        name: "accounts".into(), table: TableRef::new("public", "docs"), selector: rtdb_format::place::Selector::Family(b"acct".to_vec()),
+    }]).unwrap();
     assert!(matches!(fixture.census(old.version).await, Census::At(CensusAt { register, contents: CensusContents::Exact(totals), .. })
         if register.version() == 1 && totals.ungrouped() == restored_remainder));
     writer.edit_census_register(replacement.clone()).await.unwrap();
@@ -467,8 +469,8 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let inventory = FootprintInventory::new(cell.storage().clone());
 
     let register = CensusRegister::new(2, vec![
-        CensusGroup { name: "alpha".into(), prefix: b"a/".to_vec() },
-        CensusGroup { name: "beta".into(), prefix: b"b/".to_vec() },
+        CensusGroup { name: "alpha".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) },
+        CensusGroup { name: "beta".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) },
     ]).unwrap();
 
     let db = Db(Uuid::from_u128(43));

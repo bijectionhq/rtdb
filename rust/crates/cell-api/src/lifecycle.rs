@@ -25,9 +25,12 @@ pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Re
 
     match declaration {
         Some(declaration) => {
-            let groups = declaration.groups.iter().map(|group| CensusGroup {
-                name: group.name.clone(), prefix: group.prefix.to_vec(),
-            }).collect();
+            let groups = declaration.groups.iter().map(|group| {
+                let invalid = |message: &str| Anomaly::incorrect("rtdb.census/register", message.to_owned());
+                let table = group.table.as_ref().ok_or_else(|| invalid("A census group must name a table"))?;
+                let selector = selector(group.selector.as_ref()).map_err(invalid)?;
+                Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
+            }).collect::<Result<_>>()?;
             let counters = declaration.counters.iter().map(|counter| {
                 let table = counter.table.as_ref().ok_or_else(|| {
                     Anomaly::incorrect("rtdb.census/register", "A census counter must name a table")
@@ -40,6 +43,33 @@ pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Re
             CensusRegister::with_counters(declaration.version, groups, counters)
         }
         None => Ok(CensusRegister::ungrouped()),
+    }
+}
+
+/// The typed selector a wire selector carries, refusing an absent kind and a place named twice.
+pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Result<rtdb_format::place::Selector, &'static str> {
+    use proto::selector::Kind;
+    use rtdb_format::place::{MAX_SELECTOR_PLACES, Selector};
+
+    match selector.and_then(|selector| selector.kind.as_ref()) {
+        Some(Kind::Places(places)) => {
+            if places.places.len() > MAX_SELECTOR_PLACES {
+                return Err("A selector names between one and 64 places");
+            }
+            let set: std::collections::BTreeSet<Vec<u8>> = places.places.iter().map(|place| place.to_vec()).collect();
+            if set.len() != places.places.len() {
+                return Err("A selector names each place once");
+            }
+            let selector = Selector::Places(set);
+            selector.check()?;
+            Ok(selector)
+        }
+        Some(Kind::Family(family)) => {
+            let selector = Selector::Family(family.to_vec());
+            selector.check()?;
+            Ok(selector)
+        }
+        None => Err("A selector requires its places or family"),
     }
 }
 

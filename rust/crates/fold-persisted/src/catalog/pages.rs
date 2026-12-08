@@ -1909,7 +1909,7 @@ mod tests {
         };
         meta.census_fold_mut().advance(at)?;
         for n in 0..4096 {
-            meta.census_fold_mut().put(row_id(n), b"x", at, valid, size)?;
+            meta.census_fold_mut().put(row_id(n), &rtdb_value::id::TableRef::new("app", "rows"), b"x", at, valid, size)?;
         }
         let first = empty.with_fold_meta(&meta)?;
         assert!(first.write_delta(&empty, Lsn(1))?.pages.len() > 256);
@@ -1951,7 +1951,7 @@ mod tests {
         for n in 0..200u32 {
             let mut iid = [0; 16];
             iid[..4].copy_from_slice(&n.to_le_bytes());
-            census.put((Iid::MIN, Iid(iid)), b"k", at, valid, size)?;
+            census.put((Iid::MIN, Iid(iid)), &rtdb_value::id::TableRef::new("app", "rows"), b"k", at, valid, size)?;
         }
         let (digest, written) = write_census_snapshot(db, &census, &keys, &unit_store).await?;
         assert!(written.len() > 2);

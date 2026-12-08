@@ -251,7 +251,11 @@ async fn create_records_the_census_register_in_the_birth_root_and_binds_it_to_th
     let groups = proto::CensusRegister {
         counters: Vec::new(),
         version: 3,
-        groups: vec![proto::CensusGroup { name: "rows".into(), prefix: Bytes::from_static(b"\x01") }],
+        groups: vec![proto::CensusGroup {
+            name: "rows".into(),
+            table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+            selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(Bytes::from_static(b"acct"))) }),
+        }],
     };
     let request = proto::CreateRequest { census_register: Some(groups.clone()), ..create("orders", 1) };
     let client = api.bind("alice");
@@ -259,7 +263,8 @@ async fn create_records_the_census_register_in_the_birth_root_and_binds_it_to_th
     let ColdRoot::Empty { census, .. } = storage.stored_birth(db_of(&created.database_id)).await.unwrap()
         else { panic!("expected an empty birth root") };
     assert_eq!(census.version(), groups.version);
-    assert_eq!(census.groups()[0].prefix.as_slice(), groups.groups[0].prefix.as_ref());
+    assert_eq!(census.groups()[0].table, rtdb_value::id::TableRef::new("app", "rows"));
+    assert_eq!(census.groups()[0].selector, rtdb_format::place::Selector::Family(b"acct".to_vec()));
     assert_eq!(client.create(request.clone()).await.unwrap(), created);
 
     let changed = proto::CreateRequest {
@@ -267,6 +272,20 @@ async fn create_records_the_census_register_in_the_birth_root_and_binds_it_to_th
         ..request
     };
     assert!(matches!(client.create(changed).await, Err(Reason::KeyConflict(_))));
+
+    for selector in [
+        None,
+        Some(proto::Selector { kind: Some(proto::selector::Kind::Family(Bytes::from_static(b"a\0b"))) }),
+        Some(proto::Selector { kind: Some(proto::selector::Kind::Places(proto::selector::Places {
+            places: vec![Bytes::from_static(b"p"), Bytes::from_static(b"p")],
+        })) }),
+    ] {
+        let malformed = proto::CensusRegister {
+            version: 1, counters: Vec::new(),
+            groups: vec![proto::CensusGroup { selector, ..groups.groups[0].clone() }],
+        };
+        assert!(crate::lifecycle::census_register(Some(&malformed)).is_err());
+    }
 }
 
 #[tokio::test]

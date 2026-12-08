@@ -1,14 +1,23 @@
 use std::collections::BTreeMap;
 
-use rtdb_format::census::CensusGroup;
+use rtdb_format::{census::CensusGroup, place::{Selector, row_key}};
 use rtdb_value::{time::Interval, timestamp::Timestamp};
 
 use super::*;
 
+fn table() -> TableRef { TableRef::new("public", "docs") }
+
+/// The storage key of the test row named `place/id`: its place is the name up to its first slash, so the families `d`
+/// and `s` hold exactly the names starting `d/` and `s/`.
+fn stored(name: &[u8]) -> Vec<u8> {
+    let split = name.iter().position(|byte| *byte == b'/').unwrap_or(name.len());
+    row_key(&name[..split], &name[split..])
+}
+
 fn register(version: u32) -> CensusRegister {
     CensusRegister::new(version, vec![
-        CensusGroup { name: "data".into(), prefix: b"d/".to_vec() },
-        CensusGroup { name: "search".into(), prefix: b"s/".to_vec() },
+        CensusGroup { name: "data".into(), table: table(), selector: Selector::Family(b"d".to_vec()) },
+        CensusGroup { name: "search".into(), table: table(), selector: Selector::Family(b"s".to_vec()) },
     ]).unwrap()
 }
 
@@ -47,9 +56,9 @@ fn census_fold_roundtrip_preserves_current_rows_and_valid_time_transitions() -> 
     let next = row(b"d/a", b"overwrite", 5);
     let other = row(b"other", b"remaining", 2);
     let mut census = CensusFold::empty(register(1));
-    census.put(subject, b"d/a", Timestamp(1), Interval::ALL, original)?;
-    census.put(ungrouped, b"other", Timestamp(2), Interval::ALL, other)?;
-    census.put(subject, b"d/a", Timestamp(3), Interval::new(Timestamp(5), Timestamp(8))?, next)?;
+    census.put(subject, &table(), &stored(b"d/a"), Timestamp(1), Interval::ALL, original)?;
+    census.put(ungrouped, &table(), &stored(b"other"), Timestamp(2), Interval::ALL, other)?;
+    census.put(subject, &table(), &stored(b"d/a"), Timestamp(3), Interval::new(Timestamp(5), Timestamp(8))?, next)?;
     assert_recount(census.aggregate(), &BTreeMap::from([(&b"d/a"[..], original), (&b"other"[..], other)]));
 
     let mut encoded = Vec::new();
@@ -84,7 +93,7 @@ fn census_replacements_match_a_recount_of_grouped_and_ungrouped_keys() -> Result
             Some(size) => rows.insert(key, size),
             None => rows.remove(key),
         };
-        aggregate.replace(key, before, after)?;
+        aggregate.replace(&table(), &stored(key), before, after)?;
         assert_recount(&aggregate, &rows);
     }
     Ok(())
@@ -102,7 +111,7 @@ fn merged_census_shards_match_a_recount_of_the_disjoint_union() -> Result<()> {
         for &(key, value, index) in shard {
             let size = row(key, value, index);
             rows.insert(key, size);
-            aggregate.replace(key, None, Some(size))?;
+            aggregate.replace(&table(), &stored(key), None, Some(size))?;
         }
         merged.merge(&aggregate)?;
         assert_recount(&merged, &rows);
@@ -121,10 +130,10 @@ fn census_moment_matches_the_brute_force_integral_across_restore_and_erase() -> 
     let second = row(b"d/a", b"second", 7);
     let other = row(b"other", b"ungrouped", 0);
     let mut census = CensusFold::empty(register(1));
-    census.put(a, b"d/a", Timestamp(3), Interval::ALL, first)?;
+    census.put(a, &table(), &stored(b"d/a"), Timestamp(3), Interval::ALL, first)?;
     let mut restored = census.clone();
-    census.put(a, b"d/a", Timestamp(7), Interval::ALL, second)?;
-    census.put(b, b"other", Timestamp(11), Interval::ALL, other)?;
+    census.put(a, &table(), &stored(b"d/a"), Timestamp(7), Interval::ALL, second)?;
+    census.put(b, &table(), &stored(b"other"), Timestamp(11), Interval::ALL, other)?;
     restored.restore_moments(&census, Timestamp(15))?;
     restored.advance(Timestamp(21))?;
     restored.erase(a)?;
@@ -154,7 +163,7 @@ fn census_moment_merge_adds_the_integrals_at_a_common_cut() -> Result<()> {
     for (iid, from, until) in [(1, 5, 11), (2, 8, 15)] {
         let mut fold = CensusFold::empty(register(1));
         let id = (Iid::MIN, Iid([iid; 16]));
-        fold.put(id, b"outside", Timestamp(from), Interval::ALL, row(b"outside", b"value", 1))?;
+        fold.put(id, &table(), &stored(b"outside"), Timestamp(from), Interval::ALL, row(b"outside", b"value", 1))?;
         fold.advance(Timestamp(until))?;
         fold.erase(id)?;
         merged.merge(fold.aggregate())?;
@@ -175,8 +184,8 @@ fn census_fold_split_and_readmit_preserve_moments_even_when_receiver_deletes_inh
     let size_c = row(b"d/c", b"after-split", 1);
 
     let mut giver = CensusFold::empty(register(1));
-    giver.put(a, b"d/a", Timestamp(10), Interval::ALL, size_a)?;
-    giver.put(b, b"d/b", Timestamp(20), Interval::ALL, size_b)?;
+    giver.put(a, &table(), &stored(b"d/a"), Timestamp(10), Interval::ALL, size_a)?;
+    giver.put(b, &table(), &stored(b"d/b"), Timestamp(20), Interval::ALL, size_b)?;
 
     let mut receiver = giver.clone();
     giver.retain(|id| id == a)?;
@@ -200,7 +209,7 @@ fn census_fold_split_and_readmit_preserve_moments_even_when_receiver_deletes_inh
     assert_eq!(receiver.aggregate().groups().next().unwrap().1, Totals::default());
 
     // Giver writes `c` at t = 40 and erases `a` at t = 50.
-    giver.put(c, b"d/c", Timestamp(40), Interval::ALL, size_c)?;
+    giver.put(c, &table(), &stored(b"d/c"), Timestamp(40), Interval::ALL, size_c)?;
     giver.advance(Timestamp(50))?;
     giver.erase(a)?;
 
@@ -224,14 +233,14 @@ fn a_census_counter_refuses_overflow_and_underflow_without_changing_the_totals()
     let mut aggregate = Aggregate::empty(register(1));
     let large = RowSize { key_bytes: u64::MAX, value_bytes: 0, index_bytes: 0 };
     let small = row(b"s/key", b"value", 1);
-    aggregate.replace(b"s/large", None, Some(large))?;
+    aggregate.replace(&table(), &stored(b"s/large"), None, Some(large))?;
     let before = aggregate.clone();
-    assert!(aggregate.replace(b"s/key", None, Some(small)).is_err());
-    assert!(aggregate.replace(b"d/missing", Some(small), None).is_err());
+    assert!(aggregate.replace(&table(), &stored(b"s/key"), None, Some(small)).is_err());
+    assert!(aggregate.replace(&table(), &stored(b"d/missing"), Some(small), None).is_err());
     assert_eq!(aggregate, before);
     let mut shard = Aggregate::empty(register(1));
-    shard.replace(b"d/key", None, Some(small))?;
-    shard.replace(b"s/key", None, Some(small))?;
+    shard.replace(&table(), &stored(b"d/key"), None, Some(small))?;
+    shard.replace(&table(), &stored(b"s/key"), None, Some(small))?;
     assert!(aggregate.merge(&shard).is_err());
     assert_eq!(aggregate, before);
     Ok(())
@@ -266,7 +275,7 @@ fn census_valid_time_and_erase_transitions_match_a_recount_of_committed_history(
                 Event::Erase => timeline.erase(Timestamp(now))?,
             }
         }
-        aggregate.replace(key, before, timeline.current())?;
+        aggregate.replace(&table(), &stored(key), before, timeline.current())?;
         let recount_at = |valid_at| history.iter().rev().filter(|(at, _)| *at <= now)
             .find_map(|(_, event)| match event {
                 Event::Write(valid, size) if valid.contains(Timestamp(valid_at)) => Some(*size),
@@ -304,7 +313,7 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
     let mut census = CensusFold::empty(register(1));
     census.advance(at)?;
     let document = |key: &[u8], value: &str| StructFields::from([
-        ("_id".into(), Value::Binary(key.to_vec())),
+        ("_id".into(), Value::Binary(stored(key))),
         ("v".into(), Value::Utf8(value.to_owned())),
     ]);
     for (iid, key, ordinal, valid_time, value) in entries {
@@ -339,9 +348,9 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
     let table = TableRef::new("public", "docs");
     let keys = rtdb_keys::memory::lineage_keys();
     let table_id = table_id(&keys, &table);
-    let iid = keys.table(&table).of(&EntityId::Binary(b"d/1".to_vec()));
+    let iid = keys.table(&table).of(&EntityId::Binary(stored(b"d/1")));
     let cells = StructFields::from([
-        ("_id".into(), Value::Binary(b"d/1".to_vec())),
+        ("_id".into(), Value::Binary(stored(b"d/1"))),
         ("tag".into(), Value::Utf8("alpha".into())),
         ("rank".into(), Value::I64(42)),
         ("body".into(), Value::Utf8("hello world".into())),
@@ -364,7 +373,7 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
         position: 1,
     });
 
-    let key_bytes = 4u64;
+    let key_bytes = stored(b"d/1").len() as u64 + 1;
     let tag_bytes = value_bytes(&Value::Utf8("alpha".into()))?;
     let rank_bytes = value_bytes(&Value::I64(42))?;
     let body_bytes = value_bytes(&Value::Utf8("hello world".into()))?;
