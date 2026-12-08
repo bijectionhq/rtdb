@@ -464,6 +464,39 @@ fn compactor_config_refuses_automatic_in_yaml() {
 }
 
 #[test]
+fn server_ssl_names_a_pem_certificate_and_private_key() {
+    let config = decode("server: {ssl: {certificate: /tls/certificate.pem, privateKey: /tls/key.pem}}").unwrap();
+    let ssl = config.server.unwrap().ssl.unwrap();
+    assert_eq!(ssl.certificate, std::path::PathBuf::from("/tls/certificate.pem"));
+    assert_eq!(ssl.private_key, std::path::PathBuf::from("/tls/key.pem"));
+    assert!(decode("server: {ssl: {certificate: /tls/certificate.pem}}").is_err());
+}
+
+#[test]
+fn a_java_keystore_setting_is_refused_by_every_decoder() {
+    let decoders: &[fn(&str) -> rtdb_value::error::Result<NodeConfiguration>] = &[
+        decode,
+        |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
+        #[cfg(feature = "multi")]
+        |yaml| NodeConfiguration::from_hosted_yaml(yaml, std::time::UNIX_EPOCH),
+        #[cfg(feature = "multi")]
+        |yaml| NodeConfiguration::from_local_multi_yaml(yaml, std::time::UNIX_EPOCH),
+    ];
+    for (yaml, key) in [
+        ("server: {ssl: {keyStore: /tls/server.jks, keyStorePassword: fixture}}", "server.ssl.keyStore"),
+        ("server: {ssl: {keyStore: /tls/server.p12}}", "server.ssl.keyStore"),
+        ("server: {ssl: {certificate: /tls/certificate.pem, privateKey: /tls/key.pem, keyStorePassword: fixture}}", "server.ssl.keyStorePassword"),
+        ("server: {ssl: {keyStore: !Env RTDB_KEYSTORE}}", "server.ssl.keyStore"),
+    ] {
+        for decode in decoders {
+            let error = decode(yaml).unwrap_err();
+            assert_eq!(error.code, "rtdb.server/java-keystore", "{yaml}");
+            assert!(error.to_string().contains(key), "{error}");
+        }
+    }
+}
+
+#[test]
 fn node_options_split_the_shared_memory_between_cache_and_execution() {
     let config = decode("memoryCache: {maxSizeBytes: 1024}").unwrap();
     let options = config.node_options(8192).unwrap();

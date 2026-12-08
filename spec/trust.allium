@@ -201,6 +201,17 @@ rule ConfirmationIsTheKeyDigest {
         leaf.bound = true
 }
 
+rule ListenerKeyMaterialIsPem {
+    -- The runtime reads TLS key material as PEM only: a certificate chain, leaf first, and its unencrypted private key, which no group or other user can read.
+    -- No JKS or PKCS#12 keystore is decoded at runtime; the offline import tool converts one to PEM once.
+    -- A configuration that names a keystore (`server.ssl.keyStore` or `server.ssl.keyStorePassword`) is refused `rtdb.server/java-keystore`, never ignored.
+    when: ListenerTlsConfigured(listener, material)
+    requires: material.format == "pem" and not material.names_keystore
+
+    ensures:
+        listener.identity_installed = true
+}
+
 ---- Invariants
 
 invariant FootprintRightGrantsNoRowAccess {

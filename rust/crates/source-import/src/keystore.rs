@@ -1,11 +1,11 @@
 //! Offline JKS / PKCS12 / PEM keystore translation into `rtdb-outbound` `TrustAnchors` and
-//! `ClientIdentity` via `rtdb-tls::KeyStore` (Pass F §3.5).
+//! `ClientIdentity` via [`crate::java_keystore::KeyStore`] (Pass F §3.5).
 
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_outbound::{ClientIdentity, TrustAnchors};
-use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
+use crate::java_keystore::{KeyStore, StoreFormat, StoreUse};
 use zeroize::Zeroizing;
 
 /// Imports trusted root certificates from a Java JKS/PKCS12 or PEM truststore into pinned DER

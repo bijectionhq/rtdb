@@ -79,6 +79,7 @@ mod tests {
         for yaml in [
             "query: {spillLimitBytes: 123}",
             "compactor: {threads: 2}",
+            "server: {ssl: {certificate: /tls/certificate.pem, privateKey: !Env RTDB_TLS_KEY}}",
             "authn: !UserList {users: {principal: !BCrypt fixture}}",
             "remotes: {source: !S3 {accessKey: access, secretKey: secret}}",
             "domainStorage: {bucket: !Env BUCKET, domain: pool, keyService: {primaryBucket: keys, replicaBucket: replica, kmsKeyArn: arn, replicaKmsKeyArn: arn}}",
@@ -88,6 +89,7 @@ mod tests {
         for yaml in [
             "query: {spillLimitByte: 123}",
             "compactor: {automatic: false}",
+            "server: {ssl: {keyStore: /tls/server.jks, keyStorePassword: fixture}}",
             "authn: !UserList {user: {principal: !BCrypt fixture}}",
             "remotes: {source: !S3 {accessKey: access, secretTypo: secret}}",
             "remotes: {source: !Kafka {bootstrapServers: broker}}",

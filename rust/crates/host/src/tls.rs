@@ -1,39 +1,61 @@
-use std::{fs::File, io::Read, sync::Arc};
+use std::{fs::File, io::Read, path::Path, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_tls::{KeyStore, StoreFormat, StoreUse, validation::optional_client_possession};
+use rtdb_tls::validation::optional_client_possession;
 use rtdb_value::error::{Anomaly, Result};
-use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, pem::PemObject}, server::{ClientHello, ResolvesServerCert}, sign::CertifiedKey};
+use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer}, server::{ClientHello, ResolvesServerCert}, sign::CertifiedKey};
 use zeroize::Zeroizing;
-use crate::config::KeyStoreSettings;
-const MAX_KEYSTORE_BYTES: u64 = 16 * 1024 * 1024;
+use crate::config::PemIdentitySettings;
+const MAX_CERTIFICATE_BYTES: usize = 1024 * 1024;
+const MAX_PRIVATE_KEY_BYTES: usize = 64 * 1024;
 
-/// Loads JKS or PKCS12 identities using the store password for private keys too.
+/// Loads the pgwire listener's PEM certificate chain and private key; the runtime reads no Java keystore.
+/// The key file is private input: a regular file no group or other user can read.
 /// Returned TLS configuration retains its memory reservation until every listener releases it.
-pub fn load(settings: &KeyStoreSettings, memory: &Arc<MemoryBudget>) -> Result<Arc<rustls::ServerConfig>> {
-    let file = File::open(&settings.path).map_err(invalid)?;
-    let length = file.metadata().map_err(invalid)?.len();
-    if length > MAX_KEYSTORE_BYTES { return Err(invalid("TLS keystore exceeds 16 MiB")); }
-    let reservation = memory.reserve(KeyStore::allocation_bound_with_passwords(length as usize, Some(settings.password.expose()), None).map_err(invalid)?)?;
-    let mut bytes = Zeroizing::new(Vec::with_capacity(length as usize + 1));
-    file.take(length + 1).read_to_end(&mut bytes).map_err(invalid)?;
-    if bytes.len() as u64 != length { return Err(invalid("TLS keystore changed while loading")); }
-    let store = KeyStore::decode(&bytes, StoreFormat::Java, StoreUse::Identity, Some(settings.password.expose()), None, reservation).map_err(invalid)?;
+/// - Errors: `rtdb.server/invalid-tls-identity` for missing or oversized material, or a key that does not match its
+///   certificate; `rtdb.server/private-input` for a key file that is not a regular file or that group or others can
+///   read; `rtdb.tls/invalid-pem` for material that is not PEM.
+pub fn load(settings: &PemIdentitySettings, memory: &Arc<MemoryBudget>) -> Result<Arc<rustls::ServerConfig>> {
+    let certificate_bytes = file_length(&settings.certificate, MAX_CERTIFICATE_BYTES)?;
+    let key_bytes = file_length(&settings.private_key, MAX_PRIVATE_KEY_BYTES)?;
+    // The encoded files, their decoded DER and the provider's key object, held while the listeners run.
+    let reservation = memory.reserve(2 * (certificate_bytes + key_bytes) + 65_536)?;
+    let certificate = read_bounded(&settings.certificate, certificate_bytes)?;
+    let key = Zeroizing::new(read_private_input(&settings.private_key, key_bytes)?);
+    let (chain, key) = rtdb_tls::pem::identity(&certificate, &key)?;
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let keys = store.identities().iter().map(|identity| {
-        let certificates = identity.certificates().iter().cloned().map(CertificateDer::from).collect();
-        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(identity.private_key_pkcs8().to_vec()));
-        CertifiedKey::from_der(certificates, key, &provider).map(Arc::new).map_err(invalid)
-    }).collect::<Result<Vec<_>>>()?;
-    let configuration = rustls::ServerConfig::builder_with_provider(provider).with_safe_default_protocol_versions().map_err(invalid)?
-        .with_no_client_auth().with_cert_resolver(Arc::new(KeyResolver { keys, _reservation: store.reservation() }));
+    let key = CertifiedKey::from_der(chain, key, &provider).map(Arc::new).map_err(|error| invalid_identity(error.to_string()))?;
+    let configuration = rustls::ServerConfig::builder_with_provider(provider).with_safe_default_protocol_versions()
+        .map_err(|error| invalid_identity(error.to_string()))?
+        .with_no_client_auth().with_cert_resolver(Arc::new(ChargedIdentity { key, _reservation: reservation }));
     Ok(Arc::new(configuration))
 }
+
+/// The length of the regular file at `path`, refused above `limit`.
+fn file_length(path: &Path, limit: usize) -> Result<usize> {
+    let metadata = std::fs::metadata(path).map_err(|error| invalid_identity(format!("Read TLS material {}: {error}", path.display())))?;
+    if !metadata.is_file() || metadata.len() > limit as u64 {
+        return Err(invalid_identity(format!("TLS material {} must be a regular file of at most {limit} bytes", path.display())));
+    }
+    Ok(metadata.len() as usize)
+}
+
+/// Reads at most `limit` bytes of public TLS material, refusing a file that grew past its admitted length.
+fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(limit + 1);
+    File::open(path).and_then(|file| file.take(limit as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|error| invalid_identity(format!("Read TLS material {}: {error}", path.display())))?;
+    if bytes.len() > limit {
+        return Err(invalid_identity(format!("TLS material {} changed while loading", path.display())));
+    }
+    Ok(bytes)
+}
+
 pub fn from_pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::ServerConfig> {
     pem_server(certificate, private_key, None)
 }
 
 pub fn pool_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::ServerConfig> {
-    let (chain, key) = pem_identity(certificate, private_key)?;
+    let (chain, key) = rtdb_tls::pem::identity(certificate, private_key)?;
     pool_identity_of(chain, key)
 }
 
@@ -49,17 +71,8 @@ pub(crate) fn pool_identity_of(chain: Vec<CertificateDer<'static>>, key: Private
 fn pem_server(
     certificate: &[u8], private_key: &[u8], verifier: Option<Arc<dyn rustls::server::danger::ClientCertVerifier>>,
 ) -> Result<rustls::ServerConfig> {
-    let (chain, key) = pem_identity(certificate, private_key)?;
+    let (chain, key) = rtdb_tls::pem::identity(certificate, private_key)?;
     server(chain, key, verifier)
-}
-
-fn pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
-    let chain = CertificateDer::pem_slice_iter(certificate)
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|_| invalid_identity("Invalid TLS certificate PEM".to_owned()))?;
-    let key = PrivateKeyDer::from_pem_slice(private_key)
-        .map_err(|_| invalid_identity("Invalid TLS private key PEM".to_owned()))?;
-    Ok((chain, key))
 }
 
 fn server(
@@ -80,17 +93,14 @@ fn server(
 
 fn invalid_identity(message: String) -> Anomaly { Anomaly::incorrect("rtdb.server/invalid-tls-identity", message) }
 
-struct KeyResolver { keys: Vec<Arc<CertifiedKey>>, _reservation: Arc<MemoryReservation> }
-impl std::fmt::Debug for KeyResolver {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.debug_struct("KeyResolver").field("identities", &self.keys.len()).finish() }
+/// The listener's one identity, holding the memory charge for its material.
+struct ChargedIdentity { key: Arc<CertifiedKey>, _reservation: Arc<MemoryReservation> }
+impl std::fmt::Debug for ChargedIdentity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.debug_struct("ChargedIdentity").finish_non_exhaustive() }
 }
-impl ResolvesServerCert for KeyResolver {
-    fn resolve(&self, hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
-        self.keys.iter().find(|key| key.key.choose_scheme(hello.signature_schemes()).is_some()).cloned()
-    }
+impl ResolvesServerCert for ChargedIdentity {
+    fn resolve(&self, _hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> { Some(Arc::clone(&self.key)) }
 }
-
-fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.server/invalid-tls-keystore", error.to_string()) }
 
 /// The TLS identity a private Flight listener serves from `directory`'s `certificate.pem` and `key.pem`.
 pub(crate) fn private_flight_tls(directory: &std::path::Path) -> Result<rustls::ServerConfig> {

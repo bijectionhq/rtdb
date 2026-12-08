@@ -8,6 +8,7 @@
 
 pub mod connect;
 pub mod date_format;
+pub mod java_keystore;
 pub mod keystore;
 pub mod properties;
 

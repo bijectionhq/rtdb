@@ -51,7 +51,7 @@
   "search": {"enabled": true, "threads": true, "writeFormat": true},
   "server": {
     "host": true, "port": true, "readOnlyPort": true, "numThreads": true,
-    "ssl": {"keyStore": true, "keyStorePassword": true}
+    "ssl": {"certificate": true, "privateKey": true}
   },
   "tracer": {
     "enabled": true, "endpoint": true, "serviceName": true, "queryTracing": true, "transactionTracing": true

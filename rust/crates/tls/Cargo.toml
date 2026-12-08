@@ -10,16 +10,14 @@ publish.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-value.workspace = true
-base64.workspace = true
 openssl = { version = "=0.10.81", features = ["vendored"] }
 openssl-sys = "=0.9.117"
 foreign-types = "0.3.2"
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }
-sha1 = "=0.10.6"
-subtle = "2.6.1"
-zeroize = "1.8"
-unicode-normalization.workspace = true
+
+[dev-dependencies]
+rcgen = "=0.14.10"
 
 [lints]
 workspace = true

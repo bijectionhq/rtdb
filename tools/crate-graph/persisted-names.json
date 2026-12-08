@@ -955,7 +955,7 @@
    "rtdb.server/hosted-key-home",
    "rtdb.server/invalid-memory-budget",
    "rtdb.server/invalid-tls-identity",
-   "rtdb.server/invalid-tls-keystore",
+   "rtdb.server/java-keystore",
    "rtdb.server/key-home",
    "rtdb.server/key-home-versioned",
    "rtdb.server/port",
@@ -1015,6 +1015,8 @@
    "rtdb.side-index/duplicate-kind",
    "rtdb.side-index/kind-mismatch",
    "rtdb.side-index/reserved-kind",
+   "rtdb.source-import/invalid-keystore",
+   "rtdb.source-import/unsupported-identifier",
    "rtdb.spatial/cancelled",
    "rtdb.spatial/invalid",
    "rtdb.spatial/invalid-columns",
@@ -1067,9 +1069,8 @@
    "rtdb.temporal/ceiling-size",
    "rtdb.temporal/erased-assertion",
    "rtdb.temporal/history-row-size",
-   "rtdb.tls/invalid-keystore",
+   "rtdb.tls/invalid-pem",
    "rtdb.tls/invalid-tls-config",
-   "rtdb.tls/unsupported-identifier",
    "rtdb.tracing/capacity",
    "rtdb.tracing/decode",
    "rtdb.tracing/export",
@@ -6698,6 +6699,14 @@
     "error.code rtdb/versioned-object"
    ],
    "reason": "rv-l: rtdb/versioned-object left with unit-store/versioned.rs; lineage manifests are one tag-CAS register with no revision to exhaust (Pass L \u00a76 'unit-store/versioned.rs | delete | one tag-CAS Register')"
+  },
+  {
+   "names": [
+    "error.code rtdb.server/invalid-tls-keystore",
+    "error.code rtdb.tls/invalid-keystore",
+    "error.code rtdb.tls/unsupported-identifier"
+   ],
+   "reason": "TLS key material is PEM only (coordinator ruling 2026-12-08): the host's Java keystore loader and its rtdb.server/invalid-tls-keystore code are deleted; the Java keystore decoder moved from rtdb-tls into the offline import tool, so its codes are rtdb.source-import/{invalid-keystore,unsupported-identifier}"
   }
  ]
 }

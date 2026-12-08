@@ -21,10 +21,12 @@ pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 pub use domain_storage::{CloudObjects, DomainObjects, DomainStorageSettings, KeyServiceSettings, KmsKeyArn, PlaintextCacheSettings};
 
 #[derive(Clone, Debug)]
-pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<KeyStoreSettings> }
+pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<PemIdentitySettings> }
 impl Default for PgwireSettings { fn default() -> Self { Self { host: "127.0.0.1".into(), port: 0, read_only_port: -1, connections: 42, ssl: None } } }
+/// `server.ssl`: the pgwire listener's PEM certificate chain, leaf first, and its unencrypted PEM private key.
+/// The runtime reads no Java keystore: `server.ssl.keyStore` is refused `rtdb.server/java-keystore`.
 #[derive(Clone, Debug)]
-pub struct KeyStoreSettings { pub path: PathBuf, pub password: Secret }
+pub struct PemIdentitySettings { pub certificate: PathBuf, pub private_key: PathBuf }
 
 #[derive(Clone, Debug)]
 pub struct FlightSettings {
@@ -177,6 +179,7 @@ impl NodeConfiguration {
         let environment = |name: &str| std::env::var(name).ok();
         let mut value = parse_yaml(text)?;
         reject_retired_compactor_setting(&value)?;
+        reject_java_keystore(&value)?;
         hosted::check(&value)?;
         resolve_env_vars(&mut value, &environment)?;
         let config = Self::from_value(value, &environment, false, wall)?;
@@ -190,6 +193,7 @@ impl NodeConfiguration {
         let environment = |name: &str| std::env::var(name).ok();
         let mut value = parse_yaml(text)?;
         reject_retired_compactor_setting(&value)?;
+        reject_java_keystore(&value)?;
         hosted::check_local(&value)?;
         resolve_env_vars(&mut value, &environment)?;
         let config = Self::from_value(value, &environment, false, wall)?;
@@ -205,6 +209,7 @@ impl NodeConfiguration {
     pub fn from_yaml_with_environment(text: &str, environment: &impl Fn(&str) -> Option<String>, ingest: bool, wall: std::time::SystemTime) -> Result<Self> {
         let mut value = if text.trim().is_empty() { Yaml::Mapping(Default::default()) } else { parse_yaml(text)? };
         reject_retired_compactor_setting(&value)?;
+        reject_java_keystore(&value)?;
         resolve_env_vars(&mut value, environment)?;
         Self::from_value(value, environment, ingest, wall)
     }
@@ -324,6 +329,17 @@ fn reject_retired_compactor_setting(value: &Yaml) -> Result<()> {
     Ok(())
 }
 
+/// `server.ssl.keyStore` and `server.ssl.keyStorePassword` named a JKS or PKCS#12 keystore, which the runtime no longer
+/// reads: refused `rtdb.server/java-keystore` before any other check, so the operator learns to convert it to PEM.
+fn reject_java_keystore(value: &Yaml) -> Result<()> {
+    let ssl = value.get("server").and_then(|server| server.get("ssl"));
+    if let Some(key) = ["keyStore", "keyStorePassword"].into_iter().find(|key| ssl.is_some_and(|ssl| ssl.get(*key).is_some())) {
+        return Err(Anomaly::incorrect("rtdb.server/java-keystore", format!(
+            "server.ssl.{key} names a Java keystore, which the server does not read: convert it offline to PEM and set server.ssl.certificate and server.ssl.privateKey")));
+    }
+    Ok(())
+}
+
 /// Reads an erasure switch from its YAML key, else from its environment variable.
 /// The variable keeps its historical spelling: exactly `1` enables, and `0` or empty disables.
 /// Any other value is rejected rather than read as off, since it once silently meant off and may have been meant as on.
@@ -375,7 +391,7 @@ fn pgwire(value: Yaml) -> Result<PgwireSettings> {
     let connections = positive(fields.integer("numThreads")?.unwrap_or(42) as i64, "numThreads")?;
     let ssl = fields.take_nullable("ssl").map(|value| {
         let mut fields = YamlFields::new(value, "ssl")?;
-        let ssl = KeyStoreSettings { path: fields.required_string("keyStore")?.into(), password: Secret::new(fields.required_string("keyStorePassword")?) };
+        let ssl = PemIdentitySettings { certificate: fields.required_string("certificate")?.into(), private_key: fields.required_string("privateKey")?.into() };
         fields.finish()?;
         Ok::<_, Anomaly>(ssl)
     }).transpose()?;

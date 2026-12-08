@@ -4371,6 +4371,7 @@ name = "rtdb-cell"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "bytes",
  "ciborium",
  "futures",
@@ -5911,6 +5912,8 @@ dependencies = [
 name = "rtdb-source-import"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "openssl",
  "rtdb-budget",
  "rtdb-outbound",
  "rtdb-record-decode",
@@ -5918,10 +5921,12 @@ dependencies = [
  "rtdb-source-kafka",
  "rtdb-source-postgres",
  "rtdb-source-state",
- "rtdb-tls",
  "rtdb-value",
  "serde",
  "serde_json",
+ "sha1 0.10.6",
+ "subtle",
+ "unicode-normalization",
  "zeroize",
 ]
 
@@ -6156,19 +6161,15 @@ dependencies = [
 name = "rtdb-tls"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "foreign-types",
  "openssl",
  "openssl-sys",
+ "rcgen",
  "rtdb-budget",
  "rtdb-crypto",
  "rtdb-value",
  "rustls 0.23.46",
  "rustls-webpki 0.103.17",
- "sha1 0.10.6",
- "subtle",
- "unicode-normalization",
- "zeroize",
 ]
 
 [[package]]
