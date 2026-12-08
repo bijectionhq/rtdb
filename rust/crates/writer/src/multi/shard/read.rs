@@ -307,7 +307,9 @@ impl ShardReader {
 /// A fresh read across several shards (SHARD-v1 §4, E-FD1): the version `v_r` every touched shard answers at.
 ///
 /// Each shard answers [`ShardReader::fresh`]; `v_r` is the highest of their heads, or the client's `basis` when it is
-/// higher, and the read waits until every touched shard is complete through `v_r` (V5). A read of one shard is
+/// higher, and the read waits until every touched shard is complete through `v_r` (V5). It never answers above the
+/// version every touched shard was checked complete through: a real frame a shard applies above it during the wait is
+/// left out of the answer. A read of one shard is
 /// [`ShardReader::fresh`] itself, so at N = 1 nothing more is asked.
 pub async fn fresh_across(readers: &[ShardReader], basis: Option<Version>) -> Result<Version> {
     match readers {
@@ -319,8 +321,12 @@ pub async fn fresh_across(readers: &[ShardReader], basis: Option<Version>) -> Re
             // through it and answers at the last real version, never at the marker's.
             let marker = basis.filter(|basis| readers.iter().any(|reader| reader.is_marker(*basis)));
             let v_r = heads.into_iter().chain(basis.filter(|basis| Some(*basis) != marker)).max().unwrap_or(Version(0));
-            futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(marker.unwrap_or(v_r).max(v_r)))).await?;
-            Ok(readers.iter().map(ShardReader::real).filter(|_| marker.is_some()).fold(v_r, Version::max))
+            let checked = marker.unwrap_or(v_r).max(v_r);
+            futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(checked))).await?;
+            // A shard may have applied a real frame above `checked` during the wait: no other shard was checked complete
+            // through it, so only a real version at or below `checked` can be the answer (V5). Such a version is never a
+            // marker's, and `v_r` is the floor.
+            Ok(readers.iter().map(ShardReader::real).filter(|real| marker.is_some() && *real <= checked).fold(v_r, Version::max))
         }
     }
 }

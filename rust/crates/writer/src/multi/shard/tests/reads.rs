@@ -194,6 +194,31 @@ async fn a_fresh_read_on_an_idle_shard_that_covered_its_stream_with_a_marker_ans
     assert_eq!(at_basis, at, "a basis that is the marker's answers at the last real version below it");
 }
 
+/// A fresh read across shards at a marker basis answers at or below the version every touched shard was checked
+/// complete through (V5): a real frame a shard applies above the marker while the read waits is left out of the answer.
+/// The answer is a real version, never the marker's, and every shard is complete through it.
+#[tokio::test]
+async fn a_fresh_read_across_shards_never_answers_above_the_version_it_checked_complete() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let mut a = database.writer(ShardId(1), 1).await;
+    let mut b = database.writer(ShardId(2), 1).await;
+    let ten = Version(version(&a.transact(&[delete(b"ten", ONE)]).await[0]));
+    assert!(b.mark_idle().await.unwrap(), "B lags A's write and covers its stream");
+    let marker = database.home.stream_head(ShardId(2)).expect("B's stream holds its marker");
+    let readers = [a.reader().clone(), b.reader().clone()];
+    let read = fresh_across(&readers, Some(marker));
+    // A writes a real frame above the marker while the read runs.
+    let write = async { a.transact(&[delete(b"later", ONE)]).await };
+    let (at, write) = tokio::join!(read, write);
+    let (at, later) = (at.unwrap(), Version(version(&write[0])));
+    assert!(at >= ten && !database.home.is_marker(at), "a real version at or above A's first write, never the marker's");
+    assert!(at < marker || at == later, "above the marker only where the read had checked every shard through that frame");
+    for shard in [ShardId(1), ShardId(2)] {
+        assert!(database.home.completeness(shard, at).await.unwrap(), "every touched shard is complete through the answer");
+    }
+}
+
 /// A reported time never exceeds what a follower can prove (SHARD-v1 §13 A7): the version every touched shard holds a
 /// frame of its stream at or above, a marker's included, bounds it; and a basis that is a marker's maps to a real version.
 #[tokio::test]
