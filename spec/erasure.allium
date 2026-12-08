@@ -146,6 +146,9 @@ rule EraseByUnit {
     -- Each erased version is first copied to sys.held under the erase's hold, carrying the hold's unit.
     -- A reached row whose version visible at the batch carries an erased unit reads as absent at the batch, and its row
     -- deadlines clear.
+    -- No database class is exempt: in a ledger database, which is never forked and so is its own family root, an erase of
+    -- the unit a key row wraps reaches every version of that row in all history, and its purge punctures the log every
+    -- keeper replica holds and judges every backup pin, as in any data database.
     when: TypedUnitsErased(submit)
     ensures:
         submit.applied = true

@@ -40,6 +40,10 @@ entity SegmentLog {
     terminal_sealed: Boolean
     quarantined: Boolean
     appended_by_epoch: Map<history/LogPosition, WriterEpoch>
+    -- The database was created of class ledger (control-plane.allium DatabaseClass).
+    ledger: Boolean
+    -- Some keeper or zone of a segment of this log also holds a segment of a data database of the cell.
+    members_shared_with_data: Boolean
 
     invariant SingleWriterEpochAtOrderPoint {
         -- RTDB's sole write fence: at most one writer epoch appends at any log order point.
@@ -50,6 +54,12 @@ entity SegmentLog {
     invariant RestorableFloorMonotonic {
         -- The published restorable floor never decreases.
         restorable_floor.value >= 0
+    }
+
+    invariant LedgerReplicasApartFromData {
+        -- A ledger database's synchronous replicas, the keepers of its segments, lie in a failure domain no data database's segment uses, so one domain's loss cannot take both the ledger and the data it guards.
+        -- Owed: Logkeeper's keeper placement ranks the cell's whole keeper set per segment and takes no class input; until it partitions keepers by class and RTDB's log tier passes the ledger class when it opens a ledger segment, this invariant is unenforced.
+        ledger implies not members_shared_with_data
     }
 
     invariant SealSignedBySegmentKey {
