@@ -435,6 +435,41 @@ pub struct ForkSource {
     pub cut: rtdb_store::directory::registers::terminal::TerminalCut,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServingScope {
+    pub r#ref: ScopeRef,
+    pub pool: Pool,
+    pub cell: Cell,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreReceipt {
+    pub predecessor: ServingScope,
+    pub successor: ServingScope,
+    pub restored: Option<RestoredCut>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoredCut {
+    pub mark: crate::lifecycle::restore_points::RestoreMark,
+    pub source_through: u64,
+    pub source_root: [u8; 32],
+    pub proof: rtdb_history::lineage::restore::RestoreCutProof,
+    pub marker: rtdb_history::lineage::restore::RestoredCutSeal,
+}
+
+/// The reserved fork's parent, cut, optional filter and birth feed key checked by `DiscardFork`
+/// against the reservation before retiring or dropping the child.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkDiscardTarget {
+    pub parent: Db,
+    pub cut: rtdb_store::directory::registers::terminal::TerminalCut,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<rtdb_history::lineage::ForkFilter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feed_key: Vec<u8>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkDiscard {
     pub reservation: [u8; 32],
@@ -953,6 +988,8 @@ pub enum LifecycleOutcome {
         writer_epoch: u64,
         kept: Option<Db>,
         marker_position: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        receipt: Option<Box<RestoreReceipt>>,
     },
     Suspended {
         identity: SuspensionId,

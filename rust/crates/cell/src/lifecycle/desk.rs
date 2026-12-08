@@ -27,8 +27,8 @@ use sha2::{Digest, Sha256};
 use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::name::DatabaseName;
 use crate::records::{
-    ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDisposition, ForkName, HistoryPolicy,
-    LifecycleOutcome, ReceiptKey, ReceiptRecord, TerminalSealEvidenceRecord,
+    ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkName, ForkSource,
+    HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord, TerminalSealEvidenceRecord,
 };
 use rtdb_format::census::CensusRegister;
 use rtdb_history::lineage::ForkFilter;
@@ -152,6 +152,7 @@ pub enum LifecycleRequest {
         pool: Pool,
         db: Db,
         order: ForkDiscard,
+        target: ForkDiscardTarget,
     },
     Drop {
         name: DatabaseName,
@@ -379,9 +380,10 @@ impl LifecycleRequest {
                 h.update(planned.0.as_bytes());
                 window(&mut h, *history_window);
             }
-            Self::DiscardFork { db, order, .. } => {
+            Self::DiscardFork { db, order, target, .. } => {
                 h.update(db.0.as_bytes());
                 json(&mut h, order)?;
+                json(&mut h, target)?;
             }
             Self::Drop { db, record, scope, .. } => {
                 h.update(db.0.as_bytes());
@@ -514,9 +516,16 @@ pub enum LifecycleAct {
         expires_at: Millis,
     },
     Attach { name: DatabaseName, db: Db },
-    DiscardFork { child: Db, order: ForkDiscard },
+    DiscardFork { child: Db, order: ForkDiscard, target: ForkDiscardTarget },
     Drop { name: DatabaseName, db: Db, record: DropRecord, scope: DropScope },
-    Restore { name: DatabaseName, db: Db, target_position: u64, keep_as: Option<(DatabaseName, Db)>, window: Duration },
+    Restore {
+        name: DatabaseName,
+        db: Db,
+        target_position: u64,
+        keep_as: Option<(DatabaseName, Db)>,
+        window: Duration,
+        retry_digest: [u8; 32],
+    },
     Suspend { name: DatabaseName, db: Db, identity: SuspensionId },
     Resume { name: DatabaseName, db: Db, expected_head: ExpectedHead },
     /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
@@ -744,7 +753,32 @@ impl LifecycleDesk {
                 }
             }
             LifecycleRequest::Attach { child, name, .. } => LifecycleAct::Attach { name: name.clone(), db: *child },
-            LifecycleRequest::DiscardFork { db, order, .. } => LifecycleAct::DiscardFork { child: *db, order: *order },
+            LifecycleRequest::DiscardFork { db, order, target, .. } => {
+                if target.parent == *db {
+                    return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
+                }
+                if let Some(filter) = &target.filter {
+                    super::admit_fork_filter(filter)?;
+                    if target.cut.time_micros.is_none() {
+                        return Err(Anomaly::incorrect(
+                            "rtdb.multi/fork-evidence",
+                            "A filtered fork requires an exact cut time",
+                        ));
+                    }
+                }
+                let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, db.0);
+                let expected_source = ForkSource { parent: target.parent, cut: target.cut };
+                if let Some(named) = self.records.named(&self.cell, *db).await?.map(|tagged| tagged.value)
+                    && (named.feed_key != expected_feed_key || named.fork_source != Some(expected_source))
+                {
+                    return Err(Anomaly::new(
+                        AnomalyCategory::Conflict,
+                        "rtdb.multi/fork-disposition",
+                        "The disposal names another fork reservation",
+                    ));
+                }
+                LifecycleAct::DiscardFork { child: *db, order: *order, target: target.clone() }
+            }
             LifecycleRequest::EditHistoryWindow { name, db, window, .. } => {
                 self.policy.check(*window)?;
                 LifecycleAct::EditHistoryWindow { name: name.clone(), db: *db, window: *window }
@@ -760,6 +794,7 @@ impl LifecycleDesk {
                     target_position: *target_position,
                     keep_as: keep_as.clone(),
                     window,
+                    retry_digest: fingerprint,
                 }
             }
             LifecycleRequest::Suspend { name, db, identity, .. } => {

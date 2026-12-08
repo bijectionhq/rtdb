@@ -156,6 +156,14 @@ fn not_parked(db: Db) -> Anomaly {
         format!("{db} is not parked; its writer parks it before it ends"))
 }
 
+/// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,
+/// or a head already exists for it (so its discard verifies the birth and ends it by drop).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RetireOutcome {
+    Unborn(Vec<u8>),
+    Occupied,
+}
+
 /// Passive head-register authority of one pool node (Pass C §3.2: the acting node owns head
 /// authority).
 pub struct PoolHeads {
@@ -346,19 +354,29 @@ impl PoolHeads {
     }
 
     /// Retires `child`, a reserved fork never born, by the keepers' create-only fence keyed by its
-    /// reserved feed key and `order`, answering the fence receipt's bytes. A retry answers the same
-    /// receipt; a child that was born is not retired here (its discard ends it by drop).
-    pub async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>> {
+    /// reserved feed key and `order`, answering [`RetireOutcome::Unborn`] with the fence receipt's
+    /// bytes, or [`RetireOutcome::Occupied`] when `child` was already born (so its discard verifies
+    /// its birth and ends it by drop).
+    pub async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome> {
         let named = self.records.named(&self.cell, child).await?.ok_or_else(fork_conflict)?.value;
+        if named.feed_key != expected_feed_key {
+            return Err(fork_conflict());
+        }
         let feed_key = FeedKey::new(named.feed_key).ok_or_else(fork_conflict)?;
         let log = self.log(child);
         let retirement =
             RetireUnborn { child: log.db.clone(), feed_key, reservation: order.reservation, decision: order.decision };
         match log.heads.retire_unborn(retirement.clone()).await.map_err(rtdb_log::write_error)? {
-            RetireUnbornOutcome::RetiredUnborn(receipt) if receipt == retirement.receipt() => Ok(receipt.bytes()),
+            RetireUnbornOutcome::RetiredUnborn(receipt) if receipt == retirement.receipt() => {
+                Ok(RetireOutcome::Unborn(receipt.bytes()))
+            }
             RetireUnbornOutcome::RetiredUnborn(_) => Err(fork_conflict()),
-            RetireUnbornOutcome::Occupied(_) => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/fork-disposition",
-                format!("{child} was born; its discard ends it by drop"))),
+            RetireUnbornOutcome::Occupied(record) => {
+                if record.db != log.db || record.feed_key != retirement.feed_key {
+                    return Err(fork_conflict());
+                }
+                Ok(RetireOutcome::Occupied)
+            }
         }
     }
 

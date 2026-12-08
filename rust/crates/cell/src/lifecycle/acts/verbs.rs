@@ -25,9 +25,11 @@ use crate::lifecycle::admit_fork_filter;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
 use crate::name::DatabaseName;
 use crate::records::{
-    ControlFamily, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, LifecycleOutcome,
-    NamedRecord, RouteClaim, TerminalSealEvidenceRecord,
+    ControlFamily, DatabaseClass, DiscardedBirth, DropRecord, ForkDiscard, ForkDiscardFence, ForkDiscardTarget,
+    ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, RestoreReceipt, RouteClaim, ScopeRef, ServingScope,
+    TerminalSealEvidenceRecord,
 };
+use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::lifecycle::seats::{QUARANTINE_EVIDENCE, SeatKind};
 use crate::residency::{Tenancy, TenancyState};
 use crate::standing::{Service, Standing, StandingEvent, TerminalDecision};
@@ -42,6 +44,14 @@ fn quarantined_during(verb: &str) -> Anomaly {
 
 fn ended(db: Db) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/standing-state", format!("{db} has ended"))
+}
+
+fn discard_fence_bytes(fence: &ForkDiscardFence) -> Result<Vec<u8>> {
+    match fence {
+        ForkDiscardFence::Unborn(bytes) => Ok(bytes.clone()),
+        born @ ForkDiscardFence::Born { .. } => serde_json::to_vec(born)
+            .map_err(|error| Anomaly::fault("rtdb.multi/fork-discard-receipt", error.to_string())),
+    }
 }
 
 fn birth_conflict(db: Db) -> Anomaly {
@@ -77,10 +87,10 @@ impl LifecycleActs {
                 self.prepare_fork(child, PreparedFork { parent, cut, evidence, filter, feed_key, window, expires_at }).await
             }
             LifecycleAct::Attach { name, db } => self.attach(db, &name).await,
-            LifecycleAct::DiscardFork { child, order } => self.discard_fork(child, order).await,
+            LifecycleAct::DiscardFork { child, order, target } => self.discard_fork(child, order, target).await,
             LifecycleAct::Drop { name, db, record, scope } => self.drop_database(db, &name, record, scope).await,
-            LifecycleAct::Restore { db, target_position, keep_as, window, .. } => {
-                self.restore(db, target_position, keep_as, window).await
+            LifecycleAct::Restore { db, target_position, keep_as, window, retry_digest, .. } => {
+                self.restore(db, target_position, keep_as, window, retry_digest).await
             }
             LifecycleAct::Suspend { db, identity, .. } => {
                 let parked = self.heads.derive(db, Disposition::Parked).await?;
@@ -364,35 +374,96 @@ impl LifecycleActs {
         })
     }
 
-    /// Discards a reserved fork that was never attached: retires the unborn child under its turn
-    /// and records the discard with the keepers' fence, create-only, before answering.
-    pub async fn discard_fork(&self, child: Db, order: ForkDiscard) -> Result<LifecycleOutcome> {
+    /// Discards a reserved fork that was never attached: verifies `(parent, cut, filter, feed_key)`
+    /// against the child's reservation, rejects if `Attach` already owns it, retires an unborn child
+    /// (or verifies the birth and ends a born child by drop) under its turn, and records the discard
+    /// fence before answering.
+    pub async fn discard_fork(
+        &self,
+        child: Db,
+        order: ForkDiscard,
+        target: ForkDiscardTarget,
+    ) -> Result<LifecycleOutcome> {
+        if target.parent == child {
+            return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
+        }
+        if let Some(filter) = &target.filter {
+            admit_fork_filter(filter)?;
+            if target.cut.time_micros.is_none() {
+                return Err(Anomaly::incorrect(
+                    "rtdb.multi/fork-evidence",
+                    "A filtered fork requires an exact cut time",
+                ));
+            }
+        }
         let discarded = {
             let tenancy = self.residency.tenancy(child);
             let _turn = tenancy.lock_turn().await;
-            self.discard_under_turn(child, order).await
+            self.discard_under_turn(child, order, &target).await
         };
         self.residency.prune_if_released(child);
         discarded
     }
 
-    async fn discard_under_turn(&self, child: Db, order: ForkDiscard) -> Result<LifecycleOutcome> {
+    async fn discard_under_turn(
+        &self,
+        child: Db,
+        order: ForkDiscard,
+        target: &ForkDiscardTarget,
+    ) -> Result<LifecycleOutcome> {
+        let conflict = || {
+            Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/fork-disposition",
+                format!("{child}: the disposal names another fork reservation"),
+            )
+        };
+        let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
+        let expected_source = ForkSource { parent: target.parent, cut: target.cut };
+        let named = NamedRecord {
+            feed_key: expected_feed_key.clone(),
+            fork_source: Some(expected_source),
+            ..NamedRecord::new(child.to_string())
+        };
+        match self.records.create_named(&self.cell, child, &named).await? {
+            PutOutcome::Applied(_) => {}
+            PutOutcome::Conflict => {
+                let recorded = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
+                if recorded.as_ref().is_none_or(|record| {
+                    record.feed_key != expected_feed_key || record.fork_source != Some(expected_source)
+                }) {
+                    return Err(conflict());
+                }
+            }
+        }
+
         let observed = self.records.fork_disposition(&self.pool, child).await?;
-        let fence_bytes = match observed.as_ref().map(|tagged| &tagged.value) {
-            Some(ForkDisposition::Discarded { order: recorded, fence: ForkDiscardFence::Unborn(bytes) })
-                if *recorded == order => bytes.clone(),
-            Some(ForkDisposition::Attached { .. } | ForkDisposition::Discarded { .. }) => {
+        let (prior_tag, known_fence) = match observed.as_ref().map(|tagged| &tagged.value) {
+            Some(ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) => {
                 return Err(Anomaly::new(
                     AnomalyCategory::Conflict,
-                    "rtdb.multi/fork-disposition",
-                    format!("{child}'s fork was already settled otherwise"),
+                    "rtdb.multi/fork-attach-selected",
+                    "Attach owns the reserved fork",
                 ));
             }
-            _ => {
-                let bytes = self.heads.retire_unborn(child, order).await?;
-                let next = ForkDisposition::Discarded { order, fence: ForkDiscardFence::Unborn(bytes.clone()) };
-                match self.records.put_fork_disposition(&self.pool, child, observed.as_ref().map(|tagged| &tagged.tag), &next).await? {
-                    PutOutcome::Applied(_) => bytes,
+            Some(ForkDisposition::Discarded { order: recorded, fence }) if *recorded == order => {
+                self.heads.run_hygiene(child).await?;
+                return Ok(LifecycleOutcome::ForkDiscarded {
+                    child,
+                    pool: self.pool.clone(),
+                    fence_bytes: discard_fence_bytes(fence)?,
+                });
+            }
+            Some(ForkDisposition::Discarding { order: recorded, fence }) if *recorded == order => {
+                (observed.as_ref().map(|t| t.tag.clone()), fence.clone())
+            }
+            Some(ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. }) => {
+                return Err(conflict());
+            }
+            None => {
+                let claim = ForkDisposition::Discarding { order, fence: None };
+                match self.records.put_fork_disposition(&self.pool, child, None, &claim).await? {
+                    PutOutcome::Applied(tag) => (Some(tag), None),
                     PutOutcome::Conflict => {
                         return Err(Anomaly::new(
                             AnomalyCategory::Busy,
@@ -403,8 +474,71 @@ impl LifecycleActs {
                 }
             }
         };
+
+        let fence = match known_fence {
+            Some(fence) => fence,
+            None => match self.heads.retire_unborn(child, order, &expected_feed_key).await? {
+                RetireOutcome::Unborn(bytes) => ForkDiscardFence::Unborn(bytes),
+                RetireOutcome::Occupied => {
+                    let prior_birth = self.heads.verify_discard_birth(child, target).await?;
+                    let (version, lsn, current) = self.heads.read_standing(child).await?;
+                    let dropped_set = self.heads.derive(child, Disposition::Ended(EndDisposition::Dropped)).await?;
+                    let (end_version, end_position) = match current {
+                        Standing::Ended(TerminalDecision::Dropped { end_position }) => (version, end_position),
+                        Standing::Ended(_) => return Err(conflict()),
+                        Standing::Live { .. } => {
+                            let decision = TerminalDecision::Dropped { end_position: lsn };
+                            current.step(StandingEvent::End(decision.clone())).map_err(|r| r.into_anomaly())?;
+                            let standing = self.heads.derive(child, self.standing_disposition(child)).await?;
+                            let plan = SealPlan::for_drop(
+                                &standing,
+                                dropped_set,
+                                SealOp::End { expected_version: version, decision },
+                                version + 1,
+                                lsn,
+                            );
+                            let tenancy = self.residency.tenancy(child);
+                            match self.execute_seal_plan_locked(child, &tenancy, plan, Vec::new()).await? {
+                                SealOutcome::Sealed { version: v, lsn: pos, .. } => (v, pos),
+                                SealOutcome::Equivocated(_) => return Err(quarantined_during("fork discard")),
+                            }
+                        }
+                    };
+                    let birth = match prior_birth {
+                        Some(bytes) => DiscardedBirth::Sealed(bytes),
+                        None if end_position == target.cut.position => DiscardedBirth::EndedBeforeSeal,
+                        None => return Err(conflict()),
+                    };
+                    ForkDiscardFence::Born {
+                        head_version: end_version,
+                        position: end_position,
+                        unreadable_by_micros: 0,
+                        birth,
+                    }
+                }
+            },
+        };
+
+        let finished = ForkDisposition::Discarded { order, fence: fence.clone() };
+        match self.records.put_fork_disposition(&self.pool, child, prior_tag.as_ref(), &finished).await? {
+            PutOutcome::Applied(_) => {}
+            PutOutcome::Conflict => {
+                let latest = self.records.fork_disposition(&self.pool, child).await?.map(|t| t.value);
+                if latest != Some(finished) {
+                    return Err(Anomaly::new(
+                        AnomalyCategory::Busy,
+                        "rtdb.multi/fork-disposition",
+                        format!("{child}'s fork disposition moved under the discard; retry"),
+                    ));
+                }
+            }
+        }
         self.heads.run_hygiene(child).await?;
-        Ok(LifecycleOutcome::ForkDiscarded { child, pool: self.pool.clone(), fence_bytes })
+        Ok(LifecycleOutcome::ForkDiscarded {
+            child,
+            pool: self.pool.clone(),
+            fence_bytes: discard_fence_bytes(&fence)?,
+        })
     }
 
     /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
@@ -584,19 +718,39 @@ impl LifecycleActs {
     }
 
     /// Restore: when `keep_as` is named, first forks the current state to it; then restores `db`
-    /// to `target_position`, bracketed by both reports (restore leaves `Cold` with no writer seated).
+    /// to `target_position`, bracketed by both reports (restore leaves `Cold` with no writer seated),
+    /// and carries the recorded [`RestoreReceipt`] (with cut proof and marker seal) in the outcome.
     pub async fn restore(
         &self,
         db: Db,
         target_position: u64,
         keep_as: Option<(DatabaseName, Db)>,
         window: Duration,
+        retry_digest: [u8; 32],
     ) -> Result<LifecycleOutcome> {
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         if let Standing::Ended(_) = current {
             return Err(ended(db));
         }
+        if matches!(current, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                rtdb_value::error::SUSPENDED,
+                format!("{db} is suspended; it restores nothing until it resumes"),
+            ));
+        }
         self.records.require_rebuildable(&self.cell, db).await?;
+        if let Some((recorded_kept, receipt)) = self.heads.recorded_restore(db, retry_digest).await? {
+            let marker_position = receipt.restored.as_ref().map_or(lsn, |cut| cut.mark.at);
+            let writer_epoch = receipt.successor.r#ref.writer_epoch;
+            return Ok(LifecycleOutcome::Restored {
+                database: db,
+                writer_epoch,
+                kept: recorded_kept.or_else(|| keep_as.map(|(_, k)| k)),
+                marker_position,
+                receipt: Some(Box::new(receipt)),
+            });
+        }
         if target_position > lsn {
             return Err(Anomaly::incorrect(
                 "rtdb.multi/restore-target",
@@ -610,18 +764,43 @@ impl LifecycleActs {
             }
             None => None,
         };
+        if target_position == lsn {
+            let epoch = self.heads.head_view(db).await?.map_or(0, |view| view.writer_epoch);
+            let scope = ServingScope {
+                r#ref: ScopeRef { database_id: db, writer_epoch: epoch },
+                pool: self.pool.clone(),
+                cell: self.cell.clone(),
+            };
+            let receipt = RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None };
+            return Ok(LifecycleOutcome::Restored {
+                database: db,
+                writer_epoch: epoch,
+                kept,
+                marker_position: lsn,
+                receipt: Some(Box::new(receipt)),
+            });
+        }
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
         let after = self.heads.derive(db, Disposition::Parked).await?;
         let plan = SealPlan {
             cover: Some(standing.join(&after)),
-            seal: SealOp::Restore { expected_version: version, target_position, next_standing: current },
+            seal: SealOp::Restore { expected_version: version, target_position, next_standing: current, retry_digest, kept },
             exact: after,
             successor_version: version + 1,
             sealed_lsn: target_position,
         };
         match self.execute_seal_plan(db, plan, Vec::new()).await? {
             SealOutcome::Sealed { writer_epoch, lsn: marker_position, .. } => {
-                Ok(LifecycleOutcome::Restored { database: db, writer_epoch, kept, marker_position })
+                let recorded = self.heads.recorded_restore(db, retry_digest).await?;
+                let (kept, receipt, marker_position, writer_epoch) = match recorded {
+                    Some((recorded_kept, receipt)) => {
+                        let pos = receipt.restored.as_ref().map_or(marker_position, |cut| cut.mark.at);
+                        let epoch = receipt.successor.r#ref.writer_epoch;
+                        (recorded_kept.or(kept), Some(Box::new(receipt)), pos, epoch)
+                    }
+                    None => (kept, None, marker_position, writer_epoch),
+                };
+                Ok(LifecycleOutcome::Restored { database: db, writer_epoch, kept, marker_position, receipt })
             }
             SealOutcome::Equivocated(_) => Err(quarantined_during("restore")),
         }

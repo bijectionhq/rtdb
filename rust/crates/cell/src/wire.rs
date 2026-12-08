@@ -252,28 +252,7 @@ pub enum Answered {
     Gone,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ServingScope {
-    pub r#ref: ScopeRef,
-    pub pool: Pool,
-    pub cell: Cell,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RestoreReceipt {
-    pub predecessor: ServingScope,
-    pub successor: ServingScope,
-    pub restored: Option<RestoredCut>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RestoredCut {
-    pub mark: RestoreMark,
-    pub source_through: u64,
-    pub source_root: [u8; 32],
-    pub proof: rtdb_history::lineage::restore::RestoreCutProof,
-    pub marker: rtdb_history::lineage::restore::RestoredCutSeal,
-}
+pub use crate::records::{RestoreReceipt, RestoredCut, ServingScope};
 
 /// A node's answer to an [`Act`]: the outcome; for a restore with `keep_as`, the database that keeps the undone head;
 /// for `RestorePoints`, the points; for a restore, its marker.

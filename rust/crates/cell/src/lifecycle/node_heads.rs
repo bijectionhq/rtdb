@@ -19,12 +19,14 @@ use super::acts::{BindSource, BirthPlan, Born, HeadAuthority, PreparedFork, Seal
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
 use rtdb_store::directory::registers::terminal::TerminalCut;
-use super::pool_heads::PoolHeads;
+use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Rolled, Seats};
 use crate::PoolLogs;
 use crate::decide::Place;
 use crate::due::{Disposition, DueSet};
-use crate::records::{ForkDiscard, QuarantineEvidenceRecord, TerminalSealEvidenceRecord};
+use crate::records::{
+    ForkDiscard, ForkDiscardTarget, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
+};
 use crate::standing::{Standing, TerminalDecision};
 
 /// The node's one injected head port: [`PoolHeads`] and [`Seats`].
@@ -109,9 +111,9 @@ impl HeadAuthority for NodeHeads {
                 };
                 self.heads.end_parked(db, version, &decision).await
             }
-            SealOp::Restore { expected_version, target_position, next_standing } => {
+            SealOp::Restore { expected_version, target_position, next_standing, retry_digest, kept } => {
                 let version = self.parked_version(db, expected_version).await?;
-                let restored = self.seats.restore(db, version, target_position).await?;
+                let restored = self.seats.restore(db, version, target_position, retry_digest, kept).await?;
                 self.with_standing(db, restored, &next_standing).await
             }
             SealOp::Adopt { from_pool, next_standing } => {
@@ -203,8 +205,16 @@ impl HeadAuthority for NodeHeads {
         self.seats.verify_terminal_children(db, evidence, self.pools.as_ref()).await
     }
 
-    async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>> {
-        self.heads.retire_unborn(child, order).await
+    async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
+        self.seats.recorded_restore(db, retry_digest).await
+    }
+
+    async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> {
+        self.seats.verify_discard_birth(child, target).await
+    }
+
+    async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome> {
+        self.heads.retire_unborn(child, order, expected_feed_key).await
     }
 
     /// A declared loss can seal without a fence quorum: one quiet window from the keepers' required limits

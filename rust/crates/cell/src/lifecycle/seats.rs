@@ -53,7 +53,9 @@ use crate::decide::{self, AfterUnknown, Continued, Loss, LossEvidence, Place, Re
 use crate::due::{Disposition, DueSet, EndDisposition};
 use crate::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
-use crate::records::{ControlRecords, ParkedSeal};
+use crate::records::{
+    ControlRecords, ForkDiscardTarget, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
+};
 use crate::registers::Registers;
 use crate::residency::{Residency, TenancyState};
 use crate::standing::{Service, Standing};
@@ -542,9 +544,16 @@ impl Seats {
     // Restore
 
     /// Restores `db`, parked at `version`, to `target_position`: storage rewinds the cold cut and seals the
-    /// restored head (`Cold{R} → Cold{R′}`), recording the scope change under a retry digest fixed by the
-    /// database, the version it replaces and the target, so a retry finds the restore it recorded.
-    pub async fn restore(&self, db: Db, version: u64, target_position: u64) -> Result<SealOutcome> {
+    /// restored head (`Cold{R} → Cold{R′}`), recording the scope change under `retry_digest` (carrying `kept`
+    /// when a pre-restore fork was preserved), so a retry finds the restore and its cut proof.
+    pub async fn restore(
+        &self,
+        db: Db,
+        version: u64,
+        target_position: u64,
+        retry_digest: [u8; 32],
+        kept: Option<Db>,
+    ) -> Result<SealOutcome> {
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         if observed.head.version.0 != version {
             return Err(head_moved(db, format!("expected version {version}, found {}", observed.head.version.0)));
@@ -556,23 +565,130 @@ impl Seats {
         let to = TerminalCut { position: target_position, time_micros };
         let successor_epoch = version.checked_add(1)
             .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-epoch", "The restore head version is exhausted"))?;
-        let retry_digest: [u8; 32] = Sha256::new()
-            .chain_update(b"rtdb.restore/act\0")
-            .chain_update(db.0.as_bytes())
-            .chain_update(version.to_be_bytes())
-            .chain_update(target_position.to_be_bytes())
-            .finalize()
-            .into();
         let scope_change = RestoreScopeChange {
-            database: db.0.into_bytes(), retry_digest, predecessor_epoch: observed.writer_epoch, successor_epoch,
-            pool: self.pool.to_string(), cell: self.cell.to_string(), cut_time_micros: None, proof: None,
-            kept_database: None,
+            database: db.0.into_bytes(),
+            retry_digest,
+            predecessor_epoch: observed.writer_epoch,
+            successor_epoch,
+            pool: self.pool.to_string(),
+            cell: self.cell.to_string(),
+            cut_time_micros: None,
+            proof: None,
+            kept_database: kept.map(|k| k.0.into_bytes()),
         };
         let log = self.log(db);
         let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        let (head, _) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change).await?;
+        let (head, restored) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change).await?;
+        if restored.is_some() {
+            self.reconcile_restored_row_deadlines(db).await?;
+        }
         let after = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: after.writer_epoch })
+    }
+
+    /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`, if
+    /// storage already recorded that restore for `db`.
+    pub async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
+        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
+        let Some(recorded) = reader.recorded_restore(retry_digest).await? else {
+            return Ok(None);
+        };
+        self.reconcile_restored_row_deadlines(db).await?;
+        let restore = recorded.restore;
+        let scope = restore
+            .scope_change
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-scope", "The recorded restore has no scope transition"))?;
+        let scope_db = Db(uuid::Uuid::from_bytes(scope.database));
+        let at = |writer_epoch| ServingScope {
+            r#ref: ScopeRef { database_id: scope_db, writer_epoch },
+            pool: Pool::new(&scope.pool),
+            cell: Cell::new(&scope.cell),
+        };
+        let proof = scope
+            .proof
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-scope", "The recorded restore has no cut evidence"))?;
+        let receipt = RestoreReceipt {
+            predecessor: at(scope.predecessor_epoch),
+            successor: at(scope.successor_epoch),
+            restored: Some(RestoredCut {
+                mark: crate::lifecycle::restore_points::RestoreMark {
+                    cap: restore.position,
+                    at: restore.at,
+                    cap_time_micros: scope.cut_time_micros,
+                },
+                source_through: restore.through,
+                source_root: restore.root,
+                proof,
+                marker: recorded.marker,
+            }),
+        };
+        let kept = scope.kept_database.map(|bytes| Db(uuid::Uuid::from_bytes(bytes)));
+        Ok(Some((kept, receipt)))
+    }
+
+    async fn reconcile_restored_row_deadlines(&self, db: Db) -> Result<()> {
+        let log = self.log(db);
+        let Ok(head) = log.head().await else { return Ok(()) };
+        if let Ok(rtdb_log::deadline::RowDeadlineHead::Open(roots)) = log.read_row_deadline_head(&head).await {
+            crate::due_runner::row_deadlines::reconcile_restored(
+                &self.registers,
+                &self.pool,
+                db,
+                roots,
+                self.node.as_str(),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Checks a born fork child's signed birth (if present) against the discard's `(parent, cut, filter,
+    /// feed_key)`. Returns the signed birth bytes when present and verified, `None` when the child ended
+    /// before sealing a birth.
+    pub async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> {
+        let conflict = || {
+            Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/fork-disposition",
+                "The disposal names another fork reservation",
+            )
+        };
+        let log = self.log(child);
+        let expected_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
+        let feed_key = logkeeper_contract::FeedKey::new(expected_key).ok_or_else(conflict)?;
+        if let Some(bytes) = self.fork_birth(child).await? {
+            let birth = rtdb_log::sealed_frame::SealedBirth::decode(&bytes)?;
+            let point = birth.branch().ok_or_else(conflict)?;
+            if birth.witness.genesis.db != log.db
+                || birth.witness.genesis.feed_key != feed_key
+                || point.cut.basis.database.0 != target.parent.0.into_bytes()
+                || point.cut.basis.version.0 != target.cut.position
+                || point.time_micros() != target.cut.time_micros
+                || point.filter.is_some() != target.filter.is_some()
+            {
+                return Err(conflict());
+            }
+            return Ok(Some(bytes));
+        }
+        if let Some(observed) = self.observe(child).await? {
+            let basis = match &observed.head.value {
+                Head::Cold(image) => Some(&image.basis),
+                Head::Hot { genesis, .. } => match &genesis.predecessor {
+                    Predecessor::Root { basis, .. } => Some(basis),
+                    Predecessor::Empty | Predecessor::Checkpoint(_) | Predecessor::Segment { .. } => None,
+                },
+                Head::End { basis, .. } => Some(basis),
+            };
+            let matches_basis = matches!(
+                basis,
+                Some(RootBasis::Fork { parent, cap })
+                    if log_address::database(&parent.db) == target.parent.0 && cap.0 == target.cut.position
+            );
+            if !matches_basis {
+                return Err(conflict());
+            }
+        }
+        Ok(None)
     }
 
     /// The keeper-witnessed system time of `db`'s cut at `position`, from its writer here or its newest root.

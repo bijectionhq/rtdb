@@ -24,11 +24,12 @@ use rtdb_writer::EquivocationReport;
 use crate::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use crate::name::DatabaseName;
 use crate::records::{
-    ControlFamily, ControlRecords, DropRecord, ForkDiscard, LifecycleOutcome, QuarantineEvidenceRecord, RouteClaim,
-    TerminalSealEvidenceRecord,
+    ControlFamily, ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,
+    QuarantineEvidenceRecord, RestoreReceipt, RouteClaim, TerminalSealEvidenceRecord,
 };
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::HeadView;
+use crate::lifecycle::pool_heads::RetireOutcome;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::seats::Rolled;
@@ -115,7 +116,13 @@ pub enum SealOp {
     End { expected_version: u64, decision: TerminalDecision },
     /// Restore the database to `target_position` under `next_standing`: an append under the seated
     /// writer when hot, `Cold{R} -> Cold{R'}` when parked.
-    Restore { expected_version: u64, target_position: u64, next_standing: Standing },
+    Restore {
+        expected_version: u64,
+        target_position: u64,
+        next_standing: Standing,
+        retry_digest: [u8; 32],
+        kept: Option<Db>,
+    },
     /// Adopt into this pool the head a pool move ended in `from_pool`, carrying `next_standing`
     /// (the source's `Live` standing, so a suspension keeps its identity across the move). A
     /// retry finds the head already adopted here and answers it.
@@ -265,8 +272,15 @@ pub trait HeadAuthority: Send + Sync {
     /// Verifies that the successor or ordered filtered split children named in `evidence` were
     /// directly forked from `db` (or `evidence.split_source`) at the exact cut and filter digests.
     async fn verify_terminal_children(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<()>;
-    /// Retires an unborn reserved child, answering the keepers' fence receipt bytes.
-    async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>>;
+    /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`,
+    /// if storage already recorded that restore for `db`.
+    async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>>;
+    /// Checks a born fork child's signed birth (if present) against the discard's `(parent, cut, filter,
+    /// feed_key)` before ending it by drop.
+    async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<Option<Vec<u8>>>;
+    /// Retires an unborn reserved child, answering either the keepers' fence receipt bytes or `Occupied`
+    /// when a head already exists for `child`.
+    async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome>;
     /// Waits out the declared-loss [`QuietWindow`](crate::decide::QuietWindow) built from the keepers'
     /// required limits (never 0 ms).
     async fn await_quiet(&self, db: Db) -> Result<()>;
@@ -681,7 +695,7 @@ mod tests {
                     state.2 = Standing::Ended(decision);
                     self.events.lock().push(format!("end:v{}", state.0));
                 }
-                SealOp::Restore { expected_version, target_position, next_standing } => {
+                SealOp::Restore { expected_version, target_position, next_standing, .. } => {
                     assert_eq!(state.0, expected_version, "restore expected_version mismatch");
                     state.0 += 1;
                     state.1 = target_position;
@@ -817,10 +831,18 @@ mod tests {
             Ok(())
         }
 
-        async fn retire_unborn(&self, child: Db, _order: ForkDiscard) -> Result<Vec<u8>> {
+        async fn recorded_restore(&self, _db: Db, _retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
+            Ok(None)
+        }
+
+        async fn verify_discard_birth(&self, _child: Db, _target: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> {
+            Ok(None)
+        }
+
+        async fn retire_unborn(&self, child: Db, _order: ForkDiscard, _expected_feed_key: &[u8]) -> Result<RetireOutcome> {
             self.retired.lock().push(child);
             self.events.lock().push(format!("retire-unborn:{child}"));
-            Ok(b"fence".to_vec())
+            Ok(RetireOutcome::Unborn(b"fence".to_vec()))
         }
 
         async fn await_quiet(&self, _db: Db) -> Result<()> {
@@ -1193,7 +1215,7 @@ mod tests {
             .await
             .unwrap_err();
         let restore = acts
-            .act(LifecycleAct::Restore { name: name("journal"), db: ledger, target_position: 4, keep_as: None, window })
+            .act(LifecycleAct::Restore { name: name("journal"), db: ledger, target_position: 4, keep_as: None, window, retry_digest: [0; 32] })
             .await
             .unwrap_err();
         let kept = acts
@@ -1203,6 +1225,7 @@ mod tests {
                 target_position: 4,
                 keep_as: Some((name("journal-before"), Db(Uuid::from_u128(27)))),
                 window,
+                retry_digest: [0; 32],
             })
             .await
             .unwrap_err();
@@ -1241,12 +1264,13 @@ mod tests {
                 target_position: 6,
                 keep_as: Some((name("orders-before"), kept)),
                 window: Duration::from_secs(60),
+                retry_digest: [1; 32],
             })
             .await
             .unwrap();
         assert_eq!(
             restored,
-            LifecycleOutcome::Restored { database: parent, writer_epoch: 3, kept: Some(kept), marker_position: 6 }
+            LifecycleOutcome::Restored { database: parent, writer_epoch: 3, kept: Some(kept), marker_position: 6, receipt: None }
         );
         let events = trace.events.lock().clone();
         assert_eq!(
@@ -1259,7 +1283,7 @@ mod tests {
         assert!(matches!(trace.births.lock()[0].1, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p == parent));
 
         let past = acts
-            .act(LifecycleAct::Restore { name: name("orders"), db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60) })
+            .act(LifecycleAct::Restore { name: name("orders"), db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60), retry_digest: [2; 32] })
             .await
             .unwrap_err();
         assert_eq!(past.code, "rtdb.multi/restore-target");
@@ -1505,9 +1529,16 @@ mod tests {
         let child = Db(Uuid::from_u128(80));
         let order = ForkDiscard { reservation: [1; 32], decision: [2; 32] };
 
-        let discarded = acts.act(LifecycleAct::DiscardFork { child, order }).await.unwrap();
+        let target = ForkDiscardTarget {
+            parent: Db(Uuid::from_u128(79)),
+            cut: TerminalCut { position: 0, time_micros: None },
+            filter: None,
+            feed_key: Vec::new(),
+        };
+
+        let discarded = acts.act(LifecycleAct::DiscardFork { child, order, target: target.clone() }).await.unwrap();
         assert_eq!(discarded, LifecycleOutcome::ForkDiscarded { child, pool: Pool::new("p1"), fence_bytes: b"fence".to_vec() });
-        assert_eq!(acts.act(LifecycleAct::DiscardFork { child, order }).await.unwrap(), discarded);
+        assert_eq!(acts.act(LifecycleAct::DiscardFork { child, order, target }).await.unwrap(), discarded);
         assert_eq!(*trace.retired.lock(), vec![child], "a retry answers the recorded fence");
         assert!(matches!(
             records.fork_disposition(&Pool::new("p1"), child).await.unwrap().unwrap().value,
