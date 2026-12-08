@@ -10,13 +10,11 @@ use std::sync::Arc;
 use rtdb_fold_persisted::placed_roots::{ColdImage};
 use rtdb_fold_persisted::placed_roots::ParentRoots;
 use rtdb_writer::{DomainStorage, WriterHandle};
-use rtdb_store::register::{Cell, Domain, Pool};
+use rtdb_store::register::{Cell, Pool};
 use crate::registers::Registers;
 use crate::membership::Membership;
 use rtdb_identity::{NodeIdentity, PeerPolicy};
 use rtdb_value::error::Result;
-use tokio::net::TcpListener;
-use tokio_util::sync::CancellationToken;
 
 use rtdb_value::coord::DatabaseId;
 
@@ -33,14 +31,6 @@ pub trait WriterDatabases: Send + Sync {
     fn storage(&self) -> &DomainStorage;
     /// The pool's worker list, shared with the format gate; `None` reads one of the agent's own.
     fn workers(&self) -> Option<Arc<MemberWorkers>> { None }
-}
-
-/// Storage's job service, served on the worker's verified listener.
-#[async_trait::async_trait]
-pub trait JobService: Send + Sync {
-    /// The storage domain the jobs are for.
-    fn domain(&self) -> Domain;
-    async fn serve(&self, listener: TcpListener, identity: NodeIdentity, cancellation: CancellationToken) -> Result<()>;
 }
 
 /// A node's databases, built once the serving node is open. Its writers:
@@ -92,15 +82,6 @@ pub fn writer_storage(
         .with_reclaim_registers(registers.shared().clone())
 }
 
-/// A worker's job service: compaction jobs from the pool's writers, over the
-/// worker's verified listener. Only `node` certificates of the cell may send
-/// jobs (OD-SP14). Workers never collect: their role cannot delete, so the
-/// domain's nodes do (`agent::disposal`). When `storage` was opened over the worker's own disk cache, jobs read their
-/// inputs through it and the zone's peers.
-pub fn jobs(storage: DomainStorage) -> Arc<dyn JobService> {
-    Arc::new(Jobs { storage })
-}
-
 struct DomainDatabases {
     storage: DomainStorage,
     workers: Arc<MemberWorkers>,
@@ -125,23 +106,6 @@ impl WriterDatabases for DomainDatabases {
     }
 
     fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }
-}
-
-struct Jobs {
-    storage: DomainStorage,
-}
-
-#[async_trait::async_trait]
-impl JobService for Jobs {
-    fn domain(&self) -> Domain {
-        Domain::new(self.storage.domain().as_str())
-    }
-
-    /// Serves jobs until `cancellation`.
-    async fn serve(&self, listener: TcpListener, identity: NodeIdentity, cancellation: CancellationToken) -> Result<()> {
-        let tls = identity.server_config(PeerPolicy::Pool(identity.scope()))?;
-        self.storage.serve_jobs(listener, tls, cancellation).await
-    }
 }
 
 /// How long a node reuses its pool's worker list before listing `member/` again.

@@ -15,8 +15,6 @@ use rtdb_unit_store::keyrings::{LeaseClock, UnitKeyrings};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
-use tokio::net::TcpListener;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use rtdb_log::segment_log::SegmentLog;
@@ -540,37 +538,6 @@ impl DomainStorage {
     ) -> Result<bool> {
         let chain = self.chain_of(db_id, ancestors).await?;
         rtdb_fold_persisted::ledger::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, planned).await
-    }
-
-    /// Serves the domain's workers' side of the job protocol (`rtdb_maintenance::jobs`) on `listener` until `cancel`.
-    /// `tls` requires and verifies each peer's certificate; every connection is a writer of this domain's databases.
-    pub async fn serve_jobs(
-        &self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken,
-    ) -> Result<()> {
-        let acceptor = tokio_rustls::TlsAcceptor::from(tls);
-        let worker: &dyn rtdb_maintenance::jobs::JobBuilder = self.jobs.as_ref();
-        let mut connections = futures::stream::FuturesUnordered::new();
-        loop {
-            tokio::select! {
-                () = cancel.cancelled() => return Ok(()),
-                Some(()) = futures::StreamExt::next(&mut connections), if !connections.is_empty() => {}
-                accepted = listener.accept() => match accepted {
-                    Ok((stream, peer)) => {
-                        let (acceptor, worker, cancel) = (acceptor.clone(), worker, &cancel);
-                        connections.push(async move {
-                            let served = match acceptor.accept(stream).await {
-                                Ok(mut stream) => rtdb_maintenance::jobs::serve_connection(&mut stream, worker, cancel).await,
-                                Err(error) => Err(rtdb_value::error::Anomaly::incorrect("rtdb.jobs/handshake", error.to_string())),
-                            };
-                            if let Err(error) = served {
-                                tracing::warn!(%peer, code = %error.code, "A job connection ended in error");
-                            }
-                        });
-                    }
-                    Err(error) => tracing::warn!(%error, "A job connection could not be accepted"),
-                },
-            }
-        }
     }
 }
 

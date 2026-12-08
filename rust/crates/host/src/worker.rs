@@ -4,8 +4,8 @@
 //!
 //! This module owns the worker's place in the control plane: its member record under `member/<pool>/` with the
 //! `worker` role, which writers dispatch jobs over (`databases::MemberWorkers`) and the zone's peers read for its disk
-//! cache, refreshed with `expires_at`; and its verified peer listener. The job protocol itself belongs to storage,
-//! behind `JobService`. A worker never collects: its role cannot delete, so the domain's nodes collect
+//! cache, refreshed with `expires_at`; and its verified peer listener, which serves the domain's jobs
+//! (`crate::jobs::serve` over `rtdb_maintenance::jobs::DomainJobs`). A worker never collects: its role cannot delete, so the domain's nodes collect
 //! (`agent::disposal`).
 
 use std::{sync::Arc, time::Duration};
@@ -14,6 +14,7 @@ use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, StatelessD
 use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
 use rtdb_cell::zone_peers;
+use rtdb_identity::PeerPolicy;
 use rtdb_read_tiers::DiskCache;
 use rtdb_store::register::NodeId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -55,7 +56,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             return Err(error);
         }
     };
-    let jobs = rtdb_cell::databases::jobs(domain_storage);
+    let jobs = Arc::clone(domain_storage.jobs());
     let listener = match TcpListener::bind(listen).await.map_err(io) {
         Ok(listener) => listener,
         Err(error) => {
@@ -113,9 +114,9 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             Ok(())
         });
     }
-    driver.spawn(async move {
-        jobs.serve(listener, identity, cancellation).await
-    });
+    // Only `node` certificates of the worker's own pool may send jobs (OD-SP14).
+    let tls = identity.server_config(PeerPolicy::Pool(identity.scope()))?;
+    driver.spawn(async move { crate::jobs::serve(listener, tls, jobs.as_ref(), cancellation).await });
     if let Some(disk) = disk {
         driver.after_stop_with(Box::pin(async move {
             disk.close_and_wait().await;
