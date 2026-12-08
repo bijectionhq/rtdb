@@ -92,26 +92,27 @@ def Slots.terminalAt : Slots → Nat → Option Nat
   | .one, _ => none
   | .framed, version => some (version + 1)
 
-/-- `GrantRequest`. -/
+/-- `GrantRequest`. It carries no lead (retired with e8fb8ba837): every grant assigns its time with no lead bound. -/
 structure Request where
   floor : Int
   time : TimeReq
-  lead : Option Nat
   slots : Slots
 
 /-- `GrantRequest::observed`, the ask of every production caller. -/
 def Request.observed (floor : Int) (terminal : Bool) : Request :=
-  ⟨floor, .observed floor, none, Slots.ofTerminal terminal⟩
+  ⟨floor, .observed floor, Slots.ofTerminal terminal⟩
 
 /-- A request that takes the observed time. -/
 def Observed (request : Request) : Prop :=
   ∃ observation, request.time = .observed observation
 
-/-- `observed_at`: the request, observing its batch's floor. -/
+/-- `observed_at`: the request, observing its batch's floor. The production `TimeReq` has only `Observed` and `Hint`
+(the explicit arm is retired with e8fb8ba837); the reference type's `.explicit`, which no production request builds, is
+kept unchanged here so the map stays total. -/
 def observedAt : TimeReq → Int → TimeReq
   | .observed _, floor => .observed floor
   | .hint hint _, floor => .hint hint floor
-  | .explicit requested _, floor => .explicit requested floor
+  | .explicit requested observation, _ => .explicit requested observation
 
 /-- `Grant`, without its seat: `(v, v + 1?, t)`. -/
 structure Grant where
@@ -191,7 +192,7 @@ def grantOne (line : Line) (coordinates : Coordinates) (gate : Gate) (floor : In
   | none => .error .exhausted
   | some terminal =>
     if gate.passes (terminal.getD version) then .error .passesGlobal else
-    .ok ⟨version, terminal, assign request.lead previous (observedAt request.time floor)⟩
+    .ok ⟨version, terminal, assign none previous (observedAt request.time floor)⟩
 
 /-- `grant_on`'s loop: after a request that is not the batch's last, its version and log position advance by its
 slots. -/
@@ -305,7 +306,7 @@ theorem grantOne_ok {coordinates : Coordinates} {gate : Gate} {floor : Int} {ver
     (one : grantOne .aligned coordinates gate floor version lsn previous request = .ok granted) :
     coordinates.version lsn = some version ∧ granted.version = version ∧
       granted.terminal = request.slots.terminalAt version ∧
-      granted.time = assign request.lead previous (observedAt request.time floor) := by
+      granted.time = assign none previous (observedAt request.time floor) := by
   unfold grantOne at one
   by_cases atLsn : coordinates.version lsn = some version
   · cases found : terminalOf request.slots version with

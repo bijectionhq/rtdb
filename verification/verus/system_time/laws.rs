@@ -5,19 +5,19 @@ verus! {
 
 pub fn no_assignment_uses_the_open_endpoint() {
     let automatic = assign(None, None, TimeReq::Observed(i64::MAX));
-    let explicit = assign(None, None, TimeReq::Explicit { requested: i64::MAX, observed: 0 });
+    let hinted = assign(None, None, TimeReq::Hint { hint: i64::MAX, observed: 0 });
     assert(automatic == Err(TimeRefusal::Exhausted));
-    assert(explicit == Err(TimeRefusal::Exhausted));
+    assert(hinted == Err(TimeRefusal::Exhausted));
 }
 
-pub fn explicit_time_has_an_inclusive_lead_bound() {
-    let admitted = assign(Some(10), Some(90), TimeReq::Explicit { requested: 110, observed: 100 });
-    let too_far = assign(Some(10), Some(90), TimeReq::Explicit { requested: 111, observed: 100 });
-    let tied = assign(Some(10), Some(110), TimeReq::Explicit { requested: 110, observed: 100 });
-    assert(admitted == Ok(110));
-    assert(too_far == Err(TimeRefusal::LeadsTooFar));
-    assert(tied == Err(TimeRefusal::NotAfterPredecessor { predecessor: 110 }));
-}
+// RETIRED with e8fb8ba837 (E:243, explicit client time removed by design): LAW TIME-EXPLICIT-LEAD
+// (`explicit_time_has_an_inclusive_lead_bound`: an explicit time is admitted up to `observed + lead` inclusive, refused
+// `LeadsTooFar` beyond it and `NotAfterPredecessor` at a tie) and its controls `accept_an_explicit_time_beyond_lead` and
+// `admit_an_explicit_tie`. `TimeReq::Explicit` no longer exists, so no request names a time to bound or refuse. The
+// predecessor law survives on the Observed and Hint arms: `assign` steps one tick past the predecessor
+// (`automatic_time`), bound by `a_tied_time_does_not_advance`, `a_stalled_clock_advances_one_tick` and
+// `a_witnessed_time_is_the_least_time_at_the_witness_and_after_the_predecessor`, with the re-pointed control
+// `lose_the_predecessor_time`.
 
 pub fn hints_clamp_before_stepping_past_the_predecessor() {
     let clamped = assign(Some(10), Some(90), TimeReq::Hint { hint: 300, observed: 100 });

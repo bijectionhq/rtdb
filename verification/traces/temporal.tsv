@@ -80557,13 +80557,6 @@ time	10	observed	-	9	0	committed	11
 time	10	hint	30	18	2	committed	20
 time	22	hint	30	18	2	committed	23
 time	10	hint	30	18	-	committed	30
-time	10	explicit	20	18	2	committed	20
-time	10	explicit	21	18	2	aborted	18	lead
-time	20	explicit	20	18	2	aborted	21	predecessor
-time	20	explicit	2000	18	0	aborted	21	lead
-time	-	explicit	9223372036854775806	-9223372036854775808	18446744073709551615	committed	9223372036854775806
 time	9223372036854775805	observed	-	0	0	committed	9223372036854775806
 time	9223372036854775806	observed	-	0	0	refused	exhausted
 time	9223372036854775805	hint	9223372036854775807	0	-	refused	exhausted
-time	9223372036854775805	explicit	9223372036854775807	0	-	aborted	9223372036854775806	exhausted
-time	9223372036854775806	explicit	9223372036854775807	0	-	refused	exhausted

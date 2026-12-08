@@ -12,7 +12,6 @@
   "required_functions": {
     "proof::production::assign": "rust/crates/tx/src/system_time.rs",
     "proof::laws::no_assignment_uses_the_open_endpoint": "verification/verus/system_time/laws.rs",
-    "proof::laws::explicit_time_has_an_inclusive_lead_bound": "verification/verus/system_time/laws.rs",
     "proof::laws::hints_clamp_before_stepping_past_the_predecessor": "verification/verus/system_time/laws.rs",
     "proof::laws::a_tied_time_does_not_advance": "verification/verus/system_time/laws.rs",
     "proof::laws::a_stalled_clock_advances_one_tick": "verification/verus/system_time/laws.rs",
@@ -173,22 +172,6 @@
         }
       ]
     },
-    "accept_an_explicit_time_beyond_lead": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "if requested > supplied_bound(lead, observed) {\n                return Err(TimeRefusal::LeadsTooFar);\n            }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "assign",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "trust_an_unbounded_hint": {
       "mutate": [
         {
@@ -205,44 +188,18 @@
         }
       ]
     },
-    "admit_an_explicit_tie": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "if requested <= predecessor {",
-          "replace": "if requested < predecessor {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "assign",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "assign",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "assign",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "lose_the_predecessor_time": {
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "find": "return Err(TimeRefusal::NotAfterPredecessor { predecessor });",
-          "replace": "return Err(TimeRefusal::NotAfterPredecessor { predecessor: requested });"
+          "find": "Some(last) if !advances(previous, candidate) => last.checked_add(1),",
+          "replace": "Some(last) if false => last.checked_add(1),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "function": "assign",
+          "function": "automatic_time",
           "category": "postcondition not satisfied"
         }
       ]

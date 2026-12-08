@@ -9,8 +9,7 @@ open RTDB.Core.History.Time (TimeReq TimeRefusal bound stepPast finish)
 
 private def request (kind supplied observed : Int) : TimeReq :=
   if kind = 0 then .observed observed
-  else if kind = 1 then .hint supplied observed
-  else .explicit supplied observed
+  else .hint supplied observed
 
 private def result : Except TimeRefusal Int → Int × Int
   | .ok time => (0, time)
@@ -45,19 +44,10 @@ theorem link_assign (bounded : Bool) (allowance : Nat) (hasPrevious : Bool)
     cases bounded <;> cases hasPrevious <;>
       simp [assign, request, RTDB.Core.History.Time.assign, stepPast, step_as_branch, finished, tMin, tMax]
     all_goals split <;> rename_i h <;> (try simp [h])
-  · by_cases hint : kind = 1
-    · subst kind
-      cases bounded <;> cases hasPrevious <;>
-        simp [assign, request, RTDB.Core.History.Time.assign, bound, stepPast, step_as_branch,
-          min_as_branch, finished, tMin, tMax]
-      all_goals split <;> (try simp)
-    · cases bounded <;> cases hasPrevious <;>
-        by_cases advances : previous < supplied <;>
-        by_cases under : supplied ≤ 9223372036854775807 <;>
-        by_cases within : supplied ≤ observed + (allowance : Int) <;>
-        by_cases lo : (-9223372036854775808 : Int) ≤ supplied <;>
-        by_cases hi : supplied < 9223372036854775807 <;>
-        simp [assign, request, RTDB.Core.History.Time.assign, automatic, hint, bound,
-          tMin, tMax, result, finish, advances, under, within, lo, hi, Int.not_lt.mpr, Int.not_le.mpr]
+  · -- every other kind is a hint (the explicit kind is retired with e8fb8ba837)
+    cases bounded <;> cases hasPrevious <;>
+      simp [assign, request, RTDB.Core.History.Time.assign, automatic, bound, stepPast, step_as_branch,
+        min_as_branch, finished, tMin, tMax]
+    all_goals split <;> (try simp)
 
 end RTDB.Link.system_time

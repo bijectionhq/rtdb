@@ -98,6 +98,7 @@ private def timeFields (previous : Option Int) (lead : Option Nat) (request : Ti
   fields "time" ([previous.elim "-" toString, kind, supplied, toString request.observation,
     lead.elim "-" toString] ++ outcome)
 
+/-- The time cases. The seven `explicit` cases are retired with e8fb8ba837 (`TimeReq::Explicit` deleted). -/
 private def timeFixtures : List String :=
   [timeFields none (some 0) (.observed tMin),
     timeFields none none (.observed tMax),
@@ -105,16 +106,9 @@ private def timeFixtures : List String :=
     timeFields (some 10) (some 2) (.hint 30 18),
     timeFields (some 22) (some 2) (.hint 30 18),
     timeFields (some 10) none (.hint 30 18),
-    timeFields (some 10) (some 2) (.explicit 20 18),
-    timeFields (some 10) (some 2) (.explicit 21 18),
-    timeFields (some 20) (some 2) (.explicit 20 18),
-    timeFields (some 20) (some 0) (.explicit 2000 18),
-    timeFields none (some (2 ^ 64 - 1)) (.explicit (tMax - 1) tMin),
     timeFields (some (tMax - 2)) (some 0) (.observed 0),
     timeFields (some (tMax - 1)) (some 0) (.observed 0),
-    timeFields (some (tMax - 2)) none (.hint tMax 0),
-    timeFields (some (tMax - 2)) none (.explicit tMax 0),
-    timeFields (some (tMax - 1)) none (.explicit tMax 0)]
+    timeFields (some (tMax - 2)) none (.hint tMax 0)]
 
 def fixture (pointTraces : Nat := 4096) (rangeTraces : Nat := 1024) : Except String String := do
   let total := pointTraces + rangeTraces

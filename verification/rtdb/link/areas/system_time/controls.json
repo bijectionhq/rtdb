@@ -1,10 +1,10 @@
 [
   {
-    "name": "exclusive_lead",
+    "name": "trust_an_unbounded_hint",
     "theorem": "link_assign",
     "file": "verification/verus/system_time/link_projection.rs",
-    "find": "explicit && bound < requested",
-    "replace": "explicit && bound <= requested"
+    "find": "else if bound < supplied { bound }",
+    "replace": "else if bound < supplied { supplied }"
   },
   {
     "name": "drop_the_upper_endpoint_check",
@@ -16,14 +16,14 @@
   {
     "name": "lean_interprets_a_hint_as_an_explicit_time",
     "theorem": "link_assign",
-    "find": "else if kind = 1 then .hint supplied observed",
-    "replace": "else if kind = 1 then .explicit supplied observed"
+    "find": "else .hint supplied observed",
+    "replace": "else .explicit supplied observed"
   },
   {
     "name": "lose_the_predecessor_time",
     "theorem": "link_assign",
     "file": "verification/verus/system_time/link_projection.rs",
-    "find": "supplied <= previous { (1, previous) }",
-    "replace": "supplied <= previous { (1, supplied) }"
+    "find": "requested <= previous { previous + 1 }",
+    "replace": "requested <= previous { previous }"
   }
 ]
