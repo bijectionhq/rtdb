@@ -10,14 +10,14 @@ use rtdb_columnar::object_keys::published_object_key;
 use rtdb_fold_persisted::{
     HeadState, PartitionState,
     catalog::{BoundedCatalog, CatalogEvent, PageCache, TableCatalog},
-    history::{Restore, ShardPlacement, place_effect},
+    history::{Restore, ShardPlacement},
     live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer},
     history::DbHead, meta::Visibility,
     read::{DatabaseCapture, Read},
 };
 use rtdb_format::{
     event::{StoredEvent, StoredOperation},
-    log_record::shard::{PlaceRange, ShardId},
+    log_record::shard::{PlaceRange, ShardId, ShardRecord},
     trie::TrieConfig,
 };
 use rtdb_query::DatabaseSnapshot;
@@ -68,7 +68,8 @@ pub fn empty_capture(database: [u8; 16]) -> DatabaseCapture {
 
 /// The placement in which shard `shard` owns `ranges` and home the rest, as one placement record at version 1 sets it.
 pub fn placement(ranges: &[PlaceRange], shard: ShardId) -> ShardPlacement {
-    DbHead::genesis([1; 16]).apply(place_effect(ranges, shard, 1, 1)).unwrap().shard_placement().clone()
+    let place = ShardRecord::Place { places: ranges.to_vec(), shard, epoch: 1 };
+    DbHead::genesis([1; 16]).fold_shard_record(&place, 1).unwrap().shard_placement().clone()
 }
 
 /// An in-memory database of committed writes with no store behind it, for statement tests that need rows.

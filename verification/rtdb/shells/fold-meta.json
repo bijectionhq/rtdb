@@ -7,18 +7,11 @@
       "require": {
         "Define routes only to definitions": "^ {12}FoldMetaEffect::Define\\s+\\{\\s+table,\\s+definition\\s+\\}\\s+=>\\s+\\{\\s+index\\.definitions\\.define\\(table,\\s+definition,\\s+head,\\s+floor,\\s+index\\.limits\\.definitions_per_table\\)\\?;\\s+\\}$",
         "ScopedHold routes only to retention": "^ {12}FoldMetaEffect::ScopedHold\\s+\\{\\s+command,\\s+observed_at,\\s+floor\\s+\\}\\s+=>\\s+index\\.retention\\.apply_scoped\\(command,\\s+observed_at,\\s+floor,\\s+addresses\\)\\?,$",
-        "SetHistoryWindow routes only to retention": "^ {12}FoldMetaEffect::SetHistoryWindow\\s+\\{\\s+micros\\s+\\}\\s+=>\\s+index\\.retention\\.set_window\\(micros\\)\\?,$",
-        "ForkPinned routes only to lineage pins": "^ {12}FoldMetaEffect::ForkPinned\\s+\\{\\s+child,\\s+pin\\s+\\}\\s+=>\\s+index\\.lineage\\.fork_pins\\.pin_fork\\(child,\\s+pin\\)\\?,$",
-        "ForkReleased routes only to lineage pins": "^ {12}FoldMetaEffect::ForkReleased\\s+\\{\\s+child\\s+\\}\\s+=>\\s+index\\.lineage\\.fork_pins\\.release_fork\\(&child\\),$",
-        "Pin routes only to retention": "^ {12}FoldMetaEffect::Pin\\s+\\{\\s+name,\\s+time,\\s+expires,\\s+at,\\s+after\\s+\\}\\s+=>\\s+\\{\\s+index\\.retention\\.apply_pin\\(name,\\s+HeldPin\\s+\\{\\s+time,\\s+expires,\\s+at,\\s+after\\s+\\},\\s+index\\.witness\\.0,\\s+index\\.limits\\.pins\\)\\?;\\s+\\}$",
-        "ReleasePin routes only to retention": "^ {12}FoldMetaEffect::ReleasePin\\s+\\{\\s+name\\s+\\}\\s+=>\\s+index\\.retention\\.release_pin\\(&name,\\s+index\\.witness\\.0\\),$",
-        "ForkMaterialized routes only to lineage": "^ {12}FoldMetaEffect::ForkMaterialized\\s+\\{\\s+at\\s+\\}\\s+=>\\s+index\\.lineage\\.materialize\\(at\\),$",
         "BindSource routes only to source": "^ {12}FoldMetaEffect::BindSource\\s+\\{\\s+owner,\\s+kind,\\s+settings,\\s+credential,\\s+decode_env,\\s+mapper,\\s+refusal_policy,\\s+cursor,\\s+frontier,\\s+upstream,\\s+from_start,\\s+\\}\\s+=>\\s+source\\.bind\\(\\s+owner,\\s+kind,\\s+settings,\\s+credential,\\s+decode_env,\\s+mapper,\\s+refusal_policy,\\s+cursor,\\s+frontier,\\s+upstream,\\s+from_start,\\s+head,\\s+\\)\\?,$",
         "AdvanceSource routes only to source": "^ {12}FoldMetaEffect::AdvanceSource\\s+\\{\\s+bound_at,\\s+end,\\s+frontier_fixed,\\s+reinstated\\s+\\}\\s+=>\\s+\\{\\s+source\\.advance\\(own,\\s+head\\.basis\\.position\\(\\),\\s+bound_at,\\s+end,\\s+frontier_fixed,\\s+reinstated\\)\\?;\\s+\\}$",
         "HaltSource routes only to source": "^ {12}FoldMetaEffect::HaltSource\\s+\\{\\s+bound_at,\\s+reason\\s+\\}\\s+=>\\s+\\{\\s+source\\.halt\\(own,\\s+head\\.basis\\.position\\(\\),\\s+bound_at,\\s+reason\\)\\?;\\s+\\}$",
         "LeaseReleased routes only to source": "^ {12}FoldMetaEffect::LeaseReleased\\s+\\{\\s+generation\\s+\\}\\s+=>\\s+\\{\\s+source\\.lease_released\\(own,\\s+head\\.basis\\.position\\(\\),\\s+generation\\)\\?;\\s+\\}$",
         "UnbindSource routes only to source": "^ {12}FoldMetaEffect::UnbindSource\\s+=>\\s+source\\.unbind\\(own,\\s+head\\.basis\\.position\\(\\)\\)\\?,$",
-        "Witnessed expires pins at the newly folded lower bound": "^ {12}FoldMetaEffect::Witnessed\\s+\\{\\s+lo\\s+\\}\\s+=>\\s+\\{\\s+index\\.witness\\.witness\\(lo\\);\\s+index\\.retention\\.expire_pins\\(index\\.witness\\.0\\);\\s+\\}$",
         "apply returns only the successful checked clone": "pub\\s+fn\\s+apply\\(&self,\\s+effect:\\s+FoldMetaEffect\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.apply_effect\\(effect,\\s+Timestamp::MIN,\\s+None\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
         "apply_above returns only the successful checked clone": "pub\\s+fn\\s+apply_above\\(&self,\\s+effect:\\s+FoldMetaEffect,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+&Addresses<'_>\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.apply_effect\\(effect,\\s+floor,\\s+Some\\(addresses\\)\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
         "dispatch uses the current cut and returns after the effect": "fn\\s+apply_effect\\(&mut\\s+self,\\s+effect:\\s+FoldMetaEffect,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+Option<&Addresses<'_>>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+index\\s+=\\s+Arc::make_mut\\(&mut\\s+self\\.index\\);\\s*let\\s+\\(source,\\s+_,\\s+shard_placement\\)\\s+=\\s+&mut\\s+self\\.rest;\\s*let\\s+head\\s+=\\s+index\\.cut;\\s*let\\s+own\\s+=\\s+head\\.basis\\.database_id\\(\\);\\s*match\\s+effect\\s+\\{[\\s\\S]*?^ {8}\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
@@ -39,6 +32,23 @@
       ],
       "require": {
         "a witness folds the maximum lower bound": "fn\\s+witness\\(&mut\\s+self,\\s+lo:\\s+Timestamp\\)\\s+\\{\\s*self\\.0\\s+=\\s+Some\\(self\\.0\\.map_or\\(lo,\\s+\\|folded\\|\\s+folded\\.max\\(lo\\)\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "a HistoryWindow section routes only to retention": "^ {12}IndexFamily::HistoryWindow\\(record\\)\\s+=>\\s+self\\.retention\\.set_window\\(record\\.micros\\)\\?,$",
+        "a ForkPinned section routes only to lineage pins": "^ {12}IndexFamily::ForkPinned\\(record\\)\\s+=>\\s+\\{\\s+self\\.lineage\\.fork_pins\\.pin_fork\\(record\\.child\\.0,\\s+PinnedRoot\\s+\\{\\s+at:\\s+record\\.at\\.0,\\s+root:\\s+record\\.root\\s+\\}\\)\\?;\\s+\\}$",
+        "a ForkReleased section routes only to lineage pins": "^ {12}IndexFamily::ForkReleased\\(record\\)\\s+=>\\s+self\\.lineage\\.fork_pins\\.release_fork\\(&record\\.child\\.0\\),$",
+        "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one": "^ {12}IndexFamily::HistoryPin\\(record\\)\\s+=>\\s+\\{\\s+let\\s+position\\s+=\\s+self\\.cut\\.basis\\.position\\(\\);[\\s\\S]*?let\\s+pin\\s+=\\s+HeldPin\\s+\\{\\s+time:\\s+Timestamp\\(record\\.time\\),\\s+expires:\\s+Timestamp\\(record\\.expires\\),\\s+at:\\s+Some\\(original_at\\.unwrap_or\\(position\\)\\),\\s+after,\\s+\\};\\s+self\\.retention\\.apply_pin\\(record\\.name,\\s+pin,\\s+self\\.witness\\.0,\\s+self\\.limits\\.pins\\)\\?;\\s+\\}$",
+        "a HistoryPinReleased section routes only to retention": "^ {12}IndexFamily::HistoryPinReleased\\(record\\)\\s+=>\\s+self\\.retention\\.release_pin\\(&record\\.name,\\s+self\\.witness\\.0\\),$",
+        "a ForkMaterialized section routes only to lineage": "^ {12}IndexFamily::ForkMaterialized\\(record\\)\\s+=>\\s+self\\.lineage\\.materialize\\(record\\.at\\.0\\),$",
+        "Witnessed expires pins at the newly folded lower bound": "fn\\s+witness\\(&mut\\s+self,\\s+lo:\\s+Timestamp\\)\\s+\\{\\s+self\\.witness\\.witness\\(lo\\);\\s+self\\.retention\\.expire_pins\\(self\\.witness\\.0\\);\\s+\\}",
+        "a control frame's witness folds into a clone of the head": "pub\\s+fn\\s+witnessed\\(&self,\\s+lo:\\s+Timestamp\\)\\s+->\\s+Self\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+Arc::make_mut\\(&mut\\s+next\\.index\\)\\.witness\\(lo\\);\\s+next\\s+\\}",
+        "a control section folds only a control family, stamped at its version, and leaves the head's cut where it was": "pub\\s+fn\\s+fold_control\\(&self,\\s+section:\\s+&Section,\\s+version:\\s+u64\\)\\s+->\\s+Result<Self>\\s+\\{\\s+if\\s+!IndexHead::is_control\\(section\\.family\\(\\)\\)\\s+\\{\\s+return\\s+Err\\([\\s\\S]*?\\);\\s+\\}\\s+let\\s+record\\s+=\\s+IndexFamily::decode\\(section\\)\\?[\\s\\S]*?;\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+let\\s+index\\s+=\\s+Arc::make_mut\\(&mut\\s+next\\.index\\);\\s+let\\s+cut\\s+=\\s+index\\.cut;\\s+index\\.cut\\s+=\\s+TimedCut\\s+\\{\\s+basis:\\s+Cut::new\\(cut\\.basis\\.database_id\\(\\),\\s+version\\),\\s+system_time:\\s+cut\\.system_time\\s+\\};\\s+index\\.fold\\(record,\\s+cut,\\s+&SchemaInventory::default\\(\\)\\)\\?;\\s+index\\.cut\\s+=\\s+cut;\\s+index\\.require_limits\\(\\)\\?;\\s+Ok\\(next\\)\\s+\\}",
+        "the control families are the fork pins and their release and materialization, the history pins and their release, and the history window": "const\\s+CONTROL:\\s+&\\[&str\\]\\s+=\\s+&\\[\\s+ForkPinned::NAME,\\s+ForkReleased::NAME,\\s+ForkMaterialized::NAME,\\s+HistoryPin::NAME,\\s+HistoryPinReleased::NAME,\\s+HistoryWindow::NAME,\\s+\\];"
       }
     }
   ]

@@ -40,7 +40,7 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sy
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement, place_effect};
+use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, coord::Version, timestamp::Timestamp};
@@ -183,8 +183,8 @@ impl HomeState {
             Ok(meta) => self.meta = meta,
             Err(error) => tracing::error!(%error, "Home's log holds a schema admission its inventory refuses"),
         }
-        if let Record::Shard(ShardRecord::Place { places, shard, epoch }) = record {
-            match self.meta.apply(place_effect(places, *shard, *epoch, version.0)) {
+        if let Record::Shard(place @ ShardRecord::Place { .. }) = record {
+            match self.meta.fold_shard_record(place, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a Place its placement map refuses"),
             }
@@ -193,7 +193,7 @@ impl HomeState {
         // grant asks again on.
         let mut stage_2_record = false;
         if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) = record {
-            match rtdb_tx::replay::stage_2_effect(stage_2, version).and_then(|effect| self.meta.apply(effect)) {
+            match self.meta.fold_shard_record(stage_2, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
             }
@@ -353,11 +353,9 @@ impl HomeResume {
         for (version, record, sections) in &home_frames {
             meta = admit_lazy_schemas(meta, sections)?;
             match record {
-                Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
-                    meta = meta.apply(place_effect(places, *shard, *epoch, version.0))?;
-                }
-                Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
-                    meta = meta.apply(rtdb_tx::replay::stage_2_effect(stage_2, *version)?)?;
+                Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
+                    | ShardRecord::VersionLease { .. })) => {
+                    meta = meta.fold_shard_record(placement, version.0)?;
                 }
                 _ => {}
             }
@@ -1228,9 +1226,9 @@ impl Home {
                 if batch.shard == ShardId::HOME {
                     resumed |= state.settle_home(batch.released.iter().copied());
                     for frame in &batch.frames {
-                        if let Record::Shard(ShardRecord::Place { places, shard, epoch }) = &frame.record {
+                        if let Record::Shard(place @ ShardRecord::Place { .. }) = &frame.record {
                             let meta = group_meta.as_ref().unwrap_or(&state.meta);
-                            if let Ok(next) = meta.apply(place_effect(places, *shard, *epoch, frame.version.0)) {
+                            if let Ok(next) = meta.fold_shard_record(place, frame.version.0) {
                                 group_meta = Some(next);
                             }
                         }

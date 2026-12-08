@@ -5267,21 +5267,10 @@
    "FoldMetaEffect::AdvanceSource",
    "FoldMetaEffect::BindSource",
    "FoldMetaEffect::Define",
-   "FoldMetaEffect::ForkMaterialized",
-   "FoldMetaEffect::ForkPinned",
-   "FoldMetaEffect::ForkReleased",
    "FoldMetaEffect::HaltSource",
    "FoldMetaEffect::LeaseReleased",
-   "FoldMetaEffect::LeaseVersions",
-   "FoldMetaEffect::Pin",
-   "FoldMetaEffect::PlaceShard",
-   "FoldMetaEffect::PrepareShard",
-   "FoldMetaEffect::ReleasePin",
    "FoldMetaEffect::ScopedHold",
-   "FoldMetaEffect::SetHistoryWindow",
-   "FoldMetaEffect::StreamShard",
    "FoldMetaEffect::UnbindSource",
-   "FoldMetaEffect::Witnessed",
    "FoldedRowDeadline::Armed",
    "FoldedRowDeadline::Cleared",
    "ForbiddenKind::authentication-failed",
@@ -8537,6 +8526,22 @@
     "serde.variant Op::ErasePlaced"
    ],
    "reason": "Pass E: tx transact Op retired; its row variants live on RowEffect (same names) and Declare on CatalogEffect; the transaction record is positional bincode versioned by codec RECORD_VERSION 7->8 / ADAPTER_RECORD_VERSION 19->20"
+  },
+  {
+   "names": [
+    "serde.variant FoldMetaEffect::ForkMaterialized",
+    "serde.variant FoldMetaEffect::ForkPinned",
+    "serde.variant FoldMetaEffect::ForkReleased",
+    "serde.variant FoldMetaEffect::LeaseVersions",
+    "serde.variant FoldMetaEffect::Pin",
+    "serde.variant FoldMetaEffect::PlaceShard",
+    "serde.variant FoldMetaEffect::PrepareShard",
+    "serde.variant FoldMetaEffect::ReleasePin",
+    "serde.variant FoldMetaEffect::SetHistoryWindow",
+    "serde.variant FoldMetaEffect::StreamShard",
+    "serde.variant FoldMetaEffect::Witnessed"
+   ],
+   "reason": "bx-switch: control frames fold their sections and SHARD-v1 records straight into DbHead; the control-only FoldMetaEffect variants are deleted and transaction records move to versions 9/21"
   }
  ]
 }

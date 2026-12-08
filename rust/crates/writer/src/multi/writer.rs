@@ -21,8 +21,6 @@ use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Transact, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
-use rtdb_fold_persisted::meta::{FoldMetaEffect};
-use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_source_state::{HaltedReason, SourceBinding};
 use rtdb_maintenance::CapRewrite;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
@@ -1786,11 +1784,9 @@ impl Writes<'_> {
         let stream = self.database.state().stream;
         let mut anchors = Vec::new();
         for write in &writes {
-            anchors.extend(write.entry.witnessed.iter()
-                .map(|folded| FoldMetaEffect::Witnessed { lo: Timestamp(folded.witness.lo) }));
+            anchors.extend(write.entry.witnessed.iter().map(|folded| Anchor::Witnessed(Timestamp(folded.witness.lo))));
             let version = stream.version(write.at)?.0;
-            anchors.extend(control_effect(&write.entry.record, version));
-            anchors.extend(section_control_effects(&write.entry.sections, version)?);
+            anchors.extend(control_anchors(&write.entry.record, &write.entry.sections, version));
         }
         let mut state = self.database.seat.health.take_ready().ok_or_else(no_writer)?;
         // Each admission drops here, once its batch is in the live index.
@@ -1838,7 +1834,7 @@ impl Writes<'_> {
             return Ok(Vec::new());
         }
         for anchor in anchors {
-            writer.pipeline.fold_control(anchor)?;
+            writer.pipeline.fold_control(|meta| anchor.fold(meta))?;
         }
         match writer.pipeline.acknowledge(stream.version(through)?.0) {
             Ok(receipts) => {
@@ -1973,17 +1969,14 @@ impl Writes<'_> {
             if let Some(record) = TransactionRecord::from_entry(sections)? {
                 writer.pipeline.recover_decoded(logical, record)?;
             } else {
-                if let Some(effect) = control_effect(record, logical) {
-                    writer.pipeline.fold_control(effect)?;
-                }
-                for effect in section_control_effects(sections, logical)? {
-                    writer.pipeline.fold_control(effect)?;
+                for anchor in control_anchors(record, sections, logical) {
+                    writer.pipeline.fold_control(|meta| anchor.fold(meta))?;
                 }
             }
             writer.acknowledged = Lsn(position);
         }
         if let Some(lo) = state.transactions.head().meta.witnessed_lo() {
-            writer.pipeline.fold_control(FoldMetaEffect::Witnessed { lo })?;
+            writer.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))?;
         }
         writer.pipeline.resume()?;
         // A durable timed write keeps its terminal slot, which may lie past the log's end: the sequencer resumes after
@@ -2459,61 +2452,36 @@ fn pipeline_closed() -> Anomaly {
     )
 }
 
-/// The fold-metadata effect of a control record at `position` that changes no rows: a fork pin or its release, a
-/// history pin or the history window.
-fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
-    match record {
-        Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
-            Some(rtdb_fold_persisted::history::place_effect(places, *shard, *epoch, position))
+/// What a frame that carries no transaction folds into the writer's pipeline once its group is acknowledged: a keeper
+/// witness, a control section at the frame's version, or a SHARD-v1 `Place` at it.
+enum Anchor {
+    Witnessed(Timestamp),
+    Control { section: rtdb_history::Section, version: u64 },
+    Place { record: ShardRecord, version: u64 },
+}
+
+impl Anchor {
+    fn fold(&self, meta: &rtdb_fold_persisted::history::DbHead) -> Result<rtdb_fold_persisted::history::DbHead> {
+        match self {
+            Self::Witnessed(lo) => Ok(meta.witnessed(*lo)),
+            Self::Control { section, version } => meta.fold_control(section, *version),
+            Self::Place { record, version } => meta.fold_shard_record(record, *version),
         }
+    }
+}
+
+/// The anchors of a frame at `version` that changes no rows: its `Place` record and its control sections (fork pins
+/// and their release and materialization, history pins and their release, the history window).
+fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64) -> Vec<Anchor> {
+    let place = match record {
+        Record::Shard(place @ ShardRecord::Place { .. }) => Some(Anchor::Place { record: place.clone(), version }),
         _ => None,
-    }
+    };
+    let controls = sections.sections().iter()
+        .filter(|section| rtdb_fold_persisted::history::IndexHead::is_control(section.family()))
+        .map(|section| Anchor::Control { section: section.clone(), version });
+    place.into_iter().chain(controls).collect()
 }
-
-fn section_control_effects(sections: &rtdb_history::Entry, position: u64) -> Result<Vec<FoldMetaEffect>> {
-    use rtdb_format::schema::Schema;
-    let mut effects = Vec::new();
-    for section in sections.sections() {
-        match section.family() {
-            rtdb_history::lineage::ForkPinned::NAME => {
-                let pinned: rtdb_history::lineage::ForkPinned = section.decode()?;
-                effects.push(FoldMetaEffect::ForkPinned {
-                    child: pinned.child.0,
-                    pin: PinnedRoot { at: pinned.at.0, root: pinned.root },
-                });
-            }
-            rtdb_history::lineage::ForkReleased::NAME => {
-                let released: rtdb_history::lineage::ForkReleased = section.decode()?;
-                effects.push(FoldMetaEffect::ForkReleased { child: released.child.0 });
-            }
-            rtdb_history::lineage::ForkMaterialized::NAME => {
-                let materialized: rtdb_history::lineage::ForkMaterialized = section.decode()?;
-                effects.push(FoldMetaEffect::ForkMaterialized { at: materialized.at.0 });
-            }
-            rtdb_fold_persisted::sections::HistoryWindow::NAME => {
-                let window: rtdb_fold_persisted::sections::HistoryWindow = section.decode()?;
-                effects.push(FoldMetaEffect::SetHistoryWindow { micros: window.micros });
-            }
-            rtdb_fold_persisted::sections::HistoryPin::NAME => {
-                let pin: rtdb_fold_persisted::sections::HistoryPin = section.decode()?;
-                effects.push(FoldMetaEffect::Pin {
-                    name: pin.name,
-                    time: rtdb_value::timestamp::Timestamp(pin.time),
-                    expires: rtdb_value::timestamp::Timestamp(pin.expires),
-                    at: Some(pin.original_at.map_or(position, |at| at.0)),
-                    after: pin.after.map(|after| after.0),
-                });
-            }
-            rtdb_fold_persisted::sections::HistoryPinReleased::NAME => {
-                let released: rtdb_fold_persisted::sections::HistoryPinReleased = section.decode()?;
-                effects.push(FoldMetaEffect::ReleasePin { name: released.name });
-            }
-            _ => {}
-        }
-    }
-    Ok(effects)
-}
-
 
 /// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a
 /// label the scope reads.

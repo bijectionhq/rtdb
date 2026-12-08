@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use rtdb_format::{log_record::{Record, shard::{ShardId, ShardRecord}}, schema::Schema};
-use rtdb_fold_persisted::{catalog::{ShardRoot, exact_read_root}, history::{KeptFork, RestoreRecord, place_effect}};
+use rtdb_fold_persisted::{catalog::{ShardRoot, exact_read_root}, history::{KeptFork, RestoreRecord}};
 use rtdb_tx::{replay::StreamIndexes, transact::{Effect, TransactState, TransactionRecord}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
 
@@ -203,7 +203,7 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
         // A head folds home's global records as they land, above its own cut: the `Place` at `v` is already in a head
         // whose placement map's version is `v` or later, and folds there once (SHARD-v1 §9 step 3).
         Record::Shard(ShardRecord::Place { .. }) if global.version.0 <= state.head().meta.shard_placement().version() => Ok(()),
-        Record::Shard(ShardRecord::Place { places, shard, epoch }) => state.fold_place(place_effect(places, *shard, *epoch, global.version.0), own),
+        Record::Shard(place @ ShardRecord::Place { .. }) => state.fold_place(place, global.version.0, own),
         _ => fold_table_free_meta(state, global.version, &global.sections),
     }
 }

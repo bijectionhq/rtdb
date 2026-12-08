@@ -33,8 +33,7 @@ pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage,
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadWitness};
 pub use shard_placement::{
-    OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, VersionLease, lease_effect, place_effect, prepare_effect,
-    stream_effect,
+    OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, VersionLease,
 };
 
 use std::sync::Arc;
@@ -52,7 +51,7 @@ use crate::{
         RootPublish, SketchesDropped, TxBatch,
     },
 };
-use rtdb_format::log_record::Record;
+use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
@@ -164,6 +163,20 @@ impl IndexHead {
     ];
     /// The section families the index folds from a log entry.
     pub fn families() -> &'static [&'static str] { Self::FAMILIES }
+
+    /// The control families a log entry carries outside any transaction: fork pins, their release and
+    /// materialization, history pins and their release, and the history window.
+    const CONTROL: &[&str] = &[
+        ForkPinned::NAME,
+        ForkReleased::NAME,
+        ForkMaterialized::NAME,
+        HistoryPin::NAME,
+        HistoryPinReleased::NAME,
+        HistoryWindow::NAME,
+    ];
+
+    /// Whether `family` is a control section, which [`Head::fold_control`] folds at the head's cut.
+    pub fn is_control(family: &str) -> bool { Self::CONTROL.contains(&family) }
 
     const SNAPSHOTS: &[&str] = &[
         <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT,
@@ -421,6 +434,12 @@ impl IndexHead {
     }
 }
 
+/// `record` as the section a log entry carries it in, for tests that fold control sections.
+#[cfg(test)]
+pub(crate) fn control_section<T: Schema>(record: &T) -> Section {
+    Framed::encode(record).expect("a test record encodes").into_untyped()
+}
+
 /// One register's snapshot section, which a restored head requires.
 fn snapshot<T: Schema>(snapshots: &Entry) -> Result<T> {
     snapshots.decode_section()?.ok_or_else(|| invalid(format!("The {} snapshot is absent", T::NAME)))
@@ -458,11 +477,47 @@ impl Head<HostRegisters> {
         &self, cut: Cut, system_time: Option<Timestamp>, witness: Option<Timestamp>, entry: &Entry, record: &Record,
         inventory: &SchemaInventory,
     ) -> Result<Self> {
-        let mut next = self.fold(cut, system_time, witness, entry, inventory)?;
+        let next = self.fold(cut, system_time, witness, entry, inventory)?;
         match record {
-            Record::Beacon => {}
-            Record::Shard(record) => next.rest.2 = next.rest.2.fold_record(record, cut.version.0)?,
+            Record::Beacon => Ok(next),
+            Record::Shard(record) => next.fold_shard_record(record, cut.version.0),
         }
+    }
+
+    /// Folds the SHARD-v1 record `record` at `version` into the placement map (SHARD-v1 §9, V7): a `Place`, `Prepare`,
+    /// `Stream` or `VersionLease` moves it, every other record folds nothing. The head's cut and every other register
+    /// stay. A refusal leaves this head standing.
+    pub fn fold_shard_record(&self, record: &ShardRecord, version: u64) -> Result<Self> {
+        let mut next = self.clone();
+        next.rest.2 = self.rest.2.fold_record(record, version)?;
+        Ok(next)
+    }
+
+    /// Folds a keeper witness whose lower bound on now is `lo`, carried by a frame the head folds at its cut: the bound
+    /// never falls, and the pins it passes expire.
+    pub fn witnessed(&self, lo: Timestamp) -> Self {
+        let mut next = self.clone();
+        Arc::make_mut(&mut next.index).witness(lo);
+        next
+    }
+
+    /// Folds one control section, which no transaction carries ([`IndexHead::is_control`]), logged at `version`. It
+    /// routes through the same register operations [`Head::fold`] does, stamped at `version` so a pin records the
+    /// version it was logged at, while the head's cut stays at the last transaction it folded: a control entry never
+    /// advances the head (spec/history.allium `ControlEntryFoldsAtTheHead`). A refusal, a register cap exceeded
+    /// included, leaves this head standing.
+    pub fn fold_control(&self, section: &Section, version: u64) -> Result<Self> {
+        if !IndexHead::is_control(section.family()) {
+            return Err(invalid(format!("Section family {} is not a control section", section.family())));
+        }
+        let record = IndexFamily::decode(section)?.ok_or_else(|| invalid("A control section decodes to no index family"))?;
+        let mut next = self.clone();
+        let index = Arc::make_mut(&mut next.index);
+        let cut = index.cut;
+        index.cut = TimedCut { basis: Cut::new(cut.basis.database_id(), version), system_time: cut.system_time };
+        index.fold(record, cut, &SchemaInventory::default())?;
+        index.cut = cut;
+        index.require_limits()?;
         Ok(next)
     }
 }
@@ -978,7 +1033,7 @@ mod tests {
         }).unwrap();
         let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
         let installed = DbHead::genesis([1; 16])
-            .apply(crate::meta::FoldMetaEffect::SetHistoryWindow { micros: 60_000_000 }).unwrap()
+            .fold_control(&control_section(&HistoryWindow { micros: 60_000_000 }), 9).unwrap()
             .advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap()
             .restored(RestoreRecord {
                 position: 3, cap: Timestamp(300), at: 10, through: 9, root: [9; 32],

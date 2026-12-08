@@ -102,66 +102,70 @@ impl Retention {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meta::{FoldMetaEffect, FoldMetaLimits};
+    use crate::{history::control_section, meta::FoldMetaLimits, sections::{HistoryPin, HistoryPinReleased}};
 
-    fn pin(name: &str, time: i64, expires: i64) -> FoldMetaEffect {
-        FoldMetaEffect::Pin { name: name.into(), time: Timestamp(time), expires: Timestamp(expires), at: None, after: None }
+    /// The head after folding the history pin `name` logged at `version`.
+    fn pin_at(meta: &DbHead, version: u64, name: &str, time: i64, expires: i64, after: Option<u64>) -> Result<DbHead> {
+        let pin = HistoryPin { name: name.into(), time, expires, after: after.map(rtdb_value::coord::Version), original_at: None };
+        meta.fold_control(&control_section(&pin), version)
+    }
+
+    fn pin(meta: &DbHead, name: &str, time: i64, expires: i64) -> Result<DbHead> { pin_at(meta, 1, name, time, expires, None) }
+
+    fn release(meta: &DbHead, name: &str) -> Result<DbHead> {
+        meta.fold_control(&control_section(&HistoryPinReleased { name: name.into() }), 1)
     }
 
     #[test]
     fn a_pin_holds_its_time_until_it_is_released_and_a_repeat_changes_nothing() -> Result<()> {
-        let meta = DbHead::genesis([1; 16]).apply(pin("nightly", 5, 100))?.apply(pin("weekly", 3, 100))?;
+        let meta = pin(&pin(&DbHead::genesis([1; 16]), "nightly", 5, 100)?, "weekly", 3, 100)?;
         assert_eq!(meta.oldest_pin(), Some(Timestamp(3)));
-        assert_eq!(meta.apply(pin("nightly", 5, 100))?.pin("nightly").map(|held| held.time), Some(Timestamp(5)));
-        assert_eq!(meta.apply(pin("nightly", 6, 100)).unwrap_err().code, "rtdb/pin-conflict");
-        let released = meta.apply(FoldMetaEffect::ReleasePin { name: "weekly".into() })?;
+        assert_eq!(pin(&meta, "nightly", 5, 100)?.pin("nightly").map(|held| held.time), Some(Timestamp(5)));
+        assert_eq!(pin(&meta, "nightly", 6, 100).unwrap_err().code, "rtdb/pin-conflict");
+        let released = release(&meta, "weekly")?;
         assert_eq!(released.oldest_pin(), Some(Timestamp(5)), "a release lets the floor rise to the next pin");
-        assert_eq!(released.apply(FoldMetaEffect::ReleasePin { name: "weekly".into() })?.oldest_pin(), Some(Timestamp(5)));
+        assert_eq!(release(&released, "weekly")?.oldest_pin(), Some(Timestamp(5)));
         Ok(())
-    }
-
-    fn witnessed(lo: i64) -> FoldMetaEffect {
-        FoldMetaEffect::Witnessed { lo: Timestamp(lo) }
     }
 
     #[test]
     fn a_pin_beyond_the_window_is_refused_out_of_window() -> Result<()> {
         let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap();
         let meta = DbHead::genesis([1; 16]);
-        let beyond = meta.apply(pin("long", 0, most + 1)).unwrap_err();
+        let beyond = pin(&meta, "long", 0, most + 1).unwrap_err();
         assert_eq!(beyond.code, PIN_OUT_OF_WINDOW);
         assert_eq!(beyond.context.get("latest-until").and_then(|until| until.as_i64()), Some(most));
-        assert_eq!(meta.apply(pin("backwards", 5, 5)).unwrap_err().code, PIN_OUT_OF_WINDOW);
+        assert_eq!(pin(&meta, "backwards", 5, 5).unwrap_err().code, PIN_OUT_OF_WINDOW);
         Ok(())
     }
 
     #[test]
     fn a_pin_expires_by_the_witnessed_lower_bound_and_never_by_the_folded_batch_time() -> Result<()> {
-        let held = DbHead::genesis([1; 16]).apply(pin("nightly", 0, 10))?;
+        let held = pin(&DbHead::genesis([1; 16]), "nightly", 0, 10)?;
         let stamped = held.advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(50) })?;
         assert!(stamped.pin("nightly").is_some(), "a writer's batch time past the expiry does not expire the pin");
-        assert!(stamped.apply(witnessed(9))?.pin("nightly").is_some());
-        let later = stamped.apply(witnessed(10))?;
+        assert!(stamped.witnessed(Timestamp(9)).pin("nightly").is_some());
+        let later = stamped.witnessed(Timestamp(10));
         assert_eq!(later.oldest_pin(), None, "the pin stops holding once the witnessed lower bound reaches its expiry");
-        assert_eq!(later.apply(witnessed(3))?.witnessed_lo(), Some(Timestamp(10)), "the witnessed bound never falls");
+        assert_eq!(later.witnessed(Timestamp(3)).witnessed_lo(), Some(Timestamp(10)), "the witnessed bound never falls");
         Ok(())
     }
 
     #[test]
     fn a_pin_name_is_reusable_at_expiry_and_release_removes_elapsed_pins() -> Result<()> {
-        let held = DbHead::genesis([1; 16]).apply(pin("snapshot", 0, 10))?;
-        let expired = held.apply(witnessed(10))?;
-        let reused = expired.apply(pin("snapshot", 5, 15))?;
-        assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15), at: None, after: None }));
+        let held = pin(&DbHead::genesis([1; 16]), "snapshot", 0, 10)?;
+        let expired = held.witnessed(Timestamp(10));
+        let reused = pin_at(&expired, 2, "snapshot", 5, 15, None)?;
+        assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15), at: Some(2), after: None }));
 
-        let cleaned = expired.apply(FoldMetaEffect::ReleasePin { name: "other".into() })?;
+        let cleaned = release(&expired, "other")?;
         assert!(cleaned.retention().pins.is_empty());
         Ok(())
     }
 
     #[test]
     fn a_pin_is_inert_once_a_fetched_witness_passes_its_expiry_with_nothing_folded() -> Result<()> {
-        let meta = DbHead::genesis([1; 16]).apply(pin("nightly", 0, 10))?;
+        let meta = pin(&DbHead::genesis([1; 16]), "nightly", 0, 10)?;
         assert_eq!(meta.live_pins(None).count(), 1);
         assert_eq!(meta.live_pins(Some(Timestamp(9))).count(), 1);
         assert_eq!(meta.live_pins(Some(Timestamp(10))).count(), 0);
@@ -170,14 +174,13 @@ mod tests {
     }
 
     #[test]
-    fn a_repeat_of_a_pin_keeps_the_position_of_the_record_that_first_set_it() -> Result<()> {
-        let at = |position, after| FoldMetaEffect::Pin {
-            name: "feed".into(), time: Timestamp(5), expires: Timestamp(100), at: Some(position), after: Some(after),
-        };
-        let meta = DbHead::genesis([1; 16]).apply(at(7, 3))?.apply(at(9, 3))?;
+    fn a_repeat_of_a_pin_keeps_the_version_of_the_record_that_first_set_it() -> Result<()> {
+        let feed = |meta: &DbHead, version, after| pin_at(meta, version, "feed", 5, 100, Some(after));
+        let meta = feed(&feed(&DbHead::genesis([1; 16]), 7, 3)?, 9, 3)?;
         assert_eq!(meta.pin("feed").and_then(|held| held.at), Some(7));
-        assert_eq!(meta.apply(at(9, 4)).unwrap_err().code, PIN_CONFLICT, "a hold from another cursor at the same time conflicts");
-        assert_eq!(meta.apply(pin("feed", 6, 100)).unwrap_err().category(), rtdb_value::error::AnomalyCategory::Incorrect);
+        assert_eq!(meta.head().basis.position(), 0, "a control record folds at the head's cut");
+        assert_eq!(feed(&meta, 9, 4).unwrap_err().code, PIN_CONFLICT, "a hold from another cursor at the same time conflicts");
+        assert_eq!(pin_at(&meta, 10, "feed", 6, 100, None).unwrap_err().category(), rtdb_value::error::AnomalyCategory::Incorrect);
         Ok(())
     }
 
@@ -185,10 +188,10 @@ mod tests {
     fn the_pin_quota_refuses_overloaded_pins() -> Result<()> {
         assert_eq!(FoldMetaLimits::default().pins, 64);
         let limits = FoldMetaLimits { pins: 1, ..FoldMetaLimits::default() };
-        let meta = DbHead::genesis([1; 16]).with_limits(limits).apply(pin("first", 1, 100))?;
-        let error = meta.apply(pin("second", 2, 100)).unwrap_err();
+        let meta = pin(&DbHead::genesis([1; 16]).with_limits(limits), "first", 1, 100)?;
+        let error = pin(&meta, "second", 2, 100).unwrap_err();
         assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Pins));
-        assert!(meta.apply(pin("first", 1, 100)).is_ok(), "a repeat of a held pin is not a new one");
+        assert!(pin(&meta, "first", 1, 100).is_ok(), "a repeat of a held pin is not a new one");
         Ok(())
     }
 }

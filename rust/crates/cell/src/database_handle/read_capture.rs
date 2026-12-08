@@ -134,7 +134,7 @@ pub fn single_shard_placement(
     shard: ShardId,
 ) -> ShardPlacement {
     rtdb_fold_persisted::history::DbHead::genesis([1; 16])
-        .apply(rtdb_fold_persisted::history::place_effect(ranges, shard, 1, 1))
+        .fold_shard_record(&rtdb_format::log_record::shard::ShardRecord::Place { places: ranges.to_vec(), shard, epoch: 1 }, 1)
         .unwrap()
         .shard_placement()
         .clone()

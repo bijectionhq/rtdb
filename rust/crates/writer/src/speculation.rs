@@ -120,10 +120,11 @@ impl SpeculativeHead {
         if self.staged.is_empty() { &self.durable.head().meta } else { &self.meta }
     }
 
-    /// Folds a control record's effect into the durable head and into the metadata every staged decision publishes.
-    pub(crate) fn fold_control(&mut self, effect: FoldMetaEffect) -> Result<()> {
-        self.durable.fold_control(effect.clone())?;
-        self.update_staged_meta(|meta| meta.apply(effect.clone()).map(Arc::new))
+    /// Folds what a control frame carries ([`rtdb_tx::transact::TransactState::fold_control`]) into the durable head
+    /// and into the metadata every staged decision publishes.
+    pub(crate) fn fold_control(&mut self, fold: impl Fn(&DbHead) -> Result<DbHead>) -> Result<()> {
+        self.durable.fold_control(&fold)?;
+        self.update_staged_meta(|meta| fold(meta.as_ref()).map(Arc::new))
     }
 
     /// Folds the metadata effect of home's global record at `version` on a shard other than home, stamped at home's cut,

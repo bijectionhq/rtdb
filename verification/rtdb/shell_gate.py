@@ -1456,8 +1456,8 @@ class ShellTests(unittest.TestCase):
              "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;"),
             (group, "            return Err(record.unsupported());\n        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }",
              "        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }"),
-            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                self.transactions.fold_control(stage_2_effect(record, version)?)?;",
-             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. } | ShardRecord::Slot { .. })) => {\n                self.transactions.fold_control(stage_2_effect(record, version)?)?;"),
+            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                self.transactions.fold_control(|meta| meta.fold_shard_record(record, version.0))?;",
+             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. } | ShardRecord::Slot { .. })) => {\n                self.transactions.fold_control(|meta| meta.fold_shard_record(record, version.0))?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1521,11 +1521,11 @@ class ShellTests(unittest.TestCase):
             ("a root of roots or an own stream opens a home replay multiplexed",
              "|| head.meta.shard_placement().own_streams().next().is_some() {", "{"),
             ("a replay folds a frame's witness into its fold metadata whenever it replays home's log, and never in a shard's scope",
-             "if self.scope == FoldScope::Home {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed",
-             "if self.multiplexed_from.is_none_or(|from| lsn < from) {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed"),
+             "if self.scope == FoldScope::Home {\n                self.transactions.fold_control(|meta| Ok(meta.witnessed",
+             "if self.multiplexed_from.is_none_or(|from| lsn < from) {\n                self.transactions.fold_control(|meta| Ok(meta.witnessed"),
             ("a replay folds a frame's witness into its fold metadata whenever it replays home's log, and never in a shard's scope",
-             "if self.scope == FoldScope::Home {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed",
-             "if self.scope == FoldScope::Shard {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed"),
+             "if self.scope == FoldScope::Home {\n                self.transactions.fold_control(|meta| Ok(meta.witnessed",
+             "if self.scope == FoldScope::Shard {\n                self.transactions.fold_control(|meta| Ok(meta.witnessed"),
             ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
              "        self.multiplexed_from = Some(lsn);\n", "        self.multiplexed_from = Some(Lsn(first));\n"),
             ("a replay read multiplexed from its opening marks the log's start",
@@ -1539,7 +1539,7 @@ class ShellTests(unittest.TestCase):
              "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                self.pipeline",
              "Record::Shard(stage_2 @ ShardRecord::Stream { .. }) => {\n                self.pipeline"),
             ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
-             "        self.pipeline.fold_control(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed { lo })\n",
+             "        self.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))\n",
              "        let _ = lo;\n        Ok(())\n"),
             ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
              "        if self.shard != ShardId::HOME {\n            return Ok(());\n        }\n        let Some(lo) = self.port.carried_witness()",
@@ -5297,19 +5297,48 @@ class ShellTests(unittest.TestCase):
 
     def test_fold_meta_witness_expires_pins_at_the_new_bound(self):
         body = (
-            "            FoldMetaEffect::Witnessed { lo } => {\n"
-            "                index.witness.witness(lo);\n"
-            "                index.retention.expire_pins(index.witness.0);\n"
-            "            }"
+            "    fn witness(&mut self, lo: Timestamp) {\n"
+            "        self.witness.witness(lo);\n"
+            "        self.retention.expire_pins(self.witness.0);\n"
+            "    }"
         )
         self.check_rejected_replacements(
             "fold-meta", "Witnessed expires pins at the newly folded lower bound",
             body, (body.replace(
-                "                index.witness.witness(lo);\n"
-                "                index.retention.expire_pins(index.witness.0);",
-                "                index.retention.expire_pins(index.witness.0);\n"
-                "                index.witness.witness(lo);",
+                "        self.witness.witness(lo);\n"
+                "        self.retention.expire_pins(self.witness.0);",
+                "        self.retention.expire_pins(self.witness.0);\n"
+                "        self.witness.witness(lo);",
             ),),
+        )
+        witnessed = "Arc::make_mut(&mut next.index).witness(lo);"
+        self.check_rejected_replacements(
+            "fold-meta", "a control frame's witness folds into a clone of the head",
+            witnessed, ("Arc::make_mut(&mut next.index).witness.witness(lo);",),
+        )
+
+    def test_a_shard_record_folds_only_into_the_placement_register(self):
+        self.check_rejected_replacements(
+            "shard-placement", "a database head folds a SHARD-v1 record into its placement register only, leaving its cut",
+            "        next.rest.2 = self.rest.2.fold_record(record, version)?;\n        Ok(next)",
+            ("        next.rest.2 = self.rest.2.fold_record(record, version)?;\n"
+             "        Arc::make_mut(&mut next.index).cut.basis = Cut::new(self.index.cut.basis.database_id(), version);\n        Ok(next)",),
+        )
+        self.check_rejected_replacements(
+            "shard-records", "the placement register folds Prepare, Stream and VersionLease beside Place and every other shard record folds nothing there",
+            "ShardRecord::Stream { shard, database } => next.stream(*shard, database.into_bytes(), at)?,",
+            ("ShardRecord::Stream { .. } => {}",),
+        )
+
+    def test_fold_meta_a_control_section_keeps_the_head_s_cut(self):
+        law = "a control section folds only a control family, stamped at its version, and leaves the head's cut where it was"
+        self.check_rejected_replacements(
+            "fold-meta", law, "        index.cut = cut;\n        index.require_limits()?;",
+            ("        index.require_limits()?;",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", law, "        if !IndexHead::is_control(section.family()) {",
+            ("        if false && !IndexHead::is_control(section.family()) {",),
         )
 
     def test_fold_meta_a_witness_never_falls(self):
@@ -5334,11 +5363,11 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):
-        release = "FoldMetaEffect::ForkReleased { child } => index.lineage.fork_pins.release_fork(&child),"
+        release = "IndexFamily::ForkReleased(record) => self.lineage.fork_pins.release_fork(&record.child.0),"
         self.check_rejected_replacements(
-            "fold-meta", "ForkReleased routes only to lineage pins",
-            release, ("FoldMetaEffect::ForkReleased { child } => { "
-                      "index.lineage.fork_pins.release_fork(&child); index.lineage.materialize(0); }",),
+            "fold-meta", "a ForkReleased section routes only to lineage pins",
+            release, ("IndexFamily::ForkReleased(record) => { "
+                      "self.lineage.fork_pins.release_fork(&record.child.0); self.lineage.materialize(0); }",),
         )
 
     def test_terminal_register_cannot_refuse_a_sealed_decision(self):

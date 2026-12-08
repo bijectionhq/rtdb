@@ -179,8 +179,10 @@ mod tests {
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation: 1, ..BranchTable::default() } })?
             .advance(timed(2, 200))?
             .apply(FoldMetaEffect::Define { table, definition: BranchTable { generation: 2, ..BranchTable::default() } })?
-            .apply(FoldMetaEffect::SetHistoryWindow { micros: 5 })?
-            .apply(FoldMetaEffect::ForkPinned { child: [9; 16], pin: rtdb_history::lineage::fork_pins::PinnedRoot { at: 1, root: [3; 32] } })?
+            .fold_control(&crate::history::control_section(&crate::sections::HistoryWindow { micros: 5 }), 2)?
+            .fold_control(&crate::history::control_section(&rtdb_history::lineage::ForkPinned {
+                child: rtdb_value::coord::DatabaseId([9; 16]), at: rtdb_value::coord::Lsn(1), root: [3; 32],
+            }), 2)?
             .admit_schemas(admission, &inventory)?
             .advance(timed(3, 300))
     }
@@ -259,9 +261,10 @@ mod tests {
             meta = DbHead::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
             assert_eq!(meta.lineage().fork_depth(), depth);
         }
-        let partial = meta.apply(FoldMetaEffect::ForkMaterialized { at: 2 })?;
+        let materialized = |at| crate::history::control_section(&rtdb_history::lineage::ForkMaterialized { at: Version(at) });
+        let partial = meta.fold_control(&materialized(2), 4)?;
         assert_eq!(partial.lineage().fork_depth(), 12);
-        let rerooted = meta.apply(FoldMetaEffect::ForkMaterialized { at: 3 })?;
+        let rerooted = meta.fold_control(&materialized(3), 4)?;
         assert_eq!(rerooted.lineage().fork_depth(), 0);
         assert_eq!(rerooted.lineage().edge(), None);
         assert_eq!(rerooted.lineage().birth_edge(), Some(lineage(3)));

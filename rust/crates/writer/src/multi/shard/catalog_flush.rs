@@ -304,7 +304,7 @@ impl CatalogFlush {
         let lo = home.carried_witness().max(home.pending_witness());
         match lo {
             Some(lo) if head.meta.witnessed_lo().is_none_or(|folded| folded < lo) => {
-                let meta = head.meta.apply(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed { lo })?;
+                let meta = head.meta.witnessed(lo);
                 Ok(head.with_meta(Arc::new(meta)))
             }
             _ => Ok(head),

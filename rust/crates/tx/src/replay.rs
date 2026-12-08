@@ -7,9 +7,8 @@ use futures::StreamExt;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::{history::DbHead, meta::FoldMetaEffect};
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{KeptFork, Restore};
-use rtdb_history::lineage::fork_pins::PinnedRoot;
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_value::coord::WriterEpoch;
@@ -475,7 +474,8 @@ impl Committed {
     fn born_with_window(&mut self, window: std::time::Duration) -> Result<()> {
         let micros = u64::try_from(window.as_micros())
             .map_err(|_| Anomaly::incorrect("rtdb.multi/history-window", "A history window exceeds the microsecond range"))?;
-        self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros })
+        let window = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?.into_untyped();
+        self.transactions.fold_control(|meta| meta.fold_control(&window, meta.head().basis.position()))
     }
 
     /// The root and fold agree on the depth of shared ancestry.
@@ -901,12 +901,12 @@ impl Committed {
             }
         }
         match record {
-            Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
+            Record::Shard(place @ ShardRecord::Place { .. }) => {
                 let own = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
-                self.transactions.fold_place(rtdb_fold_persisted::history::place_effect(places, *shard, *epoch, version.0), own)?;
+                self.transactions.fold_place(place, version.0, own)?;
             }
             Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
-                self.transactions.fold_control(stage_2_effect(record, version)?)?;
+                self.transactions.fold_control(|meta| meta.fold_shard_record(record, version.0))?;
             }
             _ => {}
         }
@@ -1262,7 +1262,7 @@ impl Committed {
             // its replay folds none. In stage 2 each own-log shard's witnesses belong to its own log, and home's log
             // holds only home's frames, so home folds only its own log's.
             if self.scope == FoldScope::Home {
-                self.transactions.fold_control(FoldMetaEffect::Witnessed { lo: Timestamp(witness.lo) })?;
+                self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;
             }
         }
         if self.witnesses.len() > 1 {
@@ -1313,50 +1313,11 @@ impl Committed {
                     head.meta = Arc::new(head.meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::host_inventory())?);
                     self.transactions.rebase(head)?;
                 }
-                <rtdb_history::lineage::ForkPinned as rtdb_format::schema::Schema>::NAME => {
-                    let pinned: rtdb_history::lineage::ForkPinned = section.decode()?;
+                // The control sections: fork pins, their release and materialization, history pins and their release,
+                // and the history window, folded at the head's cut through the index's own routing.
+                family if rtdb_fold_persisted::history::IndexHead::is_control(family) => {
                     if !self.rooted(frame_version) {
-                        let pin = PinnedRoot { at: pinned.at.0, root: pinned.root };
-                        self.transactions.fold_control(FoldMetaEffect::ForkPinned { child: pinned.child.0, pin })?;
-                    }
-                }
-                <rtdb_history::lineage::ForkReleased as rtdb_format::schema::Schema>::NAME => {
-                    let released: rtdb_history::lineage::ForkReleased = section.decode()?;
-                    if !self.rooted(frame_version) {
-                        self.transactions.fold_control(FoldMetaEffect::ForkReleased { child: released.child.0 })?;
-                    }
-                }
-                <rtdb_history::lineage::ForkMaterialized as rtdb_format::schema::Schema>::NAME => {
-                    let materialized: rtdb_history::lineage::ForkMaterialized = section.decode()?;
-                    if !self.rooted(frame_version) {
-                        self.transactions.fold_control(FoldMetaEffect::ForkMaterialized { at: materialized.at.0 })?;
-                    }
-                }
-                <rtdb_fold_persisted::sections::HistoryPin as rtdb_format::schema::Schema>::NAME => {
-                    let pin: rtdb_fold_persisted::sections::HistoryPin = section.decode()?;
-                    if !self.rooted(frame_version) {
-                        let (after, original_at) = (pin.after.map(|after| after.0), pin.original_at.map(|at| at.0));
-                        let position = frame_version.0;
-                        if original_at.is_some_and(|at| at >= position || after.is_some_and(|cursor| at <= cursor)) {
-                            return Err(invalid("A history pin renewal names an invalid original position"));
-                        }
-                        let effect = FoldMetaEffect::Pin {
-                            name: pin.name, time: Timestamp(pin.time), expires: Timestamp(pin.expires),
-                            at: Some(original_at.unwrap_or(position)), after,
-                        };
-                        self.transactions.fold_control(effect)?;
-                    }
-                }
-                <rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_format::schema::Schema>::NAME => {
-                    let released: rtdb_fold_persisted::sections::HistoryPinReleased = section.decode()?;
-                    if !self.rooted(frame_version) {
-                        self.transactions.fold_control(FoldMetaEffect::ReleasePin { name: released.name })?;
-                    }
-                }
-                <rtdb_fold_persisted::sections::HistoryWindow as rtdb_format::schema::Schema>::NAME => {
-                    let window: rtdb_fold_persisted::sections::HistoryWindow = section.decode()?;
-                    if !self.rooted(frame_version) {
-                        self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: window.micros })?;
+                        self.transactions.fold_control(|meta| meta.fold_control(section, frame_version.0))?;
                     }
                 }
                 <rtdb_fold_persisted::sections::Punctured as rtdb_format::schema::Schema>::NAME => {
@@ -1567,17 +1528,17 @@ impl Committed {
             }
         }
         match &entry.record {
-            Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
+            Record::Shard(place @ ShardRecord::Place { .. }) => {
                 if !self.rooted(frame_version) {
                     let own = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
-                    self.transactions.fold_place(rtdb_fold_persisted::history::place_effect(places, *shard, *epoch, frame_version.0), own)?;
+                    self.transactions.fold_place(place, frame_version.0, own)?;
                 }
             }
             // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the version lease. Only home's
             // multiplexed log holds one, which the guard above checks.
             Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
                 if !self.rooted(frame_version) {
-                    self.transactions.fold_control(stage_2_effect(record, frame_version)?)?;
+                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
                 }
             }
             // The adopted frames are in the log already, read where they lie (SHARD-v1 §9 step 2). A database of one
@@ -1627,17 +1588,6 @@ fn multiplexes(entry: &Entry<Record>) -> bool {
 /// Whether `record` is one of stage 2's global records (SHARD-v1 §9, V7), which only home's multiplexed log holds.
 fn stage_2(record: &ShardRecord) -> bool {
     matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })
-}
-
-/// The placement map's fold of stage 2's global record `record` at `version`.
-pub fn stage_2_effect(record: &ShardRecord, version: Version) -> Result<FoldMetaEffect> {
-    use rtdb_fold_persisted::history::{lease_effect, prepare_effect, stream_effect};
-    Ok(match record {
-        ShardRecord::Prepare { shard, database } => prepare_effect(*shard, *database, version.0),
-        ShardRecord::Stream { shard, database } => stream_effect(*shard, *database, version.0),
-        ShardRecord::VersionLease { through_version, through_micros } => lease_effect(*through_version, *through_micros),
-        record => return Err(record.unsupported()),
-    })
 }
 
 /// What an adopted giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at
@@ -1714,15 +1664,15 @@ mod stage_2_tests {
         let mut meta = DbHead::genesis([1; 16]);
         for (offset, record) in records.iter().enumerate() {
             assert!(stage_2(record));
-            meta = meta.apply(stage_2_effect(record, Version(4 + offset as u64)).unwrap()).unwrap();
+            meta = meta.fold_shard_record(record, 4 + offset as u64).unwrap();
         }
         let placement = meta.shard_placement();
         assert_eq!(placement.stream_of(ShardId(1)), Some(OwnStream { database: database.into_bytes(), since: 5 }));
         assert_eq!(placement.prepared().count(), 0);
         assert_eq!(placement.lease(), Some(VersionLease { through_version: 90, through_micros: 7 }));
         assert!(!stage_2(&ShardRecord::Void { slot: 1 }));
-        assert_eq!(stage_2_effect(&ShardRecord::Void { slot: 1 }, Version(1)).unwrap_err().code,
-            rtdb_format::log_record::shard::SHARD_RECORD_UNSUPPORTED);
+        assert_eq!(meta.fold_shard_record(&ShardRecord::Void { slot: 1 }, 8).unwrap().shard_placement(), placement,
+            "a record that moves no placement folds nothing");
     }
 }
 
@@ -1771,11 +1721,10 @@ mod stream_index_tests {
     fn a_shard_s_frame_on_home_s_log_names_its_current_epoch_and_home_s() {
         use rtdb_format::log_record::shard::PlaceRange;
         use rtdb_fold_persisted::history::DbHead;
-        use rtdb_fold_persisted::history::place_effect;
         use rtdb_log::frame_header::FrameStream;
-        let place = |meta: &DbHead, epoch, at| meta.apply(place_effect(
-            &[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), epoch, at,
-        )).unwrap();
+        let place = |meta: &DbHead, epoch, at| meta.fold_shard_record(&ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch,
+        }, at).unwrap();
         let meta = place(&DbHead::genesis([1; 16]), 1, 1);
         let frame = |epoch, home_epoch| FrameCoordinates {
             stream: FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch, home_epoch }, offset: -1, ordinal: 0,

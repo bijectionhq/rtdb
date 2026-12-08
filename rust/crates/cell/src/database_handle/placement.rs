@@ -48,15 +48,17 @@ impl<'a> Placement<'a> {
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::history::DbHead;
-    use rtdb_fold_persisted::history::place_effect;
-    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
 
     use super::*;
 
     fn placement() -> ShardPlacement {
         let meta = DbHead::genesis([1; 16]);
-        let meta = meta.apply(place_effect(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, 1)).unwrap();
-        let meta = meta.apply(place_effect(&[PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: Some([0xc0, 0, 0, 0]) }], ShardId(2), 1, 2)).unwrap();
+        let place = |start, end, shard| ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start, end: Some(end) }], shard: ShardId(shard), epoch: 1,
+        };
+        let meta = meta.fold_shard_record(&place([0x40, 0, 0, 0], [0x80, 0, 0, 0], 1), 1).unwrap();
+        let meta = meta.fold_shard_record(&place([0x80, 0, 0, 0], [0xc0, 0, 0, 0], 2), 2).unwrap();
         meta.shard_placement().clone()
     }
 

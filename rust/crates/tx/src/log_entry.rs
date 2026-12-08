@@ -370,16 +370,11 @@ fn effect_masks(effect: &Effect) -> bool {
 
 fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
     match change {
-        FoldMetaEffect::SetHistoryWindow { .. } => false,
         // A cut below the head reads the definitions in force at its own system time.
         FoldMetaEffect::Define { .. } => false,
         FoldMetaEffect::ScopedHold { .. } => false,
-        FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,
-        FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. } | FoldMetaEffect::Witnessed { .. } => false,
         FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } | FoldMetaEffect::HaltSource { .. }
         | FoldMetaEffect::LeaseReleased { .. } | FoldMetaEffect::UnbindSource => false,
-        FoldMetaEffect::PlaceShard { .. } | FoldMetaEffect::PrepareShard { .. } | FoldMetaEffect::StreamShard { .. }
-        | FoldMetaEffect::LeaseVersions { .. } => false,
     }
 }
 
@@ -646,7 +641,7 @@ mod tests {
         assert!(!effect_masks(&Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: rtdb_value::id::Iid([7; 16]), valid: Interval::ALL }),
             "a placed delete is a row write, as a delete is");
         assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
-        assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::SetHistoryWindow { micros: 5 })));
+        assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::UnbindSource)));
 
         for entry in [
             section_entry(&rtdb_fold_persisted::sections::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),

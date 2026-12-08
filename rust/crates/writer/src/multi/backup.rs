@@ -6,7 +6,6 @@
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
 use rtdb_format::log_record::Record;
-use rtdb_fold_persisted::meta::FoldMetaEffect;
 use rtdb_fold_persisted::history::HeldPin;
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis};
@@ -41,9 +40,15 @@ impl Forks<'_> {
             let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
             let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
             if cut < floor.position { return Err(basis_retired()); }
-            let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires, at: None, after };
-            let pinned = self.database.state().transactions.head().meta.apply(effect)?;
-            let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
+            // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
+            let meta = &self.database.state().transactions.head().meta;
+            let original_at = meta.pin(name).filter(|held| held.time == time && held.after == after).and_then(|held| held.at);
+            let checked = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
+                name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None,
+            })?.into_untyped();
+            let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
+            let held = pinned.pin(name).map(|held| HeldPin { at: original_at, ..held })
+                .ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
             let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::coord::Version),
                 original_at: held.at.map(rtdb_value::coord::Version),

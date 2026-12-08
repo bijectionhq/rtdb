@@ -7,9 +7,7 @@
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
 use rtdb_format::log_record::Record;
-use rtdb_fold_persisted::meta::FoldMetaEffect;
 use rtdb_fold_persisted::history::Restore;
-use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_unit_store::receipt_seals;
 use rtdb_history::lineage::{KeptFork, restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
 use rtdb_log::sealed_frame::SealedBirth;
@@ -82,7 +80,10 @@ impl Forks<'_> {
             };
             let kept = keep_undone.map(|name| self.kept_fork(name, point.at)).transpose()?;
             if let Some(kept) = &kept {
-                point.head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.0, pin: PinnedRoot { at: point.at, root: point.root } })?;
+                let pinned = rtdb_format::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
+                    child: kept.child, at: rtdb_value::coord::Lsn(point.at), root: point.root,
+                })?.into_untyped();
+                point.head.meta.fold_control(&pinned, point.head.meta.head().basis.position())?;
             }
             let position = rtdb_fold_persisted::persisted::batch_at(&point.head, &self.database.buffers, point.cap).await?;
             let position = point.head.meta.surviving_position_at(position, point.cap);

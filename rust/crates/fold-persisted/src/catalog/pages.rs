@@ -2071,7 +2071,9 @@ mod tests {
         };
         let meta = DbHead::genesis([1; 16])
             .apply(FoldMetaEffect::Define { table: secret.clone(), definition: definition.clone() }).unwrap()
-            .apply(FoldMetaEffect::Pin { name: "secret_pin".into(), time: Timestamp(0), expires: Timestamp(1_000), at: None, after: None }).unwrap();
+            .fold_control(&crate::history::control_section(&crate::sections::HistoryPin {
+                name: "secret_pin".into(), time: 0, expires: 1_000, after: None, original_at: None,
+            }), 1).unwrap();
         let catalog = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![secret.clone()], at: Version(1) }).unwrap()
             .with_fold_meta(&meta).unwrap();
         let delta = catalog.write_delta(&empty, Lsn(1)).unwrap();

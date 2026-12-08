@@ -15,8 +15,6 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_fold_persisted::meta::FoldMetaEffect;
-use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_fold_persisted::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::lineage::ForkFilter;
@@ -286,11 +284,11 @@ impl Forks<'_> {
                 Some((_, through, root)) if through == at => (through, root),
                 _ => return Err(basis_retired()),
             };
-            let pin = PinnedRoot { at: through, root };
-            self.database.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0, pin })?;
             let section = rtdb_format::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
                 child, at: rtdb_value::coord::Lsn(through), root,
             })?.into_untyped();
+            let meta = &self.database.state().transactions.head().meta;
+            meta.fold_control(&section, meta.head().basis.position())?;
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             Ok((through, root))

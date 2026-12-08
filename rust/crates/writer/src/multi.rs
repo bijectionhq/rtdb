@@ -9,7 +9,6 @@ use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_fold_persisted::meta::{FoldMetaEffect};
 use logkeeper_contract::Lsn;
 use rtdb_unit_store::ObjectStore;
 use rtdb_tx::transact::{
@@ -339,9 +338,9 @@ impl WriterCore {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         let writer_epoch = self.authority()?;
         let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
-        let effect = FoldMetaEffect::SetHistoryWindow { micros };
-        self.state().transactions.head().meta.apply(effect)?;
         let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?.into_untyped();
+        let meta = &self.state().transactions.head().meta;
+        meta.fold_control(&section, meta.head().basis.position())?;
         self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
         self.flush_read().advance_history_floor(writer_epoch).await.map(drop)
     }

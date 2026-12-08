@@ -212,17 +212,21 @@ impl TransactState {
 
     pub fn head(&self) -> &HeadState { &self.head }
 
-    /// Folds the effect of a control record, which no transaction carries, into the head's metadata; the cut is unchanged.
-    pub fn fold_control(&mut self, effect: FoldMetaEffect) -> Result<()> {
-        let meta = self.head.meta.apply(effect)?;
+    /// Folds what a control frame carries, which no transaction does, into the head's metadata through `fold`: its
+    /// keeper witness ([`DbHead::witnessed`]), a control section ([`DbHead::fold_control`]) or a SHARD-v1 record
+    /// ([`DbHead::fold_shard_record`]). The cut is unchanged.
+    pub fn fold_control(&mut self, fold: impl FnOnce(&DbHead) -> Result<DbHead>) -> Result<()> {
+        let meta = fold(self.head.meta.as_ref())?;
         self.head = self.head.clone().with_meta(Arc::new(meta));
         Ok(())
     }
 
-    pub fn fold_place(&mut self, effect: FoldMetaEffect, own: rtdb_format::log_record::shard::ShardId) -> Result<()> {
+    /// Folds the SHARD-v1 `Place` record `place` at `version` into the placement map, then, at home or at a shard that
+    /// still holds ranges, recounts the census over the shard's own ranges. The cut is unchanged.
+    pub fn fold_place(&mut self, place: &rtdb_format::log_record::shard::ShardRecord, version: u64, own: rtdb_format::log_record::shard::ShardId) -> Result<()> {
         use rtdb_format::log_record::shard::ShardId;
 
-        let meta = Arc::new(self.head.meta.apply(effect)?);
+        let meta = Arc::new(self.head.meta.fold_shard_record(place, version)?);
         let head = self.head.clone().with_meta(meta);
         // The retiring giver still supplies its root to the merge.
         self.head = if own == ShardId::HOME || !head.meta.shard_placement().ranges_of(own).is_empty() {
@@ -421,10 +425,6 @@ fn check_publication(receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect
     for effect in effects {
         let Effect::Meta(effect) = effect else { continue; };
         match effect {
-            FoldMetaEffect::SetHistoryWindow { .. }
-            | FoldMetaEffect::ForkMaterialized { .. } | FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. }
-            | FoldMetaEffect::Witnessed { .. } | FoldMetaEffect::PlaceShard { .. } | FoldMetaEffect::PrepareShard { .. }
-            | FoldMetaEffect::StreamShard { .. } | FoldMetaEffect::LeaseVersions { .. } => return Err(invalid_record()),
             FoldMetaEffect::BindSource { .. }
             | FoldMetaEffect::UnbindSource
             | FoldMetaEffect::HaltSource { .. }

@@ -79,6 +79,8 @@ entity HistoryFold {
     -- Host registers folded beside the index head (Pass B §3.4): the source register's last rewind and the SHARD-v1 placement map's version.
     source_rewound_at: Version?
     placement_version: Version
+    -- The version of the last frame folded that carried no transaction; the head cut stays at the last transaction.
+    last_control: Version?
     -- The census declaration in force at the head and the one the index head's live rows are counted under (Pass B §3.4, TB-37).
     census_declared: Integer
     census_counted: Integer
@@ -223,8 +225,21 @@ rule CensusCountsTheIndexHeadsLiveRows {
         fold.census_counted = declaration
 }
 
+rule ControlEntryFoldsAtTheHead {
+    -- A frame that carries no transaction folds at the head without advancing its cut: the head cut is the last transaction folded (Pass B §3.4 reading, bx-switch).
+    -- Its keeper witness raises the head's witnessed lower bound, which never falls, and expires the pins it passes.
+    -- Its control sections (fork pins, their release and materialization, history pins and their release, the history window) route through the index's one section routing, stamped at the frame's version, so a history pin records the version it was logged at and a renewal names an earlier one.
+    -- A writer checks a control record against its head by folding the very section it is about to log; a refusal leaves the head standing.
+    when: ControlEntryFolded(fold, frame)
+    requires: frame.version.value > fold.head.version.value
+
+    ensures:
+        fold.last_control = frame.version
+}
+
 rule ShardRecordFoldsPlacement {
     -- SHARD-v1 stays whole: a frame's Place, Prepare, Stream or VersionLease record folds into the host placement register at the frame's version, and a refused record leaves the head standing.
+    -- The record folds straight into the placement register, at home, on every shard and in every replay alike; every other shard record folds nothing there.
     when: PlacementRecordFolded(fold, frame)
     requires: frame.version.value > fold.placement_version.value
 

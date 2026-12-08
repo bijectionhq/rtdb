@@ -352,26 +352,6 @@ fn invalid_snapshot(message: impl Into<String>) -> Anomaly {
     Anomaly::incorrect("rtdb.shard/invalid-placement-snapshot", message)
 }
 
-/// The fold of the `Place` record at version `at` that gives `places` to `shard` under `epoch`.
-pub fn place_effect(places: &[PlaceRange], shard: ShardId, epoch: u64, at: u64) -> crate::meta::FoldMetaEffect {
-    crate::meta::FoldMetaEffect::PlaceShard { places: places.iter().map(PlacedRange::from).collect(), shard: shard.0, epoch, at }
-}
-
-/// The fold of the `Prepare` record at version `at` (SHARD-v1 §9 step 1).
-pub fn prepare_effect(shard: ShardId, database: uuid::Uuid, at: u64) -> crate::meta::FoldMetaEffect {
-    crate::meta::FoldMetaEffect::PrepareShard { shard: shard.0, database: database.into_bytes(), at }
-}
-
-/// The fold of the `Stream` record at version `at` (SHARD-v1 §9 "Moving a shard to stage 2").
-pub fn stream_effect(shard: ShardId, database: uuid::Uuid, at: u64) -> crate::meta::FoldMetaEffect {
-    crate::meta::FoldMetaEffect::StreamShard { shard: shard.0, database: database.into_bytes(), at }
-}
-
-/// The fold of a `VersionLease` record (V7).
-pub fn lease_effect(through_version: u64, through_micros: i64) -> crate::meta::FoldMetaEffect {
-    crate::meta::FoldMetaEffect::LeaseVersions { through_version, through_micros }
-}
-
 /// Removes `[start, end)` from `ranges`, keeping the parts of each overlapped range outside it.
 fn carve(ranges: &mut BTreeMap<u32, (u64, u32)>, start: u32, end: u64) {
     let overlapped: Vec<(u32, u64, u32)> = ranges.range(..)
@@ -395,6 +375,13 @@ mod tests {
     use super::*;
 
     fn prefixes(start: u32, end: Option<u32>) -> PlacedRange { PlacedRange::Prefixes { start, end } }
+
+    /// The `Place` record giving the prefixes `[start, end)` to shard 1 under epoch 1.
+    fn place_record(start: u32, end: u32) -> ShardRecord {
+        ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }], shard: ShardId(1), epoch: 1,
+        }
+    }
 
     fn at(prefix: u32) -> Place { Place::At(prefix.to_be_bytes()) }
 
@@ -457,14 +444,14 @@ mod tests {
 
     #[test]
     fn fold_metadata_encodes_no_placement_until_a_place_folds_and_round_trips_one() {
-        use crate::{history::DbHead, meta::FoldMetaEffect};
+        use crate::history::DbHead;
         let meta = DbHead::genesis([1; 16]);
         let mut bytes = Vec::new();
         ciborium::into_writer(&meta, &mut bytes).unwrap();
         let wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
         let ciborium::Value::Map(fields) = &wire else { panic!("fold metadata encodes a map") };
         assert!(fields.iter().all(|(key, _)| key.as_text() != Some("shard_placement")), "N = 1 writes no placement byte");
-        let placed = meta.apply(FoldMetaEffect::PlaceShard { places: vec![prefixes(1, Some(9))], shard: 1, epoch: 1, at: 4 }).unwrap();
+        let placed = meta.fold_shard_record(&place_record(1, 9), 4).unwrap();
         bytes.clear();
         ciborium::into_writer(&placed, &mut bytes).unwrap();
         let decoded: DbHead = ciborium::from_reader(bytes.as_slice()).unwrap();
@@ -498,17 +485,16 @@ mod tests {
 
     #[test]
     fn fold_metadata_without_stage_2_encodes_no_stream_byte_and_round_trips_one() {
-        use crate::{history::DbHead, meta::FoldMetaEffect};
-        let placed = DbHead::genesis([1; 16])
-            .apply(FoldMetaEffect::PlaceShard { places: vec![prefixes(1, Some(9))], shard: 1, epoch: 1, at: 4 }).unwrap();
+        use crate::history::DbHead;
+        let placed = DbHead::genesis([1; 16]).fold_shard_record(&place_record(1, 9), 4).unwrap();
         let mut bytes = Vec::new();
         ciborium::into_writer(placed.shard_placement(), &mut bytes).unwrap();
         let wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
         let ciborium::Value::Map(fields) = &wire else { panic!("the placement encodes a map") };
         assert!(fields.iter().all(|(key, _)| !matches!(key.as_text(), Some("streams" | "prepared" | "lease"))),
             "stage 1 writes no stage-2 byte");
-        let moved = placed.apply(stream_effect(ShardId(1), uuid::Uuid::from_u128(5), 6)).unwrap()
-            .apply(lease_effect(1_000, 2_000)).unwrap();
+        let moved = placed.fold_shard_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(5) }, 6).unwrap()
+            .fold_shard_record(&ShardRecord::VersionLease { through_version: 1_000, through_micros: 2_000 }, 7).unwrap();
         bytes.clear();
         ciborium::into_writer(&moved, &mut bytes).unwrap();
         let decoded: DbHead = ciborium::from_reader(bytes.as_slice()).unwrap();

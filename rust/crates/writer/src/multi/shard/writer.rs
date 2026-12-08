@@ -38,7 +38,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::{log_record::{Record, shard::{ShardId, ShardRecord}}, schema::Schema};
 use rtdb_fold_persisted::{
-    catalog::{Admission, UnpublishedBudget}, head::HeadState, history::{PlacedRange, place_effect}, persisted::ReadSet,
+    catalog::{Admission, UnpublishedBudget}, head::HeadState, history::PlacedRange, persisted::ReadSet,
 };
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;
@@ -182,7 +182,7 @@ impl ShardWriter {
         if self.pipeline.meta().witnessed_lo().is_some_and(|folded| folded >= lo) {
             return Ok(());
         }
-        self.pipeline.fold_control(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed { lo })
+        self.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))
     }
 
     /// The shard's acknowledged head.
@@ -799,15 +799,15 @@ impl ShardWriter {
             // records it was handed over with: it folds once (SHARD-v1 §9 step 3), as `exact::fold_global` does.
             Record::Shard(ShardRecord::Place { .. })
                 if global.version.0 <= self.pipeline.durable().head().meta.shard_placement().version() => {}
-            Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
+            Record::Shard(place @ ShardRecord::Place { .. }) => {
                 self.pipeline.withdraw();
-                self.pipeline.durable_mut().fold_place(place_effect(places, *shard, *epoch, global.version.0), self.shard)?;
+                self.pipeline.durable_mut().fold_place(place, global.version.0, self.shard)?;
                 self.pipeline.withdraw();
             }
             // Stage 2: the prepared database, where a shard's stream lives and the version lease (SHARD-v1 §9, V7), which
             // every shard's placement map holds, as every replay of home's log folds them.
             Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
-                self.pipeline.fold_control(rtdb_tx::replay::stage_2_effect(stage_2, global.version)?)?;
+                self.pipeline.fold_control(|meta| meta.fold_shard_record(stage_2, global.version.0))?;
             }
             _ => {}
         }

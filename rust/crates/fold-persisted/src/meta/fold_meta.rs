@@ -14,8 +14,8 @@ use rtdb_history::lineage::fork_pins::{ForkPins, PinnedRoot};
 
 use crate::history::{
     Absence, Addresses, CatalogHead, DbHead, Definitions, Erasure, FeedRestore, Head, HeadWitness, HeldPin, HeldScope,
-    HostRegisters, IndexHead, Lineage, PlacedRange, Restore, RestoreCoverage, Retention, ShardPlacement, Source, TableSchema,
-    VersionLease, keeps_group_counts,
+    HostRegisters, IndexHead, Lineage, Restore, RestoreCoverage, Retention, ShardPlacement, Source, TableSchema,
+    keeps_group_counts,
 };
 use crate::census::{CensusHostRegister, LiveRows};
 #[cfg(test)]
@@ -285,30 +285,6 @@ pub enum FoldMetaEffect {
     Define { table: TableRef, definition: BranchTable },
     /// `floor` is the history floor when the hold was decided, which bounds from below the system time its basis reads.
     ScopedHold { command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp },
-    /// Sets the database's history window; logged as a `HistoryWindow` record, never in a transaction.
-    SetHistoryWindow { micros: u64 },
-    /// No current file is a fork ancestor's under a cap at or below `at` any more: each such cap is dropped.
-    /// `at` is the record's version (engine audit A11).
-    ForkMaterialized { at: u64 },
-    /// A `Fork` pinned `pin`, this database's root, for the fork child `child`.
-    ForkPinned { child: [u8; 16], pin: PinnedRoot },
-    /// A `ForkReleased` dropped `child`'s pin: the child has a registered root of its own, or has been disposed.
-    ForkReleased { child: [u8; 16] },
-    /// A `HistoryPin` holds the database's history from `time` on under `name` until `expires`, at most
-    /// [`MAX_HISTORY_WINDOW`] after `time`; logged, never in a transaction.
-    /// `at` is the position of that record, absent for an effect checked before it is logged.
-    Pin {
-        name: String,
-        time: Timestamp,
-        expires: Timestamp,
-        #[serde(default)]
-        at: Option<u64>,
-        /// The feed cursor a feed hold was taken from.
-        #[serde(default)]
-        after: Option<u64>,
-    },
-    /// A `HistoryPinReleased` drops the pin `name`.
-    ReleasePin { name: String },
     /// Binds or rebinds the database's external source (Pass F §2, X7).
     BindSource {
         owner: [u8; 16],
@@ -339,21 +315,8 @@ pub enum FoldMetaEffect {
     LeaseReleased {
         generation: u64,
     },
-    /// An entry's header folded a keeper witness whose lower bound on now is `lo`; the pins it passes expire.
-    Witnessed { lo: Timestamp },
     /// Stops the database's external source.
     UnbindSource,
-    /// A `Place` record at version `at`: from it, `places` belong to the shard numbered `shard` under `epoch`
-    /// (SHARD-v1 §9, V9); logged, never in a transaction.
-    PlaceShard { places: Vec<PlacedRange>, shard: u32, epoch: u64, at: u64 },
-    /// A `Prepare` record at version `at`: home is about to create the database `database` for the shard numbered
-    /// `shard` (SHARD-v1 §9 step 1, stage 2); logged, never in a transaction.
-    PrepareShard { shard: u32, database: [u8; 16], at: u64 },
-    /// A `Stream` record at version `at`: above it, the shard numbered `shard` writes its versions in the database
-    /// `database`, the nil id giving its stream back to home's log (SHARD-v1 §9); logged, never in a transaction.
-    StreamShard { shard: u32, database: [u8; 16], at: u64 },
-    /// A `VersionLease` record (V7, stage 2); logged, never in a transaction.
-    LeaseVersions { through_version: u64, through_micros: i64 },
 }
 
 impl FoldMetaEffect {
@@ -688,8 +651,8 @@ impl DbHead {
         Ok(next)
     }
 
-    /// Applies the effect of a control record at the head with no history floor, so a full definition history evicts
-    /// nothing. A control record names no row, so an effect that does ([`FoldMetaEffect::addressed_table`]) faults.
+    /// Applies an effect that names no row at the head with no history floor, so a full definition history evicts
+    /// nothing. An effect that does name one ([`FoldMetaEffect::addressed_table`]) faults.
     /// A refusal leaves `self` as it was, including a full map's `Busy`.
     pub fn apply(&self, effect: FoldMetaEffect) -> Result<Self> {
         let mut next = self.clone();
@@ -724,8 +687,7 @@ impl DbHead {
         Ok(next)
     }
 
-    /// Hands `effect` to the sub-fold it changes. `Witnessed` alone changes two, the head and the retention, which
-    /// drops the pins the new bound expires; both land in the one value this call returns.
+    /// Hands `effect` to the one register it changes: definitions, retention or the source.
     fn apply_effect(&mut self, effect: FoldMetaEffect, floor: Timestamp, addresses: Option<&Addresses<'_>>) -> Result<()> {
         let index = Arc::make_mut(&mut self.index);
         let (source, _, shard_placement) = &mut self.rest;
@@ -736,18 +698,6 @@ impl DbHead {
                 index.definitions.define(table, definition, head, floor, index.limits.definitions_per_table)?;
             }
             FoldMetaEffect::ScopedHold { command, observed_at, floor } => index.retention.apply_scoped(command, observed_at, floor, addresses)?,
-            FoldMetaEffect::SetHistoryWindow { micros } => index.retention.set_window(micros)?,
-            FoldMetaEffect::ForkPinned { child, pin } => index.lineage.fork_pins.pin_fork(child, pin)?,
-            FoldMetaEffect::ForkReleased { child } => index.lineage.fork_pins.release_fork(&child),
-            FoldMetaEffect::Pin { name, time, expires, at, after } => {
-                index.retention.apply_pin(name, HeldPin { time, expires, at, after }, index.witness.0, index.limits.pins)?;
-            }
-            FoldMetaEffect::ReleasePin { name } => index.retention.release_pin(&name, index.witness.0),
-            FoldMetaEffect::ForkMaterialized { at } => index.lineage.materialize(at),
-            FoldMetaEffect::Witnessed { lo } => {
-                index.witness.witness(lo);
-                index.retention.expire_pins(index.witness.0);
-            }
             FoldMetaEffect::BindSource {
                 owner, kind, settings, credential, decode_env, mapper, refusal_policy,
                 cursor, frontier, upstream, from_start,
@@ -765,18 +715,6 @@ impl DbHead {
                 source.lease_released(own, head.basis.position(), generation)?;
             }
             FoldMetaEffect::UnbindSource => source.unbind(own, head.basis.position())?,
-            FoldMetaEffect::PlaceShard { places, shard, epoch, at } => {
-                shard_placement.place(&places, rtdb_format::log_record::shard::ShardId(shard), epoch, at)?;
-            }
-            FoldMetaEffect::PrepareShard { shard, database, at } => {
-                shard_placement.prepare(rtdb_format::log_record::shard::ShardId(shard), database, at)?;
-            }
-            FoldMetaEffect::StreamShard { shard, database, at } => {
-                shard_placement.stream(rtdb_format::log_record::shard::ShardId(shard), database, at)?;
-            }
-            FoldMetaEffect::LeaseVersions { through_version, through_micros } => {
-                shard_placement.leased(VersionLease { through_version, through_micros });
-            }
         }
         Ok(())
     }
@@ -1006,10 +944,12 @@ mod tests {
         let meta = DbHead::genesis([1; 16]);
         assert_eq!(meta.retention().history_window(), Duration::ZERO);
         let most = u64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap();
-        let set = meta.apply(FoldMetaEffect::SetHistoryWindow { micros: most })?;
+        let window = |micros| crate::history::control_section(&crate::sections::HistoryWindow { micros });
+        let set = meta.fold_control(&window(most), 1)?;
         assert_eq!(set.retention().history_window(), MAX_HISTORY_WINDOW);
-        assert_eq!(set.apply(FoldMetaEffect::SetHistoryWindow { micros: 0 })?.retention().history_window(), Duration::ZERO, "a window can shrink");
-        assert_eq!(set.apply(FoldMetaEffect::SetHistoryWindow { micros: most + 1 }).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(set.fold_control(&window(0), 2)?.retention().history_window(), Duration::ZERO, "a window can shrink");
+        assert_eq!(set.fold_control(&window(most + 1), 2).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(set.head(), meta.head(), "a control record folds at the head's cut");
         Ok(())
     }
 
