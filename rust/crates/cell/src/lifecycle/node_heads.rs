@@ -22,7 +22,7 @@ use super::seats::{Rolled, Seats};
 use crate::PoolLogs;
 use crate::decide::Place;
 use crate::due::{Disposition, DueSet};
-use crate::records::ForkDiscard;
+use crate::records::{ForkDiscard, QuarantineEvidenceRecord};
 use crate::standing::{Standing, TerminalDecision};
 
 /// The node's one injected head port: [`PoolHeads`] and [`Seats`].
@@ -152,6 +152,20 @@ impl HeadAuthority for NodeHeads {
 
     async fn restore_points(&self, db: Db) -> Result<RestorePoints> {
         self.seats.restore_points(db).await
+    }
+
+    async fn verify_quarantine_bound(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64> {
+        self.seats.verify_quarantine_bound(db, evidence, seal).await
+    }
+
+    async fn install_quarantine_successor(
+        &self,
+        db: Db,
+        evidence: &QuarantineEvidenceRecord,
+        seal: &[u8],
+        verified_through: u64,
+    ) -> Result<()> {
+        self.seats.install_quarantine_successor(db, evidence, seal, verified_through).await
     }
 
     async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>> {

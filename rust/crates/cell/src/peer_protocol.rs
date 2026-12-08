@@ -131,7 +131,7 @@ pub struct AdminProtocol;
 pub enum AdminRequest {
     Resolve { name: DatabaseName },
     MovePool { name: DatabaseName, to_pool: Pool },
-    ClearQuarantine { name: DatabaseName, db: Db },
+    ClearQuarantine { name: DatabaseName, db: Db, seal: Vec<u8> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

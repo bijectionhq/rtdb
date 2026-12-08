@@ -220,6 +220,18 @@ pub trait HeadAuthority: Send + Sync {
     async fn unbind_source(&self, db: Db, retry_key: Vec<u8>) -> Result<()>;
     /// The readable floor and restorable range, read on the writer this node holds of `db`.
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
+    /// The position through which the keepers' recovery reseals the held batch `seal` that `evidence` records
+    /// for `db`'s quarantined segment.
+    async fn verify_quarantine_bound(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64>;
+    /// Installs the exact successor of the held batch `seal`, verified through `verified_through`: a direct roll
+    /// continuing the held batch, sealed now or found sealed by an earlier attempt. No writer is opened.
+    async fn install_quarantine_successor(
+        &self,
+        db: Db,
+        evidence: &QuarantineEvidenceRecord,
+        seal: &[u8],
+        verified_through: u64,
+    ) -> Result<()>;
     /// Retires an unborn reserved child, answering the keepers' fence receipt bytes.
     async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>>;
     /// Waits out the declared-loss [`QuietWindow`](crate::decide::QuietWindow) built from the keepers'
@@ -547,6 +559,8 @@ mod tests {
         derived: Mutex<Vec<(Db, Disposition)>>,
         carried: Mutex<Standing>,
         place: Mutex<Option<Place>>,
+        verified_bound: Mutex<Option<u64>>,
+        successor_outside_bound: Mutex<bool>,
     }
 
     impl DueReporter for Trace {
@@ -702,6 +716,27 @@ mod tests {
                 readable_floor: crate::lifecycle::restore_points::ReadableFloor { system_time_micros: 5, history_window_secs: 60 },
                 restorable: crate::lifecycle::restore_points::RestorableRange { from_micros: 5, through_micros: 9 },
             })
+        }
+
+        async fn verify_quarantine_bound(&self, _db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64> {
+            assert_eq!(evidence.held.as_deref(), Some(seal), "only the held seal is verified");
+            self.events.lock().push("verify-bound".into());
+            self.verified_bound.lock().ok_or_else(|| Anomaly::fault("rtdb.multi/quarantine-evidence", "not resealed"))
+        }
+
+        async fn install_quarantine_successor(
+            &self,
+            _db: Db,
+            _evidence: &QuarantineEvidenceRecord,
+            _seal: &[u8],
+            verified_through: u64,
+        ) -> Result<()> {
+            if *self.successor_outside_bound.lock() {
+                self.events.lock().push("successor-outside-bound".into());
+                return Err(Anomaly::fault("rtdb.multi/quarantine-head-outside-bound", "no exact successor"));
+            }
+            self.events.lock().push(format!("install-successor:@{verified_through}"));
+            Ok(())
         }
 
         async fn retire_unborn(&self, child: Db, _order: ForkDiscard) -> Result<Vec<u8>> {
@@ -1174,13 +1209,79 @@ mod tests {
         assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
     }
 
-    #[tokio::test]
-    async fn terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_refused_while_quarantined() {
+    fn quarantine_evidence(db: Db) -> QuarantineEvidenceRecord {
+        QuarantineEvidenceRecord { database: db, genesis: vec![1], held: Some(vec![2]), sent: vec![3] }
+    }
+
+    /// A harness over a database quarantined by `evidence`, recorded as the equivocation records it.
+    async fn quarantined_harness(evidence: &QuarantineEvidenceRecord) -> (Arc<Trace>, LifecycleActs, ControlRecords) {
         let quarantined = Standing::default()
-            .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None }))
+            .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: evidence.digest(), verified_through: None }))
             .unwrap();
         let (trace, acts, records, _) = harness((4, 10, quarantined));
+        let key = ControlFamily::QuarantineEvidence.key("c1", &[&evidence.database.to_string()]).unwrap();
+        records.quarantine_evidence().create(&key, evidence).await.unwrap();
+        (trace, acts, records)
+    }
+
+    #[tokio::test]
+    async fn accepting_a_quarantine_verifies_the_held_bound_installs_its_successor_then_clears_and_seats() {
+        let db = Db(Uuid::from_u128(52));
+        let evidence = quarantine_evidence(db);
+        let (trace, acts, _) = quarantined_harness(&evidence).await;
+        *trace.verified_bound.lock() = Some(10);
+
+        let other = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![9] }).await.unwrap_err();
+        assert_eq!(other.code, rtdb_value::error::WRITER_QUARANTINED, "only the held batch's seal is accepted");
+        assert!(trace.events.lock().is_empty());
+
+        *trace.successor_outside_bound.lock() = true;
+        let outside = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap_err();
+        assert_eq!(outside.code, "rtdb.multi/quarantine-head-outside-bound");
+        assert_eq!(*trace.events.lock(), vec!["verify-bound", "seal:v5", "successor-outside-bound"]);
+        let Standing::Live { quarantine: Some(kept), .. } = trace.standing.lock().2 else {
+            panic!("a quarantine whose successor is outside the bound stays");
+        };
+        assert_eq!(kept.verified_through, Some(10));
+        trace.events.lock().clear();
+
+        *trace.successor_outside_bound.lock() = false;
+        let cleared = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap();
+        assert_eq!(cleared, LifecycleOutcome::QuarantineCleared { database: db });
+        assert_eq!(
+            *trace.events.lock(),
+            vec!["verify-bound", "install-successor:@10", "seal:v6", "exact:v6", "hygiene", "seat:v7:e1", "exact:v7", "hygiene"],
+            "a verified bound is recorded once; the quarantine clears only after its successor is installed"
+        );
+        assert!(!trace.standing.lock().2.is_quarantined());
+
+        trace.events.lock().clear();
+        assert_eq!(acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap(), cleared);
+        assert!(trace.events.lock().is_empty(), "a retry after the clearance replays it");
+    }
+
+    #[tokio::test]
+    async fn accepting_a_quarantine_refuses_evidence_its_standing_does_not_reference() {
+        let db = Db(Uuid::from_u128(53));
+        let (trace, acts, records) = quarantined_harness(&quarantine_evidence(db)).await;
+        *trace.verified_bound.lock() = Some(10);
+        let key = ControlFamily::QuarantineEvidence.key("c1", &[&db.to_string()]).unwrap();
+        let recorded = records.quarantine_evidence().read(&key).await.unwrap().unwrap();
+        let forged = QuarantineEvidenceRecord { sent: vec![4], ..quarantine_evidence(db) };
+        records.quarantine_evidence().cas(&key, Some(&recorded.tag), &forged).await.unwrap();
+
+        let refused = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap_err();
+        assert_eq!(refused.code, crate::lifecycle::seats::QUARANTINE_EVIDENCE);
+        assert!(trace.events.lock().is_empty());
+        assert!(trace.standing.lock().2.is_quarantined());
+    }
+
+    #[tokio::test]
+    async fn terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_refused_while_quarantined() {
         let db = Db(Uuid::from_u128(50));
+        let quarantine = quarantine_evidence(db);
+        let (trace, acts, records) = quarantined_harness(&quarantine).await;
+        *trace.verified_bound.lock() = Some(10);
         let evidence = TerminalSealEvidenceRecord {
             database: db,
             successor: Uuid::from_u128(51),
@@ -1196,7 +1297,7 @@ mod tests {
         assert!(records.terminal_evidence().read(&key).await.unwrap().is_none(), "a refused plan writes no evidence");
         assert!(trace.events.lock().is_empty());
 
-        acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db }).await.unwrap();
+        acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: quarantine.held.clone().unwrap() }).await.unwrap();
         trace.events.lock().clear();
         let sealed = acts.act(LifecycleAct::SealTerminal { name: name("orders"), db, evidence: evidence.clone() }).await.unwrap();
         assert_eq!(sealed, LifecycleOutcome::TerminalSealed { database: db, successor: evidence.successor, end_position: 10 });

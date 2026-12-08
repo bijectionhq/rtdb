@@ -163,10 +163,13 @@ pub enum LifecycleRequest {
         db: Db,
         window: Duration,
     },
+    /// Accepts the bounded history of a quarantined database: `seal` is the held batch's seal the
+    /// quarantine evidence records, which the operator names to accept.
     ClearQuarantine {
         name: DatabaseName,
         pool: Pool,
         db: Db,
+        seal: Vec<u8>,
     },
     SealTerminal {
         name: DatabaseName,
@@ -348,8 +351,10 @@ impl LifecycleRequest {
                 json(&mut h, record)?;
                 json(&mut h, scope)?;
             }
-            Self::ClearQuarantine { db, .. } => {
+            Self::ClearQuarantine { db, seal, .. } => {
                 h.update(db.0.as_bytes());
+                h.update((seal.len() as u64).to_be_bytes());
+                h.update(seal);
             }
             Self::Restore { db, target_position, keep_as, history_window, .. } => {
                 h.update(db.0.as_bytes());
@@ -447,7 +452,8 @@ pub enum LifecycleAct {
     /// The source pool's last step of a pool move, once the route names `to_pool`: its name says `Moved{to_pool}`.
     MarkMoved { name: DatabaseName, db: Db, to_pool: Pool },
     EditHistoryWindow { name: DatabaseName, db: Db, window: Duration },
-    ClearQuarantine { name: DatabaseName, db: Db },
+    /// Accepts the history bounded by the held batch's `seal` and clears the quarantine.
+    ClearQuarantine { name: DatabaseName, db: Db, seal: Vec<u8> },
     SealTerminal { name: DatabaseName, db: Db, evidence: TerminalSealEvidenceRecord },
     DeclareLost { name: DatabaseName, db: Db, successor: (DatabaseName, Db), window: Duration, evidence: LossEvidence },
     EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
@@ -575,8 +581,8 @@ impl LifecycleDesk {
             LifecycleRequest::MovePool { name, to_pool, db, .. } => {
                 LifecycleAct::MovePool { name: name.clone(), db: *db, to_pool: to_pool.clone() }
             }
-            LifecycleRequest::ClearQuarantine { name, db, .. } => {
-                LifecycleAct::ClearQuarantine { name: name.clone(), db: *db }
+            LifecycleRequest::ClearQuarantine { name, db, seal, .. } => {
+                LifecycleAct::ClearQuarantine { name: name.clone(), db: *db, seal: seal.clone() }
             }
             LifecycleRequest::SealTerminal { name, db, evidence, .. } => {
                 if evidence.database != *db {
@@ -1129,6 +1135,18 @@ mod tests {
         let moved_cut = LifecycleRequest::Fork { parent, parent_db, cut_position: 11, filter, child, pool, history_window, planned };
         assert_ne!(base.fingerprint().unwrap(), moved_cut.fingerprint().unwrap());
         assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());
+    }
+
+    #[test]
+    fn a_quarantine_acceptance_fingerprint_binds_the_held_seal_it_accepts() {
+        let accept = |seal: &[u8]| LifecycleRequest::ClearQuarantine {
+            name: DatabaseName::parse("orders").unwrap(),
+            pool: Pool::new("p1"),
+            db: Db(Uuid::from_u128(1)),
+            seal: seal.to_vec(),
+        };
+        assert_ne!(accept(b"held-a").fingerprint().unwrap(), accept(b"held-b").fingerprint().unwrap());
+        assert_eq!(accept(b"held-a").fingerprint().unwrap(), accept(b"held-a").fingerprint().unwrap());
     }
 
     #[test]

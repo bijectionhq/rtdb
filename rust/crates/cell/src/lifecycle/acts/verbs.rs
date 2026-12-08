@@ -26,6 +26,7 @@ use crate::records::{
     ControlFamily, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, LifecycleOutcome,
     NamedRecord, RouteClaim, TerminalSealEvidenceRecord,
 };
+use crate::lifecycle::seats::{QUARANTINE_EVIDENCE, SeatKind};
 use crate::residency::{Tenancy, TenancyState};
 use crate::standing::{Standing, StandingEvent, TerminalDecision};
 
@@ -91,7 +92,7 @@ impl LifecycleActs {
                 self.bind_source(db, super::BindSource { retry_key, source, cursor }).await
             }
             LifecycleAct::UnbindSource { db, retry_key, .. } => self.unbind_source(db, retry_key).await,
-            LifecycleAct::ClearQuarantine { db, .. } => self.clear_quarantine(db).await,
+            LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
             LifecycleAct::DeclareLost { name, db, successor, window, evidence } => {
                 self.declare_lost(db, &name, successor, window, evidence).await
@@ -522,18 +523,62 @@ impl LifecycleActs {
         self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await
     }
 
-    /// Clears an admitted quarantine in `Standing`; the cover adds nothing to the standing set.
-    pub async fn clear_quarantine(&self, db: Db) -> Result<LifecycleOutcome> {
-        let (version, lsn, current) = self.heads.read_standing(db).await?;
-        if !current.is_quarantined() {
-            return Ok(LifecycleOutcome::QuarantineCleared { database: db });
+    /// Accepts the history bounded by the held batch `seal` of a quarantined database and clears
+    /// its quarantine (Pass C §3.4, T40). Under the turn: the quarantine evidence `Standing`
+    /// references must record `seal` as its held batch; the keepers' recovery must reseal that
+    /// batch through its last position, which `Standing` then records as verified; the held
+    /// batch's exact successor is installed by a direct roll continuing it; only then does the
+    /// plan clear the quarantine, and a wake seats the writer onward from the successor. A
+    /// database no longer quarantined answers cleared, so a retry replays the clearance.
+    pub async fn clear_quarantine(&self, db: Db, seal: &[u8]) -> Result<LifecycleOutcome> {
+        let cleared = {
+            let tenancy = self.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            self.clear_quarantine_locked(db, &tenancy, seal).await
+        };
+        self.residency.prune_if_released(db);
+        cleared
+    }
+
+    async fn clear_quarantine_locked(&self, db: Db, tenancy: &Tenancy, seal: &[u8]) -> Result<LifecycleOutcome> {
+        let (version, _, current) = self.heads.read_standing(db).await?;
+        let quarantine = match &current {
+            Standing::Live { quarantine: Some(quarantine), .. } => *quarantine,
+            Standing::Live { quarantine: None, .. } => return Ok(LifecycleOutcome::QuarantineCleared { database: db }),
+            Standing::Ended(_) => return Err(ended(db)),
+        };
+        let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+        let evidence = self.records.quarantine_evidence().read(&key).await?.map(|tagged| tagged.value).ok_or_else(|| {
+            Anomaly::fault(QUARANTINE_EVIDENCE, format!("{db} is quarantined but its quarantine evidence is missing"))
+        })?;
+        if evidence.digest() != quarantine.evidence_digest {
+            return Err(Anomaly::fault(QUARANTINE_EVIDENCE, format!("{db}'s quarantine evidence is not the one its standing references")));
         }
-        let next_standing = current.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
+        if evidence.held.as_deref() != Some(seal) {
+            return Err(crate::records::quarantined(db));
+        }
+        let verified_through = self.heads.verify_quarantine_bound(db, &evidence, seal).await?;
+        let verified = if quarantine.verified_through == Some(verified_through) {
+            current
+        } else {
+            let verified = current
+                .step(StandingEvent::VerifyQuarantine { verified_through })
+                .map_err(|refusal| refusal.into_anomaly())?;
+            let op = SealOp::CommitStanding { expected_version: version, next_standing: verified.clone() };
+            if let SealOutcome::Equivocated(_) = self.heads.apply_seal(db, op).await? {
+                return Err(quarantined_during("quarantine verification"));
+            }
+            verified
+        };
+        self.heads.install_quarantine_successor(db, &evidence, seal, verified_through).await?;
+        let (version, lsn, _) = self.heads.read_standing(db).await?;
+        let next_standing = verified.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
         let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: version, next_standing }, exact, version + 1, lsn);
-        match self.execute_seal_plan(db, plan, Vec::new()).await? {
-            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::QuarantineCleared { database: db }),
-            SealOutcome::Equivocated(_) => Err(quarantined_during("quarantine clearance")),
+        if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
+            return Err(quarantined_during("quarantine clearance"));
         }
+        self.wake_locked(db, tenancy, false, SeatKind::Serving, None).await?;
+        Ok(LifecycleOutcome::QuarantineCleared { database: db })
     }
 }
