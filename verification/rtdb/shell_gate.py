@@ -2044,6 +2044,37 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_s_multiplexed_log_replays_per_stream(self):
+        shell = "multiplexed-replay"
+        for law, original, replacement in (
+            ("a replay folds its scope's own stream whole, home's stream for a shard through its globals, and nothing of another stream",
+             "(true, FoldScope::Shard(_), FrameStream::Home) => Folds::Global,", "(true, FoldScope::Shard(_), FrameStream::Home) => Folds::All,"),
+            ("a replay folds its scope's own stream whole, home's stream for a shard through its globals, and nothing of another stream",
+             "if own.0 == shard.get() => Folds::All,", "=> Folds::All,"),
+            ("a shard's frame names its current epoch in the placement map and home's writer epoch",
+             "if home_epoch == home.0 && current == Some(epoch) {", "if current == Some(epoch) {"),
+            ("a fresh multiplexed frame passes the epoch check, then its stream's index takes its header's version",
+             "                check_epochs(self.transactions.head().meta.shard_placement(), entry.epoch, lsn, coordinates)?;\n", ""),
+            ("a stream's index reads the frame's version from its own header and pushes it on its own stream",
+             "let version = coordinates.version(lsn)?;\n        self.streams.entry(", "let version = FrameCoordinates::default().version(lsn)?;\n        self.streams.entry("),
+            ("a multiplexed frame's version is its header's, an aligned one's the stream's",
+             "if self.multiplexed { entry.coordinates.version(lsn) } else", "if false { entry.coordinates.version(lsn) } else"),
+            ("a frame folded for its globals or for nothing still advances the applied position",
+             "                self.fold_global(frame_version, &entry.record, &entry.sections)?;\n                self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);\n",
+             "                self.fold_global(frame_version, &entry.record, &entry.sections)?;\n"),
+            ("the Tx arm applies the record at the frame's own version unless the opened root holds it",
+             "receipt = self.transactions.apply(frame_version.0, record)?;", "receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;"),
+            ("fold_global skips a rooted record and folds only metadata that addresses no table, and the Place",
+             "                && change.addressed_table().is_none()\n", ""),
+            ("home seals each frame under its writer epoch at the coordinates it placed the frame at",
+             "epoch: self.epoch, record: frame.record,", "epoch: WriterEpoch(0), record: frame.record,"),
+            ("an acknowledged group moves next past it, and another head or an error past the head the log holds",
+             "self.set_next(at);", "self.set_next(first);"),
+            ("an acknowledged group moves next past it, and another head or an error past the head the log holds",
+             "                if let Ok(head) = self.db_log.head().await {\n                    self.set_next(next(head)?);\n                }\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"

@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a replay folds its scope's own stream whole, home's stream for a shard through its globals, and nothing of another stream": "fn\\s*folds\\(multiplexed:\\s*bool,\\s*scope:\\s*FoldScope,\\s*stream:\\s*FrameStream\\)\\s*\\->\\s*Folds\\s*\\{\\s*match\\s*\\(multiplexed,\\s*scope,\\s*stream\\)\\s*\\{\\s*\\(false,\\s*\\.\\.\\)\\s*\\|\\s*\\(true,\\s*FoldScope::Home,\\s*FrameStream::Home\\)\\s*=>\\s*Folds::All,\\s*\\(true,\\s*FoldScope::Shard\\(_\\),\\s*FrameStream::Home\\)\\s*=>\\s*Folds::Global,\\s*\\(true,\\s*FoldScope::Shard\\(own\\),\\s*FrameStream::Shard\\s*\\{\\s*shard,\\s*\\.\\.\\s*\\}\\)\\s*if\\s*own\\.0\\s*==\\s*shard\\.get\\(\\)\\s*=>\\s*Folds::All,\\s*\\(true,\\s*\\.\\.\\)\\s*=>\\s*Folds::Nothing,\\s*\\}\\s*\\}",
+        "a shard's frame names its current epoch in the placement map and home's writer epoch": "let\\s*FrameStream::Shard\\s*\\{\\s*shard,\\s*epoch,\\s*home_epoch\\s*\\}\\s*=\\s*coordinates\\.stream\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};\\s*let\\s*current\\s*=\\s*placement\\.epoch\\(ShardId\\(shard\\.get\\(\\)\\)\\);\\s*if\\s*home_epoch\\s*==\\s*home\\.0\\s*\\&\\&\\s*current\\s*==\\s*Some\\(epoch\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*Err\\(Anomaly::fault\\(SHARD_FRAME_STALE,",
+        "a fresh multiplexed frame passes the epoch check, then its stream's index takes its header's version": "if\\s*self\\.multiplexed\\s*\\{[\\s\\S]*?if\\s*!self\\.rooted\\(coordinates\\.version\\(lsn\\)\\?\\)\\s*\\{\\s*check_epochs\\(self\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\),\\s*entry\\.epoch,\\s*lsn,\\s*coordinates\\)\\?;\\s*\\}[\\s\\S]*?let\\s*version\\s*=\\s*self\\.streams\\.push\\(lsn,\\s*coordinates\\)\\?;[\\s\\S]*?return\\s*Ok\\(version\\);\\s*\\}\\s*let\\s*stream\\s*=\\s*coordinates\\.require_aligned\\(\\)\\?;\\s*let\\s*version\\s*=\\s*stream\\.version\\(lsn\\)\\?;",
+        "a stream's index reads the frame's version from its own header and pushes it on its own stream": "let\\s*version\\s*=\\s*coordinates\\.version\\(lsn\\)\\?;\\s*self\\.streams\\.entry\\(coordinates\\.stream\\.ordinal\\(\\)\\)\\.or_default\\(\\)\\.push\\(lsn,\\s*version\\)\\?;\\s*Ok\\(version\\)",
+        "a multiplexed frame's version is its header's, an aligned one's the stream's": "if\\s*self\\.multiplexed\\s*\\{\\s*entry\\.coordinates\\.version\\(lsn\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.stream\\.version\\(lsn\\)\\s*\\}",
+        "a frame folded for its globals or for nothing still advances the applied position": "let\\s*frame_version\\s*=\\s*self\\.read_stream\\(lsn,\\s*\\&entry\\)\\?;[\\s\\S]*?match\\s*self\\.folds\\(entry\\.coordinates\\.stream\\)\\s*\\{\\s*Folds::All\\s*=>\\s*\\{\\}\\s*Folds::Global\\s*=>\\s*\\{\\s*self\\.fold_global\\(frame_version,\\s*\\&entry\\.record,\\s*\\&entry\\.sections\\)\\?;\\s*self\\.advance\\(lsn,\\s*entry\\.epoch,\\s*entry\\.record,\\s*entry\\.sections,\\s*charge\\);\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*Folds::Nothing\\s*=>\\s*\\{\\s*self\\.advance\\(lsn,\\s*entry\\.epoch,\\s*entry\\.record,\\s*entry\\.sections,\\s*charge\\);\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*\\}",
+        "the Tx arm applies the record at the frame's own version unless the opened root holds it": "if\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*receipt\\s*=\\s*self\\.transactions\\.apply\\(frame_version\\.0,\\s*record\\)\\?;\\s*\\}",
+        "fold_global skips a rooted record and folds only metadata that addresses no table, and the Place": "fn\\s*fold_global\\(\\&mut\\s*self,\\s*version:\\s*Version,\\s*record:\\s*\\&Record,\\s*sections:\\s*\\&rtdb_history::Entry\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*self\\.rooted\\(version\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?Record::Shard\\(ShardRecord::Place\\s*\\{\\s*places,\\s*shard,\\s*epoch\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*own\\s*=\\s*match\\s*self\\.scope\\s*\\{\\s*FoldScope::Home\\s*=>\\s*ShardId::HOME,\\s*FoldScope::Shard\\(shard\\)\\s*=>\\s*shard\\s*\\};\\s*self\\.transactions\\.fold_place\\(rtdb_fold_persisted::history::place_effect\\(places,\\s*\\*shard,\\s*\\*epoch,\\s*version\\.0\\),\\s*own\\)\\?;\\s*\\}[\\s\\S]*?if\\s*let\\s*Effect::Meta\\(change\\)\\s*=\\s*effect\\s*\\&\\&\\s*change\\.addressed_table\\(\\)\\.is_none\\(\\)\\s*\\{\\s*self\\.transactions\\.fold_global\\(change\\.clone\\(\\),\\s*version\\.0,\\s*time\\)\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home_log.rs"
+      ],
+      "require": {
+        "home seals each frame under its writer epoch at the coordinates it placed the frame at": "let\\s*mut\\s*entry\\s*=\\s*Entry\\s*\\{\\s*epoch:\\s*self\\.epoch,\\s*record:\\s*frame\\.record,\\s*fork:\\s*None,\\s*sections:\\s*frame\\.sections,\\s*witnessed:\\s*Vec::new\\(\\),\\s*coordinates:\\s*frame\\.coordinates,\\s*\\};\\s*let\\s*prepared\\s*=\\s*self\\.db_log\\.encode_placed\\(at,\\s*frame\\.coordinates,\\s*\\&mut\\s*entry\\)\\.await\\?;",
+        "a group takes consecutive log positions from one past the acknowledged head": "let\\s*first\\s*=\\s*HomeLog::next\\(self\\);\\s*let\\s*mut\\s*at\\s*=\\s*first;[\\s\\S]*?records\\.push\\(\\(at,\\s*prepared\\.record\\)\\);\\s*at\\s*=\\s*next\\(at\\)\\?;",
+        "an acknowledged group moves next past it, and another head or an error past the head the log holds": "Ok\\(\\(head,\\s*witnessed\\)\\)\\s*if\\s*head\\s*==\\s*last\\s*=>\\s*\\{\\s*self\\.set_next\\(at\\);[\\s\\S]*?Ok\\(\\(head,\\s*_\\)\\)\\s*=>\\s*\\{\\s*self\\.set_next\\(next\\(head\\)\\?\\);[\\s\\S]*?Err\\(error\\)\\s*=>\\s*\\{[\\s\\S]*?if\\s*let\\s*Ok\\(head\\)\\s*=\\s*self\\.db_log\\.head\\(\\)\\.await\\s*\\{\\s*self\\.set_next\\(next\\(head\\)\\?\\);\\s*\\}",
+        "the group answers the keepers' committed seal over its last frame": "let\\s*seal\\s*=\\s*seat\\.writer\\.committed_seal\\(last\\)\\.await\\.map_err\\(\\|error\\|\\s*segment_log_error\\(log_error\\(error\\)\\)\\)\\?;\\s*Ok\\(HomeAppended\\s*\\{\\s*seal:\\s*seal\\.chain,\\s*upper\\s*\\}\\)"
+      }
+    }
+  ]
+}
