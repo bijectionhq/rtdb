@@ -3,8 +3,9 @@
 //! Opt-in approximate nearest-neighbour search as a side-index plug-in: a spec codec, a claim provider for
 //! `ORDER BY cosine_distance(column, probe) LIMIT k`, a reader and a builder (Pass K K-14r, K-31).
 //! Exact `cosine_distance` ranking through the one limited sort stays the default and the exact route.
-//! Behavioural spec: dev/doc/vector.allium.
+//! Behavioural spec: spec/vector.allium.
 
+pub mod ivf;
 mod method;
 pub mod plugin;
 

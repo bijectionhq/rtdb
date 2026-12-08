@@ -112,3 +112,44 @@ async fn vector_index_definitions_require_their_options_and_show_in_the_catalog(
     drop(session);
     placed.stop().await;
 }
+
+#[tokio::test]
+async fn a_built_vector_index_ranks_compacted_and_live_rows_exactly_as_the_exact_route() {
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2)").await;
+    for (id, x, y) in [(1, 1.0, 0.0), (2, 0.0, 1.0), (3, 0.9, 0.3), (4, -1.0, 0.0)] {
+        put_vector(&placed, id, "a", [x, y]).await;
+    }
+    commit(&mut session, "INSERT INTO vecs RECORDS {_id: 5, label: 'a'}").await;
+    placed.flush("xtdb").await;
+    placed.compact_all("xtdb").await;
+    let catalog = placed.trie_catalog("xtdb").await;
+    assert!(
+        catalog.current_tries(&TableRef::new("public", "vecs")).into_iter()
+            .flat_map(|trie| trie.derived_files())
+            .any(|(record, _)| record.kind() == "vector"),
+        "the writer built a vector artefact"
+    );
+    assert_eq!(ids(rows(session.query_sql(&nearest("a"), vec![]).await.unwrap()).await), [3, 1, 2]);
+
+    put_vector(&placed, 6, "a", [1.0, 0.25]).await;
+    assert_eq!(ids(rows(session.query_sql(&nearest("a"), vec![]).await.unwrap()).await), [6, 3, 1]);
+    let all = "SELECT _id FROM vecs ORDER BY COSINE_DISTANCE(embedding, ARRAY[1.0, 0.25]), _id";
+    assert_eq!(ids(rows(session.query_sql(all, vec![]).await.unwrap()).await), [6, 3, 1, 2, 4, 5]);
+    let wrong_dimensions = "SELECT _id FROM vecs ORDER BY COSINE_DISTANCE(embedding, ARRAY[1.0, 0.25, 0.5]) LIMIT 1";
+    assert!(match session.query_sql(wrong_dimensions, vec![]).await {
+        Ok(cursor) => {
+            let mut cursor = cursor;
+            let mut failed = false;
+            while let Some(batch) = cursor.next_batch().await.transpose() {
+                failed |= batch.is_err();
+                if failed { break; }
+            }
+            failed
+        }
+        Err(_) => true,
+    }, "a probe the kernel refuses is refused, never served by the index");
+    drop(session);
+    placed.stop().await;
+}

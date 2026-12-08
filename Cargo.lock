@@ -5911,12 +5911,16 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "futures",
+ "rtdb-budget",
+ "rtdb-columnar",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-lang",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-value",
+ "sha2 0.10.9",
  "tokio",
 ]
 

@@ -7,14 +7,18 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-fold-persisted.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
+futures.workspace = true
+rtdb-columnar.workspace = true
 rtdb-format.workspace = true
 rtdb-lang.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

@@ -1241,6 +1241,7 @@
    "rtdb.value/unsupported-type-rendering",
    "rtdb.vector/cancelled",
    "rtdb.vector/component",
+   "rtdb.vector/corrupt-file",
    "rtdb.vector/definition",
    "rtdb.vector/dimensions",
    "rtdb.vector/invalid-columns",

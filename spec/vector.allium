@@ -33,6 +33,23 @@ entity VectorGeneration {
     directory_digest: Bytes
     digest_valid: Boolean
     present: Boolean
+    -- Format 3: one owner's IVF clusters on the shared packed CowTree; puts whose vector cosine_distance refuses are counted, not stored.
+    format_generation: Integer
+    refused_rows: Integer
+    last_routed_exact: Boolean
+}
+
+value VectorProbe {
+    -- The second argument of the claimed ORDER BY cosine_distance(column, probe), literal or bound parameter.
+    accepted: Boolean
+    dimensions: Integer
+}
+
+value VectorPartitionStream {
+    -- One partition's bound-ordered (iid, distance) stream: every bound is the row's exact cosine_distance key.
+    keys: List<Decimal>
+    exact_keys: Boolean
+    nulls_placed_by_direction: Boolean
 }
 
 ---- Rules
@@ -68,6 +85,38 @@ rule ExecuteRankedIvfQuery {
         report.results.length <= requested_limit
         for i in 0 .. report.results.length - 1:
             report.results[i].cosine_distance <= report.results[i + 1].cosine_distance
+}
+
+rule StreamCoveredVectorPartition {
+    -- Pass K K-14r, K-31: the reader streams a covered partition in ascending cosine_distance order computed by the row kernel's arithmetic,
+    -- opening IVF clusters lazily in order of a sound lower bound, so a limited sort stops before the far clusters.
+    when: VectorPartitionStreamed(gen, probe, stream)
+    requires: gen.present
+        and gen.digest_valid
+        and gen.format_generation == 3
+        and gen.refused_rows == 0
+        and probe.accepted
+        and probe.dimensions == gen.definition.dimensions
+
+    ensures:
+        gen.last_routed_exact = false
+        stream.exact_keys = true
+        stream.nulls_placed_by_direction = true
+        for i in 0 .. stream.keys.length - 1:
+            stream.keys[i] <= stream.keys[i + 1]
+}
+
+rule DeclineVectorPartition {
+    -- The reader declines whenever the exact route could answer differently: a probe the kernel refuses or nulls,
+    -- an owner holding a refused vector, or a live row the kernel refuses; the exact route then reports any refusal.
+    when: VectorPartitionDeclined(gen, probe)
+    requires: not probe.accepted
+        or probe.dimensions != gen.definition.dimensions
+        or gen.refused_rows > 0
+        or not gen.present
+
+    ensures:
+        gen.last_routed_exact = true
 }
 
 ---- Invariants
