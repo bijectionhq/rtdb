@@ -2402,7 +2402,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §5, §8: a resumed home's time covers every adopted frame, a copied tail's included (RT-C)
 
-- status: claimed RT-B 2026-12-08T14:30
+- status: written 751c6adb2d (proved in `RTDB.Multi.HomeResume` (f), the shell rules and mutants being `home-resume.json`'s and `adopted-replay.json`'s; the one `(v, t)` order over the cut and the adopted frames, and `apply` setting the cut's time to the frame's, are premises; a nested copied `Adopted` is flattened in the model)
 - files: `rust/crates/tx/src/replay.rs` (`Committed::fold_adopted`: each adopted frame above the cut is applied through `transactions.apply`, which sets the cut's time to the frame's, so a replay's home cut time is at or above every adopted frame's), `rust/crates/writer/src/multi/shard/home.rs` (`HomeResume::observe`: new, reads the frames of a stage-2 `Adopted`'s copied tail), `rust/crates/writer/src/multi/shard/runtime.rs` (`WriterCore::shard_runtime` resumes at the replayed head's cut time).
 - obligation: a home resumed over a log (from the replayed head's cut, or `HomeResume::of_frames`) grants versions and times above those of every frame of a shard merged back into it before the log slept: a stage-1 giver's frames are in the same log and the replay applies them; a stage-2 giver's frames lie copied in the `Adopted` (`AdoptedTail::Copied`), which `HomeResume::of_frames` now reads, as before only the home-stream replay's cut did (the lease bound covered it where a lease was held).
 - maps-to: SHARD-v1 §5 (V1: every later grant's time lies above the log's maximum), §8 step 2, §9.
