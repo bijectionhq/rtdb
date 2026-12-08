@@ -890,8 +890,10 @@ pub enum LifecycleOutcome {
         successor_epoch: u64,
         resumed_position: u64,
     },
+    /// The writer's own `BindSource`, recorded at `bound_at`.
     SourceBound {
         database: Db,
+        bound_at: u64,
     },
     SourceUnbound {
         database: Db,
@@ -919,6 +921,9 @@ pub enum LifecycleOutcome {
         window_secs: u64,
     },
     QuarantineCleared {
+        database: Db,
+    },
+    CensusRegisterEdited {
         database: Db,
     },
     Refused {

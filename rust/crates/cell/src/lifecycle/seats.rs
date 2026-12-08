@@ -42,7 +42,11 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::{Roll, SeatGrant};
 use sha2::{Digest, Sha256};
 
-use super::acts::SealOutcome;
+use rtdb_format::census::CensusRegister;
+use rtdb_tx::ingest::SourceRuntime;
+use super::acts::{BindSource, SealOutcome, WriterSeat};
+use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
+use super::source_declaration::SourceDeclaration;
 use crate::database_handle::DatabaseHandle;
 use crate::databases::WriterDatabases;
 use crate::decide::{self, AfterUnknown, Continued, Loss, LossEvidence, Place, Reseal};
@@ -158,6 +162,8 @@ pub struct SeatsParts {
     pub databases: Arc<dyn WriterDatabases>,
     pub registers: Registers,
     pub residency: Arc<Residency>,
+    /// The root-injected source runtime a binding is validated and supervised through.
+    pub sources: Arc<dyn SourceRuntime>,
 }
 
 /// Passive writer-bound authority of one pool node (Pass C §3.2: the acting node owns head authority).
@@ -171,15 +177,16 @@ pub struct Seats {
     registers: Registers,
     records: ControlRecords,
     residency: Arc<Residency>,
+    sources: Arc<dyn SourceRuntime>,
     fresh: FreshProbes,
 }
 
 impl Seats {
     pub fn new(parts: SeatsParts) -> Self {
-        let SeatsParts { cell, pool, node, me, own, databases, registers, residency } = parts;
+        let SeatsParts { cell, pool, node, me, own, databases, registers, residency, sources } = parts;
         let fresh = FreshProbes::new(own.clone());
         let records = registers.control_records();
-        Self { cell, pool, node, me, own, databases, registers, records, residency, fresh }
+        Self { cell, pool, node, me, own, databases, registers, records, residency, sources, fresh }
     }
 
     pub fn me(&self) -> KeyDigest { self.me }
@@ -933,30 +940,60 @@ impl Seats {
         Ok(reader.due_report(disposition).await?.1)
     }
 
-    /// Appends pass B's `Record::HistoryWindow` on `db`'s writer, answering its position. A parked database is
-    /// seated for the record and parked again, so it stays parked.
+    /// The writer this node serves `db` with, for an act on it under the turn.
+    fn writer_for(&self, db: Db) -> Result<Arc<DatabaseHandle>> {
+        self.held(db).ok_or_else(|| not_held(db))
+    }
+
+    /// Appends pass B's `Record::HistoryWindow` on the writer this node holds, answering its position.
     pub async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64> {
-        if let Some(serving) = self.held(db) {
-            serving.writer().set_history_window(window).await?;
-            return Ok(serving.writer().applied_head().await?.cut().basis.position());
+        let serving = self.writer_for(db)?;
+        serving.writer().set_history_window(window).await?;
+        Ok(serving.writer().applied_head().await?.cut().basis.position())
+    }
+
+    /// Edits the census register on the writer this node holds.
+    pub async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()> {
+        self.writer_for(db)?.writer().edit_census_register(declaration).await
+    }
+
+    /// Records `bind` as the writer's own `BindSource` on the writer this node holds, answering the position that
+    /// bound it; a serving writer starts supervising the source, a transient one only records it.
+    pub async fn bind_source(&self, db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {
+        let serving = self.writer_for(db)?;
+        let BindSource { retry_key, source, cursor } = bind;
+        let SourceDeclaration { kind, settings, credential, decode_env, mapper, refusal_policy } = source;
+        let request = rtdb_writer::BindSourceRequest {
+            owner: *db.0.as_bytes(),
+            kind,
+            settings,
+            credential,
+            decode_env,
+            mapper,
+            refusal_policy,
+            from_start: cursor.is_none(),
+            upstream: cursor.as_ref().map(|cursor| cursor.upstream.clone()),
+            cursor,
+            frontier: None,
+        };
+        match seat {
+            WriterSeat::Serving => serving.bind_source(&self.sources, retry_key, request).await,
+            WriterSeat::Transient => serving.record_source_binding(&self.sources, retry_key, request).await,
         }
-        let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-        let control = DatabaseLog::control_annex(&current.head).map_err(log_error)?;
-        let standing = Standing::decode(&control)?;
-        let floor = standing_floor(&standing);
-        if let SealOutcome::Equivocated(_) = self.seat(db, current.head.version.0, floor, &standing).await? {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, rtdb_value::error::WRITER_QUARANTINED,
-                "Writer equivocated while seating for a history-window edit"));
-        }
-        let serving = self.held(db).ok_or_else(|| not_held(db))?;
-        let appended = async {
-            serving.writer().set_history_window(window).await?;
-            Ok::<_, Anomaly>(serving.writer().applied_head().await?.cut().basis.position())
-        }.await;
-        let parked = self.park(db).await;
-        let position = appended?;
-        parked?;
-        Ok(position)
+    }
+
+    /// Records the writer's own `UnbindSource` under `retry_key` on the writer this node holds.
+    pub async fn unbind_source(&self, db: Db, retry_key: Vec<u8>) -> Result<()> {
+        self.writer_for(db)?.unbind_source(retry_key).await
+    }
+
+    /// The readable floor and restorable range, read on the writer this node holds.
+    pub async fn restore_points(&self, db: Db) -> Result<RestorePoints> {
+        let (floor, window, range) = self.writer_for(db)?.writer().restore_points().await?;
+        Ok(RestorePoints {
+            readable_floor: ReadableFloor { system_time_micros: floor.0, history_window_secs: window.as_secs() },
+            restorable: RestorableRange { from_micros: range.from.0, through_micros: range.through.0 },
+        })
     }
 
     /// Releases any writer this node still holds for `db` once its head no longer names this node. Read errors

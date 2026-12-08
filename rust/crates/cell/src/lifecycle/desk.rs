@@ -21,12 +21,15 @@ use rtdb_store::register::UpdateOutcome;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 
+use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::name::DatabaseName;
 use crate::records::{
     ControlRecords, DatabaseClass, DropRecord, ForkDiscard, HistoryPolicy, LifecycleOutcome, ReceiptKey,
     ReceiptRecord, TerminalSealEvidenceRecord,
 };
+use rtdb_format::census::CensusRegister;
 use rtdb_history::lineage::ForkFilter;
+use rtdb_source_state::Cursor;
 use crate::decide::{LossEvidence, check_loss_evidence};
 use crate::standing::{ExpectedHead, SuspensionId};
 pub use super::receipt_step::{
@@ -72,6 +75,9 @@ pub enum LifecycleVerb {
     ClearQuarantine,
     SealTerminal,
     DeclareLost,
+    EditCensusRegister,
+    BindSource,
+    UnbindSource,
 }
 
 /// Passive authorization port answered by Pass M (no control-plane copy of tenant access, T7).
@@ -165,6 +171,25 @@ pub enum LifecycleRequest {
         /// The operator's evidence that the lost keepers' instances are terminated.
         evidence: LossEvidence,
     },
+    EditCensusRegister {
+        name: DatabaseName,
+        pool: Pool,
+        db: Db,
+        declaration: CensusRegister,
+    },
+    /// Bind the database's external source at `cursor`, or from upstream's start.
+    BindSource {
+        name: DatabaseName,
+        pool: Pool,
+        db: Db,
+        source: SourceDeclaration,
+        cursor: Option<Cursor>,
+    },
+    UnbindSource {
+        name: DatabaseName,
+        pool: Pool,
+        db: Db,
+    },
 }
 
 impl LifecycleRequest {
@@ -179,7 +204,10 @@ impl LifecycleRequest {
             | Self::EditHistoryWindow { name, .. }
             | Self::ClearQuarantine { name, .. }
             | Self::SealTerminal { name, .. }
-            | Self::DeclareLost { name, .. } => name,
+            | Self::DeclareLost { name, .. }
+            | Self::EditCensusRegister { name, .. }
+            | Self::BindSource { name, .. }
+            | Self::UnbindSource { name, .. } => name,
             Self::Fork { child, .. } | Self::DiscardFork { child, .. } => child,
         }
     }
@@ -196,7 +224,10 @@ impl LifecycleRequest {
             | Self::EditHistoryWindow { pool, .. }
             | Self::ClearQuarantine { pool, .. }
             | Self::SealTerminal { pool, .. }
-            | Self::DeclareLost { pool, .. } => pool,
+            | Self::DeclareLost { pool, .. }
+            | Self::EditCensusRegister { pool, .. }
+            | Self::BindSource { pool, .. }
+            | Self::UnbindSource { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
         }
     }
@@ -215,6 +246,9 @@ impl LifecycleRequest {
             Self::ClearQuarantine { .. } => LifecycleVerb::ClearQuarantine,
             Self::SealTerminal { .. } => LifecycleVerb::SealTerminal,
             Self::DeclareLost { .. } => LifecycleVerb::DeclareLost,
+            Self::EditCensusRegister { .. } => LifecycleVerb::EditCensusRegister,
+            Self::BindSource { .. } => LifecycleVerb::BindSource,
+            Self::UnbindSource { .. } => LifecycleVerb::UnbindSource,
         }
     }
 
@@ -264,6 +298,9 @@ impl LifecycleRequest {
             Self::DiscardFork { .. } => 10,
             Self::SealTerminal { .. } => 11,
             Self::DeclareLost { .. } => 12,
+            Self::EditCensusRegister { .. } => 13,
+            Self::BindSource { .. } => 14,
+            Self::UnbindSource { .. } => 15,
         };
         h.update([tag]);
         h.update(self.name().as_str().as_bytes());
@@ -354,6 +391,18 @@ impl LifecycleRequest {
                 h.update(evidence.statement.as_bytes());
                 h.update([u8::from(evidence.confirmed)]);
             }
+            Self::EditCensusRegister { db, declaration, .. } => {
+                h.update(db.0.as_bytes());
+                json(&mut h, declaration)?;
+            }
+            Self::BindSource { db, source, cursor, .. } => {
+                h.update(db.0.as_bytes());
+                json(&mut h, source)?;
+                json(&mut h, cursor)?;
+            }
+            Self::UnbindSource { db, .. } => {
+                h.update(db.0.as_bytes());
+            }
         }
         Ok(h.finalize().into())
     }
@@ -377,6 +426,11 @@ pub enum LifecycleAct {
     ClearQuarantine { name: DatabaseName, db: Db },
     SealTerminal { name: DatabaseName, db: Db, evidence: TerminalSealEvidenceRecord },
     DeclareLost { name: DatabaseName, db: Db, successor: (DatabaseName, Db), window: Duration, evidence: LossEvidence },
+    EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
+    /// `retry_key` is the request's fingerprint: the writer's own `BindSource` is idempotent under it.
+    BindSource { name: DatabaseName, db: Db, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<Cursor> },
+    /// `retry_key` is the request's fingerprint: the writer's own `UnbindSource` is idempotent under it.
+    UnbindSource { name: DatabaseName, db: Db, retry_key: Vec<u8> },
 }
 
 /// Passive dispatch port to the pool node hosting `LifecycleActs`.
@@ -440,6 +494,8 @@ impl LifecycleDesk {
         if let Some(rebuilt) = request.rebuilds() {
             self.records.require_rebuildable(&self.cell, rebuilt).await?;
         }
+
+        let fingerprint = request.fingerprint()?;
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
@@ -511,6 +567,19 @@ impl LifecycleDesk {
                     evidence: evidence.clone(),
                 }
             }
+            LifecycleRequest::EditCensusRegister { name, db, declaration, .. } => {
+                LifecycleAct::EditCensusRegister { name: name.clone(), db: *db, declaration: declaration.clone() }
+            }
+            LifecycleRequest::BindSource { name, db, source, cursor, .. } => LifecycleAct::BindSource {
+                name: name.clone(),
+                db: *db,
+                retry_key: fingerprint.to_vec(),
+                source: source.clone(),
+                cursor: cursor.clone(),
+            },
+            LifecycleRequest::UnbindSource { name, db, .. } => {
+                LifecycleAct::UnbindSource { name: name.clone(), db: *db, retry_key: fingerprint.to_vec() }
+            }
         };
 
         // Check receipt key against the single per-pool `expired_through` watermark and skew (T37).
@@ -522,7 +591,6 @@ impl LifecycleDesk {
             .map_or(i64::MIN, |t| t.value);
         receipt_key.check_admission(now_millis, self.max_future_skew_millis, watermark)?;
 
-        let fingerprint = request.fingerprint()?;
         let initial = ReceiptRecord {
             request_fingerprint: fingerprint,
             planned: request.planned(),
@@ -1050,6 +1118,58 @@ mod tests {
             assert!(records.receipts().read(&records.receipt_key(&Pool::new("p1"), &key).unwrap()).await.unwrap().is_none());
         }
         assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
+    }
+
+    struct BindingDispatcher(parking_lot::Mutex<Vec<LifecycleAct>>);
+    #[async_trait]
+    impl ActDispatcher for BindingDispatcher {
+        async fn dispatch(&self, _pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+            self.0.lock().push(act.clone());
+            match act {
+                LifecycleAct::BindSource { db, .. } => Ok(LifecycleOutcome::SourceBound { database: db, bound_at: 4 }),
+                LifecycleAct::UnbindSource { db, .. } => Ok(LifecycleOutcome::SourceUnbound { database: db }),
+                other => panic!("unexpected act {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_source_binding_reaches_the_writer_under_its_request_fingerprint_and_a_retry_replays_its_receipt() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        let dispatcher = Arc::new(BindingDispatcher(parking_lot::Mutex::new(Vec::new())));
+        let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
+        let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+        let db = Db(Uuid::from_u128(90));
+        let request = LifecycleRequest::BindSource {
+            name: DatabaseName::parse("orders").unwrap(),
+            pool: Pool::new("p1"),
+            db,
+            source: SourceDeclaration {
+                kind: rtdb_source_state::SourceKindId::Kafka,
+                settings: b"{}".to_vec(),
+                credential: rtdb_source_state::CredentialRef::new("orders-kafka").unwrap(),
+                decode_env: Default::default(),
+                mapper: rtdb_source_state::MapperSpec::mirror(Vec::new()),
+                refusal_policy: Default::default(),
+            },
+            cursor: None,
+        };
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "bind-1".into() };
+        let bound = desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap();
+        assert_eq!(bound, LifecycleOutcome::SourceBound { database: db, bound_at: 4 });
+        assert_eq!(desk.admit(&caller, &key, 1_001, request.clone()).await.unwrap(), bound);
+        let sent = dispatcher.0.lock().clone();
+        assert_eq!(sent.len(), 1, "a retry replays the receipt and sends nothing");
+        let LifecycleAct::BindSource { retry_key, .. } = &sent[0] else { panic!("a binding sends BindSource") };
+        assert_eq!(retry_key.as_slice(), request.fingerprint().unwrap().as_slice());
+
+        let unbind = LifecycleRequest::UnbindSource { name: DatabaseName::parse("orders").unwrap(), pool: Pool::new("p1"), db };
+        let key = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "unbind-1".into() };
+        desk.admit(&caller, &key, 1_002, unbind.clone()).await.unwrap();
+        let LifecycleAct::UnbindSource { retry_key, .. } = dispatcher.0.lock()[1].clone() else { panic!("an unbinding sends UnbindSource") };
+        assert_eq!(retry_key, unbind.fingerprint().unwrap().to_vec());
+        assert_ne!(unbind.fingerprint().unwrap(), request.fingerprint().unwrap());
     }
 
     fn declared_loss(evidence: LossEvidence) -> LifecycleRequest {

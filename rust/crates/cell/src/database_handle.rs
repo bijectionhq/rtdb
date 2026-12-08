@@ -263,10 +263,19 @@ impl DatabaseHandle {
     pub(crate) async fn bind_source(
         &self, runtime: &Arc<dyn SourceRuntime>, retry_key: Vec<u8>, request: BindSourceRequest,
     ) -> Result<u64> {
+        let bound_at = self.record_source_binding(runtime, retry_key, request).await?;
+        self.run_source(runtime).await?;
+        Ok(bound_at)
+    }
+
+    /// Validates the binding via `runtime` and folds it through `Request::Source`, starting no supervisor: a
+    /// writer seated only for the binding parks next, and the park's report carries the source's watch.
+    pub(crate) async fn record_source_binding(
+        &self, runtime: &Arc<dyn SourceRuntime>, retry_key: Vec<u8>, request: BindSourceRequest,
+    ) -> Result<u64> {
         runtime.validate(request.kind, &request.settings, &request.mapper)?;
         let receipt = self.writes.bind_source(retry_key, request).await?;
         source_settled(&receipt)?;
-        self.run_source(runtime).await?;
         Ok(receipt.basis.position())
     }
 

@@ -23,7 +23,7 @@ use crate::records::{
     ControlFamily, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, LifecycleOutcome,
     NamedRecord, TerminalSealEvidenceRecord,
 };
-use crate::residency::TenancyState;
+use crate::residency::{Tenancy, TenancyState};
 use crate::standing::{Standing, StandingEvent, TerminalDecision};
 
 fn quarantined_during(verb: &str) -> Anomaly {
@@ -70,6 +70,11 @@ impl LifecycleActs {
             LifecycleAct::MovePool { db, to_pool, .. } => self.move_out(db, to_pool).await,
             LifecycleAct::Adopt { db, from_pool, .. } => self.adopt(db, from_pool).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
+            LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
+            LifecycleAct::BindSource { db, retry_key, source, cursor, .. } => {
+                self.bind_source(db, super::BindSource { retry_key, source, cursor }).await
+            }
+            LifecycleAct::UnbindSource { db, retry_key, .. } => self.unbind_source(db, retry_key).await,
             LifecycleAct::ClearQuarantine { db, .. } => self.clear_quarantine(db).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
             LifecycleAct::DeclareLost { db, successor, window, evidence, .. } => {
@@ -439,13 +444,20 @@ impl LifecycleActs {
     /// Idle park of a held database: the plan writes both cover and exact (its cover equals its
     /// exact set) after the serving region ended, and releases the tenancy once the seal lands.
     pub async fn park(&self, db: Db) -> Result<SealOutcome> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        self.park_locked(db, &tenancy).await
+    }
+
+    /// [`Self::park`] for a caller that already holds `tenancy`'s turn.
+    pub(super) async fn park_locked(&self, db: Db, tenancy: &Tenancy) -> Result<SealOutcome> {
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         if let Standing::Ended(_) = current {
             return Err(ended(db));
         }
         let parked = self.heads.derive(db, Disposition::Parked).await?;
         let plan = SealPlan::for_park(parked, SealOp::Park { expected_version: version, next_standing: current }, version + 1, lsn);
-        self.execute_seal_plan(db, plan, Vec::new()).await
+        self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await
     }
 
     /// Clears an admitted quarantine in `Standing`; the cover adds nothing to the standing set.
@@ -461,25 +473,5 @@ impl LifecycleActs {
             SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::QuarantineCleared { database: db }),
             SealOutcome::Equivocated(_) => Err(quarantined_during("quarantine clearance")),
         }
-    }
-
-    /// An admitted history-window edit: pass B's `Record::HistoryWindow` appended under the turn.
-    pub async fn edit_history_window(&self, db: Db, window: Duration) -> Result<LifecycleOutcome> {
-        let edited = {
-            let tenancy = self.residency.tenancy(db);
-            let _turn = tenancy.lock_turn().await;
-            self.edit_window_under_turn(db, window).await
-        };
-        self.residency.prune_if_released(db);
-        edited
-    }
-
-    async fn edit_window_under_turn(&self, db: Db, window: Duration) -> Result<LifecycleOutcome> {
-        let (_, _, current) = self.heads.read_standing(db).await?;
-        if let Standing::Ended(_) = current {
-            return Err(ended(db));
-        }
-        self.heads.append_history_window(db, window).await?;
-        Ok(LifecycleOutcome::HistoryWindowEdited { database: db, window_secs: window.as_secs() })
     }
 }

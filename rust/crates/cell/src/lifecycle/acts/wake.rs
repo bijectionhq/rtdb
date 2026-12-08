@@ -63,7 +63,7 @@ impl LifecycleActs {
         self.heads.roll(db).await
     }
 
-    async fn wake_locked(
+    pub(super) async fn wake_locked(
         &self, db: Db, tenancy: &Tenancy, failover: bool, kind: SeatKind, mut handed: Option<Handed>,
     ) -> Result<Outcome> {
         if keeps_writer(tenancy, failover) {

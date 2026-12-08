@@ -13,7 +13,10 @@ use rtdb_effects::Monotonic;
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use super::acts::{BirthPlan, Born, HeadAuthority, SealOp, SealOutcome};
+use rtdb_format::census::CensusRegister;
+
+use super::acts::{BindSource, BirthPlan, Born, HeadAuthority, SealOp, SealOutcome, WriterSeat};
+use super::restore_points::RestorePoints;
 use super::pool_heads::PoolHeads;
 use super::seats::{Rolled, Seats};
 use crate::PoolLogs;
@@ -133,6 +136,22 @@ impl HeadAuthority for NodeHeads {
 
     async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64> {
         self.seats.append_history_window(db, window).await
+    }
+
+    async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()> {
+        self.seats.edit_census_register(db, declaration).await
+    }
+
+    async fn bind_source(&self, db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {
+        self.seats.bind_source(db, bind, seat).await
+    }
+
+    async fn unbind_source(&self, db: Db, retry_key: Vec<u8>) -> Result<()> {
+        self.seats.unbind_source(db, retry_key).await
+    }
+
+    async fn restore_points(&self, db: Db) -> Result<RestorePoints> {
+        self.seats.restore_points(db).await
     }
 
     async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>> {
