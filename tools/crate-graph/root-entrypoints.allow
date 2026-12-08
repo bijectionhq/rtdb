@@ -220,6 +220,7 @@ rtdb-host	rust/crates/host/src/lib.rs	mod driver	Exposes hosted process supervis
 rtdb-host	rust/crates/host/src/lib.rs	mod handle	Exposes hosted process supervision and handles.
 rtdb-host	rust/crates/host/src/lib.rs	mod health	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod host_effects	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/host/src/lib.rs	mod memory	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod metric_export	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod node_assembly	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod process	Exposes the shared host assembly and lifecycle API to launchers.
@@ -237,6 +238,13 @@ rtdb-host	rust/crates/host/src/lib.rs	use runtime::ListenerAddresses	Exposes the
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::PlacedOptions	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ServerDriver	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ServerHandle	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/host/src/memory.rs	const MEMORY_CELL	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn client_root	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn keepers	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn limits	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn new	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	struct MemoryMedia	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/metric_export/azure.rs	impl Azure > fn open	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/cloudwatch.rs	impl CloudWatch > fn open	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	impl MetricExportHandle > fn close	Connects a concrete metrics sink to the host exporter.

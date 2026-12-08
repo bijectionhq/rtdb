@@ -490,6 +490,7 @@
    "rtdb.host/component",
    "rtdb.host/invalid-config",
    "rtdb.host/key-retirement-role",
+   "rtdb.host/memory-media",
    "rtdb.host/not-serving",
    "rtdb.identity/ack-lost",
    "rtdb.identity/invalid-certificate",

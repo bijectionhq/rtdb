@@ -246,6 +246,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-e2e` exercises deployed processes and providers through end-to-end scenarios.
 - `rtdb-ffi` starts an embedded node and binds its runtime to the C ABI.
 - `rtdb-host` parses process configuration, selects concrete providers, connects cell and session ports to listeners, and manages startup, exporters and teardown; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
+  `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers.
 - `rtdb-metrics` installs concrete observers and exposes their measurements to process exporters.
 - `rtdb-cli` (the `rtdb` binary) dispatches the node, worker, ingress and control modes.

@@ -33,8 +33,14 @@ pub fn from_pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustl
 }
 
 pub fn pool_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::ServerConfig> {
+    let (chain, key) = pem_identity(certificate, private_key)?;
+    pool_identity_of(chain, key)
+}
+
+/// [`pool_identity`] over a parsed certificate chain and private key.
+pub(crate) fn pool_identity_of(chain: Vec<CertificateDer<'static>>, key: PrivateKeyDer<'static>) -> Result<rustls::ServerConfig> {
     let provider = rustls::crypto::aws_lc_rs::default_provider();
-    let mut tls = pem_server(certificate, private_key, Some(optional_client_possession(&provider)))?;
+    let mut tls = server(chain, key, Some(optional_client_possession(&provider)))?;
     tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
     tls.send_tls13_tickets = 0;
     Ok(tls)
@@ -43,23 +49,36 @@ pub fn pool_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::S
 fn pem_server(
     certificate: &[u8], private_key: &[u8], verifier: Option<Arc<dyn rustls::server::danger::ClientCertVerifier>>,
 ) -> Result<rustls::ServerConfig> {
-    let invalid = |message| Anomaly::incorrect("rtdb.server/invalid-tls-identity", message);
+    let (chain, key) = pem_identity(certificate, private_key)?;
+    server(chain, key, verifier)
+}
+
+fn pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
     let chain = CertificateDer::pem_slice_iter(certificate)
         .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|_| invalid("Invalid TLS certificate PEM".to_owned()))?;
+        .map_err(|_| invalid_identity("Invalid TLS certificate PEM".to_owned()))?;
     let key = PrivateKeyDer::from_pem_slice(private_key)
-        .map_err(|_| invalid("Invalid TLS private key PEM".to_owned()))?;
+        .map_err(|_| invalid_identity("Invalid TLS private key PEM".to_owned()))?;
+    Ok((chain, key))
+}
+
+fn server(
+    chain: Vec<CertificateDer<'static>>, key: PrivateKeyDer<'static>,
+    verifier: Option<Arc<dyn rustls::server::danger::ClientCertVerifier>>,
+) -> Result<rustls::ServerConfig> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .map_err(|error| invalid(error.to_string()))?;
+        .map_err(|error| invalid_identity(error.to_string()))?;
     let builder = if let Some(verifier) = verifier {
         builder.with_client_cert_verifier(verifier)
     } else {
         builder.with_no_client_auth()
     };
-    builder.with_single_cert(chain, key).map_err(|error| invalid(error.to_string()))
+    builder.with_single_cert(chain, key).map_err(|error| invalid_identity(error.to_string()))
 }
+
+fn invalid_identity(message: String) -> Anomaly { Anomaly::incorrect("rtdb.server/invalid-tls-identity", message) }
 
 struct KeyResolver { keys: Vec<Arc<CertifiedKey>>, _reservation: Arc<MemoryReservation> }
 impl std::fmt::Debug for KeyResolver {

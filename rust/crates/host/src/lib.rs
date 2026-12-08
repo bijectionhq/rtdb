@@ -18,6 +18,8 @@ pub mod assemble;
 #[cfg(feature = "hosted")]
 pub mod handle;
 #[cfg(feature = "hosted")]
+pub mod memory;
+#[cfg(feature = "hosted")]
 pub mod providers;
 #[cfg(feature = "hosted")]
 pub mod spec;
