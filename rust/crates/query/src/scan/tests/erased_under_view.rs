@@ -150,7 +150,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         )?,
         Value::I64(1)
     );
-    let capped = after.settled(crate::StatementSettings {
+    let capped = Arc::clone(&after).settled(crate::StatementSettings {
         clock: Some((Timestamp(100).into(), false)), system_time_cap: Some(Timestamp(90)), ..Default::default()
     })?;
     assert_eq!(

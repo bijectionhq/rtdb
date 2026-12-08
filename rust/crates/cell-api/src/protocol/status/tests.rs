@@ -6,7 +6,7 @@ use arrow_flight::{FlightData, FlightDescriptor};
 use super::*;
 use crate::protocol::{
     flight::verb_from_frame,
-    proto::{self, refusal},
+    proto::{self, Cut, refusal},
     validate,
 };
 

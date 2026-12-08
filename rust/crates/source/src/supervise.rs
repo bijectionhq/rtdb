@@ -674,7 +674,7 @@ mod tests {
             Arc::clone(&incidents) as Arc<dyn IncidentSink>,
             Arc::new(DummyCreds),
             OutboundConnector::new(Arc::new(EgressPolicy::default())),
-            Arc::new(MapperRegistry::default()),
+            Arc::new(crate::MapperRegistry::default()),
             SupervisionPolicy::default(),
         ));
         let binding = SourceBinding::Owned(OwnedBinding {

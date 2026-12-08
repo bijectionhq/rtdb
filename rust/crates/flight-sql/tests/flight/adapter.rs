@@ -198,7 +198,8 @@ impl AdapterRoute<Database> for HeldRead {
     }
 
     async fn read(&self, _: &AdapterReadCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
-        use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
+        use rtdb_cell::database_handle::delivery::AnswerRead;
+        use rtdb_unit_store::{HeldView, ReadLease};
         let owner = self.0.lock().unwrap().take().unwrap();
         let held = HeldView::new(owner);
         let monotonic = rtdb_effects::system::monotonic();
@@ -206,7 +207,11 @@ impl AdapterRoute<Database> for HeldRead {
             monotonic.now().saturating_add(std::time::Duration::from_secs(30)),
             Arc::clone(&monotonic),
         ));
-        let delivery = PlaintextView::new(rtdb_budget::memory::MemoryBudget::new(1 << 20), monotonic, Some(rtdb_effects::system::wall()));
+        let delivery = Arc::new(AnswerRead::new(
+            rtdb_budget::memory::MemoryBudget::new(1 << 20),
+            monotonic,
+            rtdb_effects::system::wall(),
+        ));
         delivery.track_protected_cut(held, lease).unwrap();
         let page = proto::ReadPage {
             cut: Some(proto::Cut {
@@ -394,7 +399,7 @@ struct PoolRoute {
 
 impl std::fmt::Debug for PoolRoute {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("PoolRoute").field("writer", &self.writer).finish_non_exhaustive()
+        formatter.debug_struct("PoolRoute").field("writer", &self.writer.address()).finish_non_exhaustive()
     }
 }
 
@@ -1017,7 +1022,7 @@ mod writer_scope {
                 scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", typed_read()).await
             });
             delay.ready.notified().await;
-            monotonic.sleep(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
+            monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
             let successor_epoch = log.head().await.unwrap().version.0;
             delay.release.notify_one();
@@ -1049,7 +1054,7 @@ mod writer_scope {
                 scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", typed_read()).await
             });
             delay.ready.notified().await;
-            monotonic.sleep(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
+            monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
             let successor = cell.writer(DATABASE, 2).await;
             assert!(log.head().await.unwrap().version.0 > epoch);
             assert!(writer.handle().adapter_scope(epoch, None).await.is_err());
@@ -1118,7 +1123,7 @@ mod writer_scope {
                 scoped_exchange(&mut client, epoch, "rtdb.data.v1.changes", typed_changes()).await
             });
             delay.ready.notified().await;
-            monotonic.sleep(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
+            monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
             let successor_epoch = log.head().await.unwrap().version.0;
             delay.release.notify_one();

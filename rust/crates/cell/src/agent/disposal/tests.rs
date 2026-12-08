@@ -129,7 +129,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         let marker = format!("/rtdb-cell/{}/", family.declaration().family());
         set.iter().any(|key| key.contains(&marker) && key.contains(needle))
     };
-    for &family in crate::records::ControlFamily::ALL {
+    for family in crate::records::ControlFamily::ALL {
         match family {
             crate::records::ControlFamily::Route => {
                 assert!(before.contains(&current_route) && !after.contains(&current_route));

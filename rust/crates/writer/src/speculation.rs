@@ -584,10 +584,13 @@ mod tests {
 
     #[tokio::test]
     async fn decide_kernel_stages_source_and_a_write_and_evaluates_publication() {
-        use logkeeper_contract::Lsn;
         use rtdb_budget::kernel::{ObjectName, Publication};
         use rtdb_fold_core::erasure::LedgerMark;
-        use rtdb_format::{PublishRecord, source::{CredentialRef, SourceBinding}};
+        use rtdb_format::PublishRecord;
+        use rtdb_source_state::{
+            CredentialRef, DecodeEnvironment, MapperSpec, RefusalPolicy, kind::SourceKindId,
+        };
+        use rtdb_value::coord::Lsn;
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut head_state = speculative(&store);
@@ -598,19 +601,19 @@ mod tests {
         ));
         let budget = MemoryBudget::new(1 << 20);
 
-        let binding = SourceBinding {
-            owner: [1; 16],
-            kind: "kafka".into(),
-            settings: vec![1, 2],
-            credential: CredentialRef::new("source-cred").unwrap(),
-            rewound: false,
-            bound_at: 1,
-            snapshot_until: None,
-        };
         let source_req = Request::Source(SourceStep::Bind {
             retry_key: vec![1; 16],
-            binding,
+            owner: [1; 16],
+            kind: SourceKindId::Kafka,
+            settings: vec![1, 2],
+            credential: CredentialRef::new("source-cred").unwrap(),
+            decode_env: DecodeEnvironment::default(),
+            mapper: MapperSpec::mirror(Vec::new()),
+            refusal_policy: RefusalPolicy::Halt,
             cursor: None,
+            frontier: None,
+            upstream: None,
+            from_start: false,
         });
         let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
         let (head, keys) = head_state.read_keys_for(&source_req, None).unwrap();

@@ -3,6 +3,8 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
+use arrow_flight::{FlightDescriptor, SchemaAsIpc};
+use arrow_schema::Schema;
 use futures::{poll, stream};
 use tokio::sync::Semaphore;
 
@@ -56,6 +58,10 @@ fn adapter_command_frame_rejects_an_unknown_descriptor() {
         verb_from_frame(&first).unwrap_err().code(),
         tonic::Code::Unimplemented
     );
+}
+
+fn check_schema(frame: &FlightData) -> Result<(), Status> {
+    codec::check_schema(frame).map_err(frame_error_status)
 }
 
 fn frame(request: impl Message, rows: Rows) -> Result<FlightData, Status> {
@@ -2394,7 +2400,7 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
     };
     let evidence = |sealed| proto::ReadCutEvidence { sealed, ..held_evidence(1) };
     let at = cut(3);
-    let provenance = |evidence: &proto::ReadCutEvidence| validate::read_provenance(&at, Some(evidence), &[], 0, true, false);
+    let provenance = |evidence: &proto::ReadCutEvidence| validate::read_provenance(&at, Some(evidence), true);
     let exact = evidence(sealed(3, proto::SealKind::Exact));
     assert!(provenance(&exact).is_ok() && validate::seal_kind(exact.sealed.as_ref(), proto::SealKind::Exact).is_ok());
     assert!(provenance(&evidence(sealed(4, proto::SealKind::Exact))).is_err(), "an exact seal is of the cut's own batch");
@@ -2492,22 +2498,24 @@ fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
     let (signer, genesis) = &segments.segments[0];
     let chain = logkeeper_contract::chain_base(genesis.id());
     let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, 9, 10, chain, chain, 10);
-    let receipt = |sealed: proto::SealEvidence| proto::EraseRecorded {
-        cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: 10, time_micros: Some(51) }),
-        erase_by_micros: 1_051,
-        resolved: 1,
-        unmatched: Vec::new(),
-        evidence: Some(proto::ReadCutEvidence { sealed: Some(sealed), ..held_evidence(1) }),
-        inflight_micros: 3_600_000_000,
+    let scope = proto::ScopeRef { database_id: Bytes::from_static(&DATABASE), writer_epoch: 1 };
+    let retry_key = [7u8; 16];
+    let receipt = |sealed: proto::SealEvidence| proto::SuspensionReceipt {
+        scope: Some(proto::ServingScope::placed(scope.clone(), "p", "c")),
+        retry_key: Bytes::copy_from_slice(&retry_key),
+        fence_cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: 10, time_micros: Some(51) }),
+        cut_evidence: Some(proto::ReadCutEvidence { sealed: Some(sealed.clone()), ..held_evidence(1) }),
+        sealed: Some(sealed),
+        fence_head_version: 1,
     };
     let exact = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
-    assert!(validate::erase_recorded(&receipt(exact.clone()), &DATABASE).is_ok());
+    assert!(validate::suspension_receipt(&receipt(exact.clone()), Some(&scope), Some(&retry_key)).is_ok());
     let (inlined, verified) = crate::protocol::seal_evidence::decode(&exact, None).unwrap();
     assert!(rtdb_log::writer_seal::VerifiedSeal::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
     let covering = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
-    assert!(validate::erase_recorded(&receipt(covering), &DATABASE).is_err(), "a custody receipt never carries a covering seal");
+    assert!(validate::suspension_receipt(&receipt(covering), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never carries a covering seal");
     let bare = proto::SealEvidence { genesis: Bytes::new(), ..exact };
-    assert!(validate::erase_recorded(&receipt(bare), &DATABASE).is_err(), "a custody receipt never leaves its genesis to an earlier reply");
+    assert!(validate::suspension_receipt(&receipt(bare), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never leaves its genesis to an earlier reply");
 }
 
 #[tokio::test]
@@ -2893,7 +2901,7 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
 
     let table = proto::Table { schema: "public".into(), name: "bytes".into() };
     let request = proto::SealedChangesRequest {
-        database_id: database().to_wire(),
+        database_id: BOUND.to_wire(),
         after: 1,
         through: Some(3),
         limit_groups: 2,
@@ -2948,7 +2956,7 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
 
     let zero_request = proto::SealedChangesRequest { after: 0, through: Some(0), ..request.clone() };
     let zero_page = proto::RowChangePage {
-        after: 0, through: Some(proto::Cut { database_id: database().to_wire(), position: 0, time_micros: None }),
+        after: 0, through: Some(proto::Cut { database_id: BOUND.to_wire(), position: 0, time_micros: None }),
         groups: Vec::new(), sealed: None,
     };
     assert!(validate::sealed_change_page(&zero_page, &zero_request).is_ok());
@@ -2989,7 +2997,7 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
     }
 
     let request = proto::PendingRowDuesRequest {
-        database_id: database().to_wire(),
+        database_id: BOUND.to_wire(),
         range: None,
         continuation: Some(Bytes::from_static(b"opaque")),
         limit: 4,

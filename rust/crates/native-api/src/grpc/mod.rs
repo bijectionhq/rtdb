@@ -268,14 +268,15 @@ where
 mod tests {
     use super::*;
 
+    #[derive(Clone)]
     struct StubNative;
     #[async_trait]
     impl NativePort for StubNative {
-        async fn transact(&self, _: proto::TransactRequest) -> Result<proto::TransactionReceipt> {
-            Ok(proto::TransactionReceipt::default())
+        async fn transact(&self, _: proto::TransactRequest) -> Result<proto::Receipt> {
+            Ok(proto::Receipt::default())
         }
-        async fn tx_status(&self, _: proto::TxStatusRequest) -> Result<proto::TxStatusResponse> {
-            Ok(proto::TxStatusResponse::default())
+        async fn tx_status(&self, _: proto::TxStatusRequest) -> Result<proto::Receipt> {
+            Ok(proto::Receipt::default())
         }
         async fn query(&self, _: proto::QueryRequest) -> Result<ArrowFrame> {
             Ok(ArrowFrame::default())
@@ -299,6 +300,6 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         let resp = router.call(req).await.unwrap();
-        assert!(resp.headers().contains_key(rtdb_wire::error_codec::ERROR_BIN_HEADER));
+        assert!(resp.headers().contains_key("rtdb-error-bin"));
     }
 }

@@ -61,6 +61,50 @@ impl rtdb_store::ObjectStore for Marks {
     async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, file, staging).await }
 }
 
+/// Adapts [`rtdb_testkit::FaultyStore`] to [`rtdb_unit_store::ObjectStore`].
+struct FaultyUnitStore(Arc<rtdb_testkit::FaultyStore>);
+
+impl FaultyUnitStore {
+    fn new(inner: Arc<rtdb_testkit::FaultyStore>) -> Arc<dyn rtdb_unit_store::ObjectStore> {
+        Arc::new(Self(inner))
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_store::ObjectStore for FaultyUnitStore {
+    async fn head(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.0.head(key).await }
+    async fn head_fresh(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.0.head_fresh(key).await }
+    async fn read_object(&self, key: &rtdb_blob::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> { self.0.read_object(key, read).await }
+    async fn get_tail(&self, key: &rtdb_blob::key::ObjectKey, length: u64) -> rtdb_blob::error::Result<(u64, bytes::Bytes)> { self.0.get_tail(key, length).await }
+    async fn get_tagged(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.0.get_tagged(key).await }
+    async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { self.0.put_if(key, bytes, condition, staging).await }
+    async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, source: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.0.put_file(key, source, staging).await }
+    async fn list(&self, directory: Option<&rtdb_blob::key::ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { self.0.list(directory).await }
+    async fn list_page(&self, directory: &rtdb_blob::key::ObjectKey, after: Option<&rtdb_blob::key::ObjectKey>, limit: usize) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { self.0.list_page(directory, after, limit).await }
+    async fn delete(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> { self.0.delete(key).await }
+}
+
+impl rtdb_unit_store::ReservedReads for FaultyUnitStore {
+    fn permits_shared_read_cache(&self) -> bool { true }
+}
+
+#[async_trait::async_trait]
+impl rtdb_unit_store::ObjectStore for FaultyUnitStore {
+    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
+        let stored = rtdb_unit_store::StoredUnit { sha256: rtdb_store::sha256(&bytes), length: bytes.len() as u64, sealed: None };
+        self.0.put(name.key(), bytes).await?;
+        Ok(stored)
+    }
+    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
+        let path = source.to_path_buf();
+        let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
+            .await
+            .map_err(|error| rtdb_blob::error::Error::Task(error.to_string()))??;
+        self.0.put_file(name.key(), source, rtdb_store::UploadStaging::Plain).await?;
+        Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
+    }
+}
+
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 pub struct Cell {
     pub logs: LogCell,
@@ -87,7 +131,7 @@ impl Cell {
         let mut options = self.storage.options().clone();
         configure(&mut options);
         DomainStorage::new(
-            self.storage.domain(), self.faults.clone(), self.keys.clone(),
+            self.storage.domain(), FaultyUnitStore::new(self.faults.clone()), self.keys.clone(),
             Arc::clone(&self.keyrings), options, Arc::new(FixtureCollection(self.passes.clone())),
         ).unwrap()
             .with_incidents(Arc::clone(self.storage.incidents()))
@@ -110,7 +154,11 @@ impl Cell {
 
     /// The cell's store as a node reads it: its units opened under their keyrings.
     pub fn units(&self) -> Arc<dyn rtdb_unit_store::ObjectStore> {
-        Arc::new(rtdb_unit_store::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
+        Arc::new(rtdb_unit_store::unit_store::UnitStore::open(
+            self.store.clone(),
+            Arc::clone(&self.keyrings),
+            rtdb_unit_store::unit_store::PlaintextTier::Off,
+        ).unwrap())
     }
 
     pub fn new() -> Self {
@@ -182,7 +230,7 @@ impl Cell {
             store.clone(), keys.clone(), Arc::clone(&keyrings), Arc::clone(&options.memory), Arc::clone(&options.wall),
             Arc::clone(&options.lineage_secrets), rtdb_store::directory::Registers::new(marks.clone()),
         );
-        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), faults.clone(),
+        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), FaultyUnitStore::new(faults.clone()),
             keys.clone(), Arc::clone(&keyrings), options, Arc::new(FixtureCollection(passes.clone()))).unwrap()
             .with_incidents(Arc::clone(passes.storage().incidents()))
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))

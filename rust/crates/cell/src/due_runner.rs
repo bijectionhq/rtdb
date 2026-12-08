@@ -812,7 +812,6 @@ mod tests {
     use rtdb_store::memory::MemoryStore;
     use rtdb_value::id::TableRef;
 
-    #[derive(Default)]
     struct MockExecutor {
         head: Mutex<HeadFireState>,
         probe: Mutex<std::result::Result<SourceProbeOutcome, UpstreamOutage>>,
@@ -821,6 +820,20 @@ mod tests {
         releases: Mutex<Vec<u64>>,
         row_fires: Mutex<Vec<Uuid>>,
         reseats: Mutex<Vec<Db>>,
+    }
+
+    impl Default for MockExecutor {
+        fn default() -> Self {
+            Self {
+                head: Mutex::new(HeadFireState::default()),
+                probe: Mutex::new(Ok(SourceProbeOutcome::default())),
+                release_result: Mutex::new(LeaseReleaseOutcome::default()),
+                wakes: Mutex::new(Vec::new()),
+                releases: Mutex::new(Vec::new()),
+                row_fires: Mutex::new(Vec::new()),
+                reseats: Mutex::new(Vec::new()),
+            }
+        }
     }
 
     impl Default for LeaseReleaseOutcome {

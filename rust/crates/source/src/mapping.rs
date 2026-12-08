@@ -591,7 +591,7 @@ mod tests {
             panic!("expected put");
         };
         assert_eq!(table, &TableRef::new("sales", "orders_v2"));
-        assert_eq!(id, &EntityId::Utf8("k-1".into()));
+        assert_eq!(id, &EntityId::String("k-1".into()));
         assert_eq!(doc.get("quantity"), Some(&Value::I16(7)));
         assert!(doc.get("scratch").is_none());
 

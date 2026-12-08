@@ -4735,6 +4735,7 @@ dependencies = [
  "arrow-schema",
  "parking_lot",
  "prost",
+ "prost-types",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-cell",

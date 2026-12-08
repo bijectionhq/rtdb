@@ -19,6 +19,12 @@ RTDB is a Rust workspace built with Cargo.
 * Check crate layering against `dev/architecture/README.md` before adding any dependency edge.
 * `dev/lint-vocabulary.sh` (vocabulary, crate-graph and verification shell checks) is available to run, but no check gates landing.
 
+## When disk space runs low
+
+When local free disk space drops below 10 GB, do not stop or wait: launch a subagent whose only job is to make space aggressively on the local disk, then continue.
+It deletes regenerable output first (build `target/` directories, `.lake` builds, caches, `node_modules`, stale logs), then clean worktrees whose commits are already on `origin/main`.
+It never deletes source, unpushed commits, uncommitted work, or another session's running worktree.
+
 See developer documentation in `dev/`: `dev/CODING.adoc` carries the conventions code is held to, `dev/README.adoc` covers setup and tooling, and `dev/architecture/` carries the crate taxonomy and subsystem architecture records.
 
 We develop using tidy-first methodology — separate equivalence changes (moves, renames, extractions) from behaviour changes in distinct commits.

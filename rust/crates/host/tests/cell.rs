@@ -736,7 +736,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let register_store = cell.register_store();
     let head_keys: Vec<String> = register_store.list("head/", None, usize::MAX).await.unwrap().into_iter().filter(|key| names(key)).collect();
     assert_eq!(head_keys.len(), 1, "{head_keys:?}");
-    let (head_bytes, _) = register_store.get(&head_keys[0]).await.unwrap().expect("the End head stays");
+    let (head_bytes, _) = register_store.get_tagged(&head_keys[0]).await.unwrap().expect("the End head stays");
     assert!(!payload(&head_bytes), "D′'s End head holds a name or a label");
     // What a finished disposal leaves by design, written out here: its `End` head names D′ and holds none of its data
     // or keys. Its `disposed/` tombstone went last, since no registry of the parent pins D′.
@@ -1669,7 +1669,7 @@ async fn a_fork_rolls_its_parent_in_place_and_the_parent_keeps_its_writer() {
     assert_ne!(segment, s1, "the fork rolled the parent off S1");
     let after = node.lifecycle().writer(parent).expect("the parent is still written here");
     assert!(Arc::ptr_eq(&before, &after), "the same writer before and after the fork");
-    assert!(!after.withdrawn());
+    assert!(!after.seat.withdrawn());
     assert_eq!(node.lifecycle().version(parent), opened, "no wake installed another writer");
     node.put(parent, &[(2, "after the fork")]).await.unwrap();
     assert_eq!(written(&node, parent).await, BTreeMap::from([(1, "one".to_owned()), (2, "after the fork".to_owned())]));
@@ -2044,7 +2044,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 #[tokio::test(flavor = "multi_thread")]
 async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
-    use rtdb_store::directory::registers::{terminal::TerminalCut};
+    use rtdb_value::coord::TerminalCut;
     use {rtdb_history::lineage::restore::RestoreCutProof, rtdb_history::lineage::ForkFilter, rtdb_log::sealed_frame::SealedBirth};
 
     let cell = Cell::new();
@@ -2100,8 +2100,9 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
 
     node.park(child).await.unwrap();
     assert!(node.storage().open_fork_filter(&log).await.unwrap().is_none());
+    let buffers = node.storage().buffers();
     let archive = rtdb_unit_store::seal_archive::Archive::new(
-        node.storage().buffers().object_store().as_ref(), node.storage().domain_name(), child.0,
+        buffers.object_store().as_ref(), node.storage().domain_name(), child.0,
     );
     let (frame, witness) = archive.birth().await.unwrap().unwrap();
     assert_eq!(frame, birth.frame);

@@ -822,7 +822,7 @@ fn scalar_ingest_batches_match_row_encoded_source_bytes() {
 
 #[test]
 fn bulk_argument_pages_keep_source_order_and_canonicalize_leading_nulls() {
-    use arrow_array::{Int64Array, StringArray};
+    use arrow_array::{Int64Array, StringArray, types::Int64Type};
     use arrow_schema::Field;
 
     let memory = MemoryBudget::new(1 << 24);

@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn rendezvous_order_is_stable_and_losing_a_worker_keeps_the_others_in_order() {
-        let workers = (1..=5u128).map(|id| (NodeId(Uuid::from_u128(id)), SocketAddr::from(([127, 0, 0, 1], id as u16)))).collect::<Vec<_>>();
+        let workers = (1..=5u128).map(|id| (NodeId::new(Uuid::from_u128(id)).unwrap(), SocketAddr::from(([127, 0, 0, 1], id as u16)))).collect::<Vec<_>>();
         let order = ranked(b"db_id/docs", workers.clone());
         let mut shuffled = workers.clone();
         shuffled.reverse();

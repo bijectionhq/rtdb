@@ -155,9 +155,9 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(notes.table_ref())]), "a put of the erased table");
     assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(TableRef::new("public", "other$changes"))]),
         "the change entry of a table the record does not erase");
-    let client = TypedOp::Put { table: held.table.clone(), row: crate::typed::model::Row {
+    let client = TypedOp::Put { table: held.table.clone(), row: crate::adapter_request::PutRow {
         id: b"a".to_vec(), place: b"home".to_vec(), units: Default::default(),
-        valid: crate::typed::model::ValidTime::ALWAYS, expires: None, columns: Default::default(),
+        valid_from: None, valid_to: None, expires: None, columns: Default::default(),
     } };
     assert!(beyond(Some(&typed(vec![erase(true), client])), &copies()), "a client's put beside an erase is never derived");
     assert!(beyond(None, &copies()), "a record without its request derives nothing");

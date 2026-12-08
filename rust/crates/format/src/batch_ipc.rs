@@ -852,7 +852,7 @@ mod tests {
             Value::Timestamp { value: 7, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) },
         ];
         let (nested_col, nested_charge) = rtdb_columnar::pack_evaluated_column(&nested, &memory).unwrap();
-        let (nulls_col, nulls_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Null; 3], &memory).unwrap();
+        let (nulls_col, nulls_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Null, Value::Null, Value::Null], &memory).unwrap();
         let mut batch = ColumnBatch::settled(
             vec![Column::Arrow { array: ints, field: Arc::new(ArrowField::new("total", arrow_schema::DataType::Int64, true)), logical: None }],
             3,

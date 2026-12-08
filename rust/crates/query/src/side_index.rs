@@ -415,12 +415,12 @@ mod tests {
         let registry = SideIndexes::new([plugin("vector"), plugin("search")]).unwrap();
         assert_eq!(registry.descriptors().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["search", "vector"]);
         assert!(registry.spec(&KindId::literal("search")).is_some());
-        assert_eq!(SideIndexes::new([plugin("search"), plugin("search")]).unwrap_err().code, "rtdb.side-index/duplicate-kind");
-        assert_eq!(SideIndexes::new([plugin("entity-history")]).unwrap_err().code, "rtdb.side-index/reserved-kind");
+        assert_eq!(SideIndexes::new([plugin("search"), plugin("search")]).err().unwrap().code, "rtdb.side-index/duplicate-kind");
+        assert_eq!(SideIndexes::new([plugin("entity-history")]).err().unwrap().code, "rtdb.side-index/reserved-kind");
 
         let mut mismatched = plugin("spatial");
         mismatched.spec = Arc::new(StubSpec(KindId::literal("search")));
-        assert_eq!(SideIndexes::new([mismatched]).unwrap_err().code, "rtdb.side-index/kind-mismatch");
+        assert_eq!(SideIndexes::new([mismatched]).err().unwrap().code, "rtdb.side-index/kind-mismatch");
     }
 
     #[test]
@@ -444,7 +444,8 @@ mod tests {
         let table = TableRef::new("public", "docs");
 
         // Answering partition stays Indexed even when another partition declines.
-        let indexed = policy.decide("xtdb", &kind, &table, Ok(ReadOutcome::Answer(IndexAnswer::Candidates(Default::default())))).unwrap();
+        let candidates = CandidateIids::from_sorted(&[], &MemoryBudget::new(4096)).unwrap();
+        let indexed = policy.decide("xtdb", &kind, &table, Ok(ReadOutcome::Answer(IndexAnswer::Candidates(candidates)))).unwrap();
         assert!(matches!(indexed, PartitionRoute::Indexed(_)));
 
         let not_covered = policy.decide("xtdb", &kind, &table, Ok(ReadOutcome::Decline(Decline::NotCovered))).unwrap();

@@ -352,7 +352,11 @@ impl Native {
         let config = identity.as_bytes();
         let mut database = 0; let mut session = 0; let mut error = 0;
         let status = unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, std::ptr::null(), 0, &mut database, &mut error) };
-        if status != 0 { Cell::get().give(identity); }
+        if status != 0 {
+            Cell::get().give(identity);
+            ok(status, error);
+            unreachable!();
+        }
         ok(status, error);
         let app = b"ffi-test";
         ok(unsafe { (abi().session_open)(database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error) }, error);

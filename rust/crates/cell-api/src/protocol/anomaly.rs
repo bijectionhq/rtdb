@@ -223,8 +223,8 @@ mod tests {
             fence_cut: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 40, time_micros: Some(4_000) }),
         })));
         let deciding = suspended(None);
-        let Some(Reason::Suspended(suspended)) = anomaly_refusal(&deciding) else { panic!("a suspension being decided is Suspended") };
-        assert_eq!(suspended.fence_cut, None, "no fence before the suspension is decided");
+        let Some(Reason::Suspended(undecided)) = anomaly_refusal(&deciding) else { panic!("a suspension being decided is Suspended") };
+        assert_eq!(undecided.fence_cut, None, "no fence before the suspension is decided");
         let unfenced_genesis = suspended(Some((0, None)));
         let Some(Reason::Suspended(at_zero)) = anomaly_refusal(&unfenced_genesis) else { panic!("Suspended") };
         assert_eq!(at_zero.fence_cut.map(|cut| (cut.position, cut.time_micros)), Some((0, None)));

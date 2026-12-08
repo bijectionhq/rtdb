@@ -624,7 +624,7 @@ mod tests {
         use rtdb_log::segment_log::commitment::{FrameTime, frame_evidence};
 
         let beacon = Record::Beacon;
-        let time = frame_time(&beacon).unwrap();
+        let time = sections_time(&HistoryEntry::default()).unwrap();
         let header = FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader { time, coordinates: Default::default(), digest: [3; 32], restore_digest: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
@@ -653,7 +653,7 @@ mod tests {
             section_entry(&rtdb_fold_persisted::sections::Removed { names: Vec::new() }),
             section_entry(&root_publish()),
         ] {
-            assert!(!sections_masking(&entry.sections).unwrap(), "{entry:?}");
+            assert!(!sections_masking(&entry.sections).unwrap(), "{:?}", entry.sections);
         }
         let window_entry = section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 5 });
         assert!(!sections_masking(&window_entry.sections).unwrap());

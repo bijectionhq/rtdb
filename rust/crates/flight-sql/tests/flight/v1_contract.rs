@@ -87,7 +87,6 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
     let config = FlightConfig {
         forwarded_peer: Some(Arc::new(ExactPeer { installation, instance })),
-        exact_replicas: Some(resolver.clone()),
         ..Default::default()
     };
     let running = Running::start_with_placements(Some("secret"), config, &["writer-db"]).await;
@@ -340,7 +339,6 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
     let config = FlightConfig {
         forwarded_peer: Some(Arc::new(ExactPeer { installation, instance })),
-        exact_replicas: Some(resolver.clone()),
         ..Default::default()
     };
     let running = Running::start_with_placements(Some("secret"), config, &["writer-db"]).await;
@@ -1224,7 +1222,10 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     let before = Claim::from_bytes(first.claim.unwrap().value);
     let after = Claim::from_bytes(second.claim.unwrap().value);
     assert_eq!(before, after);
-    assert_eq!(authority.open_claim(&before).await.unwrap().scope.branch, "main");
+    assert_eq!(
+        authority.open_claim(&before).await.unwrap().basis.to_bytes().as_slice(),
+        first.basis.as_ref().unwrap().value.as_slice(),
+    );
     rerouted.stop().await;
 
     let foreign = Running::start(None, FlightConfig::default()).await;
@@ -1944,7 +1945,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
         id: database.database_id(),
         birth_key: Vec::new(),
         labels: LabelCoverage::Only(LabelScope {
-            read: BTreeSet::from(["public".to_owned()]),
+            read: BTreeSet::from([b"public".to_vec()]),
             write: BTreeSet::new(),
         }),
     };
@@ -1988,10 +1989,10 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     let head = database
         .serving()
         .query()
-        .head(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
+        .admit(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
         .await
         .unwrap()
-        .cut
+        .cut()
         .basis;
     let change = Changes {
         tables: BTreeSet::new(),
@@ -2130,10 +2131,10 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     let head = database
         .serving()
         .query()
-        .head(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
+        .admit(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
         .await
         .unwrap()
-        .cut
+        .cut()
         .basis;
     let change = Changes {
         tables: BTreeSet::new(),

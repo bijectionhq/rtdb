@@ -485,6 +485,7 @@ mod tests {
         fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
             let rendered = match value {
                 TraceValue::Text(v) => v.to_owned(),
+                TraceValue::Integer(v) => v.to_string(),
                 TraceValue::Unsigned(v) => v.to_string(),
                 TraceValue::Boolean(v) => v.to_string(),
             };

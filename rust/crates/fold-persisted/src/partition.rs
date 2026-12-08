@@ -444,11 +444,11 @@ mod tests {
     fn a_reader_of_a_superseded_catalog_never_protects_a_garbage_trie() {
         let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let reader = state.snapshot();
-        let collection = state.trie_collection();
-        assert!(Arc::ptr_eq(collection.current().trie_catalog(), reader.trie_catalog_ref()),
+        let current = state.value();
+        assert!(Arc::ptr_eq(current.trie_catalog(), reader.trie_catalog_ref()),
             "a collection selects from the current catalog alone");
-        drop(collection);
-        assert!(state.trie_collection().current().trie_catalog().tables().next().is_none());
+        drop(current);
+        assert!(state.value().trie_catalog().tables().next().is_none());
     }
 
     #[test]

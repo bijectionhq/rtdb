@@ -1619,7 +1619,7 @@ mod tests {
     }
 
     /// A database whose writer scope a test revokes.
-    #[derive(Default)]
+    #[derive(Debug, Default)]
     struct Scoped {
         revoked: AtomicBool,
     }

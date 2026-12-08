@@ -627,7 +627,7 @@ mod membership_key_tests {
     #[test]
     fn membership_build_key_reuses_an_independently_funded_column() {
         let memory = MemoryBudget::new(1 << 20);
-        let (first, first_charge) = rtdb_columnar::pack_evaluated_column(&[Value::I64(42); 2], &memory).unwrap();
+        let (first, first_charge) = rtdb_columnar::pack_evaluated_column(&[Value::I64(42), Value::I64(42)], &memory).unwrap();
         let mut source = ColumnBatch::settled(vec![first], 2, first_charge).unwrap();
         let array: ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![Some(10), None]));
         let field = Arc::new(ArrowField::new("key", DataType::Int64, true));

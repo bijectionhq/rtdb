@@ -2299,7 +2299,7 @@ mod tests {
         for (ver, id) in [(3, 10u128), (5, 11), (6, 12)] {
             let key = records.named_key(&cell, Db(Uuid::from_u128(id))).unwrap();
             let raw = format!(r#"{{"format":{ver},"value":{{"name":"orders","feed_key":[1]}}}}"#);
-            records.store().put_if(key.as_str(), raw.as_bytes(), rtdb_store::Condition::Absent).await.unwrap();
+            records.store().put_if(key.as_str(), raw.into_bytes(), rtdb_store::Condition::Absent).await.unwrap();
             assert_eq!(records.named(&cell, Db(Uuid::from_u128(id))).await.unwrap_err().code, "rtdb.directory/format-unsupported");
         }
         let disp_key = records.fork_disposition_key(&pool, db2).unwrap();

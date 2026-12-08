@@ -323,6 +323,6 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         let resp = service.call(req).await.unwrap();
-        assert!(resp.headers().contains_key(rtdb_wire::error_codec::ERROR_BIN_HEADER));
+        assert!(resp.headers().contains_key("rtdb-error-bin"));
     }
 }

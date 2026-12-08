@@ -384,9 +384,50 @@ struct Expected {
 
 #[tokio::test]
 async fn column_tables_preserve_the_four_original_single_column_assertions() {
-    let fixture: Fixture = serde_json::from_str(include_str!(
-        "../../../conformance/fixtures/table-column.json"
-    ))
+    let fixture: Fixture = serde_json::from_str(r#"{
+  "cases": [
+    {
+      "id": "integers",
+      "column": "x5",
+      "parameter": false,
+      "input": { "List": [{ "I64": 1 }, { "I64": 2 }, { "I64": 3 }] },
+      "expected": {
+        "data_type": { "Scalar": "I64" },
+        "rows": [[{ "I64": 1 }], [{ "I64": 2 }], [{ "I64": 3 }]]
+      }
+    },
+    {
+      "id": "mixed-numbers",
+      "column": "x5",
+      "parameter": false,
+      "input": { "List": [{ "I64": 1 }, { "F64": 4611686018427387904 }, { "I64": 3 }] },
+      "expected": {
+        "data_type": { "Union": [{ "Scalar": "I64" }, { "Scalar": "F64" }] },
+        "rows": [[{ "I64": 1 }], [{ "F64": 4611686018427387904 }], [{ "I64": 3 }]]
+      }
+    },
+    {
+      "id": "parameter-with-null",
+      "column": "unnest-param",
+      "parameter": true,
+      "input": { "List": [{ "F64": 4623170197477182669 }, "Null", { "I64": 100 }, { "F64": 4635541022703616000 }] },
+      "expected": {
+        "data_type": { "Union": [{ "Scalar": "F64" }, "Null", { "Scalar": "I64" }] },
+        "rows": [[{ "F64": 4623170197477182669 }], ["Null"], [{ "I64": 100 }], [{ "F64": 4635541022703616000 }]]
+      }
+    },
+    {
+      "id": "null-input",
+      "column": "b",
+      "parameter": false,
+      "input": "Null",
+      "expected": {
+        "data_type": "Null",
+        "rows": []
+      }
+    }
+  ]
+}"#)
     .unwrap();
     assert_eq!(fixture.cases.len(), 4);
     for case in fixture.cases {

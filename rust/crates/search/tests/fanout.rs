@@ -7,16 +7,19 @@ use std::time::{Duration, Instant};
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::FundedBatch;
-use rtdb_format::{batch::EventBatch, event::PageEvent};
+use rtdb_format::{
+    batch::owned_event_batch,
+    event::{StoredEvent, StoredOperation},
+};
 use rtdb_search::{SearchReceipt, SearchSpec, build_packed_search_tree, read_term_postings};
 use rtdb_store::ObjectStore as _;
 use rtdb_store::memory::MemoryStore;
 use rtdb_text::Analyzer;
 use rtdb_unit_store::{ObjectStore, cache::BufferPool};
 use rtdb_value::{
-    id::{EntityId, Iid},
-    ordered::OrderedMap,
-    time::{EventHeader, EventOp, Interval},
+    id::Iid,
+    ordered::StructFields,
+    time::Interval,
     timestamp::Timestamp,
     value::Value,
 };
@@ -39,20 +42,23 @@ fn batch(seed: u64) -> FundedBatch {
                 .map(|_| format!("w{}", next() % VOCABULARY))
                 .collect::<Vec<_>>()
                 .join(" ");
-            let header = EventHeader {
+            let mut fields = StructFields::new();
+            fields.insert("_id".to_owned(), Value::I64(document as i64));
+            fields.insert("body".to_owned(), Value::Utf8(body));
+            StoredEvent {
+                position: None,
+                origin: None,
+                entity_key: None,
                 iid: Iid([(document / 8) as u8; 16]),
                 system_from: Timestamp(-(document as i64)),
-                valid_time: Interval::from(Timestamp(0)),
-                op: EventOp::Put,
-                position: None,
-                commit_position: None,
-            };
-            let mut fields = OrderedMap::new();
-            fields.insert("body".to_owned(), Value::Utf8(body));
-            PageEvent::put(header, EntityId::Integer(document as i64), fields)
+                commit_position: 0,
+                valid_time: Interval::new(Timestamp(0), Timestamp::MAX).unwrap(),
+                operation: StoredOperation::Put(fields),
+                recency: None,
+            }
         })
         .collect();
-    FundedBatch::admit_raw(EventBatch::from_events(&events).unwrap().into_record_batch(), &MemoryBudget::new(64 << 20)).unwrap()
+    owned_event_batch(&events, None, false, &MemoryBudget::new(64 << 20)).unwrap()
 }
 
 async fn time_queries(

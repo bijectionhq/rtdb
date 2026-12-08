@@ -68,7 +68,7 @@ async fn utf8_concat_writes_join_selections_within_the_output_page_budget() {
         ).unwrap();
         ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(record, memory).unwrap(), memory).unwrap()
     };
-    let batch = crate::cross::cross_batch(&page(&names), &page(&labels), names.len() * labels.len(), &execution.context).unwrap();
+    let batch = crate::cross::cross_batch(&page(&names), &page(&labels), names.len() * labels.len(), execution.context.as_ref()).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - (64 << 10)).unwrap();
     let expression = Expr::binary(BinaryOp::Concat, left.expression(), right.expression());
     let input = single_batch(Some(batch), Arc::clone(&execution.context));
@@ -155,7 +155,7 @@ async fn filter_prepares_pattern_for_an_empty_child_page() {
     let execution = execution();
     let baseline = execution.context.memory().used_bytes();
     let predicate = Expr::binary(BinaryOp::Eq,invalid_pattern(),Expr::Literal(Value::Utf8("x".into())));
-    let input = Box::new(BatchInput(Input { rows: Some(vec![]), memory: Arc::clone(execution.context.memory()) }));
+    let input = Box::new(Input { rows: Some(vec![]), memory: Arc::clone(execution.context.memory()) });
     let schema = Schema::new(vec![field(0, LogicalType::Scalar(ScalarType::I64))]).unwrap();
     let mut filter = BatchFilter::new(input, schema, predicate, execution.clone()).unwrap();
     assert_eq!(filter.next_batch().await.err().unwrap().code,"rtdb.lang/illegal-argument-exception");

@@ -1448,7 +1448,7 @@ mod tests {
         let id_field = Field { name: "_id".into(), ..field(0) };
         let candidate = field(1);
         let mark_out = Field { data_type: LogicalType::Scalar(ScalarType::Bool).maybe(), ..field(2) };
-        let scan = Arc::new(base_scan(vec![id_field.clone()]));
+        let scan = base_scan(vec![id_field.clone()]);
         let values = Arc::new(Relation::new(
             Schema::new(vec![candidate.clone()]).unwrap(),
             RelationNode::Values {

@@ -171,7 +171,7 @@ async fn prepared_parameter_projection_selects_the_first_row_and_releases_the_ba
     let unused = "x".repeat(1 << 20);
     let batch = RecordBatch::try_new(schema, vec![Arc::new(StringArray::from(vec!["first", unused.as_str()]))]).unwrap();
     let bound = FundedBatch::admit_raw(batch, &memory).unwrap();
-    let upload = Arc::downgrade(bound.reservation());
+    let upload = Arc::downgrade(&bound.column(0).unwrap().owners()[0]);
     let types = [LogicalType::Scalar(ScalarType::Utf8)];
     let query = PreparedSql::prepare("SELECT $1 AS label", &context, PrepareOptions::default()).unwrap();
     let mut cursor = query.try_open_parameter_projection(context, &bound, &types).await.unwrap().unwrap();
@@ -406,7 +406,7 @@ async fn prepared_parameter_projection_copies_only_the_first_fixed_size_list() {
     let schema = Arc::new(Schema::new(vec![to_field("input", &ty).unwrap()]));
     let batch = RecordBatch::try_new(schema, vec![copy_array(&ty, &[first.clone(), second]).unwrap()]).unwrap();
     let bound = FundedBatch::admit_raw(batch, &memory).unwrap();
-    let upload = Arc::downgrade(bound.reservation());
+    let upload = Arc::downgrade(&bound.column(0).unwrap().owners()[0]);
     let query = PreparedSql::prepare("SELECT $1 AS fixed", &context, PrepareOptions::default()).unwrap();
     let mut cursor = query.try_open_parameter_projection(context, &bound, &[ty]).await.unwrap().unwrap();
     drop(bound);

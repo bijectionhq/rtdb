@@ -485,6 +485,7 @@ mod tests {
 
     #[tokio::test]
     async fn peer_frames_share_protocol_tagged_framing_and_reject_mismatched_protocols() {
+        use crate::peer_protocol::PeerProtocol as _;
         let (mut tx, mut rx) = tokio::io::duplex(4096);
         write_frame(&mut tx, &Request::Drain).await.unwrap();
         let decoded: Request = read_frame(&mut rx).await.unwrap();

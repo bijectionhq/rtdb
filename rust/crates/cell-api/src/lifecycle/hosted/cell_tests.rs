@@ -268,7 +268,7 @@ async fn create_records_the_census_register_in_the_birth_root_and_binds_it_to_th
     assert_eq!(client.create(request.clone()).await.unwrap(), created);
 
     let changed = proto::CreateRequest {
-        census_register: Some(proto::CensusRegister { version: 4, ..groups }),
+        census_register: Some(proto::CensusRegister { version: 4, ..groups.clone() }),
         ..request
     };
     assert!(matches!(client.create(changed).await, Err(Reason::KeyConflict(_))));
@@ -331,7 +331,7 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
     let resolved = edge.resolve(&request.name).await.unwrap();
     assert_eq!(resolved.db, db_of(&created.database_id));
     let record = registers.control_records().named(&cell, resolved.db).await.unwrap().unwrap().value.provisioned.unwrap();
-    assert_eq!(record.history, db_of(&created.database_id).0);
+    assert!(!record.is_fork);
     assert!(record.access.admits(Some("alice")));
     assert!(!record.access.admits(Some("tenant")));
 }
@@ -397,7 +397,7 @@ async fn a_suspend_retry_replays_while_suspended_and_is_gone_after_resume() {
     let db = db_of(&created.database_id);
     local.node.lifecycle.wake(db, false).await.unwrap();
     let epoch = local.node.lifecycle.version(db).unwrap().0;
-    let scope = Some(proto::ScopeRef { database_id: created.database_id, writer_epoch: epoch });
+    let scope = Some(proto::ScopeRef { database_id: created.database_id.clone(), writer_epoch: epoch });
     let read = proto::ReadSuspensionRequest { scope: scope.clone() };
     let SuspensionRead::Running(running) = backend.read_suspension(read.clone()).await.unwrap() else { panic!("expected running") };
     assert_scope(&Some(running), db, epoch);
@@ -1554,7 +1554,7 @@ impl Acts for TerminalScripted {
 fn seal_terminal_request(db: Db, successor: Db, mode: proto::LifecycleMode) -> proto::SealTerminalRequest {
     proto::SealTerminalRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()),
-        cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(wire(successor))),
+        cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(super::wire(successor))),
         expected_head: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 7, time_micros: Some(700) }),
         capture_digest: Bytes::from(vec![9; 32]),
         retry_key: retry_key(1),
@@ -1624,7 +1624,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     let other = TerminalDecision::successor(other_db, decision.expected, decision.capture_digest);
     let (api, _) = api_answering(Some(wire::TerminalAnswer::Terminal(other)));
     assert_eq!(api.bind("a").seal_terminal(order.clone()).await, Err(Reason::Terminal(proto::refusal::Terminal {
-        successor_database_id: wire(other_db), r#final: order.expected_head.clone(),
+        successor_database_id: super::wire(other_db), r#final: order.expected_head.clone(),
     })), "the decision that stands");
 
     let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed { decision: decision.clone(), evidence: None }));
@@ -1763,9 +1763,9 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
         db: log.db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(log.db.db),
         version: ended.version, nonce: 0, head: ended.value.clone(), annex: Bytes::new(),
     }.bytes();
-    for clear in [&left, &right] {
-        assert!(!receipt_bytes.windows(clear.len()).any(|window| window == clear.as_ref()));
-        assert!(!register_bytes.windows(clear.len()).any(|window| window == clear.as_ref()));
+    for clear in [b"left/".as_slice(), b"right/".as_slice()] {
+        assert!(!receipt_bytes.windows(clear.len()).any(|window| window == clear));
+        assert!(!register_bytes.windows(clear.len()).any(|window| window == clear));
     }
     assert!(matches!(writer.append(logkeeper_contract::Lsn(advanced.0 + 1), vec![Record::plain(Bytes::from_static(b"too late"), [0; 32])]).await,
         Err(WriteError::Definite(Refusal::Ended { .. }))));
@@ -1774,18 +1774,18 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
         Err(WriteError::Definite(Refusal::Ended { .. }))));
     assert!(matches!(log.maintenance.fence(writer.segment()).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
     assert_eq!(backend.seal_terminal(seal_terminal_request(parent, db_of(&first.child_database_id), proto::LifecycleMode::Order)).await,
-        Err(gone(GoneCause::Ended)));
+        Err(crate::protocol::gone(GoneCause::Ended)));
     let replay = proto::SealTerminalRequest { mode: proto::LifecycleMode::ReplayOnly.into(), ..order.clone() };
     assert_eq!(backend.seal_terminal(replay.clone()).await, Ok(sealed.clone()));
-    assert_eq!(local.node.lifecycle.drop_name("orders").await.unwrap(), Outcome::Done);
+    assert_eq!(local.node.lifecycle.drop_name("orders").await.unwrap(), rtdb_cell::decide::Outcome::Done);
     let old_pool = api.bind_for(Caller::Pool(pool("p")), "alice");
     let replayed = old_pool.seal_terminal(replay.clone()).await.unwrap();
     assert_eq!(replayed.encode_to_vec(), sealed.encode_to_vec());
     let fresh = proto::SealTerminalRequest { capture_digest: Bytes::from_static(&[8; 32]), ..order };
-    assert_eq!(old_pool.seal_terminal(fresh).await, Err(gone(GoneCause::Dropped)));
+    assert_eq!(old_pool.seal_terminal(fresh).await, Err(crate::protocol::gone(GoneCause::Dropped)));
     let decision = super::terminal_decision(&replay).unwrap();
     assert!(matches!(local.node.lifecycle.seal_terminal("orders", decision, true).await.unwrap(),
-        (Outcome::Done, Some(wire::TerminalAnswer::Sealed { evidence: Some(_), .. }))));
+        (rtdb_cell::decide::Outcome::Done, Some(wire::TerminalAnswer::Sealed { evidence: Some(_), .. }))));
 
     let cell = Cell::new("c");
     let records = registers.control_records();
@@ -1866,7 +1866,7 @@ async fn a_split_can_replace_one_leaf_with_a_filtered_fork_at_its_ancestor_cut()
     local.node.lifecycle.drop_name("leaf").await.unwrap();
     let replay = |asked| proto::SealTerminalRequest { mode: proto::LifecycleMode::ReplayOnly.into(), ..asked };
     assert_eq!(backend.seal_terminal(replay(asked)).await.unwrap().encode_to_vec(), sealed.encode_to_vec());
-    assert_eq!(backend.seal_terminal(replay(changed)).await, Err(gone(GoneCause::Ended)));
+    assert_eq!(backend.seal_terminal(replay(changed)).await, Err(crate::protocol::gone(GoneCause::Ended)));
 }
 
 fn create_deployment(name: &str, id: Option<[u8; 16]>) -> admin::CreateDeploymentRequest {
@@ -1986,9 +1986,11 @@ async fn an_admin_create_of_a_disposed_id_is_gone() {
 async fn two_racing_claims_of_one_fresh_id_bear_exactly_one_database() {
     let registers = registers();
     let (api, local) = local(&registers);
+    let alpha = create_deployment("alpha", Some(LEDGER));
+    let beta = create_deployment("beta", Some(LEDGER));
     let (a, b) = tokio::join!(
-        api.create_deployment(&Caller::Control, &create_deployment("alpha", Some(LEDGER))),
-        api.create_deployment(&Caller::Control, &create_deployment("beta", Some(LEDGER))),
+        api.create_deployment(&Caller::Control, &alpha),
+        api.create_deployment(&Caller::Control, &beta),
     );
     assert_eq!([&a, &b].iter().filter(|reply| matches!(reply, Ok(Done::Created(_)))).count(), 1, "{a:?} {b:?}");
     let bound = [registers.control_records().name(&pool("p"), "alpha").await.unwrap(), registers.control_records().name(&pool("p"), "beta").await.unwrap()];

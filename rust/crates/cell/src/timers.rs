@@ -795,10 +795,21 @@ mod tests {
 
     #[tokio::test]
     async fn a_deferred_disposal_fires_again_thirty_seconds_on_and_proceeds_once_the_destroy_is_discharged() {
-        use logkeeper_contract::Heads;
+        use crate::{
+            PoolLogs,
+            lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
+            records::HistoryPolicy,
+        };
         use rtdb_store::directory::log_ended::LogEnded;
-        use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node, pool as test_pool, registers as test_registers};
+        use rtdb_store::register::{Cell, NodeId as MemberNode};
         use std::sync::atomic::{AtomicBool, Ordering};
+
+        struct SinglePool(rtdb_log::PoolLog);
+        impl PoolLogs for SinglePool {
+            fn of(&self, _: &Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+                Ok(self.0.clone())
+            }
+        }
 
         #[derive(Default)]
         struct DisposesOnceDischarged { discharged: AtomicBool, disposed: parking_lot::Mutex<Vec<Db>>, inner: ErasesOnly }
@@ -824,13 +835,28 @@ mod tests {
             fn reclaim(&self, db: Db) -> Fut<'_, ()> { self.inner.reclaim(db) }
         }
 
-        let registers = test_registers();
-        let storage = Arc::new(FakeStorage::default());
-        let p = test_pool("p");
-        let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let p = Pool::new("pool");
+        let log = pool_log();
+        let lifecycle = CellLifecycle::new(
+            registers.clone(),
+            LifecycleLogs { pools: Arc::new(SinglePool(log.clone())), parent_roots: None },
+            crate::seam::stub_lifecycle_storage(),
+            Options {
+                cell: Cell::new("cell"),
+                pool: p.clone(),
+                node: MemberNode::new("x"),
+                me: [1; 32],
+                timing: Timing::default(),
+                history_policy: HistoryPolicy::default(),
+            },
+            rtdb_effects::system::monotonic(),
+            rtdb_effects::system::wall(),
+        )
+        .unwrap();
         let db = Db(uuid::Uuid::new_v4());
-        x.log.heads.birth(&x.db(db).db, logkeeper_contract::Birth::empty(x.db(db).db.db, bytes::Bytes::from_static(b"empty"))).await.expect("head");
-        x.lifecycle.end_unbound(db, None).await.expect("a create abandoned before its name bound ends its head");
+        log.database(db.0).create(bytes::Bytes::from_static(b"empty")).await.expect("head");
+        lifecycle.end_unbound(db, None).await.expect("a create abandoned before its name bound ends its head");
         let record = registers.control_records().dropped(&p, db).await.unwrap().expect("the drop recorded its deadline");
         let expiry = crate::timers::drop_expiry_marker(&p, db, &record);
         let dispose = |registers: &Registers| {
@@ -844,7 +870,7 @@ mod tests {
         assert_eq!(armed, vec![crate::timers::disposal_marker(&p, db), expiry.clone()], "the End armed its immediate and expiry disposal markers");
         let requests = Arc::new(DisposesOnceDischarged::default());
         let runner = DueTimers {
-            registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
+            registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: log.clone(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64, failures: Arc::default(),
         };
         let prefix = armed[0].prefix();

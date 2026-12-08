@@ -227,14 +227,14 @@ mod tests {
 
     /// Database 9's log, optionally overriding the head reads.
     fn log_of(keepers: &Keepers, head_reads: Option<Arc<dyn HeadReads>>) -> DatabaseLog {
-        let log = DatabaseLog::open(
+        let mut log = DatabaseLog::open(
             Arc::clone(&keepers.log), Arc::clone(&keepers.verifier), crate::CellLimits::TEST_DEFAULT, &scope(),
             uuid::Uuid::from_u128(9),
         );
-        match head_reads {
-            Some(head_reads) => DatabaseLog { head_reads, ..log },
-            None => log,
+        if let Some(head_reads) = head_reads {
+            log.head_reads = head_reads;
         }
+        log
     }
 
     async fn awake(log: &DatabaseLog) -> (Box<dyn Writer>, HeadVersion) {
@@ -300,9 +300,11 @@ mod tests {
                 self.inner.fresh(db).await
             })
         }
-        fn head<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> { self.inner.head(db) }
+        fn head<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> {
+            Box::pin(async move { self.inner.head(db).await })
+        }
         fn feed<'a>(&'a self, db: &'a DbRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Feed>> {
-            self.inner.feed(db, from, max)
+            Box::pin(async move { self.inner.feed(db, from, max).await })
         }
     }
 

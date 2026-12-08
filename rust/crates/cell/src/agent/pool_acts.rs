@@ -88,21 +88,50 @@ impl crate::control::Acts for PoolActs {
 #[cfg(test)]
 #[test]
 fn the_control_target_is_pool_scoped_and_expires_with_its_lifecycle() {
-    use rtdb_store::register::{Domain, NodeId};
-    use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node, pool, registers};
+    use rtdb_store::{memory::MemoryStore, register::{Cell, Domain, NodeId}};
 
-    let registers = registers();
-    let pool = pool("p");
-    let storage = Arc::new(FakeStorage::default());
-    let node = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "n", key(1));
+    use crate::{
+        PoolLogs,
+        lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
+        records::HistoryPolicy,
+        registers::Registers,
+    };
+
+    struct NoPools;
+    impl PoolLogs for NoPools {
+        fn of(&self, pool: &Pool) -> Result<rtdb_log::PoolLog> {
+            Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.test/no-pool", pool.as_str()))
+        }
+    }
+
+    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let pool = Pool::new("p");
+    let lifecycle = Arc::new(
+        CellLifecycle::new(
+            registers.clone(),
+            LifecycleLogs { pools: Arc::new(NoPools), parent_roots: None },
+            crate::seam::stub_lifecycle_storage(),
+            Options {
+                cell: Cell::new("c"),
+                pool: pool.clone(),
+                node: NodeId::new("n"),
+                me: [1; 32],
+                timing: Timing::default(),
+                history_policy: HistoryPolicy::default(),
+            },
+            rtdb_effects::system::monotonic(),
+            rtdb_effects::system::wall(),
+        )
+        .unwrap(),
+    );
     let presence = Arc::new(NodePresence::new(
         rtdb_effects::system::wall(), pool.clone(), NodeId::new("n"), Arc::default(), registers, Domain::new("d"),
-        key(1), "localhost:1".into(), &super::AgentOptions::default(),
+        [1; 32], "localhost:1".into(), &super::AgentOptions::default(),
     ));
-    let target = LocalPool { lifecycle: Arc::downgrade(&node.lifecycle), presence: Arc::downgrade(&presence) };
+    let target = LocalPool { lifecycle: Arc::downgrade(&lifecycle), presence: Arc::downgrade(&presence) };
 
     assert!(target.open(&pool).is_ok());
     assert_eq!(target.open(&Pool::new("other")).err().unwrap().code, "rtdb.multi/control-pool");
-    drop(node);
+    drop(lifecycle);
     assert_eq!(target.open(&pool).err().unwrap().code, "rtdb.multi/no-node");
 }

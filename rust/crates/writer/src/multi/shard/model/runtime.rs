@@ -33,7 +33,7 @@ use std::time::Duration;
 use logkeeper_contract::Lsn;
 use rtdb_budget::kernel::DatabaseId;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::data::StoredOperation;
+use rtdb_format::event::StoredOperation;
 use rtdb_format::log_record::Record;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
 use rtdb_fold_persisted::head::HeadState;

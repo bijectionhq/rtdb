@@ -191,9 +191,8 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_auth::{AccessPolicy, AccountIdentity, UserName};
+    use rtdb_auth::{AccessPolicy, AccountIdentity, RightSet, UserName};
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_trust::rights::RightSet;
     use rtdb_value::coord::Cut as Basis;
 
     fn test_principal() -> Arc<Principal> {

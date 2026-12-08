@@ -105,7 +105,7 @@ impl Running {
         let node_clock: Arc<dyn WallClock> = ticks.clone();
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), Arc::new(NoHttp)).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
-            ..rtdb_testkit::node::local_services(auth.clone(), auth.clone(), Arc::new(Metrics)) };
+            ..rtdb_testkit::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         let (node, driver) = rtdb_testkit::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
         let config = FlightConfig { address: "127.0.0.1:0".parse().unwrap(), ..setup.config.clone() };
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));

@@ -236,7 +236,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, ipc::write_file, metadata::MetadataBuilder, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
-    use rtdb_value::{error::BusyKind, Kind, id::Iid, time::Interval};
+    use rtdb_value::{error::{BusyKind, Kind}, id::Iid, time::Interval};
 
     let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid::MIN, system_from: Timestamp(100), valid_time: Interval::ALL,

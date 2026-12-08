@@ -102,11 +102,11 @@ mod owner_tests {
         let rtdb_plan::Statement::Query(relation) = prepared.statement else {
             panic!("expected query")
         };
-        let rtdb_plan::RelationNode::Project { projections, .. } = relation.node() else {
+        let rtdb_plan::RelationNode::Project { expressions, .. } = relation.node() else {
             panic!("expected project")
         };
         assert!(matches!(
-            &projections[0].expr,
+            &expressions[0].expr,
             rtdb_plan::Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::RegexpReplace && args.len() == 3
         ));
         assert_eq!(memory.used_bytes(), 0);

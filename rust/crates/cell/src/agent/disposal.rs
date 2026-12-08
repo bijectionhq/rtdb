@@ -135,7 +135,7 @@ impl DisposalStorage for DisposalRunner {
 
 /// How long a disposal deferred for an owed custody key destroy or a predicate erase's pending resolution waits before
 /// its `dispose` marker fires again.
-pub(super) const DISPOSAL_RETRY_MS: Millis = 30_000;
+pub(crate) const DISPOSAL_RETRY_MS: Millis = 30_000;
 
 /// Collects the deadline after the completed drop's final retry window, as judged by the keepers.
 pub(super) async fn collect_drop_record(
@@ -161,7 +161,7 @@ pub(super) async fn collect_drop_record(
     Ok(None)
 }
 
-pub(super) fn disposal_retry(step: DisposalStep, now: Millis) -> Option<Millis> {
+pub(crate) fn disposal_retry(step: DisposalStep, now: Millis) -> Option<Millis> {
     match step {
         DisposalStep::Gone => None,
         DisposalStep::Deferred => Some(now + DISPOSAL_RETRY_MS),

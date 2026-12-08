@@ -240,12 +240,43 @@ mod tests {
         }
     }
 
-    struct DummyEval;
+    #[derive(Clone)]
+    struct DummyNarrowing;
+    struct DummyProbe;
+    impl crate::IidProbe for DummyProbe {
+        fn matches(&mut self, _: Iid) -> bool { true }
+    }
+    impl crate::PartitionNarrowing for DummyNarrowing {
+        fn path_matches(&self, _: &[rtdb_plan::Field], _: Iid, _: Iid, _: bool) -> bool { true }
+        fn page_matches(
+            &self,
+            _: &[rtdb_plan::Field],
+            _: &rtdb_format::metadata::LeafStatistics<'_>,
+            _: rtdb_value::id::StatsSeed,
+            _: &Arc<MemoryBudget>,
+        ) -> Result<bool> {
+            Ok(true)
+        }
+        fn sorted_iid_probe(&self, _: &[rtdb_plan::Field], _: bool, _: Iid) -> Option<impl crate::IidProbe> {
+            Option::<DummyProbe>::None
+        }
+    }
+    struct DummyFilter(rtdb_plan::Schema);
+    impl crate::PartitionFilter for DummyFilter {
+        fn schema(&self) -> &rtdb_plan::Schema { &self.0 }
+    }
+    #[derive(Clone)]
+    struct DummyEval(Arc<MemoryBudget>);
+    impl rtdb_columnar::BatchWork for DummyEval {
+        fn memory(&self) -> &Arc<MemoryBudget> { &self.0 }
+        fn check_cancelled(&self) -> Result<()> { Ok(()) }
+    }
     #[async_trait]
     impl ScanEvaluator for DummyEval {
-        type Filter = ();
+        type Narrowing = DummyNarrowing;
+        type Filter = DummyFilter;
         async fn evaluate_constant(&self, _: &rtdb_plan::Expr) -> Result<Value> { Ok(Value::Null) }
-        async fn filter_page(&self, _: &Self::Filter, _: &ColumnBatch) -> Result<rtdb_columnar::PredicateSelection> {
+        async fn select_filter(&self, _: &Self::Filter, _: &ColumnBatch) -> Result<rtdb_columnar::PredicateSelection> {
             unreachable!()
         }
     }

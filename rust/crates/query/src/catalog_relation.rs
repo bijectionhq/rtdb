@@ -1386,7 +1386,7 @@ mod tests {
             rtdb_keys::memory::lineage_keys(),
         );
         let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
-        let database = DatabaseSnapshot::from_read(Read::new(snapshot, None), pool, crate::open_source);
+        let database = DatabaseSnapshot::from_read(rtdb_fold_persisted::read::over_bare_snapshot(snapshot), pool, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let registry = Arc::new(
             crate::SideIndexes::new([crate::SideIndexPlugin {

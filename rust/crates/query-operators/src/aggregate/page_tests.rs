@@ -2,10 +2,35 @@ use super::*;
 use super::fixtures::{EmittedRelation, TestExecution, TestOptions};
 use crate::{ScalarAccumulator, ScalarState, SumFactory};
 use crate::grouped::square_column;
-use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
+use crate::reduction::NumericCell;
+use std::{collections::{BTreeMap, VecDeque}, sync::atomic::{AtomicUsize, Ordering}};
+use arrow_array::{Array, cast::AsArray, types::{Int16Type, TimestampMicrosecondType}};
+use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_plan::{BinaryOp,ColumnId,Expr,Field,Relation,RelationNode,SortExpr};
-use rtdb_value::{error::Anomaly, logical::TimeUnit, timestamp::Timestamp};
+use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, SortExpr};
+use rtdb_value::{error::Anomaly, logical::TimeUnit};
+
+fn finish_scalar_results(
+    states: &[ScalarAccumulator],
+    function: &AggregateFunction,
+    output: &Field,
+    execution: &TestExecution,
+) -> Result<(Column, Arc<rtdb_budget::memory::MemoryReservation>)> {
+    let aggregate = AggregateExpr {
+        field: output.clone(),
+        function: function.clone(),
+        argument: None,
+        distinct: false,
+        filter: None,
+        order_by: vec![],
+    };
+    let scope = execution.scope()?;
+    let values = states
+        .iter()
+        .map(|state| state.finish(&aggregate, &output.data_type, &scope))
+        .collect::<Result<Vec<_>>>()?;
+    rtdb_columnar::pack_evaluated_column(&values, &execution.context.memory)
+}
 
 struct Input { pages: VecDeque<Vec<Vec<Value>>>,fail_after: Option<usize>,polls: Arc<AtomicUsize>,memory: Arc<MemoryBudget>, width: usize }
 #[async_trait]
@@ -175,7 +200,7 @@ async fn global_reductions_emit_arrow_vectors_for_nullable_and_empty_inputs() {
     let output = Schema::new(aggregates.iter().map(|aggregate| aggregate.field.clone()).collect()).unwrap();
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate { input, groups: vec![], aggregates: aggregates.clone() }).unwrap());
     let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
-    assert!(AggregateCursor::positions(&schema, &[], &aggregates).is_some());
+    assert!(AggregateCursor::<TestExecution>::positions(&schema, &[], &aggregates).is_some());
     for (values, expected) in [
         (vec![Some(2.0), None, Some(3.0)], [Value::I64(3), Value::I64(2), Value::F64(5.0), Value::F64(2.5)]),
         (vec![], [Value::I64(0), Value::I64(0), Value::Null, Value::Null]),
@@ -422,9 +447,11 @@ fn count_does_not_use_the_parent_bitmap_for_nested_cells_that_can_fail_to_read()
         Arc::clone(child), OffsetBuffer::new(vec![0, 1].into()),
         Arc::new(StringArray::from(vec!["%"])), None,
     ));
+    let execution = execution(8);
     let column = Column::Arrow { array, field, logical: Some(logical) };
     assert!(column.value(0).is_err());
-    assert!(!accepts_typed_column(&column, count_layout));
+    let batch = ColumnBatch::settled(vec![column], 1, execution.context.memory.reserve(256).unwrap()).unwrap();
+    assert!(Rows::columns(&batch, &[0], false, &execution.context).is_err());
 }
 
 #[test]
@@ -443,7 +470,7 @@ fn aggregate_argument_positions_follow_first_use_after_group_keys() {
     let count_arg = |id, position| AggregateExpr {
         function: AggregateFunction::Count, argument: Some(argument(position)), ..count(id, None)
     };
-    assert_eq!(AggregateCursor::positions(&schema, &groups, &[array, count_arg(5, 1), count_arg(6, 2)]),
+    assert_eq!(AggregateCursor::<TestExecution>::positions(&schema, &groups, &[array, count_arg(5, 1), count_arg(6, 2)]),
         Some(vec![0, 2, 0, 1]));
 }
 
@@ -477,8 +504,6 @@ fn aggregate_preflight_reads_selected_cells_in_page_order() {
     let valid = [(3, 0), (1, 1), (2, 0), (1, 1), (2, 0)];
     let batch = page(valid.to_vec());
     let baseline = context.memory.used_bytes();
-    assert!(!accepts_typed_column(&batch.columns[0], count_layout));
-    assert!(!accepts_masked_count(&batch.columns[0]));
     assert!(Rows::columns(&batch, &[0], false, context).is_ok());
     assert_eq!(context.memory.used_bytes(), baseline);
 
@@ -741,7 +766,7 @@ async fn discrete_unsigned_percentiles_write_signed_winners_at_their_original_wi
         let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
             input: Arc::new(Relation::empty(schema.clone())), groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
         }).unwrap());
-        let runtime = EmittedRelation::emit(rtdb_plan::PhysicalNode::lower(relation), &[], memory, EmissionMode::ArrowFields).unwrap();
+        let runtime = EmittedRelation::emit(relation, &[], memory, EmissionMode::ArrowFields).unwrap();
         assert_eq!(runtime.schema().fields()[1].data_type, ty);
         let keys = Column::Arrow {
             array: Arc::new(arrow_array::Int64Array::from(vec![1, 1, 2])),
@@ -803,7 +828,7 @@ async fn grouped_discrete_percentile(execution: &TestExecution, ty: &LogicalType
     let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
         input: Arc::new(Relation::empty(schema.clone())), groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
     }).unwrap());
-    let runtime = EmittedRelation::emit(rtdb_plan::PhysicalNode::lower(relation), &[], memory, EmissionMode::ArrowFields).unwrap();
+    let runtime = EmittedRelation::emit(relation, &[], memory, EmissionMode::ArrowFields).unwrap();
     let len = keys.len();
     let keys = Column::Arrow {
         array: Arc::new(arrow_array::Int64Array::from(keys)),
@@ -955,30 +980,29 @@ async fn discrete_percentiles_keep_month_day_peer_fields_and_nullable_layouts() 
     assert_eq!(memory.used_bytes(), baseline);
 }
 
-#[test]
-fn typed_percentile_ranks_copy_timestamp_results_with_independent_backing() {
-    let memory = MemoryBudget::new(1 << 20);
+#[tokio::test]
+async fn typed_percentile_ranks_copy_timestamp_results_with_independent_backing() {
+    let execution = execution(8);
+    let memory = &execution.context.memory;
+    let baseline = memory.used_bytes();
     let ty = LogicalType::Scalar(ScalarType::Timestamp {
         unit: TimeUnit::Microsecond, timezone: Some("America/New_York".into()),
-    });
-    let field = rtdb_columnar::to_field("value", &ty).unwrap();
-    let values = arrow_array::TimestampMicrosecondArray::from(vec![i64::MIN, i64::MAX]).with_timezone("America/New_York");
+    }).maybe();
+    let field = rtdb_columnar::to_field("c1", &ty).unwrap();
+    let values = arrow_array::TimestampMicrosecondArray::from(vec![Some(i64::MIN), Some(i64::MAX), None])
+        .with_timezone("America/New_York");
     let original = values.values().as_ptr();
-    let batch = ColumnBatch::settled(vec![Column::Arrow {
-        array: Arc::new(values), field: Arc::new(field.clone()), logical: Some(ty.clone()),
-    }], 2, memory.reserve(0).unwrap()).unwrap();
-    let source = Arc::downgrade(batch.column_reservation(0));
-    let (column, charge) = copy_ranked_cells(&[batch], &[Some((0, 1)), None], field, &memory).unwrap();
-    assert!(source.upgrade().is_none());
-    let Column::Arrow { array, logical, .. } = &column else { panic!("Expected a timestamp array"); };
-    assert_eq!(logical.as_ref(), Some(&ty.maybe()));
+    let col = Column::Arrow { array: Arc::new(values), field: Arc::new(field), logical: Some(ty.clone()) };
+    let result = grouped_discrete_percentile(&execution, &ty, vec![1, 1, 2], col, 1.0).await.unwrap();
+    let Column::Arrow { array, logical, .. } = &result.columns[1] else { panic!("Expected a timestamp array"); };
+    assert_eq!(logical.as_ref(), Some(&ty));
     assert_ne!(array.as_primitive::<TimestampMicrosecondType>().values().as_ptr(), original);
-    assert_eq!(column.value(0).unwrap(), Value::Timestamp {
+    assert_eq!(result.columns[1].value(0).unwrap(), Value::Timestamp {
         value: i64::MAX, unit: TimeUnit::Microsecond, timezone: Some("America/New_York".into()),
     });
-    assert_eq!(column.value(1).unwrap(), Value::Null);
-    drop((column, charge));
-    assert_eq!(memory.used_bytes(), 0);
+    assert_eq!(result.columns[1].value(1).unwrap(), Value::Null);
+    drop(result);
+    assert_eq!(memory.used_bytes(), baseline);
 }
 
 #[tokio::test]
@@ -1262,7 +1286,7 @@ fn primitive_cursor(execution: &TestExecution,function: AggregateFunction,declar
     aggregate.field.data_type = crate::reduction::aggregate_types(&aggregate,input,true,EmissionMode::Execution).unwrap().output_type().clone();
     cursor(execution,schema,pages.into_iter().map(|page|page.into_iter().map(|value|vec![value]).collect()).collect(),vec![],vec![aggregate],None).0
 }
-async fn primitive_result(mut cursor: AggregateCursor) -> Value {
+async fn primitive_result(mut cursor: AggregateCursor<TestExecution>) -> Value {
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
     page.columns[0].value(0).unwrap()
@@ -1389,8 +1413,8 @@ fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
         states.aggregate(page, GroupMapping::Grouped(&[0, 0, 1, 2]), |_| true,
             3, Some(0), &extrema, &types, &scope, &execution.context, &execution.context.timezone).unwrap();
         drop(pressure);
-        let (column, _charge) = fixed_scalar_results(&states.values, &extrema.function, &field(1, wide.clone()), &execution.context.memory, &|row| execution.context.check_cancelled_at(row))
-            .unwrap().unwrap();
+        let (column, _charge) = finish_scalar_results(&states.values, &extrema.function, &field(1, wide.clone()), &execution)
+            .unwrap();
         assert_eq!(column.value(0).unwrap(), Value::I64(expected));
         assert_eq!(column.value(1).unwrap(), Value::I64(-9));
         assert_eq!(column.value(2).unwrap(), Value::Null);
@@ -1414,7 +1438,7 @@ fn date64_extremum_keeps_the_first_tick_on_a_calendar_day() {
     states.ensure(2).unwrap();
     states.values[0].date_extremum(-1, true, true);
     states.values[0].scalar_extremum(&Value::DateMilli(-3), &output.data_type, true, &execution.context.timezone, &execution.context.memory, &execution.context.memory).unwrap();
-    let (column, _charge) = fixed_scalar_results(&states.values, &AggregateFunction::Min, &output, &execution.context.memory, &|row| execution.context.check_cancelled_at(row)).unwrap().unwrap();
+    let (column, _charge) = finish_scalar_results(&states.values, &AggregateFunction::Min, &output, &execution).unwrap();
     assert_eq!(column.value(0).unwrap(), Value::DateMilli(-1));
     assert_eq!(column.value(1).unwrap(), Value::Null);
 }
@@ -1426,7 +1450,7 @@ fn time32_extremum_checks_winning_ticks_at_publication() {
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     states.values[0].temporal_extremum(i64::from(i32::MAX) + 1, false).unwrap();
-    let error = fixed_scalar_results(&states.values, &AggregateFunction::Max, &output, &execution.context.memory, &|row| execution.context.check_cancelled_at(row)).err().unwrap();
+    let error = finish_scalar_results(&states.values, &AggregateFunction::Max, &output, &execution).err().unwrap();
     assert_eq!(error.code, "rtdb/time-overflow");
     assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NumericValueOutOfRange)));
 }
@@ -1444,8 +1468,7 @@ fn variance_and_average_read_nullable_numeric_runs() {
     let batch = ColumnBatch::settled(vec![Column::Arrow { array: Arc::new(array), field, logical: None }], 5, memory.reserve(4096).unwrap()).unwrap();
     let rows = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
     let scope = execution.scope().unwrap();
-    let column = NumericColumn::bind(&batch.columns[0], None).expect("A scalar run is admitted");
-    assert!(column.get(2).unwrap().is_none());
+    assert_eq!(rows.value(2, Some(0)).unwrap().as_ref(), &Value::Null);
     assert_eq!(square_column(rows, Some(0), &input, &scope, &execution.context).unwrap(), vec![Some(25.0), Some(25.0), None, Some(4.0), Some(4.0)]);
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
@@ -1487,11 +1510,9 @@ fn variance_and_count_read_active_numeric_union_cells() {
     let pressure = memory.reserve(memory.available_bytes() - scratch).unwrap();
     let squares = square_column(page, Some(0), &input, &scope, &execution.context).unwrap();
     assert_eq!(squares, [Some(16.0), Some(1.0), None, None]);
-    let typed = page.arrow_column(Some(0)).filter(|column| accepts_masked_count(column));
-    assert!(typed.is_some());
     let present = [true, true, false, false];
     for (row, expected) in present.into_iter().enumerate() {
-        assert_eq!(count_is_present(page, typed, row, Some(0)).unwrap(), expected);
+        assert_eq!(count_is_present(page, row, Some(0)).unwrap(), expected);
     }
     drop((squares, pressure, scope));
 
@@ -1524,7 +1545,7 @@ fn byte_extremum_result_owns_the_winners_and_keeps_empty_groups_null() {
             let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
             states.ensure(2).unwrap();
             states.values[1].accumulator = ScalarState::retain(winner.clone(), &context.memory).unwrap();
-            byte_scalar_results(&states.values, &AggregateFunction::Max, &field, &context.memory, &|row| context.check_cancelled_at(row)).unwrap().unwrap()
+            finish_scalar_results(&states.values, &AggregateFunction::Max, &field, &execution).unwrap()
         };
         let batch = ColumnBatch::settled(vec![], 2, context.memory.reserve(256).unwrap()).unwrap();
         let mut batch = batch;
@@ -1549,7 +1570,7 @@ fn byte_extrema_without_winners_emit_nullable_arrow_null() {
         let (expected, reference_charge) = rtdb_columnar::pack_evaluated_column(&vec![Value::Null; len], memory).unwrap();
         let Column::Arrow { field: expected_field, .. } = expected else { panic!("Expected nullable Arrow Null"); };
         let pressure = memory.reserve(memory.available_bytes() - 512).unwrap();
-        let (result, charge) = byte_scalar_results(&states.values, &AggregateFunction::Min, &field, &context.memory, &|row| context.check_cancelled_at(row)).unwrap().unwrap();
+        let (result, charge) = finish_scalar_results(&states.values, &AggregateFunction::Min, &field, &execution).unwrap();
         drop((pressure, states));
         let Column::Arrow { array, field, logical } = &result else { panic!("Expected nullable Arrow Null"); };
         assert_eq!(field, &expected_field);
@@ -1912,7 +1933,7 @@ fn keyword_extrema_fund_winners_and_borrow_losing_and_equal_names() {
             .unwrap_err().code, refused);
         drop((pressure, batch));
 
-        let (output, charge) = byte_scalar_results(&states.values, &aggregate.function, &aggregate.field, &context.memory, &|row| context.check_cancelled_at(row)).unwrap().unwrap();
+        let (output, charge) = finish_scalar_results(&states.values, &aggregate.function, &aggregate.field, &execution).unwrap();
         drop(states);
         let (reference, reference_charge) = rtdb_columnar::pack_evaluated_column(&[winner.clone(), Value::Null], memory).unwrap();
         let (Column::Arrow { array, field, logical }, Column::Arrow { field: expected, logical: expected_type, .. }) =
@@ -1969,7 +1990,16 @@ async fn uri_extrema_compare_raw_spellings_and_validate_losing_inputs() {
     let ty = LogicalType::Scalar(ScalarType::Uri);
     let valid = Value::Uri("https://example.test/./z".into());
     let other = Value::Uri("https://example.test/a".into());
-    assert_eq!(compare_in_timezone(&valid, &other, false, "UTC").unwrap_err().code, "rtdb.lang/uri-comparator");
+    assert_eq!(
+        rtdb_value::order::compare_values(
+            &valid,
+            &other,
+            rtdb_value::order::Direction::ASC_NULLS_LAST,
+            rtdb_value::zone::ZoneId::utc(),
+        )
+        .unwrap(),
+        std::cmp::Ordering::Less,
+    );
     assert_eq!(primitive_result(primitive_cursor(&execution, AggregateFunction::Min, ty.clone(), ty.clone(),
         vec![vec![other, valid.clone()]], None)).await, valid);
 
@@ -2100,10 +2130,10 @@ fn uri_extrema_validate_unchecked_winners_at_publication() {
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     let text = "bad uri";
-    states.values[0].byte_extremum(text.as_bytes(), true, &states.state, || Value::Uri(text.into())).unwrap();
+    states.values[0].byte_extremum(text.as_bytes(), true, &execution.context.memory, || Value::Uri(text.into())).unwrap();
     let expected = rtdb_value::uri::UriParts::parse(text).unwrap_err();
     let field = field(0, LogicalType::Scalar(ScalarType::Uri));
-    let error = byte_scalar_results(&states.values, &AggregateFunction::Min, &field, &execution.context.memory, &|row| execution.context.check_cancelled_at(row)).err().unwrap();
+    let error = finish_scalar_results(&states.values, &AggregateFunction::Min, &field, &execution).err().unwrap();
     assert_eq!(error.code, expected.code);
     assert_eq!(error.message, expected.message);
 }
@@ -2415,7 +2445,7 @@ fn spread_aggregates(schema: &Schema) -> (Vec<NamedExpr>, Vec<AggregateExpr>) {
 }
 
 /// Every group's output row by its key, which identifies it whatever order the groups arrive in.
-async fn drain_groups(cursor: &mut AggregateCursor) -> BTreeMap<String, Vec<Value>> {
+async fn drain_groups(cursor: &mut AggregateCursor<TestExecution>) -> BTreeMap<String, Vec<Value>> {
     let mut groups = BTreeMap::new();
     while let Some(page) = cursor.next_batch().await.unwrap() {
         for row in 0..page.len {

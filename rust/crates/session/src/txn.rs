@@ -657,6 +657,7 @@ pub fn is_non_deciding_busy(error: &Anomaly) -> bool {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
+    use rtdb_effects::WallTime;
     use rtdb_value::error::OutcomeEffect;
 
     use super::*;
@@ -672,8 +673,8 @@ mod tests {
         }
     }
     impl WallClock for SteppingClock {
-        fn now(&self) -> Timestamp {
-            Timestamp(self.0.load(Ordering::SeqCst))
+        fn now(&self) -> WallTime {
+            WallTime::from_micros(self.0.load(Ordering::SeqCst))
         }
     }
 
@@ -686,7 +687,7 @@ mod tests {
         settings.default_read_only = true;
         let mut state = TxnState::Idle;
         let err = state.begin(None, Some(key.clone()), &settings).unwrap_err();
-        assert_eq!(err.code, KEYED_READ_ONLY.name());
+        assert_eq!(err.code, KEYED_READ_ONLY.name);
         assert_eq!(err.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed)
         );
         assert!(state.is_idle());
@@ -697,14 +698,14 @@ mod tests {
         let err = state
             .set_transaction_characteristics(TxnCharacteristics::ReadOnly)
             .unwrap_err();
-        assert_eq!(err.code, KEYED_READ_ONLY.name());
+        assert_eq!(err.code, KEYED_READ_ONLY.name);
 
         // Setting a key after the first statement is refused with LATE_KEY (25001).
         state.mark_statement_executed(false);
         let err = state
             .set_transaction_characteristics(TxnCharacteristics::ReadWrite { key: Some(key) })
             .unwrap_err();
-        assert_eq!(err.code, LATE_KEY.name());
+        assert_eq!(err.code, LATE_KEY.name);
     }
 
     #[tokio::test]
@@ -713,7 +714,7 @@ mod tests {
         let key = SubmissionKey::Client(
             ClientKey::new(b"k1".to_vec(), Timestamp(1_050_000)).unwrap(),
         );
-        let mut sub = Submitting::new(key, clock.now(), Some(Duration::from_secs(10)), false);
+        let mut sub = Submitting::new(key, Timestamp(clock.now().as_micros()), Some(Duration::from_secs(10)), false);
         let cancel = CancellationToken::new();
         let err = sub
             .run(
@@ -746,7 +747,7 @@ mod tests {
             nonce: [7u8; 16],
             not_after: Timestamp(1_020_000),
         };
-        let mut sub = Submitting::new(key, clock.now(), None, false);
+        let mut sub = Submitting::new(key, Timestamp(clock.now().as_micros()), None, false);
         let cancel = CancellationToken::new();
         let err = sub
             .run(
@@ -775,7 +776,7 @@ mod tests {
             nonce: [9u8; 16],
             not_after: Timestamp(1_000_000),
         };
-        let mut sub = Submitting::new(key, clock.now(), None, false);
+        let mut sub = Submitting::new(key, Timestamp(clock.now().as_micros()), None, false);
         let cancel = CancellationToken::new();
         let mut step = 0u8;
         let err = sub
@@ -820,7 +821,7 @@ mod tests {
             nonce: [1u8; 16],
             not_after: Timestamp(1_000_000),
         };
-        let mut sub = Submitting::new(key, clock.now(), None, false);
+        let mut sub = Submitting::new(key, Timestamp(clock.now().as_micros()), None, false);
         let cancel = CancellationToken::new();
         cancel.cancel();
         let err = sub

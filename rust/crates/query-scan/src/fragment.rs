@@ -270,10 +270,10 @@ mod tests {
         let Expr::Literal(value) = &decoded.scan.predicates[2] else { panic!("record literal") };
         let embedding = value.field("embedding").unwrap().list_view().unwrap();
         assert!(embedding.is_float());
-        let Value::F32(neg_zero) = embedding.get(0) else { panic!("f32") };
+        let Some(&Value::F32(neg_zero)) = embedding.get(0).as_deref() else { panic!("f32") };
         assert_eq!(neg_zero.to_bits(), (-0.0f32).to_bits());
-        assert_eq!(embedding.get(1), Value::Null);
-        let Value::F64(decoded_nan) = embedding.get(2) else { panic!("f64") };
+        assert_eq!(embedding.get(1).as_deref(), Some(&Value::Null));
+        let Some(&Value::F64(decoded_nan)) = embedding.get(2).as_deref() else { panic!("f64") };
         assert_eq!(decoded_nan.to_bits(), nan.to_bits());
         assert_eq!(decoded.scan.predicates[4], original.scan.predicates[4]);
         assert_eq!(decoded.scan.predicates[5], original.scan.predicates[5]);

@@ -27,6 +27,8 @@ impl Default for TestOptions {
 pub(crate) struct TestContext {
     pub memory: Arc<MemoryBudget>,
     pub timezone: String,
+    session: Arc<rtdb_lang::SessionEnv>,
+    instant: rtdb_lang::StatementInstant,
     options: TestOptions,
     spill: Arc<SpillRegion>,
     cancellation: CancellationToken,
@@ -46,7 +48,9 @@ impl BatchWork for TestContext {
     }
 }
 impl ExpressionContext for TestContext {
-    fn current_time(&self) -> Instant { Timestamp(0).into() }
+    fn session_env(&self) -> &rtdb_lang::SessionEnv { &self.session }
+    fn statement_instant(&self) -> rtdb_lang::StatementInstant { self.instant }
+    fn current_time(&self) -> Instant { self.instant.as_instant() }
     fn timezone(&self) -> &str { &self.timezone }
     fn catalog(&self) -> Option<&dyn rtdb_lang::PgCatalogLookup> { None }
     fn snapshot_token(&self) -> Option<&str> { None }
@@ -64,7 +68,10 @@ impl TestExecution {
     pub fn new(options: TestOptions, bytes: usize) -> Self {
         let memory = MemoryBudget::new(bytes);
         let context = Arc::new(TestContext {
-            memory: Arc::clone(&memory), timezone: "UTC".into(), options,
+            memory: Arc::clone(&memory), timezone: "UTC".into(),
+            session: crate::expressions::fixtures::test_session_env("UTC"),
+            instant: rtdb_lang::StatementInstant::pinned(Timestamp(0).into()),
+            options,
             spill: Arc::new(SpillRegion::new(u64::MAX).unwrap()),
             cancellation: CancellationToken::new(), owner: CancellationToken::new(),
         });

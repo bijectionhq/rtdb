@@ -1077,7 +1077,8 @@ mod tests {
         let err = cfg
             .open(Arc::new(StaticAzurePort), IoRegion::new(), &StorageRoot::root())
             .await
-            .unwrap_err();
+            .err()
+            .expect("expected probe refusal");
         assert!(matches!(err, Error::ProbeRefused { .. }));
 
         let opened = cfg

@@ -2042,7 +2042,10 @@ async fn a_writer_that_stopped_between_a_cuts_publications_and_its_publish_is_su
     let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     writer.apply_transaction(&put(2, 2, "live")).await.unwrap();
     let uploaded = upload.upload().await.unwrap();
-    writer.writes().append_group(writer_epoch, uploaded.publications).await.unwrap();
+    let entries = uploaded.publications.into_iter()
+        .map(|record| rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record)))
+        .collect::<Result<Vec<_>>>().unwrap();
+    writer.writes().append_section_group(writer_epoch, entries).await.unwrap();
     drop(writer);
 
     let mut successor = cell.writer(DATABASE, 2).await;
@@ -2592,7 +2595,7 @@ async fn present(cell: &Cell, files: &[rtdb_blob::key::ObjectKey]) -> bool {
 async fn register(cell: &Cell, writer: &WriterCore, roots: Vec<rtdb_unit_store::collection::RegisteredRoot>) {
     let epoch = writer.authority().unwrap().epoch;
     rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref())
-        .write_root_register(DATABASE, epoch.0, roots, []).await.unwrap();
+        .write_root_register(DATABASE, epoch.0, roots, None).await.unwrap();
 }
 
 #[tokio::test]
@@ -3510,7 +3513,7 @@ async fn a_databases_newest_root_object_is_current_whatever_its_registry_holds()
     writer.flush_writer().flush().await.unwrap();
     let epoch = writer.authority().unwrap().epoch;
     let collection = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref());
-    collection.write_root_register(DATABASE, epoch.0, [], []).await.unwrap();
+    collection.write_root_register(DATABASE, epoch.0, [], None).await.unwrap();
     let files = current_files(&writer).await;
     assert!(!files.is_empty());
     // Claimed as though an ended writer epoch had uploaded them, so only a current root keeps them.
@@ -3539,7 +3542,7 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
     cell.store.delete(&rtdb_fold_persisted::placed_roots::root_key(DATABASE, newest.through).unwrap()).await.unwrap();
     let epoch = writer.authority().unwrap().epoch;
     rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref())
-        .write_root_register(DATABASE, epoch.0, [], []).await.unwrap();
+        .write_root_register(DATABASE, epoch.0, [], None).await.unwrap();
     assert!(rtdb_fold_persisted::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
     collect_all(&cell).await;
 
@@ -3619,7 +3622,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         let root_publish = writer.state().root_publishes.clone().unwrap().1.root_publish;
         let epoch = writer.authority().unwrap().epoch;
         rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref())
-            .write_root_register(db_id, epoch.0, [(root_publish.through.0, root_publish.root)], [])
+            .write_root_register(db_id, epoch.0, [(root_publish.through.0, root_publish.root)], None)
             .await.unwrap();
         let root = rtdb_budget::kernel::ObjectRef {
             name: rtdb_fold_persisted::catalog::root_name(rtdb_fold_persisted::catalog::database_id(db_id), root_publish.through),
@@ -4257,14 +4260,14 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
     assert_eq!(grant.version, stream.version(before_next).unwrap());
     assert_eq!(grant.frame().position, grant.version);
 
-    spec.took(stream, grant, &rtdb_tx::transact::frame::Decision::NotYet { retry_after: Duration::from_millis(10) }).unwrap();
+    spec.took(stream, grant, &rtdb_tx::transact::Decision::NotYet { retry_after: Duration::from_millis(10) }).unwrap();
     assert_eq!(spec.next, before_next);
     assert_eq!(spec.sequencer.last(), before_last);
 
     spec.took(
         stream,
         grant,
-        &rtdb_tx::transact::frame::Decision::Append { position: grant.version.0, entry: rtdb_history::Entry::default() },
+        &rtdb_tx::transact::Decision::Append { position: grant.version.0, entry: rtdb_history::Entry::default() },
     ).unwrap();
     assert_eq!(spec.sequencer.last(), grant.version);
     assert_eq!(spec.next, Lsn(before_next.0 + 1));

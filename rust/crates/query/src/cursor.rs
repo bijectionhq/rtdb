@@ -1032,7 +1032,7 @@ mod tests {
         assert_eq!(statement.used_bytes(), statement_bytes);
         let plan_bytes = kept._plan_reservation.as_ref().unwrap().bytes();
         assert_eq!((first_query.used_bytes(), second_query.used_bytes()), (plan_bytes, plan_bytes));
-        let fresh = EmittedRelation::emit(Arc::clone(kept.physical()), &integers, &MemoryBudget::new(1 << 24), EmissionMode::Execution)?;
+        let fresh = EmittedRelation::emit(Arc::clone(&kept.physical), &integers, &MemoryBudget::new(1 << 24), EmissionMode::Execution)?;
         assert_eq!(emitted.schema(), fresh.schema());
         drop((first, second, emitted, again));
         assert_eq!((first_query.used_bytes(), second_query.used_bytes()), (0, 0));

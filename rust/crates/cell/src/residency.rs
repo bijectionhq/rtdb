@@ -241,7 +241,7 @@ mod tests {
 
         let permit = residency.admit_wake(db1).unwrap();
         assert_eq!(
-            residency.admit_wake(db2).unwrap_err().code,
+            residency.admit_wake(db2).err().unwrap().code,
             "rtdb/overloaded-wakes-in-flight"
         );
         drop(permit);

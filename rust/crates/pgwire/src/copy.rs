@@ -864,7 +864,7 @@ mod tests {
         let schema = Arc::new(arrow_schema::Schema::new(vec![rtdb_columnar::to_field("amount", &ty).unwrap()]));
         let batch = RecordBatch::try_new(schema.clone(), vec![rtdb_columnar::copy_array(&ty, &values).unwrap()]).unwrap();
         let (mut encoder, header) = CopyArrowEncoder::new(&schema).unwrap();
-        let page = encoder.write(&batch, false, memory.reserve(1 << 20).unwrap()).unwrap();
+        let page = encoder.write(&batch, memory.reserve(1 << 20).unwrap()).unwrap();
         let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
         send_copy_arrow(&mut wire, &[header], usize::MAX).await.unwrap();
         send_copy_arrow(&mut wire, &page.messages, 113).await.unwrap();
@@ -904,7 +904,7 @@ mod tests {
 
             let batch = RecordBatch::try_from_iter([("items", Arc::new(lists.finish()) as ArrayRef)]).unwrap().slice(1, 1);
             let (mut encoder, header) = CopyArrowEncoder::new(batch.schema_ref()).unwrap();
-            let page = encoder.write(&batch, false, memory.reserve(1 << 20).unwrap()).unwrap();
+            let page = encoder.write(&batch, memory.reserve(1 << 20).unwrap()).unwrap();
             let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
             send_copy_arrow(&mut wire, &[header], usize::MAX).await.unwrap();
             send_copy_arrow(&mut wire, &page.messages, 47).await.unwrap();
@@ -968,7 +968,7 @@ mod tests {
             reference.write(&batch).unwrap();
             let source = rtdb_columnar::FundedBatch::admit_raw(batch.clone(), &memory).unwrap();
             let bound = 1 << 22;
-            let page = encoder.write(source.as_record_batch(), false, memory.reserve(bound).unwrap()).unwrap();
+            let page = encoder.write(source.as_record_batch(), memory.reserve(bound).unwrap()).unwrap();
             drop(source);
             assert_eq!(memory.used_bytes(), page._reservation.bytes());
             assert!(memory.used_bytes() < bound);

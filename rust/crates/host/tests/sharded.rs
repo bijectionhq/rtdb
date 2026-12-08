@@ -245,7 +245,7 @@ async fn a_follower_opened_from_a_pre_split_root_reads_past_the_split() {
 
         let follower = placed.cell.logs().reader(placed.database_id("xtdb")).await
             .expect("a follower replays home's log from before the split through every frame after it");
-        assert!(follower.head().catalog().shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
+        assert!(follower.applied_head().await.unwrap().catalog().shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
             "the follower applied the root of roots home published after the split");
         placed.stop().await;
     }).await.unwrap();
@@ -279,9 +279,10 @@ async fn home_s_witness_floor_keeps_advancing_after_a_split() {
         }
         let follower = placed.cell.logs().reader(placed.database_id("xtdb")).await
             .expect("a follower replays home's log from before the split through the root of roots");
-        assert!(follower.head().catalog().shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
+        let follower_head = follower.applied_head().await.unwrap();
+        assert!(follower_head.catalog().shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
             "the follower applied the root of roots home published after the split, which names the witness floor home folded");
-        let floor = follower.head().meta.witnessed_lo();
+        let floor = follower_head.meta.witnessed_lo();
         assert!(floor.is_some_and(|floor| split_floor.is_none_or(|before| floor > before)),
             "the witness floor kept advancing past the split: {split_floor:?} then {floor:?}");
         placed.stop().await;

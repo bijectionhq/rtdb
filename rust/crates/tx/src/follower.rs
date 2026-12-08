@@ -204,7 +204,9 @@ mod tests {
         assert!(follower.regressed().is_none());
 
         let fault = Anomaly::fault("rtdb/log-regressed", "log regressed");
-        let err = follower.finish_step(Err(ReplayError::Regressed(fault.clone()))).unwrap_err();
+        let Err(err) = follower.finish_step(Err(ReplayError::Regressed(fault.clone()))) else {
+            panic!("regression should return error");
+        };
         assert_eq!(err.code, "rtdb/log-regressed");
         assert_eq!(follower.regressed().map(|e| e.code.as_str()), Some("rtdb/log-regressed"));
         assert_eq!(follower.require_clear().unwrap_err().code, "rtdb/log-regressed");

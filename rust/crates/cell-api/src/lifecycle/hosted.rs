@@ -18,7 +18,7 @@ use super::{
     suspension_receipt, unavailable,
 };
 #[cfg(test)]
-use super::{BoundLifecycle, placed_ref};
+use super::{BoundLifecycle, LifecycleAuthority, placed_ref};
 #[cfg(test)]
 use rtdb_cell::records::{Resume, Suspension};
 
@@ -44,7 +44,7 @@ impl LifecycleApi {
 
     #[cfg(test)]
     fn bind_for(self: &Arc<Self>, caller: Caller, principal: impl Into<String>) -> BoundLifecycle {
-        BoundLifecycle::new(Arc::clone(self), caller, principal.into())
+        BoundLifecycle::new(Arc::clone(self), caller, principal.into(), LifecycleAuthority::Account)
     }
 
     pub(super) async fn create_deployment(&self, caller: &Caller, request: &admin::CreateDeploymentRequest) -> Reply<Done> {
@@ -621,7 +621,8 @@ mod tests {
     fn a_suspension_refusal_is_suspended_fenced_gone_or_no_decision() {
         let scope = ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 };
         let refusal = |reason| suspension_refusal(reason, &Pool::new("p"), &Cell::new("c"));
-        let Reason::Suspended(standing) = refusal(&SuspensionRefusal::Suspended { scope, fence: Some(TerminalCut { position: 7, time_micros: None }) })
+        let suspended_reason = SuspensionRefusal::Suspended { scope, fence: Some(TerminalCut { position: 7, time_micros: None }) };
+        let Reason::Suspended(standing) = refusal(&suspended_reason)
         else { panic!("Suspended") };
         assert_eq!(standing.fence_cut.map(|cut| cut.position), Some(7));
         assert_eq!(refusal(&SuspensionRefusal::Fenced { epoch: Some(5) }), Reason::Fenced(proto::refusal::Fenced { epoch: Some(5) }));

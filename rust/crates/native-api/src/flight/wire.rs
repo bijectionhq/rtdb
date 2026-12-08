@@ -955,7 +955,7 @@ mod tests {
         decoder.decode(schema_data(&schema, &memory).unwrap()).unwrap();
         let decoded = decoder.decode(data).unwrap().unwrap();
 
-        assert!(decoded.reservation().bytes() < body * 3);
+        assert!(decoded.retained_bytes() < body * 3);
         assert_eq!(decoded.as_record_batch(), &batch);
     }
 

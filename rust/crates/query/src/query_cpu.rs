@@ -139,15 +139,30 @@ mod tests {
     use rtdb_effects::Pause;
 
     struct TestMonotonic {
+        base: Tick,
         nanos: AtomicU64,
+    }
+
+    impl TestMonotonic {
+        fn new(nanos: u64) -> Self {
+            Self { base: Tick::from_std(std::time::Instant::now()), nanos: AtomicU64::new(nanos) }
+        }
     }
 
     impl Monotonic for TestMonotonic {
         fn now(&self) -> Tick {
-            Tick::from_nanos(self.nanos.load(Ordering::Relaxed))
+            self.base + std::time::Duration::from_nanos(self.nanos.load(Ordering::Relaxed))
         }
 
-        fn sleep_until(&self, _deadline: Tick) -> Pause {
+        fn sleep_until(&self, _deadline: Tick) -> Pause<'_> {
+            Box::pin(std::future::ready(()))
+        }
+
+        fn yield_now(&self) -> Pause<'_> {
+            Box::pin(std::future::ready(()))
+        }
+
+        fn cooperate(&self) -> Pause<'_> {
             Box::pin(std::future::ready(()))
         }
     }
@@ -165,7 +180,7 @@ mod tests {
 
     #[test]
     fn protected_query_cpu_refuses_more_work_until_the_next_window() {
-        let monotonic = Arc::new(TestMonotonic { nanos: AtomicU64::new(0) });
+        let monotonic = Arc::new(TestMonotonic::new(0));
         let cpu = Arc::new(TestCpuMeter { nanos: Some(AtomicU64::new(0)) });
         let hot = QueryCpu::limited(10, Arc::clone(&cpu) as Arc<dyn CpuMeter>, Arc::clone(&monotonic) as Arc<dyn Monotonic>).unwrap();
         let healthy = QueryCpu::limited(10, Arc::clone(&cpu) as Arc<dyn CpuMeter>, Arc::clone(&monotonic) as Arc<dyn Monotonic>).unwrap();
@@ -180,7 +195,7 @@ mod tests {
 
     #[test]
     fn limited_refuses_absent_cpu_meter_and_unbounded_observes_supplied_meter() {
-        let monotonic = Arc::new(TestMonotonic { nanos: AtomicU64::new(0) });
+        let monotonic = Arc::new(TestMonotonic::new(0));
         let missing = Arc::new(TestCpuMeter { nanos: None });
         assert!(QueryCpu::limited(10, missing, Arc::clone(&monotonic) as Arc<dyn Monotonic>).is_err());
 

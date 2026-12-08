@@ -838,7 +838,7 @@ mod tests {
         let restored = Entry::single(&Restored {
             cap: 300,
             position: rtdb_value::coord::Version(3),
-            at: rtdb_value::coord::Version(9),
+            at: rtdb_value::coord::Lsn(9),
             root: [9; 32],
             kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
             scope_change: None,
@@ -953,7 +953,7 @@ mod tests {
             .fold(Cut::new([1; 16], 9), Some(Timestamp(900)), None, &Entry::default(), &inventory).unwrap();
         let entry = Entry::new(vec![
             Framed::encode(&Restored {
-                cap: 300, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Version(9), root: [9; 32],
+                cap: 300, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(9), root: [9; 32],
                 kept: None, scope_change: None, previous_marker: None,
             }).unwrap().into_untyped(),
             Framed::encode(&SourceSection::Rewind).unwrap().into_untyped(),
@@ -972,7 +972,7 @@ mod tests {
         let window = Entry::single(&HistoryWindow { micros: 60_000_000 }).unwrap();
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &window, &inventory).unwrap();
         let restored = Entry::single(&Restored {
-            cap: 300, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Version(9), root: [9; 32],
+            cap: 300, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(9), root: [9; 32],
             kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
             scope_change: None, previous_marker: None,
         }).unwrap();

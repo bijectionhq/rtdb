@@ -295,7 +295,59 @@ async fn fallible_anti_residuals_observe_native_build_order_within_reached_parti
         native_spill: Option<Outcome>,
     }
 
-    let fixture = include_str!("../../../conformance/fixtures/anti-join-contract.json");
+    let fixture = r#"[
+  {
+    "id": "null_probe_key",
+    "probe": [null, 0, 101],
+    "build": [[null, 0], [null, 1]],
+    "native": {"error": "rtdb.lang/division-by-zero"}
+  },
+  {
+    "id": "unequal_hashes_in_the_same_partition",
+    "probe": [15, 0, 102],
+    "build": [[null, 0], [15, 1]],
+    "native": {"error": "rtdb.lang/division-by-zero"}
+  },
+  {
+    "id": "unequal_hashes_in_different_partitions",
+    "probe": [1, 0, 103],
+    "build": [[null, 0], [1, 1]],
+    "native": {"error": "rtdb.lang/division-by-zero"},
+    "native_spill": {"rows": []}
+  },
+  {
+    "id": "true_match_before_the_unknown_key",
+    "probe": [15, 0, 104],
+    "build": [[15, 1], [null, 0]],
+    "native": {"rows": []}
+  },
+  {
+    "id": "unequal_nonnull_keys",
+    "probe": [1, 0, 105],
+    "build": [[15, 0], [15, 1]],
+    "native": {"rows": [105]}
+  },
+  {
+    "id": "colliding_hashes_with_no_equal_key",
+    "probe": [9007199254740992, 0, 106],
+    "build": [[9007199254740993, 0], [9007199254740993, 1]],
+    "first_build_key_collides": true,
+    "native": {"rows": [106]}
+  },
+  {
+    "id": "colliding_hashes_before_a_reached_error",
+    "probe": [9007199254740992, 0, 107],
+    "build": [[9007199254740993, 0], [9007199254740992, 0], [9007199254740992, 1]],
+    "first_build_key_collides": true,
+    "native": {"error": "rtdb.lang/division-by-zero"}
+  },
+  {
+    "id": "true_match_before_a_same_hash_error",
+    "probe": [9007199254740992, 0, 108],
+    "build": [[9007199254740992, 1], [9007199254740992, 0]],
+    "native": {"rows": []}
+  }
+]"#;
     let cases: Vec<Case> = serde_json::from_str(fixture).unwrap();
     for case in cases {
         let (probe_key, probe_input, probe_id) = case.probe;

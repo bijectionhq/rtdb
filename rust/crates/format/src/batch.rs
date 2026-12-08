@@ -1385,6 +1385,7 @@ fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arrow_array::UInt64Array;
     use crate::event::PieceKey;
     use rtdb_budget::kernel::Coord;
 

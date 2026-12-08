@@ -755,9 +755,9 @@ mod owner_tests {
         let source = r#"(-> (rel [{}] []) (return {:v (regexp-replace "abc" "a" "x")}))"#;
         let prepared = compile_in(source, &EmptyCatalog, &CompileOptions::default(), &memory).unwrap();
         let Statement::Query(relation) = prepared.statement else { panic!("expected query") };
-        let RelationNode::Project { projections, .. } = relation.node() else { panic!("expected project") };
+        let RelationNode::Project { expressions, .. } = relation.node() else { panic!("expected project") };
         assert!(matches!(
-            &projections[0].expr,
+            &expressions[0].expr,
             PExpr::Call { dispatch, args, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::RegexpReplace && args.len() == 3
         ));
     }

@@ -209,7 +209,7 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
     );
     lineage::forget_child(store_ref, CHILD, grandchild).await.unwrap();
 
-    collection.write_root_register(CHILD, 1, [(1, [5; 32])], []).await.unwrap();
+    collection.write_root_register(CHILD, 1, [(1, [5; 32])], None).await.unwrap();
     assert!(
         !reclamation.certified_leaf_birth_release(&mut family, CHILD, &mut collected).await.unwrap(),
         "a member with a pending live root registry never enters leaf birth release"

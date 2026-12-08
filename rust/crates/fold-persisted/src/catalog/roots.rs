@@ -439,7 +439,7 @@ mod tests {
         let mut future_inventory = host_inventory();
         future_inventory.add::<FutureFamily>().unwrap();
         let future = SchemaAdmitted::from_single(FutureFamily::NAME, FutureFamily::ID);
-        let above_catalogs = catalogs();
+        let above_catalogs = self::catalogs();
         let above = parent_meta().admit_schemas(future, &future_inventory).unwrap();
         let refusal = open_fork(CHILD, PARENT, pinned(&above_catalogs, &above).await, Timestamp(900), &above_catalogs).await.unwrap_err();
         assert_eq!(InstallRefusal::of(&refusal).map(InstallRefusal::code), Some(InstallRefusal::BEHIND_SCHEMA));

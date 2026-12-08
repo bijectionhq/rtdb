@@ -1256,7 +1256,8 @@ mod tests {
         let err = cfg
             .open(Arc::new(StaticPort), IoRegion::new(), &StorageRoot::root())
             .await
-            .unwrap_err();
+            .err()
+            .expect("expected probe refusal");
         assert!(matches!(err, Error::ProbeRefused { .. }), "region must not default to us-east-1");
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1278,7 +1279,8 @@ mod tests {
         let err = cfg
             .open(Arc::new(StaticPort), IoRegion::new(), &StorageRoot::root())
             .await
-            .unwrap_err();
+            .err()
+            .expect("expected probe refusal");
         assert!(matches!(err, Error::ProbeRefused { .. }));
         server.await.unwrap();
     }

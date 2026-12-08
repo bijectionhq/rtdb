@@ -24,7 +24,7 @@ use rtdb_store::memory::MemoryStore;
 use crate::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, seat::Seat, scoped_head::{RecordedCut, ScopedHeadRegisters}};
 use rtdb_log::writer_seal::WriterSeal;
-use rtdb_native_api::flight::exchange::{ExchangeCall, FlightExchange, RequestOrigin};
+use rtdb_native_api::flight::exchange::{ExchangeCall, RequestOrigin};
 use rtdb_session::serving::Attachment;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use tokio_util::sync::CancellationToken;
@@ -221,6 +221,7 @@ struct Fixture {
     head_registers: Arc<CountingRegisters>,
     logs: Arc<dyn PoolLogs>,
     log: Arc<Log>,
+    scoped_heads: Arc<ScopedHeadRegisters>,
     changing: Arc<ChangingRegisters>,
     feed: Arc<rtdb_cell::pool_feed::PoolFeed>,
     registers: Registers,
@@ -268,9 +269,9 @@ impl Fixture {
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
         ).unwrap());
-        scoped_heads.bind_log(&log, Some(|_| None));
+        scoped_heads.bind_log(&log, Some(|_| Ok(None)));
         let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source, Arc::new(tokio::sync::Notify::new())));
-        let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities() });
+        let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities() });
         let heads = NodeHeads::new(HeadAccess::new(
             registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
         ));
@@ -287,7 +288,7 @@ impl Fixture {
         heads.attach_pool_watch("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), Pool::new("pool"));
         drop(tokio::spawn(follower.follow(rotations, CancellationToken::new())));
-        Self { memory, keepers, head_registers, logs, log, changing, feed, registers, heads, roots }
+        Self { memory, keepers, head_registers, logs, log, scoped_heads, changing, feed, registers, heads, roots }
     }
 
     async fn bind(&self, name: &str, n: u128) -> Db {
@@ -352,13 +353,27 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         log, writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
     }).await.unwrap();
     let epoch = database.adapter_writer().await.unwrap().epoch;
+    let table = rtdb_tx::typed::model::TableName::new("app", "rows").unwrap();
     let (submitted, _) = database.adapter_submit(epoch, [1; 32], rtdb_tx::adapter_request::Submit {
-        database_id: rtdb_budget::kernel::log_database_id(parent).0,
+        database_id: rtdb_budget::kernel::log_database_id(parent.into_bytes()).0,
         retry_key: vec![1; 16], guards: Vec::new(),
-        ops: vec![rtdb_tx::adapter_request::Op::Put {
-            key: rtdb_tx::adapter_request::Key { table: rtdb_value::id::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
-            value: Bytes::from_static(b"value"),
-        }],
+        ops: vec![
+            rtdb_tx::adapter_request::Op::Define(rtdb_tx::typed::model::TableDef {
+                table: table.clone(),
+                columns: vec![rtdb_tx::typed::model::ColumnDef {
+                    name: "v".to_owned(), ty: rtdb_tx::typed::model::ColumnType::Utf8, nullable: true, backfill: None,
+                }],
+                indexes: Vec::new(), valid_time: false, expires: false,
+            }),
+            rtdb_tx::adapter_request::Op::Put {
+                table,
+                row: rtdb_tx::adapter_request::PutRow {
+                    id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
+                    valid_from: None, valid_to: None, expires: None,
+                    columns: [("v".to_owned(), rtdb_tx::adapter_request::Term::Value(rtdb_tx::typed::model::Value::Utf8("value".to_owned())))].into(),
+                },
+            },
+        ],
         alternative: None,
         within: None,
     }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap();
@@ -417,6 +432,7 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
             end: Lsn(4), root: None, chain: [0; 32], basis: RootBasis::Empty, last_masking: Lsn(0),
             cause: logkeeper_contract::EndCause::Split { successors: vec![(child, digest)] },
         },
+        annex: Bytes::new(),
     }, 2, logkeeper_contract::HeadVersion(3), RecordedCut::parked(Some(40), [7; 32]));
     let entry = wire_head(&observed, &parent, &Bytes::copy_from_slice(&parent.db.0.to_be_bytes())).unwrap();
     let encoded = entry.encode_to_vec();
@@ -608,7 +624,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
         access: None,
     };
-    let signed = Signed::sign(&leaf, key.signer()).unwrap();
+    let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
@@ -621,10 +637,9 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let route = Arc::new(HeadsRoute(fixture.heads.clone()));
     let bound = route.bind(principal.clone(), None);
     let table = proto::Table { schema: "public".into(), name: "orders".into() };
-    let heads = proto::HeadsRequest { databases: vec![query(allowed)] };
-    let heads_reply = bound.heads(heads).await.unwrap();
+    let heads_reply = bound.heads(vec![query(allowed)]).await.unwrap();
     assert!(matches!(
-        heads_reply.databases[0].head.as_ref(),
+        heads_reply[0].head.as_ref(),
         Some(proto::head_evidence::Head::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))
     ));
     let changes = proto::SealedChangesRequest {
@@ -632,8 +647,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         selections: vec![proto::Selection { table: Some(table), ..Default::default() }], ..Default::default()
     };
     assert!(matches!(bound.sealed_changes(changes).await, Err(Reason::Unauthorized(_))));
-    let request = proto::RetainedFootprintRequest { databases: vec![query(allowed), query(denied)] };
-    let answer = bound.retained_footprint(request).await.unwrap().databases;
+    let answer = bound.retained_footprint(vec![query(allowed), query(denied)]).await.unwrap();
     assert_eq!(answer.len(), 2);
     assert_eq!(answer[0].database_id, query(allowed).database_id);
     assert_eq!(answer[1].database_id, query(denied).database_id);
@@ -641,15 +655,13 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
     let current = fixture.log.head(&address(allowed)).await.unwrap().unwrap().version.0;
     let lookup = |db, expected_head_version| proto::LogicalCensusQuery { database_id: query(db).database_id, expected_head_version };
-    let census = proto::LogicalCensusRequest { databases: vec![lookup(allowed, current), lookup(denied, current)] };
-    let reply = bound.logical_census(census).await.unwrap();
-    use proto::{logical_census_entry::Outcome as CensusOutcome, logical_census_reply::Outcome as BatchOutcome};
-    let Some(BatchOutcome::Read(read)) = reply.outcome else { panic!("{reply:?}") };
-    assert_eq!(read.databases.len(), 2);
-    assert_eq!(read.databases[0].database_id, query(allowed).database_id);
-    assert_eq!(read.databases[1].database_id, query(denied).database_id);
-    let Some(CensusOutcome::Census(census)) = read.databases[0].outcome.as_ref() else {
-        panic!("expected census outcome: {:?}", read.databases[0].outcome);
+    let entries = bound.logical_census(vec![lookup(allowed, current), lookup(denied, current)]).await.unwrap();
+    use proto::logical_census_entry::Outcome as CensusOutcome;
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].database_id, query(allowed).database_id);
+    assert_eq!(entries[1].database_id, query(denied).database_id);
+    let Some(CensusOutcome::Census(census)) = entries[0].outcome.as_ref() else {
+        panic!("expected census outcome: {:?}", entries[0].outcome);
     };
     assert_eq!(census.head_version, current);
     assert_eq!(census.register_version, 1);
@@ -663,16 +675,13 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert_eq!(ungrouped.logical_key_bytes_moment.as_ref(), &[0u8; 16]);
     assert_eq!(ungrouped.logical_value_bytes_moment.as_ref(), &[0u8; 16]);
     assert_eq!(ungrouped.index_bytes_moment.as_ref(), &[0u8; 16]);
-    assert!(matches!(read.databases[1].outcome.as_ref(), Some(CensusOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+    assert!(matches!(entries[1].outcome.as_ref(), Some(CensusOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
 
-    let census = proto::LogicalCensusRequest { databases: vec![lookup(allowed, current + 1)] };
-    let reply = bound.logical_census(census).await.unwrap();
-    let Some(BatchOutcome::Read(read)) = reply.outcome else { panic!("{reply:?}") };
-    assert!(matches!(read.databases[0].outcome.as_ref(), Some(CensusOutcome::HeadChanged(changed))
+    let entries = bound.logical_census(vec![lookup(allowed, current + 1)]).await.unwrap();
+    assert!(matches!(entries[0].outcome.as_ref(), Some(CensusOutcome::HeadChanged(changed))
         if changed.current_head_version == current && changed.held.is_none()
             && changed.register_version == 1 && changed.register_digest.len() == 32
             && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: 0, time_micros: None })));
-    assert!(output.next().await.is_none());
     let backend = route.bind(principal, None);
     assert_eq!(backend.grant_roots(proto::GrantRootsRequest { pool: "pool".into() }).await.unwrap().version, 1);
     assert_eq!(backend.heads(vec![query(allowed)]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Empty {}))));
@@ -739,13 +748,27 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
     }).await.unwrap();
     let scope_epoch = database.adapter_writer().await.unwrap().epoch;
+    let table = rtdb_tx::typed::model::TableName::new("app", "rows").unwrap();
     database.adapter_submit(scope_epoch, [1; 32], rtdb_tx::adapter_request::Submit {
-        database_id: rtdb_budget::kernel::log_database_id(db).0,
+        database_id: rtdb_budget::kernel::log_database_id(db.into_bytes()).0,
         retry_key: vec![1; 16], guards: Vec::new(),
-        ops: vec![rtdb_tx::adapter_request::Op::Put {
-            key: rtdb_tx::adapter_request::Key { table: rtdb_value::id::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
-            value: Bytes::from_static(b"undone"),
-        }],
+        ops: vec![
+            rtdb_tx::adapter_request::Op::Define(rtdb_tx::typed::model::TableDef {
+                table: table.clone(),
+                columns: vec![rtdb_tx::typed::model::ColumnDef {
+                    name: "v".to_owned(), ty: rtdb_tx::typed::model::ColumnType::Utf8, nullable: true, backfill: None,
+                }],
+                indexes: Vec::new(), valid_time: false, expires: false,
+            }),
+            rtdb_tx::adapter_request::Op::Put {
+                table,
+                row: rtdb_tx::adapter_request::PutRow {
+                    id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
+                    valid_from: None, valid_to: None, expires: None,
+                    columns: [("v".to_owned(), rtdb_tx::adapter_request::Term::Value(rtdb_tx::typed::model::Value::Utf8("undone".to_owned())))].into(),
+                },
+            },
+        ],
         alternative: None,
         within: None,
     }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap();
@@ -1082,7 +1105,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
         expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
         access: None,
     };
-    let signed = Signed::sign(&leaf, key.signer()).unwrap();
+    let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
@@ -1271,7 +1294,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
         access: None,
     };
-    let signed = Signed::sign(&leaf, key.signer()).unwrap();
+    let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
@@ -1440,7 +1463,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     assert_eq!(answer.version, first_roll.version.0);
     assert_eq!(answer.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, hot.version.0);
     assert_eq!(answer.cut, Some(proto::Cut { database_id: query.database_id, position: 1, time_micros: Some(9) }));
-    assert_eq!(answer.frame_digest, Some(Bytes::copy_from_slice(&frame(&evidence_record(&first).bytes).unwrap().0)));
+    assert_eq!(answer.frame_digest, Some(Bytes::copy_from_slice(&rtdb_log::segment_log::commitment::frame_evidence(&evidence_record(&first).bytes).unwrap().0)));
     let Some(Kind::Awake(awake)) = &answer.head else { panic!("expected an awake answer: {answer:?}") };
     assert_eq!(decode(awake.sealed.as_ref().unwrap(), None).unwrap().0.id(), first_roll.value.segment().unwrap().id);
     assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
@@ -1511,7 +1534,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     let writer = writer.unwrap();
     writer.append(Lsn(1), vec![evidence_record(&5i64.to_be_bytes())]).await.unwrap();
     let root = Bytes::from_static(b"parent catalog");
-    let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root), Lsn(0)).await.unwrap();
+    let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root), Lsn(0)).unwrap();
     fixture.roots.0.lock().unwrap().push(FetchedRoot {
         bytes: root, db: address(parent), through: checkpoint.through, chain: checkpoint.chain,
         basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
@@ -1621,7 +1644,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let writer = writer.unwrap();
     writer.append(Lsn(1), vec![evidence_record(&5i64.to_be_bytes())]).await.unwrap();
     let root = Bytes::from_static(b"surviving catalog");
-    let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root), Lsn(0)).await.unwrap();
+    let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root), Lsn(0)).unwrap();
     fixture.roots.0.lock().unwrap().push(FetchedRoot {
         bytes: root, db: address(lost), through: checkpoint.through, chain: checkpoint.chain,
         basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
@@ -1689,7 +1712,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let seal = writer.committed_seal(Lsn(1)).unwrap();
     let root = Bytes::from_static(b"root at 1");
     let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
-    let digest = frame(&evidence_record(&bytes).bytes).unwrap().0;
+    let digest = rtdb_log::segment_log::commitment::frame_evidence(&evidence_record(&bytes).bytes).unwrap().0;
     let parked = log.seal_parked(hot.version, Next::Park { root: root.clone(), through: Lsn(1), chain: end.chain, last_masking: Lsn(0) },
         RecordedCut::parked(Some(9), digest)).await.unwrap();
     let checkpoint = parked.value.checkpoint().unwrap();
@@ -2197,7 +2220,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
             expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
             access: None,
         };
-        let signed = Signed::sign(&leaf, key.signer()).unwrap();
+        let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
         let chain = Chain::single_leaf(cell_name.clone(), pool_name.clone(), leaf.root.clone(), 1, signed).unwrap();
         auth.admit_capability_chain(
             &chain.encode_cbor(),
@@ -2635,7 +2658,7 @@ async fn feed_range_reader(fixture: &Fixture, store: Arc<MemoryStore>) -> Arc<Pr
         expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
         access: None,
     };
-    let signed = Signed::sign(&leaf, key.signer()).unwrap();
+    let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),

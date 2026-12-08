@@ -1095,7 +1095,7 @@ mod tests {
             QueryContext::hosted(catalog, rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation).unwrap()
         };
         let original = context(DatabaseSnapshot::new(vec![original.into_engine_read()], Arc::clone(&buffers), rtdb_query::open_source));
-        let retained = context(DatabaseSnapshot::admitted(scope, Arc::clone(&buffers), rtdb_query::open_source).unwrap());
+        let retained = context(DatabaseSnapshot::admitted(scope.into_admitted(), Arc::clone(&buffers), rtdb_query::open_source).unwrap());
         retained.retain_wire_scope(rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(2))).await.unwrap();
         for (sql, expected) in [
             ("SELECT title FROM notes WHERE _id = 1", vec![Value::Utf8("one".into())]),
@@ -1136,7 +1136,7 @@ mod tests {
             "xtdb",
             std::collections::BTreeMap::from([(
                 "xtdb".into(),
-                DatabaseSnapshot::admitted(view, buffers, rtdb_query::open_source).unwrap(),
+                DatabaseSnapshot::admitted(view.into_admitted(), buffers, rtdb_query::open_source).unwrap(),
             )]))
         .unwrap();
         let prepared = rtdb_sql::prepare_in(
@@ -1254,8 +1254,8 @@ mod tests {
         assert_eq!(receipt.outcome, Outcome::Then);
         let raw = driver.write().transact(labelled(3, 2, 2).into(), &cancel).await.unwrap();
         let view = driver.query().query_scoped(ReadSelector::linearizable(), true, Timestamp(11), &scope, &cancel).await.unwrap();
-        assert_eq!(view.cut().basis, receipt.basis);
-        assert_ne!(view.cut().basis.database_id(), raw.basis.database_id());
+        assert_eq!(view.cut.basis, receipt.basis);
+        assert_ne!(view.cut.basis.database_id(), raw.basis.database_id());
         let claim = view.claim.unwrap();
         let changes = || Changes {
             tables: BTreeSet::new(), after: Some(receipt.basis), until: None,
@@ -1911,7 +1911,7 @@ mod tests {
             let (view, basis) = scope.query(&reply, &writer.storage, &writer.memory, ReadSelector::latest(), Timestamp(11)).await.unwrap();
             assert_eq!(basis, raw.basis);
             assert_eq!(view.reader_scope, rtdb_query_scan::ReaderScope::scoped(scope.labels.clone()));
-            let unloaded = view.read.unloaded(Arc::clone(&cell.buffers)).unwrap();
+            let unloaded = view.read.into_admitted().unloaded(Arc::clone(&cell.buffers)).unwrap();
             columns.push(unloaded.partitions().first().read().snapshot().label_column(&TableRef::new("public", "notes")).map(str::to_owned));
         }
         assert_eq!(columns[0], Some("label".to_owned()));
@@ -2202,7 +2202,7 @@ mod tests {
         ].into_iter().map(|(id, text)| (id.to_vec(), Some(text.to_owned()))).collect();
         assert_eq!(live, expected, "eight keys and a live one, two of them deleted and one put again");
         let work = whole.work[&notes().table_ref()];
-        assert_eq!(work.scan.map(|scan| scan.files), Some(writes.len() as u64 - 1), "each flushed write is a file of its own");
+        assert_eq!(work.ordered_pages, writes.len() as u64 - 1, "each flushed write is an ordered page of its own");
 
         let (count, _) = driver.adapter_read(
             vec![notes_query(rtdb_tx::typed::query::Shape::Count)], None, crate::feeds::AdapterReadEvidence::None, &cancel,

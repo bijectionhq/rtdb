@@ -229,10 +229,10 @@ mod tests {
             let keepers = MemoryKeepers::new(3, 3, 1_000);
             let cell = CellId::new("cell").unwrap();
             let pool = PoolId::new("pool").unwrap();
-            let tier = crate::keeper::tier::LogTier::new(
+            let tier = crate::keeper::LogTier::new(
                 keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()),
                 Arc::new(logkeeper::MemoryRegisters::new()),
-                crate::keeper::tier::Placement::Static(keepers.members()),
+                crate::keeper::Placement::Static(keepers.members()),
                 cell.clone(),
                 1_000,
                 logkeeper::LogConfig::new(Duration::from_millis(1_000)),

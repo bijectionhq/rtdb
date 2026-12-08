@@ -822,7 +822,7 @@ mod tests {
         let world = MemoryLog::world(Duration::from_millis(100));
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
         let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
-        let identities = world.lock().unwrap().identities();
+        let identities: Arc<dyn logkeeper_contract::IdentityVerifier> = world.lock().unwrap().identities();
 
         let lost_id = Uuid::from_u128(10);
         let child_id = Uuid::from_u128(20);
@@ -892,7 +892,7 @@ mod tests {
         };
         cp_writer.append(Lsn(1), record()).await.unwrap();
         let root_bytes = Bytes::from_static(b"cp-root");
-        let cp = cp_writer.checkpoint(Lsn(1), root_digest(&root_bytes), Lsn(0)).await.unwrap();
+        let cp = cp_writer.checkpoint(Lsn(1), root_digest(&root_bytes), Lsn(0)).unwrap();
         let cp_child_born = cp_child_log.create(Bytes::from_static(b"cp-child")).await.unwrap();
         let cp_keepers: Vec<_> = cp_writer.segment().genesis.members[..2].iter().map(|m| m.keeper).collect();
         world.lock().unwrap().lose_quorum(cp_writer.segment().id);

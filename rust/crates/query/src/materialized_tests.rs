@@ -277,7 +277,7 @@ async fn incomplete_framed_spill_is_rejected_without_retaining_output_rows() {
     let mut writer = context.spill.create().unwrap();
     writer.write_frame(&[1]).unwrap();
     let file = writer.finish().unwrap();
-    let work: Arc<dyn MaterializedWork> = Arc::clone(&context);
+    let work: Arc<dyn MaterializedWork> = Arc::clone(&context) as Arc<dyn MaterializedWork>;
     let mut cursor = ColumnReference::new(&file, &work, 1).unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.query/invalid-spill");
     assert_eq!(context.memory.used_bytes(), 0);

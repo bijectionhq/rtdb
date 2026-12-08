@@ -1222,11 +1222,11 @@ mod apply_argument_tests {
         assert!(std::ptr::eq(child.outer.schemas().nth(1).unwrap(), schema.schema()));
         assert_eq!(child.outer.schemas().next().unwrap().fields()[0].id, ColumnId(20));
         assert!(parent_page_owner.upgrade().is_some());
-        let scope = child.scope().unwrap();
+        use rtdb_eval::ParameterValues as _;
         let inputs = ExpressionInputs { parameters: &child.parameters, outer: &child.outer };
-        assert_eq!(inputs.correlated_value(0, 0, Some(&scope)).unwrap(), Some(Value::I64(3)));
-        assert_eq!(inputs.correlated_value(1, 0, Some(&scope)).unwrap(), Some(Value::I64(2)));
-        assert_eq!(inputs.correlated_value(2, 0, Some(&scope)).unwrap(), None);
+        assert_eq!(inputs.correlated_value(0, ColumnId(20)).unwrap(), Some(Value::I64(3)));
+        assert_eq!(inputs.correlated_value(1, ColumnId(10)).unwrap(), Some(Value::I64(2)));
+        assert_eq!(inputs.correlated_value(2, ColumnId(10)).unwrap(), None);
         drop((child, schema));
         assert!(parent_page_owner.upgrade().is_none());
         assert!(parent_schema_owner.upgrade().is_none());
@@ -1349,11 +1349,25 @@ mod accelerator_tests {
         let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap().value().snapshot();
         let (home, shard) = (empty.clone().with_trie_catalog(view(&[false])), empty.with_trie_catalog(view(&[false, false])));
         let read = |snapshot: &Snapshot| rtdb_fold_persisted::read::over_bare_snapshot(snapshot.clone());
+        use rtdb_fold_persisted::read::{DatabaseCapture, NonEmpty, Partition};
+        use rtdb_value::id::Iid;
         let share = |placed: bool, home: bool| PartitionShare::Shard { placed: placed.then(|| (Iid([0; 16]), Iid([0xff; 16]))), home };
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
-        let sharded = DatabaseSnapshot::sharded(vec![
-            (read(&home), share(true, false)), (read(&home), share(false, true)), (read(&shard), share(true, false)),
-        ], Arc::clone(&storage), crate::open_source);
+        let home_read = read(&home);
+        let capture = DatabaseCapture::new(
+            home_read.cut(),
+            temporal_basis_for_read(&home_read).unwrap(),
+            None,
+            NonEmpty::new(
+                Partition::new(home_read.clone(), share(true, false)),
+                vec![
+                    Partition::new(home_read, share(false, true)),
+                    Partition::new(read(&shard), share(true, false)),
+                ],
+            ),
+            Arc::clone(&storage),
+        );
+        let sharded = DatabaseSnapshot::from_capture(capture, crate::open_source);
         assert_eq!(sharded.partitions().len(), 3);
         let listed = sharded.listed_partitions();
         assert_eq!(listed.len(), 2, "home's two shares are one state");

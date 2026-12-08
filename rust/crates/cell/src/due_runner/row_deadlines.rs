@@ -289,8 +289,9 @@ mod tests {
         det.block_on(async move {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
         use rtdb_store::register::Cell;
-        use rtdb_testkit::{cell::FakeStorage, placed::TestCell};
-        use rtdb_tx::adapter_request::{Key, Op, Submit};
+        use rtdb_testkit::placed::TestCell;
+        use rtdb_tx::adapter_request::{Op, PutRow, Submit, Term};
+        use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
         use crate::{PoolLogs, decide::Outcome, head_access::{HeadAccess, PendingRowSelection, SealedChangesReader},
@@ -330,10 +331,9 @@ mod tests {
         let (writer_log, from_log) = open(&from);
         let (_, to_log) = open(&to);
         let logs = Arc::new(MoveLogs(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
-        let ports = Arc::new(FakeStorage::default());
         let lifecycle = |pool: &Pool| CellLifecycle::new(
             registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
-            ports.lifecycle_ports(), Options {
+            crate::seam::stub_lifecycle_storage(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, Arc::clone(&monotonic), Arc::clone(&wall),
@@ -347,12 +347,33 @@ mod tests {
         from_db.create(cold.root).await.unwrap();
         let writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let table = TableRef::new("public", "bytes");
-        let row = RowAddress { table: table.clone(), row_key: b"seat".to_vec() };
+        let table = TableName::new("app", "bytes").unwrap();
+        let row_key = rtdb_format::place::row_key(b"home", b"seat");
+        let row = RowAddress { table: table.table_ref(), row_key };
         writer.adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
-            ops: vec![Op::Put { key: Key { table, bytes: Bytes::from_static(b"seat") }, value: Bytes::from_static(b"standing") }],
+            ops: vec![
+                Op::Define(TableDef {
+                    table: table.clone(),
+                    columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+                    indexes: Vec::new(),
+                    valid_time: false,
+                    expires: false,
+                }),
+                Op::Put {
+                    table,
+                    row: PutRow {
+                        id: b"seat".to_vec(),
+                        place: b"home".to_vec(),
+                        units: Default::default(),
+                        valid_from: None,
+                        valid_to: None,
+                        expires: None,
+                        columns: [("value".into(), Term::Value(TypedValue::Binary(b"standing".to_vec())))].into(),
+                    },
+                },
+            ],
         }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap();
         let cold = writer.park_cold().await.unwrap();
         let parked = writer.seal_parked(cold).await.unwrap();
@@ -496,12 +517,11 @@ mod tests {
         let wall = Arc::clone(effects.wall());
         det.block_on(async move {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
-        use rtdb_store::directory::registers::{
-            suspension::{Resume, ScopeRef, Suspension, SuspensionRecord},
-            terminal::TerminalCut,
-        };
-        use rtdb_testkit::{cell::FakeStorage, placed::TestCell};
-        use rtdb_tx::adapter_request::{Key, Op, Submit};
+        use crate::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
+        use rtdb_value::coord::TerminalCut;
+        use rtdb_testkit::placed::TestCell;
+        use rtdb_tx::adapter_request::{Op, PutRow, Submit, Term};
+        use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
         use crate::{
@@ -535,10 +555,9 @@ mod tests {
         let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
-        let ports = Arc::new(FakeStorage::default());
         let lifecycle = CellLifecycle::new(
             registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
-            ports.lifecycle_ports(), Options {
+            crate::seam::stub_lifecycle_storage(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, Arc::clone(&monotonic), Arc::clone(&wall),
@@ -552,12 +571,33 @@ mod tests {
         log.create(birth.root).await.unwrap();
         let writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let table = TableRef::new("public", "bytes");
-        let row = RowAddress { table: table.clone(), row_key: b"seat".to_vec() };
+        let table = TableName::new("app", "bytes").unwrap();
+        let row_key = rtdb_format::place::row_key(b"home", b"seat");
+        let row = RowAddress { table: table.table_ref(), row_key };
         writer.adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
-            ops: vec![Op::Put { key: Key { table, bytes: Bytes::from_static(b"seat") }, value: Bytes::from_static(b"standing") }],
+            ops: vec![
+                Op::Define(TableDef {
+                    table: table.clone(),
+                    columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+                    indexes: Vec::new(),
+                    valid_time: false,
+                    expires: false,
+                }),
+                Op::Put {
+                    table,
+                    row: PutRow {
+                        id: b"seat".to_vec(),
+                        place: b"home".to_vec(),
+                        units: Default::default(),
+                        valid_from: None,
+                        valid_to: None,
+                        expires: None,
+                        columns: [("value".into(), Term::Value(TypedValue::Binary(b"standing".to_vec())))].into(),
+                    },
+                },
+            ],
         }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap();
         let cold = writer.park_cold().await.unwrap();
         let parked = writer.seal_parked(cold).await.unwrap();
@@ -683,8 +723,9 @@ mod tests {
             row_deadlines::restored_deadline_event_id,
         };
         use rtdb_log::deadline::row::{Armed, Slot};
-        use rtdb_testkit::{cell::FakeStorage, placed::TestCell};
-        use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Op, Submit};
+        use rtdb_testkit::placed::TestCell;
+        use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Op, PutRow, Submit, Term};
+        use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
         use crate::{
@@ -725,10 +766,9 @@ mod tests {
         let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
-        let ports = Arc::new(FakeStorage::default());
         let lifecycle = CellLifecycle::new(
             registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
-            ports.lifecycle_ports(), Options {
+            crate::seam::stub_lifecycle_storage(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, Arc::clone(&monotonic), Arc::clone(&wall),
@@ -748,9 +788,10 @@ mod tests {
         log.create(birth.root).await.unwrap();
         let writer = writer_logs.writer_on(db.0, 1, writer_log).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let table = TableRef::new("public", "bytes");
-        let key = Key { table: table.clone(), bytes: Bytes::from_static(b"seat") };
-        let row = RowAddress { table, row_key: b"seat".to_vec() };
+        let table = TableName::new("app", "bytes").unwrap();
+        let row_key = rtdb_format::place::row_key(b"home", b"seat");
+        let key = Key { table: table.table_ref(), bytes: Bytes::from(row_key.clone()) };
+        let row = RowAddress { table: table.table_ref(), row_key };
         let edit_op = |role: &str, edit: Edit| Op::RowDeadline(adapter::RowDeadlineEdit {
             address: adapter::RowDeadlineAddress { key: key.clone(), role: role.into() },
             edit,
@@ -762,7 +803,25 @@ mod tests {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![1; 16], guards: vec![], alternative: None,
             ops: vec![
-                Op::Put { key: key.clone(), value: Bytes::from_static(b"standing") },
+                Op::Define(TableDef {
+                    table: table.clone(),
+                    columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+                    indexes: Vec::new(),
+                    valid_time: false,
+                    expires: false,
+                }),
+                Op::Put {
+                    table,
+                    row: PutRow {
+                        id: b"seat".to_vec(),
+                        place: b"home".to_vec(),
+                        units: Default::default(),
+                        valid_from: None,
+                        valid_to: None,
+                        expires: None,
+                        columns: [("value".into(), Term::Value(TypedValue::Binary(b"standing".to_vec())))].into(),
+                    },
+                },
                 edit_op("keep", Edit::Set { at_micros: 900_000 }),
                 edit_op("fire_above", Edit::Set { at_micros: 20_000 }),
             ],

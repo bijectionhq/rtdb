@@ -368,16 +368,24 @@ async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
     let runtime = EmittedRelation::derive(sorted, execution.expressions.parameters.types(), &execution.context.memory).unwrap();
     let planned = rtdb_plan::WindowInputOrder::plan(runtime.physical(), &partition_by, &[]).unwrap();
     let proof = InputOrder::from_plan(&planned, &execution.context.memory).unwrap();
+    struct ReusedObservation(std::sync::atomic::AtomicU64);
+    impl crate::trace::OperatorObservation for ReusedObservation {
+        fn set_value(&self, counter: crate::trace::OperatorCounter, value: u64) {
+            if counter == crate::trace::OperatorCounter::InputOrderReused {
+                self.0.store(value, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    }
+    let observation = Arc::new(ReusedObservation(std::sync::atomic::AtomicU64::new(0)));
     let mut cursor = BatchWindow::with_input_order(
         input(pages, &execution), schema, &partition_by, vec![], &expressions(&[WindowFunction::RowNumber]),
-        false, execution.clone(), false, Some(proof),
-    ).unwrap();
-    cursor.reused_input_order = Some(false);
+        false, execution.clone(), true, Some(proof),
+    ).unwrap().observing(Arc::clone(&observation) as Arc<dyn crate::trace::OperatorObservation>);
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
         rows.extend((0..batch.len).map(|row| (batch.columns[1].value(row).unwrap(), batch.columns[2].value(row).unwrap())));
     }
-    assert_eq!(cursor.reused_input_order, Some(true));
+    assert_eq!(observation.0.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(rows, [(Value::I64(12), Value::I64(1)), (Value::I64(11), Value::I64(2)), (Value::I64(10), Value::I64(3)), (Value::I64(9), Value::I64(1))]);
     drop((cursor, runtime));
     assert_eq!(execution.context.memory.used_bytes(), baseline);

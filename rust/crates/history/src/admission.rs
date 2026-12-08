@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(advanced.schemas().collect::<Vec<_>>(), vec![(Current::NAME, Current::ID)]);
         assert!(advanced.admissions(&new).unwrap().is_none());
         assert_eq!(advanced.admissions(&old).unwrap_err().code, "rtdb.history/behind-schema");
-        let snapshot = advanced.snapshot().unwrap();
+        let snapshot = advanced.snapshot(&new).unwrap();
         assert_eq!(AdmittedSchemas::restore(&snapshot, &new).unwrap(), advanced);
         assert_eq!(AdmittedSchemas::restore(&snapshot, &old).unwrap_err().code, "rtdb.history/behind-schema");
     }

@@ -209,7 +209,7 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
     assert!(matches!(fixture.census(edited.version).await,
         Census::At(CensusAt { version, cut: quarantined_cut, register, contents: CensusContents::WriterQuarantined, .. })
             if version == edited.version.0 && quarantined_cut == cut && register.digest() == replacement.digest()));
-    quarantine.forget(&fixture.access.cell, Db(database)).await.unwrap();
+    quarantine.forget_quarantine(&fixture.access.cell, Db(database)).await.unwrap();
     assert!(matches!(fixture.census(edited.version).await, Census::At(CensusAt { contents: CensusContents::Exact(totals), .. }) if totals == after));
 }
 
@@ -396,7 +396,6 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, ColdRoot, put_birth_root}};
     use rtdb_format::census::{CensusGroup, CensusRegister};
     use rtdb_log::keeper::{LogTier, Placement};
-    use rtdb_testkit::cell::FakeStorage;
 
     use crate::{
         decide::Outcome,
@@ -452,9 +451,8 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let (writer_log, from_log) = open(&from);
     let (_, to_log) = open(&to);
     let logs = Arc::new(MovePools(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
-    let fake = Arc::new(FakeStorage::default());
     let lifecycle = |pool: &Pool| {
-        let mut storage = fake.lifecycle_ports();
+        let mut storage = crate::seam::stub_lifecycle_storage();
         storage.parked = Arc::new(StorageParked(cell.storage().clone()));
         CellLifecycle::new(
             registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },

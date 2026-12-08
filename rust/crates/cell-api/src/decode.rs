@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn heads_request_enforces_distinct_ids_and_1024_limit() {
-        let id1 = Uuid::from_u128(1).as_bytes().to_vec();
+        let id1 = bytes::Bytes::copy_from_slice(Uuid::from_u128(1).as_bytes());
         let dup = proto::HeadsRequest {
             databases: vec![
                 HeadQuery { database_id: id1.clone() },
@@ -106,7 +106,7 @@ mod tests {
 
         let too_many = proto::HeadsRequest {
             databases: (1..=(MAX_HEADS_QUERIES as u128 + 1))
-                .map(|n| HeadQuery { database_id: Uuid::from_u128(n).as_bytes().to_vec() })
+                .map(|n| HeadQuery { database_id: bytes::Bytes::copy_from_slice(Uuid::from_u128(n).as_bytes()) })
                 .collect(),
         };
         assert_eq!(DecodedHeadsRequest::try_from(too_many).unwrap_err().kind, Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize))

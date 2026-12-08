@@ -243,11 +243,13 @@ fn corrupt(message: &str) -> Anomaly {
 mod tests {
     use super::*;
     use futures::executor::block_on;
-    use rtdb_format::event::PageEvent;
+    use rtdb_format::{
+        batch::owned_event_batch,
+        event::{StoredEvent, StoredOperation},
+    };
     use rtdb_value::{
-        id::EntityId,
-        ordered::OrderedMap,
-        time::{EventHeader, Interval},
+        ordered::StructFields,
+        time::Interval,
         timestamp::Timestamp,
         value::Value,
     };
@@ -257,21 +259,24 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(idx, &(iid_byte, priority, customer))| {
-                let header = EventHeader {
-                    iid: Iid([iid_byte; 16]),
-                    system_from: Timestamp(10 + idx as i64),
-                    valid_time: Interval::from(Timestamp(0)),
-                    op: EventOp::Put,
-                    position: None,
-                    commit_position: None,
-                };
-                let mut fields = OrderedMap::new();
+                let mut fields = StructFields::new();
+                fields.insert("_id".to_owned(), Value::I64(idx as i64));
                 fields.insert("customer".to_owned(), Value::Utf8(customer.to_owned()));
                 fields.insert("priority".to_owned(), Value::I64(priority));
-                PageEvent::put(header, EntityId::Integer(idx as i64), fields)
+                StoredEvent {
+                    position: None,
+                    origin: None,
+                    entity_key: None,
+                    iid: Iid([iid_byte; 16]),
+                    system_from: Timestamp(10 + idx as i64),
+                    commit_position: 0,
+                    valid_time: Interval::new(Timestamp(0), Timestamp::MAX).unwrap(),
+                    operation: StoredOperation::Put(fields),
+                    recency: None,
+                }
             })
             .collect();
-        FundedBatch::admit_raw(EventBatch::from_events(&events).unwrap().into_record_batch(), &MemoryBudget::new(16 << 20)).unwrap()
+        owned_event_batch(&events, None, false, &MemoryBudget::new(16 << 20)).unwrap()
     }
 
     #[test]

@@ -17,7 +17,7 @@ pub mod typed_rows;
 pub mod typed_wire;
 pub mod seal_evidence;
 pub mod status;
-mod validate;
+pub(crate) mod validate;
 pub(crate) use validate::pool_watch_position;
 
 use rtdb_tx::adapter_request::SUBMIT_ENVELOPE;

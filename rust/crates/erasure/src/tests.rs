@@ -13,7 +13,7 @@ mod cases;
 mod log_cell;
 mod test_support;
 pub(crate) use test_support::erasure_storage;
-use test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING};
+use test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all};
 
 cases::writer_case_helpers!();
 

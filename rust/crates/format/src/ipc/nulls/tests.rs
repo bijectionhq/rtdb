@@ -54,7 +54,7 @@ fn unknown_null_counts_are_derived_for_nested_compressed_and_dictionary_buffers(
         let bytes = replace_null_counts(bytes, -1);
         let memory = rtdb_budget::memory::MemoryBudget::new(72 << 20);
         let owned = ipc::OwnedStream::read(&bytes, &memory).unwrap();
-        assert_eq!(owned.pages()[0].batch(), &batch, "{compression:?}");
+        assert_eq!(owned.pages()[0].as_record_batch(), &batch, "{compression:?}");
         drop(owned);
         assert_eq!(memory.used_bytes(), 0);
         let (_, pages) = ipc::read_stream(bytes.into()).unwrap();

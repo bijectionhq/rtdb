@@ -468,56 +468,64 @@ mod tests {
 
     #[test]
     fn flight_sessions_take_closes_by_value_and_expires_idle_entries() {
-        let effects = rtdb_effects::deterministic::DeterministicEffects::new(
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(0),
             rtdb_effects::deterministic::FaultPlan::empty(),
-        );
-        let sessions = FlightSessions::new(effects.monotonic());
-        sessions.insert("s1".to_owned(), 10u32, Duration::from_secs(5));
-        sessions.insert("s2".to_owned(), 20u32, Duration::from_secs(10));
-        assert_eq!(sessions.len(), 2);
+        )
+        .unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let sessions = FlightSessions::new(Arc::clone(&monotonic));
+            sessions.insert("s1".to_owned(), 10u32, Duration::from_secs(5));
+            sessions.insert("s2".to_owned(), 20u32, Duration::from_secs(10));
+            assert_eq!(sessions.len(), 2);
 
-        // Close is take (by value, no closed state).
-        assert_eq!(sessions.take(&"s1".to_owned()), Some(10));
-        assert_eq!(sessions.take(&"s1".to_owned()), None);
-        assert_eq!(sessions.len(), 1);
+            // Close is take (by value, no closed state).
+            assert_eq!(sessions.take(&"s1".to_owned()), Some(10));
+            assert_eq!(sessions.take(&"s1".to_owned()), None);
+            assert_eq!(sessions.len(), 1);
 
-        // Touch keeps s2 alive; advancing past TTL expires it.
-        effects.advance(Duration::from_secs(4));
-        assert!(sessions.touch(&"s2".to_owned(), Duration::from_secs(10)));
-        assert!(sessions.expire_idle().is_empty());
+            // Touch keeps s2 alive; advancing past TTL expires it.
+            monotonic.sleep(Duration::from_secs(4)).await;
+            assert!(sessions.touch(&"s2".to_owned(), Duration::from_secs(10)));
+            assert!(sessions.expire_idle().is_empty());
 
-        effects.advance(Duration::from_secs(11));
-        let expired = sessions.expire_idle();
-        assert_eq!(expired, vec![("s2".to_owned(), 20)]);
-        assert!(sessions.is_empty());
+            monotonic.sleep(Duration::from_secs(11)).await;
+            let expired = sessions.expire_idle();
+            assert_eq!(expired, vec![("s2".to_owned(), 20)]);
+            assert!(sessions.is_empty());
+        });
     }
 
-    #[tokio::test]
-    async fn flight_session_sweeper_drains_on_shutdown() {
-        let effects = rtdb_effects::deterministic::DeterministicEffects::new(
+    #[test]
+    fn flight_session_sweeper_drains_on_shutdown() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(0),
             rtdb_effects::deterministic::FaultPlan::empty(),
-        );
-        let sessions = Arc::new(FlightSessions::new(effects.monotonic()));
-        sessions.insert("s1".to_owned(), 42u32, Duration::from_secs(60));
-        let shutdown = CancellationToken::new();
-        let sweeper = FlightSessionSweeper::new(
-            Arc::clone(&sessions),
-            Duration::from_secs(10),
-            shutdown.clone(),
-        );
-        let collected = Arc::new(Mutex::new(Vec::new()));
-        let collected_clone = Arc::clone(&collected);
-        let task = tokio::spawn(async move {
-            sweeper
-                .run(move |k, v| {
-                    collected_clone.lock().unwrap().push((k, v));
-                })
-                .await;
+        )
+        .unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let sessions = Arc::new(FlightSessions::new(monotonic));
+            sessions.insert("s1".to_owned(), 42u32, Duration::from_secs(60));
+            let shutdown = CancellationToken::new();
+            let sweeper = FlightSessionSweeper::new(
+                Arc::clone(&sessions),
+                Duration::from_secs(10),
+                shutdown.clone(),
+            );
+            let collected = Arc::new(Mutex::new(Vec::new()));
+            let collected_clone = Arc::clone(&collected);
+            let task = tokio::spawn(async move {
+                sweeper
+                    .run(move |k, v| {
+                        collected_clone.lock().unwrap().push((k, v));
+                    })
+                    .await;
+            });
+            shutdown.cancel();
+            task.await.unwrap();
+            assert_eq!(*collected.lock().unwrap(), vec![("s1".to_owned(), 42)]);
         });
-        shutdown.cancel();
-        task.await.unwrap();
-        assert_eq!(*collected.lock().unwrap(), vec![("s1".to_owned(), 42)]);
     }
 }

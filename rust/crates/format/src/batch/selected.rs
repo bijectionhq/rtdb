@@ -991,7 +991,10 @@ mod tests {
         let input = crate::batch::EventBatch::new(input.as_record_batch().clone()).unwrap();
         let fields = Some(StructFields::from([("v".into(), ty)]));
         let row = input.borrow_event(0).unwrap();
-        let events = [ArrowOnly(row.put_column("v").unwrap()), ArrowOnly(row.put_column("v").unwrap())];
+        let events = [
+            ArrowOnly(EncodedEvent::put_column(&row, "v").unwrap()),
+            ArrowOnly(EncodedEvent::put_column(&row, "v").unwrap()),
+        ];
         let expected = copy_event_batch_with_recency(&[input.read_event(0).unwrap(), input.read_event(0).unwrap()], fields.clone(), None, false).unwrap();
         let actual = copy_compaction_batch(&events, fields, None, false, false, &memory).unwrap();
         let operation = actual.as_record_batch().column_by_name("op").unwrap().as_union();
@@ -1161,10 +1164,10 @@ mod tests {
         }).collect::<Vec<_>>();
         let events = sources.iter().map(|(field, array)| ArrowOnly(PutColumn::Stored(field, array.as_ref(), 0))).collect::<Vec<_>>();
         let memory = MemoryBudget::new(768 << 10);
-        let (mut builder, _) = super::super::event_builder(events.len(), fields.as_ref(), &memory).unwrap();
+        let (charge, _) = super::super::event_charges(events.len(), fields.as_ref(), &memory).unwrap();
         let refs = events.iter().collect::<Vec<_>>();
-        assert!(super::super::columns::gather_column(&refs, &field, &target, Some(&mut builder)).unwrap().is_none());
-        drop(builder);
+        assert!(super::super::columns::gather_column(&refs, &field, &target, Some(&memory)).unwrap().is_none());
+        drop(charge);
         let actual = copy_compaction_batch(&events, fields.clone(), None, false, false, &memory).unwrap();
         let expected = copy_event_batch_with_recency(&stored(values), fields, None, false).unwrap();
         assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
@@ -1198,14 +1201,14 @@ mod tests {
             None => Value::Null,
         }).collect());
         let reference_memory = MemoryBudget::new(8 << 20);
-        let (base, _) = super::super::event_builder(events.len(), Some(&fields), &reference_memory).unwrap();
+        let (base, _) = super::super::event_charges(events.len(), Some(&fields), &reference_memory).unwrap();
         let memory = MemoryBudget::new(reference_memory.used_bytes() + (32 << 10));
         drop(base);
-        let (mut builder, _) = super::super::event_builder(events.len(), Some(&fields), &memory).unwrap();
+        let (charge, _) = super::super::event_charges(events.len(), Some(&fields), &memory).unwrap();
         let refs = events.iter().collect::<Vec<_>>();
-        assert!(super::super::columns::gather_column(&refs, &target, &ty, Some(&mut builder)).unwrap().is_none());
-        assert!(builder.try_reserve_scratch(64 << 10).is_none());
-        drop(builder);
+        assert!(super::super::columns::gather_column(&refs, &target, &ty, Some(&memory)).unwrap().is_none());
+        assert!(memory.try_reserve(64 << 10).is_none());
+        drop(charge);
 
         for compact in [false, true] {
             let (expected, actual) = if compact {
@@ -1250,14 +1253,14 @@ mod tests {
             let values = picks.into_iter().map(|row| row.map_or(Value::Null, |row| input[row].clone())).collect();
             let expected = copy_event_batch_with_recency(&stored(values), Some(fields.clone()), None, false).unwrap();
             let baseline = MemoryBudget::new(8 << 20);
-            let (base, _) = super::super::event_builder(events.len(), Some(&fields), &baseline).unwrap();
+            let (base, _) = super::super::event_charges(events.len(), Some(&fields), &baseline).unwrap();
             let memory = MemoryBudget::new(baseline.used_bytes() + (32 << 10));
             drop(base);
-            let (mut builder, _) = super::super::event_builder(events.len(), Some(&fields), &memory).unwrap();
+            let (charge, _) = super::super::event_charges(events.len(), Some(&fields), &memory).unwrap();
             let refs = events.iter().collect::<Vec<_>>();
-            assert!(super::super::columns::gather_column(&refs, &field, &ty, Some(&mut builder)).unwrap().is_none());
-            assert!(builder.try_reserve_scratch(64 << 10).is_none());
-            drop(builder);
+            assert!(super::super::columns::gather_column(&refs, &field, &ty, Some(&memory)).unwrap().is_none());
+            assert!(memory.try_reserve(64 << 10).is_none());
+            drop(charge);
 
             let actual = copy_compaction_batch(&events, Some(fields), None, false, false, &memory).unwrap();
             assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),

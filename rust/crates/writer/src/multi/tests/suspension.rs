@@ -180,8 +180,9 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     })).await.unwrap_err();
     assert_eq!(refused.code, SUSPENDED, "a native erase is a write; only an erase-only typed submit is the erasure kind");
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
     let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_tx::adapter_request::Submit {
-        database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+        database_id,
         retry_key: vec![9; 16],
         guards: vec![],
         ops: vec![rtdb_tx::adapter_request::Op::Erase(rtdb_tx::adapter_request::EraseUnits {

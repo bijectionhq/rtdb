@@ -36,7 +36,7 @@ async fn retained_control_cast_uses_each_execution_timezone() {
             &rtdb_lang::EmptyCatalogNames,
             None,
         );
-        let value = rtdb_eval::evaluate(expression, &Schema::default(), &[], &[] as &[Value], &eval).unwrap();
+        let value = rtdb_eval::evaluate(expression, &Schema::default(), &[], &(&[] as &[Value]), &eval).unwrap();
         assert_eq!(value,Value::Timestamp { value: 0,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some(zone.into()) });
     }
 }

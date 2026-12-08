@@ -617,7 +617,10 @@ mod tests {
             Declaration::History(HistoryAccess::Archive)
         ));
         assert_eq!(
-            declaration(&table, change(proto::HistoryAccess::Unspecified), &memory, no_specs).unwrap_err().code(),
+            declaration(&table, change(proto::HistoryAccess::Unspecified), &memory, no_specs)
+                .err()
+                .expect("unspecified history access should fail")
+                .code(),
             tonic::Code::InvalidArgument
         );
     }

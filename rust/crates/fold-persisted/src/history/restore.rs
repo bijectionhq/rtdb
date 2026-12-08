@@ -420,7 +420,7 @@ mod tests {
         let restored = bound.restored(restore(300))?;
         assert!(restored.running_source().is_none(), "the cursor is the head's, above the cap");
         assert_eq!(restored.source().cursor(), Some(&cursor));
-        let rebound = restored.apply(bind(Cursor::single(upstream, LaneCursor::Through(Mark::stream(12)))))?;
+        let rebound = restored.apply(bind(Cursor::single(upstream.clone(), LaneCursor::Through(Mark::stream(12)))))?;
         assert!(rebound.running_source().is_some());
         Ok(())
     }
@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(kept.lineage().fork_pins.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
             "folding the restore pins the undone head for the kept fork in the same record");
         assert_eq!((kept.lineage().restores()[0].kept, kept.lineage().kept_name(&[7; 16])), (Some([7; 16]), Some("orders-before")));
-        assert!(kept.named().kept_names.contains_key(&[7; 16]), "the kept fork's name is named state");
+        assert_eq!(FoldMeta::new([1; 16]).with_named(kept.named()).lineage().kept_name(&[7; 16]), Some("orders-before"), "the kept fork's name is named state");
         let mut encoded = Vec::new();
         ciborium::into_writer(&kept, &mut encoded).unwrap();
         assert!(!encoded.windows(13).any(|window| window == b"orders-before"), "the fold metadata holds no kept fork's name");

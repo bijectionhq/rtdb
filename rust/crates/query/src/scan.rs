@@ -2200,7 +2200,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let rtdb_columnar::Column::Arrow { array, .. } = &batch.columns[2] else { panic!("Expected an Arrow remainder"); };
             assert!(array.as_any().is::<arrow_array::Int64Array>());
             let page = baseline.next_page().await.unwrap().unwrap();
-            assert_eq!(page.len(), batch.len);
+            assert_eq!(page.rows().len(), batch.len);
             for (row, expected) in page.rows().iter().enumerate() {
                 let actual = batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>();
                 assert_eq!(actual, expected.values);
@@ -2490,7 +2490,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
                 assert_eq!(document.num_columns(), 2);
                 assert!(document.columns().iter().all(|column| column.as_any().is::<arrow_array::Int64Array>()));
                 let page = baseline.next_page().await.unwrap().unwrap();
-                assert_eq!(page.len(), batch.len);
+                assert_eq!(page.rows().len(), batch.len);
                 for (row, expected) in page.rows().iter().enumerate() {
                     let actual = batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>();
                     assert_eq!(actual, expected.values);

@@ -2755,7 +2755,7 @@ mod waiting_tests {
         offer(&mut waiting, record(0, Some(Version(3))), None);
         offer(&mut waiting, record(0, Some(Version(4))), Some(Timestamp(10)));
         let admitted = waiting.drain().into_iter()
-            .map(|(class, derived, _)| (class, derived.record.publication().absorbs_erase))
+            .map(|(class, derived, _)| (class, derived.record().publication().absorbs_erase))
             .collect::<Vec<_>>();
         assert_eq!(admitted, [
             (DerivedClass::Erasure { deadline: Timestamp::MIN }, Some(Version(3))),

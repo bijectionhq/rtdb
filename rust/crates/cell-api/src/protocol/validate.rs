@@ -631,7 +631,7 @@ pub(super) fn restore_chain_request(request: &proto::RestoreChainRequest) -> Res
     require(request.from_marker != Some(0), "restore chain from_marker must be nonzero")
 }
 
-pub(super) fn restore_chain_reply(
+pub(crate) fn restore_chain_reply(
     request: &proto::RestoreChainRequest, page: &proto::RestoreChainPage,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter restore chain page");
@@ -825,7 +825,7 @@ pub(super) fn footprint_reply(
     Ok(())
 }
 
-pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadEvidence]) -> Result<(), Status> {
+pub(crate) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadEvidence]) -> Result<(), Status> {
     use proto::head_evidence::Head;
     use crate::protocol::seal_evidence::{decode, parked_fence, verify_parked_exact};
 
@@ -1630,7 +1630,7 @@ mod seal_terminal_tests {
         use crate::protocol::seal_evidence::{self, tests::genesis};
         use logkeeper_contract::{
             Checkpoint, CheckpointEvidence, ED25519, FenceCertificate, IdentitySignature, IdentityVerifier,
-            KeeperId, Predecessor, SignKind, Signature, SignedFenced, Signer, chain_base, verify_signature,
+            KeeperId, Predecessor, SignKind, SignedFenced, Signer, chain_base, verify_signature,
         };
         use prost::Message as _;
 
@@ -1644,7 +1644,7 @@ mod seal_terminal_tests {
                     _ => return false,
                 };
                 let Ok(bytes) = signature.signature.as_slice().try_into() else { return false };
-                signature.scheme == ED25519 && verify_signature(key, kind, message, &Signature(bytes))
+                signature.scheme == ED25519 && verify_signature(key, kind, message, &bytes)
             }
         }
 
@@ -1660,7 +1660,7 @@ mod seal_terminal_tests {
             keeper, accepted: at, chain, at_ms: 100,
             signature: IdentitySignature {
                 chain: vec![signer.public_key().to_vec()], scheme: ED25519,
-                signature: signer.sign(SignKind::Fenced, &SignedFenced::message(segment.id(), keeper, at, &chain, 100)).0.to_vec(),
+                signature: signer.sign(SignKind::Fenced, &SignedFenced::message(segment.id(), keeper, at, &chain, 100)).to_vec(),
             },
         };
         let checkpoint = Checkpoint {

@@ -1234,7 +1234,7 @@ mod tests {
 
         let writer = [3u8; 32];
         let other = [4u8; 32];
-        let seg = SegmentId([5u8; 16]);
+        let seg = SegmentId(u128::from_be_bytes([5u8; 16]));
         let roll_guard = parent.scope_roll(seg, writer);
         assert_eq!(child.rolling_from_for(&writer), Some(seg));
         assert_eq!(child.rolling_from_for(&other), None);

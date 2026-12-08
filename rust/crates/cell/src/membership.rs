@@ -665,8 +665,12 @@ mod tests {
         let first = membership.pool(&pool).unwrap();
         membership.refresh_authority(&registers, &pool).await.unwrap();
         assert!(Arc::ptr_eq(&first, &membership.pool(&pool).unwrap()));
+        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let required = AdmittedSchemas::default()
+            .apply(AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap(), &inventory)
+            .unwrap();
         assert!(first.ranks_first(&node, "unknown database", 5));
-        assert!(first.rank("unknown database", 5, Some(3)).is_empty());
+        assert!(first.rank("unknown database", 5, Some(&required)).is_empty());
         assert!(first.rank("unknown database", 20, None).is_empty());
         records.put_snapshot(&pool, Some(&version), &PoolSnapshotRecord { version: 2, updated_at_millis: 0, refresh_by_millis: 11, members: vec![] }).await.unwrap();
         assert!(membership.pool(&pool).unwrap().ranks_first(&node, "unknown database", 5));

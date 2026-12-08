@@ -238,7 +238,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
     drop(parent);
     // A root object no node could read, for each database outside the family: a domain-wide pass would refuse on it.
     for n in 0..32u128 {
-        let root = rtdb_fold_persisted::placed_roots::root_key(Uuid::from_u128(0x9000 + n), Lsn(1)).unwrap();
+        let root = rtdb_fold_persisted::placed_roots::root_key(Uuid::from_u128(0x9000 + n), logkeeper_contract::Lsn(1)).unwrap();
         cell.store.put(&root, bytes::Bytes::from_static(b"not a root")).await.unwrap();
     }
 
@@ -429,7 +429,7 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
         .expect("the child's files offer a compaction");
     let Some(JobReply::Built(built)) = cell.storage.job_builder().build(&request, &tokio_util::sync::CancellationToken::new())
         .await.unwrap().map(JobReply::Built) else { panic!("the root offers the job") };
-    assert!(!cell.storage.ledger_overtaken(CHILD, vec![DATABASE], &request.ledger).await.unwrap(), "nothing overtook it when it came back");
+    assert!(!rtdb_fold_persisted::ledger::erase_ledger::overtaken(cell.store.as_ref(), "test", &[CHILD, DATABASE], &request.ledger).await.unwrap(), "nothing overtook it when it came back");
 
     cell.at(6_000);
     parent.transact(erase(6, 2)).await.unwrap();
@@ -504,7 +504,7 @@ async fn a_lost_marker_places_no_database_in_a_lineage() {
     writer.transact(erase(2, 1)).await.unwrap();
     writer.retained_root(None).await.unwrap();
 
-    assert!(cell.storage.loss_links([DATABASE, SIBLING]).await.unwrap().is_empty(), "reads follow no lost/ marker");
+    assert!(rtdb_unit_store::crypt::lineage::loss_links(cell.store.as_ref(), [DATABASE, SIBLING]).await.unwrap().is_empty(), "reads follow no lost/ marker");
     let outcome = Collector::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(!outcome.reached.contains(&SIBLING), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(SIBLING).await).await, 1);
@@ -549,7 +549,7 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     let key = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let uploads = rtdb_unit_store::collection::EraseUploads::new(Arc::clone(&raw), DATABASE, position);
-    let (_keys, sealing) = cell.storage.units().publication(uploads.clone());
+    let (_keys, sealing) = cell.storage.units().clone().confined_to(rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())).publication(uploads.clone());
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
     // keyring compare-and-swap that would name it.
@@ -603,8 +603,9 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     // The child recorded as covered, so the pass walks the parent alone and leaves the child's own erased version open.
     let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())));
+    let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
     let sealing = cell.storage.units().sealing(Arc::clone(&keys),
-        rtdb_unit_store::collection::EraseUploads::new(Arc::clone(&cell.store), DATABASE, position) as Arc<dyn rtdb_unit_store::collection::UploadTag>);
+        rtdb_unit_store::collection::EraseUploads::new(raw, DATABASE, position) as Arc<dyn rtdb_unit_store::collection::UploadTag>);
     crate::progress::EraseProgressRecords::new(sealing.as_ref(), "test")
         .write(DATABASE, position, &crate::progress::EraseProgress::Covered { db: *CHILD.as_bytes(), through: u64::MAX }).await.unwrap();
     keys.publish().await.unwrap();
@@ -1010,7 +1011,7 @@ async fn patched_metadata() -> (rtdb_format::metadata::MetadataFile, rtdb_format
 #[tokio::test]
 async fn the_patched_leafs_bloom_no_longer_matches_the_erased_key() {
     let (original, patched, seed) = patched_metadata().await;
-    let erased = Value::Int64(7);
+    let erased = Value::I64(7);
     let matches = |leaf: &rtdb_format::metadata::LeafColumns| {
         let statistics = leaf.statistics().unwrap();
         let blooms: Vec<Vec<u8>> = statistics.named("_id").filter_map(|column| column.bloom().map(<[u8]>::to_vec)).collect();
@@ -1085,7 +1086,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let table = table();
     let catalog = child.applied_head().await.unwrap().catalog().clone();
-    let site = Site::Catalog { table: &table, catalog: &catalog, issuer: rtdb_fold_persisted::catalog::database_id(DATABASE), position: Version(position) };
+    let site = Site::Catalog { table: &table, catalog: catalog.as_ref(), issuer: rtdb_fold_persisted::catalog::database_id(DATABASE), position: Version(position) };
     let reached = SketchLocator.reach(&site, &subjects, &crate::passes::erasure::plan::Unrouted).await.unwrap();
     let oid = catalog.table_catalog().entry(&table).unwrap().oid;
     assert_eq!(reached.iter().map(|object| (object.kind, Some(object.object.clone()))).collect::<Vec<_>>(),
@@ -1094,7 +1095,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     Collector::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let reader = cell.reader(CHILD).await;
     let after = reader.applied_head().await.unwrap().catalog().clone();
-    let site = Site::Catalog { table: &table, catalog: &after, issuer: rtdb_fold_persisted::catalog::database_id(DATABASE), position: Version(position) };
+    let site = Site::Catalog { table: &table, catalog: after.as_ref(), issuer: rtdb_fold_persisted::catalog::database_id(DATABASE), position: Version(position) };
     assert!(SketchLocator.reach(&site, &subjects, &crate::passes::erasure::plan::Unrouted).await.unwrap().is_empty()
         || after.table_catalog().metadata(&table).is_some_and(|meta| meta.hlls.is_empty()),
         "once punctured, the child reads no sketch of the erased table");
@@ -1548,8 +1549,9 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
 
     // A successor of the issuer's erase on the metadata, scoped where no reader follows it, with nothing punctured.
     let patch = rtdb_blob::key::ObjectKey::new(format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple())).unwrap();
-    let uploads = rtdb_unit_store::collection::EraseUploads::new(cell.store.clone(), DATABASE, position);
-    let (keys, sealing) = cell.storage.units().publication(uploads);
+    let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
+    let uploads = rtdb_unit_store::collection::EraseUploads::new(raw, DATABASE, position);
+    let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())).publication(uploads);
     let replacement = rtdb_format::log::proto::publication::File {
         metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()
     };
@@ -2096,7 +2098,11 @@ async fn a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its
     cell.marks.failing.store(true, Ordering::SeqCst);
     cell.at(2_000);
     writer.transact(erase(2, 1)).await.unwrap_err();
-    let marks = cell.storage.masking_marks().unwrap();
+    let marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
+        rtdb_store::directory::Registers::new(cell.marks.clone()),
+        "test".to_owned(),
+        cell.lease.clone(),
+    );
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, None);
     let entries = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     assert!(!entries.is_empty(), "the entry was written before the mark");

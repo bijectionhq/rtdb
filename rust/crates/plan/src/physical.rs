@@ -496,6 +496,28 @@ mod tests {
             }),
         ).unwrap());
         let order_by = vec![SortExpr { expr: ord.expression(), descending: false, nulls_first: false }];
+        let window_schema = scan.schema().concat(&Schema::new(vec![rn.clone()]).unwrap()).unwrap();
+        let replayable_window = Arc::new(Relation::new(
+            window_schema.clone(),
+            RelationNode::Window {
+                input: Arc::clone(&scan),
+                partition_by: vec![part.id],
+                order_by: order_by.clone(),
+                expressions: vec![WindowExpr { field: rn.clone(), function: WindowFunction::RowNumber }],
+            },
+        ).unwrap());
+        let filtered = Arc::new(replayable_window.filter(Expr::binary(BinaryOp::LtEq, rn.expression(), Expr::Literal(Value::I64(5)))).unwrap());
+        let lowered = PhysicalNode::lower(filtered);
+        let PhysicalOperator::Filter { row_number_limit, .. } = lowered.operator() else {
+            panic!("expected filter root");
+        };
+        let limit = row_number_limit.expect("physical planner selects window row_number top-k strategy");
+        assert_eq!(limit.count, 5);
+        assert_eq!(
+            limit.order,
+            WindowNumericOrder::Single([WindowNumericOrderColumn { position: 1, float: false, descending: false, nulls_first: false }]),
+        );
+
         let sorted = Arc::new(Relation::new(
             scan.schema().clone(),
             RelationNode::Sort {
@@ -506,28 +528,20 @@ mod tests {
                 ],
             },
         ).unwrap());
-        let window_schema = sorted.schema().concat(&Schema::new(vec![rn.clone()]).unwrap()).unwrap();
-        let window = Arc::new(Relation::new(
+        let presorted_window = Arc::new(Relation::new(
             window_schema,
             RelationNode::Window {
                 input: sorted,
                 partition_by: vec![part.id],
-                order_by: order_by.clone(),
+                order_by,
                 expressions: vec![WindowExpr { field: rn.clone(), function: WindowFunction::RowNumber }],
             },
         ).unwrap());
-        let filtered = Arc::new(window.filter(Expr::binary(BinaryOp::Le, rn.expression(), Expr::Literal(Value::I64(5)))).unwrap());
-        let lowered = PhysicalNode::lower(filtered);
-        let PhysicalOperator::Filter { row_number_limit, .. } = lowered.operator() else {
-            panic!("expected filter root");
-        };
-        let limit = row_number_limit.expect("physical planner selects window row_number top-k strategy");
-        assert_eq!(limit.limit, 5);
-        assert_eq!(limit.partition_by, vec![part.id]);
-        let PhysicalOperator::Window { input_order, .. } = lowered.children()[0].operator() else {
-            panic!("expected window child");
+        let lowered_window = PhysicalNode::lower(presorted_window);
+        let PhysicalOperator::Window { input_order, .. } = lowered_window.operator() else {
+            panic!("expected window root");
         };
         let input_order = input_order.expect("physical planner recognises presorted window input");
-        assert_eq!(input_order.partition_keys, vec![0]);
+        assert_eq!(input_order.keys, vec![(0, WindowKeyLayout::I64), (1, WindowKeyLayout::I64)]);
     }
 }

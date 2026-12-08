@@ -224,10 +224,8 @@ mod tests {
         persisted::prefetch,
         catalog::Admission,
     };
-    use rtdb_format::{
-        PublishRecord,
-        source::{CredentialRef, SourceBinding},
-    };
+    use rtdb_format::PublishRecord;
+    use rtdb_source_state::{CredentialRef, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
     use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
     use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::{ObjectStore, cache::BufferPool};
@@ -308,7 +306,7 @@ mod tests {
                 rows: vec![Row {
                     id: EntityId::Integer(id),
                     valid: None,
-                    cells: StructFields::from([("v".into(), Cell::Value(Value::Integer(id)))]),
+                    cells: StructFields::from([("v".into(), Cell::Value(Value::I64(id)))]),
                 }],
                 if_absent: false,
             }],
@@ -343,16 +341,17 @@ mod tests {
         // 2. Source arm: bind an external source.
         let bind_req = Request::Source(SourceStep::Bind {
             retry_key: vec![2; 16],
-            binding: SourceBinding {
-                owner: [1; 16],
-                kind: "postgres".into(),
-                settings: Vec::new(),
-                credential: CredentialRef::new("source-cred").unwrap(),
-                rewound: false,
-                bound_at: 0,
-                snapshot_until: None,
-            },
+            owner: [1; 16],
+            kind: SourceKindId::Postgres,
+            settings: Vec::new(),
+            credential: CredentialRef::new("source-cred").unwrap(),
+            decode_env: DecodeEnvironment::default(),
+            mapper: MapperSpec::mirror(Vec::new()),
+            refusal_policy: RefusalPolicy::Halt,
             cursor: None,
+            frontier: None,
+            upstream: None,
+            from_start: false,
         });
         assert_eq!(bind_req.kind(), RequestKind::Source);
         let frame2 = Frame::at(Version(2)).granted(Ok(Timestamp(20))).with_commit_ts(Timestamp(20));
@@ -386,9 +385,10 @@ mod tests {
         let pub_req = Request::Publication(PublicationRequest::new(above_horizon, LedgerMark::empty()));
         assert_eq!(pub_req.kind(), RequestKind::Publication);
         let frame3 = Frame::at(Version(3)).granted(Ok(Timestamp(30))).with_commit_ts(Timestamp(30));
-        let horizon_err = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame3, Timestamp(30), Timestamp(50), &claims))
-            .await
-            .unwrap_err();
+        let Err(horizon_err) = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame3, Timestamp(30), Timestamp(50), &claims)).await
+        else {
+            panic!("publication above horizon should be refused");
+        };
         assert_eq!(horizon_err.code, "rtdb/horizon-above-holds");
     }
 
@@ -456,7 +456,7 @@ mod tests {
 
         let mut conflicting_tx = put_doc(11, 99);
         conflicting_tx.window.not_before = Some(Timestamp(1_000));
-        let conflict = decide_all(
+        let Err(conflict) = decide_all(
             &state,
             &buffers,
             &memory,
@@ -464,7 +464,9 @@ mod tests {
             DecisionContext::for_write(replay_frame, Timestamp(500), WriteContext::new(&[], &claims, None)),
         )
         .await
-        .unwrap_err();
+        else {
+            panic!("conflicting retry key should be refused");
+        };
         assert_eq!(conflict.code, "rtdb/idempotency-key");
     }
 

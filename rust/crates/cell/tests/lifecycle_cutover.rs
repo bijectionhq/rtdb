@@ -89,7 +89,7 @@ impl HeadAuthority for FakeHeads {
         let hot = self.hot_dbs.lock().contains(&db);
         Ok(self.heads.lock().get(&db).map(|(v, _, _, s)| {
             let place = match s {
-                Standing::Ended(_) => Place::Ended { moved_to: None },
+                Standing::Ended(_) => Place::Ended { moved: None },
                 Standing::Live { .. } if hot => Place::Here,
                 Standing::Live { .. } => {
                     Place::Parked { version: logkeeper_contract::HeadVersion(*v), root: bytes::Bytes::new() }

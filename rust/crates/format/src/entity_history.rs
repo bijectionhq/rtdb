@@ -681,7 +681,7 @@ fn history_writer_append_charges_funded_columns_and_releases_on_drop() {
         position: None,
         origin: Some(EventOrigin([9; EventOrigin::WIDTH as usize])),
         commit_position: 2,
-        entity_key: Some(b"entity-key".to_vec()),
+        entity_key: Some(Arc::from(b"entity-key".as_slice())),
         recency: None,
         iid,
         system_from: Timestamp(10),

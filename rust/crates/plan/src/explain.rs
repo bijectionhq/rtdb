@@ -958,12 +958,12 @@ fn temporal_literal_text(value: &Value) -> Result<String> {
 }
 
 #[cfg(test)]
-fn patch_endpoint(expr: &Expr, rendered: String) -> Result<String> {
+fn patch_endpoint(endpoint: crate::PatchEndpoint) -> Result<String> {
     let memory = MemoryBudget::new(1 << 20);
     let reservation = memory.reserve(0)?;
     let work = ExplainWork { memory, state: RefCell::new(WorkState::Building { reservation, base_bytes: 0, cumulative_buffers: 0 }) };
-    let rendered = work.copy_text(&rendered)?;
-    let result = work_patch_endpoint(expr, rendered)?;
+    let columns = Columns::new(&work);
+    let result = work_patch_endpoint(endpoint, &columns, &work)?;
     Ok(result.as_str().to_owned())
 }
 
@@ -972,13 +972,13 @@ mod patch_endpoint_tests {
     use super::*;
     #[test]
     fn patch_explanation_retains_conformed_endpoint_tags() {
-        let clock = Expr::call(crate::ScalarId::CurrentTimestamp, vec![]).unwrap();
-        assert_eq!(patch_endpoint(&clock,"(current_timestamp)".into()).unwrap(),"[:now (current-timestamp)]");
-        assert_eq!(patch_endpoint(&Expr::Literal(Value::Null),"nil".into()).unwrap(),"nil");
-        let marker = Expr::Literal(Value::Keyword(Keyword::from_name("now")));
-        assert_eq!(patch_endpoint(&marker,":now".into()).unwrap(),"[:now :now]");
-        let parameter = Expr::Parameter { index: 0,data_type: LogicalType::Nothing };
-        assert_eq!(patch_endpoint(&parameter,"?_0".into()).unwrap(),"[:param ?_0]");
+        assert_eq!(patch_endpoint(crate::PatchEndpoint::CurrentTime).unwrap(), "[:now (current-timestamp)]");
+        assert_eq!(patch_endpoint(crate::PatchEndpoint::Default).unwrap(), "nil");
+        assert_eq!(
+            patch_endpoint(crate::PatchEndpoint::at_timestamp(rtdb_value::timestamp::Timestamp(0))).unwrap(),
+            "[:literal #time/zoned-date-time \"1970-01-01T00:00:00Z[UTC]\"]",
+        );
+        assert_eq!(patch_endpoint(crate::PatchEndpoint::parameter(0)).unwrap(), "[:param ?_0]");
     }
 }
 

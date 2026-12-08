@@ -13,7 +13,7 @@ use rtdb_session::serving::Attachment;
 use rtdb_session::connection::NativeSession;
 use rtdb_session::PreparedSql;
 use rtdb_session::connection::QueryBasis;
-use rtdb_session::connection::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus};
+use rtdb_session::connection::{AccessSettings, AutonomousTxOptions, ControlExecutionOptions, ControlResult, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus};
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
@@ -1380,7 +1380,7 @@ async fn a_command_resent_under_its_session_key_on_a_new_session_writes_nothing_
         async move {
             let mut session = node.session("xtdb", placed::principal()).unwrap();
             session.state_mut().set_parameter(rtdb_session::connection::IDEMPOTENCY_KEY_PARAMETER, Some(key.into())).unwrap();
-            for id in ids { assert!(session.state_mut().execute_tx(vec![put(node, id, id).into()], AutonomousTxOptions::default()).await.unwrap().committed()); }
+            for id in ids { assert!(session.state_mut().execute_tx(vec![put(&node, id, id).into()], AutonomousTxOptions::default()).await.unwrap().committed()); }
         }
     };
     command("first", [1, 2]).await;

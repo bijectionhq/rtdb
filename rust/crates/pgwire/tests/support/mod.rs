@@ -62,7 +62,7 @@ impl Running {
 
         let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();
-        let mut services = NodeServices { clock: node_clock, ..rtdb_testkit::node::local_services(auth.clone(), auth.clone(), Arc::new(Metrics)) };
+        let mut services = NodeServices { clock: node_clock, ..rtdb_testkit::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         configure(&mut services);
         let (node, driver) = rtdb_testkit::node::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());

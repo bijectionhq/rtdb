@@ -26,7 +26,7 @@ fn other() -> TableRef { TableRef::new("public", "other") }
 fn registry() -> rtdb_fold_persisted::catalog::TableCatalog {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys()).catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()
+        rtdb_keys::memory::lineage_keys()).catalog().table_catalog().with_entries_for([docs(), other()]).unwrap()
 }
 
 fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {

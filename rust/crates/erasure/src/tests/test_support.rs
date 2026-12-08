@@ -188,7 +188,7 @@ pub struct Cell {
     pub storage: DomainStorage,
     pub marks: Arc<Marks>,
     /// The clock the cell's keyrings and masking marks are leased on.
-    lease: Arc<ManualLeaseClock>,
+    pub lease: Arc<ManualLeaseClock>,
 }
 
 /// Keyrings in memory, leased on `clock`.
@@ -381,4 +381,16 @@ impl Cell {
     pub fn reach(&self, micros: i64) {
         self.at(micros.max(self.time.load(Ordering::SeqCst)));
     }
+}
+
+/// Collects each database the test fixture names.
+pub async fn collect_all(cell: &Cell) -> crate::Collected {
+    let mut collected = crate::Collected::default();
+    let storage = erasure_storage(&cell.storage);
+    for db in [DATABASE, CHILD, SIBLING, OTHER] {
+        let pass = crate::Reclamation::over(&storage, cell.keeper_time(db)).collect_db(&cell.logs.observer(db)).await.unwrap();
+        collected.deleted += pass.deleted;
+        collected.pending += pass.pending;
+    }
+    collected
 }

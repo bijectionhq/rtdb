@@ -85,8 +85,8 @@ mod tests {
     fn decode_rejects_short_database_id_and_inverted_byte_range() {
         assert!(DecodedDatabaseId::from_wire(&[1, 2, 3]).is_err());
         let bad_range = proto::ByteRange {
-            start: b"z".to_vec(),
-            end: Some(b"a".to_vec()),
+            start: b"z".to_vec().into(),
+            end: Some(b"a".to_vec().into()),
         };
         assert!(DecodedByteRange::try_from(bad_range).is_err());
     }

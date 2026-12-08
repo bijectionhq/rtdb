@@ -58,7 +58,7 @@ fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
 
         let stream = OwnedStream::read(&encoded, &memory).unwrap();
         assert_eq!(rtdb_columnar::from_field(stream.schema().field(0)).unwrap(), logical);
-        assert_eq!(stream.pages()[0].batch(), &batch);
+        assert_eq!(stream.pages()[0].as_record_batch(), &batch);
     }
 }
 
@@ -74,7 +74,7 @@ fn owned_ipc_reuses_aligned_message_values_and_retains_their_reservation() {
     let within = start..start + encoded.len();
     let memory = MemoryBudget::new(1 << 20);
     let stream = OwnedStream::read_buffer(encoded.clone(), &memory).unwrap();
-    let values = Arc::clone(stream.pages()[0].batch().column(0));
+    let values = Arc::clone(stream.pages()[0].as_record_batch().column(0));
     drop(stream);
     let values_view = values.as_any().downcast_ref::<Int64Array>().unwrap();
     assert!(within.contains(&(values_view.values().as_ptr() as usize)));
@@ -108,7 +108,7 @@ fn owned_stream_from_bytes_preserves_frame_bounds_and_charges() {
     let memory = MemoryBudget::new(1 << 20);
     let copied = OwnedStream::read(&ipc, &memory).unwrap();
     let decode_charge = memory.used_bytes();
-    let expected = copied.pages()[0].batch();
+    let expected = copied.pages()[0].as_record_batch();
 
     let input_memory = MemoryBudget::new(1 << 20);
     for offset in [16, 17] {
@@ -131,7 +131,7 @@ fn owned_stream_from_bytes_preserves_frame_bounds_and_charges() {
         let within = input.as_ptr() as usize..input.as_ptr() as usize + input.len();
         drop(frame);
         let stream = OwnedStream::read_bytes(input, &decode_memory).unwrap();
-        let decoded = stream.pages()[0].batch();
+        let decoded = stream.pages()[0].as_record_batch();
         assert_eq!(decoded, expected);
         assert_eq!(decoded.get_array_memory_size(), expected.get_array_memory_size());
         let retained = decode_memory.used_bytes();
@@ -166,8 +166,8 @@ fn owned_stream_releases_lz4_workspace_and_unreferenced_backing_allocations() {
     let memory = MemoryBudget::new(72 << 20);
     let stream = OwnedStream::read(&encoded, &memory).unwrap();
     assert_eq!(stream.pages().len(), 2);
-    assert_eq!(stream.pages()[0].batch(), &batch);
-    assert_eq!(stream.pages()[1].batch(), &batch);
+    assert_eq!(stream.pages()[0].as_record_batch(), &batch);
+    assert_eq!(stream.pages()[1].as_record_batch(), &batch);
     let complete = memory.used_bytes();
     assert!(complete < 1 << 20);
 
@@ -175,7 +175,7 @@ fn owned_stream_releases_lz4_workspace_and_unreferenced_backing_allocations() {
     drop(stream);
     let one_page = memory.used_bytes();
     assert!(complete - one_page >= 2 * (128 << 10));
-    let column = Arc::clone(page.batch().column(0));
+    let column = Arc::clone(page.as_record_batch().column(0));
     drop(page);
     assert!(one_page - memory.used_bytes() >= 128 << 10);
     assert!(memory.used_bytes() >= 128 << 10);
@@ -196,7 +196,7 @@ fn owned_stream_admits_wide_arrow_batches_without_row_value_materialization() {
     let bytes = write_stream(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
     let memory = MemoryBudget::new(1 << 25);
     let stream = OwnedStream::read(&bytes, &memory).unwrap();
-    let column = Arc::clone(stream.pages()[0].batch().column(992));
+    let column = Arc::clone(stream.pages()[0].as_record_batch().column(992));
     drop(stream);
     assert_eq!(column.as_any().downcast_ref::<Int64Array>().unwrap().value(99), 992);
     assert!(memory.used_bytes() > 0);
@@ -527,7 +527,7 @@ fn empty_dense_union_stream_keeps_offset_buffers_aligned() {
 #[test]
 fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
     use arrow_buffer::Buffer;
-    use rtdb_format::{event::{EncodedEvent, PutColumn, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, PageDecoder}};
+    use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, PageDecoder}};
     use rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp, value::Value};
 
     let events = [
@@ -564,8 +564,8 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
     let mut reader = ArrowFile::open(bytes.into(), None).unwrap();
     let projected = EventBatch::new(reader.read_event_page(0, &["geometry".into()]).unwrap()).unwrap();
     let event = projected.borrow_event(0).unwrap();
-    assert!(matches!(event.put_column("payload"), Some(PutColumn::Absent)));
-    let Some(PutColumn::Stored(field, array, row)) = event.put_column("geometry") else {
+    assert!(event.put_column("payload").is_none());
+    let Some((field, array, row)) = event.put_column("geometry") else {
         panic!("projected geometry column");
     };
     assert_eq!(rtdb_columnar::binary_cell(field, array, row).unwrap(), Some(&[1, 2, 3][..]));

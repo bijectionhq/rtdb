@@ -332,6 +332,6 @@ mod tests {
 
         let err = source_not_running();
         assert_eq!(err.code, "rtdb/source-not-running");
-        assert_eq!(err.context.get("apply_status").map(String::as_str), Some("NOT_APPLIED"));
+        assert_eq!(err.context.get("apply_status").and_then(serde_json::Value::as_str), Some("NOT_APPLIED"));
     }
 }

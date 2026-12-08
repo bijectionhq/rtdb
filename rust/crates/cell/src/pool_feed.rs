@@ -1067,7 +1067,7 @@ mod tests {
             head_version,
             head: Head::Cold(ColdImage {
                 cut: Cut { through: Lsn(head_version), chain: EMPTY_CHAIN, last_masking: Lsn(0) },
-                root: None,
+                root: Bytes::new(),
                 basis: RootBasis::Empty,
             }),
             annex_bytes: Bytes::new(),
@@ -1247,7 +1247,7 @@ mod tests {
     fn classify_head_handles_standing_terminal_and_amendment_7_row_due() {
         let cold = Head::Cold(ColdImage {
             cut: Cut { through: Lsn(5), chain: EMPTY_CHAIN, last_masking: Lsn(0) },
-            root: None,
+            root: Bytes::new(),
             basis: RootBasis::Empty,
         });
         let annex = HeadAnnex {

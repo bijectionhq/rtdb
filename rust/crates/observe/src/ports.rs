@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn instrument_handle_deregisters_on_drop_and_replica_family_timers_record() {
         let cell = NoopCell::new();
-        let handle = CounterHandle::new(Arc::clone(&cell));
+        let handle = CounterHandle::new(Arc::clone(&cell) as Arc<dyn CounterCell>);
         handle.increment();
         handle.add(4);
         assert_eq!(cell.counter.load(Ordering::Relaxed), 5);

@@ -90,7 +90,7 @@ mod tests {
             database: "app".into(),
             user: "rtdb".into(),
             password: None,
-            transport: TransportSecurity::PlaintextLoopback,
+            transport: TransportSecurity::Plaintext,
             connect_timeout: NonZeroTimeout::new(Duration::from_secs(5)).unwrap(),
             statement_timeout: NonZeroTimeout::new(Duration::from_secs(5)).unwrap(),
         })

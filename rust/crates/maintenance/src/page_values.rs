@@ -289,7 +289,7 @@ mod tests {
     }
 
     fn encoded(batch: &RecordBatch) -> Vec<u8> {
-        rtdb_format::ipc::write_file_pages_to(batch.schema().as_ref(), [batch], Vec::new()).unwrap()
+        rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [batch]).unwrap()
     }
 
     #[test]

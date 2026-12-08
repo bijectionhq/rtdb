@@ -1842,7 +1842,9 @@ struct Forged {
 impl Forged {
     /// `log` with its reads coming back through `forge`.
     fn over(log: &DatabaseLog, forge: fn(Head) -> Head) -> DatabaseLog {
-        DatabaseLog { head_reads: Arc::new(Forged { inner: Arc::clone(&log.head_reads), forge, heads: Arc::default() }), ..log.clone() }
+        let mut forged = log.clone();
+        forged.head_reads = Arc::new(Forged { inner: Arc::clone(&log.head_reads), forge, heads: Arc::default() });
+        forged
     }
 }
 
@@ -3030,6 +3032,7 @@ async fn a_trim_flush_under_u_reads_no_ledger_and_appends_nothing() {
 async fn retained_home_bytes(writer: &crate::multi::WriterCore, shards: u32) -> (u64, u64) {
     use crate::multi::shard::{HomeLog as _, SegmentHomeLog};
     use rtdb_format::log_record::shard::ShardId;
+    use rtdb_format::schema::Schema as _;
     use rtdb_value::coord::Version;
 
     let crate::multi::Role::Writer(epoch) = writer.role() else { panic!("a woken database writes") };

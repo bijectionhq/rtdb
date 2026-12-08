@@ -181,7 +181,7 @@ mod tempdir {
 impl Cell {
     pub fn new() -> Self {
         // Keepers answer witness requests only for their own cell, as production keepers do.
-        let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms)
+        let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms())
             .in_cell(CellId::new(CELL).expect("a valid cell name"))
             .expect("fresh keepers take a cell");
         let objects: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -243,7 +243,7 @@ impl Cell {
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
         // takes it at construction (API-v1: no `set_root_fetch`).
         let parent_roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
-        let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), LIMITS.quiet_ms, config,
+        let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), LIMITS.quiet_ms(), config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
@@ -252,7 +252,7 @@ impl Cell {
             "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}", &|_| None, false, std::time::UNIX_EPOCH,
         )?;
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
-        let placed = PlacedOptions { capabilities: None, flight_peer: None, exact_replicas: None, ..Default::default() };
+        let placed = PlacedOptions { flight_peer: None, exact_replicas: None, ..Default::default() };
         let effects = rtdb_effects::system::effects();
         // The node's source registry, as `start_node` builds it: this build installs no adapter, so it refuses every bind.
         let sources = rtdb_host::source_kinds(&self.source_credentials()?, &effects, configuration.egress.clone());
@@ -329,7 +329,7 @@ impl Cell {
     pub fn created_keys(&self) -> Vec<(SegmentId, [u8; 32])> { self.created_keys.lock().unwrap().clone() }
 
     fn head_registers(&self) -> Arc<HeadRegisters> {
-        Arc::new(HeadRegisters { store: Arc::clone(&self.register_store), cases: Arc::clone(&self.head_cases) })
+        Arc::new(HeadRegisters { store: self.register_store.clone(), cases: Arc::clone(&self.head_cases) })
     }
 
     /// Every database and segment with an object under `keys/e2e/db/<db>/seg/` in the key home's primary bucket,
@@ -732,14 +732,15 @@ impl Node {
         let driver = database.serving();
         let files = driver.files();
         let read = driver.query().admit(ReadSelector::linearizable(), self.server.node().now(), &CancellationToken::new()).await?;
-        let capture = read.open(&[docs()], std::sync::Arc::clone(files.engine_files())).await?;
+        let cut = read.cut();
+        let capture = read.into_admitted().open(&[docs()], std::sync::Arc::clone(files.engine_files())).await?;
         let ids = ids.iter().copied().map(EntityId::Integer).collect::<Vec<_>>();
-        let (rows, total) = visible_rows::visible_rows(capture.partitions().first().read(), read.cut(), files.engine_files(), &docs(), &ids).await?;
+        let (rows, total) = visible_rows::visible_rows(capture.partitions().first().read(), cut, files.engine_files(), &docs(), &ids).await?;
         let rows = rows.into_iter().map(|(id, row)| match (id, row.get("v")) {
             (EntityId::Integer(id), Some(Value::Utf8(v))) => Ok((id, v.clone())),
             (id, _) => Err(Anomaly::fault("rtdb.e2e/row", format!("{id:?}: {row:?}"))),
         }).collect::<Result<_>>()?;
-        Ok((Lsn(read.cut().basis.position()), rows, total))
+        Ok((Lsn(cut.basis.position()), rows, total))
     }
 
     /// Fires every PinExpiry timer of this node's pool once, whatever time the node's clock says: the timer itself
@@ -917,7 +918,7 @@ impl Node {
         let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let driver = database.serving();
         let read = driver.query().admit(ReadSelector::linearizable(), self.server.node().now(), &CancellationToken::new()).await?;
-        let capture = read.open(&[docs()], std::sync::Arc::clone(driver.files().engine_files())).await?;
+        let capture = read.into_admitted().open(&[docs()], std::sync::Arc::clone(driver.files().engine_files())).await?;
         let tries = capture.partitions().first().read().head().catalog().tries(&docs()).await?;
         Ok(tries.descriptors().iter()
             .map(|file| file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == "search")).count())

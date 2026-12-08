@@ -6,8 +6,8 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use logkeeper::{KeeperPort, LogConfig, MemoryRegisters, PortError};
 use logkeeper_contract::{
-    BoxFuture, CellId, Clock, DbRef, Heads, KeeperId, KeyDigest, Next, NoRoots, NodeId, PoolId,
-    Record, Scope, Sealed,
+    Birth, BoxFuture, CellId, Clock, DbRef, Heads, KeeperId, KeyDigest, Lsn, Next, NoRoots, NodeId,
+    PoolId, Record, Scope, Sealed,
 };
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::MemorySegmentKeys;
@@ -99,7 +99,10 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
 
         // Appending a sensitive plaintext record sends ciphertext to keepers, never raw plaintext.
         let db: DbRef = db_ref(&scope, Uuid::from_bytes([9; 16]));
-        let head = log.create(&db, Bytes::from_static(b"birth")).await.unwrap();
+        let head = log
+            .birth(&db, Birth::empty(db.db, Bytes::from_static(b"birth")))
+            .await
+            .unwrap();
         let Sealed::Hot { writer, .. } = log
             .seal(&db, head.version, Next::Hot { checkpoint: None })
             .await
@@ -109,7 +112,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
         };
         let secret = b"TOP-SECRET-PLAINTEXT-PAYLOAD-12345";
         let _ = writer
-            .append(&[Record::plain(Bytes::from_static(secret), [0; 32])])
+            .append(Lsn(1), vec![Record::plain(Bytes::from_static(secret), [0; 32])])
             .await
             .unwrap();
         let append_requests = recorder.take_requests();
@@ -119,7 +122,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
                 saw_append = true;
                 for rec in records {
                     assert!(
-                        !rec.payload
+                        !rec.bytes
                             .windows(secret.len())
                             .any(|window| window == secret),
                         "keeper received unsealed plaintext bytes"

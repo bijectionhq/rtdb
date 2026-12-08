@@ -186,7 +186,8 @@ mod tests {
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(1),
             rtdb_effects::deterministic::FaultPlan::empty(),
-        );
+        )
+        .unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
             let origin = monotonic.now();

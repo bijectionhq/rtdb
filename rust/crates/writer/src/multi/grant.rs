@@ -221,7 +221,9 @@ mod tests {
         assert!(grant.allows_commit(false));
         assert!(grant.allows_commit(true));
         assert!(grant.require_scope(6, 6).is_ok());
-        assert_eq!(grant.require_scope(6, 4).unwrap_err().category(), AnomalyCategory::Gone);
+        let retired = grant.require_scope(6, 4).unwrap_err();
+        assert!(retired.is_gone());
+        assert_eq!(retired.category(), AnomalyCategory::NotFound);
         assert_eq!(grant.require_scope(6, 5).unwrap_err().code, WRITER_EPOCH_STALE);
 
         let narrowed = grant.narrow(Narrowing::ToErasureOnly);

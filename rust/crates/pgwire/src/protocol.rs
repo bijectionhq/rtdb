@@ -1741,7 +1741,8 @@ mod tests {
         let field = arrow_schema::Field::new("b", arrow_schema::DataType::Binary, false);
         let mut output = DataRow::new(&memory).unwrap();
         let logical = LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary);
-        let encoder = CellEncoder::new(PgType::Bytes, Format::Text, &logical, &SessionEnvironment::default());
+        let env = SessionEnvironment::default();
+        let encoder = CellEncoder::new(PgType::Bytes, Format::Text, &logical, &env);
         write_cell(&encoder, ArrowCell { field: &field, array: &values, row: 0 }, &memory, &mut output).unwrap();
         assert_eq!(output.bytes.len(), 6 + input.len() * 2);
         assert!(memory.used_bytes() >= output.bytes.capacity());
@@ -1811,7 +1812,7 @@ mod tests {
             MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), fixtures.clone(),
         ).await.unwrap();
         let identity = auth.authenticate_trusted("xtdb").unwrap();
-        let services = rtdb_testkit::node::local_services(auth.clone(), auth, fixtures);
+        let services = rtdb_testkit::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth, fixtures);
         let (node, driver) = rtdb_testkit::node::open(rtdb_session::node_runtime::NodeOptions::default(), services).await.unwrap();
         let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(rtdb_effects::system::wall().now().as_micros())));
         let database = uuid::Uuid::from_u128(0x5047_5749_5245);
@@ -2147,13 +2148,13 @@ mod tests {
 
         let held = memory.reserve(memory.limit_bytes() - retained - arguments).unwrap();
         let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
-        let error = frontend.execute(&mut portal, 0, false, None, &mut writer).await.unwrap_err();
+        let error = frontend.execute(&mut portal, 0, false, &mut writer).await.unwrap_err();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         assert_eq!(Arc::as_ptr(&frontend.statements["target"].prepared), old_statement.as_ptr());
         drop(held);
         assert_eq!(memory.used_bytes(), retained);
 
-        frontend.execute(&mut portal, 0, false, None, &mut writer).await.unwrap();
+        frontend.execute(&mut portal, 0, false, &mut writer).await.unwrap();
         assert!(old_statement.upgrade().is_none());
         frontend.portals.insert("portal".into(), portal);
         let mut body = vec![b'S'];

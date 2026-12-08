@@ -1015,7 +1015,7 @@ mod tests {
     use rtdb_plan::Expr;
     use rtdb_eval::parameters::BoundParameters;
     use rtdb_value::logical::LogicalType;
-    use super::{ControlArguments, ControlEval, control_requires_catalog, control_session_env, control_string, execute_arguments, session_parameter_text};
+    use super::{ControlArguments, ControlEval, control_requires_catalog, control_session_env, control_string, execute_arguments, execute_scalar_cell, session_parameter_text};
 
     fn test_eval<'a>(session: &'a rtdb_lang::SessionEnv, memory: &'a Arc<MemoryBudget>, parameters: rtdb_eval::Parameters<'a>, allocation: &'a EvaluationScope) -> ControlEval<'a> {
         ControlEval {

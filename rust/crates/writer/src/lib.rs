@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 mod acknowledged;
 pub mod due;
 pub mod flush_cut;

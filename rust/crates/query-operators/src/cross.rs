@@ -150,6 +150,7 @@ mod tests {
     async fn cross_join_materializes_arrow_columns_in_left_major_order() {
         use arrow_array::{Int64Array, RecordBatch};
         use arrow_schema::{DataType, Field, Schema};
+        use rtdb_columnar::Column;
 
         struct Batches(VecDeque<ColumnBatch>);
         #[async_trait]
@@ -229,6 +230,7 @@ mod tests {
         use arrow_array::{BinaryArray, Int64Array, RecordBatch};
         use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
         use arrow_schema::{DataType, Field, Schema};
+        use rtdb_columnar::Column;
 
         let context = context();
         let hidden = 1 << 20;

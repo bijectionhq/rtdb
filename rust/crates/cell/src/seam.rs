@@ -380,3 +380,90 @@ pub trait RetainedForkSeals: Send + Sync {
 
 /// The code of [`DisposalStorage::disposed`] when storage cannot answer whether a database is disposed.
 pub const DISPOSED_UNKNOWN: &str = "rtdb.multi/disposed-unknown";
+
+#[cfg(test)]
+pub(crate) fn stub_lifecycle_storage() -> LifecycleStorage {
+    use rtdb_value::error::{Anomaly, AnomalyCategory};
+
+    struct StubStorage;
+
+    fn unused<T: Send + 'static>(name: &'static str) -> Fut<'static, T> {
+        Box::pin(async move {
+            Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.test/stub-storage", name))
+        })
+    }
+
+    impl BirthStorage for StubStorage {
+        fn empty_root(&self, _: Db, _: Duration, _: CensusRegister) -> Fut<'_, Bytes> { unused("empty_root") }
+        fn born(&self, _: Db) -> Fut<'_, bool> { Box::pin(async { Ok(false) }) }
+        fn birth_origin(&self, _: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>> { Box::pin(async { Ok(None) }) }
+        fn birth_cut(&self, _: Db) -> Fut<'_, SurvivingCut> { Box::pin(async { Ok(SurvivingCut { position: 0, time_micros: None }) }) }
+    }
+
+    impl SeatStorage for StubStorage {
+        fn open_writer(&self, _: Db, _: DatabaseLog, _: Versioned<Head>, _: Box<dyn LogWriter>, _: Head, _: WriterAdmission) -> Fut<'_, Arc<WriterPorts>> {
+            unused("open_writer")
+        }
+        fn reseal_writer(&self, _: Db, _: Withdrawn, _: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<WriterPorts>)> {
+            unused("reseal_writer")
+        }
+    }
+
+    impl ParkedStorage for StubStorage {
+        fn cold_cut_time(&self, _: Db, _: u64) -> Fut<'_, Option<i64>> { Box::pin(async { Ok(None) }) }
+        fn puncture_parked_records<'a>(&'a self, _: &'a DatabaseLog, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::Checkpoint) -> Fut<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    impl ForkStorage for StubStorage {
+        fn staging(&self, _: Db) -> rtdb_value::error::Result<rtdb_store::fork_upload::staging::ForkStaging> {
+            Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.test/stub-storage", "staging"))
+        }
+        fn drain_staging(&self, _: Db, _: uuid::Uuid) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
+        fn cold_fork_root(&self, _: Db, _: Db, _: ForkAt, _: ChildWindow, _: Option<ForkSelection>, _: Option<rtdb_store::fork_upload::staging::WritingForkStaging>) -> Fut<'_, ForkPoint> {
+            unused("cold_fork_root")
+        }
+        fn prepared_filtered_fork<'a>(&'a self, _: Db, _: Db, _: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>> {
+            Box::pin(async { Ok(None) })
+        }
+        fn child_birth(&self, _: Db, _: Db) -> Fut<'_, ChildBirth> { unused("child_birth") }
+        fn close_fork_edge(&self, _: Db, _: Db) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
+    }
+
+    impl RestoreStorage for StubStorage {
+        fn resolve_restore_time(&self, _: DatabaseLog, _: Versioned<Head>, _: i64) -> Fut<'_, TerminalCut> { unused("resolve_restore_time") }
+        fn recorded_restore(&self, _: Db, _: [u8; 32]) -> Fut<'_, Option<RecordedRestore>> { Box::pin(async { Ok(None) }) }
+        fn check_restore(&self, _: DatabaseLog, _: Versioned<Head>, _: TerminalCut) -> Fut<'_, RestoreCheck> { unused("check_restore") }
+        fn cold_restore(&self, _: Db, _: DatabaseLog, _: TerminalCut, _: HeadVersion, _: RestoreScopeChange) -> Fut<'_, Option<RecordedRestore>> {
+            unused("cold_restore")
+        }
+    }
+
+    impl LossStorage for StubStorage {
+        fn loss_birth(&self, _: Db, _: &logkeeper_contract::ColdImage) -> rtdb_value::error::Result<Option<rtdb_history::lineage::ForkedBirth>> {
+            Ok(None)
+        }
+        fn durable(&self, _: Db) -> Fut<'_, Option<Durable>> { Box::pin(async { Ok(None) }) }
+        fn loss_successor_root(&self, _: Db, _: DurablePoint, _: Db) -> Fut<'_, ForkPoint> { unused("loss_successor_root") }
+    }
+
+    impl DisposalStorage for StubStorage {
+        fn dispose(&self, _: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>> { Box::pin(async { Ok(None) }) }
+        fn disposed(&self, _: Db) -> Fut<'_, bool> { Box::pin(async { Ok(false) }) }
+        fn collect(&self, _: Db) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
+        fn erase(&self, _: Db) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
+    }
+
+    let stub = Arc::new(StubStorage);
+    LifecycleStorage {
+        birth: stub.clone(),
+        seat: stub.clone(),
+        parked: stub.clone(),
+        forks: stub.clone(),
+        restore: stub.clone(),
+        loss: stub.clone(),
+        disposal: stub,
+        fork_seals: None,
+    }
+}
