@@ -268,7 +268,7 @@ mod tests {
         let catalogs = Catalogs {
             batch_times: Arc::new(BatchTimes),
             monotonic: rtdb_effects::system::monotonic(),
-            store: Arc::new(rtdb_store::memory::MemoryStore::default()),
+            store: rtdb_unit_store::memory::writer(),
             cache: PageCache::new(memory.scope_with_limit(1 << 20)),
             memory,
             fold_meta_limits: HeadLimits::default(),

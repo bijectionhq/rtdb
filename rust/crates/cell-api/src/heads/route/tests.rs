@@ -20,7 +20,6 @@ use rtdb_cell::records::NameRecord;
 use rtdb_cell::PoolLogs;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell::registers::Registers;
-use rtdb_store::memory::MemoryStore;
 use crate::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, seat::Seat, scoped_head::{RecordedCut, ScopedHeadRegisters}};
 use rtdb_log::writer_seal::WriterSeal;
@@ -873,13 +872,12 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     use rtdb_cell::seal_history::{HistoryStart, SealHistory};
     use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_store::memory::MemoryStore;
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
     let archive = Archive::new(store.as_ref(), "domain", db.0);
 
@@ -1699,7 +1697,6 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     use rtdb_cell::seal_history::SealHistory;
     use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_store::memory::MemoryStore;
 
     let fixture = Fixture::new();
     let db = fixture.create("parked", 1).await;
@@ -1725,7 +1722,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
             writer_epoch: parked.version.0, sealed: kept.bytes().unwrap(),
         }).await.unwrap();
     fixture.log.drop_segment(&segment, checkpoint).await.unwrap();
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
     let record = evidence_record(&bytes);
     let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
@@ -1998,14 +1995,13 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     use logkeeper_contract::chain_base;
     use rtdb_cell::seal_history::SealHistory;
     use rtdb_log::frame_header::RestoredControlFields;
-    use rtdb_store::memory::MemoryStore;
     use proto::seals_after_request::Start;
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 41).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     fixture.heads.attach_seal_history(SealHistory::new(store, "domain".into()));
 
     let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
@@ -2275,7 +2271,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     let db = fixture.create("orders", 42).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     fixture.heads.attach_seal_history(SealHistory::new(store, "domain".into()));
 
     let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
@@ -2359,7 +2355,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let db = fixture.create("orders", 43).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
 
     let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })

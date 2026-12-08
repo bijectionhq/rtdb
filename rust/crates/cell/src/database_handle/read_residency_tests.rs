@@ -1,4 +1,3 @@
-use rtdb_store::ObjectStore as _;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -14,7 +13,6 @@ use rtdb_fold_persisted::read::AdmittedRead;
 
 use super::read_capture::{CapturedHead, admit_cut};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
 use rtdb_format::trie::TrieConfig;
 use {
@@ -25,7 +23,7 @@ use {
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 fn other() -> TableRef { TableRef::new("public", "other") }
 fn registry() -> rtdb_fold_persisted::catalog::TableCatalog {
-    let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+    let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
     HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
         rtdb_keys::memory::lineage_keys()).catalog().table_catalog().with_entries_for([docs(), other()]).unwrap()
 }
@@ -60,7 +58,7 @@ fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
 
 /// A head whose catalog holds a file for each of two tables, installed from its image so that neither is resident.
 async fn installed_head() -> HeadState {
-    let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+    let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
     let memory = MemoryBudget::new(1 << 24);
     let empty = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
         PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), rtdb_keys::memory::lineage_keys());
@@ -70,7 +68,9 @@ async fn installed_head() -> HeadState {
         .step(Version(3), &flush(docs(), 2, 10)).unwrap()
         .step(Version(4), &flush(other(), 2, 11)).unwrap();
     let delta = flushed.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty.catalog(), rtdb_value::coord::Lsn(4)).unwrap();
-    for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
+    for (key, bytes) in delta.objects().unwrap() {
+        store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await.unwrap();
+    }
     HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)),
         LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys()).await.unwrap()
 }

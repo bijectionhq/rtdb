@@ -102,13 +102,13 @@ impl CapturedHead {
 
     /// The empty head of `database`, born with no table, over a fresh in-memory store.
     pub fn empty_in_memory(database: [u8; 16]) -> Self {
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = rtdb_unit_store::memory::writer();
         Self(empty_fold(database, &store))
     }
 
     /// The read of `database`'s empty head at its own cut, over a fresh in-memory buffer pool.
     pub fn empty_capture(database: [u8; 16], monotonic: Arc<dyn rtdb_effects::Monotonic>) -> DatabaseCapture {
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = rtdb_unit_store::memory::writer();
         let head = empty_fold(database, &store);
         let read = rtdb_fold_persisted::read::read(&head, None, head.cut()).unwrap();
         DatabaseCapture::from_read(read, Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, monotonic))).unwrap()
