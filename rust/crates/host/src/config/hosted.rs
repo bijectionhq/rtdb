@@ -1,5 +1,5 @@
 #[cfg(any(feature = "multi", test))]
-use rtdb_format::config::Yaml;
+use super::yaml::Yaml;
 use serde_json::Value;
 
 #[cfg(any(feature = "multi", test))]
@@ -48,7 +48,7 @@ fn check_value(value: &Yaml, fields: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::config::parse_yaml;
+    use super::yaml::parse_yaml;
 
     #[test]
     fn hosted_fields_check_nested_settings_and_provider_tags() {

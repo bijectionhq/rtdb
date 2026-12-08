@@ -1,6 +1,6 @@
 use std::{path::PathBuf, time::Duration};
 
-use rtdb_format::config::{Yaml, YamlFields};
+use super::yaml::{Yaml, YamlFields};
 use rtdb_value::error::Result;
 
 use super::{duration, invalid};

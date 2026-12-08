@@ -1,12 +1,4 @@
 defaultV1Serving: true
-log: !Kafka
-  cluster: cluster
-  topic: !Env RTDB_KAFKA_TOPIC
-  autoCreateTopic: false
-storage: !Remote
-  objectStore: !S3
-    bucket: !Env RTDB_BUCKET
-    region: !Env AWS_REGION
 diskCache:
   path: /var/lib/rtdb/cache
   maxSizeBytes: 8589934592

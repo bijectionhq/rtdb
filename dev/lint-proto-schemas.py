@@ -134,13 +134,11 @@ def check_repo(root):
             build_text = build_rs.read_text(encoding="utf-8") if build_rs.is_file() else ""
             for path in sorted(proto_dir.rglob("*.proto")):
                 rel = path.relative_to(proto_dir).as_posix()
-                legacy_xtdb = crate.name == "format" and (rel.startswith("xtdb/") or rel.startswith("modules/"))
-                errors.extend(check_proto(path, check_deprecated=not legacy_xtdb))
-                if not legacy_xtdb:
-                    if not build_rs.is_file():
-                        errors.append(f"{path}: owner proto has no {crate.name}/build.rs")
-                    elif rel not in build_text and path.name not in build_text:
-                        errors.append(f"{path}: owner proto is not referenced in {build_rs}")
+                errors.extend(check_proto(path, check_deprecated=True))
+                if not build_rs.is_file():
+                    errors.append(f"{path}: owner proto has no {crate.name}/build.rs")
+                elif rel not in build_text and path.name not in build_text:
+                    errors.append(f"{path}: owner proto is not referenced in {build_rs}")
     return errors
 
 

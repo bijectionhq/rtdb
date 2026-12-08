@@ -22,16 +22,12 @@ authn: !ManagedWorkloadOidc
 #[test]
 fn cluster_default_image_config_funds_the_required_remote_disk_cache() {
     let environment = |name: &str| match name {
-        "RTDB_KAFKA_TOPIC" => Some("rtdb".into()),
-        "RTDB_BUCKET" => Some("rtdb-test-objects".into()),
-        "AWS_REGION" => Some("eu-north-1".into()),
         "RTDB_ROOT_PASSWORD" => Some("fixture".into()),
         _ => None,
     };
     let config = NodeConfiguration::from_yaml_with_environment(
         include_str!("../../../release/cluster-default.yaml"), &environment, false, std::time::UNIX_EPOCH,
     ).unwrap();
-    assert!(matches!(config.primary.storage, Some(rtdb_format::database::proto::database_config::Storage::RemoteStorage(_))));
     assert!(config.default_v1_serving);
     let cache = config.disk_cache.unwrap();
     assert_eq!(cache.path, std::path::Path::new("/var/lib/rtdb/cache"));
@@ -216,9 +212,9 @@ fn a_domain_storage_section_names_t_inflight_and_refuses_one_outside_its_bounds(
 #[test]
 fn a_processs_engine_settings_follow_the_one_engine_contract() {
     use rtdb_host::config::NodeConfiguration;
-    let engine = |yaml: &str| NodeConfiguration::from_engine(rtdb_format::config::parse_yaml(yaml).unwrap(), std::time::UNIX_EPOCH);
+    let engine = |yaml: &str| NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(yaml).unwrap(), std::time::UNIX_EPOCH);
     assert!(!engine("peerCache: {enabled: false}").unwrap().peer_cache.enabled);
-    assert!(NodeConfiguration::from_engine(rtdb_format::config::Yaml::Null, std::time::UNIX_EPOCH).is_ok(), "an absent engine mapping takes every default");
+    assert!(NodeConfiguration::from_engine(rtdb_host::config::yaml::Yaml::Null, std::time::UNIX_EPOCH).is_ok(), "an absent engine mapping takes every default");
     assert!(engine(DOMAIN_STORAGE).is_ok());
     assert!(engine("domainStorage: {domain: pool-a, keyService: {files: /var/lib/rtdb/keys}}").is_err(), "media are the deployment's");
     assert!(engine("defaultV1Serving: true").is_err());
@@ -287,10 +283,14 @@ fn startup_rejects_postgres_remote_configuration() {
 }
 
 #[test]
-fn ingest_configuration_owns_a_fixed_database_set() {
-    let config = NodeConfiguration::from_yaml_with_environment("databases:\n  ingest: {log: !InMemory {}, storage: !InMemory {}}\nhealthz: {port: 0}", &|_| None, true, std::time::UNIX_EPOCH).unwrap();
-    assert!(config.fixed_databases.unwrap().contains_key("ingest"));
+fn ingest_configuration_serves_no_listener_and_names_no_database_media() {
+    let config = NodeConfiguration::from_yaml_with_environment("healthz: {port: 0}", &|_| None, true, std::time::UNIX_EPOCH).unwrap();
     assert!(config.server.is_none());
+    assert!(config.flight_sql.is_none());
+    for yaml in ["databases:\n  ingest: {log: !InMemory {}, storage: !InMemory {}}", "log: !Local {path: /log}", "storage: !Local {path: /objects}"] {
+        assert!(NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, true, std::time::UNIX_EPOCH).is_err(), "{yaml}");
+        assert!(decode(yaml).is_err(), "the deployment names a database's media: {yaml}");
+    }
     assert!(NodeConfiguration::from_yaml_with_environment("server: {port: 0}", &|_| None, true, std::time::UNIX_EPOCH).is_err());
 }
 
@@ -350,7 +350,7 @@ fn compactor_config_refuses_automatic_in_yaml() {
         decode,
         |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
         #[cfg(feature = "multi")]
-        |yaml| NodeConfiguration::from_engine(rtdb_format::config::parse_yaml(yaml)?, std::time::UNIX_EPOCH),
+        |yaml| NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(yaml)?, std::time::UNIX_EPOCH),
     ];
     for value in ["true", "false", "null", "!Env RTDB_RETIRED_COMPACTOR_AUTOMATIC"] {
         let yaml = format!("compactor: {{threads: 2, automatic: {value}}}");
@@ -377,7 +377,7 @@ fn a_java_keystore_setting_is_refused_by_every_decoder() {
         decode,
         |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
         #[cfg(feature = "multi")]
-        |yaml| NodeConfiguration::from_engine(rtdb_format::config::parse_yaml(yaml)?, std::time::UNIX_EPOCH),
+        |yaml| NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(yaml)?, std::time::UNIX_EPOCH),
     ];
     for (yaml, key) in [
         ("server: {ssl: {keyStore: /tls/server.jks, keyStorePassword: fixture}}", "server.ssl.keyStore"),

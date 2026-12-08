@@ -15,11 +15,12 @@ fn empty() -> Environment { Environment(BTreeMap::new()) }
 #[test]
 fn bounded_yaml_preserves_provider_tags_aliases_and_environment_defaults() {
     let memory = MemoryBudget::new(8 * 1024 * 1024);
-    let yaml = "nodeId: &name shared-host\nserver: {host: *name, port: 0}\nflightSql: null\nlog: !Local {path: !Env RTDB_LOG_PATH}\n";
-    let environment = Environment(BTreeMap::from([("RTDB_LOG_PATH".into(), "/tmp/native-log".into()), ("RTDB_PASSWORD".into(), "password".into())]));
+    let yaml = "nodeId: &name shared-host\nserver: {host: *name, port: 0}\nflightSql: null\ndiskCache: {path: !Env RTDB_CACHE_PATH}\n";
+    let environment = Environment(BTreeMap::from([("RTDB_CACHE_PATH".into(), "/tmp/native-cache".into()), ("RTDB_PASSWORD".into(), "password".into())]));
     let parsed = ParsedConfiguration::from_yaml(yaml, &environment, &memory, false, std::time::UNIX_EPOCH).unwrap();
     let expected = NodeConfiguration::from_yaml_with_environment(yaml, &|name| environment.0.get(name).cloned(), false, std::time::UNIX_EPOCH).unwrap();
-    assert_eq!(parsed.configuration().primary, expected.primary);
+    assert_eq!(parsed.configuration().disk_cache.as_ref().unwrap().path, expected.disk_cache.unwrap().path);
+    assert_eq!(parsed.configuration().disk_cache.as_ref().unwrap().path, std::path::Path::new("/tmp/native-cache"));
     assert_eq!(parsed.configuration().node_id, "shared-host");
     assert_eq!(parsed.configuration().server.as_ref().unwrap().host, "shared-host");
     assert!(memory.used_bytes() > yaml.len());
@@ -83,7 +84,7 @@ fn duplicate_keys_and_recursive_aliases_do_not_escape_the_parser_region() {
 fn bounded_document_exposes_unknown_options_before_semantic_decode_and_retains_its_charge() {
     let memory = MemoryBudget::new(2 * 1024 * 1024);
     let document = rtdb_host::config::ParsedYamlDocument::from_yaml("customHook: !Jvm {factory: example.Factory}\n", &empty(), &memory).unwrap();
-    assert!(document.value().as_mapping().unwrap().contains_key(rtdb_format::config::Yaml::String("customHook".into())));
+    assert!(document.value().as_mapping().unwrap().contains_key(rtdb_host::config::yaml::Yaml::String("customHook".into())));
     assert_eq!(document.allocation_bound(), memory.used_bytes());
     assert!(document.into_node_configuration(&empty(), false, std::time::UNIX_EPOCH).is_err());
     assert_eq!(memory.used_bytes(), 0);

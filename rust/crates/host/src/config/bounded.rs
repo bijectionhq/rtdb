@@ -1,7 +1,7 @@
 use std::{cell::RefCell, fmt, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::config::{Yaml, resolve_env_vars};
+use super::yaml::{Yaml, resolve_env_vars};
 use rtdb_value::error::{Anomaly, Result};
 use serde::de::{self, DeserializeSeed, EnumAccess, MapAccess, SeqAccess, VariantAccess, Visitor};
 use serde_yaml::{Mapping, value::{Tag, TaggedValue}};

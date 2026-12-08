@@ -23,7 +23,6 @@ rtdb-cell.workspace = true
 rtdb-cloud-identity.workspace = true
 rtdb-edge.workspace = true
 rtdb-effects.workspace = true
-rtdb-format.workspace = true
 rtdb-gcs.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-identity.workspace = true

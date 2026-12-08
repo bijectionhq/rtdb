@@ -131,6 +131,9 @@ rtdb-host	rust/crates/host/src/config/mod.rs	use domain::PlaintextCacheSettings	
 rtdb-host	rust/crates/host/src/config/mod.rs	use hosted::HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use remotes::RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_engine	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/mod.rs	mod yaml	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/yaml.rs	fn parse_yaml	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/yaml.rs	use serde_yaml::Value as Yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn node_options	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn node_timezone	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn pgwire_timezone	Parses or carries typed host startup configuration.

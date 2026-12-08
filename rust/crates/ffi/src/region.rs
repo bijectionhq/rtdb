@@ -106,7 +106,7 @@ impl EmbeddedRegion {
             let providers = media.providers("local").await?;
             let cache_dir = EphemeralDir::create()?;
             let configuration = rtdb_host::config::NodeConfiguration::from_engine(
-                rtdb_format::config::parse_yaml("server: null\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}")?,
+                rtdb_host::config::yaml::parse_yaml("server: null\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}")?,
                 now,
             )?;
             let memory = configuration.execution_memory(memory_bytes)?;

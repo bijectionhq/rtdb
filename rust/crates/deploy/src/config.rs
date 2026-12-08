@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
 use rtdb_cell::zone_peers;
 use rtdb_edge::ingress::IngressOptions;
-use rtdb_format::config::Yaml;
+use rtdb_host::config::yaml::Yaml;
 use rtdb_host::config::NodeConfiguration;
 use rtdb_host::spec::{ControlSections, IngressSections, NodeSections, ProcessSpec, Role, WorkerSections};
 use rtdb_log::CellLimits;

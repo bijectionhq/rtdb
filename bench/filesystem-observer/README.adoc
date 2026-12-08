@@ -65,10 +65,10 @@ bench/target/release/rtdb-filesystem-observer validate-workload workload.json
 bench/target/release/rtdb-filesystem-observer run observer.json
 ----
 
-`validate-config` accepts `configuration` (YAML path), `environment` (the explicit container string map), and `database` (the configured primary database name).
-The request is bounded to 2 MiB, YAML to 1 MiB, and expansion/decoding to a 256 MiB allocation budget.
-Ordinary local-only nodes must place storage beneath `/measured-objects` and absolute local logs outside it.
-Remote aliases, external sources, disk caches, ingest/playground modes and default in-memory databases are rejected.
+`validate-config` accepts `configuration` (path of the node's `rtdb-deploy` configuration document), `environment` (the explicit container string map, which resolves only secret references) and `database` (the measured database's name).
+The request is bounded to 2 MiB and the document to 1 MiB.
+The document must be a local deployment running a node: the cell directory (registers under `registers/`, the storage domain's objects under `objects/<domain>/`) must lie beneath `/measured-objects`, and the node's disk cache outside it; the node's log is its keepers', in their own processes.
+Cloud deployments and other process roles are rejected.
 The returned proof records configuration/environment hashes and decoded paths; actual routing is verified from the running container separately.
 The environment digest hashes sorted compact UTF-8 JSON, including the exact owner-supplied `TZ` and `RTDB_RUN_ID` plus explicit node overrides.
 The harness checks that digest against the selected node environment both live and offline.

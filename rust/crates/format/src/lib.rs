@@ -5,7 +5,6 @@ pub mod catalog_time;
 pub mod census;
 pub mod place;
 pub mod columns;
-pub mod config;
 pub mod batch;
 pub mod cow_page;
 pub mod event;
@@ -29,7 +28,6 @@ pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/protos.rs"));
 }
 
-pub use generated::xtdb::database;
 pub use schema::BEHIND_SCHEMA;
 pub use iid_prefix::{IID_PREFIX_BYTES, IidPrefixRange};
 pub mod log_record;

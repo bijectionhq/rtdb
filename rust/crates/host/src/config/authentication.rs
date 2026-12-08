@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use rtdb_auth::{AddressBlock, AuthConfig, Method, MethodRule, OidcConfig, PasswordHash, Secret};
-use rtdb_format::config::{Yaml, YamlFields, scalar_string};
+use super::yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::error::{Anomaly, Result};
 use super::invalid;

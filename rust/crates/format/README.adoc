@@ -16,7 +16,7 @@ RTDB's own trie schema is `proto/trie.proto` (package `rtdb.format.trie`: the pe
 Both are proto2 with explicit field presence and packed repeated scalars.
 A table's publication record and each trie's catalog entry are the catalog fold's schema, `rtdb-fold-persisted`'s `proto/publication.proto`.
 RTDB reads and writes no XTDB source or replica log, so no XTDB log envelope, log header or replica schema is compiled.
-The build script maps the remaining edition-2023 schemas' explicit field presence to prost's proto2 descriptor model, keeping packed repeated scalars.
+The build script maps the remaining edition-2023 schema's (`xtdb/proto/basis.proto`, deferred with pass J) explicit field presence to prost's proto2 descriptor model, keeping packed repeated scalars.
 Neither protobuf generation nor compilation has run during Phase 1.
 
 The log and storage formats are RTDB's own: an XTDB node cannot open an RTDB store or follow an RTDB log, and RTDB opens no XTDB store.
@@ -65,12 +65,6 @@ The HLL codec stores big-endian 32-bit registers and combines matching registers
 Its estimator reproduces the pinned Kotlin expression, including the signed narrowing of `0xffffffff` to `-1` in the large-range correction.
 That source-level discrepancy needs a reference observation before any behavior change is proposed.
 
-The passive YAML codec converts database declarations to the existing protobuf configuration, preserving defaults and nested provider/indexer types.
-It keeps environment expansion separate: pinned `Database.Config.fromYaml` does not expand `!Env`, whereas node startup configuration does.
-Provider aliases suppress inline credentials in the durable encoding.
-Local-log clock overrides and Kafka topic-creation flags are accepted but omitted from database protobufs, matching the pinned serialization boundary.
-Custom YAML registration, exact parser error text and input allocation qualification remain source and runtime review items.
-
 == Assertion mappings
 
 [cols="2,3,1"]
@@ -82,7 +76,6 @@ Custom YAML registration, exact parser error text and input allocation qualifica
 |`core/src/main/kotlin/xtdb/util/HyperLogLog.kt`, `MemoryHashTrie.kt` |`tests/hll_and_trie.rs` |Pending
 |`api/src/main/clojure/xtdb/serde.clj`, `rtdb.native-api/error.clj` |`tests/transit.rs` |Pending
 |`core/src/main/kotlin/xtdb/trie/MetadataFileWriter.kt`, `ColumnMetadata.kt`, `BloomBuilder.kt` |`tests/metadata.rs` |Pending
-|`core/src/main/kotlin/xtdb/database/Database.kt`, `core/src/test/kotlin/xtdb/api/YamlSerdeTest.kt`, provider factory serialization |`tests/config.rs` |Pending
 |===
 
 The codec tests also read the tracked `compactor-reset-node` Arrow fixture without modifying it.

@@ -1,27 +1,24 @@
 use std::{collections::BTreeMap, path::{Component, Path}};
-use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::database::proto::database_config::{Log, Storage};
-use rtdb_host::config::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration};
+use rtdb_deploy::{config::{Config, Process}, deployment::Deployment, secret::Environment};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-struct Environment(BTreeMap<String, String>);
-impl ConfigurationEnvironment for Environment {
-    fn lookup(&self, name: &str, memory: &std::sync::Arc<MemoryBudget>) -> rtdb_value::error::Result<Option<EnvironmentValue>> {
-        self.0.get(name).map(|value|EnvironmentValue::copy(value,memory)).transpose()
-    }
-}
-fn clean_absolute(value: &str) -> bool {
-    value.starts_with('/') && !value.contains("//") && value.split('/').all(|part|part != "." && part != "..")
-        && Path::new(value).components().all(|part|matches!(part,Component::RootDir | Component::Normal(_)))
+fn clean_absolute(value: &Path) -> bool {
+    let Some(text) = value.to_str() else { return false };
+    text.starts_with('/') && !text.contains("//") && text.split('/').all(|part|part != "." && part != "..")
+        && value.components().all(|part|matches!(part,Component::RootDir | Component::Normal(_)))
 }
 
-/// Resolves local storage and log paths through the production bounded YAML decoder.
-/// Inputs are retained configuration bytes and the exact explicit container environment.
+/// Resolves a node's local media through the production configuration decoder (`rtdb_deploy::config::Config`).
+/// Inputs are retained configuration bytes and the exact explicit container environment, which resolves only secret
+/// references.
+/// A local cell keeps its registers under `<directory>/registers/` and its storage domain's objects under
+/// `<directory>/objects/<domain>/`, so the cell directory is what is measured: it must lie beneath `/measured-objects`,
+/// and the node's disk cache outside it. The node's log is its keepers', in their own processes.
 /// The caller must keep runtime mounts outside `/measured-objects` and reject overlapping binds.
 /// Returns digest-bound lexical paths; mount routing is verified separately in the running container.
-/// Returns an error for a nonlocal database, an unmeasured storage root, or a log/cache path inside the mount.
-/// No database, credential provider, or task is opened.
+/// Returns an error for a cloud deployment, a process other than a node, or a cell directory or cache that escapes
+/// the measured boundary. No provider, credential source or task is opened.
 pub fn validate_configuration(
     text: &str,
     environment: BTreeMap<String, String>,
@@ -31,36 +28,20 @@ pub fn validate_configuration(
         return Err("invalid configured database name".into());
     }
     if text.len()>1024*1024 || environment.len()>1024 || environment.iter().any(|(k,v)|k.len()>4096 || v.len()>65536) { return Err("configuration validation input limit exceeded".into()); }
-    let memory=MemoryBudget::new(256*1024*1024);
     let environment_bytes=serde_json::to_vec(&environment)?;
-    let parsed=ParsedConfiguration::from_yaml(text,&Environment(environment),&memory,false,std::time::UNIX_EPOCH)?;
-    let config=parsed.configuration();
-    if config.fixed_databases.is_some() || config.playground || config.disk_cache.is_some() || !config.remotes.is_empty() {
-        return Err("filesystem performance requires ordinary local-only node configuration without remote aliases or disk cache".into());
-    }
+    let config=Config::decode_with_environment(text,&Environment::from_map(environment))?;
+    let Deployment::Local(local)=&config.deployment else { return Err("filesystem performance requires a local deployment".into()); };
+    let Process::Node(node)=&config.process else { return Err("filesystem performance measures a node process".into()); };
     let root=Path::new("/measured-objects");
-    let mut databases=Vec::new();
-    for (name,database) in [(database_name,&config.primary)] {
-        let Some(Storage::LocalStorage(storage))=database.storage.as_ref() else { return Err("every measured database must use local storage".into()); };
-        let Some(Log::LocalLog(log))=database.log.as_ref() else { return Err("filesystem performance requires local logs outside object storage".into()); };
-        let Some(storage_path) = storage.path.as_deref() else {
-            return Err("local storage configuration requires an explicit path".into());
-        };
-        let Some(log_path) = log.path.as_deref() else {
-            return Err("local log configuration requires an explicit path".into());
-        };
-        let Some(storage_epoch) = storage.epoch else {
-            return Err("local storage configuration requires an explicit epoch".into());
-        };
-        if !clean_absolute(storage_path) || !Path::new(storage_path).starts_with(root)
-            || !clean_absolute(log_path) || Path::new(log_path).starts_with(root) || root.starts_with(log_path)
-            || database.external_source.is_some() {
-            return Err("database storage/log/source configuration escapes the measured local boundary".into());
-        }
-        databases.push(json!({"name":name,"storage_path":storage_path,"storage_epoch":storage_epoch,"log_path":log_path}));
+    if !clean_absolute(&local.directory) || !local.directory.starts_with(root)
+        || !clean_absolute(&node.cache) || node.cache.starts_with(root) || root.starts_with(&node.cache) {
+        return Err("the local cell directory or the node cache escapes the measured local boundary".into());
     }
-    Ok(json!({"schema_version":1,"configuration_sha256":format!("{:x}",Sha256::digest(text.as_bytes())),
-        "environment_sha256":format!("{:x}",Sha256::digest(environment_bytes)),"mount_target":"/measured-objects","databases":databases,
+    let objects=local.directory.join("objects").join(&local.domain);
+    Ok(json!({"schema_version":2,"configuration_sha256":format!("{:x}",Sha256::digest(text.as_bytes())),
+        "environment_sha256":format!("{:x}",Sha256::digest(environment_bytes)),"mount_target":"/measured-objects",
+        "databases":[{"name":database_name,"cell_directory":local.directory.display().to_string(),"domain":local.domain,
+            "objects_path":objects.display().to_string(),"cache_path":node.cache.display().to_string()}],
         "attached_databases_allowed":false,"runtime_configuration_changes_allowed":false}))
 }
 
@@ -69,11 +50,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_paths_are_refused_without_defaulting() {
-        let missing_storage = "log: !Local\n  path: /var/log/rtdb\nstorage: !Local\n  epoch: 1\n";
-        assert!(validate_configuration(missing_storage, BTreeMap::new(), "primary").is_err());
-        let missing_log = "log: !Local\n  epoch: 1\nstorage: !Local\n  path: /measured-objects/db\n  epoch: 1\n";
-        assert!(validate_configuration(missing_log, BTreeMap::new(), "primary").is_err());
-        assert!(validate_configuration(missing_storage, BTreeMap::new(), "").is_err());
+    fn a_cloud_deployment_or_a_missing_name_is_refused() {
+        assert!(validate_configuration("", BTreeMap::new(), "primary").is_err());
+        assert!(validate_configuration("deployment: {cloud: {}}\nprocess: {node: {}}\n", BTreeMap::new(), "primary").is_err());
     }
 }

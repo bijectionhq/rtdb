@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
-use rtdb_format::config::{Yaml, scalar_string};
+use rtdb_host::config::yaml::Yaml;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::Deserialize;
 use zeroize::Zeroizing;
@@ -108,22 +108,22 @@ impl SecretRef {
         match value {
             Yaml::Null | Yaml::String(_) => Ok(None),
             Yaml::Tagged(tagged) if tagged.tag == "Env" => {
-                let name = scalar_string(&tagged.value, "!Env").map_err(|_| invalid("!Env expects a variable name"))?;
+                let name = scalar(&tagged.value).ok_or_else(|| invalid("!Env expects a variable name"))?;
                 Ok(Some(Self::Env(name)))
             }
             Yaml::Tagged(tagged) if tagged.tag == "File" => {
-                let path = scalar_string(&tagged.value, "!File").map_err(|_| invalid("!File expects a file path"))?;
+                let path = scalar(&tagged.value).ok_or_else(|| invalid("!File expects a file path"))?;
                 Ok(Some(Self::File(PathBuf::from(path))))
             }
             Yaml::Mapping(entries) if entries.len() == 1 => {
                 let (key, entry) = entries.iter().next().expect("len checked");
                 match key.as_str() {
                     Some("env") => {
-                        let name = scalar_string(entry, "env").map_err(|_| invalid("SecretRef env expects a variable name"))?;
+                        let name = scalar(entry).ok_or_else(|| invalid("SecretRef env expects a variable name"))?;
                         Ok(Some(Self::Env(name)))
                     }
                     Some("file") => {
-                        let path = scalar_string(entry, "file").map_err(|_| invalid("SecretRef file expects a file path"))?;
+                        let path = scalar(entry).ok_or_else(|| invalid("SecretRef file expects a file path"))?;
                         Ok(Some(Self::File(PathBuf::from(path))))
                     }
                     _ => Err(invalid("A secret mapping must be either {env: NAME} or {file: PATH}")),
@@ -256,6 +256,16 @@ fn reject_secret_tags(value: &Yaml, path: &str) -> Result<()> {
             Ok(())
         }
         _ => Ok(()),
+    }
+}
+
+/// A scalar YAML value as text: a string, boolean or number.
+fn scalar(value: &Yaml) -> Option<String> {
+    match value {
+        Yaml::String(value) => Some(value.clone()),
+        Yaml::Bool(value) => Some(value.to_string()),
+        Yaml::Number(value) => Some(value.to_string()),
+        _ => None,
     }
 }
 

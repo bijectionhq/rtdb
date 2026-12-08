@@ -2,7 +2,7 @@
 //! source may reach. Every Postgres host, broker (Metadata-advertised ones included), schema registry and token
 //! endpoint is admitted against it before a socket opens.
 
-use rtdb_format::config::{Yaml, YamlFields, scalar_string};
+use super::yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_outbound::{EgressPolicy, HostRule};
 use rtdb_value::error::Result;
 

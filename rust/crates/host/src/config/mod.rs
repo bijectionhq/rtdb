@@ -1,4 +1,5 @@
 mod authentication;
+pub mod yaml;
 mod remotes;
 mod node;
 mod bounded;
@@ -10,7 +11,7 @@ mod egress;
 
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
 use rtdb_auth::{AuthConfig, Secret};
-use rtdb_format::{config::{Yaml, YamlFields, default_database_config, decode_database_value, decode_log, decode_storage, parse_yaml, resolve_env_vars, scalar_string}, database::proto::DatabaseConfig};
+use yaml::{Yaml, YamlFields, parse_yaml, resolve_env_vars, scalar_string};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::position::SourcePosition};
 
 pub use remotes::RemoteConfig;
@@ -104,8 +105,6 @@ pub struct NodeConfiguration {
     pub(crate) trust_roots: Option<std::sync::Arc<dyn rtdb_auth::TrustRootLookup>>,
     pub health: Option<HealthSettings>,
     pub remotes: BTreeMap<String, RemoteConfig>,
-    pub primary: DatabaseConfig,
-    pub fixed_databases: Option<BTreeMap<String, DatabaseConfig>>,
     pub memory_cache: MemoryCacheSettings,
     pub disk_cache: Option<DiskCacheSettings>,
     pub peer_cache: PeerCacheSettings,
@@ -124,8 +123,6 @@ pub struct NodeConfiguration {
     pub key_vaults: KeyVaultSettings,
     pub skipped_databases: BTreeSet<String>,
     pub node_id: String,
-    pub local_log_uses_clock: bool,
-    pub kafka_auto_create_topic: bool,
     pub join_build_rows: i64,
     /// Overrides the per-query spill limit: `query.spillLimitBytes`, else `RTDB_QUERY_SPILL_LIMIT_BYTES`.
     pub query_spill_limit_bytes: Option<u64>,
@@ -140,7 +137,7 @@ pub struct NodeConfiguration {
 }
 impl std::fmt::Debug for NodeConfiguration {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("NodeConfiguration").field("node_id", &self.node_id).field("remote_aliases", &self.remotes.keys()).field("ingest", &self.fixed_databases.is_some()).finish_non_exhaustive()
+        formatter.debug_struct("NodeConfiguration").field("node_id", &self.node_id).field("remote_aliases", &self.remotes.keys()).finish_non_exhaustive()
     }
 }
 
@@ -197,23 +194,6 @@ impl NodeConfiguration {
     }
     fn from_value(value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, _wall: std::time::SystemTime) -> Result<Self> {
         let mut fields = YamlFields::new(value, "node")?;
-        let mut primary = default_database_config();
-        let mut local_log_uses_clock = false;
-        let mut kafka_auto_create_topic = true;
-        if let Some(log) = fields.take("log") {
-            if ingest { return Err(invalid("Ingest node configuration uses 'databases', not a primary 'log'")); }
-            if let Yaml::Tagged(tagged) = &log {
-                if let Yaml::Mapping(values) = &tagged.value {
-                    if let Some(value) = values.get(Yaml::String("useInstantSourceForNonTx".into())) { local_log_uses_clock = boolean(value, "useInstantSourceForNonTx")?; }
-                    if let Some(value) = values.get(Yaml::String("autoCreateTopic".into())) { kafka_auto_create_topic = boolean(value, "autoCreateTopic")?; }
-                }
-            }
-            primary.log = Some(decode_log(log)?);
-        }
-        if let Some(storage) = fields.take("storage") {
-            if ingest { return Err(invalid("Ingest node configuration uses 'databases', not primary 'storage'")); }
-            primary.storage = Some(decode_storage(storage)?);
-        }
         let remotes = remotes::decode_maps(fields.take("logClusters"), fields.take("remotes"))?;
         let memory_cache = fields.take("memoryCache").map(memory_cache).transpose()?.unwrap_or_default();
         let disk_cache = fields.take_nullable("diskCache").map(disk_cache).transpose()?;
@@ -237,10 +217,6 @@ impl NodeConfiguration {
         #[cfg(feature = "multi")]
         let apple_sync = apple_sync(environment)?;
         let configuration = if ingest {
-            let fixed_databases = match fields.take("databases") {
-                Some(value) => YamlFields::new(value, "databases")?.into_entries().into_iter().map(|(name, value)| Ok((name, decode_database_value(value)?))).collect::<Result<_>>()?,
-                None => BTreeMap::new(),
-            };
             Self { playground: false, server: None, flight_sql: None,
                 #[cfg(feature = "multi")]
                 deployment_admin: None,
@@ -252,9 +228,9 @@ impl NodeConfiguration {
                 adapter_heads: None,
                 #[cfg(feature = "multi")]
                 trust_roots: None,
-                health, remotes, primary, fixed_databases: Some(fixed_databases), memory_cache, disk_cache, peer_cache,
+                health, remotes, memory_cache, disk_cache, peer_cache,
                 default_timezone: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
-                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive,
+                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
                 #[cfg(feature = "multi")]
                 apple_sync,
                 #[cfg(feature = "multi")]
@@ -296,7 +272,7 @@ impl NodeConfiguration {
                 adapter_heads: None,
                 #[cfg(feature = "multi")]
                 trust_roots: None,
-                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, peer_cache, default_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive,
+                health, remotes, memory_cache, disk_cache, peer_cache, default_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
                 #[cfg(feature = "multi")]
                 apple_sync,
                 #[cfg(feature = "multi")]
@@ -513,7 +489,6 @@ fn ratio(fields: &mut YamlFields, key: &str, default: f64) -> Result<f64> {
     if !value.is_finite() || !(0.0..=1.0).contains(&value) || value == 0.0 { return Err(invalid(format!("{key} must be greater than zero and at most one"))); }
     Ok(value)
 }
-fn boolean(value: &Yaml, key: &str) -> Result<bool> { match scalar_string(value, key)?.as_str() { "true" => Ok(true), "false" => Ok(false), _ => Err(invalid(format!("{key} must be a boolean"))) } }
 fn duration(fields: &mut YamlFields, key: &str, seconds: u64) -> Result<Duration> { fields.string(key)?.map(|value| parse_duration(&value)).transpose().map(|value| value.unwrap_or(Duration::from_secs(seconds))) }
 /// Parses a non-negative ISO-8601 duration of days, hours, minutes and seconds.
 pub fn parse_duration(value: &str) -> Result<Duration> {

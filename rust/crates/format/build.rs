@@ -24,13 +24,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let proto = manifest.join("proto");
     let files = [
-        "xtdb/database/proto/db.proto",
         "cols.proto",
         "trie.proto",
         "xtdb/proto/basis.proto",
-        "modules/azure/src/main/proto/azure.proto",
-        "modules/google-cloud/src/main/proto/gcs.proto",
-        "modules/kafka/src/main/proto/kafka.proto",
     ]
     .map(|file| proto.join(file));
     for path in &files {
