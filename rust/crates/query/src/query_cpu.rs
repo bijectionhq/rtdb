@@ -58,7 +58,7 @@ impl QueryCpu {
     ) -> Result<Arc<Self>> {
         let allowance = millis_per_second.checked_mul(1_000_000).and_then(NonZeroU64::new)
             .ok_or_else(|| Anomaly::incorrect("rtdb/query-cpu-limit", "The query CPU allowance must be positive and representable"))?;
-        if cpu.thread_cpu_nanos().is_none() {
+        if thread_cpu_nanos(cpu.as_ref()).is_none() {
             return Err(Anomaly::unsupported("rtdb/query-cpu-limit", "This worker cannot measure thread CPU time"));
         }
         Ok(Arc::new(Self {
@@ -80,7 +80,7 @@ impl QueryCpu {
     pub fn observe(&self) -> Option<u64> {
         let cpu = self.cpu.as_ref()?;
         if !self.is_observed() {
-            cpu.thread_cpu_nanos()?;
+            thread_cpu_nanos(cpu.as_ref())?;
             self.enabled.store(true, Ordering::Relaxed);
         }
         Some(self.nanos.load(Ordering::Relaxed))
@@ -90,10 +90,10 @@ impl QueryCpu {
 
     fn measure_poll<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
         if self.exhausted() { return None; }
-        let started = self.cpu.as_deref().and_then(CpuMeter::thread_cpu_nanos);
+        let started = self.cpu.as_deref().and_then(thread_cpu_nanos);
         let result = work();
         if let Some(elapsed) = started
-            .zip(self.cpu.as_deref().and_then(CpuMeter::thread_cpu_nanos))
+            .zip(self.cpu.as_deref().and_then(thread_cpu_nanos))
             .and_then(|(start, end)| end.checked_sub(start))
         {
             self.charge(elapsed);
@@ -128,6 +128,11 @@ pub(crate) fn measure<T>(counter: Arc<QueryCpu>, mut work: Pin<&mut impl Future<
     })
 }
 
+/// The calling thread's CPU time in nanoseconds, or `None` where `cpu` cannot measure it.
+fn thread_cpu_nanos(cpu: &dyn CpuMeter) -> Option<u64> {
+    cpu.thread_cpu().ok().and_then(|elapsed| u64::try_from(elapsed.as_nanos()).ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,8 +157,9 @@ mod tests {
     }
 
     impl CpuMeter for TestCpuMeter {
-        fn thread_cpu_nanos(&self) -> Option<u64> {
-            self.nanos.as_ref().map(|nanos| nanos.load(Ordering::Relaxed))
+        fn thread_cpu(&self) -> Result<std::time::Duration> {
+            self.nanos.as_ref().map(|nanos| std::time::Duration::from_nanos(nanos.load(Ordering::Relaxed)))
+                .ok_or_else(|| Anomaly::unsupported("rtdb/test-cpu", "This meter measures nothing"))
         }
     }
 

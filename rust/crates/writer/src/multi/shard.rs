@@ -61,6 +61,7 @@ pub use port::{SHARD_BATCH_TOO_LARGE,
     AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, SlotAsk, StreamRound, is_definite, is_stale,
 };
+pub(crate) use port::late;
 pub use slots::SlotEnd;
 pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams};
 pub use catalog_flush::CatalogFlush;

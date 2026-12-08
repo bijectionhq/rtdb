@@ -254,11 +254,11 @@ impl CatalogFlush {
             };
             let (beacon, beacon_at) = slots[records.len() + dropping];
             let through = Lsn(beacon_at.0);
-            let meta = folded.meta.compact_writer_history(0)?;
+            let meta = Arc::clone(&folded.meta);
             // As a shard's flush: the root of roots lists home among the roots the union of exact reads across shards
             // takes complete against their frontiers, so home's image is judged against its own, the beacon, before the
             // root is written. The group's versions are holes, and nothing of it is appended, if it is not.
-            let catalog = folded.catalog().with_fold_meta(&meta)?;
+            let catalog = folded.catalog().with_fold_meta(meta.as_ref())?;
             if !catalog.image_complete(beacon) {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/shard-image-incomplete", "Home's image is incomplete at its root's frontier"));
             }
@@ -275,7 +275,7 @@ impl CatalogFlush {
             let image = Arc::new(image);
             let floor = FoldImage { readable_from: folded.catalog().fold().readable_from, ..image.fold().clone() };
             let catalog = image.with_fold(floor).with_published(root_publish.t_through, meta.readable_window(), folded.meta.oldest_pin());
-            let published = folded.with_catalog(Arc::new(catalog)).with_meta(Arc::new(meta));
+            let published = folded.with_catalog(Arc::new(catalog));
             // Each record is a catalog section of its own frame (Pass B); the `Beacon` is an empty entry.
             use rtdb_fold_persisted::sections::{CatalogPublish, RootPublish as RootPublishSection, SketchesDropped};
             let mut appended = records.into_iter().map(|record| rtdb_history::Entry::single(&CatalogPublish(record)))

@@ -1185,7 +1185,7 @@ impl Home {
                 }
                 let fence_verdict = match &fence {
                     Ok(Some(fence)) if !on_behalf && batch.frames.iter().any(|frame| {
-                        super::super::writer::record_min_commit_ts(&frame.record).is_some_and(|ts| ts < *fence)
+                        super::super::writer::record_min_commit_ts(&frame.record, &frame.sections).is_some_and(|ts| ts < *fence)
                     }) => Err(stale("The census read fence advanced past the grant's commit time")),
                     Ok(_) => Ok(()),
                     Err(error) => Err(error.clone()),

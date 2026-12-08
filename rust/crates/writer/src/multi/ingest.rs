@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_log::no_writer;
 use rtdb_source_state::{
-    CredentialRef, EraseRef, Reinstated, SourcePhase, rebound as source_rebound, Cursor, CursorComparison, DecodeEnvironment, Frontier, HaltedReason, MapperSpec,
+    CredentialRef, EraseRef, Reinstated, SourcePhase, register::rebound as source_rebound, Cursor, CursorComparison, DecodeEnvironment, Frontier, HaltedReason, MapperSpec,
     Position, RefusalPolicy, SourceKindId, UpstreamId,
 };
 use rtdb_tx::{

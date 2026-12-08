@@ -160,7 +160,7 @@ impl Home {
     /// past it starts another.
     pub(super) async fn renew_lease(self: Arc<Self>) {
         let record = next_lease(&self.lock());
-        let renewed = match self.begin_record(record, rtdb_history::Entry::default(), false) {
+        let renewed = match self.begin_record(record, rtdb_history::Entry::default(), false, false) {
             Ok(pending) => pending.commit().await.map(|_| ()),
             Err(error) => Err(error),
         };

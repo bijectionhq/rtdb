@@ -133,15 +133,6 @@ impl SpeculativeHead {
         self.update_staged_meta(|meta| meta.apply_global(effect.clone(), version, time).map(Arc::new))
     }
 
-    pub(crate) fn compact_writer_history(&mut self, oldest: u64) -> Result<()> {
-        if oldest == 0 { return Ok(()); }
-        let compact = |meta: &Arc<FoldMeta>| meta.compact_writer_history(oldest).map(Arc::new);
-        let head = self.durable.head().clone();
-        let meta = compact(&head.meta)?;
-        self.durable.rebase(head.with_meta(meta))?;
-        self.update_staged_meta(compact)
-    }
-
     fn update_staged_meta(&mut self, update: impl Fn(&Arc<FoldMeta>) -> Result<Arc<FoldMeta>>) -> Result<()> {
         self.meta = update(&self.meta)?;
         for in_flight in &mut self.in_flight {
@@ -166,14 +157,11 @@ impl SpeculativeHead {
     }
 
     pub(crate) fn assign_witnessed_time(&self, witnessed: &rtdb_log::Witnessed) -> GrantedTime {
-        use rtdb_tx::{system_time::TimeRefusal, time::{SystemTime, assign}};
+        use rtdb_tx::system_time::{TimeReq, assign};
 
         let predecessor = self.predecessor();
-        let previous = (predecessor.basis.position() > 0)
-            .then(|| SystemTime::from_persisted(predecessor.system_time))
-            .transpose()
-            .map_err(|_| TimeRefusal::Exhausted)?;
-        assign(previous, witnessed).map(SystemTime::into_persisted).map_err(|_| TimeRefusal::Exhausted)
+        let previous = (predecessor.basis.position() > 0).then_some(predecessor.system_time.0);
+        assign(None, previous, TimeReq::Observed(witnessed.upper().0)).map(Timestamp)
     }
 
     fn require_after_decided(&self, position: u64) -> Result<()> {

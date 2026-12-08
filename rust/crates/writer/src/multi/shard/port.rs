@@ -59,7 +59,7 @@ pub(super) fn home_only_anchor_elsewhere(placement: u64, owner: ShardId) -> Anom
         .with_context("shard", owner.0.into())
 }
 
-pub(super) fn late() -> Anomaly {
+pub(crate) fn late() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, SHARD_LATE, "The batch missed its admission deadline")
 }
 

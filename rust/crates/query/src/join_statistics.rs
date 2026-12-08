@@ -100,7 +100,7 @@ impl RecordStatistics<'_> {
 /// Returns `Estimate::Unknown` where the database/table is absent or a partition holding flushed rows has no sketch;
 /// propagates decode or count corruption errors instead of swallowing them.
 fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, column: &str) -> Result<Estimate> {
-    let Some(database) = catalog.databases.get(&table.database) else {
+    let Ok(database) = catalog.database(&table.database) else {
         return Ok(Estimate::Unknown(UnknownEstimate::MissingDatabase));
     };
     let mut combined: Option<Vec<u8>> = None;
@@ -112,7 +112,7 @@ fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, co
         };
         combined = Some(match combined {
             Some(held) => rtdb_format::catalog::entry::combine_hll_registers(&held, sketch)?,
-            None => sketch.clone(),
+            None => sketch.to_vec(),
         });
     }
     let Some(combined) = combined else {
@@ -128,7 +128,7 @@ fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, co
 /// Each partition's flushed rows, from its table catalog, and its live rows; a partition that holds none of the table's
 /// rows counts as none, and only a table no partition knows is unknown.
 pub(crate) fn table_rows_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable) -> Result<Estimate> {
-    let Some(database) = catalog.databases.get(&table.database) else {
+    let Ok(database) = catalog.database(&table.database) else {
         return Ok(Estimate::Unknown(UnknownEstimate::MissingDatabase));
     };
     let partitions = database.partitions().iter().map(|partition| {

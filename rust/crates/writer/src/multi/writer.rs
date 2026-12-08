@@ -145,7 +145,7 @@ impl WriterCore {
                 Ok(receipt) => break receipt,
                 Err(error) => {
                     Box::pin(self.writes().recover_after_failure()).await;
-                    if error.code == super::CENSUS_FENCE_ADVANCED && attempts < 3 {
+                    if error.code == CENSUS_FENCE_ADVANCED && attempts < 3 {
                         attempts += 1;
                         continue;
                     }
@@ -666,7 +666,7 @@ impl Authority {
         let lower = self.witnessed_lower();
         let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
         if cutoff.is_some_and(|cutoff| lower >= cutoff) {
-            return Err(AttemptError::Local(workload_denied()));
+            return Err(AttemptError::Local(super::shard::late()));
         }
         let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
         let append = if writes.iter().any(|write| {
@@ -700,7 +700,7 @@ impl Authority {
                 && let Some(fence) = reader.read(&cell, db).await.map_err(AttemptError::BeforeAppend)?
             {
                 let fence = Timestamp(fence);
-                if writes.iter().any(|write| record_min_commit_ts(&write.entry).is_some_and(|ts| ts < fence)) {
+                if writes.iter().any(|write| record_min_commit_ts(&write.entry.record, &write.entry.sections).is_some_and(|ts| ts < fence)) {
                     return Err(AttemptError::BeforeAppend(census_fence_advanced()));
                 }
             }
@@ -724,11 +724,11 @@ fn census_fence_advanced() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, CENSUS_FENCE_ADVANCED, "The census read fence advanced past the batch's commit time; retry")
 }
 
-pub(super) fn record_min_commit_ts(entry: &Entry<Record>) -> Option<Timestamp> {
-    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections).ok().flatten() {
+pub(super) fn record_min_commit_ts(record: &Record, sections: &rtdb_history::Entry) -> Option<Timestamp> {
+    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections).ok().flatten() {
         return Some(tx.commit_ts());
     }
-    match &entry.record {
+    match record {
         Record::Shard(rtdb_format::log_record::shard::ShardRecord::Apply { share, .. }) => {
             let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share).ok()?;
             Some(tx.commit_ts())
@@ -1640,7 +1640,7 @@ impl Writes<'_> {
         if request.validates_only() {
             let now = match witnessed {
                 Some(time) => time.lower(),
-                None if request.window.not_before.is_some() || request.window.not_after.is_some() => self.database.keeper_time().await?.lower,
+                None if request.window.not_before.is_some() || request.window.not_after.is_some() => self.database.keeper_time().await?.lower(),
                 None => self.database.durable_transactions().cut().system_time,
             };
             let mut validating = match self.database.write_state.writer.as_ref().filter(|writer| !writer.recovering) {
@@ -1760,16 +1760,6 @@ impl Writes<'_> {
         let through = Lsn(cut.through);
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
         let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.sections));
-        let writer_history_floor = writes.iter()
-            .filter_map(|write| {
-                write.entry.sections
-                    .decode_section::<rtdb_fold_persisted::sections::RootPublish>()
-                    .ok()
-                    .flatten()
-                    .map(|root| root.0.writer_history_floor)
-            })
-            .max()
-            .unwrap_or(0);
         if self.database.seat.health.prefix().is_none() {
             self.database.catch_up(through).await?;
         }
@@ -1830,7 +1820,6 @@ impl Writes<'_> {
         for anchor in anchors {
             writer.pipeline.fold_control(anchor)?;
         }
-        writer.pipeline.compact_writer_history(writer_history_floor)?;
         match writer.pipeline.acknowledge(stream.version(through)?.0) {
             Ok(receipts) => {
                 writer.acknowledged = through;
@@ -1850,7 +1839,7 @@ impl Writes<'_> {
     async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
         if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent }) = error {
             let incident = WriterEquivocation { database: self.database.options.database, held, sent };
-            let error = incident.raise();
+            let error = incident.raise(self.database.options.domain_storage.incidents());
             self.database.quarantine_writer(held, sent).await;
             return error;
         }
@@ -1964,9 +1953,6 @@ impl Writes<'_> {
             if let Some(record) = TransactionRecord::from_entry(sections)? {
                 writer.pipeline.recover_decoded(logical, record)?;
             } else {
-                if let Some(root) = sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()? {
-                    writer.pipeline.compact_writer_history(root.0.writer_history_floor)?;
-                }
                 if let Some(effect) = control_effect(record, logical) {
                     writer.pipeline.fold_control(effect)?;
                 }
@@ -2829,9 +2815,9 @@ pub(crate) struct WriterEquivocation {
 }
 
 impl WriterEquivocation {
-    /// Counts and logs the incident with both seals, and answers the anomaly the write fails with.
-    pub(crate) fn raise(&self) -> Anomaly {
-        self.database.options.domain_storage.incidents().record_writer_equivocated();
+    /// Counts the incident in `incidents`, logs it with both seals, and answers the anomaly the write fails with.
+    pub(crate) fn raise(&self, incidents: &rtdb_observe::reclaim::ReclaimIncidents) -> Anomaly {
+        incidents.record_writer_equivocated();
         let seal = |seal: &logkeeper_contract::BatchSeal| {
             let mut bytes = Vec::new();
             seal.put(&mut bytes);

@@ -199,7 +199,7 @@ impl ScanSource for IndexScanSource {
     ) -> Result<OpenedRange> {
         let metadata = read_metadata(&self.storage, trie.metadata_key(slug)?, Some(trie), ReadPriority::Scan, memory).await?;
         // The scan admits the full file descriptor, including its cache identity.
-        admit(std::mem::size_of::<(PageReader, (ObjectKey, View))>())?;
+        admit(std::mem::size_of::<(PageReader, (ObjectKey, rtdb_read_tiers::cache::ViewKey))>())?;
         let file = PageReader::for_trie(&self.storage, slug, trie)?
             .with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
         let (metadata, point, reservation) = metadata.into_parts();

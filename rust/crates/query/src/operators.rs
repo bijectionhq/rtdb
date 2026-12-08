@@ -366,7 +366,7 @@ async fn build_batches_at(
                 let bounded = rtdb_query_operators::mark::bounded_membership_input(&dependent)
                     && crate::join::rows_at_most(&dependent, &execution)? <= execution.context.options.join_build_rows;
                 Box::new(rtdb_query_operators::mark::BatchMembership::new(
-                    build, probe, keys, !bounded, Arc::clone(&execution.context), observation, observes,
+                    build, probe, keys, !bounded, execution.context.clone(), observation, observes,
                 ))
             } else {
                 let comparison = match condition {
@@ -376,7 +376,7 @@ async fn build_batches_at(
                 };
                 let expressions = execution.expressions();
                 Box::new(rtdb_query_operators::mark::SharedBatchMark::new(
-                    build, probe, schema, comparison, Arc::clone(&execution.context), expressions, observation, observes,
+                    build, probe, schema, comparison, execution.context.clone(), expressions, observation, observes,
                 ))
             };
             Ok(Some((mark, probe_projected)))
@@ -532,7 +532,7 @@ async fn build_materialized_columns(runtime: &Arc<EmittedRelation>, binding: &Ar
     let schema = bound.schema().clone();
     let Some((input, _)) = build_batch_input(bound, execution.child(0), None).await? else { return Ok(None); };
     let context = &execution.context;
-    let scope = rtdb_query_operators::materialized::BindingScope::columns(Arc::clone(binding), input, schema, execution.bindings.clone(), Arc::clone(context))?;
+    let scope = rtdb_query_operators::materialized::BindingScope::columns(Arc::clone(binding), input, schema, execution.bindings.clone(), context.clone())?;
     let mut body_execution = execution.child(1);
     body_execution.bindings = Some(Arc::clone(&scope));
     let (body, projected) = build_batch_input(body, body_execution, None).await?

@@ -219,7 +219,8 @@ impl DomainStorage {
     /// build.
     pub async fn artefact_requests(&self, db_id: Uuid, root: JobRoot, _cancellation: &CancellationToken) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
-        let ledger = self.ledger_mark(db_id, &catalog).await?;
+        let chain = self.lineage_chain(db_id, &catalog).await?;
+        let ledger = rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(Vec::new()); };
         let jobs = plan_derived_jobs(&value, &self.derived_builders(), &std::collections::BTreeSet::new(), &mut 0);
         Ok(jobs.iter().map(|job| JobRequest::derived(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
@@ -234,7 +235,9 @@ impl DomainStorage {
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(()); };
         let head = value.head()?;
         let base = head.catalog().at();
-        let publisher = &db_writer.planned(self.ledger_mark(db_id, head.catalog()).await?);
+        let chain = self.lineage_chain(db_id, head.catalog()).await?;
+        let ledger = rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let publisher = &db_writer.planned(ledger);
         for (table, retirements) in uncovered_records(&value, &self.derived_builders()) {
             if retirements.is_empty() { continue; }
             let entry = value.table_catalog().require_entry(&table)?;

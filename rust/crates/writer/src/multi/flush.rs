@@ -506,7 +506,7 @@ impl FlushWriter<'_> {
         let t_through = meta.head().system_time;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta);
         let writer_history_floor = 0u64;
-        let catalog = head.catalog().with_fold_meta(&meta)?;
+        let catalog = head.catalog().with_fold_meta(meta.as_ref())?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),
@@ -738,7 +738,7 @@ impl FlushWriter<'_> {
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta);
         let writer_history_floor = 0u64;
         let meta = Arc::clone(&head.meta);
-        let catalog = head.catalog().with_fold_meta(&meta)?;
+        let catalog = head.catalog().with_fold_meta(meta.as_ref())?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),
