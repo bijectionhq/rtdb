@@ -2435,3 +2435,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - files: the `SHARD-v1 V6: home's own timed write ...` entry above names `Home::restore_globals` in its files and in obligation (d): read "`HomeResume::of_frames`" alone; `verification/rtdb/TRACE.md` and the `RTDB.Multi.TimedGlobal` text that cite it, if any, likewise.
 - maps-to: SHARD-v1 V6.
 - mutation-controls: `shells/home-resume.json` forbid `a resumed home rebuilds its shipped globals only from its log's frames, never by a later restore`, with a mutant that puts the function back.
+
+## SHARD-v1 §8 trim: the three run premises of the 2U bound closed in code (trim-premises lane)
+
+- status: todo
+- cause: RT-B proved the per-step trim bound; the full `above ≤ 2U + control allowance + 2 × max_batch_bytes` rests on run premises the code did not establish. Each commit closes one.
+- files: `rust/crates/writer/src/multi/shard/flush.rs` (`TrimLedger`, `TrimGate`), `rust/crates/writer/src/multi/shard/sharded.rs` (`trim_home_log`, `trim_own`), `rust/crates/writer/src/multi/shard/home.rs` (`is_control_frame`); shells `stage-one-trim`, `trim-bound`, `trim-admission`, `home-trim`, `own-wake`.
+- obligation (1a, `fix(writer,shard): the laggard lands one unchecked batch per round`): `TrimLedger::reserve_batch` spends the laggard's exemption when it admits a batch the fit check would refuse (`admission` answers `Ok(true)`); `exempt` is false for the laggard from then until `end_round`, so the laggard lands at most one batch that skips the fit check per round, whatever its flush's latency. The two-batch premise of `RTDB.Multi.TrimBound` becomes: at most one unfit batch per round beyond the empty-log one.
+- maps-to: SHARD-v1 §8 (2U), `RTDB.Multi.TrimBound`, `RTDB.Multi.StageOneTrim`.
+- mutation-controls: `shells/stage-one-trim.json` rules `the laggard lands at most one unchecked batch per round` (the exemption without its spent test; admitting without spending it) and `the laggard's exemption comes back when the round ends`.

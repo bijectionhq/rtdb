@@ -2022,13 +2022,23 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("frame-overhead", law, original, (replacement,))
 
     def test_a_batch_is_admitted_only_if_it_fits_in_2u(self):
-        law = "a batch is admitted only if it fits: its own bytes count against 2U, unless nothing is above the trim point, or it is home's or the laggard's"
+        law = "a batch is admitted only if it fits: its own bytes count against 2U, unless nothing is above the trim point, or it is home's or the laggard's one unchecked batch of the round"
         for original, replacement in (
             ("|| held.saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| true"),
             ("|| held.saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| self.above() <= self.unpublished.saturating_mul(2)"),
-            ("|| held == 0\n", "\n"),
+            ("held == 0 || ", ""),
         ):
             self.check_rejected_replacements("stage-one-trim", law, original, (replacement,))
+
+    def test_the_laggard_lands_at_most_one_unchecked_batch_per_round(self):
+        law = "the laggard lands at most one unchecked batch per round"
+        for suffix, original, replacement in (
+            (": the exemption is the laggard's, once", "&& !self.spent.contains(&shard) }", "}"),
+            (": admitting a batch only the exemption admits spends it", "        if exempt {\n            self.spent.insert(shard);\n        }\n", ""),
+        ):
+            self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
+        self.check_rejected_replacements(
+            "stage-one-trim", "the laggard's exemption comes back when the round ends", "        self.spent.clear();\n", ("",))
 
     def test_the_log_above_the_trim_point_stays_within_the_full_bound(self):
         shell = "trim-bound"
@@ -3227,7 +3237,7 @@ class ShellTests(unittest.TestCase):
             ("a shard over U must flush, and the laggard past 2U",
              " || Some(shard) == laggard).collect()", ").collect()"),
             ("home, every shard below 2U, and the laggard are admitted; any other shard past 2U is refused",
-             " || self.laggard() == Some(shard) {", " {"),
+             " || self.exempt(shard) {", " {"),
             ("home, every shard below 2U, and the laggard are admitted; any other shard past 2U is refused",
              "if shard == ShardId::HOME || self.above()", "if self.above()"),
             ("a refused batch's versions are released at home before the refusal",
