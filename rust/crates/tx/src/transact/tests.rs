@@ -254,3 +254,47 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     assert_eq!(state::claim_cut(&restored, &reads, cut, basis(5))?.basis, basis(5), "5 itself is not undone");
     Ok(())
 }
+
+/// `retaining_places` marks a share's receipt elsewhere exactly when the applying shard does not own the transaction's
+/// anchor, and never otherwise: on every effect path it keeps (a placement declaration, a row erase, an erase scope, a
+/// census index over a home table) the flag is false while the anchor is owned, whatever else the share drops; a mark the
+/// transaction already carried survives; and the flag is not serialized, so a decoded record holds it clear.
+#[test]
+fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_owned() -> Result<()> {
+    let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_budget::kernel::DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let table = TableRef::new("public", "docs");
+    let tx = |effects: Vec<Effect>| ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), effects, receipt_namespace: None, admitted_at: Timestamp(30),
+        commit_ts: Timestamp(30), request: None, adapter_frame: None, receipt_elsewhere: false,
+    };
+    let paths = [
+        Effect::Place { table: table.clone(), placement: rtdb_value::id::PlacementClass::default() },
+        Effect::Erase { table: table.clone(), id: EntityId::String("a".into()) },
+        Effect::EraseScope { table: table.clone() },
+        Effect::CensusIndex { table: table.clone(), rows: Vec::new() },
+    ];
+    assert_eq!(tx(Vec::new()).anchor(), Place::Home);
+    for effect in paths {
+        let whole = tx(vec![effect.clone()]);
+        assert!(!whole.receipt_elsewhere(), "a record as a log holds it carries no mark: {effect:?}");
+        // Owning everything, and owning the anchor but nothing else the effect names: the receipt stays here.
+        assert!(!whole.retaining_places(&head, |_| true)?.receipt_elsewhere(), "owns all: {effect:?}");
+        assert!(!whole.retaining_places(&head, |place| place == Place::Home)?.receipt_elsewhere(), "owns the anchor: {effect:?}");
+        // Owning nothing, the anchor included, moves the receipt with it; an earlier mark is never cleared.
+        assert!(whole.retaining_places(&head, |_| false)?.receipt_elsewhere(), "owns none: {effect:?}");
+        let marked = whole.clone().with_receipt_elsewhere(true);
+        assert!(marked.retaining_places(&head, |_| true)?.receipt_elsewhere(), "an earlier mark survives: {effect:?}");
+    }
+    // The flag is not serialized: a decoded record holds it clear.
+    let marked = tx(Vec::new()).with_receipt_elsewhere(true);
+    assert!(marked.receipt_elsewhere());
+    let decoded: ResolvedTransact = super::encoding::decode(&super::encoding::encode(&marked).unwrap()).unwrap();
+    assert!(!decoded.receipt_elsewhere());
+    Ok(())
+}
