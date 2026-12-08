@@ -1482,7 +1482,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §5/§9: a new or reseated home resumes above the log's maximum (v, t), under a later home epoch, with its global records
 
-- status: todo
+- status: claimed RT-C 2026-12-08T04:22
 - files: `rust/crates/writer/src/multi/shard/home.rs` (`HomeResume::{after, of_frames}`, `global_records`, `Home::{new, resuming, open, raise_time, restore_globals}`), `rust/crates/writer/src/multi/shard.rs` (`reseat_in_memory_home`), `rust/crates/writer/src/multi/shard/runtime.rs` (`MultiDatabase::shard_runtime`), `rust/crates/writer/src/multi/shard/sharded.rs` (`MultiDatabase::start_shards`, `Sharded::fail_over`).
 - obligation: let a log hold frames whose maximum version is `v*` and whose transactions' maximum time is `t*`. A home resumed over it (a) grants no version `≤ v*` and no time `≤ t*` (V1, §5), whatever its shards' clock floors; (b) runs under a home epoch at least every home epoch a frame of the log names, and above it for a home that takes over from another, so every grant and frame of the old home is refused (V9); (c) holds the placement map the log's `Place` records leave in version order; (d) ships every global record of home's stream (the visible class, V6) above a shard's `globals_through`; (e) a seated home's predecessor is raised to every opened shard's last time before any grant. At N = 1 nothing here runs.
 - maps-to: SHARD-v1 §5 ("After home failover"), §9 ("Home dies"), V1, V6, V9.
