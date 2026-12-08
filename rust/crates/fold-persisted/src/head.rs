@@ -14,7 +14,7 @@ use crate::catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, Ta
 use crate::live::LiveIndex;
 use crate::catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
-use crate::{history::DbHead, meta::FoldMetaLimits};
+use crate::{history::DbHead, meta::HeadLimits};
 use crate::history::RestoreRecord;
 
 mod sketches;
@@ -217,7 +217,7 @@ impl HeadState {
 
     /// This head with `limits` on its fold metadata's maps: they are not part of the image, so an installed head starts
     /// with the defaults.
-    pub fn with_limits(&self, limits: FoldMetaLimits) -> Self {
+    pub fn with_limits(&self, limits: HeadLimits) -> Self {
         self.clone().with_meta(Arc::new(self.meta.as_ref().clone().with_limits(limits)))
     }
 
@@ -874,8 +874,8 @@ mod tests {
         let install = || HeadState::install(delta.root().unwrap(), &store, Arc::clone(&cache), LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys());
         let head = install().await.unwrap();
         assert_eq!(head.cut(), both.cut(), "the fold metadata is restored from the root");
-        let limits = FoldMetaLimits { tables: 3, ..FoldMetaLimits::default() };
-        assert_eq!(head.meta.limits(), FoldMetaLimits::default(), "limits are not part of the image");
+        let limits = HeadLimits { tables: 3, ..HeadLimits::default() };
+        assert_eq!(head.meta.limits(), HeadLimits::default(), "limits are not part of the image");
         assert_eq!(head.with_limits(limits).meta.limits(), limits);
         assert!(head.snapshot().trie_entries(&docs()).is_empty(), "an installed table's leaves are not read until a request needs them");
         let resident = head.make_resident(&[docs()]).await.unwrap();

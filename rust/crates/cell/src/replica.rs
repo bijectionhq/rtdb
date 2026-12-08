@@ -241,7 +241,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_fold_persisted::{
         catalog::{NoSuccessors, PageCache, Successors, roots::{Catalogs, FollowedSuccessors, ForkBatchTime}},
-        history::DbHead, meta::FoldMetaLimits,
+        history::DbHead, meta::HeadLimits,
     };
     use rtdb_log::segment_log::SegmentLog;
     use rtdb_unit_store::cache::BufferPool;
@@ -271,7 +271,7 @@ mod tests {
             store: Arc::new(rtdb_store::memory::MemoryStore::default()),
             cache: PageCache::new(memory.scope_with_limit(1 << 20)),
             memory,
-            fold_meta_limits: FoldMetaLimits::default(),
+            fold_meta_limits: HeadLimits::default(),
             lineage_keys: rtdb_keys::memory::lineage_keys(),
             successors: Arc::new(NoneFollowed),
         };

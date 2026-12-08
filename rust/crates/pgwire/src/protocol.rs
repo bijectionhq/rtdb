@@ -1882,7 +1882,7 @@ mod tests {
             monotonic: rtdb_effects::system::monotonic(),
             wall: rtdb_effects::system::wall(),
             limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
-            fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
+            fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 1 << 20,
             memory: Arc::clone(&cell_memory),

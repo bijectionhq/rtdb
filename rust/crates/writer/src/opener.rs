@@ -25,7 +25,7 @@ use crate::{MultiOptions, WriterHandle};
 #[derive(Clone)]
 pub struct DatabaseSettings {
     pub limits: rtdb_fold_persisted::catalog::Limits,
-    pub fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
+    pub fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
     pub flush_max_age: Duration,
     /// The catalog page cache shared by the domain's opens on this node.
     pub cache_bytes: u64,
@@ -60,7 +60,7 @@ impl DatabaseSettings {
             monotonic,
             wall,
             limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
-            fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
+            fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 64 << 20,
             memory,

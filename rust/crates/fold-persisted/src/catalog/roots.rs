@@ -28,7 +28,7 @@ pub struct Catalogs {
     /// The budget the transaction state's decisions charge.
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// The caps on the fold metadata's maps, which an installed root does not carry.
-    pub fold_meta_limits: crate::meta::FoldMetaLimits,
+    pub fold_meta_limits: crate::meta::HeadLimits,
     /// The key of the database's lineage, which every head it opens derives iids under.
     pub lineage_keys: rtdb_keys::lineage::LineageKeys,
     /// The successors each head of the database reads its files through.
@@ -338,7 +338,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use crate::catalog::PageCache;
     use rtdb_value::coord::TimedCut as Cut;
-    use crate::meta::{BranchTable, FoldMetaLimits};
+    use crate::meta::{BranchTable, HeadLimits};
     use rtdb_store::memory::MemoryStore;
     use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
 
@@ -372,7 +372,7 @@ mod tests {
             batch_times: Arc::new(BatchTimes),
             monotonic: rtdb_effects::system::monotonic(),
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
-            fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_keys::memory::lineage_keys(),
+            fold_meta_limits: HeadLimits::default(), lineage_keys: rtdb_keys::memory::lineage_keys(),
             successors: Arc::new(NoneFollowed),
         }
     }

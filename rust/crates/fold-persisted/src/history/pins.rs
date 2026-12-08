@@ -102,7 +102,7 @@ impl Retention {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{history::control_section, meta::FoldMetaLimits, sections::{HistoryPin, HistoryPinReleased}};
+    use crate::{history::control_section, meta::HeadLimits, sections::{HistoryPin, HistoryPinReleased}};
 
     /// The head after folding the history pin `name` logged at `version`.
     fn pin_at(meta: &DbHead, version: u64, name: &str, time: i64, expires: i64, after: Option<u64>) -> Result<DbHead> {
@@ -186,8 +186,8 @@ mod tests {
 
     #[test]
     fn the_pin_quota_refuses_overloaded_pins() -> Result<()> {
-        assert_eq!(FoldMetaLimits::default().pins, 64);
-        let limits = FoldMetaLimits { pins: 1, ..FoldMetaLimits::default() };
+        assert_eq!(HeadLimits::default().pins, 64);
+        let limits = HeadLimits { pins: 1, ..HeadLimits::default() };
         let meta = pin(&DbHead::genesis([1; 16]).with_limits(limits), "first", 1, 100)?;
         let error = pin(&meta, "second", 2, 100).unwrap_err();
         assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Pins));

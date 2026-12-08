@@ -2634,7 +2634,7 @@ async fn publish_root(writer: &mut WriterCore, key: u8) {
 
 #[tokio::test]
 async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_lowers_it() {
-    let limits = rtdb_fold_persisted::meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
+    let limits = rtdb_fold_persisted::meta::HeadLimits { definitions_per_table: 2, ..Default::default() };
     let cell = Cell::with_fold_meta_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -3255,7 +3255,7 @@ async fn a_ttl_put_to_a_table_placed_by_a_column_commits_and_its_delete_removes_
 
 #[tokio::test]
 async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_whatever_the_clock() {
-    let limits = rtdb_fold_persisted::meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
+    let limits = rtdb_fold_persisted::meta::HeadLimits { definitions_per_table: 2, ..Default::default() };
     let cell = Cell::with_fold_meta_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;

@@ -4,7 +4,7 @@ use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::k
 
 use rtdb_value::coord::TimedCut as Cut;
 
-use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{CensusRegisterAt, Defined, FoldMetaLimits, ForkCap, Map}};
+use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{CensusRegisterAt, Defined, HeadLimits, ForkCap, Map}};
 
 use super::{Definitions, Head, IndexHead, Lineage, Retention};
 
@@ -42,7 +42,7 @@ impl DbHead {
     /// The child also inherits the parent's fork caps and adds its own when the cut is below the root.
     pub fn fork_child(
         parent: &DbHead, parent_id: [u8; 16], child: [u8; 16], at: u64, cut: Option<Cut>, edge: ForkEdge,
-        limits: FoldMetaLimits,
+        limits: HeadLimits,
     ) -> Result<Self> {
         let Head {
             index,
@@ -213,7 +213,7 @@ mod tests {
             from_start: false,
         })?;
         assert!(parent.running_source().is_some());
-        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
         assert_eq!(child.source().cursor(), Some(&cursor));
         assert!(matches!(child.source().binding(), Some(SourceBinding::Inherited { owner, .. }) if *owner == PARENT));
         assert!(child.running_source().is_none(), "the parent owns the binding");
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn a_fork_child_carries_the_parents_definitions_floors_and_window_and_starts_its_own_writer_epoch_fresh() -> Result<()> {
         let parent = parent()?;
-        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
         let table = TableRef::new("public", "docs");
 
         assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) });
@@ -257,7 +257,7 @@ mod tests {
     fn materialization_closes_the_active_edge_and_a_later_fork_starts_from_depth_one() -> Result<()> {
         let mut meta = parent()?;
         for depth in 1..=12 {
-            meta = DbHead::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+            meta = DbHead::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
             assert_eq!(meta.lineage().fork_depth(), depth);
         }
         let materialized = |at| crate::history::control_section(&rtdb_history::lineage::ForkMaterialized { at: Version(at) });
@@ -267,14 +267,14 @@ mod tests {
         assert_eq!(rerooted.lineage().fork_depth(), 0);
         assert_eq!(rerooted.lineage().edge(), None);
         assert_eq!(rerooted.lineage().birth_edge(), Some(lineage(3)));
-        let fork = DbHead::fork_child(&rerooted, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        let fork = DbHead::fork_child(&rerooted, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
         assert_eq!(fork.lineage().fork_depth(), 1);
         Ok(())
     }
 
     #[test]
     fn a_pinned_root_whose_fold_runs_past_the_pin_is_refused() -> Result<()> {
-        let refused = DbHead::fork_child(&parent()?, PARENT, CHILD, 2, None, lineage(2), FoldMetaLimits::default()).unwrap_err();
+        let refused = DbHead::fork_child(&parent()?, PARENT, CHILD, 2, None, lineage(2), HeadLimits::default()).unwrap_err();
         assert_eq!(refused.code, "rtdb/fork-past-pin");
         Ok(())
     }
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn a_fork_at_a_cut_below_its_root_takes_definitions_as_of_the_cut_and_caps_what_it_inherits() -> Result<()> {
         let parent = parent()?;
-        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?;
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), HeadLimits::default())?;
         let table = TableRef::new("public", "docs");
 
         assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) }, "the child continues from the root");
@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn a_fork_at_the_roots_own_head_caps_nothing() -> Result<()> {
-        let child = DbHead::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(3, 300)), lineage(3), FoldMetaLimits::default())?;
+        let child = DbHead::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(3, 300)), lineage(3), HeadLimits::default())?;
         assert_eq!(child.lineage().fork_caps(), []);
         Ok(())
     }
@@ -312,7 +312,7 @@ mod tests {
     fn a_cut_above_the_root_or_of_another_database_id_is_refused() -> Result<()> {
         let parent = parent()?;
         for cut in [timed(4, 300), Cut { basis: Basis::new(CHILD, 1), system_time: Timestamp(100) }, timed(2, 301)] {
-            let refused = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(cut), lineage(3), FoldMetaLimits::default()).unwrap_err();
+            let refused = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(cut), lineage(3), HeadLimits::default()).unwrap_err();
             assert_eq!(refused.code, "rtdb/fork-past-root");
         }
         Ok(())
@@ -330,12 +330,12 @@ mod tests {
             .with_edited_census(2, Timestamp::MIN, crate::census::CensusFold::empty(r2.clone()))
             .advance(timed(3, 300))?;
 
-        let at_head = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        let at_head = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
         assert_eq!(at_head.census_register(), &r2);
         assert_eq!(at_head.census_register_at(1), &r1);
         assert_eq!(at_head.census_register_at(2), &r2);
 
-        let before_edit = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 100)), lineage(3), FoldMetaLimits::default())?;
+        let before_edit = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 100)), lineage(3), HeadLimits::default())?;
         assert_eq!(before_edit.census_register(), &r1);
         assert_eq!(before_edit.census_register().digest(), r1.digest());
         assert_eq!(before_edit.census_register_at(1), &r1);
@@ -345,11 +345,11 @@ mod tests {
     #[test]
     fn a_grandchild_of_a_capped_child_keeps_the_childs_cap_beside_its_own() -> Result<()> {
         const GRANDCHILD: [u8; 16] = [3; 16];
-        let child = DbHead::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?
+        let child = DbHead::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), HeadLimits::default())?
             .advance(Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) })?
             .advance(Cut { basis: Basis::new(CHILD, 5), system_time: Timestamp(500) })?;
         let cut = Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) };
-        let grandchild = DbHead::fork_child(&child, CHILD, GRANDCHILD, 5, Some(cut), lineage(5), FoldMetaLimits::default())?;
+        let grandchild = DbHead::fork_child(&child, CHILD, GRANDCHILD, 5, Some(cut), lineage(5), HeadLimits::default())?;
         assert_eq!(grandchild.lineage().fork_caps(), [
             ForkCap { at: 3, position: 1, system_time: Timestamp(150) }, ForkCap { at: 5, position: 4, system_time: Timestamp(400) },
         ]);

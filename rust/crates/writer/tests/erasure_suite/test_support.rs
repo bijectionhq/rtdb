@@ -318,10 +318,10 @@ impl Cell {
     }
 
     pub fn with_limits(limits: Limits) -> Self {
-        Self::with_fold_meta_limits(limits, rtdb_fold_persisted::meta::FoldMetaLimits::default())
+        Self::with_fold_meta_limits(limits, rtdb_fold_persisted::meta::HeadLimits::default())
     }
 
-    pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits) -> Self {
+    pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease)
     }
@@ -330,14 +330,14 @@ impl Cell {
     pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::FoldMetaLimits::default(), secrets, leased_keyrings(&lease), lease)
+            rtdb_fold_persisted::meta::HeadLimits::default(), secrets, leased_keyrings(&lease), lease)
     }
 
     /// A cell whose units are sealed under `keyrings`, leased on a clock of their own that [`Self::past_lease`] does not
     /// move.
     pub fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::FoldMetaLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default())
+            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default())
     }
 
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
@@ -346,7 +346,7 @@ impl Cell {
     }
 
     fn with_secrets(
-        limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
+        limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
         lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>,
     ) -> Self {
         let leaf = MemoryBlobStore::new("test");

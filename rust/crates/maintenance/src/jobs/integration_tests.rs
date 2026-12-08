@@ -169,13 +169,13 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
 /// cut at position 1, system time 100.
 fn capped_fold(at: u64) -> rtdb_fold_persisted::history::DbHead {
     use rtdb_value::coord::TimedCut as Cut;
-    use rtdb_fold_persisted::{history::DbHead, meta::FoldMetaLimits};
+    use rtdb_fold_persisted::{history::DbHead, meta::HeadLimits};
     use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_budget::kernel::{Cut as KernelCut, ForkEdge}};
     const PARENT: [u8; 16] = [3; 16];
     let parent = DbHead::genesis(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
     let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };
     let lineage = ForkEdge { predecessor: KernelCut { database_id: DatabaseId([3; 32]), through: Version(at) }, evidence: [7; 32] };
-    DbHead::fork_child(&parent, PARENT, [4; 16], at, Some(cut), lineage, FoldMetaLimits::default()).unwrap()
+    DbHead::fork_child(&parent, PARENT, [4; 16], at, Some(cut), lineage, HeadLimits::default()).unwrap()
 }
 
 #[tokio::test]

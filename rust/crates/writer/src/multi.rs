@@ -81,7 +81,7 @@ pub struct MultiOptions {
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
     /// The caps on the fold metadata's maps.
-    pub fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
+    pub fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
     /// The oldest a live batch may grow before a flush cut writes it out.
     pub flush_max_age: Duration,
     /// The node budget the flush and the prefetched read sets charge.

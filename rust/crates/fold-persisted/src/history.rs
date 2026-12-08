@@ -81,7 +81,7 @@ pub struct IndexHead {
     pub(crate) erasure: Erasure,
     pub(crate) catalog: CatalogHead,
     pub(crate) live: LiveRows,
-    pub(crate) limits: crate::meta::FoldMetaLimits,
+    pub(crate) limits: crate::meta::HeadLimits,
 }
 
 #[derive(Clone, Debug)]
@@ -210,7 +210,7 @@ impl IndexHead {
             erasure: Erasure::default(),
             catalog: CatalogHead::default(),
             live: LiveRows::default(),
-            limits: crate::meta::FoldMetaLimits::default(),
+            limits: crate::meta::HeadLimits::default(),
         }
     }
 
@@ -443,7 +443,7 @@ impl IndexHead {
             erasure: snapshot(snapshots)?,
             catalog: snapshot(snapshots)?,
             live: snapshot(snapshots)?,
-            limits: crate::meta::FoldMetaLimits::default(),
+            limits: crate::meta::HeadLimits::default(),
         })
     }
 }
@@ -550,7 +550,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
     }
 
     /// This head with the register caps `limits` (G20), which a host sets from its configuration.
-    pub fn with_limits(mut self, limits: crate::meta::FoldMetaLimits) -> Self {
+    pub fn with_limits(mut self, limits: crate::meta::HeadLimits) -> Self {
         Arc::make_mut(&mut self.index).limits = limits;
         self
     }
@@ -1006,7 +1006,7 @@ mod tests {
     #[test]
     fn a_pin_past_the_register_cap_refuses_busy_and_keeps_the_head() {
         let inventory = crate::catalog::roots::host_inventory();
-        let limits = crate::meta::FoldMetaLimits { pins: 1, ..crate::meta::FoldMetaLimits::default() };
+        let limits = crate::meta::HeadLimits { pins: 1, ..crate::meta::HeadLimits::default() };
         let head = initial(()).with_limits(limits);
         let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None })
             .unwrap().into_untyped();

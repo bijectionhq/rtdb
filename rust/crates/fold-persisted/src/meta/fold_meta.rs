@@ -263,14 +263,14 @@ impl From<ForkEdge> for KernelEdge {
 
 /// One cap per DbHead map (G20). Anything that would grow with rows or batches is not held here at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FoldMetaLimits {
+pub struct HeadLimits {
     pub tables: usize,
     pub definitions_per_table: usize,
     pub scoped_holds: usize,
     pub pins: usize,
 }
 
-impl Default for FoldMetaLimits {
+impl Default for HeadLimits {
     fn default() -> Self {
         Self {
             tables: 16_384, definitions_per_table: 256, scoped_holds: 256,
@@ -325,7 +325,7 @@ impl DbHead {
         self
     }
 
-    pub fn limits(&self) -> FoldMetaLimits { self.index.limits }
+    pub fn limits(&self) -> HeadLimits { self.index.limits }
     pub fn head(&self) -> Cut { self.index.cut }
 
     /// The newest keeper-witnessed lower bound on now this fold holds.
@@ -659,7 +659,7 @@ impl DbHead {
 
 /// Refuses `Busy` once a register holds more than its cap allows (G20): every fold of a control record checks it
 /// after the record's effect, so a refusal leaves the previous head standing.
-pub(crate) fn require_limits(limits: &FoldMetaLimits, definitions: &Definitions, retention: &Retention) -> Result<()> {
+pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, retention: &Retention) -> Result<()> {
     let full = [
         ("tables", definitions.tables.len() > limits.tables),
         ("scoped-holds", retention.scoped.len() > limits.scoped_holds),
@@ -688,7 +688,7 @@ mod tests {
 
     #[test]
     fn a_full_map_refuses_busy_and_leaves_the_state_unchanged() -> Result<()> {
-        let limits = FoldMetaLimits { tables: 1, ..FoldMetaLimits::default() };
+        let limits = HeadLimits { tables: 1, ..HeadLimits::default() };
         let meta = DbHead::genesis([1; 16]).with_limits(limits).advance(cut(1))?;
         let define = |meta: &DbHead, table: &str| meta.define(TableRef::new("public", table), BranchTable::default(), Timestamp::MIN);
         let meta = define(&meta, "a")?;
@@ -781,7 +781,7 @@ mod tests {
 
     #[test]
     fn a_full_definition_history_refuses_the_ddl_rather_than_evicting() -> Result<()> {
-        let limits = FoldMetaLimits { definitions_per_table: 2, ..FoldMetaLimits::default() };
+        let limits = HeadLimits { definitions_per_table: 2, ..HeadLimits::default() };
         let table = TableRef::new("public", "docs");
         let define = |meta: &DbHead, generation| meta.define(table.clone(), BranchTable { generation, ..BranchTable::default() }, Timestamp::MIN);
         let meta = define(&define(&DbHead::genesis([1; 16]).with_limits(limits).advance(timed(1, 100))?, 1)?.advance(timed(2, 200))?, 2)?
@@ -829,7 +829,7 @@ mod tests {
 
     #[test]
     fn eviction_keeps_the_definition_in_force_at_the_floor_and_every_run_start() -> Result<()> {
-        let limits = FoldMetaLimits { definitions_per_table: 3, ..FoldMetaLimits::default() };
+        let limits = HeadLimits { definitions_per_table: 3, ..HeadLimits::default() };
         let table = TableRef::new("public", "docs");
         let index = IndexDefinition { name: "by_name".into(), column: "name".into(), additional_columns: Vec::new() };
         let indexed = |ttl| BranchTable {
