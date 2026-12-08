@@ -1,0 +1,232 @@
+//! One process's supervision (Pass O §2, §3.1): the [`HostDriver`] Active Object owns the process's one select over its
+//! component futures, its drain, its kill and the agent's exit request, and is the only writer of the
+//! [`HostLifecycle`] Monitor Object that health, the ready file, embedding and tests wait on.
+//! [`HostHandle`](crate::handle::HostHandle) is the passive side callers hold.
+
+use std::any::Any;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+
+#[cfg(test)]
+mod tests;
+
+/// The addresses a serving process is reached at.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Addresses {
+    /// Where verified peers reach a node or control process.
+    pub peer: Option<SocketAddr>,
+    /// Where the edge splices clients to a node.
+    pub client: Option<SocketAddr>,
+    /// The node's own Flight SQL listener.
+    pub flight: Option<SocketAddr>,
+    /// The listeners of a worker or the edge.
+    pub listen: Vec<SocketAddr>,
+    /// The node's member id, once it has published its member record.
+    pub node: Option<String>,
+}
+
+/// Why a process stopped.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HostExit {
+    /// Drained on request (`SIGTERM`, `HostHandle::shutdown`), then stopped.
+    Drained,
+    /// Stopped without releasing (`HostHandle::kill`): to the cell, the process died.
+    Killed,
+    /// The process asked to exit: drained, its certificate expired, or every watchdog fired.
+    Requested,
+    /// It failed to start, or a component failed.
+    Failed(Anomaly),
+}
+
+/// One process's lifecycle.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HostStatus {
+    Starting,
+    /// Listeners are bound and, for a node, its member record is published.
+    Serving(Addresses),
+    Draining,
+    Stopped(HostExit),
+}
+
+/// Monitor Object: the one watch over a process's [`HostStatus`], written only by its [`HostDriver`].
+#[derive(Clone, Debug)]
+pub struct HostLifecycle(watch::Receiver<HostStatus>);
+
+impl HostLifecycle {
+    pub fn current(&self) -> HostStatus {
+        self.0.borrow().clone()
+    }
+
+    /// Waits until the process serves, answering its addresses; refuses once it has stopped without serving.
+    pub async fn serving(&mut self) -> Result<Addresses> {
+        let status = self.0.wait_for(|status| matches!(status, HostStatus::Serving(_) | HostStatus::Stopped(_))).await
+            .map_err(|_| not_serving("The process's driver is gone"))?
+            .clone();
+        match status {
+            HostStatus::Serving(addresses) => Ok(addresses),
+            HostStatus::Stopped(HostExit::Failed(error)) => Err(error),
+            _ => Err(not_serving("The process stopped before it served")),
+        }
+    }
+
+    /// Waits until the process has stopped.
+    pub async fn stopped(&mut self) -> HostExit {
+        match self.0.wait_for(|status| matches!(status, HostStatus::Stopped(_))).await.map(|status| status.clone()) {
+            Ok(HostStatus::Stopped(exit)) => exit,
+            _ => HostExit::Failed(not_serving("The process's driver is gone")),
+        }
+    }
+}
+
+fn not_serving(message: &str) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.host/not-serving", message)
+}
+
+/// A request from the process's handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Command {
+    Shutdown,
+    Kill,
+}
+
+/// Active Object: one process's supervisor. Run once; it writes [`HostLifecycle`] and nothing else does.
+pub struct HostDriver {
+    status: watch::Sender<HostStatus>,
+    commands: mpsc::UnboundedReceiver<Command>,
+    components: JoinSet<Result<()>>,
+    cancellation: CancellationToken,
+    exit: CancellationToken,
+    ready: BoxFuture<'static, Result<Addresses>>,
+    drain: Option<BoxFuture<'static, ()>>,
+    drain_within: Duration,
+    stop: Option<Box<dyn FnOnce() + Send>>,
+    /// Values the process holds for its life, such as its certificate's renewal.
+    held: Vec<Box<dyn Any + Send>>,
+}
+
+/// The assembly-side constructor of a [`HostDriver`] and its handle's channel ends.
+pub(crate) struct Supervision {
+    pub(crate) driver: HostDriver,
+    pub(crate) commands: mpsc::UnboundedSender<Command>,
+    pub(crate) lifecycle: HostLifecycle,
+}
+
+impl HostDriver {
+    /// A driver whose process serves once the future given to [`ready_with`](Self::ready_with) answers its addresses.
+    pub(crate) fn supervise() -> Supervision {
+        let (status, lifecycle) = watch::channel(HostStatus::Starting);
+        let (commands, receiver) = mpsc::unbounded_channel();
+        let driver = Self {
+            status, commands: receiver, components: JoinSet::new(), cancellation: CancellationToken::new(), exit: CancellationToken::new(), ready: Box::pin(std::future::pending()),
+            drain: None, drain_within: Duration::ZERO, stop: None, held: Vec::new(),
+        };
+        Supervision { driver, commands, lifecycle: HostLifecycle(lifecycle) }
+    }
+
+    /// What the process waits on before it serves: its listeners bound and, for a node, its member record published.
+    pub(crate) fn ready_with(&mut self, ready: BoxFuture<'static, Result<Addresses>>) {
+        self.ready = ready;
+    }
+
+    /// Stops the process when `exit` is cancelled: the process's own request to exit.
+    pub(crate) fn exit_on(&mut self, exit: CancellationToken) {
+        self.exit = exit;
+    }
+
+    /// The token every component stops on.
+    pub(crate) fn cancellation(&self) -> CancellationToken {
+        self.cancellation.clone()
+    }
+
+    /// Adds a component future; it runs until the driver stops.
+    pub(crate) fn spawn(&mut self, component: impl Future<Output = Result<()>> + Send + 'static) {
+        self.components.spawn(component);
+    }
+
+    /// The components joined so far, for assembly helpers that add theirs to a set.
+    pub(crate) fn components(&mut self) -> &mut JoinSet<Result<()>> {
+        &mut self.components
+    }
+
+    /// What a requested shutdown runs before the components stop, bounded by `within`.
+    pub(crate) fn drain_with(&mut self, within: Duration, drain: BoxFuture<'static, ()>) {
+        self.drain = Some(drain);
+        self.drain_within = within;
+    }
+
+    /// What stops the components that do not watch the cancellation token.
+    pub(crate) fn stop_with(&mut self, stop: impl FnOnce() + Send + 'static) {
+        self.stop = Some(Box::new(stop));
+    }
+
+    /// Keeps `value` for the process's life.
+    pub(crate) fn hold(&mut self, value: impl Any + Send) {
+        self.held.push(Box::new(value));
+    }
+
+    /// Runs the process to its end. `Err` when it failed to start or a component failed.
+    pub async fn run(mut self) -> Result<()> {
+        let mut ready = std::mem::replace(&mut self.ready, Box::pin(std::future::pending()));
+        let mut serving = false;
+        let exit = loop {
+            tokio::select! {
+                addresses = &mut ready, if !serving => match addresses {
+                    Ok(addresses) => {
+                        serving = true;
+                        self.status.send_replace(HostStatus::Serving(addresses));
+                    }
+                    Err(error) => break HostExit::Failed(error),
+                },
+                Some(command) = self.commands.recv() => break match command {
+                    Command::Shutdown => {
+                        self.status.send_replace(HostStatus::Draining);
+                        if let Some(drain) = self.drain.take() {
+                            let _ = tokio::time::timeout(self.drain_within, drain).await;
+                        }
+                        HostExit::Drained
+                    }
+                    Command::Kill => HostExit::Killed,
+                },
+                () = self.exit.cancelled() => break HostExit::Requested,
+                Some(joined) = self.components.join_next() => match joined {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) if error.category == AnomalyCategory::Interrupted => {}
+                    Ok(Err(error)) => break HostExit::Failed(error),
+                    Err(panicked) => break HostExit::Failed(Anomaly::fault("rtdb.host/component", panicked.to_string())),
+                },
+            }
+        };
+        let failure = self.stop_components().await;
+        let exit = match (exit, failure) {
+            (HostExit::Failed(error), _) => HostExit::Failed(error),
+            (_, Some(error)) => HostExit::Failed(error),
+            (exit, None) => exit,
+        };
+        self.held.clear();
+        self.status.send_replace(HostStatus::Stopped(exit.clone()));
+        match exit {
+            HostExit::Failed(error) => Err(error),
+            HostExit::Drained | HostExit::Killed | HostExit::Requested => Ok(()),
+        }
+    }
+
+    async fn stop_components(&mut self) -> Option<Anomaly> {
+        self.cancellation.cancel();
+        if let Some(stop) = self.stop.take() {
+            stop();
+        }
+        let mut failure = None;
+        while let Some(joined) = self.components.join_next().await {
+            if let Ok(Err(error)) = joined && error.category != AnomalyCategory::Interrupted {
+                failure.get_or_insert(error);
+            }
+        }
+        failure
+    }
+}

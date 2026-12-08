@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_cell::agent::AgentOptions;
-use rtdb_host::command::{Arguments, HELP, StartedNode, configuration, execution_memory, identity, io, local_process_arguments, peer_cache_port, registers, seconds, start_node, usage};
+use rtdb_host::command::{Arguments, HELP, configuration, execution_memory, identity, io, local_process_arguments, peer_cache_port, registers, seconds, start_node, usage};
 use rtdb_edge::ingress::IngressOptions;
 use rtdb_cell::peer::{Dialer, Request, parse_db_id};
 use rtdb_host::process::{self, IngressSettings};
@@ -118,58 +118,38 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 }
 
 /// `node`: the agent, the relay and the serving engine. `SIGTERM` drains (OD-SP12); the agent's exit stops the process.
+/// With `--ready-file`, the ready file is written once the node serves.
 async fn node(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
     let ready = local_ready_file(arguments)?;
     let configuration = configuration(arguments, "peer", effects.wall().as_ref())?;
     let cancellation = process_cancellation(arguments)?;
-    let started = start_node(arguments, configuration, effects).await?;
+    let (handle, driver) = start_node(arguments, configuration, effects).await?;
+    let mut running = tokio::spawn(driver.run());
     if let Some(path) = ready {
-        let ready = publish_local_node(path, &started, &cancellation).await;
-        if let Err(error) = ready {
-            let _ = started.kill().await;
+        let mut lifecycle = handle.lifecycle();
+        let served = tokio::select! {
+            addresses = lifecycle.serving() => addresses,
+            () = cancellation.cancelled() => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/local-membership",
+                "The local node stopped before it served")),
+        };
+        let published = served.and_then(|addresses| publish_ready(path, &serde_json::json!({
+            "format": LOCAL_PROCESS_PROTOCOL,
+            "peer": addresses.peer,
+            "pgwire": addresses.client,
+            "flight": addresses.flight,
+            "node": addresses.node,
+        })));
+        if let Err(error) = published {
+            handle.kill();
+            let _ = running.await;
             return Err(error);
         }
     }
-    let exit = started.exit();
     tokio::select! {
-        _ = cancellation.cancelled() => started.shutdown().await,
-        _ = exit.cancelled() => started.kill().await,
+        () = cancellation.cancelled() => handle.shutdown(),
+        finished = &mut running => return finished.map_err(|error| Anomaly::fault("rtdb.multi/driver", error.to_string()))?,
     }
-}
-
-async fn publish_local_node(
-    path: &Path,
-    started: &StartedNode,
-    cancellation: &CancellationToken,
-) -> Result<()> {
-    let (running, registers) = (&started.running, &started.registers);
-    let node = rtdb_store::register::NodeId::new(running.agent.node_id());
-    let peer = running.peer_address.to_string();
-    let joined = async {
-        loop {
-            let member = registers.control_records().read_member(running.agent.pool(), &node).await?;
-            if member.is_some_and(|record| record.addr() == peer && !record.draining()) {
-                return Ok::<(), Anomaly>(());
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    };
-    let stopped = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/local-membership",
-        "The local node did not publish its current peer address");
-    let exit = running.exit();
-    tokio::select! {
-        joined = tokio::time::timeout(Duration::from_secs(30), joined) =>
-            joined.map_err(|_| stopped())??,
-        _ = cancellation.cancelled() => return Err(stopped()),
-        _ = exit.cancelled() => return Err(stopped()),
-    }
-    publish_ready(path, &serde_json::json!({
-            "format": LOCAL_PROCESS_PROTOCOL,
-            "peer": running.peer_address,
-            "pgwire": running.client_address,
-            "flight": running.server.addresses().flight_sql,
-            "node": running.agent.node_id(),
-    }))
+    running.await.map_err(|error| Anomaly::fault("rtdb.multi/driver", error.to_string()))?
 }
 
 async fn worker(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {

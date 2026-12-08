@@ -1,0 +1,143 @@
+//! The passive side of a running process (Pass O §2, §3.1): [`HostHandle`] gives its lifecycle, shutdown, kill and, for
+//! a node, `attach(name)`, which is how embedding works.
+//!
+//! An [`Attachment`] owns bind-or-create of one database by name, the `InUse` hold keeping it on this node and the
+//! catalog name its sessions open under. Another node taking the database over ends the attachment; the caller
+//! attaches again.
+
+use std::sync::Arc;
+
+use rtdb_cell::agent::Agent;
+use rtdb_cell::agent::residency::{InUse, WakeKind};
+use rtdb_cell::peer::{Verdict, catalog_name};
+use rtdb_cell::records::NameRecord;
+use rtdb_cell::registers::Registers;
+use rtdb_cell::wire::ServingScope;
+use rtdb_cell_api::lifecycle::PoolLifecycle;
+use rtdb_native_api::admin::v1 as admin;
+use rtdb_native_api::deployment::DeploymentLifecycle;
+use rtdb_store::register::Pool;
+use rtdb_value::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use tokio::sync::mpsc;
+
+use crate::ServerHandle;
+use crate::driver::{Command, HostLifecycle};
+
+/// The cell lets another node write the database.
+pub const NOT_SERVED: &str = "rtdb.multi/embedded-not-served";
+
+/// What a node's handle reaches: its serving engine, agent, pool lifecycle and the cell's registers.
+#[derive(Clone)]
+pub(crate) struct NodeParts {
+    pub(crate) server: ServerHandle,
+    pub(crate) agent: Arc<Agent>,
+    pub(crate) lifecycle: Arc<PoolLifecycle>,
+    pub(crate) registers: Registers,
+}
+
+/// Passive: one running process's lifecycle and controls.
+#[derive(Clone)]
+pub struct HostHandle {
+    commands: mpsc::UnboundedSender<Command>,
+    lifecycle: HostLifecycle,
+    node: Option<NodeParts>,
+}
+
+impl HostHandle {
+    pub(crate) fn new(commands: mpsc::UnboundedSender<Command>, lifecycle: HostLifecycle, node: Option<NodeParts>) -> Self {
+        Self { commands, lifecycle, node }
+    }
+
+    pub fn lifecycle(&self) -> HostLifecycle {
+        self.lifecycle.clone()
+    }
+
+    /// Drains within the process's drain window, then stops (`SIGTERM`).
+    pub fn shutdown(&self) {
+        let _ = self.commands.send(Command::Shutdown);
+    }
+
+    /// Stops without releasing: to the cell, the process has died.
+    pub fn kill(&self) {
+        let _ = self.commands.send(Command::Kill);
+    }
+
+    /// The node's serving engine; `None` for a process of another role.
+    pub fn server(&self) -> Option<&ServerHandle> {
+        self.node.as_ref().map(|node| &node.server)
+    }
+
+    /// Attaches the database `name`, creating it in this node's pool when the name is unbound, and holds it in use on
+    /// this node.
+    pub async fn attach(&self, name: &str) -> Result<Attachment> {
+        rtdb_cell::DatabaseName::parse(name)?;
+        let node = self.node.as_ref()
+            .ok_or_else(|| Anomaly::incorrect("rtdb.host/attach-role", "Only a node attaches a database"))?;
+        let agent = &node.agent;
+        let db_id = match bound(&node.registers, agent.pool(), name).await? {
+            Some(db_id) => db_id,
+            None => create(node, name).await?,
+        };
+        let scope = match agent.residency().wake(db_id, WakeKind::Demand).await? {
+            Verdict::Accept { scope } => scope,
+            verdict => return Err(not_served(name, &format!("{verdict:?}"))),
+        };
+        let in_use = agent.residency().use_holding(db_id).ok_or_else(|| not_served(name, "it moved during activation"))?;
+        Ok(Attachment { name: name.to_owned(), catalog: catalog_name(db_id), scope, server: node.server.clone(), _in_use: in_use })
+    }
+}
+
+/// Passive: one database attached on a node, held in use there until dropped.
+pub struct Attachment {
+    name: String,
+    catalog: String,
+    scope: ServingScope,
+    server: ServerHandle,
+    _in_use: InUse,
+}
+
+impl Attachment {
+    /// The database's name in the cell.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The name sessions open the database under on this node.
+    pub fn catalog(&self) -> &str {
+        &self.catalog
+    }
+
+    pub fn serving_scope(&self) -> &ServingScope {
+        &self.scope
+    }
+
+    /// The node's serving engine, whose sessions reach the database under [`catalog`](Self::catalog).
+    pub fn session(&self) -> &ServerHandle {
+        &self.server
+    }
+}
+
+/// The database `name` binds in `pool`.
+async fn bound(registers: &Registers, pool: &Pool, name: &str) -> Result<Option<DatabaseId>> {
+    Ok(match registers.control_records().name(pool, name).await?.map(|observed| observed.value) {
+        Some(NameRecord::Bound { db, .. }) => Some(DatabaseId::from(db.0)),
+        _ => None,
+    })
+}
+
+/// Creates `name` in the node's pool. A create another process won first answers the database it bound.
+async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
+    let request = admin::CreateDeploymentRequest { deployment: name.to_owned(), database_id: None };
+    match node.lifecycle.create_deployment(request).await {
+        Ok(deployment) => uuid::Uuid::from_slice(&deployment.database_id).map(DatabaseId::from)
+            .map_err(|_| Anomaly::fault("rtdb.multi/database-id", "The pool answered a malformed database id")),
+        Err(error) if error.code == "rtdb/name-taken" => bound(&node.registers, node.agent.pool(), name).await?
+            .ok_or_else(|| not_served(name, "another pool binds the name")),
+        Err(error) => Err(error),
+    }
+}
+
+fn not_served(name: &str, why: &str) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, NOT_SERVED, format!("This node does not serve {name}: {why}"))
+}

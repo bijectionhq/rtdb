@@ -95,11 +95,7 @@ rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn parse	Parses launc
 rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn present	Parses launcher arguments and starts or stops a hosted process.
 rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn required	Parses launcher arguments and starts or stops a hosted process.
 rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn required_number	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	impl StartedNode > fn exit	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	impl StartedNode > fn kill	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	impl StartedNode > fn shutdown	Parses launcher arguments and starts or stops a hosted process.
 rtdb-host	rust/crates/host/src/command.rs	struct Arguments	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	struct StartedNode	Parses launcher arguments and starts or stops a hosted process.
 rtdb-host	rust/crates/host/src/config/bounded.rs	impl EnvironmentValue > fn copy	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedConfiguration > fn allocation_bound	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedConfiguration > fn configuration	Parses or carries typed host startup configuration.
@@ -172,21 +168,27 @@ rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn node_t
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn pgwire_timezone	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/remotes.rs	enum RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/control.rs	fn run_control	Starts and tears down the operator listener and membership refresh.
-rtdb-host	rust/crates/host/src/embedded.rs	const NOT_SERVED	Opens or closes the cell node embedded by another process.
-rtdb-host	rust/crates/host/src/embedded.rs	impl EmbeddedNode > fn catalog	Opens or closes the cell node embedded by another process.
-rtdb-host	rust/crates/host/src/embedded.rs	impl EmbeddedNode > fn name	Opens or closes the cell node embedded by another process.
-rtdb-host	rust/crates/host/src/embedded.rs	impl EmbeddedNode > fn open	Opens or closes the cell node embedded by another process.
-rtdb-host	rust/crates/host/src/embedded.rs	impl EmbeddedNode > fn server	Opens or closes the cell node embedded by another process.
-rtdb-host	rust/crates/host/src/embedded.rs	impl EmbeddedNode > fn serving_scope	Opens or closes the cell node embedded by another process.
-rtdb-host	rust/crates/host/src/embedded.rs	impl EmbeddedNode > fn shutdown	Opens or closes the cell node embedded by another process.
-rtdb-host	rust/crates/host/src/embedded.rs	struct EmbeddedNode	Opens or closes the cell node embedded by another process.
-rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn alive	Connects host readiness and liveness to the health listener.
-rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn finish_block	Connects host readiness and liveness to the health listener.
-rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn new	Connects host readiness and liveness to the health listener.
-rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn ready	Connects host readiness and liveness to the health listener.
-rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn started	Connects host readiness and liveness to the health listener.
-rtdb-host	rust/crates/host/src/health/checks.rs	struct HealthChecks	Connects host readiness and liveness to the health listener.
-rtdb-host	rust/crates/host/src/health/checks.rs	struct HealthResponse	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/host/src/driver.rs	enum HostExit	Supervises one hosted process: its driver, lifecycle and addresses.
+rtdb-host	rust/crates/host/src/driver.rs	enum HostStatus	Supervises one hosted process: its driver, lifecycle and addresses.
+rtdb-host	rust/crates/host/src/driver.rs	impl HostDriver > fn run	Supervises one hosted process: its driver, lifecycle and addresses.
+rtdb-host	rust/crates/host/src/driver.rs	impl HostLifecycle > fn current	Supervises one hosted process: its driver, lifecycle and addresses.
+rtdb-host	rust/crates/host/src/driver.rs	impl HostLifecycle > fn serving	Supervises one hosted process: its driver, lifecycle and addresses.
+rtdb-host	rust/crates/host/src/driver.rs	impl HostLifecycle > fn stopped	Supervises one hosted process: its driver, lifecycle and addresses.
+rtdb-host	rust/crates/host/src/driver.rs	struct Addresses	Supervises one hosted process: its driver, lifecycle and addresses.
+rtdb-host	rust/crates/host/src/driver.rs	struct HostDriver	Supervises one hosted process: its driver, lifecycle and addresses.
+rtdb-host	rust/crates/host/src/driver.rs	struct HostLifecycle	Supervises one hosted process: its driver, lifecycle and addresses.
+rtdb-host	rust/crates/host/src/handle.rs	const NOT_SERVED	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl Attachment > fn catalog	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl Attachment > fn name	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl Attachment > fn serving_scope	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl Attachment > fn session	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn attach	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn kill	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn lifecycle	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn server	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn shutdown	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	struct Attachment	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	struct HostHandle	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/health.rs	impl HealthDriver > fn bind	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/host/src/health.rs	impl HealthDriver > fn run	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/host/src/health.rs	impl HealthHandle > fn address	Configures, binds, or stops the host health listener.
@@ -196,6 +198,13 @@ rtdb-host	rust/crates/host/src/health.rs	struct HealthDriver	Configures, binds, 
 rtdb-host	rust/crates/host/src/health.rs	struct HealthHandle	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/host/src/health.rs	use checks::HealthChecks	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/host/src/health.rs	use checks::HealthResponse	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn alive	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn finish_block	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn new	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn ready	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn started	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/host/src/health/checks.rs	struct HealthChecks	Connects host readiness and liveness to the health listener.
+rtdb-host	rust/crates/host/src/health/checks.rs	struct HealthResponse	Connects host readiness and liveness to the health listener.
 rtdb-host	rust/crates/host/src/host_effects.rs	enum LogFormat	Supplies root production effects and parsed host observability config.
 rtdb-host	rust/crates/host/src/host_effects.rs	fn install_logging	Installs the process-wide tracing subscriber at the root boundary.
 rtdb-host	rust/crates/host/src/host_effects.rs	fn process_environment	Reads the process environment at the root boundary.
@@ -205,7 +214,8 @@ rtdb-host	rust/crates/host/src/host_effects.rs	struct ObservabilityConfig	Suppli
 rtdb-host	rust/crates/host/src/lib.rs	mod command	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod config	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod control	Exposes the shared host assembly and lifecycle API to launchers.
-rtdb-host	rust/crates/host/src/lib.rs	mod embedded	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/host/src/lib.rs	mod driver	Exposes hosted process supervision and handles.
+rtdb-host	rust/crates/host/src/lib.rs	mod handle	Exposes hosted process supervision and handles.
 rtdb-host	rust/crates/host/src/lib.rs	mod health	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod host_effects	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod metric_export	Exposes the shared host assembly and lifecycle API to launchers.
@@ -243,13 +253,9 @@ rtdb-host	rust/crates/host/src/process.rs	fn domain_storage	Selects providers or
 rtdb-host	rust/crates/host/src/process.rs	fn join	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	fn run_ingress	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	fn start_node	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	impl RunningNode > fn exit	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	impl RunningNode > fn kill	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	impl RunningNode > fn shutdown	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	struct IngressSettings	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	struct NodeSettings	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	struct PeerCache	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	struct RunningNode	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process_runtime.rs	const WORKER_STACK_BYTES	Supplies the worker stack setting.
 rtdb-host	rust/crates/host/src/prometheus.rs	fn render	Renders registered host metrics for the exporter.
 rtdb-host	rust/crates/host/src/resources.rs	fn domain_segment_keys	Opens the concrete storage, key or ingestion providers for assembly.

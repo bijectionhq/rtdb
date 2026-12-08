@@ -14,7 +14,9 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx::ingest::SourceRuntime;
 use rtdb_cell::registers::Registers;
 use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
-use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, DomainObjects, NodeConfiguration, PeerCacheSettings}};
+use crate::driver::{Addresses, HostDriver, Supervision};
+use crate::handle::{HostHandle, NodeParts};
+use crate::{PlacedOptions, ServerDriver, config::{CloudObjects, DomainObjects, NodeConfiguration, PeerCacheSettings}};
 use rtdb_unit_store::{IoRegion, ObjectStore};
 use rtdb_read_tiers::DiskCache;
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
@@ -205,17 +207,6 @@ pub struct NodeSettings {
     pub history_policy: rtdb_cell::records::HistoryPolicy,
 }
 
-/// A running node. Dropping it does not stop it; call `shutdown` (drain, then stop) or `kill`.
-pub struct RunningNode {
-    pub server: ServerHandle,
-    pub agent: Arc<Agent>,
-    pub lifecycle: Arc<PoolLifecycle>,
-    pub peer_address: SocketAddr,
-    pub client_address: SocketAddr,
-    cancellation: CancellationToken,
-    tasks: JoinSet<Result<()>>,
-}
-
 #[derive(Debug)]
 struct PoolAdapter {
     pool: String,
@@ -282,7 +273,9 @@ impl FlightIngress for PoolFlight {
     }
 }
 
-pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
+/// Assembles a node: its serving engine, storage domain, agent, client front and peer relay, as components of one
+/// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
+pub async fn start_node(mut settings: NodeSettings) -> Result<(HostHandle, HostDriver)> {
     // The storage domain is opened from the configuration as given, before the node's own adjustments below.
     let storage_configuration = settings.configuration.clone();
     // The node's own listeners are reached only through its client front, which terminates client TLS.
@@ -317,7 +310,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     )?));
     let adapter = Arc::new(PoolAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default() });
     let placed = PlacedOptions { adapter_ingress: Some(adapter.clone()), ..Default::default() };
-    let (server, driver) = Box::pin(ServerDriver::open_placed_application(
+    let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed, effects.clone(),
     )).await?;
     let opened = async {
@@ -362,11 +355,12 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let peer_address = peer.local_addr().map_err(io)?;
     let client_address = client.local_addr().map_err(io)?;
     let addr = advertised(peer_address, settings.advertise_host.as_deref())?;
-    let cancellation = CancellationToken::new();
-    let mut tasks = JoinSet::new();
+    let registers = settings.registers.clone();
+    let Supervision { mut driver, commands, lifecycle: host_lifecycle } = HostDriver::supervise();
+    let cancellation = driver.cancellation();
     {
         let cancellation = cancellation.clone();
-        tasks.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
+        driver.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
     }
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;
@@ -380,7 +374,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
                 zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
                 bind, advertise_host: settings.advertise_host.as_deref(),
             };
-            agent_options.peer_cache = join(peer, cancellation.clone(), &mut tasks).await?;
+            agent_options.peer_cache = join(peer, cancellation.clone(), driver.components()).await?;
         }
     }
     let agent = Agent::new(AgentParts {
@@ -393,42 +387,48 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
     agent.bind_pool_acts(&lifecycle_acts);
-    tasks.spawn(driver.run());
-    { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
+    {
+        let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
+        let addresses = Addresses {
+            peer: Some(peer_address), client: Some(client_address), flight: server.addresses().flight_sql,
+            listen: Vec::new(), node: Some(agent.node_id().to_owned()),
+        };
+        let monotonic = Arc::clone(effects.monotonic());
+        driver.ready_with(Box::pin(async move {
+            let peer = peer_address.to_string();
+            loop {
+                let record = registers.control_records().read_member(&pool, &node).await?;
+                if record.is_some_and(|record| record.addr() == peer && !record.draining()) {
+                    return Ok(addresses);
+                }
+                monotonic.sleep(MEMBERSHIP_POLL).await;
+            }
+        }));
+    }
+    // The agent's exit request (drained, certificate expiry, every watchdog fired) stops the node.
+    driver.exit_on(agent.exit());
+    driver.spawn(server_driver.run());
+    { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone() });
-    tasks.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
+    driver.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight, roots_rotated, membership });
-    tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
-    Ok(RunningNode { server, agent, lifecycle, peer_address, client_address, cancellation, tasks })
+    driver.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
+    {
+        let agent = Arc::clone(&agent);
+        driver.drain_with(DRAIN_WITHIN, Box::pin(async move { let _ = agent.mover().drain().await; }));
+    }
+    {
+        let server = server.clone();
+        driver.stop_with(move || server.shutdown());
+    }
+    let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts { server, agent, lifecycle, registers }));
+    Ok((handle, driver))
 }
 
-impl RunningNode {
-    /// `SIGTERM` (OD-SP12): drain within the stop timeout, then stop. Databases still held by then fail over when another node seals them.
-    pub async fn shutdown(mut self) -> Result<()> {
-        let _ = tokio::time::timeout(DRAIN_WITHIN, self.agent.mover().drain()).await;
-        self.stop().await
-    }
-
-    /// Stops serving without releasing: to the cell, this node has died.
-    pub async fn kill(mut self) -> Result<()> { self.stop().await }
-
-    /// Cancelled when the agent needs the process to exit: drained, certificate expiry, or every watchdog fired.
-    pub fn exit(&self) -> CancellationToken { self.agent.exit() }
-
-    async fn stop(&mut self) -> Result<()> {
-        self.cancellation.cancel();
-        self.server.shutdown();
-        let mut failure = None;
-        while let Some(result) = self.tasks.join_next().await {
-            if let Ok(Err(error)) = result && error.category != AnomalyCategory::Interrupted {
-                failure.get_or_insert(error);
-            }
-        }
-        failure.map_or(Ok(()), Err)
-    }
-}
+/// How often a starting node reads its member record until it names the node's peer address.
+const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
 
 pub struct IngressSettings {
     pub wall: Arc<dyn rtdb_effects::WallClock>,

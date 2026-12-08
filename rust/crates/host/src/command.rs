@@ -1,5 +1,5 @@
 //! The arguments of `rtdb`'s commands, and the node they start: the `node` command's assembly, shared by the
-//! binary and by a host process that embeds a node (`embedded`).
+//! binary and by a host process that embeds a node (`rtdb-ffi`, through `handle::HostHandle::attach`).
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -20,10 +20,11 @@ use crate::config::NodeConfiguration;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch;
 use tokio_rustls::rustls;
-use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
-use crate::process::{self, NodeSettings, RunningNode};
+use crate::driver::HostDriver;
+use crate::handle::HostHandle;
+use crate::process::{self, NodeSettings};
 
 pub const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb --build-info\n\
@@ -72,27 +73,9 @@ the IP of --peer or --listen; 0 picks a free port) unless the configuration sets
 
 const IDENTITY_FLAGS: &[&str] = &["trust", "identity-url", "certificate", "private-key"];
 
-/// A node started from `rtdb node`'s arguments, and the certificate renewal it holds while it runs.
-pub struct StartedNode {
-    pub running: RunningNode,
-    pub registers: Registers,
-    _renewal: Option<rtdb_identity::Renewal>,
-}
-
-impl StartedNode {
-    /// Drains within the stop timeout, then stops ([`RunningNode::shutdown`]).
-    pub async fn shutdown(self) -> Result<()> { self.running.shutdown().await }
-
-    /// Stops serving without releasing ([`RunningNode::kill`]).
-    pub async fn kill(self) -> Result<()> { self.running.kill().await }
-
-    /// Cancelled when the agent needs the node to stop ([`RunningNode::exit`]).
-    pub fn exit(&self) -> CancellationToken { self.running.exit() }
-}
-
 /// Starts the node `arguments` describe, serving `configuration` (read with [`configuration`]): the agent, the relay
 /// and the serving engine.
-pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration, effects: rtdb_effects::Effects) -> Result<StartedNode> {
+pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration, effects: rtdb_effects::Effects) -> Result<(HostHandle, HostDriver)> {
     let (identity, standing, renewal) = identity(arguments, &effects).await?;
     let store = register_store(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
     let registers = Registers::new(Arc::clone(&store));
@@ -106,10 +89,6 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let credentials: Arc<dyn rtdb_keys::secret_vault::SecretVault> = Arc::new(crate::domain_source_credentials(settings).await?);
     let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, keeper_zones(arguments)?,
         crate::domain_segment_keys(settings).await?, &effects).await?;
-    {
-        let logs = Arc::clone(&logs);
-        tokio::spawn(async move { logs.run_keepers(CancellationToken::new()).await });
-    }
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
     if let Some(renewal) = &renewal {
@@ -152,9 +131,9 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let client_tls = client_tls(arguments.required("tls-certificate")?, &tls_key)?;
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
     let sources = crate::source_kinds(&credentials, &effects);
-    let running = process::start_node(NodeSettings {
+    let (handle, mut driver) = process::start_node(NodeSettings {
         effects,
-        identity, registers: registers.clone(), logs: logs.lifecycle_logs(), heads, standing, configuration,
+        identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration,
         allocation_limit_bytes, memory,
         peer, client, client_tls,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
@@ -164,7 +143,14 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         sources,
         agent, history_policy,
     }).await?;
-    Ok(StartedNode { running, registers, _renewal: renewal })
+    {
+        let (logs, cancellation) = (Arc::clone(&logs), driver.cancellation());
+        driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
+    }
+    if let Some(renewal) = renewal {
+        driver.hold(renewal);
+    }
+    Ok((handle, driver))
 }
 
 pub async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {

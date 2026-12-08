@@ -1,7 +1,8 @@
 use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_host::{command::{self, Arguments}, embedded::EmbeddedNode};
+use rtdb_host::command::{self, Arguments};
+use rtdb_host::handle::{Attachment, HostHandle};
 use rtdb_host::ServerHandle;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::runtime::Runtime;
@@ -17,7 +18,9 @@ pub(crate) struct EmbeddedRegion {
     name: String,
     catalog: String,
     runtime: Runtime,
-    node: Mutex<Option<EmbeddedNode>>,
+    handle: HostHandle,
+    /// The attached database and the node's running driver, until closed.
+    node: Mutex<Option<(Attachment, tokio::task::JoinHandle<Result<()>>)>>,
     admission: Admission,
     _reservation: Arc<MemoryReservation>,
 }
@@ -32,23 +35,40 @@ impl EmbeddedRegion {
         let arguments = node_arguments(arguments, memory_bytes)?;
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
         let name = name.to_owned();
-        let node = Self::run_on(&runtime, move || async move {
+        let (handle, attachment, driver) = Self::run_on(&runtime, move || async move {
             let effects = rtdb_effects::system::effects();
             let configuration = command::configuration(&arguments, "peer", effects.wall().as_ref())?;
-            EmbeddedNode::open(&arguments, configuration, &name, effects).await
+            let (handle, driver) = command::start_node(&arguments, configuration, effects).await?;
+            let driver = tokio::spawn(driver.run());
+            match handle.attach(&name).await {
+                Ok(attachment) => Ok((handle, attachment, driver)),
+                Err(error) => {
+                    handle.kill();
+                    let _ = driver.await;
+                    Err(error)
+                }
+            }
         })?;
-        let server = node.server().clone();
+        let server = attachment.session().clone();
         let reservation = match server.node().memory().reserve(std::mem::size_of::<Self>() + 8192) {
             Ok(reservation) => reservation,
-            Err(error) => { let _ = Self::run_on(&runtime, move || node.shutdown()); return Err(error); }
+            Err(error) => {
+                drop(attachment);
+                handle.shutdown();
+                let _ = runtime.block_on(driver);
+                return Err(error);
+            }
         };
-        let (name, catalog) = (node.name().to_owned(), node.catalog().to_owned());
-        Ok(Arc::new(Self { server, name, catalog, runtime, node: Mutex::new(Some(node)), admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) }, _reservation: reservation }))
+        let (name, catalog) = (attachment.name().to_owned(), attachment.catalog().to_owned());
+        Ok(Arc::new(Self {
+            server, name, catalog, runtime, handle, node: Mutex::new(Some((attachment, driver))),
+            admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) }, _reservation: reservation,
+        }))
     }
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { self.server.node().memory() }
     pub(crate) fn serving_scope_json(&self) -> Result<Vec<u8>> {
         let node = self.node.lock();
-        let scope = node.as_ref().ok_or_else(super::closed)?.serving_scope();
+        let scope = node.as_ref().ok_or_else(super::closed)?.0.serving_scope();
         serde_json::to_vec(scope).map_err(|error| Anomaly::fault("rtdb.ffi/serving-scope", error.to_string()))
     }
     /// The catalog name a session opens `name` under: only the attached database is served.
@@ -91,8 +111,10 @@ impl EmbeddedRegion {
         self.admission.closing.store(true, Ordering::Release);
         self.server.node().shutdown();
         let _drained = self.admission.calls.write();
-        if let Some(node) = self.node.lock().take() {
-            self.run(move || node.shutdown())?;
+        if let Some((attachment, driver)) = self.node.lock().take() {
+            drop(attachment);
+            self.handle.shutdown();
+            self.run(move || async move { driver.await.map_err(|error| Anomaly::fault("rtdb.ffi/task", error.to_string()))? })?;
         }
         Ok(())
     }
