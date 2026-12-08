@@ -785,7 +785,7 @@ impl Home {
             match appended {
                 Ok((HomeAppended { seal, upper }, records, value, sealed)) => {
                     self.count_appended(slots.iter().zip(records.iter()).map(|((_, lsn), sections)| {
-                        (ShardId::HOME, lsn.0, super::flush::frame_bytes(&Record::Beacon, sections))
+                        (ShardId::HOME, lsn.0, super::flush::frame_bytes(&Record::Beacon, sections), true)
                     }));
                     for ((version, lsn), sections) in slots.iter().zip(records) {
                         state.forwarded.entry(ShardId::HOME).or_default()
@@ -933,11 +933,12 @@ impl Home {
     /// Enters in the trim ledger, if one counts this home's log, each frame appended: its stream's shard (home for
     /// control frames and the endings it appends on a participant's behalf), its log position and its bytes. Counted,
     /// never refused (SHARD-v1 §8 "Trim, stage 1").
-    fn count_appended(&self, frames: impl IntoIterator<Item = (ShardId, u64, u64)>) {
+    fn count_appended(&self, frames: impl IntoIterator<Item = (ShardId, u64, u64, bool)>) {
         let Some(ledger) = self.ledger.lock().unwrap_or_else(|error| error.into_inner()).clone() else { return };
         let mut ledger = ledger.lock().unwrap_or_else(|error| error.into_inner());
-        for (shard, lsn, bytes) in frames {
-            ledger.appended(shard, rtdb_value::coord::Lsn(lsn), bytes);
+        for (shard, lsn, bytes, control) in frames {
+            let lsn = rtdb_value::coord::Lsn(lsn);
+            if control { ledger.control_appended(shard, lsn, bytes) } else { ledger.appended(shard, lsn, bytes) }
         }
     }
 
@@ -1160,7 +1161,8 @@ impl Home {
             Ok(appended) => {
                 self.count_appended(frames.iter().enumerate().map(|(offset, (_, index, record, sections))| {
                     let shard = if behalf[*index] { ShardId::HOME } else { accepted[*index].0.shard };
-                    (shard, first.0 + offset as u64, super::flush::frame_bytes(record, sections))
+                    let control = shard == ShardId::HOME && (matches!(record, Record::Shard(_)) || ships_to_shards(record, sections));
+                    (shard, first.0 + offset as u64, super::flush::frame_bytes(record, sections), control)
                 }));
                 appended
             }

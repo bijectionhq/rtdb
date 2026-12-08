@@ -3024,6 +3024,8 @@ async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
         writer.shard_enforce_trim().await.unwrap();
         let above = writer.sharded().unwrap().trim().ledger().above();
         assert!(above <= 2 * u + control + one_frame, "round {key}: {above} bytes above the trim point");
+        assert!(writer.sharded().unwrap().trim().ledger().control_frames() <= crate::multi::shard::CONTROL_FRAMES_PER_ROUND,
+            "round {key}: control frames per round stay within the bound");
         let (retained, _) = retained_home_bytes(&writer, 2).await;
         assert!(retained <= 2 * u + control + rollover + one_frame, "round {key}: home's segments retain {retained} bytes");
     }

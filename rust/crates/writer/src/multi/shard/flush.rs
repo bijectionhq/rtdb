@@ -42,12 +42,14 @@ pub struct TrimLedger {
     roots: BTreeMap<ShardId, Lsn>,
     /// Every frame at or above the trim point: its shard and its bytes.
     frames: BTreeMap<Lsn, (ShardId, u64)>,
+    /// The control frames home appended since the last flush round ended ([`Self::control_appended`]).
+    control: u64,
 }
 
 impl TrimLedger {
     /// The ledger of a log whose next append lands at `tail`, every shard's `U` being `unpublished`.
     pub fn new(unpublished: u64, tail: Lsn) -> Self {
-        Self { unpublished, tail, roots: BTreeMap::new(), frames: BTreeMap::new() }
+        Self { unpublished, tail, roots: BTreeMap::new(), frames: BTreeMap::new(), control: 0 }
     }
 
     /// Records that `shard`'s newest root covers the log through `through`. A root never moves back.
@@ -121,6 +123,24 @@ impl TrimLedger {
             .with_context("shard", shard.0.into()))
     }
 
+    /// Records a control frame home appended ([`CONTROL_FRAMES_PER_ROUND`]): a frame of `shard` as [`Self::appended`]
+    /// records one, and one more of the round's control frames, which are counted and never refused.
+    pub fn control_appended(&mut self, shard: ShardId, lsn: Lsn, bytes: u64) {
+        self.appended(shard, lsn, bytes);
+        self.control = self.control.saturating_add(1);
+    }
+
+    /// The control frames home appended since the last round ended.
+    pub fn control_frames(&self) -> u64 { self.control }
+
+    /// Whether the round's control frames reached [`CONTROL_FRAMES_PER_ROUND`]: home flushes and publishes its root, so
+    /// the round ends and the count starts again. This is what keeps control frames within the bound the log above the
+    /// trim point is held to, since they are never refused.
+    pub fn control_due(&self) -> bool { self.control >= CONTROL_FRAMES_PER_ROUND }
+
+    /// Ends a flush round: the control frames counted so far, and the root group the round appended, are the round's.
+    pub fn end_round(&mut self) { self.control = 0; }
+
     /// Forgets every frame below the trim point and returns it: home's log may be trimmed below it.
     pub fn trim(&mut self) -> Lsn {
         let point = self.trim_point();
@@ -143,7 +163,9 @@ pub struct TrimGate {
 /// flushed table, a `SketchesDropped`, a `Beacon` and the `RootPublish`), the global records and the `recover_lost`
 /// marker a round may carry, and the endings home appends for a participant. Home's control frames are counted in the
 /// ledger and never refused, since a round needs them to make progress, so the log above the trim point stays within `2U`
-/// plus this many frames of the largest size, and one segment's rollover. Sixteen covers a round's root group over a
+/// plus this many frames of the largest size, and one segment's rollover. The bound is checked, not assumed:
+/// [`TrimLedger::control_due`] asks home's flush once a round's control frames reach it ([`Sharded::must_flush`]), and
+/// the flush ends the round ([`TrimGate::trim`]), so a round holds this many plus what lands before the flush runs. Sixteen covers a round's root group over a
 /// handful of tables with the few records and endings that accompany it.
 pub const CONTROL_FRAMES_PER_ROUND: u64 = 16;
 
@@ -175,7 +197,14 @@ impl TrimGate {
     pub fn must_flush(&self) -> Vec<ShardId> { self.lock().must_flush() }
 
     /// Forgets every frame below the trim point and returns it ([`TrimLedger::trim`]): the log may be trimmed below it.
-    pub fn trim(&self) -> Lsn { self.lock().trim() }
+    pub fn trim(&self) -> Lsn {
+        let mut ledger = self.lock();
+        ledger.end_round();
+        ledger.trim()
+    }
+
+    /// Whether the round's control frames reached [`CONTROL_FRAMES_PER_ROUND`] ([`TrimLedger::control_due`]).
+    pub fn control_due(&self) -> bool { self.lock().control_due() }
 
     /// Flushes every writer in `writers` whose own frames above its root exceed `U`, through its applied version, and
     /// records each new root; returns them. Then home's log may be trimmed below [`TrimLedger::trim`].
@@ -319,6 +348,38 @@ mod tests {
         }
         assert_eq!(ledger.trim(), Lsn(lsn), "the round after the laggard flushed trims to the tail");
         assert_eq!(ledger.above(), 0, "nothing stays above the trim point once every shard is rooted at the tail");
+    }
+
+    /// Home's control frames are counted and never refused, and a round that holds [`CONTROL_FRAMES_PER_ROUND`] of them
+    /// asks home's flush, whose trim ends the round: no round holds more than the constant while the flush is run when
+    /// asked, the root group the flush appends included.
+    #[test]
+    fn control_frames_per_round_stay_within_the_constant_when_the_asked_flush_runs() {
+        let mut ledger = TrimLedger::new(1 << 20, Lsn(1));
+        ledger.rooted(ShardId::HOME, Lsn(0));
+        let mut lsn = 1;
+        let mut rounds = 0;
+        for step in 0..200u64 {
+            // A mix of home's control frames: global records, a lost marker, endings on a participant's behalf.
+            ledger.control_appended(ShardId::HOME, Lsn(lsn), 10 + step % 3);
+            lsn += 1;
+            assert!(ledger.admit(ShardId::HOME).is_ok(), "control frames are never refused");
+            if ledger.control_due() {
+                assert_eq!(ledger.control_frames(), CONTROL_FRAMES_PER_ROUND, "the flush is asked at the bound");
+                // The flush's root group: counted as control frames too, then the trim ends the round.
+                for _ in 0..3 {
+                    ledger.control_appended(ShardId::HOME, Lsn(lsn), 10);
+                    lsn += 1;
+                }
+                ledger.rooted(ShardId::HOME, Lsn(lsn - 1));
+                assert!(ledger.control_frames() <= CONTROL_FRAMES_PER_ROUND + 3);
+                ledger.end_round();
+                ledger.trim();
+                rounds += 1;
+            }
+            assert!(ledger.control_frames() <= CONTROL_FRAMES_PER_ROUND, "step {step}: {} control frames", ledger.control_frames());
+        }
+        assert!(rounds > 0, "a long run of control frames asks flush rounds");
     }
 
     #[test]

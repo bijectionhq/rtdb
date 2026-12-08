@@ -372,6 +372,9 @@ impl Sharded {
     /// frames above its root exceed `U` (§8 "Trim, stage 2").
     fn must_flush(&self) -> Vec<ShardId> {
         let mut due = self.trim.must_flush();
+        if self.trim.control_due() && !due.contains(&ShardId::HOME) {
+            due.push(ShardId::HOME);
+        }
         for (shard, (_, gate)) in &self.own_ports {
             if !gate.must_flush().is_empty() && !due.contains(shard) {
                 due.push(*shard);

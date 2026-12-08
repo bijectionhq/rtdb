@@ -1748,6 +1748,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
 
+    def test_control_frames_per_round_stay_within_control_frames_per_round(self):
+        shell = "home-trim"
+        law = "control frames per round stay within CONTROL_FRAMES_PER_ROUND"
+        for suffix, original, replacement in (
+            (": the ledger asks a flush at the bound",
+             "pub fn control_due(&self) -> bool { self.control >= CONTROL_FRAMES_PER_ROUND }",
+             "pub fn control_due(&self) -> bool { self.control >= 2 * CONTROL_FRAMES_PER_ROUND }"),
+            (": a control frame is one of the round",
+             "self.control = self.control.saturating_add(1);", "self.control = self.control.saturating_add(0);"),
+            (": the round ends at the trim", "let mut ledger = self.lock();\n        ledger.end_round();\n", "let mut ledger = self.lock();\n"),
+            (": a full round asks home's flush",
+             "if self.trim.control_due() && !due.contains(&ShardId::HOME) {", "if false && !due.contains(&ShardId::HOME) {"),
+            (": home counts a control frame as one",
+             "if control { ledger.control_appended(shard, lsn, bytes) } else", "if false { ledger.control_appended(shard, lsn, bytes) } else"),
+        ):
+            self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
+        self.check_rejected_replacements(
+            shell, "every frame on home's shared log is counted by the trim ledger: a group's frames, its global records, markers and endings on a participant's behalf included",
+            "let control = shard == ShardId::HOME && (matches!(record, Record::Shard(_)) || ships_to_shards(record, sections));",
+            ("let control = false;",))
+
     def test_home_s_checkpoint_sits_at_its_root_group_s_committed_batch_end(self):
         shell = "home-trim"
         law = "home's checkpoint sits at its root group's committed batch end"
