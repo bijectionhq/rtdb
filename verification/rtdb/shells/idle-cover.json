@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a marker raises no content, on the append and on the lost-append path, and a stream lags while its head is below content": "if\\s*rtdb_fold_persisted::sections::is_idle_marker\\(record,\\s*sections\\)\\s*\\{\\s*state\\.mark\\(\\*version\\);\\s*\\}\\s*else\\s*\\{\\s*state\\.content\\s*=\\s*state\\.content\\.max\\(\\*version\\);\\s*\\}[\\s\\S]*?if\\s*rtdb_fold_persisted::sections::is_idle_marker\\(\\&record,\\s*\\&sections\\)\\s*\\{\\s*state\\.mark\\(version\\);\\s*\\}\\s*else\\s*\\{\\s*state\\.content\\s*=\\s*state\\.content\\.max\\(version\\);\\s*\\}\\s*state\\.streams\\.insert\\(shard,\\s*version\\);[\\s\\S]*?fn\\s*lags\\(\\&self,\\s*shard:\\s*ShardId\\)\\s*\\->\\s*bool\\s*\\{\\s*let\\s*state\\s*=\\s*self\\.lock\\(\\);\\s*state\\.streams\\.get\\(\\&shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)\\s*<\\s*state\\.content\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "an idle writer marks its stream when it lags or its outcome is unknown, at a fresh grant after catching up": "pub\\s*async\\s*fn\\s*mark_idle\\(\\&mut\\s*self\\)\\s*\\->\\s*Result<bool>\\s*\\{\\s*if\\s*self\\.fenced\\(\\)\\s*\\{\\s*return\\s*Ok\\(false\\);\\s*\\}\\s*let\\s*uncertain\\s*=\\s*self\\.uncertain;\\s*if\\s*!\\(uncertain\\s*\\|\\|\\s*self\\.port\\.lags\\(self\\.shard\\)\\)\\s*\\{\\s*return\\s*Ok\\(false\\);\\s*\\}\\s*self\\.append_idle_marker\\(\\)\\.await\\?;[\\s\\S]*?async\\s*fn\\s*append_control_frame\\(\\&mut\\s*self,\\s*record:\\s*Record,\\s*sections:\\s*rtdb_history::Entry\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{[\\s\\S]*?if\\s*self\\.uncertain\\s*\\{\\s*self\\.catch_up\\(\\)\\.await\\?;\\s*\\}[\\s\\S]*?let\\s*granted\\s*=\\s*self\\.port\\.grant\\(ask\\)\\.await\\?;\\s*self\\.take_granted\\(\\&granted\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/lane.rs"
+      ],
+      "require": {
+        "every idle lane covers its stream once per IDLE_MARK": "pub\\s*const\\s*IDLE_MARK:\\s*Duration\\s*=\\s*Duration::from_millis\\(100\\);[\\s\\S]*?let\\s*mut\\s*cover_due\\s*=\\s*tokio::time::interval\\(IDLE_MARK\\);[\\s\\S]*?_\\s*=\\s*cover_due\\.tick\\(\\)\\s*=>\\s*\\{\\s*cover\\(\\&mut\\s*writer\\)\\.await;\\s*continue;\\s*\\}[\\s\\S]*?async\\s*fn\\s*cover\\(writer:\\s*\\&mut\\s*ShardWriter\\)\\s*\\{\\s*if\\s*let\\s*Err\\(error\\)\\s*=\\s*writer\\.mark_idle\\(\\)\\.await\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi.rs"
+      ],
+      "require": {
+        "a follower folds every shard through the same log prefix its stream heads are read from": "let\\s*\\(end,\\s*home\\)\\s*=\\s*\\(state\\.head,\\s*state\\.transactions\\.head\\(\\)\\.clone\\(\\)\\);\\s*//[\\s\\S]*?let\\s*streamed:\\s*std::collections::BTreeMap<u32,\\s*Version>\\s*=\\s*state\\.streams\\.heads\\(\\)\\.collect\\(\\);[\\s\\S]*?Some\\(previous\\)\\s*=>\\s*Committed::read_through\\(\\&self\\.db_log,\\s*\\&self\\.catalogs,\\s*retention,\\s*end,\\s*Some\\(previous\\)\\)\\.await,\\s*None\\s*=>\\s*Committed::open_shard\\(\\&self\\.db_log,\\s*\\&self\\.catalogs,\\s*retention,\\s*end,\\s*\\&home,\\s*shard\\)\\.await,[\\s\\S]*?Ok\\(_\\)\\s*=>\\s*Committed::open_shard\\(\\&self\\.db_log,\\s*\\&self\\.catalogs,\\s*retention,\\s*end,\\s*\\&home,\\s*shard\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/sharded_read.rs"
+      ],
+      "require": {
+        "a follower part is complete through its own fold or its stream's last version, and a read across shards through the lowest": "pub\\s*fn\\s*complete_through\\(\\&self\\)\\s*\\->\\s*u64\\s*\\{\\s*self\\.head\\.cut\\(\\)\\.basis\\.position\\(\\)\\.max\\(self\\.streamed\\)\\s*\\}[\\s\\S]*?let\\s*complete\\s*=\\s*parts\\.iter\\(\\)\\.map\\(FollowerPart::complete_through\\)\\.min\\(\\)"
+      }
+    }
+  ]
+}

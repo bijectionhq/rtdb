@@ -2074,6 +2074,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_an_idle_shard_s_marker_covers_its_stream_for_a_follower(self):
+        shell = "idle-cover"
+        content = "a marker raises no content, on the append and on the lost-append path, and a stream lags while its head is below content"
+        marks = "an idle writer marks its stream when it lags or its outcome is unknown, at a fresh grant after catching up"
+        caught = "if self.uncertain {\n            self.catch_up().await?;\n        }\n        let floor = (self.clock)();"
+        for law, original, replacement in (
+            (content, "state.mark(version);", "state.content = state.content.max(version);"),
+            (content, "state.mark(*version);", "state.content = state.content.max(*version);"),
+            (content, "unwrap_or(Version(0)) < state.content", "unwrap_or(Version(0)) < Version(0)"),
+            (marks, "if !(uncertain || self.port.lags(self.shard)) {", "if !uncertain {"),
+            (marks, caught, "let floor = (self.clock)();"),
+            ("every idle lane covers its stream once per IDLE_MARK", "cover(&mut writer).await;\n                continue;", "continue;"),
+            ("a follower folds every shard through the same log prefix its stream heads are read from",
+             "retention, end, Some(previous)", "retention, previous.head, Some(previous)"),
+            ("a follower part is complete through its own fold or its stream's last version, and a read across shards through the lowest",
+             "map(FollowerPart::complete_through).min()", "map(FollowerPart::complete_through).max()"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_global_record_gate_holds_for_other_shards_and_never_for_home(self):
         shell = "global-gate"
         grant_wait = ("                let held = state.slots.holds(ask.shard);\n"
