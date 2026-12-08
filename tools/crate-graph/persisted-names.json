@@ -3,14 +3,14 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:c9ae4b991d6cd433f39ffe3b2ec7b4898d1a875c0f95f430cd582dc3db2ce43a",
+   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogPublish",
-   "schema_id": "proto:1fa792ba0b2d99526fd17a09b7d1a706d7b0c6bb0ad8e2194068513c22a3a679",
+   "schema_id": "proto:d4a3c0afb9eaa60354d8284d41853372103ed4ab079e9cc8021ac13752da947a",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CatalogPublish"
   },
@@ -38,35 +38,35 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:c9ae4b991d6cd433f39ffe3b2ec7b4898d1a875c0f95f430cd582dc3db2ce43a",
+   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
    "ancestors": [],
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:c9ae4b991d6cd433f39ffe3b2ec7b4898d1a875c0f95f430cd582dc3db2ce43a",
+   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FlushCut": {
    "crate": "rtdb-fold-persisted",
    "type": "FlushCut",
-   "schema_id": "proto:1fa792ba0b2d99526fd17a09b7d1a706d7b0c6bb0ad8e2194068513c22a3a679",
+   "schema_id": "proto:d4a3c0afb9eaa60354d8284d41853372103ed4ab079e9cc8021ac13752da947a",
    "ancestors": [],
    "proto_scope": "rtdb.fold.FlushCut"
   },
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:c9ae4b991d6cd433f39ffe3b2ec7b4898d1a875c0f95f430cd582dc3db2ce43a",
+   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
    "ancestors": [],
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:c9ae4b991d6cd433f39ffe3b2ec7b4898d1a875c0f95f430cd582dc3db2ce43a",
+   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
    "ancestors": [],
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
@@ -108,7 +108,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:c9ae4b991d6cd433f39ffe3b2ec7b4898d1a875c0f95f430cd582dc3db2ce43a",
+   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
    "ancestors": [],
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
@@ -129,28 +129,28 @@
   "rtdb.fold.Removed": {
    "crate": "rtdb-fold-persisted",
    "type": "Removed",
-   "schema_id": "proto:1fa792ba0b2d99526fd17a09b7d1a706d7b0c6bb0ad8e2194068513c22a3a679",
+   "schema_id": "proto:d4a3c0afb9eaa60354d8284d41853372103ed4ab079e9cc8021ac13752da947a",
    "ancestors": [],
    "proto_scope": "rtdb.fold.Removed"
   },
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:c9ae4b991d6cd433f39ffe3b2ec7b4898d1a875c0f95f430cd582dc3db2ce43a",
+   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
    "ancestors": [],
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "RootPublish",
-   "schema_id": "proto:1fa792ba0b2d99526fd17a09b7d1a706d7b0c6bb0ad8e2194068513c22a3a679",
+   "schema_id": "proto:d4a3c0afb9eaa60354d8284d41853372103ed4ab079e9cc8021ac13752da947a",
    "ancestors": [],
    "proto_scope": "rtdb.fold.RootPublish"
   },
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:038a1ef0294c408e53635490a6d2ece306f5ac95db0bd17639918e51f337bf41",
+   "schema_id": "proto:8b3b4c7a3b0cec7a29f583aeb2a2c26788f364b405c87e565812624725085b3e",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
@@ -164,14 +164,14 @@
   "rtdb.fold.SketchesDropped": {
    "crate": "rtdb-fold-persisted",
    "type": "SketchesDropped",
-   "schema_id": "proto:1fa792ba0b2d99526fd17a09b7d1a706d7b0c6bb0ad8e2194068513c22a3a679",
+   "schema_id": "proto:d4a3c0afb9eaa60354d8284d41853372103ed4ab079e9cc8021ac13752da947a",
    "ancestors": [],
    "proto_scope": "rtdb.fold.SketchesDropped"
   },
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:038a1ef0294c408e53635490a6d2ece306f5ac95db0bd17639918e51f337bf41",
+   "schema_id": "proto:8b3b4c7a3b0cec7a29f583aeb2a2c26788f364b405c87e565812624725085b3e",
    "ancestors": [],
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
@@ -3309,14 +3309,11 @@
    "rtdb.fold.catalog.TrieDetails.data_file_size=3",
    "rtdb.fold.catalog.TrieDetails.garbage_as_of=6",
    "rtdb.fold.catalog.TrieDetails.metadata_file_size=1003",
-   "rtdb.fold.catalog.TrieDetails.published_files=1001",
    "rtdb.fold.catalog.TrieDetails.run_index=1004",
    "rtdb.fold.catalog.TrieDetails.table_name=1",
    "rtdb.fold.catalog.TrieDetails.trie_key=2",
    "rtdb.fold.catalog.TrieDetails.trie_metadata=4",
    "rtdb.fold.catalog.TrieDetails.trie_state=5",
-   "rtdb.fold.catalog.TrieFileVersions.data=1",
-   "rtdb.fold.catalog.TrieFileVersions.metadata=2",
    "rtdb.format.cols.ColumnMeta.hll=2",
    "rtdb.format.cols.ColumnMeta.type=1",
    "rtdb.format.cols.Date.unit=1",
@@ -4654,7 +4651,6 @@
    "rtdb.fold.catalog.Publication.Summary",
    "rtdb.fold.catalog.Publication.Tail",
    "rtdb.fold.catalog.TrieDetails",
-   "rtdb.fold.catalog.TrieFileVersions",
    "rtdb.format.cols.ColumnMeta",
    "rtdb.format.cols.Date",
    "rtdb.format.cols.Decimal",
@@ -9736,6 +9732,14 @@
     "error.code rtdb.shard/batch-too-large"
    ],
    "reason": "SHARD-v2 \u00a72: the shared-log trim and its batch bound are deleted"
+  },
+  {
+   "names": [
+    "proto.field rtdb.fold.catalog.TrieFileVersions.data=1",
+    "proto.field rtdb.fold.catalog.TrieFileVersions.metadata=2",
+    "proto.message rtdb.fold.catalog.TrieFileVersions"
+   ],
+   "reason": "lx-tidy-2, Pass L \u00a73.1/\u00a73.2 with lx-tidy (versioned scans deleted): the catalog's per-trie provider file versions (rtdb.fold.catalog.TrieFileVersions, TrieDetails.published_files=1001, now reserved) had no reader and no producer that set them; the message is deleted (no production data)"
   }
  ]
 }

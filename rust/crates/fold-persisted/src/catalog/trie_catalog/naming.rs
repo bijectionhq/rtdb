@@ -40,7 +40,6 @@ impl TrieCatalog {
                     }
                     if shard.level > 0 {
                         trie.key = trie.key.clone().with_epoch(files_epoch);
-                        trie.published_files = None;
                     }
                     trie.artefacts.clear();
                 }

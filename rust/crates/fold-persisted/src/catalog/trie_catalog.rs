@@ -24,8 +24,6 @@ pub struct CatalogTrie {
     /// Files derived from this trie's data file; a published trie may hold several of one definition version, told apart
     /// by their object names.
     pub artefacts: Vec<trie_pb::ArtefactRecord>,
-    /// The provider's version for each file at publication, retained when the trie becomes garbage.
-    pub published_files: Option<catalog_pb::TrieFileVersions>,
     pub metadata_file_size: Option<u64>,
     pub run_index: Option<RunIndexRef>,
     pub objects: TrieObjects,
@@ -94,7 +92,7 @@ impl CatalogTrie {
     pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<trie_pb::TrieMetadata>) -> Result<Self> {
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
         Ok(Self { key, data_file_size, metadata, state: TrieState::Nascent, artefacts: Vec::new(),
-            published_files: None, metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None })
+            metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None })
     }
 
     /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with: its files are
@@ -120,7 +118,7 @@ impl CatalogTrie {
         let iids = descriptor.summary.as_ref().map(catalog_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
             state: TrieState::Live, artefacts: descriptor.artefacts.iter().filter_map(|file| file.metadata.clone()).collect(),
-            published_files: None, metadata_file_size, run_index, objects, first: None, fork_cap: None, iids })
+            metadata_file_size, run_index, objects, first: None, fork_cap: None, iids })
     }
 
     /// This trie with the lowest position whose rows it holds.
@@ -213,7 +211,7 @@ impl CatalogTrie {
         catalog_pb::TrieDetails {
             table_name: Some(table.schema_and_table()), trie_key: Some(self.key.to_string()),
             data_file_size: Some(self.data_file_size), trie_metadata: self.metadata.clone(),
-            trie_state: Some(state), garbage_as_of: None, artefacts: self.artefacts.clone(), published_files: self.published_files.clone(),
+            trie_state: Some(state), garbage_as_of: None, artefacts: self.artefacts.clone(),
             metadata_file_size: self.metadata_file_size, run_index: self.run_index.map(Into::into),
         }
     }
@@ -756,7 +754,6 @@ impl TryFrom<&catalog_pb::TrieDetails> for CatalogTrie {
         }
         Ok(Self {
             key, data_file_size, metadata: value.trie_metadata.clone(), state, artefacts: value.artefacts.clone(),
-            published_files: value.published_files.clone(),
             metadata_file_size, run_index, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None,
         })
     }
