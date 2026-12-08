@@ -123,6 +123,24 @@ impl TrimLedger {
             .with_context("shard", shard.0.into()))
     }
 
+    /// Whether home admits a batch of `shard` of `bytes` bytes: [`Self::admit`], and a batch that does not fit is
+    /// refused too, the log above the trim point plus its own bytes passing `2U`, unless nothing is above the trim point
+    /// or the batch is home's or the laggard's. So an oversized batch does not overshoot `2U` by its own size while
+    /// anything waits above the trim point, and it is not refused for good: it fits, or finds nothing above the trim point,
+    /// once the laggard's flush lands and the log is trimmed, and is retried then, as the refusal says. The overshoot
+    /// left is one batch: the one admitted over an empty log, and the laggard's.
+    pub fn admit_batch(&self, shard: ShardId, bytes: u64) -> Result<()> {
+        self.admit(shard)?;
+        if shard == ShardId::HOME || self.laggard() == Some(shard) || self.above() == 0
+            || self.above().saturating_add(bytes) <= self.unpublished.saturating_mul(2)
+        {
+            return Ok(());
+        }
+        Err(WritePressure::UnpublishedBytes.into_anomaly_with(
+            "the batch does not fit in the 2U that home's shared log may hold above the trim point; retry once the lagging shard's flush lands")
+            .with_context("shard", shard.0.into()))
+    }
+
     /// Records a control frame home appended ([`CONTROL_FRAMES_PER_ROUND`]): a frame of `shard` as [`Self::appended`]
     /// records one, and one more of the round's control frames, which are counted and never refused.
     pub fn control_appended(&mut self, shard: ShardId, lsn: Lsn, bytes: u64) {
@@ -176,6 +194,11 @@ pub const CONTROL_FRAMES_PER_ROUND: u64 = 16;
 /// round reaches [`CONTROL_FRAMES_PER_ROUND`] still lands, so a round holds at most
 /// `CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES` control frames before the flush the round asked ends it.
 pub const MAX_GROUP_FRAMES: u64 = super::home::GROUP_FRAMES as u64;
+
+/// The bytes a batch counts in the ledger: its frames' ([`frame_bytes`]).
+pub(super) fn batch_bytes(batch: &FrameBatch) -> u64 {
+    batch.frames.iter().map(|frame| frame_bytes(&frame.record, &frame.sections)).sum()
+}
 
 /// The bytes a frame of `record` and `sections` counts in the ledger: the larger of its two encodings.
 pub(super) fn frame_bytes(record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry) -> u64 {
@@ -241,7 +264,7 @@ impl ShardPort for TrimGate {
         if batch.frames.is_empty() {
             return self.port.submit(batch).await;
         }
-        if let Err(error) = self.lock().admit(batch.shard) {
+        if let Err(error) = self.lock().admit_batch(batch.shard, batch_bytes(&batch)) {
             let mut released = batch.released.clone();
             released.extend(batch.frames.iter().map(|frame| frame.version));
             let release = FrameBatch { frames: Vec::new(), released, ..batch };
@@ -388,6 +411,32 @@ mod tests {
             assert!(ledger.control_frames() <= CONTROL_FRAMES_PER_ROUND, "step {step}: {} control frames", ledger.control_frames());
         }
         assert!(rounds > 0, "a long run of control frames asks flush rounds");
+    }
+
+    /// A batch counts its own bytes against `2U`: past it, while anything is above the trim point, a shard's batch that
+    /// does not fit is refused, and an oversized one is admitted once nothing is above the trim point, so it is never
+    /// refused for good.
+    #[test]
+    fn an_oversized_batch_is_refused_while_the_log_holds_frames_and_admitted_over_an_empty_one() {
+        let mut ledger = TrimLedger::new(100, Lsn(1));
+        for shard in [ShardId::HOME, ONE, TWO] {
+            ledger.rooted(shard, Lsn(0));
+        }
+        assert!(ledger.admit_batch(TWO, 500).is_ok(), "over an empty log even an oversized batch is admitted, or none could be");
+        ledger.appended(ONE, Lsn(1), 120);
+        ledger.appended(TWO, Lsn(2), 30);
+        assert!(ledger.admit(TWO).is_ok(), "150 bytes above the trim point is under 2U");
+        assert!(ledger.admit_batch(TWO, 50).is_ok(), "150 + 50 fits in 2U");
+        let refused = ledger.admit_batch(TWO, 51).unwrap_err();
+        assert_eq!(refused.code, OVERLOADED_UNPUBLISHED_BYTES, "150 + 51 does not fit: the batch's own bytes count");
+        assert!(ledger.admit_batch(ONE, 500).is_ok(), "the laggard's batch is admitted so its flush can land");
+        assert!(ledger.admit_batch(ShardId::HOME, 500).is_ok(), "home's batch is never refused");
+
+        ledger.rooted(ONE, Lsn(1));
+        ledger.rooted(TWO, Lsn(2));
+        ledger.rooted(ShardId::HOME, Lsn(2));
+        ledger.trim();
+        assert!(ledger.admit_batch(TWO, 500).is_ok(), "once the log is trimmed the oversized batch is retried and admitted");
     }
 
     #[test]

@@ -1732,6 +1732,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_batch_is_admitted_only_if_it_fits_in_2u(self):
+        law = "a batch is admitted only if it fits: its own bytes count against 2U, unless nothing is above the trim point, or it is home's or the laggard's"
+        for original, replacement in (
+            ("|| self.above().saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| true"),
+            ("|| self.above().saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| self.above() <= self.unpublished.saturating_mul(2)"),
+            ("|| self.above() == 0\n", "\n"),
+        ):
+            self.check_rejected_replacements("stage-one-trim", law, original, (replacement,))
+
     def test_every_frame_on_home_s_shared_log_is_counted_by_the_trim_ledger(self):
         shell = "home-trim"
         law = "every frame on home's shared log is counted by the trim ledger"
