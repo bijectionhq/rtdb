@@ -9,7 +9,9 @@
         "a trim-gate round trims home's log after it flushed": "enforce_trim\\(\\)\\.await\\?\\s*\\{\\s*self\\.cut_overtaken_roots\\(root\\)\\.await\\?;\\s*self\\.shards_rooted\\(\\)\\.await;\\s*self\\.trim_home_log\\(\\)\\.await;",
         "an explicit flush round trims home's log after it flushed": "root = self\\.cut_overtaken_roots\\(root\\)\\.await\\?;\\s*self\\.shards_rooted\\(\\)\\.await;\\s*self\\.trim_home_log\\(\\)\\.await;",
         "home's shard-path flush publishes a covering root checkpoint": "Ok\\(epoch\\) => match self\\.publish_home_checkpoint\\(epoch\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => self\\.flush_writer\\(\\)\\.drop_covered_segments_through\\(epoch, ceiling\\)[\\s\\S]*?async fn publish_home_checkpoint\\([\\s\\S]*?newest_checkpoint\\(self\\.store\\.as_ref\\(\\), self\\.options\\.database\\)[\\s\\S]*?\\.is_some_and\\(\\|checkpoint\\| checkpoint\\.through >= newest\\.at\\)[\\s\\S]*?\\.put_root_object_at\\(epoch, newest\\.root_publish\\.clone\\(\\), depth, newest\\.at\\)",
-        "home's checkpoint sits at its root group's committed batch end": "\\.is_some_and\\(\\|checkpoint\\| checkpoint\\.through >= newest\\.at\\)[\\s\\S]*?\\.put_root_object_at\\(epoch, newest\\.root_publish\\.clone\\(\\), depth, newest\\.at\\)"
+        "home's checkpoint sits at its root group's committed batch end": "\\.is_some_and\\(\\|checkpoint\\| checkpoint\\.through >= newest\\.at\\)[\\s\\S]*?\\.put_root_object_at\\(epoch, newest\\.root_publish\\.clone\\(\\), depth, newest\\.at\\)",
+        "the gate stays closed while the log is above 2U: a closed gate asks a trim round": "pub\\(crate\\) fn trim_pending\\(&self\\) -> bool \\{ !self\\.must_flush\\(\\)\\.is_empty\\(\\) \\|\\| self\\.trim\\.closed\\(\\) \\}",
+        "the gate stays closed while the log is above 2U: and the round runs when no shard is due to flush": "\\} else if self\\.sharded_or_refuse\\(\\)\\?\\.trim\\(\\)\\.closed\\(\\) \\{\\s*(?://[^\\n]*\\s*)*self\\.trim_home_log\\(\\)\\.await;\\s*\\}"
       }
     },
     {
@@ -100,6 +102,14 @@
       ],
       "require": {
         "control frames per round stay within CONTROL_FRAMES_PER_ROUND: the lagging-shard test bounds use the allowance": "let control = writer\\.sharded\\(\\)\\.unwrap\\(\\)\\.trim\\(\\)\\.ledger\\(\\)\\.control_allowance_bytes\\(one_frame\\) \\+ 2 \\* max_batch;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/lane.rs"
+      ],
+      "require": {
+        "the gate stays closed while the log is above 2U: a lane asks the round after a batch that left the gate closed": "if !trim\\.must_flush\\(\\)\\.is_empty\\(\\) \\|\\| trim\\.closed\\(\\) \\{\\s*due\\.notify_one\\(\\);"
       }
     }
   ]

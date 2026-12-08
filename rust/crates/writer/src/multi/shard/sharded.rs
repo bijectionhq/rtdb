@@ -366,7 +366,8 @@ impl Sharded {
     }
 
     /// Whether the trim gate asks a shard's flush ([`Sharded::enforce_trim`]).
-    pub(crate) fn trim_pending(&self) -> bool { !self.must_flush().is_empty() }
+    /// A closed gate asks a trim round too, flush or none: only a trim reopens it ([`TrimLedger::closed`]).
+    pub(crate) fn trim_pending(&self) -> bool { !self.must_flush().is_empty() || self.trim.closed() }
 
     /// The shards to flush: those home's trim gate asks (§8 "Trim, stage 1"), and each writing its own log whose own
     /// frames above its root exceed `U` (§8 "Trim, stage 2").
@@ -436,7 +437,9 @@ impl Sharded {
         let placement = self.home.placement();
         for (shard, (port, gate)) in &self.own_ports {
             let (Some(root), Some(stream)) = (self.roots.get(shard), placement.stream_of(*shard)) else { continue };
-            if root.frontier <= Version(stream.since) || root.through.0 == 0 || gate.trim().0 <= root.through.0 {
+            // The own gate's trim ends its round and reopens it, whether or not the own log has a drop to make.
+            let point = gate.trim();
+            if root.frontier <= Version(stream.since) || root.through.0 == 0 || point.0 <= root.through.0 {
                 continue;
             }
             if let Err(error) = databases.trim(port.database(), root).await {
@@ -1014,6 +1017,9 @@ impl WriterCore {
         if let Some(root) = self.sharded_or_refuse()?.enforce_trim().await? {
             self.cut_overtaken_roots(root).await?;
             self.shards_rooted().await;
+            self.trim_home_log().await;
+        } else if self.sharded_or_refuse()?.trim().closed() {
+            // Nothing was due to flush, but the gate is closed and every root already stands: the trim reopens it.
             self.trim_home_log().await;
         }
         Ok(())

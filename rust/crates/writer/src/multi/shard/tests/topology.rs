@@ -398,6 +398,7 @@ async fn home_refuses_overloaded_the_frames_of_shards_other_than_the_laggard_pas
     let mut ledger = gate.ledger();
     assert_eq!(ledger.trim(), ledger.replay_start(ShardId(1)), "the flushed laggard counts as the log tail");
     assert_eq!(ledger.above(), 0);
+    gate.trim();
     ok(two.transact(&[delete(b"b", TWO)]).await);
 }
 

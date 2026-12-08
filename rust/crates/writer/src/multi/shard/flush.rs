@@ -5,8 +5,9 @@
 //! - [`TrimLedger`] is home's account of its shared log: the log is trimmed below the minimum over shards of
 //!   `replay_start`, the log position after the shard root's `through`, where a shard with no frame above its root
 //!   counts as the log tail. A shard whose own frames above its root exceed `U` is flushed, and while the log above
-//!   the minimum `replay_start` holds `2U` or more, frames of shards other than the laggard are refused `Overloaded`
-//!   until the laggard's flush lands; the laggard itself lands one unchecked batch per round.
+//!   the minimum `replay_start` holds `2U` or more, the gate closes: frames of shards other than the laggard are refused
+//!   `Overloaded`, and it stays closed until a trim brings the log back under `2U` (a root alone does not reopen it);
+//!   the laggard itself lands one unchecked batch per round.
 //! - [`TrimGate`] applies the ledger at home's port. Every writer of the runtime submits through it, home's own
 //!   included, so the ledger counts every frame a writer appends. Home's data batches are checked against the cap and
 //!   the fit like any shard's; only its control frames, which a round needs to make progress, are counted and never
@@ -52,12 +53,16 @@ pub struct TrimLedger {
     reserved: BTreeMap<ShardId, u64>,
     /// The shards whose one unchecked batch of the round the gate admitted ([`Self::reserve_batch`]).
     spent: BTreeSet<ShardId>,
+    /// Whether the log above the trim point reached `2U` and no trim has brought it back under since: every admission
+    /// but the laggard's one unchecked batch is refused while it holds ([`Self::admit`]). Only [`Self::trim`] reopens it,
+    /// so a round that ends past `2U` leaves it closed, and the next round's allowance is not added to an open log.
+    closed: bool,
 }
 
 impl TrimLedger {
     /// The ledger of a log whose next append lands at `tail`, every shard's `U` being `unpublished`.
     pub fn new(unpublished: u64, tail: Lsn) -> Self {
-        Self { unpublished, tail, roots: BTreeMap::new(), frames: BTreeMap::new(), control: 0, reserved: BTreeMap::new(), spent: BTreeSet::new() }
+        Self { unpublished, tail, roots: BTreeMap::new(), frames: BTreeMap::new(), control: 0, reserved: BTreeMap::new(), spent: BTreeSet::new(), closed: false }
     }
 
     /// Records that `shard`'s newest root covers the log through `through`. A root never moves back.
@@ -85,6 +90,9 @@ impl TrimLedger {
         self.roots.entry(shard).or_insert(Lsn(first.0.saturating_sub(1)));
         self.frames.insert(last, (shard, bytes));
         self.tail = self.tail.max(Lsn(last.0.saturating_add(1)));
+        if self.above() >= self.unpublished.saturating_mul(2) {
+            self.closed = true;
+        }
     }
 
     /// The bytes of `shard`'s own frames above its root.
@@ -128,12 +136,13 @@ impl TrimLedger {
         self.roots.keys().copied().filter(|&shard| self.own_bytes(shard) > self.unpublished || Some(shard) == laggard).collect()
     }
 
-    /// Whether home admits a frame of `shard`: always while the log above the trim point holds less than `2U`, and only
-    /// the laggard's beyond that, once in a round ([`Self::reserve_batch`]), so the laggard's flush can land. Home's data
-    /// batches are admitted like any shard's; its control frames do not come here: they are counted and never refused,
-    /// so a global record never waits on a shard's flush.
+    /// Whether home admits a frame of `shard`: always until the log above the trim point holds `2U`, and then only the
+    /// laggard's, once in a round ([`Self::reserve_batch`]), so the laggard's flush can land, until a trim
+    /// ([`Self::trim`]) brings the log back under `2U`: the gate stays closed while the log is above `2U`, though a root
+    /// has since moved the trim point. Home's data batches are admitted like any shard's; its control frames do not come
+    /// here: they are counted and never refused, so a global record never waits on a shard's flush.
     pub fn admit(&self, shard: ShardId) -> Result<()> {
-        if self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {
+        if !self.closed || self.exempt(shard) {
             return Ok(());
         }
         Err(WritePressure::UnpublishedBytes.into_anomaly_with(
@@ -251,12 +260,19 @@ impl TrimLedger {
         self.spent.clear();
     }
 
-    /// Forgets every frame below the trim point and returns it: home's log may be trimmed below it.
+    /// Forgets every frame below the trim point and returns it: home's log may be trimmed below it. The gate reopens
+    /// here, and only here, once the log above the trim point is back under `2U`.
     pub fn trim(&mut self) -> Lsn {
         let point = self.trim_point();
         self.frames = self.frames.split_off(&point);
+        if self.above() < self.unpublished.saturating_mul(2) {
+            self.closed = false;
+        }
         point
     }
+
+    /// Whether the log above the trim point reached `2U` and no trim has brought it back under since: a trim is due.
+    pub fn closed(&self) -> bool { self.closed }
 }
 
 /// Home's port with stage-1 trim admission in front of it (SHARD-v1 §8): every appended frame is entered in the ledger,
@@ -362,6 +378,10 @@ impl TrimGate {
         ledger.end_round();
         ledger.trim()
     }
+
+    /// Whether the gate is closed ([`TrimLedger::closed`]): a trim round is due even when no shard is due to flush, since
+    /// only a trim reopens the gate.
+    pub fn closed(&self) -> bool { self.lock().closed() }
 
     /// Whether the round's control frames reached [`CONTROL_FRAMES_PER_ROUND`] ([`TrimLedger::control_due`]).
     pub fn control_due(&self) -> bool { self.lock().control_due() }
@@ -652,6 +672,34 @@ mod tests {
             "past 2U a home data batch that is not the laggard's is refused");
     }
 
+    /// The gate stays closed while the log is above 2U: past it only the trim reopens the gate, not a root that moves the
+    /// trim point, and a trim that leaves the log at 2U or more leaves it closed.
+    #[test]
+    fn the_gate_stays_closed_above_2u_until_a_trim_brings_the_log_back_under() {
+        let mut ledger = TrimLedger::new(100, Lsn(1));
+        for shard in [ONE, TWO] {
+            ledger.rooted(shard, Lsn(0));
+        }
+        ledger.appended(ONE, Lsn(1), 120);
+        ledger.appended(TWO, Lsn(2), 100);
+        ledger.appended(TWO, Lsn(3), 100);
+        assert!(ledger.closed());
+        assert_eq!(ledger.admit(TWO).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES);
+
+        ledger.rooted(ONE, Lsn(1));
+        assert_eq!(ledger.above(), 200, "the root moved the trim point, and the log above it is 2U");
+        assert_eq!(ledger.admit(TWO).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES, "a root alone does not reopen the gate");
+        assert_eq!(ledger.trim(), Lsn(2));
+        assert!(ledger.closed(), "a trim that leaves 2U above the trim point leaves the gate closed");
+        assert!(ledger.admit(TWO).is_err());
+
+        ledger.rooted(TWO, Lsn(3));
+        assert_eq!(ledger.admit(TWO).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES, "still closed until the trim lands");
+        ledger.trim();
+        assert!(!ledger.closed());
+        assert!(ledger.admit(TWO).is_ok(), "once a trim brings the log under 2U the gate reopens");
+    }
+
     /// A reservation is released once, whatever the outcome, and counted frames convert it instead of adding to it.
     #[test]
     fn a_reservation_is_released_on_a_lost_outcome_and_converted_by_counted_frames() {
@@ -705,7 +753,9 @@ mod tests {
         ledger.rooted(ONE, Lsn(1));
         assert_eq!(ledger.trim_point(), Lsn(2));
         assert_eq!(ledger.above(), 90);
-        assert!(ledger.admit(TWO).is_ok(), "the laggard's flush lands and the others are admitted again");
+        assert!(ledger.admit(TWO).is_err(), "the laggard's flush landed, but the gate stays closed until a trim");
+        assert_eq!(ledger.trim(), Lsn(2));
+        assert!(ledger.admit(TWO).is_ok(), "the trim follows the flush and the others are admitted again");
         assert!(ledger.must_flush().is_empty());
     }
 

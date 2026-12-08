@@ -222,7 +222,7 @@ async fn drive(
                 Err(error) => moved.into_iter().for_each(|job| job.reply.send(Err(error.clone()))),
             }
         }
-        if !trim.must_flush().is_empty() {
+        if !trim.must_flush().is_empty() || trim.closed() {
             due.notify_one();
         }
         // A writer kept busy by requests that append nothing covers its stream on the same period.

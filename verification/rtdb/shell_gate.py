@@ -2044,12 +2044,40 @@ class ShellTests(unittest.TestCase):
             ("        if shard == ShardId::HOME || held == 0 || held.saturating_add(bytes)",))
         self.check_forbidden_replacements(
             "stage-one-trim", "home's data batches pass the cap and the fit check: no step of admission names home",
-            "        if self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {",
-            ("        if shard == ShardId::HOME || self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {",))
+            "        if !self.closed || self.exempt(shard) {",
+            ("        if shard == ShardId::HOME || !self.closed || self.exempt(shard) {",))
         self.check_forbidden_replacements(
             "stage-one-trim", "home's data batches pass the cap and the fit check: no step of admission names home",
             "        let reserved = self.reserved.entry(shard).or_default();\n        *reserved = reserved.saturating_add(bytes);\n        Ok(())",
             ("        if shard != ShardId::HOME {\n            let reserved = self.reserved.entry(shard).or_default();\n            *reserved = reserved.saturating_add(bytes);\n        }\n        Ok(())",))
+
+    def test_the_gate_stays_closed_while_the_log_is_above_2u(self):
+        law = "the gate stays closed while the log is above 2U"
+        for suffix, original, replacement in (
+            (": the log closes it at 2U", "        if self.above() >= self.unpublished.saturating_mul(2) {\n            self.closed = true;\n        }\n", ""),
+            (": the log closes it at 2U", "if self.above() >= self.unpublished.saturating_mul(2) {\n            self.closed = true;",
+             "if self.above() >= self.unpublished.saturating_mul(3) {\n            self.closed = true;"),
+            (": only a trim that leaves the log under 2U reopens it",
+             "        if self.above() < self.unpublished.saturating_mul(2) {\n            self.closed = false;\n        }\n",
+             "        self.closed = false;\n"),
+        ):
+            self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
+        forbidden = law + ": no root, entry, admission or round end reopens it"
+        self.check_forbidden_replacements(
+            "stage-one-trim", forbidden, "        *root = (*root).max(through);\n",
+            ("        *root = (*root).max(through);\n        self.closed = false;\n",))
+        self.check_forbidden_replacements(
+            "stage-one-trim", forbidden, "        self.spent.clear();\n",
+            ("        self.spent.clear();\n        self.closed = false;\n",))
+        self.check_forbidden_replacements(
+            "stage-one-trim", forbidden, "        let exempt = self.admission(shard, bytes, frames)?;\n",
+            ("        let exempt = self.admission(shard, bytes, frames)?;\n        self.closed = false;\n",))
+        for suffix, original, replacement in (
+            (": a closed gate asks a trim round", " || self.trim.closed() }", " }"),
+            (": and the round runs when no shard is due to flush", "        } else if self.sharded_or_refuse()?.trim().closed() {", "        } else if false {"),
+            (": a lane asks the round after a batch that left the gate closed", " || trim.closed() {", " {"),
+        ):
+            self.check_rejected_replacements("home-trim", law + suffix, original, (replacement,))
 
     def test_the_laggard_lands_at_most_one_unchecked_batch_per_round(self):
         law = "the laggard lands at most one unchecked batch per round"
@@ -2622,7 +2650,7 @@ class ShellTests(unittest.TestCase):
              "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots).await?;\n"
              "        self.trim.rooted_at(ShardId::HOME, root.through);\n"),
             (listed, "root.frontier <= Version(stream.since) || ", ""),
-            (listed, " || gate.trim().0 <= root.through.0", ""),
+            (listed, " || point.0 <= root.through.0", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3276,16 +3304,20 @@ class ShellTests(unittest.TestCase):
 
     def test_the_stage_one_trim_keeps_every_replay_and_bounds_home_s_log(self):
         shell = "stage-one-trim"
+        LAW_CLOSED = "the gate stays closed while the log is above 2U"
         for law, original, replacement in (
             ("a replay starts after its root while its shard has a frame above it, and at the tail otherwise",
              "{ after } else { self.tail }", "{ after } else { after }"),
             ("a shard over U must flush, and the laggard past 2U",
              " || Some(shard) == laggard).collect()", ").collect()"),
-            ("every shard below 2U, and the laggard once a round, are admitted; any other shard past 2U is refused, home's data batches too",
+            (LAW_CLOSED + ": admission refuses every shard but the laggard's one batch while it is closed",
              " || self.exempt(shard) {", " {"),
-            ("every shard below 2U, and the laggard once a round, are admitted; any other shard past 2U is refused, home's data batches too",
-             "if self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {",
-             "if shard == ShardId::HOME || self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {"),
+            (LAW_CLOSED + ": admission refuses every shard but the laggard's one batch while it is closed",
+             "if !self.closed || self.exempt(shard) {",
+             "if shard == ShardId::HOME || !self.closed || self.exempt(shard) {"),
+            (LAW_CLOSED + ": admission refuses every shard but the laggard's one batch while it is closed",
+             "if !self.closed || self.exempt(shard) {",
+             "if self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {"),
             ("a refused batch's versions are released at home before the refusal",
              "            self.port.submit(release).await?;\n", ""),
             ("a root never moves back", "*root = (*root).max(through);", "*root = through;"),
@@ -3443,14 +3475,14 @@ class ShellTests(unittest.TestCase):
         terms = "a batch with frames whose cutoff the witnessed lower has reached is refused, and only such a batch"
         group = "the group's appender reads the witnessed lower once before it checks the group, and judges every batch on it"
         refused = "a refused batch appends nothing and its versions stop being outstanding at once"
-        gate = "the gate admits by the batch's shard alone: the laggard once a round, any other shard only under 2U"
+        gate = "the gate admits by the batch's shard alone: the laggard once a round, any other shard only while the gate is open"
         submit = "every batch with frames passes the gate but home's control frames, a refused one released at home first, and every landed one is entered"
         for law, original, replacement in (
             (terms, "batch.terms.admit_before.is_some_and(|cutoff| lower >= cutoff)", "batch.terms.admit_before.is_some_and(|cutoff| lower > cutoff)"),
             (group, ".and_then(|()| admit_terms(&batch, lower))", ".and_then(|()| admit_terms(&batch, Timestamp::MIN))"),
             (refused, "                    if let Some(outstanding) = state.outstanding.get_mut(&batch.shard) {\n                        for version in &refused {\n                            outstanding.remove(version);\n                        }\n                    }\n",
              ""),
-            (gate, "self.above() < self.unpublished.saturating_mul(2)", "self.above() < self.unpublished.saturating_mul(3)"),
+            (gate, "if !self.closed || self.exempt(shard) {", "if self.above() < self.unpublished.saturating_mul(3) || self.exempt(shard) {"),
             (submit, "            let release = FrameBatch { frames: Vec::new(), released, ..batch };\n            self.port.submit(release).await?;\n",
              "            let _ = released;\n"),
             ("home's own writer submits through the trim gate",
