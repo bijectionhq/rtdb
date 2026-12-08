@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Flight transport for the RTDB adapter protocol.
+//! The RTDB adapter protocol: transport-free verbs (`verbs`) and their Flight transport.
 
 pub mod proto {
     pub use rtdb_adapter_api::cell::v1::*;
@@ -13,6 +13,7 @@ mod feed;
 mod flight;
 mod native;
 mod retention;
+pub mod verbs;
 pub mod typed_rows;
 pub mod typed_wire;
 pub mod seal_evidence;
@@ -40,7 +41,8 @@ pub fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
 
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
-pub use flight::{WatchRequest, WatchSubscription, read_refusal_frame, verb_from_frame, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal};
+pub use flight::{read_refusal_frame, verb_from_frame, watch_session_exchange};
+pub use verbs::{WatchRequest, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};
 pub use flight::{
     Backend, ChangePoll, ChangesBackend, EraseBackend, EraseStatus, RowChangeResponse, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, PendingRowDuesResponse, PoolFeedSubscription, SuspensionRead,
     ReadStream, Row, Rows, SubmitBackend, SubmitResult, Subscription, Verb, WriterBinding, erase_status_exchange, exchange,

@@ -1,0 +1,1046 @@
+//! The adapter verbs, transport-free: each takes its decoded request and answers its typed reply.
+//!
+//! A verb admits the request against its bound database, drives its backend, validates the backend's answer and
+//! renders a domain refusal into the reply's `oneof`. Transport errors are `Status`es carrying `rtdb-error-bin`.
+//! The transport only decodes the request and encodes the reply (Pass N §3.3: decode, then port).
+
+use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
+
+use bytes::Bytes;
+use futures::{Stream, StreamExt, stream::BoxStream};
+use tonic::Status;
+
+use crate::protocol::{
+    APPEND_ENVELOPE, DatabaseId, FeedHoldRequest, RefusalEffect,
+    feed::poll_changes,
+    flight::{
+        ChangesBackend, EraseBackend, EraseStatus, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend,
+        Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse, SubmitBackend,
+        SubmitResult, Subscription, SuspensionRead, Verb, WriterBinding,
+    },
+    proto::{self, watch_session_reply::Outcome as WatchReply},
+    status::{
+        RefusalVerbExt as _, internal_status, invalid_request_status, limit_exceeded_status, status_after_handoff,
+        status_from_refusal,
+    },
+    validate,
+};
+
+/// A reply and whether the verb handed its request to a mutating backend before answering.
+pub struct Answered<R> {
+    pub reply: R,
+    pub handed_off: bool,
+}
+
+/// One admitted submit session: its fixed writer binding, and the Covering seal genesis already sent.
+pub struct SubmitSession<B> {
+    backend: B,
+    writer: Outcome<WriterBinding>,
+    carried_genesis: Option<Bytes>,
+}
+
+/// One submit's reply, whether it was handed to the writer, and whether the session ends after it.
+pub struct Submitted {
+    pub reply: proto::SubmitReply,
+    pub handed_off: bool,
+    pub end_session: bool,
+}
+
+impl<B: SubmitBackend> SubmitSession<B> {
+    /// Capture the writer for the admitted submit session.
+    pub fn new(backend: B) -> Self {
+        let writer = backend.bind_writer();
+        Self { backend, writer, carried_genesis: None }
+    }
+
+    /// Answer one submit of the session in request order. `wire_bytes` is the submit's encoded size.
+    pub async fn submit(&mut self, request: proto::SubmitRequest, wire_bytes: usize) -> Result<Submitted, Status> {
+        let over_envelope = match validate::submit(&request, wire_bytes) {
+            Ok(()) => false,
+            Err(validate::SubmitError::EnvelopeExceeded) => true,
+            Err(validate::SubmitError::Malformed(status)) => return Err(status),
+        };
+        use proto::{refusal::Reason, submit_reply::Outcome};
+        let database = request.database_id.clone();
+        let seal_kind = request.seal_evidence();
+        let mut after_handoff = false;
+        let resolved = match &self.writer {
+            Ok(writer) => match writer.database.admit(&database) {
+                Ok(()) if over_envelope => Err(Reason::AppendEnvelopeExceeded(proto::Empty {})),
+                Ok(()) => {
+                    after_handoff = true;
+                    self.backend.submit(*writer, request, wire_bytes).await
+                }
+                Err(rebound) => Err(rebound),
+            },
+            Err(reason) => Err(reason.clone()),
+        };
+        let post = |error| status_after_handoff(Verb::Submit, error);
+        let carried_genesis = &mut self.carried_genesis;
+        let outcome = (|| -> Result<Outcome, Status> {
+            Ok(match resolved {
+                Ok(SubmitResult::Applied(mut applied)) => {
+                    validate::applied(&applied, &database)?;
+                    validate::seal_kind(applied.sealed.as_ref(), seal_kind)?;
+                    if let Some(sealed) = applied.sealed.as_mut().filter(|sealed| sealed.kind() == proto::SealKind::Covering) {
+                        match carried_genesis.as_ref() == Some(&sealed.segment_id) {
+                            true => sealed.genesis = Bytes::new(),
+                            false => *carried_genesis = Some(sealed.segment_id.clone()),
+                        }
+                    }
+                    Outcome::Applied(applied)
+                }
+                Ok(SubmitResult::Validated(validated)) => {
+                    validate::outcome_cut(validated.cut.as_ref(), &database)?;
+                    Outcome::Validated(validated)
+                }
+                Ok(SubmitResult::RecordedRefusal { cut, reason }) => {
+                    validate::recorded_refusal(&cut, &database)?;
+                    Outcome::Refusal(proto::Refusal::recorded(cut, reason))
+                }
+                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Submit, reason, after_handoff)),
+            })
+        })()
+        .map_err(post)?;
+        let end_session = self.writer.is_err() || matches!(&outcome, Outcome::Refusal(proto::Refusal {
+            reason: Some(Reason::Unavailable(_)
+                | Reason::Fenced(_)
+                | Reason::WriterEpochStale(_)
+                | Reason::LogRegressed(_)
+                | Reason::HistoryTruncated(_)
+                | Reason::Gone(_)
+                | Reason::NotWriter(_)
+                | Reason::Redirect(_)), ..
+        }));
+        Ok(Submitted {
+            reply: proto::SubmitReply { database_id: database, outcome: Some(outcome) },
+            handed_off: after_handoff,
+            end_session,
+        })
+    }
+}
+
+/// The replies of one admitted read on the route bound to `bound`: its pages at one admitted cut, through the
+/// terminal page, or one refusal. A malformed request is refused before the route opens anything.
+pub fn read<'a, F>(
+    bound: DatabaseId,
+    reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'a,
+    request: proto::ReadRequest,
+) -> Result<impl Stream<Item = Result<proto::ReadReply, Status>> + Send + 'a, Status>
+where
+    F: Future<Output = Outcome<ReadStream>> + Send + 'a,
+{
+    use proto::read_reply::Outcome;
+
+    validate::read(&request)?;
+    Ok(async_stream::try_stream! {
+        let query_count = request.queries.len();
+        let expected_database = request.database_id.clone();
+        let expected_at = request.at;
+        let seal_kind = super::read_seal_kind(&request);
+        let require_cut_evidence = seal_kind.is_some();
+        let preparation_estimate = request.preparation_estimate;
+        let database_id = expected_database.clone().unwrap_or_else(|| bound.to_wire());
+        let reply = |outcome| proto::ReadReply { database_id: database_id.clone(), outcome: Some(outcome) };
+        let admitted = match expected_database.as_deref() {
+            Some(database) => bound.admit(database),
+            None => Ok(()),
+        };
+        let started = match admitted {
+            Ok(()) => reader(request).await,
+            Err(rebound) => Err(rebound),
+        };
+        let mut responses = match started {
+            Ok(responses) => responses,
+            Err(reason) => {
+                validate::read_refusal(&reason, Some(bound.0.as_slice()))?;
+                yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));
+                return;
+            }
+        };
+        let mut basis: Option<(proto::Cut, Option<proto::ReadCutEvidence>, u32, bytes::Bytes)> = None;
+        let mut preparation: Option<proto::PhysicalReadEstimate> = None;
+        loop {
+            let response = responses.next().await
+                .ok_or_else(|| internal_status("adapter read ended before its terminal chunk", RefusalEffect::NotApplied))?;
+            let page = match response {
+                Ok(chunk) => chunk,
+                Err(reason) => {
+                    validate::read_refusal(&reason, Some(bound.0.as_slice()))?;
+                    yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));
+                    break;
+                }
+            };
+            validate::read_page(&page, query_count)?;
+            let cut = page.cut.as_ref()
+                .ok_or_else(|| internal_status("adapter read is missing its cut", RefusalEffect::NotApplied))?;
+            let evidence = page.evidence.as_ref();
+            validate::read_provenance(cut, evidence, require_cut_evidence)?;
+            if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0) {
+                validate::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
+            }
+            validate::read_preparation(page.preparation.as_ref(), preparation.as_ref(), preparation_estimate)?;
+            if preparation.is_none() {
+                preparation = page.preparation.clone();
+            }
+            let admitted = basis.get_or_insert_with(|| {
+                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone())
+            });
+            if cut.database_id.as_ref() != bound.0
+                || expected_at.is_some_and(|position| position != cut.position)
+                || &admitted.0 != cut
+                || admitted.1.as_ref() != evidence
+                || admitted.2 != page.register_version
+                || admitted.3 != page.register_digest
+            {
+                Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied))?;
+            }
+            let complete = page.complete;
+            yield reply(Outcome::Page(page));
+            if complete {
+                break;
+            }
+        }
+    })
+}
+
+/// The refusal reply of a read refused before its route answered.
+pub fn read_refusal(database: DatabaseId, reason: proto::refusal::Reason) -> proto::ReadReply {
+    let outcome = proto::read_reply::Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true));
+    proto::ReadReply { database_id: database.to_wire(), outcome: Some(outcome) }
+}
+
+pub async fn changes(
+    bound: DatabaseId,
+    backend: &impl ChangesBackend,
+    request: proto::ChangesRequest,
+) -> Result<proto::ChangesReply, Status> {
+    use proto::changes_reply::Outcome;
+    validate::changes(&request)?;
+    let wait =
+        Duration::from_millis(u64::from(request.wait_millis)).min(Duration::from_secs(30));
+    let polled = match bound.admit(&request.database_id) {
+        Ok(()) => {
+            poll_changes(
+                wait,
+                backend.monotonic(),
+                |wait| backend.changes(&request, wait),
+                |observed| backend.wait_for_changes(&request, observed),
+            )
+            .await
+        }
+        Err(rebound) => Err(rebound),
+    };
+    let outcome = match polled {
+        Ok(RowChangeResponse::Page(page)) => {
+            validate::change_page(&page, &request)?;
+            Outcome::Page(page)
+        }
+        Ok(RowChangeResponse::Restored {
+            cap,
+            at,
+            cap_time_micros,
+        }) => {
+            // A cursor in [cap, at) receives the marker whatever its requested through.
+            if cap > request.after || request.after >= at {
+                return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
+            }
+            let restored = proto::ChangesRestored {
+                cap: Some(cap),
+                at: Some(at),
+                cap_time_micros,
+            };
+            Outcome::Restored(restored)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Changes, reason, true)),
+    };
+    Ok(proto::ChangesReply {
+        database_id: request.database_id,
+        outcome: Some(outcome),
+    })
+}
+
+pub async fn handoff(
+    bound: DatabaseId,
+    backend: &impl HandoffBackend,
+    request: proto::HandoffRequest,
+) -> Result<Answered<proto::HandoffReply>, Status> {
+    use proto::handoff_reply::Outcome;
+    validate::handoff(&request)?;
+    let database_id = request.database_id.clone();
+    let predecessor = request.from_epoch;
+    let mut after_handoff = false;
+    let handed_off = match bound.admit(&request.database_id) {
+        Ok(()) => {
+            after_handoff = true;
+            backend.handoff(request).await
+        }
+        Err(rebound) => Err(rebound),
+    };
+    let post = |error| status_after_handoff(Verb::Handoff, error);
+    let outcome = match handed_off {
+        Ok((observed, handoff)) => {
+            validate::handoff_cut(handoff.cut.as_ref(), &bound.0).map_err(post)?;
+            if predecessor.is_some_and(|epoch| epoch != observed.0)
+                || observed.0.checked_add(1) != Some(handoff.epoch)
+            {
+                return Err(internal_status(
+                    "adapter handoff did not claim the next epoch",
+                    RefusalEffect::MayHaveApplied,
+                ));
+            }
+            Outcome::HandedOff(handoff)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Handoff, reason, after_handoff)),
+    };
+    Ok(Answered {
+        reply: proto::HandoffReply {
+            database_id,
+            outcome: Some(outcome),
+        },
+        handed_off: after_handoff,
+    })
+}
+
+pub async fn hold(
+    bound: DatabaseId,
+    backend: &impl HoldBackend,
+    request: proto::HoldRequest,
+) -> Result<Answered<proto::HoldReply>, Status> {
+    use proto::hold_reply::Outcome;
+    let database_id = request.database_id.clone();
+    let admitted = match request.until_micros {
+        None => Err(proto::refusal::Reason::OutOfWindow(
+            proto::refusal::OutOfWindow {
+                latest_until_micros: None,
+            },
+        )),
+        Some(_) => bound.admit(&request.database_id),
+    };
+    let mut after_handoff = false;
+    let post = |error| status_after_handoff(Verb::Hold, error);
+    let outcome = match admitted {
+        Ok(()) => {
+            let request = FeedHoldRequest::try_from(request)?;
+            let after = request.after;
+            after_handoff = true;
+            match backend.hold(request).await {
+                Ok(cut) => {
+                    validate::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
+                    if cut.position <= after.0 {
+                        return Err(internal_status(
+                            "adapter hold did not follow its cursor",
+                            RefusalEffect::MayHaveApplied,
+                        ));
+                    }
+                    Outcome::Recorded(cut)
+                }
+                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Hold, reason, true)),
+            }
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Hold, reason, false)),
+    };
+    Ok(Answered {
+        reply: proto::HoldReply {
+            database_id,
+            outcome: Some(outcome),
+        },
+        handed_off: after_handoff,
+    })
+}
+
+pub async fn unhold(
+    bound: DatabaseId,
+    backend: &impl HoldBackend,
+    request: proto::UnholdRequest,
+) -> Result<Answered<proto::UnholdReply>, Status> {
+    use proto::unhold_reply::Outcome;
+    let mut after_handoff = false;
+    let outcome = match bound.admit(&request.database_id) {
+        Ok(()) => {
+            after_handoff = true;
+            backend.unhold(request.hold_id).await
+        }
+        Err(reason) => Err(reason),
+    };
+    let outcome = match outcome {
+        Ok(()) => Outcome::Released(proto::Empty {}),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Unhold, reason, after_handoff)),
+    };
+    Ok(Answered {
+        reply: proto::UnholdReply { database_id: request.database_id, outcome: Some(outcome) },
+        handed_off: after_handoff,
+    })
+}
+
+pub async fn erase_status(
+    bound: DatabaseId,
+    backend: &impl EraseBackend,
+    request: proto::EraseStatusRequest,
+) -> Result<proto::EraseStatusReply, Status> {
+    use proto::erase_status_reply::Outcome;
+    validate::erase_status(&request)?;
+    let database_id = request.database_id.clone();
+    let outcome = match bound.admit(&request.database_id) {
+        Ok(()) => match backend.erase_status(request).await {
+            Ok(EraseStatus::Pending { erased, target_micros, erase_by_micros }) => {
+                Outcome::Pending(proto::ErasePending { erased: Some(erased), erase_by_micros, target_micros })
+            }
+            Ok(EraseStatus::Purged(receipt)) => Outcome::Purged(receipt),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
+        },
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
+    };
+    Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome) })
+}
+
+pub async fn heads(backend: &impl HeadsBackend, request: proto::HeadsRequest) -> Result<proto::HeadsReply, Status> {
+    use proto::heads_reply::Outcome;
+    validate::heads(&request)?;
+    let outcome = match backend.heads(request.databases.clone()).await {
+        Ok(heads) => {
+            validate::head_evidence(&request, &heads)?;
+            Outcome::Read(proto::HeadsRead { heads })
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Heads, reason, true)),
+    };
+    Ok(proto::HeadsReply { outcome: Some(outcome) })
+}
+
+pub async fn retained_footprint(
+    backend: &impl HeadsBackend, request: proto::RetainedFootprintRequest,
+) -> Result<proto::RetainedFootprintReply, Status> {
+    use proto::retained_footprint_reply::Outcome;
+    validate::footprint_request(&request)?;
+    let outcome = match backend.retained_footprint(request.databases.clone()).await {
+        Ok(databases) => {
+            validate::footprint_reply(&request, &databases)?;
+            Outcome::Read(proto::RetainedFootprints { databases })
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFootprint, reason, true)),
+    };
+    Ok(proto::RetainedFootprintReply { outcome: Some(outcome) })
+}
+
+pub async fn logical_census(
+    backend: &impl HeadsBackend, request: proto::LogicalCensusRequest,
+) -> Result<proto::LogicalCensusReply, Status> {
+    use proto::logical_census_reply::Outcome;
+    validate::logical_census_request(&request)?;
+    let outcome = match backend.logical_census(request.databases.clone()).await {
+        Ok(databases) => {
+            validate::logical_census_batch_reply(&request, &databases)?;
+            Outcome::Read(proto::LogicalCensuses { databases })
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::LogicalCensus, reason, true)),
+    };
+    Ok(proto::LogicalCensusReply { outcome: Some(outcome) })
+}
+
+pub async fn serving_scope(
+    backend: &impl HeadsBackend,
+    request: proto::ServingScopeRequest,
+) -> Result<proto::ServingScopeReply, Status> {
+    use proto::serving_scope_reply::Outcome;
+    validate::serving_scope_request(&request)?;
+    let database_id = request.database_id.clone();
+    let outcome = match backend.serving_scope(request.database_id.clone()).await {
+        Ok(scope) => {
+            validate::serving_scope_reply(Some(&scope), &request.database_id)?;
+            Outcome::Scope(scope)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ServingScope, reason, true)),
+    };
+    Ok(proto::ServingScopeReply { database_id, outcome: Some(outcome) })
+}
+
+pub async fn confirm_scopes(
+    backend: &impl HeadsBackend, request: proto::ConfirmScopesRequest,
+) -> Result<proto::ConfirmScopesReply, Status> {
+    use proto::serving_scope_reply::Outcome;
+
+    if request.database_ids.len() > 1024 {
+        return Err(limit_exceeded_status(
+            proto::refusal::LimitKind::BatchSize,
+            Some(1024),
+            "Confirm scopes requires 1 to 1024 distinct database ids",
+        ));
+    }
+    if request.database_ids.is_empty()
+        || request.database_ids.iter().any(|id| id.len() != 16)
+        || request.database_ids.iter().collect::<std::collections::HashSet<_>>().len() != request.database_ids.len()
+    {
+        return Err(invalid_request_status("Confirm scopes requires 1 to 1024 distinct database ids"));
+    }
+    let scopes = futures::stream::iter(request.database_ids)
+        .map(|database_id| async move {
+            let outcome = match backend.serving_scope(database_id.clone()).await {
+                Ok(scope) => {
+                    validate::serving_scope_reply(Some(&scope), &database_id)?;
+                    Outcome::Scope(scope)
+                }
+                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ConfirmScopes, reason, true)),
+            };
+            Ok(proto::ServingScopeReply { database_id, outcome: Some(outcome) })
+        })
+        .buffered(32)
+        .collect::<Vec<Result<_, Status>>>()
+        .await
+        .into_iter().collect::<Result<_, _>>()?;
+    Ok(proto::ConfirmScopesReply { scopes })
+}
+
+pub async fn seals_after(
+    backend: &impl HeadsBackend, request: proto::SealsAfterRequest,
+) -> Result<proto::SealsAfterReply, Status> {
+    use proto::seals_after_reply::Outcome;
+    validate::seals_after(&request)?;
+    let outcome = match backend.seals_after(request).await {
+        Ok(page) => Outcome::Page(page),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealsAfter, reason, true)),
+    };
+    Ok(proto::SealsAfterReply { outcome: Some(outcome) })
+}
+
+pub async fn restore_chain(
+    backend: &impl HeadsBackend, request: proto::RestoreChainRequest,
+) -> Result<proto::RestoreChainReply, Status> {
+    use proto::restore_chain_reply::Outcome;
+    validate::restore_chain_request(&request)?;
+    let outcome = match backend.restore_chain(request.clone()).await {
+        Ok(page) => {
+            validate::restore_chain_reply(&request, &page)?;
+            Outcome::Page(page)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
+    };
+    Ok(proto::RestoreChainReply { outcome: Some(outcome) })
+}
+
+pub async fn pending_row_dues(
+    backend: &impl HeadsBackend, request: proto::PendingRowDuesRequest,
+) -> Result<proto::PendingRowDuesReply, Status> {
+    use proto::pending_row_dues_reply::Outcome;
+    validate::pending_row_dues(&request)?;
+    let database_id = request.database_id.clone();
+    let outcome = match backend.pending_row_dues(request).await {
+        Ok(PendingRowDuesResponse::Page(page)) => Outcome::Page(page),
+        Ok(PendingRowDuesResponse::Restored { cap, at, cap_time_micros }) => {
+            Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros })
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PendingRowDues, reason, true)),
+    };
+    Ok(proto::PendingRowDuesReply { database_id, outcome: Some(outcome) })
+}
+
+pub async fn sealed_changes(
+    backend: &impl HeadsBackend, request: proto::SealedChangesRequest,
+) -> Result<proto::SealedChangesReply, Status> {
+    use proto::sealed_changes_reply::Outcome;
+    validate::sealed_changes(&request)?;
+    let database_id = request.database_id.clone();
+    let outcome = match backend.sealed_changes(request.clone()).await {
+        Ok(RowChangeResponse::Page(page)) => {
+            validate::sealed_change_page(&page, &request)?;
+            Outcome::Page(page)
+        }
+        Ok(RowChangeResponse::Restored { cap, at, cap_time_micros }) => {
+            if cap > request.after || request.after >= at {
+                return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
+            }
+            Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros })
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealedChanges, reason, true)),
+    };
+    Ok(proto::SealedChangesReply { database_id, outcome: Some(outcome) })
+}
+
+pub async fn fork_filter_opening(
+    backend: &impl HeadsBackend, request: proto::ForkFilterOpeningRequest,
+) -> Result<proto::ForkFilterOpeningReply, Status> {
+    use proto::fork_filter_opening_reply::Outcome;
+    validate::database(&request.child_database_id)?;
+    let outcome = match backend.fork_filter_opening(request).await {
+        Ok(opening) => Outcome::Opening(opening),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ForkFilterOpening, reason, true)),
+    };
+    Ok(proto::ForkFilterOpeningReply { outcome: Some(outcome) })
+}
+
+pub async fn feed_position(
+    backend: &impl HeadsBackend, request: proto::FeedPositionRequest,
+) -> Result<proto::FeedPositionReply, Status> {
+    use proto::feed_position_reply::Outcome;
+    validate::feed_position(&request)?;
+    let outcome = match backend.feed_position(request).await {
+        Ok(position) => Outcome::Position(position),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FeedPosition, reason, true)),
+    };
+    Ok(proto::FeedPositionReply { outcome: Some(outcome) })
+}
+
+pub async fn grant_roots(
+    backend: &impl HeadsBackend, request: proto::GrantRootsRequest,
+) -> Result<proto::GrantRootsReply, Status> {
+    use proto::grant_roots_reply::Outcome;
+    if !validate::feed_component(&request.pool) {
+        return Err(invalid_request_status("grant_roots requires a pool name"));
+    }
+    let outcome = match backend.grant_roots(request).await {
+        Ok(roots) => Outcome::Roots(roots),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::GrantRoots, reason, true)),
+    };
+    Ok(proto::GrantRootsReply { outcome: Some(outcome) })
+}
+
+/// The adapter's submit envelope and row-deadline limit.
+pub fn capabilities() -> proto::Capabilities {
+    proto::Capabilities {
+        append_envelope: Some(APPEND_ENVELOPE),
+        max_row_deadlines: rtdb_log::deadline::row::MAX_ROW_DEADLINES as u32,
+    }
+}
+
+pub async fn pool_watch(
+    backend: &impl HeadsBackend,
+    request: proto::PoolWatchRequest,
+) -> Result<proto::PoolWatchReply, Status> {
+    validate::pool_watch(&request)?;
+    Ok(pool_watch_reply(backend.pool_watch(request).await))
+}
+
+pub async fn pool_head_replay(
+    backend: &impl HeadsBackend, request: proto::PoolHeadReplayRequest,
+) -> Result<proto::PoolHeadReplayReply, Status> {
+    use proto::pool_head_replay_reply::Outcome;
+    validate::pool_head_replay(&request)?;
+    let outcome = match backend.pool_head_replay(request).await {
+        Ok(page) => Outcome::Page(page),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PoolHeadReplay, reason, true)),
+    };
+    Ok(proto::PoolHeadReplayReply { outcome: Some(outcome) })
+}
+
+pub(crate) fn pool_watch_reply(result: Outcome<proto::PoolWatchPage>) -> proto::PoolWatchReply {
+    use proto::pool_watch_reply::Outcome;
+    let outcome = match result {
+        Ok(page) => Outcome::Page(page),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PoolWatch, reason, true)),
+    };
+    proto::PoolWatchReply { outcome: Some(outcome) }
+}
+
+fn post_effect(verb: Verb) -> RefusalEffect {
+    if verb.is_mutating() { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
+}
+
+pub async fn create(backend: &impl LifecycleBackend, request: proto::CreateRequest) -> Result<proto::CreateReply, Status> {
+    use proto::create_reply::Outcome;
+    let verb = Verb::Create;
+    let post = |error| status_after_handoff(verb, error);
+    validate::create(&request)?;
+    let database = request.database_id.clone();
+    let outcome = match backend.create(request.clone()).await {
+        Ok(created) => {
+            validate::created(&created, &request).map_err(post)?;
+            Outcome::Created(created)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::CreateReply { database_id: database, outcome: Some(outcome) })
+}
+
+pub async fn drop_database(backend: &impl LifecycleBackend, request: proto::DropRequest) -> Result<proto::DropReply, Status> {
+    use proto::drop_reply::Outcome;
+    let verb = Verb::Drop;
+    validate::drop_database(&request)?;
+    let database = request.scope.as_ref().expect("validated scope").database_id.clone();
+    let outcome = match backend.drop_database(request).await {
+        Ok(dropped) => {
+            if dropped.database_id != database {
+                return Err(internal_status("adapter drop ended another database", post_effect(verb)));
+            }
+            Outcome::Dropped(dropped)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::DropReply { database_id: database, outcome: Some(outcome) })
+}
+
+pub async fn fork(backend: &impl LifecycleBackend, request: proto::ForkRequest) -> Result<proto::ForkReply, Status> {
+    use proto::fork_reply::Outcome;
+    let verb = Verb::Fork;
+    let post = |error| status_after_handoff(verb, error);
+    validate::fork(&request)?;
+    let outcome = match backend.fork(request.clone()).await {
+        Ok(forked) => {
+            validate::forked(&forked, &request).map_err(post)?;
+            Outcome::Forked(forked)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::ForkReply { database_id: request.child_database_id, outcome: Some(outcome) })
+}
+
+pub async fn discard_fork(backend: &impl LifecycleBackend, request: proto::ForkRequest) -> Result<proto::ForkDiscardReply, Status> {
+    use proto::fork_discard_reply::Outcome;
+    let verb = Verb::DiscardFork;
+    validate::fork(&request)?;
+    if request.mode != proto::LifecycleMode::Order as i32 {
+        return Err(invalid_request_status("DiscardFork takes the original fork order"));
+    }
+    let child = request.child_database_id.clone();
+    let outcome = match backend.discard_fork(request).await {
+        Ok(discarded) if discarded.database_id == child => Outcome::Discarded(discarded),
+        Ok(_) => return Err(internal_status("adapter discarded another child", post_effect(verb))),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::ForkDiscardReply { database_id: child, outcome: Some(outcome) })
+}
+
+pub async fn attach(backend: &impl LifecycleBackend, request: proto::AttachRequest) -> Result<proto::AttachReply, Status> {
+    use proto::attach_reply::Outcome;
+    let verb = Verb::Attach;
+    let post = |error| status_after_handoff(verb, error);
+    validate::attach(&request)?;
+    let child = request.child_database_id.clone();
+    let outcome = match backend.attach(request.clone()).await {
+        Ok(attached) => {
+            validate::attached(&attached, &request).map_err(post)?;
+            Outcome::Attached(attached)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::AttachReply { database_id: child, outcome: Some(outcome) })
+}
+
+pub async fn restore(backend: &impl LifecycleBackend, request: proto::RestoreRequest) -> Result<proto::RestoreReply, Status> {
+    use proto::restore_reply::Outcome;
+    let verb = Verb::Restore;
+    let post = |error| status_after_handoff(verb, error);
+    validate::restore(&request)?;
+    let keeps = request.keep_undone.is_some();
+    let scope = request.scope.clone().expect("validated scope");
+    let to = request.to.clone().expect("validated cut");
+    let outcome = match backend.restore(request).await {
+        Ok(done) => {
+            validate::restore_done(&done, &scope, &to, keeps).map_err(post)?;
+            Outcome::Restored(done)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::RestoreReply { database_id: scope.database_id, outcome: Some(outcome) })
+}
+
+pub async fn seal_terminal(backend: &impl LifecycleBackend, request: proto::SealTerminalRequest) -> Result<proto::SealTerminalReply, Status> {
+    use proto::seal_terminal_reply::Outcome;
+    let verb = Verb::SealTerminal;
+    let post = |error| status_after_handoff(verb, error);
+    validate::seal_terminal(&request)?;
+    let asked = request.clone();
+    let outcome = match backend.seal_terminal(request).await {
+        Ok(sealed) => {
+            validate::terminal_sealed(&sealed, &asked).map_err(post)?;
+            Outcome::Sealed(sealed)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::SealTerminalReply { database_id: asked.database_id, outcome: Some(outcome) })
+}
+
+pub async fn bind_source(backend: &impl LifecycleBackend, request: proto::BindSourceRequest) -> Result<proto::BindSourceReply, Status> {
+    use proto::bind_source_reply::Outcome;
+    let verb = Verb::BindSource;
+    validate::bind_source(&request)?;
+    let database = request.database_id.clone();
+    let outcome = match backend.bind_source(request).await {
+        Ok(bound) => {
+            if bound.database_id != database {
+                return Err(internal_status("adapter bind_source bound another database", post_effect(verb)));
+            }
+            Outcome::Bound(bound)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::BindSourceReply { database_id: database, outcome: Some(outcome) })
+}
+
+pub async fn unbind_source(backend: &impl LifecycleBackend, request: proto::UnbindSourceRequest) -> Result<proto::UnbindSourceReply, Status> {
+    use proto::unbind_source_reply::Outcome;
+    let verb = Verb::UnbindSource;
+    validate::unbind_source(&request)?;
+    let database = request.database_id.clone();
+    let outcome = match backend.unbind_source(request).await {
+        Ok(unbound) => {
+            if unbound.database_id != database {
+                return Err(internal_status("adapter unbind_source unbound another database", post_effect(verb)));
+            }
+            Outcome::Unbound(unbound)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::UnbindSourceReply { database_id: database, outcome: Some(outcome) })
+}
+
+pub async fn suspend(backend: &impl LifecycleBackend, request: proto::SuspendRequest) -> Result<proto::SuspendReply, Status> {
+    use proto::suspend_reply::Result as Answer;
+    let verb = Verb::Suspend;
+    let post = |error| status_after_handoff(verb, error);
+    validate::suspend(&request)?;
+    let asked = request.clone();
+    let database_id = asked.scope.as_ref().expect("validated scope").database_id.clone();
+    let result = match backend.suspend(request).await {
+        Ok(receipt) => {
+            validate::suspension_receipt(&receipt, asked.scope.as_ref(), Some(asked.retry_key.as_ref())).map_err(post)?;
+            Answer::Suspended(receipt)
+        }
+        Err(reason) => Answer::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::SuspendReply { database_id, result: Some(result) })
+}
+
+pub async fn read_suspension(
+    backend: &impl LifecycleBackend, request: proto::ReadSuspensionRequest,
+) -> Result<proto::ReadSuspensionReply, Status> {
+    use proto::read_suspension_reply::State;
+    let verb = Verb::ReadSuspension;
+    validate::read_suspension(&request)?;
+    let scope = request.scope.clone();
+    let database_id = scope.as_ref().expect("validated scope").database_id.clone();
+    let state = match backend.read_suspension(request).await {
+        Ok(SuspensionRead::Suspended(receipt)) => {
+            validate::suspension_receipt(&receipt, scope.as_ref(), None)?;
+            State::Suspended(receipt)
+        }
+        Ok(SuspensionRead::Running(running)) => {
+            validate::matching_scope(Some(&running), scope.as_ref())?;
+            State::Running(running)
+        }
+        Err(reason) => State::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::ReadSuspensionReply { database_id, state: Some(state) })
+}
+
+pub async fn resume(backend: &impl LifecycleBackend, request: proto::ResumeRequest) -> Result<proto::ResumeReply, Status> {
+    use proto::resume_reply::Result as Answer;
+    let verb = Verb::Resume;
+    let post = |error| status_after_handoff(verb, error);
+    validate::resume(&request)?;
+    let asked = request.clone();
+    let database_id = asked.scope.as_ref().expect("validated scope").database_id.clone();
+    let result = match backend.resume(request).await {
+        Ok(receipt) => {
+            validate::resumption_receipt(&receipt, &asked).map_err(post)?;
+            Answer::Resumed(receipt)
+        }
+        Err(reason) => Answer::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+    };
+    Ok(proto::ResumeReply { database_id, result: Some(result) })
+}
+
+const WATCH_SESSION_BYTES: usize = 64 * 1024 * 1024;
+const WATCH_FRAME_BYTES: usize = 80 * 1024;
+
+/// The largest encoded watch-session command a session admits.
+pub const MAX_WATCH_COMMAND_BYTES: usize = WATCH_SESSION_BYTES / 4;
+
+pub enum WatchRequest {
+    Database(proto::SubscribeRequest),
+    PoolFeed { selection: proto::PoolWatchRequest, capability_chain: Bytes },
+}
+
+impl WatchRequest {
+    pub fn capability_chain(&self) -> &[u8] {
+        match self {
+            Self::Database(request) => &request.capability_chain,
+            Self::PoolFeed { capability_chain, .. } => capability_chain,
+        }
+    }
+}
+
+pub enum WatchSubscription {
+    Database { database_id: Bytes, events: Subscription },
+    PoolFeed(PoolFeedSubscription),
+}
+
+impl WatchSubscription {
+    fn replies(self) -> BoxStream<'static, Result<WatchReply, Status>> {
+        match self {
+            Self::Database { database_id, events } => events.map(move |event| match event {
+                Ok(event) if event.database_id == database_id && event.event.is_some() => Ok(WatchReply::Event(event)),
+                Ok(_) => Err(internal_status("The subscription returned an invalid event", RefusalEffect::NotApplied)),
+                Err(error) => Ok(WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, watch_subscription_refusal(&error), true))),
+            }).boxed(),
+            Self::PoolFeed(events) => events.map(|page| Ok(WatchReply::PoolFeed(pool_watch_reply(page)))).boxed(),
+        }
+    }
+}
+
+struct WatchRegistration {
+    id: u64,
+    events: futures::future::Abortable<BoxStream<'static, Result<WatchReply, Status>>>,
+    _memory: Arc<rtdb_budget::memory::MemoryReservation>,
+}
+
+impl WatchRegistration {
+    async fn next(mut self) -> (Self, Option<Result<WatchReply, Status>>) {
+        let event = self.events.next().await;
+        (self, event)
+    }
+}
+
+pub fn watch_memory(node: &Arc<rtdb_budget::memory::MemoryBudget>) -> Arc<rtdb_budget::memory::MemoryBudget> {
+    node.scope_with_limit(WATCH_SESSION_BYTES)
+}
+
+pub fn watch_bytes_refusal() -> proto::refusal::Reason {
+    proto::refusal::Reason::Overloaded(proto::refusal::Overloaded {
+        dimension: proto::refusal::OverloadDimension::WatchSessionBytes as i32,
+    })
+}
+
+/// The refusal a watch-session command whose encoding exceeds [`MAX_WATCH_COMMAND_BYTES`] meets before it is decoded.
+pub fn watch_command_too_large() -> Status {
+    limit_exceeded_status(
+        proto::refusal::LimitKind::WatchFrameBytes,
+        Some(MAX_WATCH_COMMAND_BYTES as u64),
+        "Watch-session command exceeds its byte limit",
+    )
+}
+
+/// One watch session: decoded commands, each with its encoded size, in; replies keyed by subscription id out.
+/// Subscription ids rise strictly; an unsubscribe names a live or ended id. The session's subscriptions share
+/// `memory`, which bounds the session.
+pub fn watch_session<F, Admit>(
+    commands: impl Stream<Item = Result<(proto::WatchSessionRequest, usize), Status>> + Send + 'static,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    mut subscribe: Admit,
+) -> BoxStream<'static, Result<proto::WatchSessionReply, Status>>
+where
+    F: Future<Output = Outcome<WatchSubscription>> + Send,
+    Admit: FnMut(WatchRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
+{
+    use futures::{future::AbortHandle, stream::FuturesUnordered};
+    use proto::watch_session_request::Command;
+
+    enum WatchStep<F, E> { Command(F), Event(E) }
+    async_stream::try_stream! {
+        let _session = memory.try_reserve(4096).ok_or_else(|| {
+            status_from_refusal(
+                proto::Refusal::new(watch_bytes_refusal(), RefusalEffect::NotApplied),
+                "Watch-session memory limit reached",
+            )
+        })?;
+        let mut commands = Box::pin(commands);
+        let mut high = 0;
+        let mut subscriptions = HashMap::<u64, AbortHandle>::new();
+        let mut events = FuturesUnordered::new();
+        loop {
+            // The branches run after the select, where `try_stream!` sees their `?`.
+            let step = tokio::select! {
+                command = commands.next() => WatchStep::Command(command),
+                next = events.next(), if !events.is_empty() => WatchStep::Event(next),
+            };
+            let (id, reply) = match step {
+                WatchStep::Command(command) => {
+                    let Some((request, frame_bytes)) = command.transpose()? else { break };
+                    if frame_bytes > MAX_WATCH_COMMAND_BYTES {
+                        Err(watch_command_too_large())?;
+                    }
+                    let id = request.subscription_id;
+                    if !matches!(request.command, Some(Command::PoolFeed(_))) && frame_bytes > WATCH_FRAME_BYTES {
+                        Err(limit_exceeded_status(
+                            proto::refusal::LimitKind::WatchFrameBytes,
+                            Some(WATCH_FRAME_BYTES as u64),
+                            "Watch-session command exceeds its byte limit",
+                        ))?;
+                    }
+                    let request = match request.command {
+                        Some(Command::Subscribe(request)) if id > high => {
+                            if request.database_id.len() != 16
+                                || request.from.as_ref().is_none_or(|cut| cut.database_id != request.database_id)
+                                || request.resume_cursor.len() > 64 << 10
+                            {
+                                Err(invalid_request_status("Subscribe requires a starting cut for its database and a bounded cursor"))?;
+                            }
+                            Some(WatchRequest::Database(request))
+                        }
+                        Some(Command::PoolFeed(request)) if id > high => {
+                            let selection = request.selection
+                                .filter(|selection| selection.position.is_some())
+                                .ok_or_else(|| invalid_request_status("Pool feed requires a selection with a starting position"))?;
+                            validate::pool_watch(&selection)?;
+                            Some(WatchRequest::PoolFeed { selection, capability_chain: request.capability_chain })
+                        }
+                        Some(Command::Unsubscribe(_)) if id != 0 && id <= high => {
+                            if let Some(abort) = subscriptions.remove(&id) { abort.abort(); }
+                            None
+                        }
+                        _ => Err(invalid_request_status("Invalid watch-session subscription ID or command"))?,
+                    };
+                    let reply = if let Some(request) = request {
+                        high = id;
+                        if request.capability_chain().len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES {
+                            Err(limit_exceeded_status(
+                                proto::refusal::LimitKind::CapabilityChainBytes,
+                                Some(rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES as u64),
+                                "Watch-session credentials exceed their byte limit",
+                            ))?;
+                        }
+                        match memory.try_reserve(4096 + 4 * frame_bytes) {
+                            Some(reservation) => match subscribe(request, Arc::clone(&memory)).await {
+                                Ok(subscription) => {
+                                    let (abort, registration) = AbortHandle::new_pair();
+                                    subscriptions.insert(id, abort);
+                                    let registration = WatchRegistration {
+                                        id, events: futures::future::Abortable::new(subscription.replies(), registration), _memory: reservation,
+                                    };
+                                    events.push(registration.next());
+                                    WatchReply::Subscribed(proto::Empty {})
+                                }
+                                Err(reason) => WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true)),
+                            },
+                            None => WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, watch_bytes_refusal(), false)),
+                        }
+                    } else {
+                        WatchReply::Unsubscribed(proto::Empty {})
+                    };
+                    (id, reply)
+                }
+                WatchStep::Event(next) => {
+                    let Some((registration, next)) = next else { continue };
+                    let id = registration.id;
+                    if !subscriptions.contains_key(&id) { continue; }
+                    match next {
+                        Some(reply) => {
+                            let reply = reply?;
+                            if matches!(reply, WatchReply::Refusal(_) | WatchReply::PoolFeed(proto::PoolWatchReply {
+                                outcome: Some(proto::pool_watch_reply::Outcome::Refusal(_)),
+                            })) {
+                                subscriptions.remove(&id);
+                            } else {
+                                events.push(registration.next());
+                            }
+                            (id, reply)
+                        }
+                        None => {
+                            subscriptions.remove(&id);
+                            continue;
+                        }
+                    }
+                }
+            };
+            yield proto::WatchSessionReply { subscription_id: id, outcome: Some(reply) };
+        }
+    }.boxed()
+}
+
+pub fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::refusal::Reason {
+    use proto::{Empty, refusal::Reason};
+    match error.category() {
+        _ if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => watch_bytes_refusal(),
+        rtdb_value::error::AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
+        rtdb_value::error::AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),
+        _ => super::anomaly_refusal(error).unwrap_or(Reason::Unavailable(Empty {})),
+    }
+}

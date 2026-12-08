@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/protocol/flight.rs"
+        "rust/crates/cell-api/src/protocol/verbs.rs"
       ],
       "require": {
         "submit validates the requested seal kind": "validate::seal_kind\\(applied\\.sealed\\.as_ref\\(\\),\\s+seal_kind\\)\\?;",
@@ -121,7 +121,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/protocol/flight.rs"
+        "rust/crates/cell-api/src/protocol/verbs.rs"
       ],
       "require": {
         "submit deduplicates genesis only for covering seals": "if\\s+let\\s+Some\\(sealed\\)\\s+=\\s+applied\\.sealed\\.as_mut\\(\\)\\.filter\\(\\|sealed\\|\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Covering\\)\\s+\\{[\\s\\S]*?true\\s+=>\\s+sealed\\.genesis\\s+=\\s+Bytes::new\\(\\),"

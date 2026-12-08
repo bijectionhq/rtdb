@@ -9,6 +9,10 @@ use futures::{poll, stream};
 use tokio::sync::Semaphore;
 
 use super::*;
+use crate::protocol::{
+    APPEND_ENVELOPE, status::RefusalVerbExt as _, validate,
+    verbs::{pool_watch_reply, watch_bytes_refusal, watch_subscription_refusal},
+};
 
 const DATABASE: [u8; 16] = [17; 16];
 const BOUND: DatabaseId = DatabaseId(DATABASE);
