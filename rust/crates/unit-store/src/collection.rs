@@ -13,12 +13,8 @@
 //!   claims per object allowed; [`CollectionRecords::claim`] returns the [`Claimed<ObjectKey>`] ticket.
 //! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal marker naming `parent: Option<Uuid>`.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
-use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_budget::kernel::{KeyringId, LineageId};
@@ -31,7 +27,6 @@ use crate::{
     ObjectStore,
     crypt::{lineage, lineage_secrets},
     passthrough::{Passthrough, delete_missing_ok},
-    publication::WriterEpoch,
     unit_name::KeyFamily,
 };
 
@@ -968,85 +963,9 @@ impl<'a> CollectionRecords<'a> {
     }
 }
 
-/// What a unit writer records before uploading a sealed object: creates a [`Claim`] naming the uploader's [`Claimant`]
-/// and publication keyring.
-#[async_trait]
-pub trait UploadTag: Send + Sync {
-    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_blob::error::Result<()>;
-}
-
-/// Writer-epoch upload claimer for `database` under `epoch`. The epoch is not optional: a publication without a writer
-/// epoch cannot be constructed, and fork birth names [`WriterEpoch::GENESIS`] explicitly (Pass L invariant 11).
-pub struct WriterUploadTag {
-    store: Arc<dyn ObjectStore>,
-    database: Uuid,
-    epoch: WriterEpoch,
-}
-
-impl WriterUploadTag {
-    pub fn new(store: Arc<dyn ObjectStore>, database: Uuid, epoch: WriterEpoch) -> Arc<Self> {
-        Arc::new(Self { store, database, epoch })
-    }
-}
-
-#[async_trait]
-impl UploadTag for WriterUploadTag {
-    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_blob::error::Result<()> {
-        CollectionRecords::new(self.store.as_ref())
-            .claim(self.database, Claimant::WriterEpoch(self.epoch.as_u64()), Some(ring), key.clone())
-            .await
-            .map(|_| ())
-            .map_err(|error| StorageError::Task(error.to_string()))
-    }
-}
-
-/// Passive erase-job claimer for `(issuer, position)`: claims each uploaded successor/patch under
-/// [`Claimant::EraseJob`] before upload and releases those claims once the keyring swap names them.
-pub struct EraseUploads {
-    store: Arc<dyn ObjectStore>,
-    issuer: Uuid,
-    position: u64,
-    claimed: std::sync::Mutex<Vec<ObjectKey>>,
-}
-
-impl EraseUploads {
-    pub fn new(store: Arc<dyn ObjectStore>, issuer: Uuid, position: u64) -> Arc<Self> {
-        Arc::new(Self { store, issuer, position, claimed: std::sync::Mutex::new(Vec::new()) })
-    }
-
-    /// Releases every `Claimant::EraseJob` claim recorded by this pass once its keyring swap has named the successors.
-    pub async fn release_all(&self) -> Result<()> {
-        let claim_keys = std::mem::take(&mut *self.claimed.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-        let records = CollectionRecords::new(self.store.as_ref());
-        for key in claim_keys {
-            records.release_claim_key(&key).await?;
-        }
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl UploadTag for EraseUploads {
-    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_blob::error::Result<()> {
-        let claimed = CollectionRecords::new(self.store.as_ref())
-            .claim(
-                self.issuer,
-                Claimant::EraseJob { issuer: self.issuer, position: self.position },
-                Some(ring),
-                key.clone(),
-            )
-            .await
-            .map_err(|error| StorageError::Task(error.to_string()))?;
-        self.claimed
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(claimed.claim_key().clone());
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use super::*;
     use rtdb_store::memory::MemoryStore;
 
@@ -1155,7 +1074,7 @@ mod tests {
         records.settle_log_tail(db, 11).await.unwrap();
         assert_eq!(records.claims(db).await.unwrap()[&obj].len(), 1);
 
-        let erase = EraseUploads::new(Arc::clone(&store), db, 99);
+        let erase = crate::publication::UploadTag::erase_job(Arc::clone(&store), db, 99);
         erase.tag(&obj, ring).await.unwrap();
         assert_eq!(records.claims(db).await.unwrap()[&obj].len(), 2);
         erase.release_all().await.unwrap();

@@ -7,7 +7,7 @@
 //! Settlement fences the token through the leaf (`abort`) before absence can be trusted, and verifies
 //! the stored bytes' SHA-256 digest against the intent.
 
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::{
@@ -60,8 +60,101 @@ impl JobAttempt {
         Self(id)
     }
 
+    pub const fn for_position(position: u64) -> Self {
+        Self(Uuid::from_u128(position as u128))
+    }
+
     pub const fn as_uuid(self) -> Uuid {
         self.0
+    }
+
+    pub const fn position(self) -> u64 {
+        self.0.as_u128() as u64
+    }
+}
+
+/// Concrete upload tagger carrying the database id and exhaustive [`TagOrigin`]
+/// (Pass L §3.2, invariant 11).
+///
+/// Writer publications carry a non-optional [`TagOrigin::Writer`] epoch and erase jobs carry
+/// [`TagOrigin::Job`], tracking recorded claim keys so a completed erase swap can release them.
+#[derive(Clone)]
+pub struct UploadTag {
+    store: Arc<dyn crate::ObjectStore>,
+    database: Uuid,
+    origin: TagOrigin,
+    claimed: Arc<std::sync::Mutex<Vec<ObjectKey>>>,
+}
+
+impl UploadTag {
+    pub fn new(store: Arc<dyn crate::ObjectStore>, database: Uuid, origin: TagOrigin) -> Self {
+        Self {
+            store,
+            database,
+            origin,
+            claimed: Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    pub fn writer(store: Arc<dyn crate::ObjectStore>, database: Uuid, epoch: WriterEpoch) -> Self {
+        Self::new(store, database, TagOrigin::Writer { epoch })
+    }
+
+    pub fn erase_job(store: Arc<dyn crate::ObjectStore>, issuer: Uuid, position: u64) -> Self {
+        Self::new(
+            store,
+            issuer,
+            TagOrigin::Job { issuer, attempt: JobAttempt::for_position(position) },
+        )
+    }
+
+    pub fn database(&self) -> Uuid {
+        self.database
+    }
+
+    pub fn origin(&self) -> TagOrigin {
+        self.origin
+    }
+
+    pub async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()> {
+        use crate::collection::{Claimant, CollectionRecords};
+        let records = CollectionRecords::new(self.store.as_ref());
+        match self.origin {
+            TagOrigin::Writer { epoch } => records
+                .claim(self.database, Claimant::WriterEpoch(epoch.as_u64()), Some(ring), key.clone())
+                .await
+                .map(|_| ())
+                .map_err(|error| Error::Task(error.to_string())),
+            TagOrigin::Job { issuer, attempt } => {
+                let claimed = records
+                    .claim(
+                        issuer,
+                        Claimant::EraseJob { issuer, position: attempt.position() },
+                        Some(ring),
+                        key.clone(),
+                    )
+                    .await
+                    .map_err(|error| Error::Task(error.to_string()))?;
+                self.claimed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(claimed.claim_key().clone());
+                Ok(())
+            }
+        }
+    }
+
+    /// Releases every `Claimant::EraseJob` claim recorded by this pass once its keyring swap names
+    /// the uploaded successors.
+    pub async fn release_all(&self) -> rtdb_value::error::Result<()> {
+        let claim_keys = std::mem::take(
+            &mut *self.claimed.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        let records = crate::collection::CollectionRecords::new(self.store.as_ref());
+        for key in claim_keys {
+            records.release_claim_key(&key).await?;
+        }
+        Ok(())
     }
 }
 

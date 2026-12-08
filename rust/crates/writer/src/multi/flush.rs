@@ -22,7 +22,8 @@ use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use rtdb_unit_store::collection::{CollectionRecords, Retirement, UploadTag, WriterUploadTag};
+use rtdb_unit_store::collection::{CollectionRecords, Retirement};
+use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_unit_store::keyrings::PublicationKeys;
@@ -131,13 +132,13 @@ pub struct Publication {
 #[derive(Clone)]
 pub(crate) struct Publications {
     units: LineageStore,
-    tag: Arc<dyn UploadTag>,
+    tag: UploadTag,
 }
 
 impl Publications {
     /// A new publication, whose keyring is created at its first upload.
     pub(crate) fn publication(&self) -> Publication {
-        let (keys, store) = self.units.publication(Arc::clone(&self.tag));
+        let (keys, store) = self.units.publication(self.tag.clone());
         Publication { store, keys }
     }
 }
@@ -926,7 +927,7 @@ impl FlushRead<'_> {
     /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no
     /// writer seated.
     pub(super) fn publications_under(&self, writer_epoch: AppendAuthority) -> Publications {
-        let tag = WriterUploadTag::new(
+        let tag = UploadTag::writer(
             Arc::clone(&self.database.store), self.database.options.database, WriterEpoch::new(writer_epoch.epoch.0),
         );
         Publications { units: self.database.options.units.clone(), tag }

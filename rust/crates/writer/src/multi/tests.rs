@@ -2946,7 +2946,7 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
     let keys = Arc::new(PublicationKeys::new(Arc::clone(&keyrings), lineage));
     let sealing = UnitStore::open(Arc::clone(&raw), Arc::clone(&keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap()
-        .sealing(Arc::clone(&keys), rtdb_unit_store::collection::WriterUploadTag::new(Arc::clone(&raw), DATABASE, rtdb_unit_store::publication::WriterEpoch::GENESIS));
+        .sealing(Arc::clone(&keys), rtdb_unit_store::publication::UploadTag::writer(Arc::clone(&raw), DATABASE, rtdb_unit_store::publication::WriterEpoch::GENESIS));
     let orphan = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(orphan.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
@@ -3466,7 +3466,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let rooted = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     let file = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
     // Uploaded under a writer epoch that has since ended, so only the unrooted publication keeps it.
-    let (keys, sealing) = writer.options.units.publication(rtdb_unit_store::collection::WriterUploadTag::new(cell.store.clone(), DATABASE, rtdb_unit_store::publication::WriterEpoch::GENESIS));
+    let (keys, sealing) = writer.options.units.publication(rtdb_unit_store::publication::UploadTag::writer(cell.store.clone(), DATABASE, rtdb_unit_store::publication::WriterEpoch::GENESIS));
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(file.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
     rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).claim_log_tail(DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();

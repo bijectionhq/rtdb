@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_unit_store::{unit_name::UnitName, keyrings::PublicationKeys};
-use rtdb_unit_store::{ObjectStore as _, collection::{Claimant, CollectionRecords, WriterUploadTag}, receipt_seals, unit_store::UnitStore};
+use rtdb_unit_store::{ObjectStore as _, collection::{Claimant, CollectionRecords}, publication::{UploadTag, WriterEpoch}, receipt_seals, unit_store::UnitStore};
 use rtdb_store::{ObjectRead, ObjectStore as _};
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_store::memory::MemoryStore;
@@ -27,7 +27,7 @@ async fn adapter_evidence_is_sealed_by_its_publication() {
     assert!(matches!(raw.read_object(&key, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
 
     let publication = Arc::new(PublicationKeys::new(keys, LineageId([6; 16])));
-    let writer = store.sealing(publication.clone(), WriterUploadTag::new(raw.clone(), database, rtdb_unit_store::publication::WriterEpoch::new(7)));
+    let writer = store.sealing(publication.clone(), UploadTag::writer(raw.clone(), database, WriterEpoch::new(7)));
     receipt_seals::record_restore(writer.as_ref(), "d", database, &retry, evidence.clone()).await.unwrap();
 
     let claimed = CollectionRecords::new(&store).claims(database).await.unwrap();

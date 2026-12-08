@@ -22,9 +22,8 @@ use rtdb_store::{
 };
 use rtdb_unit_store::{
     ForkStagedObjectStore, ObjectStore as _,
-    collection::WriterUploadTag,
     publication::{
-        Submission, TagOrigin, UploadIntent, WriterEpoch, intents_prefix, read_intent, write_intent,
+        Submission, TagOrigin, UploadIntent, UploadTag, WriterEpoch, intents_prefix, read_intent, write_intent,
     },
     unit_name::UnitName,
     unit_store::{PlaintextTier, UnitStore},
@@ -54,7 +53,7 @@ async fn provider_fork_staging_records_intent_admits_completes_and_resolves_seal
 
     let fork_units = units.clone().confined_to(LINEAGE).with_fork_staging(writer.clone());
     let tag_store = ForkStagedObjectStore::new(Arc::new(units.clone()), writer.clone());
-    let tag = WriterUploadTag::new(tag_store, child, WriterEpoch::GENESIS);
+    let tag = UploadTag::writer(tag_store, child, WriterEpoch::GENESIS);
     let (_keys, publication) = fork_units.publication(tag);
     let stored = publication.put_unit(&name, ObjectForm::Opaque, plaintext.clone()).await.unwrap();
     assert_eq!(stored.length, plaintext.len() as u64);
@@ -124,7 +123,7 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
     let late_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000003333/late").unwrap();
     let late_units = units.clone().confined_to(LINEAGE).with_fork_staging(writer.clone());
     let late_tag_store = ForkStagedObjectStore::new(Arc::new(units.clone()), writer);
-    let late_tag = WriterUploadTag::new(late_tag_store, child, WriterEpoch::GENESIS);
+    let late_tag = UploadTag::writer(late_tag_store, child, WriterEpoch::GENESIS);
     let (_keys, late_pub) = late_units.publication(late_tag);
     assert!(
         late_pub

@@ -128,14 +128,12 @@ impl Domain {
     }
 
     fn publish(units: &UnitStore) -> Arc<dyn ObjectStore> {
-        struct NoTag;
-        #[async_trait]
-        impl rtdb_unit_store::collection::UploadTag for NoTag {
-            async fn tag(&self, _key: &ObjectKey, _ring: rtdb_budget::kernel::KeyringId) -> rtdb_blob::error::Result<()> {
-                Ok(())
-            }
-        }
-        units.clone().confined_to(LINEAGE).publication(Arc::new(NoTag)).1
+        let tag = rtdb_unit_store::publication::UploadTag::writer(
+            Arc::new(rtdb_store::memory::MemoryStore::default()),
+            uuid::Uuid::nil(),
+            rtdb_unit_store::publication::WriterEpoch::GENESIS,
+        );
+        units.clone().confined_to(LINEAGE).publication(tag).1
     }
 
     /// A catalog page written under a publication keyring, and the digest its parent records for it.

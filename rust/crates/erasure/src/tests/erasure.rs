@@ -548,7 +548,7 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
     let key = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let uploads = rtdb_unit_store::collection::EraseUploads::new(Arc::clone(&raw), DATABASE, position);
+    let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&raw), DATABASE, position);
     let (_keys, sealing) = cell.storage.units().clone().confined_to(rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())).publication(uploads.clone());
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
@@ -605,7 +605,7 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())));
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
     let sealing = cell.storage.units().sealing(Arc::clone(&keys),
-        rtdb_unit_store::collection::EraseUploads::new(raw, DATABASE, position) as Arc<dyn rtdb_unit_store::collection::UploadTag>);
+        rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position));
     crate::progress::EraseProgressRecords::new(sealing.as_ref(), "test")
         .write(DATABASE, position, &crate::progress::EraseProgress::Covered { db: *CHILD.as_bytes(), through: u64::MAX }).await.unwrap();
     keys.publish().await.unwrap();
@@ -1548,7 +1548,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     // A successor of the issuer's erase on the metadata, scoped where no reader follows it, with nothing punctured.
     let patch = rtdb_blob::key::ObjectKey::new(format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple())).unwrap();
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
-    let uploads = rtdb_unit_store::collection::EraseUploads::new(raw, DATABASE, position);
+    let uploads = rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position);
     let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())).publication(uploads);
     let replacement = rtdb_format::log::proto::publication::File {
         metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()

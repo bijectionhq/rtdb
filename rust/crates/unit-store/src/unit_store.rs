@@ -13,7 +13,7 @@
 
 use rtdb_store::ObjectStore as _;
 use std::{ops::Range, path::Path, sync::Arc, time::Duration};
-use crate::{ReservedReads, collection::UploadTag};
+use crate::{ReservedReads, publication::{TagOrigin, UploadTag, WriterEpoch}};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -172,11 +172,11 @@ struct Leased {
 /// What a cached or peer-served copy opened to.
 enum Opened { Verified(Leased), Mismatched }
 
-/// The publication a writer seals under, and the tag it records each upload with.
+/// The publication a writer seals under, and the origin tag it records each upload with.
 #[derive(Clone)]
 struct Sealing {
     keys: Arc<PublicationKeys>,
-    tag: Arc<dyn UploadTag>,
+    tag: Option<UploadTag>,
 }
 
 #[derive(Clone)]
@@ -372,18 +372,13 @@ impl UnitStore {
 
     /// The same store, sealing units with the publication `keys` and tagging objects, catalog pages and adapter
     /// evidence with `tag` before upload.
-    pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: Arc<dyn UploadTag>) -> Arc<dyn ObjectStore> {
-        Arc::new(Self { sealing: Some(Sealing { keys, tag }), ..self.clone() })
+    pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: UploadTag) -> Arc<dyn ObjectStore> {
+        Arc::new(Self { sealing: Some(Sealing { keys, tag: Some(tag) }), ..self.clone() })
     }
 
     #[cfg(test)]
     pub(crate) fn untagged_sealing(&self, keys: Arc<PublicationKeys>) -> Arc<dyn ObjectStore> {
-        struct Untagged;
-        #[async_trait]
-        impl UploadTag for Untagged {
-            async fn tag(&self, _key: &ObjectKey, _ring: KeyringId) -> Result<()> { Ok(()) }
-        }
-        self.sealing(keys, Arc::new(Untagged))
+        Arc::new(Self { sealing: Some(Sealing { keys, tag: None }), ..self.clone() })
     }
 
     /// An untagged writer under a new publication keyring of the fork family `lineage`.
@@ -400,7 +395,9 @@ impl UnitStore {
         let unsealed = || Error::Task(format!("Unit {key} is written only under a publication keyring"));
         let keys = match (KeyFamily::of(key)?, &self.sealing) {
             (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::AdapterEvidence, Some(sealing)) => {
-                sealing.tag.tag(key, sealing.keys.ring()).await?;
+                if let Some(tag) = &sealing.tag {
+                    tag.tag(key, sealing.keys.ring()).await?;
+                }
                 Ok(sealing.keys.as_ref())
             }
             (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::AdapterEvidence, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
@@ -417,10 +414,15 @@ impl UnitStore {
     async fn store(&self, unit: SealedUnit) -> Result<Option<StoredUnit>> {
         let key = unit.name.key();
         let keyring = unit.stored.sealed.map(|s| s.seal.ring());
+        let origin = self
+            .sealing
+            .as_ref()
+            .and_then(|s| s.tag.as_ref())
+            .map_or(TagOrigin::Writer { epoch: WriterEpoch::GENESIS }, UploadTag::origin);
         let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
         let written = match &unit.body {
-            SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), keyring, staging).await,
-            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed.path(), keyring, staging).await,
+            SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), origin, keyring, staging).await,
+            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed.path(), origin, keyring, staging).await,
         };
         match written {
             Ok(()) => Ok(Some(unit.stored)),
@@ -683,7 +685,7 @@ impl LineageStore {
 
     /// The confined store, sealing the units it writes under a new publication keyring of this fork family and tagging
     /// each published object and catalog page with `tag` before uploading it.
-    pub fn publication(&self, tag: Arc<dyn UploadTag>) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {
+    pub fn publication(&self, tag: UploadTag) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), self.lineage));
         (Arc::clone(&keys), self.units.sealing(keys, tag))
     }
@@ -977,7 +979,7 @@ impl UnitInner {
         }
     }
 
-    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes, keyring: Option<KeyringId>, staging: UploadStaging<'_>) -> Result<()> {
+    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes, origin: TagOrigin, keyring: Option<KeyringId>, staging: UploadStaging<'_>) -> Result<()> {
         match self {
             Self::Legacy(store) => store.put_staged(key, bytes, staging).await,
             Self::Provider(provider) => match staging {
@@ -990,7 +992,7 @@ impl UnitInner {
                         &provider.units,
                         &provider.immutable,
                         fork.child().0,
-                        crate::publication::TagOrigin::Writer { epoch: crate::publication::WriterEpoch::GENESIS },
+                        origin,
                         keyring,
                         key,
                         bytes,
@@ -1003,7 +1005,7 @@ impl UnitInner {
         }
     }
 
-    async fn put_sealed_file(&self, key: &ObjectKey, source: &Path, keyring: Option<KeyringId>, staging: UploadStaging<'_>) -> Result<()> {
+    async fn put_sealed_file(&self, key: &ObjectKey, source: &Path, origin: TagOrigin, keyring: Option<KeyringId>, staging: UploadStaging<'_>) -> Result<()> {
         match self {
             Self::Legacy(store) => store.put_file(key, source, staging).await,
             Self::Provider(provider) => match staging {
@@ -1016,7 +1018,7 @@ impl UnitInner {
                         &provider.units,
                         &provider.immutable,
                         fork.child().0,
-                        crate::publication::TagOrigin::Writer { epoch: crate::publication::WriterEpoch::GENESIS },
+                        origin,
                         keyring,
                         key,
                         source,

@@ -100,7 +100,7 @@ impl<'a> EraseSwap<'a> {
         let mut edits: BTreeMap<ObjectKey, ObjectErasure> = BTreeMap::new();
         let mut leaves: BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])> = BTreeMap::new();
         let mut seen: BTreeSet<ObjectKey> = BTreeSet::new();
-        let uploads = rtdb_unit_store::collection::EraseUploads::new(Arc::clone(self.storage.store()), issuer, erased.position);
+        let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, erased.position);
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
         let carried = self.carried(&reading, &tables).await?;
@@ -108,7 +108,7 @@ impl<'a> EraseSwap<'a> {
             let lineage = member.catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?.map(|meta| meta.lineage_id())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
-            let sealing = self.storage.units().sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_unit_store::collection::UploadTag>);
+            let sealing = self.storage.units().sealing(Arc::clone(&keys), uploads.clone());
             let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
             let follows = follows(member.database, &member.chain);
             let mut written: Vec<WrittenPatch> = Vec::new();
