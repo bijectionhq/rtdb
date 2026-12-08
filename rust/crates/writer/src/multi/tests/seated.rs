@@ -3022,7 +3022,7 @@ async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
     // The bound: 2U, a round's control frames and one group, a segment's rollover, and two shard batches of at most
     // `MAX_BATCH_BYTES` = U + FRAME_OVERHEAD_MAX x MAX_FRAMES_PER_BATCH (the one admitted over an empty log or by the
     // laggard, and one counted after it was admitted).
-    let control = control_frames * one_frame + 2 * max_batch;
+    let control = writer.sharded().unwrap().trim().ledger().control_allowance_bytes(one_frame) + 2 * max_batch;
 
     for key in 10..70u8 {
         // Home's frames are never refused at the gate; a refusal of any other kind is not under test here.

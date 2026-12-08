@@ -136,6 +136,14 @@ impl TrimLedger {
     /// admitted over an empty log or by the laggard, and one admitted before another's frames were counted.
     pub fn max_batch_bytes(&self) -> u64 { self.batch_cap(MAX_FRAMES_PER_BATCH) }
 
+    /// `CONTROL_FRAME_BYTES_MAX`: the bytes the control allowance counts one control frame at, the larger of the largest
+    /// control frame seen (`largest_control_frame`) and [`Self::max_batch_bytes`]. An `Apply` appended for a participant
+    /// carries a share bounded by its `Settle`, a frame of a batch under the batch cap, so a control frame can be as large as
+    /// a batch though the frames a test or a run sees are small.
+    pub fn control_frame_bytes_max(&self, largest_control_frame: u64) -> u64 {
+        largest_control_frame.max(self.max_batch_bytes())
+    }
+
     /// The most bytes a batch of `frames` frames may hold: its requests were admitted for `U` in all, and each frame's
     /// encoding adds at most [`FRAME_OVERHEAD_MAX_BYTES`].
     pub fn batch_cap(&self, frames: u64) -> u64 {
@@ -201,6 +209,12 @@ impl TrimLedger {
 
     /// The control frames home appended since the last round ended.
     pub fn control_frames(&self) -> u64 { self.control }
+
+    /// The bytes of control frames a round allows: [`CONTROL_FRAMES_PER_ROUND`] and a group in flight
+    /// ([`MAX_GROUP_FRAMES`]), each counted at [`Self::control_frame_bytes_max`].
+    pub fn control_allowance_bytes(&self, largest_control_frame: u64) -> u64 {
+        (CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES).saturating_mul(self.control_frame_bytes_max(largest_control_frame))
+    }
 
     /// Whether the round's control frames reached [`CONTROL_FRAMES_PER_ROUND`]: home flushes and publishes its root, so
     /// the round ends and the count starts again. This is what keeps control frames within the bound the log above the
@@ -539,6 +553,8 @@ mod tests {
         assert_eq!(admitted, 2, "the third batch finds the first two reserved");
         assert_eq!(ledger.reserved_bytes(), 200);
         assert!(ledger.reserved_bytes() <= 2 * 100 + 2 * ledger.max_batch_bytes());
+        assert_eq!(ledger.control_frame_bytes_max(1), ledger.max_batch_bytes(), "a small control frame is counted at a batch's size");
+        assert_eq!(ledger.control_allowance_bytes(1), (CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES) * ledger.max_batch_bytes());
         assert_eq!(ledger.reserve_batch(ShardId(3), 100, 1).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES);
     }
 

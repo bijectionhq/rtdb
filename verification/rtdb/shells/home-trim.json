@@ -83,6 +83,23 @@
       "require": {
         "a participant's ending is a control frame counted at home, never a shard batch admitted to U: no shard writer submits one": "ShardRecord::Slot \\{ \\.\\. \\} \\| ShardRecord::Apply \\{ \\.\\. \\} \\| ShardRecord::Void \\{ \\.\\. \\} => \\{\\s*Err\\(stale\\(\\\"Home appends a participant's Slot and its ending on its behalf\\\"\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/flush.rs"
+      ],
+      "require": {
+        "control frames per round stay within CONTROL_FRAMES_PER_ROUND: a control frame counts at CONTROL_FRAME_BYTES_MAX, its largest possible share": "largest_control_frame\\.max\\(self\\.max_batch_bytes\\(\\)\\)",
+        "control frames per round stay within CONTROL_FRAMES_PER_ROUND: the allowance is a round's frames and a group at that size": "\\(CONTROL_FRAMES_PER_ROUND \\+ MAX_GROUP_FRAMES\\)\\.saturating_mul\\(self\\.control_frame_bytes_max\\(largest_control_frame\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/tests/seated.rs"
+      ],
+      "require": {
+        "control frames per round stay within CONTROL_FRAMES_PER_ROUND: the lagging-shard test bounds use the allowance": "let control = writer\\.sharded\\(\\)\\.unwrap\\(\\)\\.trim\\(\\)\\.ledger\\(\\)\\.control_allowance_bytes\\(one_frame\\) \\+ 2 \\* max_batch;"
+      }
     }
   ]
 }

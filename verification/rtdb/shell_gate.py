@@ -1795,6 +1795,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
 
+    def test_the_control_allowance_sizes_a_frame_by_its_largest_possible_share(self):
+        law = "control frames per round stay within CONTROL_FRAMES_PER_ROUND"
+        for suffix, original, replacement in (
+            (": a control frame counts at CONTROL_FRAME_BYTES_MAX, its largest possible share",
+             "largest_control_frame.max(self.max_batch_bytes())", "largest_control_frame"),
+            (": the allowance is a round's frames and a group at that size",
+             "self.control_frame_bytes_max(largest_control_frame))", "largest_control_frame)"),
+            (": the lagging-shard test bounds use the allowance",
+             "control_allowance_bytes(one_frame)", "control_frames_times(one_frame)"),
+        ):
+            self.check_rejected_replacements("home-trim", law + suffix, original, (replacement,))
+
     def test_a_participant_s_ending_is_a_control_frame_counted_at_home(self):
         law = "a participant's ending is a control frame counted at home, never a shard batch admitted to U"
         for suffix, original, replacement in (
