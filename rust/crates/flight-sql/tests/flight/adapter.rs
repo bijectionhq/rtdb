@@ -1199,7 +1199,7 @@ mod erase {
     fn definition() -> TableDef {
         TableDef {
             table: TableName { schema: "public".into(), name: "notes".into() },
-            columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, default: None }],
+            columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
             indexes: Vec::new(),
             valid_time: false,
             expires: false,

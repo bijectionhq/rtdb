@@ -198,7 +198,7 @@ pub struct ColumnDef {
     pub nullable: bool,
     /// The value every version stored before a definition added this column reads.
     #[serde(default)]
-    pub default: Option<Value>,
+    pub backfill: Option<Value>,
 }
 
 /// What an index serves. `_place` leads every index, so every lookup stays inside the places a read names.
@@ -271,7 +271,7 @@ pub struct TableDef {
 
 impl TableDef {
     /// Whether this definition may replace `current`, the defined table of the same name, keeping every row version:
-    /// each current column kept with its type (relaxing it to nullable), added columns nullable or defaulted, a
+    /// each current column kept with its type (relaxing it to nullable), added columns nullable or backfilled, a
     /// lifetime added and indexes changed freely. Anything else would discard or reinterpret stored values.
     pub fn evolution(&self, current: &TableDef) -> Result<(), String> {
         let table = &self.table;
@@ -284,8 +284,8 @@ impl TableDef {
             if column.nullable && !next.nullable { return Err(format!("Column {} of {table} cannot become required", column.name)); }
         }
         for column in self.columns.iter().filter(|column| current.column(&column.name).is_none()) {
-            if !column.nullable && column.default.as_ref().is_none_or(|value| *value == Value::Null) {
-                return Err(format!("Column {} added to {table} is neither nullable nor defaulted", column.name));
+            if !column.nullable && column.backfill.as_ref().is_none_or(|value| *value == Value::Null) {
+                return Err(format!("Column {} added to {table} is neither nullable nor backfilled", column.name));
             }
         }
         Ok(())
@@ -434,7 +434,7 @@ pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
 
 /// The table held copies live in.
 pub fn held_table() -> TableDef {
-    let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: false, default: None };
+    let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None };
     TableDef {
         table: TableName { schema: "sys".to_owned(), name: "held".to_owned() },
         columns: vec![
@@ -459,10 +459,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_definition_round_trips_through_the_positional_encoding_with_and_without_column_defaults() {
+    fn a_definition_round_trips_through_the_positional_encoding_with_and_without_column_backfills() {
         let mut def = held_table();
-        def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, default: Some(Value::Int64(0)) });
-        def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, default: None });
+        def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(0)) });
+        def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
         let bytes = crate::transact::encoding::encode(&def).unwrap();
         let decoded: TableDef = crate::transact::encoding::decode(&bytes).unwrap();
         assert_eq!(decoded, def);

@@ -235,8 +235,8 @@ rule ApplyBoundedAdd {
 
 rule DefineTypedTable {
     -- An identical definition changes nothing. One that evolves the defined table keeps its rows and generation: it
-    -- keeps every column and type, relaxes columns to nullable, adds nullable or defaulted columns, adds a lifetime or
-    -- changes indexes, and a version stored before a defaulted column was added reads its default.
+    -- keeps every column and type, relaxes columns to nullable, adds nullable or backfilled columns, adds a lifetime or
+    -- changes indexes, and a version stored before a backfilled column was added reads its backfill.
     -- Defining an undefined table starts a new generation.
     -- An ordered index an evolving definition adds misses the rows put before it, so it is kept but never sought.
     when: TypedTableDefined(table, fresh, position)

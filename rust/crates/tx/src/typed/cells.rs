@@ -151,7 +151,7 @@ pub fn row(def: &TableDef, key: &[u8], valid: Interval, cells: &StructFields<Sto
     };
     let columns = def.columns.iter().filter_map(|column| match cells.get(&column.name) {
         Some(cell) => Some(value(&column.ty, cell).map(|value| (column.name.clone(), value))),
-        None => column.default.clone().map(|value| Ok((column.name.clone(), value))),
+        None => column.backfill.clone().map(|value| Ok((column.name.clone(), value))),
     }).filter(|entry| !matches!(entry, Ok((_, Value::Null)))).collect::<Result<_>>()?;
     Ok(Row { id: id.to_vec(), place, units, valid, expires: expires.filter(|_| def.expires), columns })
 }
@@ -245,7 +245,7 @@ mod tests {
     use crate::typed::model::{ColumnDef, FieldType};
 
     fn def() -> TableDef {
-        let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, default: None };
+        let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
         TableDef {
             table: TableName::new("app", "t").unwrap(),
             columns: vec![

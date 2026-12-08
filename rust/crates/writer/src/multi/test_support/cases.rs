@@ -167,7 +167,7 @@ macro_rules! writer_case_helpers {
         /// The adapter table: a nullable `Binary` value, and a nullable `Int64` counter under the column the census counts.
         pub(super) fn adapter_definition() -> rtdb_tx::typed::model::TableDef {
             use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef};
-            let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, default: None };
+            let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
             TableDef {
                 table: adapter_table(),
                 columns: vec![column("value", ColumnType::Binary), column(rtdb_format::census::COUNTER_FIELD, ColumnType::Int64)],

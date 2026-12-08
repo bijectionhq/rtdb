@@ -898,7 +898,7 @@ mod tests {
     fn a_fresh_definition_marks_its_ordered_indexes_seekable_and_index_writes_lower_to_their_entries() {
         let def = TableDef {
             table: table(),
-            columns: vec![typed::ColumnDef { name: "part".to_owned(), ty: typed::ColumnType::Binary, nullable: false, default: None }],
+            columns: vec![typed::ColumnDef { name: "part".to_owned(), ty: typed::ColumnType::Binary, nullable: false, backfill: None }],
             indexes: vec![typed::IndexDef { name: "by_part".to_owned(), kind: typed::IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
             valid_time: false,
             expires: false,

@@ -2231,7 +2231,7 @@
    "rtdb.data.v1.Column.units=2",
    "rtdb.data.v1.Column.valid_from=3",
    "rtdb.data.v1.Column.valid_to=4",
-   "rtdb.data.v1.ColumnDef.default=4",
+   "rtdb.data.v1.ColumnDef.backfill=4",
    "rtdb.data.v1.ColumnDef.name=1",
    "rtdb.data.v1.ColumnDef.nullable=3",
    "rtdb.data.v1.ColumnDef.type=2",
@@ -6541,6 +6541,12 @@
     "proto.message rtdb.fold.CensusHostSnapshot"
    ],
    "reason": "bx-history-3 (Pass B \u00a73.4): the host census register snapshots as rtdb.fold.CensusFoldSnapshot (live aggregate with moments, declaration history, filtered birth census, persisted census pages); the register/persisted pair CensusHostSnapshot it replaces was never written by a live path"
+  },
+  {
+   "names": [
+    "proto.field rtdb.data.v1.ColumnDef.default=4"
+   ],
+   "reason": "rtdb.data.v1 ColumnDef field 4 renamed default to backfill (same number and type); no production data"
   }
  ]
 }

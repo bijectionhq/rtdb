@@ -2132,7 +2132,7 @@ mod tests {
         use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef};
         rtdb_tx::adapter_request::Op::Define(TableDef {
             table: notes(),
-            columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, default: None }],
+            columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
             indexes: Vec::new(),
             valid_time: false,
             expires: false,

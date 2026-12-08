@@ -93,12 +93,12 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
         table: table(def.table.as_ref())?,
         columns: def.columns.iter().map(|column| {
             let ty = column_type(column.r#type.as_ref())?;
-            let default = column.default.as_ref().map(|default| value(Some(default))).transpose()?
-                .filter(|default| *default != Value::Null);
-            if default.as_ref().is_some_and(|default| !ty.admits(default)) {
-                return Err(invalid("a column default does not fit its column"));
+            let backfill = column.backfill.as_ref().map(|backfill| value(Some(backfill))).transpose()?
+                .filter(|backfill| *backfill != Value::Null);
+            if backfill.as_ref().is_some_and(|backfill| !ty.admits(backfill)) {
+                return Err(invalid("a column backfill does not fit its column"));
             }
-            Ok(ColumnDef { name: column.name.clone(), ty, nullable: column.nullable, default })
+            Ok(ColumnDef { name: column.name.clone(), ty, nullable: column.nullable, backfill })
         }).collect::<Result<_, Status>>()?,
         indexes: def.indexes.iter().map(|index| Ok(IndexDef {
             name: index.name.clone(),
@@ -124,7 +124,7 @@ pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
             name: column.name.clone(),
             r#type: Some(column_type_to_wire(&column.ty)),
             nullable: column.nullable,
-            default: column.default.as_ref().map(value_to_wire),
+            backfill: column.backfill.as_ref().map(value_to_wire),
         }).collect(),
         indexes: def.indexes.iter().map(|index| proto::IndexDef {
             name: index.name.clone(),

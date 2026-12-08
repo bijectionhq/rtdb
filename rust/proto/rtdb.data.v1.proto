@@ -156,7 +156,7 @@ message ColumnDef {
   ColumnType type = 2;
   bool nullable = 3;
   // The value versions stored before a definition added the column read.
-  TypedValue default = 4;
+  TypedValue backfill = 4;
 }
 
 // _place leads every index.
@@ -177,7 +177,7 @@ message IndexDef {
 // A typed table's whole definition. Defining an identical definition again
 // changes nothing. A definition that evolves the defined one keeps its rows:
 // it keeps every column and its type, relaxes columns to nullable, adds
-// nullable or defaulted columns, adds a lifetime or changes indexes. Any other
+// nullable or backfilled columns, adds a lifetime or changes indexes. Any other
 // change to a defined table is refused IncompatibleDefinition; a drop and a
 // define reinstall it empty.
 // Only the app schema is defined by a submit; sys.held is built in.

@@ -98,7 +98,7 @@ fn table() -> TableName {
 fn define() -> adapter::Op {
     adapter::Op::Define(TableDef {
         table: table(),
-        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, default: None }],
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: Vec::new(),
         valid_time: false,
         expires: false,

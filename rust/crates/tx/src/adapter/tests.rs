@@ -53,8 +53,8 @@ fn def() -> TableDef {
     TableDef {
         table: table(),
         columns: vec![
-            ColumnDef { name: "owner".to_owned(), ty: ColumnType::Utf8, nullable: true, default: None },
-            ColumnDef { name: "balance".to_owned(), ty: ColumnType::Int64, nullable: true, default: None },
+            ColumnDef { name: "owner".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None },
+            ColumnDef { name: "balance".to_owned(), ty: ColumnType::Int64, nullable: true, backfill: None },
         ],
         indexes: Vec::new(),
         valid_time: false,
@@ -242,8 +242,8 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
     let parts = TableDef {
         table: TableName::new("sys", "unit_parts").unwrap(),
         columns: vec![
-            ColumnDef { name: "derived".to_owned(), ty: ColumnType::Binary, nullable: false, default: None },
-            ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: false, default: None },
+            ColumnDef { name: "derived".to_owned(), ty: ColumnType::Binary, nullable: false, backfill: None },
+            ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: false, backfill: None },
         ],
         indexes: vec![crate::typed::model::IndexDef {
             name: "by_part".to_owned(), kind: crate::typed::model::IndexKind::Ordered { columns: vec!["part".to_owned()] },

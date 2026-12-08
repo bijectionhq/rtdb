@@ -560,7 +560,7 @@ mod tests {
 
     fn parts_table() -> TableDef {
         use super::super::model::{ColumnDef, ColumnType, IndexDef};
-        let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, default: None };
+        let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
         TableDef {
             table: TableName::new("sys", "unit_parts").unwrap(),
             columns: vec![column("derived", ColumnType::Binary), column("part", ColumnType::Binary), column("rank", ColumnType::Int64)],
