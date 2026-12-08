@@ -153,6 +153,7 @@ mod tests {
                 start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"d")),
             }),
             continuation: None, limit: 1,
+            ..Default::default()
         };
         let resume = PendingRowPosition {
             root: [2; 32], cut: 7, writer_epoch: 3, terminal: true,

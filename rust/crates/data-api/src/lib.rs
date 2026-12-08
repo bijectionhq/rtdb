@@ -15,4 +15,4 @@ pub use adapter::{
     WriterTarget,
 };
 pub use decode::{DecodedDatabaseId, DecodedTable};
-pub use service::{DATA_SERVICE_NAME, DataPort, DataService, data_capabilities};
+pub use service::{DataRoutes, DataService, MAX_MESSAGE_BYTES};

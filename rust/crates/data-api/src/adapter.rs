@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::ops::Deref;
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::Arc;
 
 use arrow_flight::FlightData;
 use futures::StreamExt;
@@ -10,35 +9,33 @@ use prost::Message;
 use rtdb_cell_api::{AdapterHeadsRoute, AdapterLifecycleRoute};
 use rtdb_cell_api::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
 use rtdb_cell_api::protocol::{
-    ChangePoll, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, EraseStatus, FeedHoldRequest, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, RefusalEffect,
-    RowChangeResponse, SubmitBackend, SubmitResult, Verb, WatchRequest, WatchSubscription, WriterBinding, anomaly_refusal, changes_exchange, erase_status_exchange, handoff_exchange, heads_exchange, hold_exchange,
-    lifecycle_exchange, lower_data_submit, lower_submit_branches, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal,
+    ChangePoll, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, EraseStatus, FeedHoldRequest, HandoffBackend, HoldBackend, Outcome, ReadStream, RefusalEffect,
+    RowChangeResponse, SubmitBackend, SubmitResult, Verb, WatchRequest, WatchSubscription, WriterBinding, anomaly_refusal, heads_exchange,
+    lifecycle_exchange, lower_data_submit, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal,
     proto::{self, ChangesRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
-    read_exchange, receipt_submit, typed_rows, typed_wire,
+    receipt_submit, typed_rows, typed_wire,
     status::{
-        cancelled_status, forbidden_status, internal_status, invalid_request_status,
+        cancelled_status, forbidden_status, invalid_request_status,
         status_from_anomaly, status_from_external, status_from_refusal, unauthorized_status,
-        unavailable_status, unsupported_status,
+        unsupported_status,
     },
-    submit_exchange,
 };
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
 use rtdb_auth::{Coverage, Principal, Right, TrustRootLookup};
-use rtdb_effects::{WallClock, WallTime};
+use rtdb_effects::WallClock;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
 use rtdb_cell::AdapterLifecycle;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::{Adapter, AdapterAttachment, AdapterLifecycleAttachment};
 use rtdb_session::feeds::{AdapterOrigin, AdapterWork, TypedAnswer};
-use rtdb_session::{feeds::{AdapterReadDelivery, AdapterReadGrant}};
+use rtdb_session::feeds::AdapterReadDelivery;
 use rtdb_value::error::Anomaly;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
 
 use rtdb_native_api::flight::{exchange::{ExchangeCall, ExchangeOutput as Output, FlightExchange, WATCH_SESSION_HEADER}, wire};
-use rtdb_native_api::deployment::DeploymentLifecycle;
 
 type Call<D> = Box<dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>>;
 
@@ -64,58 +61,20 @@ pub enum WriterTarget {
     Peer(Box<dyn rtdb_cell::peer::Transport>),
 }
 
-pub struct AdapterServer<D: AdapterAttachment> {
-    pub read: Option<Arc<dyn AdapterRoute<D>>>,
-    pub submit: Option<Arc<dyn AdapterSubmitRoute<D>>>,
-    pub handoff: Option<Arc<dyn AdapterHandoffRoute<D>>>,
-    pub changes: Option<Arc<dyn AdapterChangesRoute<D>>>,
-    pub erase: Option<Arc<dyn AdapterEraseRoute<D>>>,
-    pub hold: Option<Arc<dyn AdapterHoldRoute<D>>>,
+/// The cell-plane adapter commands still served as Flight DoExchange commands: lifecycle, the cell directory reads and
+/// the watch session. `rtdb.data.v1` is the gRPC service [`crate::DataService`].
+#[derive(Debug, Default)]
+pub struct AdapterServer {
     pub lifecycle: Option<Arc<dyn AdapterLifecycleRoute>>,
     pub heads: Option<Arc<dyn AdapterHeadsRoute>>,
     pub trust_roots: Option<Arc<dyn TrustRootLookup>>,
     pub ingress: Option<Arc<dyn AdapterIngress>>,
 }
 
-impl<D: AdapterAttachment> Default for AdapterServer<D> {
-    fn default() -> Self {
-        Self {
-            read: None,
-            submit: None,
-            handoff: None,
-            changes: None,
-            erase: None,
-            hold: None,
-            lifecycle: None,
-            heads: None,
-            trust_roots: None,
-            ingress: None,
-        }
-    }
-}
-
-impl<D: AdapterAttachment> Debug for AdapterServer<D> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("AdapterServer")
-            .field("read", &self.read)
-            .field("submit", &self.submit)
-            .field("handoff", &self.handoff)
-            .field("changes", &self.changes)
-            .field("erase", &self.erase)
-            .field("hold", &self.hold)
-            .field("lifecycle", &self.lifecycle)
-            .field("heads", &self.heads)
-            .field("trust_roots", &self.trust_roots)
-            .field("ingress", &self.ingress)
-            .finish()
-    }
-}
-
 #[async_trait::async_trait]
-impl<D: AdapterAttachment> FlightExchange<D, Principal, DeliveryGrant, DeliveryCutoff> for AdapterServer<D> {
+impl<D: AdapterAttachment> FlightExchange<D, Principal, DeliveryGrant, DeliveryCutoff> for AdapterServer {
     fn enabled(&self) -> bool {
-        self.read.is_some() || self.submit.is_some() || self.erase.is_some() || self.hold.is_some()
-            || self.changes.is_some() || self.handoff.is_some() || self.heads.is_some() || self.lifecycle.is_some()
+        self.heads.is_some() || self.lifecycle.is_some()
     }
 
     fn authenticates_each_request(&self) -> bool { self.ingress.is_some() }
@@ -452,9 +411,9 @@ impl<D: AdapterLifecycleAttachment> AdapterHoldRoute<D> for NodeHold {
     }
 }
 
-struct AdmittedHold<D: AdapterAttachment> {
-    call: AdapterWriteCall<D>,
-    route: Arc<dyn AdapterHoldRoute<D>>,
+pub(crate) struct AdmittedHold<D: AdapterAttachment> {
+    pub(crate) call: AdapterWriteCall<D>,
+    pub(crate) route: Arc<dyn AdapterHoldRoute<D>>,
 }
 
 #[async_trait::async_trait]
@@ -470,9 +429,9 @@ impl<D: AdapterAttachment> HoldBackend for AdmittedHold<D> {
     }
 }
 
-struct AdmittedErase<D: AdapterAttachment> {
-    call: AdapterWriteCall<D>,
-    route: Arc<dyn AdapterEraseRoute<D>>,
+pub(crate) struct AdmittedErase<D: AdapterAttachment> {
+    pub(crate) call: AdapterWriteCall<D>,
+    pub(crate) route: Arc<dyn AdapterEraseRoute<D>>,
 }
 
 #[async_trait::async_trait]
@@ -519,17 +478,6 @@ pub struct NodeSubmit;
 
 fn refusal_of(error: &Anomaly) -> Reason {
     anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
-}
-
-/// The purpose a submit exchange refused `rtdb/suspended` at its Serving wake retries its writer with: erasure iff its
-/// first submit, decoded and lowered as the writer lowers it, asks only erasure by the one classification the writer
-/// admits by ([`rtdb_tx::adapter_request::erases_only`]), and otherwise none, so the refusal stands: a suspended
-/// database is woken for every erasure it would record and never for a write. A frame that does not decode or lower
-/// asks more.
-fn suspended_submit_purpose(first_submit: Option<&FlightData>) -> Option<WriterPurpose> {
-    let request = rtdb_adapter_api::codec::decode_control::<SubmitRequest>(first_submit?.clone()).ok()?;
-    let (ops, alternative) = lower_submit_branches(&request).ok()?;
-    rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)
 }
 
 /// The grant a granted submit carries to its writer decision: a capability's expiry, with erase rights iff it grants
@@ -739,10 +687,11 @@ impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
     }
 }
 
-struct AdmittedChanges<D: AdapterAttachment> {
-    call: AdapterReadCall<D>,
-    route: Arc<dyn AdapterChangesRoute<D>>,
-    pool: bool,
+pub(crate) struct AdmittedChanges<D: AdapterAttachment> {
+    pub(crate) call: AdapterReadCall<D>,
+    pub(crate) route: Arc<dyn AdapterChangesRoute<D>>,
+    /// A pool member answers no subscribing poll.
+    pub(crate) pool: bool,
 }
 
 #[async_trait::async_trait]
@@ -767,9 +716,9 @@ impl<D: AdapterAttachment> ChangesBackend for AdmittedChanges<D> {
     }
 }
 
-struct AdmittedHandoff<D: AdapterAttachment> {
-    call: AdapterWriteCall<D>,
-    route: Arc<dyn AdapterHandoffRoute<D>>,
+pub(crate) struct AdmittedHandoff<D: AdapterAttachment> {
+    pub(crate) call: AdapterWriteCall<D>,
+    pub(crate) route: Arc<dyn AdapterHandoffRoute<D>>,
 }
 
 #[async_trait::async_trait]
@@ -780,10 +729,10 @@ impl<D: AdapterAttachment> HandoffBackend for AdmittedHandoff<D> {
     }
 }
 
-struct AdmittedSubmit<D: AdapterAttachment> {
-    call: AdapterWriteCall<D>,
-    route: Arc<dyn AdapterSubmitRoute<D>>,
-    binding: Outcome<WriterBinding>,
+pub(crate) struct AdmittedSubmit<D: AdapterAttachment> {
+    pub(crate) call: AdapterWriteCall<D>,
+    pub(crate) route: Arc<dyn AdapterSubmitRoute<D>>,
+    pub(crate) binding: Outcome<WriterBinding>,
 }
 
 #[async_trait::async_trait]
@@ -803,38 +752,11 @@ impl<D: AdapterAttachment> SubmitBackend for AdmittedSubmit<D> {
     }
 }
 
-enum RegisteredRoute<D: AdapterAttachment> {
-    Read(ReadRoute<D>),
-    Write(WriteRoute<D>),
-}
-
-enum ReadRoute<D: AdapterAttachment> {
-    Read(Arc<dyn AdapterRoute<D>>),
-    Changes(Arc<dyn AdapterChangesRoute<D>>),
-}
-
-enum WriteRoute<D: AdapterAttachment> {
-    Submit(Arc<dyn AdapterSubmitRoute<D>>),
-    Erase(Arc<dyn AdapterEraseRoute<D>>),
-    Hold(Arc<dyn AdapterHoldRoute<D>>),
-    Handoff(Arc<dyn AdapterHandoffRoute<D>>),
-}
-
-impl<D: AdapterAttachment> RegisteredRoute<D> {
-    fn right(&self) -> Right {
-        match self {
-            Self::Read(_) => Right::Read,
-            Self::Write(WriteRoute::Handoff(_)) => Right::HandoffWriter,
-            Self::Write(_) => Right::Write,
-        }
-    }
-}
-
 pub type AdapterReadCall<D> = AdapterCall<ReadAttachment<D>>;
 pub type AdapterWriteCall<D> = AdapterCall<Arc<D>>;
 
 pub struct AdapterCall<A> {
-    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    pub(crate) monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn WallClock>,
     database: A,
     pub principal: Arc<Principal>,
@@ -868,11 +790,12 @@ impl<D: AdapterAttachment> Deref for ReadAttachment<D> {
     }
 }
 
-impl<D: AdapterAttachment> ReadAttachment<D> {
-    fn check(&self, call: &dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>) -> Result<(), Status> {
+impl<D> ReadAttachment<D> {
+    /// The catalog attachment a read runs on, which each delivered reply re-checks; a pool reader has none.
+    pub(crate) fn catalog(&self) -> Option<&Arc<D>> {
         match self {
-            Self::Catalog(database) => call.check_attachment(database),
-            Self::Reader(_) => Ok(()),
+            Self::Catalog(database) => Some(database),
+            Self::Reader(_) => None,
         }
     }
 }
@@ -882,7 +805,15 @@ impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D> {
 }
 
 impl AdapterCall<()> {
-    fn bind<A>(self, database: A, needed: Right) -> rtdb_value::error::Result<AdapterCall<A>>
+    /// A call not yet bound to a database.
+    pub(crate) fn unbound(
+        monotonic: Arc<dyn rtdb_effects::Monotonic>, wall: Arc<dyn WallClock>, principal: Arc<Principal>,
+        cancellation: CancellationToken, writer_epoch: Option<u64>,
+    ) -> Self {
+        Self { monotonic, wall, database: (), principal, cancellation, writer_epoch }
+    }
+
+    pub(crate) fn bind<A>(self, database: A, needed: Right) -> rtdb_value::error::Result<AdapterCall<A>>
     where
         A: Deref,
         A::Target: AdapterAttachment,
@@ -925,6 +856,9 @@ where
 {
     pub fn database_id(&self) -> DatabaseId { DatabaseId(self.database.database_id()) }
 
+    /// The attachment the call is bound to.
+    pub(crate) fn attachment(&self) -> &A { &self.database }
+
     fn adapter(&self) -> &dyn Adapter { self.database.adapter() }
 
     /// Admits a typed read, guard or change feed that selects every place of a table (`every`): only a call bound to
@@ -939,7 +873,7 @@ where
     }
 
     /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
-    async fn bound_scope(&self) -> Outcome<()> {
+    pub(crate) async fn bound_scope(&self) -> Outcome<()> {
         if let Some(epoch) = self.writer_epoch {
             self.adapter()
                 .adapter_scope(epoch, self.principal.capability().map(|cap| cap.pool().as_str()))
@@ -957,7 +891,7 @@ where
         Ok(())
     }
 
-    async fn bound_scope_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<()> {
+    pub(crate) async fn bound_scope_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<()> {
         // The scope check can use a segment head lease. Its linearization point follows the captured data.
         assert!(snapshot <= self.monotonic.now(), "the data snapshot precedes the final scope check");
         self.bound_scope().await
@@ -969,21 +903,19 @@ pub struct AdapterRead {
     pub delivery: Arc<dyn AdapterReadDelivery>,
 }
 
-impl<D: AdapterAttachment> AdapterServer<D> {
-    async fn adapter_exchange(
+impl AdapterServer {
+    async fn adapter_exchange<D: AdapterAttachment>(
         &self,
-        mut call: Call<D>,
+        call: Call<D>,
         writer_epoch: Option<u64>,
         metadata: MetadataMap,
         mut requests: Streaming<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        let pre = |error| status_from_external(error, RefusalEffect::NotApplied);
-        let pre_anomaly = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
         let first = call.cancellation()
             .run_until_cancelled(requests.message())
             .await
             .ok_or_else(|| call.error(cancelled_status(RefusalEffect::NotApplied)))?
-            .map_err(|error| call.error(pre(error)))?
+            .map_err(|error| call.error(status_from_external(error, RefusalEffect::NotApplied)))?
             .ok_or_else(|| call.error(invalid_request_status("Missing adapter command frame")))?;
         let verb = first
             .flight_descriptor
@@ -996,31 +928,16 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if watch_session && (writer_epoch.is_some() || !call.origin().proof.is_keyed()) {
             return Err(call.error(forbidden_status("Watch sessions require a TLS client certificate and cannot bind a writer epoch")));
         }
-        if call.origin().relayed && !matches!(verb, Some(Verb::Submit | Verb::EraseStatus | Verb::Hold | Verb::Unhold | Verb::Handoff)) {
-            return Err(call.error(forbidden_status("The peer relay serves only writer exchanges")));
+        if call.origin().relayed {
+            return Err(call.error(forbidden_status("The peer relay serves only rtdb.data.v1 writer calls")));
         }
-        if matches!(verb, Some(Verb::RetainedFootprint | Verb::LogicalCensus)) {
-            return self.adapter_heads_exchange(call, None, first, requests).await;
-        }
-        let principal = call.principal().clone();
-        if let Some(capability) = principal.capability() {
+        if let Some(capability) = call.principal().capability() {
             match verb {
-                Some(Verb::GrantRoots | Verb::Capabilities) => {}
-                Some(Verb::Read | Verb::Changes | Verb::PoolWatch | Verb::PoolHeadReplay
-                    | Verb::FeedPosition | Verb::WatchSession | Verb::SealedChanges | Verb::PendingRowDues
-                    | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Heads) => {
+                Some(Verb::GrantRoots) => {}
+                Some(Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
+                    | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Heads) => {
                     if !capability.rights().contains(Right::Read) {
                         return Err(call.error(forbidden_status("The capability does not grant read access")));
-                    }
-                }
-                Some(Verb::Submit | Verb::EraseStatus | Verb::Hold | Verb::Unhold) => {
-                    if !capability.rights().contains(Right::Write) {
-                        return Err(call.error(forbidden_status("The capability does not grant write access")));
-                    }
-                }
-                Some(Verb::Handoff) => {
-                    if !capability.rights().contains(Right::HandoffWriter) {
-                        return Err(call.error(forbidden_status("The capability does not grant writer handoff")));
                     }
                 }
                 _ => return Err(call.error(forbidden_status("The capability does not admit this adapter command"))),
@@ -1032,281 +949,15 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if watch_session {
             return self.adapter_watch_session(call, first, requests);
         }
-        if matches!(verb, Some(Verb::Heads | Verb::RestoreChain | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
-            | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes))
+        if matches!(verb, Some(Verb::Heads | Verb::RestoreChain | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
+            | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes))
         {
             return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;
         }
-        let route = match verb {
-            Some(Verb::Read) => self.read
-                .clone()
-                .map(|route| RegisteredRoute::Read(ReadRoute::Read(route))),
-            Some(Verb::Submit) => self.submit
-                .clone()
-                .map(|route| RegisteredRoute::Write(WriteRoute::Submit(route))),
-            Some(Verb::EraseStatus) => self.erase
-                .clone()
-                .map(|route| RegisteredRoute::Write(WriteRoute::Erase(route))),
-            Some(Verb::Hold | Verb::Unhold) => self.hold
-                .clone()
-                .map(|route| RegisteredRoute::Write(WriteRoute::Hold(route))),
-            Some(Verb::Handoff) => self.handoff
-                .clone()
-                .map(|route| RegisteredRoute::Write(WriteRoute::Handoff(route))),
-            Some(Verb::Changes) => self.changes
-                .clone()
-                .map(|route| RegisteredRoute::Read(ReadRoute::Changes(route))),
-            _ => None,
-        }
-        .ok_or_else(|| call.error(unsupported_status("adapter.command", "Flight operation is not supported")))?;
-        let needed = route.right();
-        if !principal.is_capability() {
-            principal.authorize_right(call.database_name(), needed)
-                .map_err(|error| call.error(pre_anomaly(error)))?;
-        }
-        let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
-        if let Some(ingress) = &self.ingress {
-            rtdb_cell_api::protocol::verb_from_frame(&first).map_err(|error| call.error(error))?;
-            if !metadata.contains_key("x-xtdb-database") {
-                return Err(call.error(invalid_request_status("A pool adapter request requires x-xtdb-database")));
-            }
-            if principal.capability().is_some_and(|cap| cap.pool().as_str() != ingress.pool()) {
-                return Err(call.error(forbidden_status("The capability names another pool")));
-            }
-        }
-        let unbound = AdapterCall {
-            monotonic: call.monotonic(),
-            wall: call.wall(),
-            database: (),
-            principal,
-            cancellation: call.cancellation().clone(),
-            writer_epoch,
-        };
-        let memory = call.memory().clone();
-        // A request frame read ahead of the route (a submit exchange's first submit, see `suspended_submit_purpose`)
-        // goes back in front of the rest.
-        let retain_requests = |peeked: Option<FlightData>, requests: Streaming<FlightData>| -> Output<FlightData> {
-            Box::pin(futures::stream::iter(peeked.map(Ok)).chain(requests).map(move |frame| {
-                let frame = frame.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
-                retain_frame(frame, &memory, 32)
-            }))
-        };
-        match route {
-            RegisteredRoute::Read(route) => {
-                let database = match &self.ingress {
-                    Some(ingress) => ReadAttachment::Reader(ingress.reader(call.database_name(), &unbound.principal).await
-                        .map_err(|error| call.error(pre_anomaly(error)))?),
-                    None => ReadAttachment::Catalog(call.attachment().map_err(pre)?),
-                };
-                let admitted = unbound.bind(database, needed).map_err(|error| call.error(pre_anomaly(error)))?;
-                let requests = retain_requests(None, requests);
-                match route {
-                    ReadRoute::Read(route) => self.adapter_read_exchange(call, route, admitted, first, requests).await,
-                    ReadRoute::Changes(route) => self.adapter_changes_exchange(call, route, admitted, first, requests).await,
-                }
-            }
-            RegisteredRoute::Write(route) => {
-                let mut peeked = None;
-                let (database, hold) = if let Some(ingress) = &self.ingress {
-                    let purpose = match route {
-                        WriteRoute::Erase(_) if unbound.writer_epoch.is_none() => WriterPurpose::Erasure,
-                        _ => WriterPurpose::Serving,
-                    };
-                    let target = match ingress.writer(call.database_name(), &unbound.principal, call.origin(), purpose).await {
-                        // A parked suspended database refuses a Serving wake. A submit exchange under the database's own
-                        // authority whose first submit asks only erasure wakes it for erasure instead: a suspension never
-                        // blocks the right to erasure. Its writer admits each submit by its own kind, so a later write is
-                        // still refused; a first submit that asks more keeps the refusal, and nothing wakes for a write.
-                        Err(error) if error.code == rtdb_value::error::SUSPENDED
-                            && matches!(route, WriteRoute::Submit(_)) && unbound.writer_epoch.is_none() =>
-                        {
-                            peeked = call.cancellation().run_until_cancelled(requests.message()).await
-                                .ok_or_else(|| call.error(cancelled_status(RefusalEffect::NotApplied)))?
-                                .map_err(|error| call.error(pre(error)))?;
-                            match suspended_submit_purpose(peeked.as_ref()) {
-                                Some(purpose) => ingress.writer(call.database_name(), &unbound.principal, call.origin(), purpose).await,
-                                None => Err(error),
-                            }
-                        }
-                        target => target,
-                    };
-                    match target.map_err(|error| call.error(pre_anomaly(error)))? {
-                        WriterTarget::Local { catalog, hold } => (call.attachment_named(&catalog).map_err(pre)?, Some(hold)),
-                        WriterTarget::Peer(peer) => {
-                            let peeked = peeked.map(|frame| retain_frame(frame, call.memory(), 32)).transpose()
-                                .map_err(|error| call.error(error))?;
-                            let prefix = std::iter::once(first).chain(peeked).collect();
-                            return relay_exchange(call, peer, metadata, prefix, requests).await;
-                        }
-                    }
-                } else {
-                    (call.attachment().map_err(pre)?, None)
-                };
-                let admitted = unbound.bind(database, needed).map_err(|error| call.error(pre_anomaly(error)))?;
-                let requests = retain_requests(peeked, requests);
-                let response = match route {
-                    WriteRoute::Submit(route) => self.adapter_submit_exchange(call, route, admitted, first, requests).await,
-                    WriteRoute::Erase(route) => self.adapter_erase_exchange(call, route, admitted, first, requests).await,
-                    WriteRoute::Hold(route) => self.adapter_hold_exchange(call, route, admitted, first, requests).await,
-                    WriteRoute::Handoff(route) => self.adapter_handoff_exchange(call, route, admitted, first, requests).await,
-                }?;
-                Ok(response.map(|stream| -> Output<FlightData> {
-                    Box::pin(stream.map(move |frame| {
-                        let _hold = &hold;
-                        frame
-                    }))
-                }))
-            }
-        }
+        Err(call.error(unsupported_status("adapter.command", "rtdb.data.v1 is served by the gRPC service rtdb.data.v1.Data")))
     }
 
-    async fn adapter_read_exchange(
-        &self,
-        call: Call<D>,
-        route: Arc<dyn AdapterRoute<D>>,
-        admitted: AdapterReadCall<D>,
-        first: FlightData,
-        requests: Output<FlightData>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let database = admitted.database.clone();
-        let bound = route.database_id(&admitted);
-        // The protocol encoder consumes one checked page per frame. Its custody view goes to the same frame.
-        let delivery = Arc::new(Mutex::new(None));
-        let published_delivery = delivery.clone();
-        let scoped = admitted.writer_epoch.is_some();
-        let reading = Arc::new(admitted);
-        let mut frames = read_exchange(
-            bound,
-            move |request| async move {
-                reading.bound_scope().await?;
-                let read = match route.read(&reading, request).await {
-                    Ok(read) => read,
-                    Err(reason) => {
-                        reading.bound_scope().await?;
-                        return Err(reason);
-                    }
-                };
-                let view = read.delivery;
-                let chunks = read.chunks.then(move |chunk| {
-                    let reading = Arc::clone(&reading);
-                    let view = Arc::clone(&view);
-                    let published_delivery = Arc::clone(&published_delivery);
-                    async move {
-                        let snapshot = reading.monotonic.now();
-                        reading.bound_scope_after_snapshot(snapshot).await?;
-                        let page = chunk?;
-                        *published_delivery.lock().unwrap() = Some(view);
-                        Ok(page)
-                    }
-                });
-                Ok(Box::pin(chunks) as ReadStream)
-            },
-            first,
-            requests,
-        )
-        .map_err(|error| call.error(error))?;
-
-        let read_ext = |error| status_from_external(error, RefusalEffect::NotApplied);
-        let schema = next_frame(call.as_ref(), &mut frames, RefusalEffect::NotApplied)
-            .await?
-            .ok_or_else(|| call.error(internal_status("Missing adapter reply schema", RefusalEffect::NotApplied)))?;
-        let first = next_frame(call.as_ref(), &mut frames, RefusalEffect::NotApplied)
-            .await?
-            .ok_or_else(|| call.error(internal_status("Missing adapter read reply", RefusalEffect::NotApplied)))?;
-        let first_view = delivery.lock().unwrap().take();
-        let (headers, cutoff, first_grant) = match &first_view {
-            Some(view) => {
-                let grant = read_grant(call.as_ref(), view.as_ref()).await?;
-                let (headers, cutoff) = call
-                    .delivery_headers(grant.transport(), true)
-                    .map_err(|error| call.error(read_ext(error)))?;
-                (headers, cutoff, Some(grant))
-            }
-            None => (call.response_metadata().map_err(read_ext)?, None, None),
-        };
-        let raw = async_stream::try_stream! {
-            yield retain_frame(schema, call.memory(), 1)?;
-            if first_grant.is_some() || !scoped {
-                database.check(call.as_ref())?;
-            }
-            if let Some(grant) = first_grant {
-                call.handoff(grant.into_transport(), cutoff.clone())?;
-            }
-            yield retain_frame(first, call.memory(), 1)?;
-            while let Some(frame) = next_frame(call.as_ref(), &mut frames, RefusalEffect::NotApplied).await? {
-                let view = delivery.lock().unwrap().take();
-                if let Some(view) = view {
-                    let grant = read_grant(call.as_ref(), view.as_ref()).await?;
-                    database.check(call.as_ref())?;
-                    call.handoff(grant.into_transport(), cutoff.clone())?;
-                }
-                yield retain_frame(frame, call.memory(), 1)?;
-            }
-        };
-        let stream: Output<FlightData> = Box::pin(
-            raw.map(|item| item.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))),
-        );
-        let mut response = Response::new(stream);
-        *response.metadata_mut() = headers;
-        Ok(response)
-    }
-
-    async fn adapter_submit_exchange(
-        &self,
-        call: Call<D>,
-        route: Arc<dyn AdapterSubmitRoute<D>>,
-        admitted: AdapterWriteCall<D>,
-        first: FlightData,
-        requests: Output<FlightData>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        rtdb_cell_api::protocol::verb_from_frame(&first).map_err(|error| call.error(error))?;
-        let database = admitted.database.clone();
-        let binding = call.cancellation()
-            .run_until_cancelled(async {
-                admitted.bound_scope().await?;
-                let binding = route.bind_writer(&admitted).await;
-                admitted.bound_scope().await?;
-                let binding = binding?;
-                match admitted.writer_epoch {
-                    Some(epoch) if epoch != binding.epoch.0 => {
-                        Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: Some(binding.epoch.0) }))
-                    }
-                    _ => Ok(binding),
-                }
-            })
-            .await
-            .ok_or_else(|| call.error(cancelled_status(RefusalEffect::NotApplied)))?;
-        let backend = AdmittedSubmit {
-            call: admitted,
-            route,
-            binding,
-        };
-        let frames =
-            submit_exchange(backend, first, requests).map_err(|error| call.error(error))?;
-        self.checked_response(call, move |call| call.check_attachment(&database), frames, RefusalEffect::MayHaveApplied)
-    }
-}
-
-impl<D: AdapterAttachment> AdapterServer<D> {
-    async fn adapter_erase_exchange(
-        &self,
-        call: Call<D>,
-        route: Arc<dyn AdapterEraseRoute<D>>,
-        admitted: AdapterWriteCall<D>,
-        first: FlightData,
-        requests: Output<FlightData>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let database = admitted.database.clone();
-        let bound = route.database_id(&admitted);
-        let backend = AdmittedErase { call: admitted, route };
-        let frames =
-            erase_status_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
-        self.checked_response(call, move |call| call.check_attachment(&database), frames, RefusalEffect::MayHaveApplied)
-    }
-}
-
-impl<D: AdapterAttachment> AdapterServer<D> {
-    async fn adapter_lifecycle_exchange(
+    async fn adapter_lifecycle_exchange<D: AdapterAttachment>(
         &self,
         call: Call<D>,
         first: FlightData,
@@ -1347,7 +998,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         Ok(response)
     }
 
-    fn adapter_watch_session(
+    fn adapter_watch_session<D: AdapterAttachment>(
         &self,
         call: Call<D>,
         first: FlightData,
@@ -1402,7 +1053,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         Ok(response)
     }
 
-    async fn adapter_heads_exchange(
+    async fn adapter_heads_exchange<D: AdapterAttachment>(
         &self,
         call: Call<D>,
         writer_epoch: Option<u64>,
@@ -1430,117 +1081,6 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         *response.metadata_mut() = headers;
         Ok(response)
     }
-
-    async fn adapter_hold_exchange(
-        &self,
-        call: Call<D>,
-        route: Arc<dyn AdapterHoldRoute<D>>,
-        admitted: AdapterWriteCall<D>,
-        first: FlightData,
-        requests: Output<FlightData>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let database = admitted.database.clone();
-        let bound = route.database_id(&admitted);
-        let backend = AdmittedHold { call: admitted, route };
-        let frames =
-            hold_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
-        self.checked_response(call, move |call| call.check_attachment(&database), frames, RefusalEffect::MayHaveApplied)
-    }
-}
-
-impl<D: AdapterAttachment> AdapterServer<D> {
-    async fn adapter_handoff_exchange(
-        &self,
-        call: Call<D>,
-        route: Arc<dyn AdapterHandoffRoute<D>>,
-        admitted: AdapterWriteCall<D>,
-        first: FlightData,
-        requests: Output<FlightData>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let database = admitted.database.clone();
-        let bound = route.database_id(&admitted);
-        let backend = AdmittedHandoff { call: admitted, route };
-        let frames =
-            handoff_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
-        self.checked_response(call, move |call| call.check_attachment(&database), frames, RefusalEffect::MayHaveApplied)
-    }
-
-    async fn adapter_changes_exchange(
-        &self,
-        call: Call<D>,
-        route: Arc<dyn AdapterChangesRoute<D>>,
-        admitted: AdapterReadCall<D>,
-        first: FlightData,
-        requests: Output<FlightData>,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let database = admitted.database.clone();
-        let bound = route.database_id(&admitted);
-        let backend = AdmittedChanges { call: admitted, route, pool: self.ingress.is_some() };
-        let frames =
-            changes_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
-        self.checked_response(call, move |call| database.check(call), frames, RefusalEffect::NotApplied)
-    }
-
-    fn checked_response(
-        &self,
-        call: Call<D>,
-        check: impl Fn(&dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>) -> Result<(), Status> + Send + 'static,
-        mut frames: futures::stream::BoxStream<'static, Result<FlightData, Status>>,
-        post_effect: RefusalEffect,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let headers = call.response_metadata().map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(call.as_ref(), &mut frames, post_effect).await? {
-                check(call.as_ref()).map_err(|error| call.error(status_from_external(error, post_effect)))?;
-                yield retain_frame_with_effect(frame, call.memory(), 1, post_effect)?;
-            }
-        });
-        let mut response = Response::new(stream);
-        *response.metadata_mut() = headers;
-        Ok(response)
-    }
-}
-
-async fn relay_exchange<D: AdapterAttachment>(
-    call: Call<D>, peer: Box<dyn rtdb_cell::peer::Transport>, metadata: MetadataMap,
-    prefix: Vec<FlightData>, mut requests: Streaming<FlightData>,
-) -> Result<Response<Output<FlightData>>, Status> {
-    use arrow_flight::flight_service_client::FlightServiceClient;
-    use hyper_util::rt::TokioIo;
-    use tonic::transport::Endpoint;
-
-    let connector = std::sync::Mutex::new(Some(peer));
-    let channel = Endpoint::from_static("http://adapter-relay")
-        .connect_with_connector(tower::service_fn(move |_| {
-            let peer = connector.lock().expect("relay connector lock").take();
-            std::future::ready(peer.map(TokioIo::new).ok_or_else(|| std::io::Error::other("The relay closed")))
-        })).await.map_err(|_| call.error(unavailable_status("The writer relay did not connect", RefusalEffect::NotApplied)))?;
-    let memory = Arc::clone(call.memory());
-    let frames = async_stream::stream! {
-        for frame in prefix {
-            yield frame;
-        }
-        while let Ok(Some(frame)) = requests.message().await {
-            let Ok(frame) = retain_frame(frame, &memory, 1) else { break };
-            yield frame;
-        }
-    };
-    let mut request = Request::new(frames);
-    for header in ["authorization", rtdb_auth::CAPABILITY_CHAIN_HEADER, "x-xtdb-database", wire::WRITER_EPOCH_HEADER] {
-        if let Some(value) = metadata.get(header) {
-            request.metadata_mut().insert(header, value.clone());
-        }
-    }
-    let mut flight = FlightServiceClient::new(channel);
-    let response = call.cancellation().run_until_cancelled(flight.do_exchange(request)).await
-        .ok_or_else(|| call.error(cancelled_status(RefusalEffect::MayHaveApplied)))?
-        .map_err(|error| call.error(status_from_external(error, RefusalEffect::MayHaveApplied)))?;
-    Ok(response.map(|frames| -> Output<FlightData> {
-        Box::pin(frames.map(move |frame| {
-            let frame = frame.map_err(|error| status_from_external(error, RefusalEffect::MayHaveApplied))?;
-            retain_frame_with_effect(frame, call.memory(), 1, RefusalEffect::MayHaveApplied)
-        }))
-    }))
 }
 
 async fn next_frame<D: AdapterAttachment>(
@@ -1554,24 +1094,6 @@ async fn next_frame<D: AdapterAttachment>(
         .ok_or_else(|| cancelled_status(effect))
         .and_then(Option::transpose)
         .map_err(|error| call.error(status_from_external(error, effect)))
-}
-
-async fn read_grant<D: AdapterAttachment>(
-    call: &dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>,
-    view: &dyn AdapterReadDelivery,
-) -> Result<AdapterReadGrant, Status> {
-    let grant = call.cancellation()
-        .run_until_cancelled(view.grant(call.cancellation()))
-        .await
-        .ok_or_else(|| call.error(cancelled_status(RefusalEffect::NotApplied)))?
-        .map_err(|error| call.error(status_from_anomaly(error, RefusalEffect::NotApplied)))?;
-    if !grant.is_bounded() {
-        return Err(call.error(unavailable_status(
-            "The adapter read has no delivery fence",
-            RefusalEffect::NotApplied,
-        )));
-    }
-    Ok(grant)
 }
 
 fn retain_frame(
@@ -1759,53 +1281,6 @@ mod tests {
             }],
             ..Default::default()
         }
-    }
-
-    /// Pool ingress retries a submit exchange refused `rtdb/suspended` with an erasure wake only when its first submit
-    /// asks only erasure; a write, a mixed submit, a missing submit or a frame that is no submit keeps the refusal.
-    #[test]
-    fn a_suspended_submit_exchange_wakes_for_erasure_only_on_an_erase_only_first_submit() {
-        let encoded = |request: &SubmitRequest| rtdb_adapter_api::codec::encode_frame(
-            request, &rtdb_adapter_api::codec::Rows::empty(), &Default::default(),
-        ).unwrap();
-        assert_eq!(suspended_submit_purpose(Some(&encoded(&erase()))), Some(WriterPurpose::Erasure));
-        let mut mixed = erase();
-        mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId::default())) });
-        assert_eq!(suspended_submit_purpose(Some(&encoded(&mixed))), None, "an erase beside a delete is a write");
-        let write = SubmitRequest { mutations: vec![mixed.mutations[1].clone()], ..erase() };
-        assert_eq!(suspended_submit_purpose(Some(&encoded(&write))), None, "a write never wakes a suspended database");
-        assert_eq!(suspended_submit_purpose(None), None, "an exchange that sends no submit");
-        assert_eq!(suspended_submit_purpose(Some(&FlightData::default())), None, "a frame that is no submit");
-    }
-
-    /// The defect 8638548935 left: a submit with no primary mutation whose alternative erases only is the erasure kind
-    /// at the writer (`transact_kind`), so pool ingress must wake a parked suspended database for it, or the suspension
-    /// refuses an erasure it would record.
-    #[test]
-    fn an_erase_only_alternative_with_no_primary_mutation_wakes_a_suspended_database_for_erasure() {
-        let encoded = |request: &SubmitRequest| rtdb_adapter_api::codec::encode_frame(
-            request, &rtdb_adapter_api::codec::Rows::empty(), &Default::default(),
-        ).unwrap();
-        let table = proto::Table { schema: "public".into(), name: "notes".into() };
-        let absent = proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
-            table: Some(table.clone()), places: vec![bytes::Bytes::from_static(b"tenant")], ..Default::default()
-        })) };
-        let alternative = |on_false| SubmitRequest {
-            mutations: Vec::new(),
-            alternative: Some(proto::Alternative {
-                condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![absent.clone()] })),
-                on_false,
-            }),
-            ..erase()
-        };
-        let erases = alternative(erase().mutations);
-        assert_eq!(suspended_submit_purpose(Some(&encoded(&erases))), Some(WriterPurpose::Erasure));
-        let delete = proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId {
-            table: Some(table), id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
-        })) };
-        let writes = alternative(vec![delete]);
-        assert_eq!(suspended_submit_purpose(Some(&encoded(&writes))), None, "an alternative that writes never wakes it");
-        assert_eq!(suspended_submit_purpose(Some(&encoded(&alternative(Vec::new())))), None, "a submit with no mutation erases nothing");
     }
 
     #[tokio::test]

@@ -281,7 +281,7 @@ rule SuspendDatabase {
 }
 
 entity SuspendedSubmitWake {
-    -- The first typed submit pool ingress reads on a submit exchange whose Serving wake a suspended database refused.
+    -- The first typed submit of a Submit session whose Serving wake a suspended database refused.
     -- The wake and the writer's admission classify it by one function of its lowered branches, so they never diverge.
     has_operation: Boolean
     every_operation_of_either_branch_erases: Boolean

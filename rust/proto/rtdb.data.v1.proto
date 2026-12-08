@@ -2,22 +2,20 @@ syntax = "proto3";
 
 package rtdb.data.v1;
 
-// Flight DoExchange commands for the typed-table data seam are the UTF-8 bytes
-// "rtdb.data.v1." followed by submit, read, changes, sealed_changes,
-// pending_row_dues, hold, unhold, handoff, erase_status, retained_footprint,
-// logical_census or capabilities.
-// Cell lifecycle, head inspection, watch_session and pool-feed commands live
-// in rtdb.cell.v1.
-//
-// The first request FlightData is the IPC schema and carries the command
-// descriptor. The response starts with its own IPC schema. In each direction
-// the frame schema is:
-//   key: Binary (non-null), value: Binary (nullable), counter: Int64 (nullable)
-// Each subsequent FlightData is one uncompressed IPC record batch, including
-// for zero rows. Its app_metadata encodes the request or reply message for
-// the command. Typed verbs send an empty frame batch: their rows travel as
-// TableRows, one self-describing Arrow IPC stream per table, inside the
-// message. Only sealed_changes fills the frame batch.
+// The typed-table data seam is the gRPC service rtdb.data.v1.Data, served on the
+// pool's one HTTP/2 listener beside Flight SQL and rtdb.cell.v1.Cell, routed by
+// path:
+//   /rtdb.data.v1.Data/Read             server stream: ReadRequest -> ReadReply
+//                                       pages at one cut through the terminal
+//                                       page, or one refusal
+//   /rtdb.data.v1.Data/Submit           bidi: SubmitRequest -> SubmitReply, in
+//                                       request order
+//   /rtdb.data.v1.Data/Changes, SealedChanges, PendingRowDues, Hold, Unhold,
+//     Handoff, EraseStatus, RetainedFootprint, LogicalCensus
+//                                       unary: the same-named Request -> Reply
+//   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
+// Cell lifecycle, head inspection, the watch session and the pool feed live in
+// rtdb.cell.v1.Cell.
 //
 // Typed rows (TableRows.arrow_ipc). Every typed row carries the system columns
 //   _id: Binary (non-null), _place: Binary (non-null),
@@ -51,16 +49,16 @@ package rtdb.data.v1;
 // appends, Shape feeds of its interval, forks and splits, and Recover
 // lifecycle Create, Fork, Restore and Drop. A feed-key interval admits a database
 // request only when the named database's birth feed key lies inside it.
-// Database exchanges carry the current name in x-xtdb-database and the 16-byte
-// database id in the body. Each reply to a database exchange echoes the
-// request's database id. A request reaching a rebound name is refused Gone,
-// with its rescope.
+// Database requests carry the current name in their database field and the
+// 16-byte database id. Each reply to a database request echoes the request's
+// database id. A request reaching a rebound name is refused Gone, with its
+// rescope.
 //
-// Managed Read, Changes and Submit carry one decimal x-rtdb-writer-epoch
-// header. The named epoch must match the current writer epoch. A retired epoch
-// is refused Gone. Any other mismatch is refused WriterEpochStale. An
-// otherwise matching writer-scoped request while suspended is refused
-// Suspended. Handoff and seal orders are refused Suspended.
+// Managed Read, Changes, Submit, EraseStatus and the directory reads carry the
+// writer_epoch field. The named epoch must match the current writer epoch. A
+// retired epoch is refused Gone. Any other mismatch is refused
+// WriterEpochStale. An otherwise matching writer-scoped request while suspended
+// is refused Suspended. Handoff and seal orders are refused Suspended.
 //
 // RTDB assigns every Submit batch its history time from the keeper-witnessed
 // clock; no client time reaches the write seam. A batch may carry an optional
@@ -68,10 +66,9 @@ package rtdb.data.v1;
 // (Applied or Refused, including OutsideWindow) is receipted under
 // (principal, retry_key).
 //
-// A submit exchange is one session. It can pipeline batches without waiting
-// for replies. Replies follow request order. If a submission has an unknown
+// A Submit call is one session. It can pipeline batches without waiting for
+// replies. Replies follow request order. If a submission has an unknown
 // outcome, the stream ends after its available reply.
-// Other commands send one request and half-close.
 
 message Empty {}
 
@@ -300,7 +297,7 @@ message ValidSelect {
 // whose bytes up to the member separator (a zero byte) are the family.
 // Empty places and families select every place of the table. RTDB admits an
 // every-place read or guard only to a request bound to the database's current
-// writer epoch (x-rtdb-writer-epoch); any other request is refused
+// writer epoch (its writer_epoch field); any other request is refused
 // Unauthorized.
 message Predicate {
   Table table = 1;
@@ -448,7 +445,7 @@ message RowDueEvent {
   sint64 fired_at_micros = 11;
 }
 
-// rtdb.data.v1.pending_row_dues is a unary Exact read with no Arrow rows.
+// PendingRowDues is a unary Exact read with no Arrow rows.
 
 message PendingRowDuesRequest {
   bytes database_id = 1;
@@ -457,6 +454,9 @@ message PendingRowDuesRequest {
   optional bytes continuation = 3;
   // Zero selects the default page size of 64. Maximum 128.
   uint32 limit = 4;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 5;
 }
 
 message PendingRowDuesReply {
@@ -588,9 +588,16 @@ message SubmitRequest {
   HistoryWindow within = 9;
   // The rows puts name, one entry per table.
   repeated TableRows rows = 10;
+  // A submit session binds its database and writer epoch from its first request; a later request naming others is
+  // refused InvalidRequest.
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 11;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 12;
 }
 
-// rtdb.data.v1.capabilities takes Empty and returns Capabilities with no rows.
+// Capabilities takes Empty and returns Capabilities with no rows.
 
 message Capabilities {
   reserved 2;
@@ -604,7 +611,7 @@ message AppendEnvelope {
   // condition group. An asserting condition is a guard; an add is a mutation.
   uint32 max_guards = 1;
   uint32 max_mutations = 2;
-  // Caps both the encoded FlightData and the protobuf SubmitRequest plus the
+  // Caps the encoded SubmitRequest plus the
   // key and value bytes charged each time a guard or mutation references a row.
   uint32 max_bytes = 3;
   // One guard, mutation or condition member's encoded protobuf message
@@ -745,7 +752,7 @@ enum SealKind {
 message SealEvidence {
   // 16 bytes: the segment id, SegmentGenesis::id.
   bytes segment_id = 1;
-  // SegmentGenesis::bytes, or empty when the exchange already carried the
+  // SegmentGenesis::bytes, or empty when the session already carried the
   // genesis of segment_id.
   bytes genesis = 2;
   // BatchSeal::put. Empty while the segment holds no batch: genesis.predecessor
@@ -865,6 +872,11 @@ message ReadRequest {
   // The kind of seal a head lookup's cut evidence carries. EXACT requires
   // require_cut_evidence. A read of a named position always uses EXACT.
   SealKind seal_evidence = 9;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 10;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 11;
 }
 
 
@@ -1009,13 +1021,18 @@ message ChangesRequest {
   optional uint64 through = 3;
   // 1 to 64 selections.
   repeated Selection selections = 4;
-  // Bounded wait inside this exchange when no newer position is applied.
+  // Bounded wait inside this call when no newer position is applied.
   uint32 wait_millis = 6;
   // Maximum batch groups. Zero selects the server default.
   uint32 limit_groups = 7;
   // Require the writer's seal with each page (RowChangePage.sealed).
   bool require_seal_evidence = 9;
   SealKind seal_evidence = 10;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 11;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 12;
 }
 
 // One change to a selected row. A put's image matches its selection; an
@@ -1065,7 +1082,7 @@ message ChangesReply {
 
 
 
-// rtdb.data.v1.sealed_changes. Unary, served on a node of the database's pool
+// SealedChanges. Unary, served on a node of the database's pool
 // without a database route or writer epoch. Reads paged, Exact typed row
 // changes over (after, terminal] on a terminally sealed database while its
 // retention hold is live, including after a drop during the hold. The page is
@@ -1089,6 +1106,9 @@ message SealedChangesRequest {
   uint32 limit_groups = 6;
   // 1 to 64 selections, as in ChangesRequest.
   repeated Selection selections = 8;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 9;
 }
 
 message SealedChangesReply {
@@ -1137,6 +1157,8 @@ message HoldRequest {
   // now reaches this instant, never by a node's clock. An absent until, or one
   // beyond the database's history window, is refused OutOfWindow.
   optional sint64 until_micros = 4;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 5;
 }
 
 message HoldReply {
@@ -1147,12 +1169,14 @@ message HoldReply {
   }
 }
 
-// rtdb.data.v1.unhold. Unary, with no rows.
+// Unhold. Unary, with no rows.
 
 message UnholdRequest {
   bytes database_id = 1;
   // The hold id under this request's authenticated principal.
   uint64 hold_id = 2;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 3;
 }
 
 message UnholdReply {
@@ -1168,6 +1192,8 @@ message HandoffRequest {
   bytes database_id = 1;
   // When absent, the authorized handoff resolves the current epoch in order.
   optional uint64 from_epoch = 2;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 3;
 }
 
 message Handoff {
@@ -1190,18 +1216,23 @@ message HandoffReply {
 
 
 
-// rtdb.data.v1.erase. Unary; the request carries no rows.
+// The erase submission (an `erase` operation on `Submit`).
 // The erase covers every version with system time at or below its admission
 // time, in this database and, by its reach, the databases forked from it.
 // Data written after the admission time is not covered.
 
 
 
-// rtdb.data.v1.erase_status. Unary; no rows.
+// EraseStatus. Unary; no rows.
 message EraseStatusRequest {
   bytes database_id = 1;
   // The 16-byte erasure id an Applied reply returned.
   bytes erasure = 2;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 3;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 4;
 }
 
 // One place an erased value's bytes can sit. Store surfaces are the copies
@@ -1322,9 +1353,9 @@ message HeadQuery {
   bytes database_id = 1;
 }
 
-// rtdb.data.v1.retained_footprint. Unary, with no rows or database route.
+// RetainedFootprint. Unary, with no rows or database route.
 // A footprint capability or permission to read the database's head admits
-// the exchange. It never wakes, attaches, or resumes a database.
+// the call. It never wakes, attaches, or resumes a database.
 
 message RetainedFootprintRequest {
   // At most 1024 entries, with distinct database ids.
@@ -1372,7 +1403,7 @@ message RetainedFootprintReply {
   }
 }
 
-// rtdb.data.v1.logical_census. A batched footprint read with no rows or
+// LogicalCensus. A batched footprint read with no rows or
 // database route. An expected version addresses that head's recorded cut.
 
 message LogicalCensusRequest {
@@ -1846,4 +1877,19 @@ message Refusal {
   Cut recorded_cut = 25;
   // Whether the refused call may have mutated durable state.
   Effect effect = 57;
+}
+
+service Data {
+  rpc Read(ReadRequest) returns (stream ReadReply);
+  rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
+  rpc Changes(ChangesRequest) returns (ChangesReply);
+  rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);
+  rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);
+  rpc Hold(HoldRequest) returns (HoldReply);
+  rpc Unhold(UnholdRequest) returns (UnholdReply);
+  rpc Handoff(HandoffRequest) returns (HandoffReply);
+  rpc EraseStatus(EraseStatusRequest) returns (EraseStatusReply);
+  rpc RetainedFootprint(RetainedFootprintRequest) returns (RetainedFootprintReply);
+  rpc LogicalCensus(LogicalCensusRequest) returns (LogicalCensusReply);
+  rpc Capabilities(Empty) returns (Capabilities);
 }

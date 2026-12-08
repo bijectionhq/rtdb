@@ -48,10 +48,10 @@ Production correspondence (`shells/suspension.json`):
   grant never erases`.
 - `tx/src/log_entry.rs` `effect_commits_beyond_erasure`, `erasure_derived_tables`, `effects_commit_beyond_erasure`,
   `tx_commits_beyond_erasure`: `an erasure's own puts are classified by their origin and a client put never is`.
-- `data-api/src/adapter.rs` `suspended_submit_purpose` and the Serving-wake retry (`suspendedRetry`): `a suspended
+- `data-api/src/service.rs` `suspended_submit_purpose` and the Serving-wake retry (`suspendedRetry`): `a suspended
   submit exchange wakes for erasure only on an erase-only first submit`; `tx/src/adapter_request.rs` `erases_only`
   (`erasesOnly`): `a submit erases only when it has an operation and every operation of either branch erases`;
-  `data-api/src/adapter.rs` `suspended_submit_purpose` over `cell-api/src/protocol/native.rs` `lower_submit_branches`
+  `data-api/src/service.rs` `suspended_submit_purpose` over `cell-api/src/protocol/native.rs` `lower_submit_branches`
   (`submitFrameErasesOnly`, `lowerSubmitBranches`): `the wake and the writer classify erasure by one function`;
   `cell-api` `lower_data_submit` (`WireSubmit.lowered`): `the writer lowers a submit's branches as the wake lowers
   them`.
@@ -60,8 +60,8 @@ Production correspondence (`shells/suspension.json`):
   erase-only seat's suspended refusal, never NotHere`.
 
 Regressions: data-api
-`adapter::tests::an_erase_only_alternative_with_no_primary_mutation_wakes_a_suspended_database_for_erasure` and
-flight-sql `tests/flight/adapter.rs`
+`service::tests::an_erase_only_alternative_with_no_primary_mutation_wakes_a_suspended_database_for_erasure` and
+host `tests/flight/adapter.rs`
 `erase::while_suspended_an_erase_only_typed_submit_is_recorded_and_a_mixed_or_epoch_bound_one_is_refused_whole` are
 the instances of `an_erase_only_alternative_with_no_primary_mutation_wakes_and_records` and
 `a_submit_with_no_mutation_in_either_branch_never_wakes`.

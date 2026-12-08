@@ -6221,6 +6221,21 @@ class ShellTests(unittest.TestCase):
              f"call.bound_scope().await?;\n            {evidence}"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
+        # A data directory read that checked a writer scope first would refuse a suspended database's evidence.
+        scope = "self.unbound(&admitted, body.writer_epoch).bound_scope().await.map_err(pre)?;\n        "
+        for verb in ("sealed_changes", "pending_row_dues"):
+            dispatch = f"let backend = self.heads(&admitted, body.writer_epoch)?;\n        Ok(Response::new(run(&admitted, verbs::{verb}("
+            self.check_rejected_replacements(
+                "suspension", "data directory reads go directly to their evidence route", dispatch, (scope + dispatch,))
+        for verb in ("retained_footprint", "logical_census"):
+            dispatch = f"let backend = self.heads(&admitted, None)?;\n        Ok(Response::new(run(&admitted, verbs::{verb}("
+            self.check_rejected_replacements(
+                "suspension", "data directory reads go directly to their evidence route", dispatch,
+                (scope + dispatch, dispatch.replace("None", "body.writer_epoch")))
+        self.check_rejected_replacements(
+            "suspension", "data directory reads go directly to their evidence route",
+            "Admitted::of(&request)?;\n        Ok(Response::new(verbs::capabilities()))",
+            ("Admitted::of(&request)?;\n        self.heads(&Admitted::of(&request)?, None)?;\n        Ok(Response::new(verbs::capabilities()))",))
         manifest = RULES / "suspension.json"
         forbid_check = next(
             check for check in json.loads(manifest.read_text())["checks"]
@@ -6427,18 +6442,27 @@ class ShellTests(unittest.TestCase):
             # A write submit wakes a suspended database: every first submit retries for erasure;
             ("rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
              "Some(WriterPurpose::Erasure)"),
-            # or every submit exchange wakes for erasure from the start.
-            ("WriteRoute::Erase(_) if unbound.writer_epoch.is_none() => WriterPurpose::Erasure,",
-             "WriteRoute::Erase(_) | WriteRoute::Submit(_) if unbound.writer_epoch.is_none() => WriterPurpose::Erasure,"),
+            # or every submit session wakes for erasure from the start;
+            ("match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {",
+             "match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await {"),
+            # or an erase status bound to a writer epoch wakes for erasure, or one under the database's own authority
+            # does not.
+            ("let purpose = if body.writer_epoch.is_none() { WriterPurpose::Erasure } else { WriterPurpose::Serving };",
+             "let purpose = WriterPurpose::Erasure;"),
+            ("let purpose = if body.writer_epoch.is_none() { WriterPurpose::Erasure } else { WriterPurpose::Serving };",
+             "let purpose = WriterPurpose::Serving;"),
             # The defect: the refusal stands even for an erase-only submit.
-            ("Some(purpose) => ingress.writer(call.database_name(), &unbound.principal, call.origin(), purpose).await,",
+            ("Some(purpose) => ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await,",
              "Some(_) => Err(error),"),
             # A call bound to a writer epoch, which a suspension admits no more, would wake for erasure.
-            ("&& matches!(route, WriteRoute::Submit(_)) && unbound.writer_epoch.is_none() =>",
-             "&& matches!(route, WriteRoute::Submit(_)) =>"),
-            # The submit read ahead is lost on either path.
-            ("let prefix = std::iter::once(first).chain(peeked).collect();", "let prefix = vec![first];"),
-            ("let requests = retain_requests(peeked, requests);", "let requests = retain_requests(None, requests);"),
+            ("error.code == rtdb_value::error::SUSPENDED && writer_epoch.is_none() =>",
+             "error.code == rtdb_value::error::SUSPENDED =>"),
+            # The session binds a later submit's database, or the submit read ahead is lost, here or on the relay.
+            ("let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);",
+             "let (name, writer_epoch) = (String::new(), first.writer_epoch);"),
+            ("let mut pending = Some(first);", "let mut pending = None::<SubmitRequest>;"),
+            ("let forwarded = async_stream::stream! {\n            yield first;",
+             "let forwarded = async_stream::stream! {\n            let _ = first;"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         law = "a submit erases only when it has an operation and every operation of either branch erases"
@@ -6458,13 +6482,13 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             # The defect: the wake requires a primary mutation the writer does not, so an erase-only alternative with no
             # primary mutation is erasure at the writer and never wakes a parked suspended database;
-            ("let (ops, alternative) = lower_submit_branches(&request).ok()?;",
-             "let (ops, alternative) = lower_submit_branches(&request).ok().filter(|_| !request.mutations.is_empty())?;"),
+            ("let (ops, alternative) = lower_submit_branches(request).ok()?;",
+             "let (ops, alternative) = lower_submit_branches(request).ok().filter(|_| !request.mutations.is_empty())?;"),
             # the wake classifies by a predicate of its own;
             ("rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
              "(!ops.is_empty() && ops.iter().all(|op| matches!(op, rtdb_tx::adapter_request::Mutation::Erase(_)))).then_some(WriterPurpose::Erasure)"),
             # or reads the frame some other way than the writer's lowering.
-            ("let (ops, alternative) = lower_submit_branches(&request).ok()?;",
+            ("let (ops, alternative) = lower_submit_branches(request).ok()?;",
              "let (ops, alternative) = (Vec::new(), None::<rtdb_tx::adapter_request::Alternative>);"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
@@ -6503,8 +6527,13 @@ class ShellTests(unittest.TestCase):
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (end, _)", "let (end, _)"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
-             "call.handoff(grant.into_transport(), cutoff.clone())?;\n                }\n                yield retain_frame(frame,",
-             "}\n                yield retain_frame(frame,"),
+             "handoff(&admitted, grant.into_transport(), cutoff.clone())?;\n                }\n                yield reply;",
+             "}\n                yield reply;"),
+            ("scoped-delivery", "the read handoff still checks its custody delivery grant",
+             "service.check_read(&admitted, &database)?;\n                    handoff(", "handoff("),
+            ("scoped-delivery", "the read handoff still checks its custody delivery grant",
+             "handoff(&admitted, grant.into_transport(), cutoff.clone())?;\n            }\n            yield first;",
+             "}\n            yield first;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -265,16 +265,6 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Outcome<proto::GrantRootSet> { (**self).grant_roots(request).await }
 }
 
-/// Kernel execution on one authenticated database route.
-/// Read admits the requested ranges at one cut and carries that cut in every chunk.
-/// Read and Changes enforce serving and erasure admission through row delivery.
-/// Hold orders a durable feed root.
-/// Handoff runs through the epoch-fenced writer port.
-#[async_trait::async_trait]
-pub trait Backend: SubmitBackend + EraseBackend + HoldBackend + HandoffBackend + ChangesBackend {
-    async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
-}
-
 /// The selected change feed on one authenticated database route.
 #[async_trait::async_trait]
 pub trait ChangesBackend: Send + Sync + 'static {
@@ -291,98 +281,6 @@ pub trait ChangesBackend: Send + Sync + 'static {
     /// Observe an applied position strictly above observed, including one reached before this call.
     async fn wait_for_changes(&self, request: &proto::ChangesRequest, observed: u64)
     -> Outcome<()>;
-}
-
-/// Serve one admitted Read exchange on the route bound to `bound`. The reader opens the authorized snapshot
-/// and retains its delivery guard for the lifetime of the response stream.
-pub fn read_exchange<F>(
-    bound: DatabaseId,
-    reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'static,
-    first: FlightData,
-    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status>
-where
-    F: Future<Output = Outcome<ReadStream>> + Send + 'static,
-{
-    if verb_from_frame(&first)? != Verb::Read {
-        return Err(unsupported_status("adapter.command", "expected adapter Read command"));
-    }
-    Ok(read_frames(bound, reader, requests))
-}
-
-/// Serve one admitted Submit exchange with its fixed writer binding.
-pub fn submit_exchange(
-    backend: impl SubmitBackend,
-    first: FlightData,
-    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if verb_from_frame(&first)? != Verb::Submit {
-        return Err(unsupported_status("adapter.command", "expected adapter Submit command"));
-    }
-    Ok(submit_frames(backend, requests))
-}
-
-/// Serve one admitted EraseStatus exchange on the route bound to `bound`.
-pub fn erase_status_exchange(
-    bound: DatabaseId,
-    backend: impl EraseBackend,
-    first: FlightData,
-    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if verb_from_frame(&first)? != Verb::EraseStatus {
-        return Err(unsupported_status("adapter.command", "expected adapter EraseStatus command"));
-    }
-    Ok(unary_frames(requests, move |frame, options| async move {
-        erase_status(bound, &backend, frame, &options).await
-    }))
-}
-
-/// Serve one admitted Hold or Unhold exchange on the route bound to `bound`.
-pub fn hold_exchange(
-    bound: DatabaseId,
-    backend: impl HoldBackend,
-    first: FlightData,
-    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    match verb_from_frame(&first)? {
-        Verb::Hold => Ok(unary_frames(requests, move |frame, options| async move {
-            hold(bound, &backend, frame, &options).await
-        })),
-        Verb::Unhold => Ok(unary_frames(requests, move |frame, options| async move {
-            unhold(bound, &backend, frame, &options).await
-        })),
-        _ => Err(unsupported_status("adapter.command", "expected adapter Hold or Unhold command")),
-    }
-}
-
-/// Serve one admitted Handoff exchange on the route bound to `bound`.
-pub fn handoff_exchange(
-    bound: DatabaseId,
-    backend: impl HandoffBackend,
-    first: FlightData,
-    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if verb_from_frame(&first)? != Verb::Handoff {
-        return Err(unsupported_status("adapter.command", "expected adapter Handoff command"));
-    }
-    Ok(unary_frames(requests, move |frame, options| async move {
-        handoff(bound, &backend, frame, &options).await
-    }))
-}
-
-/// Serve one admitted Changes exchange on the route bound to `bound`.
-pub fn changes_exchange(
-    bound: DatabaseId,
-    backend: impl ChangesBackend,
-    first: FlightData,
-    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if verb_from_frame(&first)? != Verb::Changes {
-        return Err(unsupported_status("adapter.command", "expected adapter Changes command"));
-    }
-    Ok(unary_frames(requests, move |frame, options| async move {
-        changes(bound, &backend, frame, &options).await
-    }))
 }
 
 /// Serve one lifecycle exchange on the control plane, which resolves the named database itself.
@@ -407,46 +305,14 @@ pub fn heads_exchange(
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
     let verb = verb_from_frame(&first)?;
-    if !matches!(verb, Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
-        | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes)
+    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening
+        | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes)
     {
         return Err(unsupported_status("adapter.command", "expected an adapter directory read"));
     }
     Ok(unary_frames(requests, move |frame, options| async move {
         directory(&backend, verb, frame, &options).await
     }))
-}
-
-/// Serve an exchange after the Flight router has authenticated the call, bound it to the database `bound`, and
-/// read its command frame. The response stream owns the backend binding. Lifecycle commands belong to
-/// `lifecycle_exchange`.
-pub fn exchange(
-    bound: DatabaseId,
-    backend: impl Backend,
-    first: FlightData,
-    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    match verb_from_frame(&first)? {
-        Verb::Submit => Ok(submit_frames(backend, requests)),
-        Verb::Read => Ok(try_stream! {
-            let mut output = read_frames(bound, |request| backend.read(request), requests);
-            while let Some(frame) = output.next().await {
-                yield frame?;
-            }
-        }
-        .boxed()),
-        verb if verb.is_lifecycle() => Err(unsupported_status(
-            "adapter.lifecycle",
-            "adapter lifecycle commands are served by the control plane",
-        )),
-        Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(unsupported_status(
-            "adapter.directory",
-            "adapter directory reads are served without a database route",
-        )),
-        verb => Ok(unary_frames(requests, move |frame, options| async move {
-            unary(bound, &backend, verb, frame, &options).await
-        })),
-    }
 }
 
 /// Serve one watch session: the command frame names the verb, each later frame carries one command.
@@ -499,30 +365,6 @@ where
     .boxed()
 }
 
-fn submit_frames(
-    backend: impl SubmitBackend,
-    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-) -> BoxStream<'static, Result<FlightData, Status>> {
-    let mut session = verbs::SubmitSession::new(backend);
-    try_stream! {
-        let options = IpcWriteOptions::default();
-        let mut requests = Box::pin(requests);
-        yield codec::schema_frame(None, &options);
-        while let Some(frame) = requests.next().await {
-            let frame = frame.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
-            let wire_bytes = frame.encoded_len();
-            let request = decode_control::<proto::SubmitRequest>(frame)?;
-            let submitted = session.submit(request, wire_bytes).await?;
-            let encoded = encode_frame(submitted.reply, Rows::empty(), &options);
-            yield encoded_after(Verb::Submit, submitted.handed_off, encoded)?;
-            if submitted.end_session {
-                break;
-            }
-        }
-    }
-    .boxed()
-}
-
 async fn one_request(
     mut requests: impl Stream<Item = Result<FlightData, Status>> + Unpin,
 ) -> Result<FlightData, Status> {
@@ -545,105 +387,6 @@ async fn one_request(
     Ok(frame)
 }
 
-fn read_frames<'a, F>(
-    bound: DatabaseId,
-    reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'a,
-    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'a,
-) -> BoxStream<'a, Result<FlightData, Status>>
-where
-    F: Future<Output = Outcome<ReadStream>> + Send + 'a,
-{
-    try_stream! {
-        let options = IpcWriteOptions::default();
-        let request = decode_control(one_request(Box::pin(requests)).await?)?;
-        let mut replies = Box::pin(verbs::read(bound, reader, request)?);
-        yield codec::schema_frame(None, &options);
-        while let Some(reply) = replies.next().await {
-            yield encode_frame(reply?, Rows::empty(), &options)?;
-        }
-    }
-    .boxed()
-}
-
-/// An encoded reply; a verb that handed its request to a mutating backend reports an encoding failure as one that
-/// may have applied.
-fn encoded_after(verb: Verb, handed_off: bool, encoded: Result<FlightData, Status>) -> Result<FlightData, Status> {
-    if handed_off { encoded.map_err(|error| status_after_handoff(verb, error)) } else { encoded }
-}
-
-async fn unary(
-    bound: DatabaseId,
-    backend: &impl Backend,
-    verb: Verb,
-    frame: FlightData,
-    options: &IpcWriteOptions,
-) -> Result<FlightData, Status> {
-    match verb {
-        Verb::Changes => changes(bound, backend, frame, options).await,
-        Verb::Hold => hold(bound, backend, frame, options).await,
-        Verb::Unhold => unhold(bound, backend, frame, options).await,
-        Verb::Handoff => handoff(bound, backend, frame, options).await,
-        Verb::EraseStatus => erase_status(bound, backend, frame, options).await,
-        Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots
-        | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => {
-            unreachable!("directory exchanges are served by heads_exchange")
-        }
-        Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource
-        | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
-            unreachable!("lifecycle commands are served by lifecycle_exchange")
-        }
-    }
-}
-
-async fn changes(
-    bound: DatabaseId,
-    backend: &impl ChangesBackend,
-    frame: FlightData,
-    options: &IpcWriteOptions,
-) -> Result<FlightData, Status> {
-    encode_frame(verbs::changes(bound, backend, decode_control(frame)?).await?, Rows::empty(), options)
-}
-
-async fn handoff(
-    bound: DatabaseId,
-    backend: &impl HandoffBackend,
-    frame: FlightData,
-    options: &IpcWriteOptions,
-) -> Result<FlightData, Status> {
-    let answered = verbs::handoff(bound, backend, decode_control(frame)?).await?;
-    encoded_after(Verb::Handoff, answered.handed_off, encode_frame(answered.reply, Rows::empty(), options))
-}
-
-async fn hold(
-    bound: DatabaseId,
-    backend: &impl HoldBackend,
-    frame: FlightData,
-    options: &IpcWriteOptions,
-) -> Result<FlightData, Status> {
-    let answered = verbs::hold(bound, backend, decode_control(frame)?).await?;
-    encoded_after(Verb::Hold, answered.handed_off, encode_frame(answered.reply, Rows::empty(), options))
-}
-
-async fn unhold(
-    bound: DatabaseId,
-    backend: &impl HoldBackend,
-    frame: FlightData,
-    options: &IpcWriteOptions,
-) -> Result<FlightData, Status> {
-    let answered = verbs::unhold(bound, backend, decode_control(frame)?).await?;
-    encoded_after(Verb::Unhold, answered.handed_off, encode_frame(answered.reply, Rows::empty(), options))
-}
-
-async fn erase_status(
-    bound: DatabaseId,
-    backend: &impl EraseBackend,
-    frame: FlightData,
-    options: &IpcWriteOptions,
-) -> Result<FlightData, Status> {
-    encode_frame(verbs::erase_status(bound, backend, decode_control(frame)?).await?, Rows::empty(), options)
-}
-
 async fn directory(
     backend: &impl HeadsBackend,
     verb: Verb,
@@ -653,19 +396,11 @@ async fn directory(
     let rows = Rows::empty;
     match verb {
         Verb::ServingScope => encode_frame(verbs::serving_scope(backend, decode_control(frame)?).await?, rows(), options),
-        Verb::RetainedFootprint => encode_frame(verbs::retained_footprint(backend, decode_control(frame)?).await?, rows(), options),
-        Verb::LogicalCensus => encode_frame(verbs::logical_census(backend, decode_control(frame)?).await?, rows(), options),
         Verb::ConfirmScopes => encode_frame(verbs::confirm_scopes(backend, decode_control(frame)?).await?, rows(), options),
         Verb::SealsAfter => encode_frame(verbs::seals_after(backend, decode_control(frame)?).await?, rows(), options),
         Verb::RestoreChain => encode_frame(verbs::restore_chain(backend, decode_control(frame)?).await?, rows(), options),
-        Verb::SealedChanges => encode_frame(verbs::sealed_changes(backend, decode_control(frame)?).await?, rows(), options),
-        Verb::PendingRowDues => encode_frame(verbs::pending_row_dues(backend, decode_control(frame)?).await?, rows(), options),
         Verb::ForkFilterOpening => encode_frame(verbs::fork_filter_opening(backend, decode_control(frame)?).await?, rows(), options),
         Verb::GrantRoots => encode_frame(verbs::grant_roots(backend, decode_control(frame)?).await?, rows(), options),
-        Verb::Capabilities => {
-            let _: proto::Empty = decode_control(frame)?;
-            encode_frame(verbs::capabilities(), rows(), options)
-        }
         Verb::FeedPosition => encode_frame(verbs::feed_position(backend, decode_control(frame)?).await?, rows(), options),
         Verb::PoolWatch => encode_frame(verbs::pool_watch(backend, decode_control(frame)?).await?, rows(), options),
         Verb::PoolHeadReplay => encode_frame(verbs::pool_head_replay(backend, decode_control(frame)?).await?, rows(), options),
@@ -698,16 +433,8 @@ async fn lifecycle(
     }
 }
 
-fn decode_frame<M: Message + Default>(frame: FlightData) -> Result<(M, Rows), Status> {
-    codec::decode_frame(frame).map_err(frame_error_status)
-}
-
 fn decode_control<M: Message + Default>(frame: FlightData) -> Result<M, Status> {
     codec::decode_control(frame).map_err(frame_error_status)
-}
-
-pub fn read_refusal_frame(database: DatabaseId, reason: proto::refusal::Reason) -> Result<FlightData, Status> {
-    encode_frame(verbs::read_refusal(database, reason), Rows::empty(), &IpcWriteOptions::default())
 }
 
 fn encode_frame(

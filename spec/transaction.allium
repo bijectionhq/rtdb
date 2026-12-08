@@ -174,6 +174,10 @@ invariant InvalidWindowNeverCommits {
 -- an entry names.
 -- Defining a table anew marks each of its ordered indexes seekable; dropping the table, or an evolving definition that
 -- removes or changes an index, drops that index's entries.
+-- Typed tables are served by the gRPC service rtdb.data.v1.Data on the pool's one listener, routed by path.
+-- A database request names its database's current name, and the writer epoch it is bound to, in typed request fields.
+-- A Submit call is one session: its first request binds the session's database and writer epoch, and a later request
+-- naming another database or epoch is refused InvalidRequest and never reaches the writer.
 
 enum Overflow {
     refuse
@@ -212,6 +216,20 @@ entity TypedSubmit {
     add_out_of_bounds: Boolean
     overflow: Overflow
     applied: Boolean
+}
+
+entity TypedSubmitSession {
+    -- The database name and writer epoch the session's first request named.
+    bound_database: String
+    bound_writer_epoch: Integer?
+    -- One later request of the same session.
+    request_database: String
+    request_writer_epoch: Integer?
+    reaches_writer: Boolean
+
+    invariant ASubmitSessionServesOneDatabaseAndEpoch {
+        reaches_writer implies (request_database == bound_database and request_writer_epoch == bound_writer_epoch)
+    }
 }
 
 rule RefuseUnknownTypedTable {

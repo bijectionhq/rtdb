@@ -234,19 +234,10 @@ impl ServerDriver {
                 forwarded_peer: flight_peer,
                 #[cfg(feature = "multi")]
                 adapter: Some(Arc::new(rtdb_data_api::AdapterServer {
-                    read: Some(Arc::new(rtdb_data_api::NodeRead)),
-                    submit: Some(Arc::new(rtdb_data_api::NodeSubmit)),
-                    handoff: Some(Arc::new(match config.adapter_handoff.clone() {
-                        Some(hook) => rtdb_data_api::NodeHandoff::default().with_adapter_handoff(hook),
-                        None => rtdb_data_api::NodeHandoff::default(),
-                    })),
-                    changes: Some(Arc::new(rtdb_data_api::NodeChanges)),
-                    erase: Some(Arc::new(rtdb_data_api::NodeErase)),
-                    hold: Some(Arc::new(rtdb_data_api::NodeHold)),
                     lifecycle: config.adapter_lifecycle.clone(),
                     heads: config.adapter_heads.clone(),
                     trust_roots: config.trust_roots.clone(),
-                    ingress: adapter_ingress,
+                    ingress: adapter_ingress.clone(),
                 })),
                 #[cfg(feature = "multi")]
                 trust_roots: config.trust_roots.clone(),
@@ -268,7 +259,27 @@ impl ServerDriver {
                 }
                 None => ListenerMode::Plain,
             };
+            #[cfg(feature = "multi")]
+            let maximum_concurrent_calls = transport.maximum_concurrent_calls;
             let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(transport, ports, node.clone(), auth.clone())?;
+            // `rtdb.data.v1.Data` shares the Flight SQL listener, routed by path, behind the shared gRPC admission.
+            #[cfg(feature = "multi")]
+            let driver = {
+                let admission = rtdb_session::admission::grpc::AdmissionLayer::new(
+                    auth.clone(), config.trust_roots.clone(), node.memory(), Arc::clone(effects.wall()),
+                    cancellation.child_token(), maximum_concurrent_calls,
+                );
+                let data = rtdb_data_api::DataService::new(node.clone(), rtdb_data_api::DataRoutes {
+                    handoff: Arc::new(match config.adapter_handoff.clone() {
+                        Some(hook) => rtdb_data_api::NodeHandoff::default().with_adapter_handoff(hook),
+                        None => rtdb_data_api::NodeHandoff::default(),
+                    }),
+                    heads: config.adapter_heads.clone(),
+                    ingress: adapter_ingress,
+                    ..rtdb_data_api::DataRoutes::node()
+                });
+                driver.with_grpc(rtdb_native_api::grpc::GrpcServices { data: Some(admission.admit(data)), ..Default::default() })
+            };
             addresses.flight_sql = Some(handle.address());
             let accept = AcceptLoop::new(
                 listener,

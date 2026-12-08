@@ -72,6 +72,54 @@ fn frame(request: impl Message, rows: Rows) -> Result<FlightData, Status> {
     encode_frame(request, rows, &IpcWriteOptions::default())
 }
 
+/// One submit session's replies as a transport serves them: in request order, ending after a session-ending reply.
+fn submit_session(
+    backend: impl SubmitBackend,
+    requests: impl IntoIterator<Item = proto::SubmitRequest>,
+) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
+    let requests = requests.into_iter().collect::<Vec<_>>();
+    let mut session = verbs::SubmitSession::new(backend);
+    try_stream! {
+        for request in requests {
+            let wire_bytes = request.encoded_len();
+            let submitted = session.submit(request, wire_bytes).await?;
+            yield submitted.reply;
+            if submitted.end_session {
+                break;
+            }
+        }
+    }
+    .boxed()
+}
+
+/// One read's replies on the route bound to `BOUND`; the stream owns `backend` until its last reply.
+fn read_replies(backend: TestBackend, request: proto::ReadRequest) -> BoxStream<'static, Result<proto::ReadReply, Status>> {
+    try_stream! {
+        let mut replies = Box::pin(verbs::read(BOUND, |request| backend.read(request), request)?);
+        while let Some(reply) = replies.next().await {
+            yield reply?;
+        }
+    }
+    .boxed()
+}
+
+/// One read's replies on the route bound to `BOUND`, opened by `reader`.
+fn read_with<F>(
+    reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'static,
+    request: proto::ReadRequest,
+) -> BoxStream<'static, Result<proto::ReadReply, Status>>
+where
+    F: Future<Output = Outcome<ReadStream>> + Send + 'static,
+{
+    try_stream! {
+        let mut replies = Box::pin(verbs::read(BOUND, reader, request)?);
+        while let Some(reply) = replies.next().await {
+            yield reply?;
+        }
+    }
+    .boxed()
+}
+
 fn submit(tag: i64) -> proto::SubmitRequest {
     let mut key = [0u8; 16];
     key[..8].copy_from_slice(&tag.to_le_bytes());
@@ -183,8 +231,7 @@ impl SubmitBackend for TestBackend {
     }
 }
 
-#[async_trait::async_trait]
-impl Backend for TestBackend {
+impl TestBackend {
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream> {
         let (register_version, register_digest) = ungrouped_register();
         let page = |position, complete| proto::ReadPage {
@@ -301,28 +348,18 @@ async fn adapter_contract_pipelined_submissions_wait_for_previous_outcome() {
     use proto::submit_reply::Outcome;
 
     let backend = TestBackend::new();
-    let mut output = exchange(
-        BOUND,
-        backend.clone(),
-        schema("rtdb.data.v1.submit"),
-        stream::iter([
-            frame(submit(51), Rows::empty()),
-            frame(submit(52), Rows::empty()),
-        ]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = submit_session(backend.clone(), [submit(51), submit(52)]);
 
     let mut first = output.next();
     assert!(poll!(&mut first).is_pending());
     assert_eq!(backend.started_times(), vec![51]);
 
     backend.release_first.add_permits(1);
-    let reply: proto::SubmitReply = decode_control(first.await.unwrap().unwrap()).unwrap();
+    let reply = first.await.unwrap().unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Validated(value)) if value.cut == Some(cut(51))));
     assert_eq!(backend.started_times(), vec![51]);
 
-    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Validated(value))
         if value.cut == Some(cut(52))));
     assert_eq!(backend.started_times(), vec![51, 52]);
@@ -397,16 +434,10 @@ impl SubmitBackend for SealedSubmits {
 async fn a_submit_exchange_carries_each_segments_genesis_once() {
     use proto::submit_reply::Outcome;
 
-    let mut output = submit_exchange(
-        SealedSubmits::new(2),
-        schema("rtdb.data.v1.submit"),
-        stream::iter([1, 2, 11].map(|time| frame(submit(time), Rows::empty()))),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = submit_session(SealedSubmits::new(2), [1, 2, 11].map(submit));
     let mut carried = Vec::new();
     while let Some(reply) = output.next().await {
-        let reply: proto::SubmitReply = decode_control(reply.unwrap()).unwrap();
+        let reply = reply.unwrap();
         let Some(Outcome::Applied(applied)) = reply.outcome else { panic!("every submission applies") };
         carried.push(!applied.sealed.unwrap().genesis.is_empty());
     }
@@ -417,12 +448,11 @@ async fn applied_seals(backend: SealedSubmits, kind: proto::SealKind) -> Vec<Res
     use proto::submit_reply::Outcome;
 
     let request = |time| proto::SubmitRequest { seal_evidence: kind.into(), ..submit(time) };
-    let mut output = submit_exchange(backend, schema("rtdb.data.v1.submit"), stream::iter([1, 2].map(|time| frame(request(time), Rows::empty())))).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = submit_session(backend, [1, 2].map(request));
     let mut seals = Vec::new();
     while let Some(reply) = output.next().await {
         seals.push(match reply {
-            Ok(reply) => match decode_control::<proto::SubmitReply>(reply).unwrap().outcome {
+            Ok(reply) => match reply.outcome {
                 Some(Outcome::Applied(applied)) => Ok(applied.sealed.unwrap()),
                 other => panic!("every submission applies: {other:?}"),
             },
@@ -490,40 +520,19 @@ async fn adapter_submit_entry_has_one_binding_and_orders_pipelined_frames() {
         backend: backend.clone(),
         admissions: admissions.clone(),
     };
-    let mut invalid_schema = schema("rtdb.data.v1.submit");
-    invalid_schema.app_metadata = Bytes::from_static(b"unexpected schema metadata");
-    for (first, code) in [
-        (schema("rtdb.data.v1.read"), tonic::Code::Unimplemented),
-        (invalid_schema, tonic::Code::InvalidArgument),
-    ] {
-        let error = submit_exchange(submit_only(), first, stream::empty())
-            .err()
-            .unwrap();
-        assert_eq!(error.code(), code);
-        assert_eq!(admissions.load(Ordering::Relaxed), 0);
-    }
-
-    let mut output = submit_exchange(
-        submit_only(),
-        schema("rtdb.data.v1.submit"),
-        stream::iter([
-            frame(submit(51), Rows::empty()),
-            frame(submit(52), Rows::empty()),
-        ]),
-    )
-    .unwrap();
+    assert_eq!(admissions.load(Ordering::Relaxed), 0);
+    let mut output = submit_session(submit_only(), [submit(51), submit(52)]);
     assert_eq!(admissions.load(Ordering::Relaxed), 1);
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let mut first = output.next();
     assert!(poll!(&mut first).is_pending());
     assert_eq!(backend.started_times(), vec![51]);
 
     backend.release_first.add_permits(1);
-    let reply: proto::SubmitReply = decode_control(first.await.unwrap().unwrap()).unwrap();
+    let reply = first.await.unwrap().unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Validated(value)) if value.cut == Some(cut(51))));
     assert_eq!(backend.started_times(), vec![51]);
 
-    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Validated(value)) if value.cut == Some(cut(52))));
     assert_eq!(backend.started_times(), vec![51, 52]);
     assert!(output.next().await.is_none());
@@ -551,19 +560,8 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         let mut backend = TestBackend::new();
         backend.first_refusal = Some(reason.clone());
         backend.release_first.add_permits(1);
-        let mut output = exchange(
-            BOUND,
-            backend.clone(),
-            schema("rtdb.data.v1.submit"),
-            stream::iter([
-                frame(submit(51), Rows::empty()),
-                frame(submit(52), Rows::empty()),
-            ]),
-        )
-        .unwrap();
-        assert!(output.next().await.unwrap().is_ok());
-        let reply: proto::SubmitReply =
-            decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        let mut output = submit_session(backend.clone(), [submit(51), submit(52)]);
+        let reply = output.next().await.unwrap().unwrap();
         assert_eq!(
             reply.outcome,
             Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::for_verb(
@@ -581,19 +579,10 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
 async fn adapter_writer_binding_does_not_follow_a_handoff() {
     let mut backend = TestBackend::new();
     backend.handed_off.cut = Some(cut(54));
-    let open = |times: [i64; 2]| {
-        exchange(
-            BOUND,
-            backend.clone(),
-            schema("rtdb.data.v1.submit"),
-            stream::iter(times.map(|time| frame(submit(time), Rows::empty()))),
-        )
-        .unwrap()
-    };
+    let open = |times: [i64; 2]| submit_session(backend.clone(), times.map(submit));
     let mut idle = open([55, 56]);
     let mut active = open([52, 53]);
-    check_schema(&active.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::SubmitReply = decode_control(active.next().await.unwrap().unwrap()).unwrap();
+    let reply = active.next().await.unwrap().unwrap();
     assert!(matches!(
         reply.outcome,
         Some(proto::submit_reply::Outcome::Validated(_))
@@ -602,26 +591,17 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
     let handoff = proto::HandoffRequest {
         database_id: Bytes::from_static(&DATABASE),
         from_epoch: Some(7),
+        ..Default::default()
     };
-    let mut output = exchange(
-        BOUND,
-        backend.clone(),
-        schema("rtdb.data.v1.handoff"),
-        stream::iter([frame(handoff, Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::HandoffReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::handoff(BOUND, &backend, handoff).await.unwrap().reply;
     assert!(matches!(
         reply.outcome,
         Some(proto::handoff_reply::Outcome::HandedOff(handoff))
             if handoff.epoch == 8 && handoff.cut == Some(cut(54))
     ));
 
-    check_schema(&idle.next().await.unwrap().unwrap()).unwrap();
     for stream in [&mut active, &mut idle] {
-        let reply: proto::SubmitReply =
-            decode_control(stream.next().await.unwrap().unwrap()).unwrap();
+        let reply = stream.next().await.unwrap().unwrap();
         assert_eq!(
             reply.outcome,
             Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::new(
@@ -634,9 +614,7 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
     assert_eq!(backend.started_times(), vec![52]);
 
     let mut successor = open([57, 58]);
-    check_schema(&successor.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::SubmitReply =
-        decode_control(successor.next().await.unwrap().unwrap()).unwrap();
+    let reply = successor.next().await.unwrap().unwrap();
     assert!(matches!(
         reply.outcome,
         Some(proto::submit_reply::Outcome::Validated(_))
@@ -649,18 +627,8 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
     let backend = TestBackend::new();
     let mut request = submit(52);
     request.database_id = Bytes::from_static(&[19; 16]);
-    let mut output = exchange(
-        BOUND,
-        backend.clone(),
-        schema("rtdb.data.v1.submit"),
-        stream::iter([
-            frame(request, Rows::empty()),
-            frame(submit(53), Rows::empty()),
-        ]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = submit_session(backend.clone(), [request, submit(53)]);
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(
         reply.outcome,
         Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::new(
@@ -685,14 +653,7 @@ async fn adapter_contract_invalid_operation_never_reaches_resolver() {
     let backend = TestBackend::new();
     let mut request = submit(51);
     request.mutations.push(proto::Mutation { op: None });
-    let mut output = exchange(
-        BOUND,
-        backend.clone(),
-        schema("rtdb.data.v1.submit"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-    assert!(output.next().await.unwrap().is_ok());
+    let mut output = submit_session(backend.clone(), [request]);
     assert_eq!(
         output.next().await.unwrap().unwrap_err().code(),
         tonic::Code::InvalidArgument
@@ -700,35 +661,26 @@ async fn adapter_contract_invalid_operation_never_reaches_resolver() {
     assert!(backend.started.lock().unwrap().is_empty());
 }
 
-async fn one<M: Message + Default>(verb: &'static str, request: impl Message) -> M {
-    let mut output = exchange(
-        BOUND,
-        TestBackend::new(),
-        schema(verb),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let response = decode_control(output.next().await.unwrap().unwrap()).unwrap();
-    assert!(output.next().await.is_none());
-    response
-}
-
 #[tokio::test]
 async fn adapter_feed_single_request_verbs_return_typed_replies() {
-    let read: proto::ReadReply = one("rtdb.data.v1.read", proto::ReadRequest::default()).await;
+    let backend = TestBackend::new();
+    let mut reads = read_replies(backend.clone(), proto::ReadRequest::default());
+    let read = reads.next().await.unwrap().unwrap();
     assert!(
         matches!(read.outcome, Some(proto::read_reply::Outcome::Page(page)) if page.cut == Some(cut(1)))
     );
-    let changes: proto::ChangesReply = one(
-        "rtdb.data.v1.changes",
+    assert!(reads.next().await.is_none());
+    let changes = verbs::changes(
+        BOUND,
+        &backend,
         proto::ChangesRequest {
             database_id: Bytes::from_static(&DATABASE),
             selections: vec![items_selection()],
             ..Default::default()
         },
     )
-    .await;
+    .await
+    .unwrap();
     assert_eq!(
         changes.outcome,
         Some(proto::changes_reply::Outcome::Refusal(proto::Refusal::new(
@@ -736,34 +688,43 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
             RefusalEffect::NotApplied,
         )))
     );
-    let hold: proto::HoldReply = one(
-        "rtdb.data.v1.hold",
+    let hold = verbs::hold(
+        BOUND,
+        &backend,
         proto::HoldRequest {
             database_id: Bytes::from_static(&DATABASE),
             hold_id: 3,
             after: 1,
             until_micros: Some(99),
+            ..Default::default()
         },
     )
-    .await;
+    .await
+    .unwrap()
+    .reply;
     assert_eq!(
         hold.outcome,
         Some(proto::hold_reply::Outcome::Recorded(cut(2)))
     );
-    let unhold: proto::UnholdReply = one(
-        "rtdb.data.v1.unhold",
-        proto::UnholdRequest { database_id: BOUND.to_wire(), hold_id: 3 },
-    ).await;
+    let unhold = verbs::unhold(
+        BOUND,
+        &backend,
+        proto::UnholdRequest { database_id: BOUND.to_wire(), hold_id: 3, ..Default::default() },
+    ).await.unwrap().reply;
     assert_eq!(unhold.database_id, BOUND.to_wire());
     assert_eq!(unhold.outcome, Some(proto::unhold_reply::Outcome::Released(proto::Empty {})));
-    let handoff: proto::HandoffReply = one(
-        "rtdb.data.v1.handoff",
+    let handoff = verbs::handoff(
+        BOUND,
+        &backend,
         proto::HandoffRequest {
             database_id: Bytes::from_static(&DATABASE),
             from_epoch: Some(7),
+            ..Default::default()
         },
     )
-    .await;
+    .await
+    .unwrap()
+    .reply;
     assert!(matches!(handoff.outcome,
         Some(proto::handoff_reply::Outcome::HandedOff(result))
         if result.epoch == 8 && result.cut == Some(cut(2))
@@ -779,17 +740,9 @@ async fn adapter_handoff_initial_request_uses_the_authenticated_epoch() {
         let request = proto::HandoffRequest {
             database_id: Bytes::from_static(&DATABASE),
             from_epoch,
+            ..Default::default()
         };
-        let mut output = exchange(
-            BOUND,
-            backend.clone(),
-            schema("rtdb.data.v1.handoff"),
-            stream::iter([frame(request, Rows::empty())]),
-        )
-        .unwrap();
-        check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-        let reply: proto::HandoffReply =
-            decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        let reply = verbs::handoff(BOUND, &backend, request).await.unwrap().reply;
         match (from_epoch, reply.outcome) {
             (None, Some(proto::handoff_reply::Outcome::HandedOff(handoff))) => {
                 assert_eq!(handoff.epoch, expected);
@@ -804,7 +757,6 @@ async fn adapter_handoff_initial_request_uses_the_authenticated_epoch() {
             ) => assert_eq!(fenced.epoch, Some(expected)),
             (_, outcome) => panic!("unexpected handoff outcome {outcome:?}"),
         }
-        assert!(output.next().await.is_none());
     }
 }
 
@@ -817,15 +769,9 @@ async fn adapter_handoff_initial_request_rejects_a_non_successor_epoch() {
         let request = proto::HandoffRequest {
             database_id: Bytes::from_static(&DATABASE),
             from_epoch: None,
+            ..Default::default()
         };
-        let mut output = exchange(
-            BOUND,
-            backend,
-            schema("rtdb.data.v1.handoff"),
-            stream::iter([frame(request, Rows::empty())]),
-        )
-        .unwrap();
-        let error = output.next().await.unwrap().unwrap_err();
+        let error = verbs::handoff(BOUND, &backend, request).await.err().unwrap();
         assert_eq!(error.code(), tonic::Code::Internal);
         assert_eq!(
             error.message(),
@@ -841,15 +787,9 @@ async fn adapter_handoff_rejects_a_genesis_cut_with_an_assigned_time() {
     let request = proto::HandoffRequest {
         database_id: Bytes::from_static(&DATABASE),
         from_epoch: None,
+        ..Default::default()
     };
-    let mut output = exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.handoff"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-    let error = output.next().await.unwrap().unwrap_err();
+    let error = verbs::handoff(BOUND, &backend, request).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
     assert_eq!(error.message(), "invalid adapter handoff cut");
 }
@@ -861,16 +801,9 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
     let request = proto::HandoffRequest {
         database_id: Bytes::from_static(&DATABASE),
         from_epoch: None,
+        ..Default::default()
     };
-    let mut output = exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.handoff"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::HandoffReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::handoff(BOUND, &backend, request).await.unwrap().reply;
     assert!(matches!(
         reply.outcome,
         Some(proto::handoff_reply::Outcome::Refusal(proto::Refusal {
@@ -878,7 +811,6 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
             ..
         }))
     ));
-    assert!(output.next().await.is_none());
 }
 
 #[tokio::test]
@@ -890,15 +822,9 @@ async fn adapter_control_replies_reject_a_hold_at_or_before_its_cursor() {
         hold_id: 3,
         after: 1,
         until_micros: Some(99),
+        ..Default::default()
     };
-    let mut output = exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.hold"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-    let error = output.next().await.unwrap().unwrap_err();
+    let error = verbs::hold(BOUND, &backend, request).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
     assert_eq!(error.message(), "adapter hold did not follow its cursor");
 }
@@ -908,30 +834,17 @@ async fn adapter_control_replies_reject_handoffs_for_another_database_or_epoch()
     let request = proto::HandoffRequest {
         database_id: Bytes::from_static(&DATABASE),
         from_epoch: Some(7),
+        ..Default::default()
     };
     let mut backend = TestBackend::new();
     backend.handed_off.cut.as_mut().unwrap().database_id = Bytes::from_static(&[19; 16]);
-    let mut output = exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.handoff"),
-        stream::iter([frame(request.clone(), Rows::empty())]),
-    )
-    .unwrap();
-    let error = output.next().await.unwrap().unwrap_err();
+    let error = verbs::handoff(BOUND, &backend, request.clone()).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
     assert_eq!(error.message(), "adapter outcome has the wrong database");
 
     let mut backend = TestBackend::new();
     backend.handed_off.epoch = 7;
-    let mut output = exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.handoff"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-    let error = output.next().await.unwrap().unwrap_err();
+    let error = verbs::handoff(BOUND, &backend, request).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
     assert_eq!(
         error.message(),
@@ -984,14 +897,7 @@ async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![guard] })),
         on_false: vec![],
     });
-    let mut output = exchange(
-        BOUND,
-        backend.clone(),
-        schema("rtdb.data.v1.submit"),
-        stream::iter([frame(request.clone(), Rows::empty())]),
-    )
-    .unwrap();
-    assert!(output.next().await.unwrap().is_ok());
+    let mut output = submit_session(backend.clone(), [request.clone()]);
     assert!(output.next().await.unwrap().is_ok());
     assert!(output.next().await.is_none());
     assert_eq!(*backend.started.lock().unwrap(), vec![request]);
@@ -1038,15 +944,8 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
         ];
         Ok(stream::iter(chunks).boxed() as ReadStream)
     };
-    let mut output = read_exchange(
-        BOUND,
-        reader,
-        schema("rtdb.data.v1.read"),
-        stream::iter([frame(proto::ReadRequest::default(), Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = read_with(reader, proto::ReadRequest::default());
+    let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(
         reply.outcome,
         Some(proto::read_reply::Outcome::Page(page))
@@ -1072,15 +971,8 @@ fn streamed_read() -> proto::ReadRequest {
 async fn adapter_read_entry_keeps_the_general_backend_alive_until_delivery() {
     let backend = TestBackend::new();
     let binding = Arc::downgrade(&backend.writer_epoch);
-    let mut output = exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.read"),
-        stream::iter([frame(proto::ReadRequest::default(), Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = read_replies(backend, proto::ReadRequest::default());
+    let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(
         reply.outcome,
         Some(proto::read_reply::Outcome::Page(_))
@@ -1108,15 +1000,8 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
             Err(reason)
         }
     };
-    let mut output = read_exchange(
-        BOUND,
-        reader,
-        schema("rtdb.data.v1.read"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = read_with(reader, request);
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(
         reply.outcome,
         Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(
@@ -1129,17 +1014,10 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
 
 #[tokio::test]
 async fn adapter_contract_read_streams_multiple_pages_at_one_cut() {
-    let mut output = exchange(
-        BOUND,
-        TestBackend::new(),
-        schema("rtdb.data.v1.read"),
-        stream::iter([frame(streamed_read(), Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = read_replies(TestBackend::new(), streamed_read());
 
     for complete in [false, true] {
-        let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        let reply = output.next().await.unwrap().unwrap();
         assert!(matches!(
             reply.outcome,
             Some(proto::read_reply::Outcome::Page(page))
@@ -1153,14 +1031,7 @@ async fn adapter_contract_read_streams_multiple_pages_at_one_cut() {
 async fn adapter_contract_read_cannot_complete_at_a_different_cut() {
     let mut backend = TestBackend::new();
     backend.changed_read_cut = true;
-    let mut output = exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.read"),
-        stream::iter([frame(streamed_read(), Rows::empty())]),
-    )
-    .unwrap();
-    assert!(output.next().await.unwrap().is_ok());
+    let mut output = read_replies(backend, streamed_read());
     assert!(output.next().await.unwrap().is_ok());
     assert_eq!(
         output.next().await.unwrap().unwrap_err().code(),
@@ -1174,15 +1045,8 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
     let mut backend = TestBackend::new();
     let reason = proto::refusal::Reason::LeadsTooFar(proto::Empty {});
     backend.recorded_refusal = Some((cut(7), reason.clone()));
-    let mut output = exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.submit"),
-        stream::iter([frame(submit(52), Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = submit_session(backend, [submit(52)]);
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(
         reply.outcome,
         Some(proto::submit_reply::Outcome::Refusal(
@@ -1222,20 +1086,11 @@ async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
         wait_millis: 1000,
         ..Default::default()
     };
-    let mut output = exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.changes"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::ChangesReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::changes(BOUND, &backend, request).await.unwrap();
     assert!(
         matches!(reply.outcome, Some(proto::changes_reply::Outcome::Page(page))
         if page.after == 2 && page.through == Some(cut(7)) && page.groups.is_empty())
     );
-    assert!(output.next().await.is_none());
 }
 
 fn changes_request(after: u64, through: Option<u64>) -> proto::ChangesRequest {
@@ -1251,18 +1106,8 @@ fn changes_request(after: u64, through: Option<u64>) -> proto::ChangesRequest {
 async fn changes_reply(
     backend: TestBackend,
     request: proto::ChangesRequest,
-) -> Result<(proto::ChangesReply, Rows), Status> {
-    let mut output = exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.changes"),
-        stream::iter([frame(request, Rows::empty())]),
-    )?;
-    let first = output.next().await.unwrap()?;
-    check_schema(&first)?;
-    let reply = decode_frame::<proto::ChangesReply>(output.next().await.unwrap()?)?;
-    assert!(output.next().await.is_none());
-    Ok(reply)
+) -> Result<proto::ChangesReply, Status> {
+    verbs::changes(BOUND, &backend, request).await
 }
 
 #[tokio::test]
@@ -1272,8 +1117,7 @@ async fn adapter_cursor_inside_a_restored_interval_gets_the_marker_and_never_a_p
     for through in [Some(10), Some(6), None] {
         let mut backend = TestBackend::new();
         backend.restored = Some((3, 10));
-        let (reply, rows) = changes_reply(backend, changes_request(5, through)).await.unwrap();
-        assert!(rows.is_empty());
+        let reply = changes_reply(backend, changes_request(5, through)).await.unwrap();
         assert_eq!(
             reply.outcome,
             Some(Outcome::Restored(proto::ChangesRestored {
@@ -1292,7 +1136,7 @@ async fn adapter_cursor_at_the_cap_gets_the_marker_and_resumes_after_it_without_
 
     let mut backend = TestBackend::new();
     backend.restored = Some((3, 6));
-    let (reply, _) = changes_reply(backend, changes_request(3, None)).await.unwrap();
+    let reply = changes_reply(backend, changes_request(3, None)).await.unwrap();
     let Some(Outcome::Restored(marker)) = reply.outcome else {
         panic!("expected the restore marker");
     };
@@ -1303,7 +1147,7 @@ async fn adapter_cursor_at_the_cap_gets_the_marker_and_resumes_after_it_without_
 
     let mut backend = TestBackend::new();
     backend.change_ready = Some(Arc::new(AtomicBool::new(true)));
-    let (reply, _) = changes_reply(backend, changes_request(marker.at.unwrap(), None)).await.unwrap();
+    let reply = changes_reply(backend, changes_request(marker.at.unwrap(), None)).await.unwrap();
     assert!(
         matches!(reply.outcome, Some(Outcome::Page(page)) if page.after == 6),
         "the cursor resumes after the marker with a page"
@@ -1327,7 +1171,7 @@ async fn adapter_restore_reply_rejects_a_marker_for_a_cursor_outside_its_interva
 async fn adapter_changes_for_a_database_whose_name_was_rebound_is_gone() {
     let mut request = changes_request(5, None);
     request.database_id = Bytes::from_static(&[19; 16]);
-    let (reply, _) = changes_reply(TestBackend::new(), request).await.unwrap();
+    let reply = changes_reply(TestBackend::new(), request).await.unwrap();
     assert!(matches!(
         reply.outcome,
         Some(proto::changes_reply::Outcome::Refusal(proto::Refusal {
@@ -1340,16 +1184,20 @@ async fn adapter_changes_for_a_database_whose_name_was_rebound_is_gone() {
 
 #[tokio::test]
 async fn adapter_hold_without_an_until_is_out_of_window() {
-    let reply: proto::HoldReply = one(
-        "rtdb.data.v1.hold",
+    let reply = verbs::hold(
+        BOUND,
+        &TestBackend::new(),
         proto::HoldRequest {
             database_id: Bytes::from_static(&DATABASE),
             hold_id: 3,
             after: 1,
             until_micros: None,
+            ..Default::default()
         },
     )
-    .await;
+    .await
+    .unwrap()
+    .reply;
     assert!(matches!(
         reply.outcome,
         Some(proto::hold_reply::Outcome::Refusal(proto::Refusal {
@@ -1445,14 +1293,7 @@ async fn adapter_grouped_fallback_carries_all_assertions_in_one_submit() {
         on_false: vec![items_put(0)],
     });
     request.mutations = vec![items_put(1)];
-    let mut output = exchange(
-        BOUND,
-        backend.clone(),
-        schema("rtdb.data.v1.submit"),
-        stream::iter([frame(request.clone(), Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = submit_session(backend.clone(), [request.clone()]);
     assert!(output.next().await.unwrap().is_ok());
     assert!(output.next().await.is_none());
     assert_eq!(*backend.started.lock().unwrap(), vec![request]);
@@ -1542,21 +1383,16 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
     let backend = TestBackend::new();
     let mut oversized = submit(52);
     oversized.guards = vec![append_envelope_guard(); APPEND_ENVELOPE.max_guards as usize + 1];
-    let mut output = submit_exchange(
-        backend.clone(),
-        schema("rtdb.data.v1.submit"),
-        stream::iter([frame(oversized, Rows::empty()), frame(submit(53), Rows::empty())]),
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = submit_session(backend.clone(), [oversized, submit(53)]);
 
-    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.database_id, BOUND.to_wire());
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(proto::Refusal {
         reason: Some(proto::refusal::Reason::AppendEnvelopeExceeded(_)),
         recorded_cut: None,
         effect,
     })) if effect == proto::refusal::Effect::NotApplied as i32));
-    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Validated(_))));
     assert_eq!(backend.started_times(), vec![53]);
     assert!(output.next().await.is_none());
@@ -1681,15 +1517,8 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
             });
         Ok(stream::iter(chunks).boxed() as ReadStream)
     };
-    let mut output = read_exchange(
-        BOUND,
-        reader,
-        schema("rtdb.data.v1.read"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = read_with(reader, request);
+    let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(
         reply.outcome,
         Some(proto::read_reply::Outcome::Page(page))
@@ -1728,22 +1557,15 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
             ];
             Ok(stream::iter(chunks).boxed() as ReadStream)
         };
-        let mut output = read_exchange(
-            BOUND,
-            reader,
-            schema("rtdb.data.v1.read"),
-            stream::iter([frame(request, Rows::empty())]),
-        )
-        .unwrap();
-        check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-        let page: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        let mut output = read_with(reader, request);
+        let page = output.next().await.unwrap().unwrap();
         assert!(matches!(
             page.outcome,
             Some(proto::read_reply::Outcome::Page(_))
         ));
         let terminal = output.next().await.unwrap();
         if matching {
-            let reply: proto::ReadReply = decode_control(terminal.unwrap()).unwrap();
+            let reply = terminal.unwrap();
             assert!(matches!(
                 reply.outcome,
                 Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
@@ -1762,20 +1584,15 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
 }
 
 fn erase_status_request(erasure: &'static [u8]) -> proto::EraseStatusRequest {
-    proto::EraseStatusRequest { database_id: Bytes::from_static(&DATABASE), erasure: Bytes::from_static(erasure) }
+    proto::EraseStatusRequest {
+        database_id: Bytes::from_static(&DATABASE),
+        erasure: Bytes::from_static(erasure),
+        ..Default::default()
+    }
 }
 
 async fn erase_status_reply(backend: TestBackend, request: proto::EraseStatusRequest) -> Result<proto::EraseStatusReply, Status> {
-    let mut output = erase_status_exchange(
-        BOUND,
-        backend,
-        schema("rtdb.data.v1.erase_status"),
-        stream::iter([frame(request, Rows::empty())]),
-    )?;
-    check_schema(&output.next().await.unwrap()?)?;
-    let reply = decode_control(output.next().await.unwrap()?)?;
-    assert!(output.next().await.is_none());
-    Ok(reply)
+    verbs::erase_status(BOUND, &backend, request).await
 }
 
 #[tokio::test]
@@ -1860,13 +1677,6 @@ fn adapter_erase_status_is_its_own_command_and_lifecycle_belongs_to_the_control_
             SchemaAsIpc::new(&rows_schema, &IpcWriteOptions::default()).into();
         first.flight_descriptor = Some(FlightDescriptor::new_cmd(command));
         assert!(verb_from_frame(&first).unwrap().is_lifecycle());
-        assert_eq!(
-            exchange(BOUND, TestBackend::new(), first, stream::empty())
-                .err()
-                .unwrap()
-                .code(),
-            tonic::Code::Unimplemented
-        );
     }
 }
 
@@ -2084,16 +1894,11 @@ async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
     assert!(output.next().await.is_none());
 }
 
-#[tokio::test]
-async fn append_envelope_capability_returns_the_admission_contract() {
-    let command = schema("rtdb.data.v1.capabilities");
-    let request = frame(proto::Empty {}, Rows::empty());
-    let mut output = heads_exchange(ParkedHeads, command, stream::iter([request])).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::Capabilities = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+#[test]
+fn append_envelope_capability_returns_the_admission_contract() {
+    let reply = verbs::capabilities();
     assert_eq!(reply.append_envelope, Some(APPEND_ENVELOPE));
     assert_eq!(reply.max_row_deadlines, rtdb_log::deadline::row::MAX_ROW_DEADLINES as u32);
-    assert!(output.next().await.is_none());
 }
 
 #[tokio::test]
@@ -2173,7 +1978,6 @@ async fn pool_watch_uses_the_directory_exchange_and_rejects_duplicate_cursors() 
         }), intervals, databases: Vec::new(),
     };
     let command = || schema("rtdb.cell.v1.pool_watch");
-    assert_eq!(exchange(BOUND, TestBackend::new(), command(), stream::empty()).err().unwrap().code(), tonic::Code::Unimplemented);
     let mut output = heads_exchange(ParkedHeads, command(), stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::PoolWatchReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
@@ -2237,7 +2041,6 @@ async fn confirm_scopes_answers_each_database_in_order_and_bounds_the_batch() {
 async fn a_heads_exchange_needs_no_database_route() {
     use proto::heads_reply::Outcome;
 
-    assert_eq!(exchange(BOUND, TestBackend::new(), schema("rtdb.cell.v1.heads"), stream::empty()).err().unwrap().code(), tonic::Code::Unimplemented);
     let mut output = heads_exchange(
         ParkedHeads,
         schema("rtdb.cell.v1.heads"),
@@ -2252,40 +2055,23 @@ async fn a_heads_exchange_needs_no_database_route() {
 
 #[tokio::test]
 async fn retained_footprint_uses_the_directory_exchange_without_rows() {
-    let command = "rtdb.data.v1.retained_footprint";
-    assert_eq!(exchange(BOUND, TestBackend::new(), schema(command), stream::empty()).err().unwrap().code(),
-        tonic::Code::Unimplemented);
-
-    let mut output = heads_exchange(ParkedHeads, schema(command), stream::iter([
-        frame(proto::RetainedFootprintRequest { databases: vec![head_query(1)] }, Rows::empty()),
-    ])).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::RetainedFootprintReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let request = proto::RetainedFootprintRequest { databases: vec![head_query(1)] };
+    let reply = verbs::retained_footprint(&ParkedHeads, request).await.unwrap();
     assert_eq!(reply.outcome, Some(proto::retained_footprint_reply::Outcome::Refusal(
         proto::Refusal::new(proto::refusal::Reason::Unavailable(proto::Empty {}), RefusalEffect::NotApplied),
     )));
-    assert!(output.next().await.is_none());
 }
 
 #[tokio::test]
 async fn logical_census_uses_the_directory_exchange_without_rows() {
-    let command = "rtdb.data.v1.logical_census";
-    assert_eq!(exchange(BOUND, TestBackend::new(), schema(command), stream::empty()).err().unwrap().code(),
-        tonic::Code::Unimplemented);
-
     let request = proto::LogicalCensusRequest { databases: vec![
         proto::LogicalCensusQuery { database_id: head_query(1).database_id, expected_head_version: 1 },
         proto::LogicalCensusQuery { database_id: head_query(2).database_id, expected_head_version: 2 },
     ] };
-    let mut output = heads_exchange(ParkedHeads, schema(command), stream::iter([
-        frame(request, Rows::empty()),
-    ])).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::LogicalCensusReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::logical_census(&ParkedHeads, request).await.unwrap();
     assert_eq!(reply.outcome, Some(proto::logical_census_reply::Outcome::Refusal(
         proto::Refusal::new(proto::refusal::Reason::Unavailable(proto::Empty {}), RefusalEffect::NotApplied),
     )));
-    assert!(output.next().await.is_none());
 
     use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, Outcome}};
     let database_id = head_query(1).database_id;
@@ -2427,14 +2213,8 @@ async fn adapter_read_returns_cut_retired_with_the_requested_position() {
     assert_eq!(crate::protocol::read_seal_kind(&request), Some(proto::SealKind::Exact));
     let retired = proto::refusal::Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(5)) });
     let expected = retired.clone();
-    let mut output = read_exchange(
-        BOUND,
-        move |_| async move { Err(retired) },
-        schema("rtdb.data.v1.read"),
-        stream::iter([frame(request, Rows::empty())]),
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = read_with(move |_| async move { Err(retired) }, request);
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
     assert!(output.next().await.is_none());
 }
@@ -2448,14 +2228,8 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
     });
     let expected = undone.clone();
     let request = proto::ReadRequest { database_id: Some(id.clone()), at: Some(6), ..Default::default() };
-    let mut output = read_exchange(
-        BOUND,
-        move |_| async move { Err(undone) },
-        schema("rtdb.data.v1.read"),
-        stream::iter([frame(request, Rows::empty())]),
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let mut output = read_with(move |_| async move { Err(undone) }, request);
+    let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied))));
     assert!(output.next().await.is_none());
 
@@ -2910,6 +2684,7 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
         through: Some(3),
         limit_groups: 2,
         selections: vec![proto::Selection { table: Some(table.clone()), ..Default::default() }],
+        ..Default::default()
     };
     let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
     assert!(validate::sealed_changes(&bad_bounds).is_err());
@@ -2932,25 +2707,13 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
         let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(RowChangeResponse::Page(page(invalid))))));
-        let mut output = heads_exchange(
-            backend,
-            schema("rtdb.data.v1.sealed_changes"),
-            stream::iter([frame(request.clone(), Rows::empty())]),
-        ).unwrap();
-        assert_eq!(output.next().await.unwrap().unwrap_err().code(), tonic::Code::Internal);
+        assert_eq!(verbs::sealed_changes(&backend, request.clone()).await.unwrap_err().code(), tonic::Code::Internal);
     }
 
     let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(RowChangeResponse::Page(
         page(Some(seal(3, proto::SealKind::Exact))),
     )))));
-    let mut output = heads_exchange(
-        backend,
-        schema("rtdb.data.v1.sealed_changes"),
-        stream::iter([frame(request.clone(), Rows::empty())]),
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let (reply, rows) = decode_frame::<proto::SealedChangesReply>(output.next().await.unwrap().unwrap()).unwrap();
-    assert!(rows.is_empty());
+    let reply = verbs::sealed_changes(&backend, request.clone()).await.unwrap();
     assert_eq!(reply.database_id, request.database_id);
     let Some(proto::sealed_changes_reply::Outcome::Page(returned)) = reply.outcome else {
         panic!("expected sealed changes page");
@@ -2973,13 +2736,7 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
         guard_index: None,
     });
     let backend = SealedBackend(std::sync::Mutex::new(Some(Err(expired.clone()))));
-    let mut output = heads_exchange(
-        backend,
-        schema("rtdb.data.v1.sealed_changes"),
-        stream::iter([frame(request, Rows::empty())]),
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::SealedChangesReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::sealed_changes(&backend, request).await.unwrap();
     assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(proto::Refusal::new(expired, RefusalEffect::NotApplied))));
 }
 
@@ -3005,19 +2762,14 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
         range: None,
         continuation: Some(Bytes::from_static(b"opaque")),
         limit: 4,
+        ..Default::default()
     };
     let restored_backend = PendingDueBackend(std::sync::Mutex::new(Some(Ok(PendingRowDuesResponse::Restored {
         cap: 3,
         at: 7,
         cap_time_micros: Some(10_000),
     }))));
-    let mut output = heads_exchange(
-        restored_backend,
-        schema("rtdb.data.v1.pending_row_dues"),
-        stream::iter([frame(request.clone(), Rows::empty())]),
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::PendingRowDuesReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::pending_row_dues(&restored_backend, request.clone()).await.unwrap();
     assert_eq!(reply.database_id, request.database_id);
     assert_eq!(reply.outcome, Some(proto::pending_row_dues_reply::Outcome::Restored(proto::ChangesRestored {
         cap: Some(3),
@@ -3035,13 +2787,7 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
         last_restore: Some(marker.clone()),
     };
     let page_backend = PendingDueBackend(std::sync::Mutex::new(Some(Ok(PendingRowDuesResponse::Page(page)))));
-    let mut output = heads_exchange(
-        page_backend,
-        schema("rtdb.data.v1.pending_row_dues"),
-        stream::iter([frame(proto::PendingRowDuesRequest { continuation: None, ..request }, Rows::empty())]),
-    ).unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::PendingRowDuesReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let reply = verbs::pending_row_dues(&page_backend, proto::PendingRowDuesRequest { continuation: None, ..request }).await.unwrap();
     let Some(proto::pending_row_dues_reply::Outcome::Page(returned)) = reply.outcome else {
         panic!("expected pending row dues page");
     };

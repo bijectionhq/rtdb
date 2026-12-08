@@ -376,6 +376,7 @@ fn validator_and_frame_statuses_decode_to_typed_refusals_with_closed_limit_kinds
             range: None,
             continuation: None,
             limit: 129,
+            ..Default::default()
         })
         .unwrap_err(),
         Reason::LimitExceeded(LimitExceeded {

@@ -205,6 +205,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
             places: vec![Bytes::from_static(PLACE)],
             ..Default::default()
         }],
+        writer_epoch: None,
     }
 }
 
@@ -564,7 +565,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         HeadsRoute(heads)
     };
     let request = proto::PendingRowDuesRequest {
-        database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1,
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1, writer_epoch: None,
     };
     let principal = reader(&["orders"]).await;
     let rtdb_cell_api::protocol::PendingRowDuesResponse::Page(open) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {

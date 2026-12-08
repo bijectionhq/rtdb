@@ -1970,6 +1970,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
             places: vec![Bytes::from_static(b"home")],
             ..Default::default()
         }],
+        ..Default::default()
     };
 
     let bound_epoch = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: Some(1) };

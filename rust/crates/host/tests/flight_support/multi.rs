@@ -14,6 +14,9 @@ use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransp
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::read_tokens::ReadTokens;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
+use rtdb_data_api::{DataRoutes, DataService};
+use rtdb_native_api::grpc::GrpcServices;
+use rtdb_session::admission::grpc::AdmissionLayer;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
@@ -52,6 +55,8 @@ pub type StartFuture<'a> = Pin<Box<dyn Future<Output = Running> + Send + 'a>>;
 #[derive(Clone)]
 struct Setup {
     password: Option<String>, transport: FlightTransport, ports: FlightPorts, options: NodeOptions, tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
+    /// The routes `rtdb.data.v1.Data` serves on the listener, behind its gRPC admission; absent, the service is not served.
+    data: Option<DataRoutes>,
 }
 
 struct Placed { id: Uuid, serving: Arc<Attachment> }
@@ -89,7 +94,14 @@ impl Running {
     }
     /// `options` is the node's.
     pub fn start_with_ports_and_options<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
-        let setup = Setup { password: password.map(str::to_owned), transport, ports, options, tracer };
+        Self::start_setup(Setup { password: password.map(str::to_owned), transport, ports, options, tracer, data: None }, placements)
+    }
+    /// Also serves `rtdb.data.v1.Data` over `data` on the listener, behind its gRPC admission, as the host runtime does.
+    pub fn start_with_data<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, data: DataRoutes, placements: &'a [&'a str]) -> StartFuture<'a> {
+        let setup = Setup { password: password.map(str::to_owned), transport, ports, options: NodeOptions::default(), tracer: None, data: Some(data) };
+        Self::start_setup(setup, placements)
+    }
+    fn start_setup<'a>(setup: Setup, placements: &'a [&'a str]) -> StartFuture<'a> {
         Box::pin(async move {
             let node_clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
             let cell = Arc::new(PlacedCell::new(Arc::new({
@@ -111,8 +123,21 @@ impl Running {
             ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
         let transport = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..setup.transport };
+        let maximum_concurrent_calls = transport.maximum_concurrent_calls;
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
-        let (server, driver) = ServerDriver::bind_with_clock(transport, setup.ports.clone(), node.clone(), auth, clock.clone()).await.unwrap(); let server_task = tokio::spawn(driver.run());
+        let (server, driver) = ServerDriver::bind_with_clock(transport, setup.ports.clone(), node.clone(), auth.clone(), clock.clone()).await.unwrap();
+        // `rtdb.data.v1.Data` shares the Flight SQL listener, routed by path, behind the shared gRPC admission.
+        let driver = match setup.data.clone() {
+            Some(routes) => {
+                let admission = AdmissionLayer::new(
+                    auth, setup.ports.trust_roots.clone(), node.memory(), Arc::clone(node.clock()),
+                    node.cancellation().child_token(), maximum_concurrent_calls,
+                );
+                driver.with_grpc(GrpcServices { data: Some(admission.admit(DataService::new(node.clone(), routes))), ..Default::default() })
+            }
+            None => driver,
+        };
+        let server_task = tokio::spawn(driver.run());
         Self { node, node_task, server, server_task, clock, cell, node_clock: ticks, setup, names: Mutex::new(names), attachments: AtomicU64::new(1) }
     }
 

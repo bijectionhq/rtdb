@@ -9,20 +9,70 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator,
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
+use rtdb_adapter_api::DataClient;
 use rtdb_cell_api::protocol::{
     DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, decode_status_refusal, proto,
 };
 use rtdb_cell_api::AdapterLifecycleRoute;
-use rtdb_data_api::{AdapterHoldRoute, AdapterRead, AdapterReadCall, AdapterRoute, AdapterServer, AdapterSubmitRoute, AdapterWriteCall};
-use rtdb_flight_sql::{FlightPorts, FlightTransport};
+use rtdb_data_api::{
+    AdapterHoldRoute, AdapterRead, AdapterReadCall, AdapterRoute, AdapterServer, AdapterSubmitRoute, AdapterWriteCall,
+    DataRoutes,
+};
+use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerHandle};
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_session::node_runtime::Database;
 use {rtdb_value::coord::WriterEpoch, rtdb_budget::kernel::{DatabaseId as KernelDatabaseId}};
-use tonic::Code;
+use tonic::{Code, Request, Status, transport::Channel};
 
 use super::{Client, Running};
 
 const TENANT: DatabaseId = DatabaseId([17; 16]);
+
+/// A `rtdb.data.v1.Data` client on a fixture's listener. gRPC keeps no session: every call carries its own
+/// `authorization`, and names its database and writer epoch in its typed request.
+#[derive(Clone)]
+struct Data {
+    client: DataClient<Channel>,
+    authorization: Option<tonic::metadata::AsciiMetadataValue>,
+}
+
+impl Data {
+    /// `credentials` is `user:secret`, sent as Basic credentials; `None` sends none.
+    async fn connect(server: &ServerHandle, credentials: Option<&str>) -> Self {
+        use base64::Engine as _;
+        let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
+        let authorization = credentials.map(|credentials| {
+            format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(credentials)).parse().unwrap()
+        });
+        Self { client: DataClient::new(channel), authorization }
+    }
+
+    fn request<T>(&self, message: T) -> Request<T> {
+        let mut request = Request::new(message);
+        if let Some(authorization) = &self.authorization {
+            request.metadata_mut().insert("authorization", authorization.clone());
+        }
+        request
+    }
+
+    async fn read(&mut self, request: proto::ReadRequest) -> Result<Vec<proto::ReadReply>, Status> {
+        let request = self.request(request);
+        self.client.read(request).await?.into_inner().try_collect().await
+    }
+
+    /// The outcome of a read answered in one reply.
+    async fn read_outcome(&mut self, request: proto::ReadRequest) -> proto::read_reply::Outcome {
+        let replies = self.read(request).await.unwrap();
+        let [reply] = replies.as_slice() else { panic!("expected one Read reply: {replies:?}") };
+        reply.outcome.clone().unwrap()
+    }
+
+    /// One submit session of `requests`, answered in request order.
+    async fn submit(&mut self, requests: Vec<proto::SubmitRequest>) -> Result<Vec<proto::SubmitReply>, Status> {
+        let request = self.request(stream::iter(requests));
+        self.client.submit(request).await?.into_inner().try_collect().await
+    }
+}
 
 #[derive(Debug)]
 struct SurvivingRead;
@@ -49,15 +99,13 @@ impl AdapterRoute<Database> for SurvivingRead {
     }
 }
 
-fn read_request() -> Vec<FlightData> {
-    adapter_request(
-        "rtdb.data.v1.read",
-        [proto::ReadRequest {
-            database_id: Some(TENANT.to_wire()),
-            at: Some(11),
-            ..Default::default()
-        }],
-    )
+fn read_request(database: &str) -> proto::ReadRequest {
+    proto::ReadRequest {
+        database: database.into(),
+        database_id: Some(TENANT.to_wire()),
+        at: Some(11),
+        ..Default::default()
+    }
 }
 
 fn adapter_request(
@@ -99,57 +147,33 @@ impl rtdb_auth::TrustRootLookup for NoRootLookup {
 
 #[tokio::test]
 async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup() {
-    let running = Running::start_with_ports(
+    let running = Running::start_with_data(
         Some("secret"),
         FlightTransport::default(),
-        FlightPorts {
-            adapter: Some(Arc::new(AdapterServer {
-                read: Some(Arc::new(SurvivingRead)),
-                trust_roots: Some(Arc::new(NoRootLookup)),
-                ..Default::default()
-            })),
-            trust_roots: Some(Arc::new(NoRootLookup)),
-            ..Default::default()
-        },
+        FlightPorts { trust_roots: Some(Arc::new(NoRootLookup)), ..Default::default() },
+        DataRoutes { read: Arc::new(SurvivingRead), ..DataRoutes::node() },
         &["tenant"],
     ).await;
-    let mut client = Client::connect_with_database(&running.server, None, Some("tenant")).await;
-    let mut request = client.request(stream::iter(adapter_request("rtdb.data.v1.read", [proto::Empty {}])));
+    let mut client = Data::connect(&running.server, None).await;
+    let mut request = client.request(read_request("tenant"));
     request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, "not-a-chain".parse().unwrap());
-    let err = client.client.do_exchange(request).await.unwrap_err();
+    let err = client.client.read(request).await.unwrap_err();
     assert_eq!(err.code(), Code::Unauthenticated);
     running.stop().await;
 }
 
 #[tokio::test]
 async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement() {
-    let running = Running::start_with_ports(
+    let running = Running::start_with_data(
         Some("secret"),
         FlightTransport::default(),
-        FlightPorts {
-            adapter: Some(Arc::new(AdapterServer { read: Some(Arc::new(SurvivingRead)), ..Default::default() })),
-            ..Default::default()
-        },
+        FlightPorts::default(),
+        DataRoutes { read: Arc::new(SurvivingRead), ..DataRoutes::node() },
         &["tenant", "other"],
     )
     .await;
-    let mut client =
-        Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-    let request = client.request(stream::iter(read_request()));
-    let response: Vec<_> = client
-        .client
-        .do_exchange(request)
-        .await
-        .unwrap()
-        .into_inner()
-        .try_collect()
-        .await
-        .unwrap();
-    let [_, reply] = response.as_slice() else {
-        panic!("expected the schema and one Read reply");
-    };
-    let reply = proto::ReadReply::decode(reply.app_metadata.clone()).unwrap();
-    let Some(proto::read_reply::Outcome::Refusal(refusal)) = reply.outcome else {
+    let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+    let proto::read_reply::Outcome::Refusal(refusal) = client.read_outcome(read_request("tenant")).await else {
         panic!("expected a typed Read refusal");
     };
     assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
@@ -160,29 +184,23 @@ async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement()
     assert_eq!(head.database_id.as_ref(), &[17; 16]);
     assert_eq!(head.position, 7);
 
-    let mut request = client.request(stream::iter(read_request()));
-    request
-        .metadata_mut()
-        .insert("x-xtdb-database", "other".parse().unwrap());
-    let wrong_db = client.client.do_exchange(request).await.unwrap_err();
-    assert_eq!(wrong_db.code(), Code::PermissionDenied);
-    let decoded = decode_status_refusal(&wrong_db).expect("routing failure carries typed Refusal");
+    let unrouted = client.read(read_request("missing")).await.unwrap_err();
+    let decoded = decode_status_refusal(&unrouted).expect("routing failure carries typed Refusal");
     assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
-    assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Forbidden(_))));
+    assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Gone(_))), "{decoded:?}");
 
-    client.headers.remove("cookie");
-    client
-        .headers
-        .insert("authorization", "Bearer unknown-session".parse().unwrap());
-    let request = client.request(stream::iter(read_request()));
-    let bad_session = client.client.do_exchange(request).await.unwrap_err();
+    client.authorization = Some("Bearer unknown-session".parse().unwrap());
+    let bad_session = client.read(read_request("tenant")).await.unwrap_err();
     assert_eq!(bad_session.code(), Code::Unauthenticated);
     let decoded = decode_status_refusal(&bad_session).expect("auth failure carries typed Refusal");
     assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
     assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Unauthorized(_))));
 
-    let bad_handshake = client.request(stream::iter([arrow_flight::HandshakeRequest::default()]));
-    let handshake_err = client.client.handshake(bad_handshake).await.unwrap_err();
+    let mut flight = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    flight.headers.remove("cookie");
+    flight.headers.insert("authorization", "Bearer unknown-session".parse().unwrap());
+    let bad_handshake = flight.request(stream::iter([arrow_flight::HandshakeRequest::default()]));
+    let handshake_err = flight.client.handshake(bad_handshake).await.unwrap_err();
     assert_eq!(handshake_err.code(), Code::Unauthenticated);
     let decoded = decode_status_refusal(&handshake_err).expect("handshake failure carries typed Refusal");
     assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
@@ -237,33 +255,16 @@ impl AdapterRoute<Database> for HeldRead {
 async fn adapter_read_egress_keeps_the_view_after_the_terminal_reply() {
     let owner = Arc::new(());
     let lifetime = Arc::downgrade(&owner);
-    let running = Running::start_with_ports(
+    let running = Running::start_with_data(
         Some("secret"),
         FlightTransport::default(),
-        FlightPorts {
-            adapter: Some(Arc::new(AdapterServer { read: Some(Arc::new(HeldRead(std::sync::Mutex::new(Some(owner))))), ..Default::default() })),
-            ..Default::default()
-        },
+        FlightPorts::default(),
+        DataRoutes { read: Arc::new(HeldRead(std::sync::Mutex::new(Some(owner)))), ..DataRoutes::node() },
         &["tenant"],
     )
     .await;
-    let mut client =
-        Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-    let request = client.request(stream::iter(read_request()));
-    let response: Vec<_> = client
-        .client
-        .do_exchange(request)
-        .await
-        .unwrap()
-        .into_inner()
-        .try_collect()
-        .await
-        .unwrap();
-    let [_, reply] = response.as_slice() else {
-        panic!("expected the schema and one Read reply");
-    };
-    let reply = proto::ReadReply::decode(reply.app_metadata.clone()).unwrap();
-    let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else {
+    let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+    let proto::read_reply::Outcome::Page(page) = client.read_outcome(read_request("tenant")).await else {
         panic!("expected a successful Read page");
     };
     assert!(page.complete);
@@ -271,15 +272,7 @@ async fn adapter_read_egress_keeps_the_view_after_the_terminal_reply() {
     let expected = rtdb_format::census::CensusRegister::ungrouped();
     assert_eq!(page.register_version, expected.version());
     assert_eq!(page.register_digest.as_ref(), &expected.digest());
-    let mut status = running.server.watch_status();
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while status.borrow_and_update().active_calls != 0 {
-            status.changed().await.unwrap();
-        }
-    })
-    .await
-    .unwrap();
-    assert!(lifetime.upgrade().is_some());
+    assert!(lifetime.upgrade().is_some(), "the connection's egress keeps the view after the terminal reply");
 
     drop(client);
     running.stop().await;
@@ -329,70 +322,53 @@ impl AdapterSubmitRoute<Database> for OrderedSubmit {
     }
 }
 
+fn ordered_submit(database: &str, time: i64) -> proto::SubmitRequest {
+    proto::SubmitRequest {
+        database: database.into(),
+        database_id: TENANT.to_wire(),
+        retry_key: Bytes::from(vec![time as u8; 16]),
+        ..Default::default()
+    }
+}
+
 #[tokio::test]
 async fn adapter_submit_uses_one_authenticated_writer_binding() {
     let submit = Arc::new(OrderedSubmit::default());
-    let running = Running::start_with_ports(
+    let running = Running::start_with_data(
         Some("secret"),
         FlightTransport::default(),
-        FlightPorts {
-            adapter: Some(Arc::new(AdapterServer { submit: Some(submit.clone()), ..Default::default() })),
-            ..Default::default()
-        },
+        FlightPorts::default(),
+        DataRoutes { submit: submit.clone(), ..DataRoutes::node() },
         &["tenant"],
     )
     .await;
-    let mut client =
-        Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-    let requests = || {
-        rtdb_adapter_api::codec::encode_request_frames(
-            rtdb_adapter_api::codec::Verb::Submit,
-            [51i64, 52].map(|time| {
-                (
-                    proto::SubmitRequest {
-                        database_id: TENANT.to_wire(),
-                        retry_key: Bytes::from(vec![time as u8; 16]),
-                        ..Default::default()
-                    },
-                    Rows::empty(),
-                )
-            }),
-            &IpcWriteOptions::default(),
-        )
-        .unwrap()
-    };
+    let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
 
-    let mut invalid = requests();
-    invalid[0].app_metadata = Bytes::from_static(b"unexpected schema metadata");
-    let request = client.request(stream::iter(invalid));
-    assert_eq!(
-        client.client.do_exchange(request).await.unwrap_err().code(),
-        Code::InvalidArgument
-    );
-    assert_eq!(submit.bindings.load(Ordering::Relaxed), 0);
+    let unrouted = client.submit(vec![ordered_submit("missing", 50)]).await.unwrap_err();
+    assert!(decode_status_refusal(&unrouted).is_some(), "routing failure carries typed Refusal: {unrouted:?}");
+    assert_eq!(submit.bindings.load(Ordering::Relaxed), 0, "a session refused before routing binds no writer");
 
-    let request = client.request(stream::iter(requests()));
-    let response: Vec<_> = client
-        .client
-        .do_exchange(request)
-        .await
-        .unwrap()
-        .into_inner()
-        .try_collect()
-        .await
-        .unwrap();
-    let [_, first, second] = response.as_slice() else {
-        panic!("expected the schema and two Submit replies");
+    let replies = client.submit([51, 52].map(|time| ordered_submit("tenant", time)).to_vec()).await.unwrap();
+    let [first, second] = replies.as_slice() else {
+        panic!("expected two Submit replies: {replies:?}");
     };
     for (reply, requested_time) in [first, second].into_iter().zip([51, 52]) {
-        let reply = proto::SubmitReply::decode(reply.app_metadata.clone()).unwrap();
-        let Some(proto::submit_reply::Outcome::Validated(validated)) = reply.outcome else {
+        let Some(proto::submit_reply::Outcome::Validated(validated)) = reply.outcome.clone() else {
             panic!("expected a validated Submit reply");
         };
         assert_eq!(validated.cut.unwrap().position, requested_time as u64);
     }
     assert_eq!(submit.bindings.load(Ordering::Relaxed), 1);
     assert_eq!(*submit.submissions.lock().unwrap(), [51, 52]);
+
+    // The first submit binds the session's database: a later submit naming another is refused before the writer.
+    let request = client.request(stream::iter([ordered_submit("tenant", 53), ordered_submit("other", 54)]));
+    let mut replies = client.client.submit(request).await.unwrap().into_inner();
+    assert!(matches!(replies.message().await.unwrap().and_then(|reply| reply.outcome), Some(proto::submit_reply::Outcome::Validated(_))));
+    let rebound = replies.message().await.unwrap_err();
+    let decoded = decode_status_refusal(&rebound).expect("a session naming another database carries typed Refusal");
+    assert!(matches!(decoded.reason, Some(proto::refusal::Reason::InvalidRequest(_))), "{decoded:?}");
+    assert_eq!(*submit.submissions.lock().unwrap(), [51, 52, 53]);
     running.stop().await;
 }
 
@@ -427,48 +403,32 @@ impl rtdb_data_api::AdapterIngress for PoolRoute {
 }
 
 #[tokio::test]
-async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
-    use base64::Engine as _;
-    use arrow_flight::flight_service_client::FlightServiceClient;
-    use tonic::{Request, transport::Endpoint};
-
+async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     let submit = Arc::new(OrderedSubmit::default());
-    let writer = Running::start_with_ports(Some("secret"), FlightTransport::default(), FlightPorts {
-        adapter: Some(Arc::new(AdapterServer { submit: Some(submit.clone()), ..Default::default() })),
-        ..Default::default()
-    }, &["tenant"]).await;
+    let writer = Running::start_with_data(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(),
+        DataRoutes { submit: submit.clone(), ..DataRoutes::node() }, &["tenant"],
+    ).await;
     let reader_ids = 1..=3;
     for id in reader_ids.clone() {
         writer.cell.create(uuid::Uuid::from_bytes([id; 16])).await;
     }
-    let receiver = Running::start_with_ports(Some("secret"), FlightTransport::default(), FlightPorts {
-        adapter: Some(Arc::new(AdapterServer {
-            ingress: Some(Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) })),
-            read: Some(Arc::new(rtdb_data_api::NodeRead)),
-            submit: Some(Arc::new(rtdb_data_api::NodeSubmit)),
-            ..Default::default()
-        })),
-        ..Default::default()
+    let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes {
+        ingress: Some(Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) })),
+        ..DataRoutes::node()
     }, &[]).await;
-    let channel = Endpoint::from_shared(format!("http://{}", receiver.server.address())).unwrap().connect().await.unwrap();
-    let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:secret");
-    let request = |name: &str, frames: Vec<FlightData>| {
-        let mut request = Request::new(stream::iter(frames));
-        request.metadata_mut().insert("x-xtdb-database", name.parse().unwrap());
-        request.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
-        request
-    };
-    let mut client = FlightServiceClient::new(channel);
+    let client = Data::connect(&receiver.server, Some("xtdb:secret")).await;
     let reads = reader_ids.map(|id| {
         let mut client = client.clone();
-        let request = request(&format!("db-{id}"), adapter_request("rtdb.data.v1.read", [proto::ReadRequest {
-            database_id: Some(Bytes::from(vec![id; 16])), require_cut_evidence: true, ..Default::default()
-        }]));
+        let request = proto::ReadRequest {
+            database: format!("db-{id}"), database_id: Some(Bytes::from(vec![id; 16])), require_cut_evidence: true,
+            ..Default::default()
+        };
         async move {
-            let reply: Vec<_> = client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
-            let reply = proto::ReadReply::decode(reply[1].app_metadata.clone()).unwrap();
+            let replies = client.read(request).await.unwrap();
+            let [reply] = replies.as_slice() else { panic!("expected one Read reply: {replies:?}") };
             assert_eq!(reply.database_id.as_ref(), &[id; 16]);
-            let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected local read") };
+            let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome.clone() else { panic!("expected local read") };
             let cut = page.cut.unwrap();
             assert_eq!(cut.database_id.as_ref(), &[id; 16]);
             assert_eq!(cut.position, 0);
@@ -477,12 +437,9 @@ async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
         }
     });
     futures::future::join_all(reads).await;
-    let write = request("tenant", adapter_request("rtdb.data.v1.submit", [proto::SubmitRequest {
-        database_id: TENANT.to_wire(), retry_key: Bytes::from(vec![51; 16]),
-        seal_evidence: proto::SealKind::Exact as i32, ..Default::default()
-    }]));
-    let reply: Vec<_> = client.do_exchange(write).await.unwrap().into_inner().try_collect().await.unwrap();
-    let reply = proto::SubmitReply::decode(reply[1].app_metadata.clone()).unwrap();
+    let write = proto::SubmitRequest { seal_evidence: proto::SealKind::Exact as i32, ..ordered_submit("tenant", 51) };
+    let replies = client.clone().submit(vec![write]).await.unwrap();
+    let [reply] = replies.as_slice() else { panic!("expected one Submit reply: {replies:?}") };
     assert!(matches!(reply.outcome, Some(proto::submit_reply::Outcome::Validated(_))));
     assert_eq!(reply.database_id, TENANT.to_wire());
     assert_eq!(*submit.submissions.lock().unwrap(), [51]);
@@ -512,28 +469,25 @@ impl AdapterHoldRoute<Database> for RecordedHold {
     }
 }
 
-async fn hold(client: &mut Client, request: proto::HoldRequest) -> proto::hold_reply::Outcome {
-    let request = client.request(stream::iter(adapter_request(
-        "rtdb.data.v1.hold",
-        [request],
-    )));
-    let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
-    let [_, reply] = response.as_slice() else { panic!("expected the schema and one Hold reply") };
-    proto::HoldReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap()
+async fn hold(client: &mut Data, request: proto::HoldRequest) -> proto::hold_reply::Outcome {
+    let request = client.request(request);
+    client.client.hold(request).await.unwrap().into_inner().outcome.unwrap()
 }
 
 #[tokio::test]
 async fn adapter_hold_is_served_by_its_registered_route_and_one_for_another_database_is_gone() {
-    let running = Running::start_with_ports(
+    let running = Running::start_with_data(
         Some("secret"),
         FlightTransport::default(),
-        FlightPorts { adapter: Some(Arc::new(AdapterServer { hold: Some(Arc::new(RecordedHold)), ..Default::default() })), ..Default::default() },
+        FlightPorts::default(),
+        DataRoutes { hold: Arc::new(RecordedHold), ..DataRoutes::node() },
         &["tenant"],
     )
     .await;
-    let mut client =
-        Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-    let request = |database: DatabaseId| proto::HoldRequest { database_id: database.to_wire(), hold_id: 3, after: 4, until_micros: Some(99) };
+    let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+    let request = |database: DatabaseId| proto::HoldRequest {
+        database: "tenant".into(), database_id: database.to_wire(), hold_id: 3, after: 4, until_micros: Some(99),
+    };
     let proto::hold_reply::Outcome::Recorded(cut) = hold(&mut client, request(TENANT)).await else { panic!("expected a recorded hold") };
     assert_eq!(cut.position, 5);
     let proto::hold_reply::Outcome::Refusal(refusal) = hold(&mut client, request(DatabaseId([18; 16]))).await else { panic!("expected a refusal") };
@@ -541,14 +495,9 @@ async fn adapter_hold_is_served_by_its_registered_route_and_one_for_another_data
     running.stop().await;
 }
 
-async fn unhold(client: &mut Client, database: DatabaseId, hold_id: u64) -> proto::unhold_reply::Outcome {
-    let request = client.request(stream::iter(adapter_request(
-        "rtdb.data.v1.unhold",
-        [proto::UnholdRequest { database_id: database.to_wire(), hold_id }],
-    )));
-    let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
-    let [_, reply] = response.as_slice() else { panic!("expected the schema and one Unhold reply") };
-    let reply = proto::UnholdReply::decode(reply.app_metadata.clone()).unwrap();
+async fn unhold(client: &mut Data, database: DatabaseId, hold_id: u64) -> proto::unhold_reply::Outcome {
+    let request = client.request(proto::UnholdRequest { database: "tenant".into(), database_id: database.to_wire(), hold_id });
+    let reply = client.client.unhold(request).await.unwrap().into_inner();
     assert_eq!(reply.database_id, database.to_wire());
     reply.outcome.unwrap()
 }
@@ -557,19 +506,17 @@ async fn unhold(client: &mut Client, database: DatabaseId, hold_id: u64) -> prot
 async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succeeds() {
     use proto::unhold_reply::Outcome::{Refusal, Released};
 
-    let running = Running::start_with_ports(None, FlightTransport::default(), FlightPorts {
-        adapter: Some(Arc::new(AdapterServer { hold: Some(Arc::new(rtdb_data_api::NodeHold)), ..Default::default() })),
-        ..Default::default()
-    }, &["tenant"]).await;
-    let mut owner = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
-    let mut other = Client::connect_with_database(&running.server, Some("other:"), Some("tenant")).await;
+    let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::node(), &["tenant"]).await;
+    let mut sql = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
+    let mut owner = Data::connect(&running.server, Some("xtdb:")).await;
+    let mut other = Data::connect(&running.server, Some("other:")).await;
     let serving = running.serving("tenant");
     let maintenance = serving.maintenance();
     let database = DatabaseId(running.database_id("tenant"));
-    owner.update("INSERT INTO docs (_id) VALUES (1)", None).await;
+    sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();
     let request = proto::HoldRequest {
-        database_id: database.to_wire(), hold_id: 3, after: first.basis.position(),
+        database: "tenant".into(), database_id: database.to_wire(), hold_id: 3, after: first.basis.position(),
         until_micros: Some(first.system_time.0 + 60_000_000),
     };
     let proto::hold_reply::Outcome::Recorded(recorded) = hold(&mut owner, request).await else { panic!("expected a recorded hold") };
@@ -720,7 +667,6 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
         FlightTransport::default(),
         FlightPorts {
             adapter: Some(Arc::new(AdapterServer {
-                read: Some(Arc::new(rtdb_data_api::NodeRead)),
                 lifecycle: Some(route.clone()),
                 ..Default::default()
             })),
@@ -749,8 +695,6 @@ mod writer_scope {
     use rtdb_cell_api::protocol::{ChangePoll, RowChangeResponse};
     use rtdb_data_api::{AdapterChangesRoute, NodeChanges, NodeRead};
     use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
-    use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
-    use rtdb_session::node_runtime::NodeOptions;
     use rtdb_session::{feeds::{AdapterReadDelivery, AdapterReadGrant}};
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
@@ -852,16 +796,12 @@ mod writer_scope {
     async fn start_with(
         read: Arc<dyn AdapterRoute<Database>>, changes: Arc<dyn AdapterChangesRoute<Database>>, cell: &PlacedCell, registers: &Registers,
     ) -> (Running, u64, Arc<Attachment>) {
-        let running = Running::start_with_ports_and_options(
+        let running = Running::start_with_data(
             Some("secret"),
             FlightTransport::default(),
-            FlightPorts {
-                adapter: Some(Arc::new(AdapterServer { read: Some(read), changes: Some(changes), ..Default::default() })),
-                ..Default::default()
-            },
+            FlightPorts::default(),
+            DataRoutes { read, changes, ..DataRoutes::node() },
             &[],
-            None,
-            NodeOptions::default(),
         ).await;
         cell.create(DATABASE).await;
         let logs = cell.logs().with_storage(
@@ -911,12 +851,15 @@ mod writer_scope {
         ))
     }
 
-    async fn scoped_exchange(client: &mut Client, epoch: u64, command: &str, body: impl Message) -> Bytes {
-        let mut request = client.request(stream::iter(adapter_request(command, [body])));
-        request.metadata_mut().insert(WRITER_EPOCH_HEADER, epoch.to_string().parse().unwrap());
-        let frames: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
-        let [_, reply] = frames.as_slice() else { panic!("expected the schema and one reply") };
-        reply.app_metadata.clone()
+    /// A read of `database` bound to the writer epoch `epoch`, answered in one reply.
+    async fn scoped_read(client: &mut Data, database: &str, epoch: u64, request: proto::ReadRequest) -> read_reply::Outcome {
+        client.read_outcome(proto::ReadRequest { database: database.into(), writer_epoch: Some(epoch), ..request }).await
+    }
+
+    /// A typed change poll of `tenant` bound to the writer epoch `epoch`.
+    async fn scoped_changes(client: &mut Data, epoch: u64, request: proto::ChangesRequest) -> changes_reply::Outcome {
+        let request = client.request(proto::ChangesRequest { database: "tenant".into(), writer_epoch: Some(epoch), ..request });
+        client.client.changes(request).await.unwrap().into_inner().outcome.unwrap()
     }
 
     fn read() -> proto::ReadRequest {
@@ -940,35 +883,27 @@ mod writer_scope {
         }
     }
 
-    fn changes_outcome(reply: Bytes) -> changes_reply::Outcome {
-        proto::ChangesReply::decode(reply).unwrap().outcome.unwrap()
-    }
-
-    fn read_outcome(reply: Bytes) -> read_reply::Outcome {
-        proto::ReadReply::decode(reply).unwrap().outcome.unwrap()
-    }
-
     #[tokio::test]
     async fn writer_epoch_mismatch_refuses_typed_reads_retained_reads_and_typed_changes() {
         let registers = crate::fixtures::cell::registers();
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let (running, epoch, writer) = start(Arc::new(NodeRead), &cell, &registers).await;
         define(&writer).await;
-        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
         let stale = Reason::WriterEpochStale(WriterEpochStale { current_scope: scope(epoch) });
         for request in [
             read(),
             proto::ReadRequest { at: Some(0), require_cut_evidence: true, ..read() },
             typed_read(),
         ] {
-            let reply = scoped_exchange(&mut client, epoch + 1, "rtdb.data.v1.read", request).await;
-            assert!(matches!(read_outcome(reply), read_reply::Outcome::Refusal(refused) if refused.reason == Some(stale.clone())));
+            let reply = scoped_read(&mut client, "tenant", epoch + 1, request).await;
+            assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if refused.reason == Some(stale.clone())));
         }
 
-        let reply = scoped_exchange(&mut client, epoch + 1, "rtdb.data.v1.changes", typed_changes()).await;
-        assert!(matches!(changes_outcome(reply), changes_reply::Outcome::Refusal(refused) if refused.reason == Some(stale)));
-        let matching = scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", typed_read()).await;
-        assert!(matches!(read_outcome(matching), read_reply::Outcome::Page(page) if page.answers.len() == 1));
+        let reply = scoped_changes(&mut client, epoch + 1, typed_changes()).await;
+        assert!(matches!(reply, changes_reply::Outcome::Refusal(refused) if refused.reason == Some(stale)));
+        let matching = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
+        assert!(matches!(matching, read_reply::Outcome::Page(page) if page.answers.len() == 1));
         running.stop().await;
     }
 
@@ -978,9 +913,9 @@ mod writer_scope {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
-        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
         let pending = tokio::spawn(async move {
-            scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", read()).await
+            scoped_read(&mut client, "tenant", epoch, read()).await
         });
         delay.ready.notified().await;
         let successor = Arc::new(Attachment::new(
@@ -1000,10 +935,10 @@ mod writer_scope {
         ).await.unwrap();
         suspension::resume(&registers, writer.maintenance(), DATABASE, epoch, successor_epoch).await;
         delay.release.notify_one();
-        let reply = read_outcome(pending.await.unwrap());
+        let reply = pending.await.unwrap();
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
-        let mut resumed_client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant-resumed")).await;
-        let retired_reply = read_outcome(scoped_exchange(&mut resumed_client, epoch, "rtdb.data.v1.read", read()).await);
+        let mut resumed_client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let retired_reply = scoped_read(&mut resumed_client, "tenant-resumed", epoch, read()).await;
         let read_reply::Outcome::Refusal(refused) = retired_reply else { panic!("a retired epoch must never serve a page: {retired_reply:?}") };
         assert_eq!(refused.reason, Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
         drop(successor);
@@ -1023,18 +958,18 @@ mod writer_scope {
             let delay = Arc::new(DelayedRead::default());
             let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
             define(&writer).await;
-            let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+            let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
             let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
             writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             let pending = tokio::spawn(async move {
-                scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", typed_read()).await
+                scoped_read(&mut client, "tenant", epoch, typed_read()).await
             });
             delay.ready.notified().await;
             monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
             let successor_epoch = log.head().await.unwrap().version.0;
             delay.release.notify_one();
-            let reply = read_outcome(pending.await.unwrap());
+            let reply = pending.await.unwrap();
             let read_reply::Outcome::Refusal(refused) = reply else { panic!("a successor fenced the read's epoch: {reply:?}") };
             assert_eq!(refused.reason, Some(Reason::WriterEpochStale(WriterEpochStale { current_scope: scope(successor_epoch) })));
             drop(successor);
@@ -1055,11 +990,11 @@ mod writer_scope {
             let delay = Arc::new(DelayedGrant::default());
             let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
             define(&writer).await;
-            let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+            let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
             let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
             writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             let pending = tokio::spawn(async move {
-                scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", typed_read()).await
+                scoped_read(&mut client, "tenant", epoch, typed_read()).await
             });
             delay.ready.notified().await;
             monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
@@ -1067,7 +1002,7 @@ mod writer_scope {
             assert!(log.head().await.unwrap().version.0 > epoch);
             assert!(writer.handle().adapter_scope(epoch, None).await.is_err());
             delay.release.notify_one();
-            assert!(matches!(read_outcome(pending.await.unwrap()), read_reply::Outcome::Page(page) if page.answers.len() == 1));
+            assert!(matches!(pending.await.unwrap(), read_reply::Outcome::Page(page) if page.answers.len() == 1));
             drop(successor);
             running.stop().await;
         });
@@ -1080,15 +1015,15 @@ mod writer_scope {
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
         define(&writer).await;
-        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
         let pending = tokio::spawn(async move {
-            scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", typed_read()).await
+            scoped_read(&mut client, "tenant", epoch, typed_read()).await
         });
         delay.ready.notified().await;
         writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
         suspension::suspend(&registers, writer.maintenance(), DATABASE, epoch).await;
         delay.release.notify_one();
-        let reply = read_outcome(pending.await.unwrap());
+        let reply = pending.await.unwrap();
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
         running.stop().await;
     }
@@ -1099,15 +1034,15 @@ mod writer_scope {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedChanges::default());
         let (running, epoch, writer) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
-        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
         let pending = tokio::spawn(async move {
-            scoped_exchange(&mut client, epoch, "rtdb.data.v1.changes", typed_changes()).await
+            scoped_changes(&mut client, epoch, typed_changes()).await
         });
         delay.ready.notified().await;
         writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
         suspension::suspend(&registers, writer.maintenance(), DATABASE, epoch).await;
         delay.release.notify_one();
-        let reply = changes_outcome(pending.await.unwrap());
+        let reply = pending.await.unwrap();
         assert!(matches!(reply, changes_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
         running.stop().await;
     }
@@ -1124,18 +1059,18 @@ mod writer_scope {
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let delay = Arc::new(DelayedChanges::default());
             let (running, epoch, writer) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
-            let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+            let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
             let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
             writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             let pending = tokio::spawn(async move {
-                scoped_exchange(&mut client, epoch, "rtdb.data.v1.changes", typed_changes()).await
+                scoped_changes(&mut client, epoch, typed_changes()).await
             });
             delay.ready.notified().await;
             monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
             let successor_epoch = log.head().await.unwrap().version.0;
             delay.release.notify_one();
-            let reply = changes_outcome(pending.await.unwrap());
+            let reply = pending.await.unwrap();
             let changes_reply::Outcome::Refusal(refused) = reply else { panic!("a successor fenced the change page's epoch: {reply:?}") };
             assert_eq!(refused.reason, Some(Reason::WriterEpochStale(WriterEpochStale { current_scope: scope(successor_epoch) })));
             drop(successor);
@@ -1149,13 +1084,13 @@ mod writer_scope {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedChanges::default());
         let (running, epoch, _) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
-        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
         let pending = tokio::spawn(async move {
-            scoped_exchange(&mut client, epoch, "rtdb.data.v1.changes", typed_changes()).await
+            scoped_changes(&mut client, epoch, typed_changes()).await
         });
         delay.ready.notified().await;
         delay.release.notify_one();
-        assert!(matches!(changes_outcome(pending.await.unwrap()), changes_reply::Outcome::Page(_)));
+        assert!(matches!(pending.await.unwrap(), changes_reply::Outcome::Page(_)));
         running.stop().await;
     }
 }
@@ -1164,13 +1099,11 @@ mod erase {
     use std::sync::Arc;
 
     use bytes::Bytes;
-    use futures::{TryStreamExt, stream};
     use prost::Message;
     use rtdb_cell_api::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
     use rtdb_cell_api::protocol::typed_rows;
-    use rtdb_data_api::{AdapterServer, NodeErase, NodeRead, NodeSubmit};
+    use rtdb_data_api::DataRoutes;
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
-    use rtdb_session::node_runtime::NodeOptions;
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
     use crate::fixtures::placed_cell::PlacedCell;
@@ -1178,8 +1111,8 @@ mod erase {
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
-    use super::super::{Client, Running};
-    use super::adapter_request;
+    use super::super::Running;
+    use super::Data;
 
     const DATABASE: Uuid = Uuid::from_u128(0x5254_4442_4552_4153);
     const PLACE: &[u8] = b"tenant";
@@ -1238,57 +1171,50 @@ mod erase {
         })], vec![])
     }
 
-    async fn exchange(client: &mut Client, command: &str, body: impl Message, epoch: Option<u64>) -> Bytes {
-        let mut request = client.request(stream::iter(adapter_request(command, [body])));
-        if let Some(epoch) = epoch {
-            request.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, epoch.to_string().parse().unwrap());
-        }
-        let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
-        let [_, reply] = response.as_slice() else { panic!("expected the schema and one reply") };
-        reply.app_metadata.clone()
+    /// One submit session of `request` on `tenant`, bound to the writer epoch `epoch` when given.
+    async fn submit_at(client: &mut Data, request: proto::SubmitRequest, epoch: Option<u64>) -> submit_reply::Outcome {
+        let request = proto::SubmitRequest { database: "tenant".into(), writer_epoch: epoch, ..request };
+        let replies = client.submit(vec![request]).await.unwrap();
+        let [reply] = replies.as_slice() else { panic!("expected one Submit reply: {replies:?}") };
+        reply.outcome.clone().unwrap()
     }
 
-    async fn send(client: &mut Client, request: proto::SubmitRequest) -> submit_reply::Outcome {
-        proto::SubmitReply::decode(exchange(client, "rtdb.data.v1.submit", request, None).await).unwrap().outcome.unwrap()
+    async fn send(client: &mut Data, request: proto::SubmitRequest) -> submit_reply::Outcome {
+        submit_at(client, request, None).await
     }
 
-    async fn status(client: &mut Client, erasure: &Bytes) -> erase_status_reply::Outcome {
-        let request = proto::EraseStatusRequest { database_id: DATABASE.as_bytes().to_vec().into(), erasure: erasure.clone() };
-        proto::EraseStatusReply::decode(exchange(client, "rtdb.data.v1.erase_status", request, None).await).unwrap().outcome.unwrap()
+    async fn status(client: &mut Data, erasure: &Bytes) -> erase_status_reply::Outcome {
+        let request = client.request(proto::EraseStatusRequest {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), erasure: erasure.clone(), writer_epoch: None,
+        });
+        client.client.erase_status(request).await.unwrap().into_inner().outcome.unwrap()
     }
 
     /// How many rows of `public.notes` read at `at`, the head when `None`.
-    async fn count(client: &mut Client, at: Option<u64>) -> u64 {
+    async fn count(client: &mut Data, at: Option<u64>) -> u64 {
         let query = proto::Query {
             predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default() }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
         };
         let request = proto::ReadRequest {
-            database_id: Some(DATABASE.as_bytes().to_vec().into()), at, queries: vec![query], ..Default::default()
+            database: "tenant".into(), database_id: Some(DATABASE.as_bytes().to_vec().into()), at, queries: vec![query],
+            ..Default::default()
         };
-        let reply = proto::ReadReply::decode(exchange(client, "rtdb.data.v1.read", request, None).await).unwrap();
-        let Some(read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a read page: {reply:?}") };
+        let reply = client.read_outcome(request).await;
+        let read_reply::Outcome::Page(page) = reply else { panic!("expected a read page: {reply:?}") };
         match page.answers.as_slice() {
             [proto::Answer { answer: Some(proto::answer::Answer::Count(count)) }] => *count,
             other => panic!("expected one count answer: {other:?}"),
         }
     }
 
-    fn server() -> FlightPorts {
-        FlightPorts {
-            adapter: Some(Arc::new(AdapterServer {
-                read: Some(Arc::new(NodeRead)),
-                submit: Some(Arc::new(NodeSubmit)),
-                erase: Some(Arc::new(NodeErase)),
-                ..Default::default()
-            })),
-            ..Default::default()
-        }
+    async fn start() -> Running {
+        Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::node(), &[]).await
     }
 
     #[tokio::test]
-    async fn a_typed_erase_by_unit_over_flight_masks_exactly_the_unit_rows_at_every_cut_and_reports_its_purge() {
-        let running = Running::start_with_ports_and_options(Some("secret"), FlightTransport::default(), server(), &[], None, NodeOptions::default()).await;
+    async fn a_typed_erase_by_unit_over_grpc_masks_exactly_the_unit_rows_at_every_cut_and_reports_its_purge() {
+        let running = start().await;
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)));
@@ -1300,7 +1226,7 @@ mod erase {
             permit,
         ).await.unwrap();
 
-        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
         let written = match send(&mut client, define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"erased"), row(b"c", b"kept")])).await {
             submit_reply::Outcome::Applied(applied) => applied.cut.unwrap().position,
             other => panic!("the definition and puts apply: {other:?}"),
@@ -1358,7 +1284,7 @@ mod erase {
     async fn while_suspended_an_erase_only_typed_submit_is_recorded_and_a_mixed_or_epoch_bound_one_is_refused_whole() {
         use rtdb_session::Adapter;
 
-        let running = Running::start_with_ports_and_options(Some("secret"), FlightTransport::default(), server(), &[], None, NodeOptions::default()).await;
+        let running = start().await;
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let fence = {
@@ -1388,9 +1314,8 @@ mod erase {
             permit,
         ).await.unwrap();
 
-        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-        let reply = exchange(&mut client, "rtdb.data.v1.submit", erase(9, &[b"erased"]), Some(epoch)).await;
-        match proto::SubmitReply::decode(reply).unwrap().outcome.unwrap() {
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        match submit_at(&mut client, erase(9, &[b"erased"]), Some(epoch)).await {
             submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
                 assert_eq!(suspended.scope.and_then(|scope| scope.r#ref).map(|reference| reference.writer_epoch), Some(1));
                 assert_eq!(suspended.fence_cut.map(|cut| cut.position), Some(fence));
