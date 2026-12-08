@@ -276,7 +276,7 @@ impl EncodedEvent for StoredEvent {
     }
     fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
         match &self.operation {
-            StoredOperation::Put(document) => Ok(std::borrow::Cow::Borrowed(struct_field_cell(document, name, ty))),
+            StoredOperation::Put(document) => Ok(std::borrow::Cow::Borrowed(rtdb_columnar::struct_field_cell(document, name, ty))),
             _ => Err(invalid("Only a put event has document cells")),
         }
     }
@@ -368,7 +368,7 @@ impl<'a> PutRef<'a> {
             None => PutColumn::Absent,
         }
     }
-    fn value(self, name: &str, ty: &LogicalType) -> Result<Value> {
+    pub(crate) fn value(self, name: &str, ty: &LogicalType) -> Result<Value> {
         match self.position(name) {
             Some(index) => match self.field_type(index)? {
                 LogicalType::Nothing => Ok(Value::Undefined),
@@ -377,7 +377,7 @@ impl<'a> PutRef<'a> {
             None => Ok(match ty { LogicalType::Nothing => Value::Undefined, _ => Value::Null }),
         }
     }
-    fn position(self, name: &str) -> Option<usize> { self.array.fields().iter().position(|field| field.name() == name) }
+    pub(crate) fn position(self, name: &str) -> Option<usize> { self.array.fields().iter().position(|field| field.name() == name) }
     fn within(self, fields: &StructFields<LogicalType>) -> bool {
         self.array.fields().iter().all(|column| fields.contains_key(column.name()))
     }

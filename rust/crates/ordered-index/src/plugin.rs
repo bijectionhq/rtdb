@@ -362,7 +362,7 @@ impl IndexReader for OrderedReader {
                 record.kind() == ORDERED_KIND.as_str()
                     && record.typed_format_generation() == Some(ORDERED_FORMAT)
                     && record.definition_version() == declaration.generation as i64
-                    && record.owner_view() == resolved_view
+                    && record.typed_owner_view() == resolved_view
             }) else {
                 return Ok(ReadOutcome::Decline(Decline::NotCovered));
             };

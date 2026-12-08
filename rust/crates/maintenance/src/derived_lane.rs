@@ -463,7 +463,7 @@ pub fn uncovered_records(
                 let Some(builder) = builders.get(&kind) else { continue };
                 let descriptor = builder.descriptor();
                 let format_ok = record.typed_format_generation() == Some(descriptor.format);
-                let view_ok = record.owner_view() == resolved_view;
+                let view_ok = record.typed_owner_view() == resolved_view;
                 let origin_ok = if kind == ENTITY_HISTORY_DESCRIPTOR.id {
                     record.definition_ordinal() == BUILT_IN_ARTEFACT_ORDINAL
                 } else {

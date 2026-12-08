@@ -1025,7 +1025,7 @@ impl<'a> StreamSource<'a> {
             Self::Buffer(bytes) => bytes.slice_with_length(range.start, range.len()),
             Self::Borrowed(_) => unreachable!("Borrowed IPC bodies are copied"),
         };
-        let zero = Arc::new(grant.budget().empty_reservation());
+        let zero = grant.budget().reserve(0)?;
         Ok(rtdb_columnar::ipc::fund_ipc_body(&raw, zero, None))
     }
 }

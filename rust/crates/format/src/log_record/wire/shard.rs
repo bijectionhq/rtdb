@@ -3,7 +3,7 @@
 use prost::{Message, Oneof};
 use rtdb_value::error::Result;
 
-use super::{Kind, invalid, uuid};
+use super::{Kind, invalid};
 use crate::log_record::shard::{
     AdoptedTail, Hold, HoldKey, HoldRange, PlaceRange, Share, ShardId, ShardOutcome, ShardRecord,
 };
@@ -321,4 +321,8 @@ pub(super) fn stream(stream: ShardDatabase) -> Result<ShardRecord> {
 
 pub(super) fn lease(lease: VersionLease) -> ShardRecord {
     ShardRecord::VersionLease { through_version: lease.through_version, through_micros: lease.through_micros }
+}
+
+fn uuid(bytes: &[u8]) -> Result<uuid::Uuid> {
+    uuid::Uuid::from_slice(bytes).map_err(|err| invalid(err.to_string()))
 }

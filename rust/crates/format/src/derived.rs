@@ -59,7 +59,7 @@ impl std::error::Error for InvalidKindId {}
 impl FromStr for KindId {
     type Err = InvalidKindId;
 
-    fn from_str(name: &str) -> Result<Self, Self::Err> {
+    fn from_str(name: &str) -> std::result::Result<Self, Self::Err> {
         if valid_kind(name) { Ok(Self(Cow::Owned(name.to_owned()))) } else { Err(InvalidKindId) }
     }
 }
@@ -210,12 +210,27 @@ pub struct DerivedRecord {
     pub kind: KindId,
     pub origin: DerivedOrigin,
     pub format: FormatGeneration,
+    #[serde(with = "owner_key")]
     pub owner: rtdb_columnar::object_keys::ArtefactOwner,
     pub over: OwnerView,
     pub build: BuildId,
     pub read: ReadPattern,
     pub size: u64,
     pub receipt: Vec<u8>,
+}
+
+/// A derived record names its owner by the owner's object-key text, which its `FromStr` validates on read.
+mod owner_key {
+    use rtdb_columnar::object_keys::ArtefactOwner;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(owner: &ArtefactOwner, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(owner)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<ArtefactOwner, D::Error> {
+        String::deserialize(deserializer)?.parse().map_err(serde::de::Error::custom)
+    }
 }
 
 impl DerivedRecord {

@@ -60,7 +60,7 @@ pub fn derived_object_key(
 
 impl crate::log::proto::ArtefactRecord {
     /// The resolved [`OwnerView`] this record was built over (X8''', X8'''').
-    pub fn owner_view(&self) -> OwnerView {
+    pub fn typed_owner_view(&self) -> OwnerView {
         OwnerView::from_metadata_overlay(self.owner_view.as_deref())
     }
 
@@ -78,7 +78,7 @@ impl crate::log::proto::ArtefactRecord {
     }
 
     /// The unique build identity minted when this record's object was built, if recorded.
-    pub fn build_id(&self) -> Result<Option<BuildId>> {
+    pub fn typed_build_id(&self) -> Result<Option<BuildId>> {
         self.build_id.as_deref().map(BuildId::from_slice).transpose()
     }
 }

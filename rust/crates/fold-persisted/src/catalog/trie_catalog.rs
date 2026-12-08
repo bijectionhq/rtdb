@@ -251,7 +251,7 @@ impl CatalogTrie {
         self.artefacts.iter().any(|record| {
             record.kind() == kind.as_str()
                 && record.typed_format_generation() == Some(format)
-                && record.owner_view() == resolved
+                && record.typed_owner_view() == resolved
                 && match origin {
                     rtdb_format::derived::DerivedOrigin::Intrinsic => {
                         record.definition_ordinal() == rtdb_columnar::object_keys::BUILT_IN_ARTEFACT_ORDINAL

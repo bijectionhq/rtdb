@@ -310,7 +310,7 @@ impl<'a> ErasureAudit<'a> {
                 let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
                 if let Some((by, _position)) = condemned_by(&successor.patch) && by == issuer {
                     replaced.insert(metadata.clone());
-                    for artefact in file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.owner_view()) == replaced_view) {
+                    for artefact in file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.typed_owner_view()) == replaced_view) {
                         if let Some((object, _, _)) = sealed_object(artefact.object.as_ref())? {
                             replaced.insert(object);
                         }
