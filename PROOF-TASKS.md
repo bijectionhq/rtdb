@@ -2032,7 +2032,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - mutation-controls: (none until built)
 
 - SHARD-v1: a shard's write judges not_before on the keepers' witnessed lower bound (Pass E-window at N > 1)
-- status: claimed RT-B 2026-12-08T13:00
+- status: written dd1adfd035 (home's grant bound from a fresh keeper round, in `RTDB.Writer.Window` and `shells/window-pending.json`; the shard-writer judgement is 5c7360714e's and the non-home no-witness-fold clause a51f437888's)
 - files: `rust/crates/writer/src/multi/shard/{writer,writer/cross,home,home_log,port}.rs`
 - obligation: a write with a `not_before` decided by a shard writer commits only when the keeper-witnessed lower bound of its grant's round is at or above `not_before`, never on the shard's own clock; below it the decision is `NotYet` with no frame and no receipt, as `decide_request` does on a single writer; a shard writer other than home folds no witness into its fold metadata.
 - maps-to: Pass E-window (RECONCILED.md E:243), SHARD-v1 §5
