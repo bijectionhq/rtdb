@@ -5725,7 +5725,6 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query",
  "rtdb-sql-syntax",
- "rtdb-store",
  "rtdb-text",
  "rtdb-unit-store",
  "rtdb-value",
