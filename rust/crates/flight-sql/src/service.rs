@@ -53,42 +53,63 @@ pub(crate) struct Inner {
 }
 
 #[derive(Clone, Copy)]
-enum CallKind {
-    Ordinary,
-    Handshake,
-    Action,
-    SessionClose,
+struct RouteAdmission {
+    handshake: bool,
+    action: bool,
+    session_close: bool,
+    unary_permit: bool,
+    allows_capability: bool,
     #[cfg(feature = "multi")]
-    Adapter,
+    adapter: bool,
     #[cfg(feature = "multi")]
-    AdapterWatch,
+    adapter_watch: bool,
 }
 
-impl CallKind {
+impl RouteAdmission {
+    const ORDINARY: Self = Self {
+        handshake: false,
+        action: false,
+        session_close: false,
+        unary_permit: true,
+        allows_capability: false,
+        #[cfg(feature = "multi")]
+        adapter: false,
+        #[cfg(feature = "multi")]
+        adapter_watch: false,
+    };
+
+    const HANDSHAKE: Self = Self {
+        handshake: true,
+        allows_capability: true,
+        ..Self::ORDINARY
+    };
+
+    const ACTION: Self = Self {
+        action: true,
+        ..Self::ORDINARY
+    };
+
+    const SESSION_CLOSE: Self = Self {
+        session_close: true,
+        allows_capability: true,
+        ..Self::ORDINARY
+    };
+
     #[cfg(feature = "multi")]
-    fn is_adapter(self) -> bool { matches!(self, Self::Adapter | Self::AdapterWatch) }
+    const ADAPTER: Self = Self {
+        allows_capability: true,
+        adapter: true,
+        ..Self::ORDINARY
+    };
 
-    fn uses_unary_permit(self) -> bool {
-        #[cfg(feature = "multi")]
-        if matches!(self, Self::AdapterWatch) { return false; }
-        true
-    }
-
-    fn allows_capability(self) -> bool {
-        #[cfg(feature = "multi")]
-        if self.is_adapter() {
-            return true;
-        }
-        matches!(self, Self::Handshake | Self::SessionClose)
-    }
-
-    fn action(name: &str) -> Self {
-        if name == CLOSE_SESSION {
-            Self::SessionClose
-        } else {
-            Self::Action
-        }
-    }
+    #[cfg(feature = "multi")]
+    const ADAPTER_WATCH: Self = Self {
+        unary_permit: false,
+        allows_capability: true,
+        adapter: true,
+        adapter_watch: true,
+        ..Self::ORDINARY
+    };
 }
 pub(crate) struct Call {
     service: Service,
@@ -310,24 +331,23 @@ impl Service {
         });
     }
     pub async fn call<T>(&self, request: &Request<T>, body_bytes: usize) -> Result<Call, Status> {
-        self.call_with_kind(request, body_bytes, CallKind::Ordinary).await
+        self.admit_call(request, body_bytes, RouteAdmission::ORDINARY).await
     }
-    async fn call_with_kind<T>(&self, request: &Request<T>, body_bytes: usize, kind: CallKind) -> Result<Call, Status> {
+    async fn admit_call<T>(&self, request: &Request<T>, body_bytes: usize, route: RouteAdmission) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
         let transport = request.extensions().get::<crate::server::FlightConnectInfo>();
         #[cfg(feature = "multi")]
-        if transport.is_some_and(|transport| transport.relayed) && !kind.is_adapter() {
+        if transport.is_some_and(|transport| transport.relayed) && !route.adapter {
             return Err(Status::permission_denied("The peer relay serves adapter exchanges"));
         }
-        let is_handshake = matches!(kind, CallKind::Handshake);
         let sessions = &self.0.sessions;
-        let permit = kind.uses_unary_permit().then(|| {
+        let permit = route.unary_permit.then(|| {
             Arc::clone(&self.0.permits).try_acquire_owned().map_err(|_| Status::resource_exhausted("Flight concurrent-call limit reached"))
         }).transpose()?;
         let admission = Arc::new(Admission::new(self.clone(), permit));
         let memory = self.memory();
         #[cfg(feature = "multi")]
-        let memory = if matches!(kind, CallKind::AdapterWatch) {
+        let memory = if route.adapter_watch {
             if transport.is_none_or(|transport| !transport.proof.is_keyed() || transport.relayed)
                 || request.metadata().contains_key(FORWARDED_PEER_HEADER)
                 || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER)
@@ -341,11 +361,11 @@ impl Service {
             wire::add(bytes, wire::mul(size, 16)?)
         })?;
         let reservation = memory.reserve(wire::add(header_bytes, wire::mul(body_bytes, 32)?)?).map_err(|error| {
-            if kind.uses_unary_permit() { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
+            if route.unary_permit { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
         })?;
         let requested_database = request.metadata().get("x-xtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
         #[cfg(feature = "multi")]
-        let pool_adapter = kind.is_adapter()
+        let pool_adapter = route.adapter
             && self.0.config.adapter.as_ref().is_some_and(|adapter| adapter.authenticates_each_request());
         #[cfg(not(feature = "multi"))]
         let pool_adapter = false;
@@ -356,7 +376,7 @@ impl Service {
                 if proved != Some(capability.subject_key()) {
                     return Err(Status::permission_denied("The capability does not match the connection key"));
                 }
-                if fresh_replica || forwarded_peer.is_some() || !kind.allows_capability() {
+                if fresh_replica || forwarded_peer.is_some() || !route.allows_capability {
                     return Err(Status::permission_denied("The capability cannot be used on this route"));
                 }
                 return Ok(());
@@ -378,7 +398,7 @@ impl Service {
                 return Err(auth::unauthenticated("Forwarded peer proof is for a new session"));
             }
             let id = id.to_owned();
-            let found = if matches!(kind, CallKind::SessionClose) {
+            let found = if route.session_close {
                 sessions.lookup_for_close(&id)
             } else {
                 sessions.lookup(&id, true)
@@ -392,13 +412,13 @@ impl Service {
                 Lookup::Unknown => return Err(session_error(bearer.is_some(), "unknown session")),
             };
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
-            if session.closed() && !matches!(kind, CallKind::SessionClose) {
+            if session.closed() && !route.session_close {
                 return Err(session_error(bearer.is_some(), "session closed"));
             }
-            if session.fresh_replica && !matches!(kind, CallKind::Action | CallKind::SessionClose) {
+            if session.fresh_replica && !(route.action || route.session_close) {
                 return Err(Status::permission_denied("The fresh Flight session only admits its read route"));
             }
-            if session.exact_read_only() && !matches!(kind, CallKind::SessionClose) {
+            if session.exact_read_only() && !route.session_close {
                 return Err(Status::permission_denied("The exact-read Flight session only admits session close on Flight SQL"));
             }
             if let Some(raw) = credentials.raw() {
@@ -421,13 +441,13 @@ impl Service {
                 let proof = proof.to_str().map_err(|_| auth::unauthenticated("Invalid forwarded peer proof"))?;
                 let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
                 if let Some(peer) = verifier.verify_exact_writer(proof, &attachment).map_err(auth::auth_error)? {
-                    if !is_handshake {
+                    if !route.handshake {
                         return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
                     }
                     (Some(peer.to_string()), Some(attachment), false, true)
                 } else {
                     let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(auth::auth_error)?;
-                    if fresh_replica && !is_handshake {
+                    if fresh_replica && !route.handshake {
                         return Err(Status::permission_denied("A replica route requires its fresh Flight handshake"));
                     }
                     (Some(peer.to_string()), Some(attachment), fresh_replica, false)
@@ -464,7 +484,7 @@ impl Service {
             let session = Arc::new(FlightClientSession::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
                 placement, fresh_replica,
                 memory.reserve(capacity).map_err(|error| {
-                    if kind.uses_unary_permit() { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
+                    if route.unary_permit { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
                 })?));
             if pool_adapter {
                 (session, false, None)
@@ -477,7 +497,7 @@ impl Service {
         };
         let (database, attachment) = if session.caller.principal.is_capability() {
             (requested_database.unwrap_or_default().into(), None)
-        } else if matches!(kind, CallKind::SessionClose) {
+        } else if route.session_close {
             session.resolve_close_route(requested_database, &self.0.node)?
         } else {
             session.resolve_database(requested_database, &self.0.node)?
@@ -493,7 +513,7 @@ impl Service {
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             trace_parent, admission, _lease: lease, _active_call: active_call, _reservation: reservation,
             #[cfg(feature = "multi")]
-            adapter_attachment: if kind.is_adapter() { attachment } else { None },
+            adapter_attachment: if route.adapter { attachment } else { None },
             egress: transport.map(|transport| transport.egress.clone()),
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
         };
@@ -576,7 +596,7 @@ impl FlightService for Service {
         };
         #[cfg(not(feature = "multi"))]
         let admission_error = |status: Status| status;
-        let call = self.call_with_kind(&request, 0, CallKind::Handshake).await.map_err(admission_error)?;
+        let call = self.admit_call(&request, 0, RouteAdmission::HANDSHAKE).await.map_err(admission_error)?;
         result_stream(call, Vec::new()).map_err(admission_error)
     }
     async fn list_flights(&self, request: Request<flight::Criteria>) -> Result<Response<Self::ListFlightsStream>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
@@ -587,16 +607,16 @@ impl FlightService for Service {
             && adapter.enabled()
             && matches!(&self.0.binding, Binding::Ordinary)
         {
-            let kind = {
+            let route = {
                 use rtdb_native_api::flight::exchange::WATCH_SESSION_HEADER;
                 let mut values = request.metadata().get_all(WATCH_SESSION_HEADER).iter();
                 match values.next() {
-                    None => CallKind::Adapter,
-                    Some(value) if value == "1" && values.next().is_none() && adapter.authenticates_each_request() => CallKind::AdapterWatch,
+                    None => RouteAdmission::ADAPTER,
+                    Some(value) if value == "1" && values.next().is_none() && adapter.authenticates_each_request() => RouteAdmission::ADAPTER_WATCH,
                     Some(_) => return Err(adapter.admission_status(Status::invalid_argument("Invalid watch-session header"))),
                 }
             };
-            let call = rtdb_budget::future::boxed(|| self.call_with_kind(&request, 0, kind))
+            let call = rtdb_budget::future::boxed(|| self.admit_call(&request, 0, route))
                 .await
                 .map_err(|status| adapter.admission_status(status))?;
             let origin = request.extensions().get::<crate::server::FlightConnectInfo>().map(|transport| {
@@ -658,8 +678,8 @@ impl FlightService for Service {
     }
     async fn do_action(&self, request: Request<flight::Action>) -> Result<Response<Self::DoActionStream>, Status> {
         let name = request.get_ref().r#type.as_str();
-        let kind = CallKind::action(name);
-        let call = rtdb_budget::future::boxed(|| self.call_with_kind(&request, request.get_ref().encoded_len(), kind)).await?;
+        let route = if name == CLOSE_SESSION { RouteAdmission::SESSION_CLOSE } else { RouteAdmission::ACTION };
+        let call = rtdb_budget::future::boxed(|| self.admit_call(&request, request.get_ref().encoded_len(), route)).await?;
         rtdb_budget::future::boxed(|| self.action(call, request.into_inner())).await
     }
 }
@@ -686,7 +706,7 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Any, CallKind, DeliveryCutoff, MemoryBudget, Right, TicketStatementQuery, query_ticket, routed_answer_deadline, wire};
+    use super::{Any, DeliveryCutoff, MemoryBudget, RouteAdmission, TicketStatementQuery, query_ticket, routed_answer_deadline, wire};
     use arrow_flight::sql::ProstMessageExt;
     use bytes::Bytes;
     use prost::Message;
@@ -713,10 +733,10 @@ mod tests {
     fn adapter_permits_and_capabilities() {
         #[cfg(feature = "multi")]
         {
-            assert!(CallKind::AdapterWatch.allows_capability());
-            assert!(!CallKind::AdapterWatch.uses_unary_permit());
-            assert!(CallKind::Adapter.uses_unary_permit());
-            assert!(CallKind::Adapter.allows_capability());
+            assert!(RouteAdmission::ADAPTER_WATCH.allows_capability);
+            assert!(!RouteAdmission::ADAPTER_WATCH.unary_permit);
+            assert!(RouteAdmission::ADAPTER.unary_permit);
+            assert!(RouteAdmission::ADAPTER.allows_capability);
         }
     }
 
