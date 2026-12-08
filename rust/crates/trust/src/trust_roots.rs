@@ -510,6 +510,7 @@ mod tests {
         let shell = admit(Coverage::Pool, Access::RECOVER);
         assert!(shell.admits_lifecycle(AccessVerb::Create, now).unwrap());
         assert!(shell.admits_lifecycle(AccessVerb::Restore, now).unwrap());
+        assert!(shell.admits_lifecycle(AccessVerb::Drop, now).unwrap());
         assert!(!shell.admits_lifecycle(AccessVerb::Split, now).unwrap());
         assert!(shell.rights().is_empty());
 

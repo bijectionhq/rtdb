@@ -28,6 +28,8 @@ pub enum AccessVerb {
     Fork,
     /// Lifecycle Restore of a database of the pool.
     Restore,
+    /// Lifecycle Drop of a database of the pool.
+    Drop,
     /// The terminal seal that splits a database's range.
     Split,
 }
@@ -63,7 +65,7 @@ impl Access {
 
     /// Whether this access admits `verb`.
     /// Read admits reads and feeds; Write admits appends; Shape admits splits, forks and feeds of a range;
-    /// Recover admits lifecycle Create, Fork and Restore.
+    /// Recover admits lifecycle Create, Fork, Restore and Drop.
     pub const fn admits(self, verb: AccessVerb) -> bool {
         let needed = match verb {
             AccessVerb::Read => Self::READ.0,
@@ -71,7 +73,7 @@ impl Access {
             AccessVerb::Feed => Self::READ.0 | Self::SHAPE.0,
             AccessVerb::Split => Self::SHAPE.0,
             AccessVerb::Fork => Self::SHAPE.0 | Self::RECOVER.0,
-            AccessVerb::Create | AccessVerb::Restore => Self::RECOVER.0,
+            AccessVerb::Create | AccessVerb::Restore | AccessVerb::Drop => Self::RECOVER.0,
         };
         self.0 & needed != 0
     }
@@ -117,6 +119,8 @@ mod tests {
         assert!(Access::SHAPE.admits(AccessVerb::Fork));
         assert!(Access::RECOVER.admits(AccessVerb::Fork));
         assert!(!Access::SHAPE.admits(AccessVerb::Create));
+        assert!(Access::RECOVER.admits(AccessVerb::Drop));
+        assert!(!Access::SHAPE.admits(AccessVerb::Drop));
         assert!(!Access::RECOVER.admits(AccessVerb::Split));
         assert!(Access::READ.is_subset_of(Access::READ.union(Access::WRITE)));
         assert!(!Access::READ.union(Access::WRITE).is_subset_of(Access::READ));

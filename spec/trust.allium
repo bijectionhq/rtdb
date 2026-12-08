@@ -196,7 +196,8 @@ rule AssignedChainCarriesAccess {
 
 rule AccessAdmitsItsVerbs {
     -- An assigned leaf's access narrows its rights per verb.
-    -- Read admits reads and feeds, Write admits appends under the writer epoch and handoff, Shape admits feeds of the assigned interval, forks and the terminal seal that splits a range, and Recover admits lifecycle Create, Fork and Restore.
+    -- Read admits reads and feeds, Write admits appends under the writer epoch and handoff, Shape admits feeds of the assigned interval, forks and the terminal seal that splits a range, and Recover admits lifecycle Create, Fork, Restore and Drop.
+    -- Drop under Recover replaces every static lifecycle principal a pool member held for disposal: a retired branch or Child, a Copy's abandoned copy and a managed placement's database.
     -- Lifecycle verbs need the leaf's coverage to be the pool; every other lifecycle verb is refused to an assigned chain.
     when: AssignedCallRequested(leaf, verb)
     requires: (verb == "read" and leaf.access.contains(read))
@@ -204,7 +205,7 @@ rule AccessAdmitsItsVerbs {
         or (verb == "write" and leaf.access.contains(write))
         or (verb == "split" and leaf.access.contains(shape))
         or (verb == "fork" and (leaf.access.contains(shape) or leaf.access.contains(recover)))
-        or ((verb == "create" or verb == "restore") and leaf.access.contains(recover))
+        or ((verb == "create" or verb == "restore" or verb == "drop") and leaf.access.contains(recover))
 
     ensures:
         leaf.admitted = true

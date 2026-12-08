@@ -177,8 +177,8 @@ impl Request {
 enum LifecycleAuthority {
     /// A named account: every verb, as the pool's grants decide.
     Account,
-    /// A chain under the pool's assignment root with pool coverage: Recover admits Create, Fork and Restore, and Shape
-    /// admits Fork and the terminal seal that splits a range. Every other verb is refused.
+    /// A chain under the pool's assignment root with pool coverage: Recover admits Create, Fork, Restore and Drop, and
+    /// Shape admits Fork and the terminal seal that splits a range. Every other verb is refused.
     Assigned { capability: AdmittedCapability, wall: Arc<dyn WallClock> },
 }
 
@@ -189,8 +189,9 @@ impl LifecycleAuthority {
             Verb::Create => AccessVerb::Create,
             Verb::Fork | Verb::DiscardFork | Verb::Attach => AccessVerb::Fork,
             Verb::Restore => AccessVerb::Restore,
+            Verb::Drop => AccessVerb::Drop,
             Verb::SealTerminal => AccessVerb::Split,
-            Verb::Drop | Verb::BindSource | Verb::UnbindSource | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
+            Verb::BindSource | Verb::UnbindSource | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
                 return Err(Reason::Forbidden(Empty {}));
             }
         };

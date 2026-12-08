@@ -49,7 +49,7 @@ package rtdb.data.v1;
 // root carries an access field (Read 1, Write 2, Shape 4, Recover 8) on every
 // link, never wider than its parent's: Read admits reads and feeds, Write
 // appends, Shape feeds of its interval, forks and splits, and Recover
-// lifecycle Create, Fork and Restore. A feed-key interval admits a database
+// lifecycle Create, Fork, Restore and Drop. A feed-key interval admits a database
 // request only when the named database's birth feed key lies inside it.
 // Database exchanges carry the current name in x-xtdb-database and the 16-byte
 // database id in the body. Each reply to a database exchange echoes the
