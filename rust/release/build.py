@@ -14,10 +14,11 @@ from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "conformance"))
-from source_gate import require_phase_two
-from run_controls import REFERENCE, REPOSITORY, digest, git, owned_cancellation, write_json
-from run_clients import Commands, image_record, verify_native_build_info
+sys.path.insert(0, str(HERE))
+from release_support import REPOSITORY, Commands, digest, git, image_record, owned_cancellation, verify_native_build_info, write_json
+
+# The pinned reference revision the JVM selections in `matrix.json` package.
+REFERENCE = "c84f9334eb060ceb92d28ecdd4a06e6b625932fd"
 
 
 RUST_SOURCE = ["Cargo.toml", "Cargo.lock", "rust", "core/src/main/proto", "api/src/main/proto", "modules/aws/src/main/proto",
@@ -233,7 +234,6 @@ def extract_artifacts(commands, image, engine, output):
 
 
 def build(args):
-    require_phase_two(REPOSITORY, args.phase_two)
     build_jobs = os.environ.get("CARGO_BUILD_JOBS") if args.engine == "rust" else None
     if build_jobs is not None and not re.fullmatch(r"[1-9][0-9]*", build_jobs):
         raise ValueError("CARGO_BUILD_JOBS must be a positive integer")
@@ -250,7 +250,7 @@ def build(args):
     if git(REPOSITORY, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("release driver requires a clean implementation checkout")
     driver_inputs = capture_driver_inputs(REPOSITORY, [Path(__file__).resolve(), HERE / "matrix.json", HERE / "Dockerfile", HERE / "build-git/git", HERE / "multi-entrypoint.sh",
-        HERE.parent / "conformance/run_controls.py", HERE.parent / "conformance/run_clients.py", HERE.parent / "conformance/client_results.py"])
+        HERE / "release_support.py"])
     input_digests = {item["path"]: item["sha256"] for item in driver_inputs["files"]}
     matrix = json.loads((HERE / "matrix.json").read_bytes())
     jvm = selected_jvm_variant(matrix, args.variant, args.platform) if args.engine == "jvm" else None
@@ -359,7 +359,6 @@ def build(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--phase-two", action="store_true")
     parser.add_argument("--engine", choices=["rust", "jvm"], required=True)
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--variant", required=True)

@@ -1,6 +1,7 @@
 = Release evidence input contracts, version 1
 
-This reference describes the JSON supplied to `run_matrix.py`, `verify_matrix.py` and `cutover_evidence.py`.
+This reference describes the matrix plan JSON that `matrix_plan.py` and `lane_artifacts.py` validate, and the JSON supplied to `cutover_evidence.py`.
+The matrix runner and combiner that consumed the plan (`run_matrix.py`, `verify_matrix.py`) were deleted with the parity programme.
 Execution remains gated by `rust/implementation-status.json`; these contracts do not assert that a lane has run.
 All fields below are required unless marked optional.
 An integer excludes JSON booleans; a number must be finite.
@@ -96,12 +97,6 @@ Matrix verification checks the retained report, input digests and original worke
 
 === Commands and results
 
-`run_matrix.py --phase-two --plan PLAN --reference CHECKOUT --output NEW_DIRECTORY [--timeout SECONDS]` requires clean pinned implementation/reference checkouts and a nonexistent output directory.
-Timeout defaults to 7200 seconds per subprocess; timeout does not waive process-group drain.
-It retains `selection.json`, `inputs.json`, each lane's closure and receipt, and `result.json`.
-Exit `0` means the complete matrix is verified; `1` means required lanes remain unmet; invalid plans or cancellation raise an error and may leave failure evidence.
-`verify_matrix.py --matrix FILE --worker DIRECTORY ... --plan-sha256 SHA --implementation-revision SHA --reference-revision SHA --output NEW_FILE` combines retained workers from the same plan and revisions.
-It returns `0` for complete verified evidence, `1` for unmet lanes, and an error for invalid or ambiguous evidence.
 No result authorizes production mutation.
 
 == Cutover plan
