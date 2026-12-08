@@ -19,8 +19,11 @@ until one of these happens:
 - the frame at `v` lands (`append_group`'s `settle_home([version])`);
 - a later frame of home's lands while `v` is still outstanding (`HomeState::passed`, a hole);
 - `v` is released (`Home::release`) or refused with its batch;
-- `v`'s append is lost (see the question below).
-Nothing else disarms it: an earlier frame of home's, or any event of another shard.
+- `v`'s append was lost and home read its stream back (`Home::recover_lost` → `HomeState::recovered_global`), finding
+  the frame or learning it never landed.
+Nothing else disarms it: an earlier frame of home's, any event of another shard, a lost append itself (since
+1169e281fd its `Err` arm keeps an armed version armed, records it in `lost_globals` and takes it out of the outstanding
+set, so no later frame of home's passes it), or a read back that failed.
 (b) The deadline is judged against `max(sample, granted time)`: a write granted at or after its `before` is refused
 with no effects. An expired record gates nothing (`gates_shard_grants`) and folds nothing on shards (`folds_on_shards`),
 so `ships_to_shards` is false and it never joins `globals`. An admitted record ships exactly when it gates shard grants
@@ -36,10 +39,12 @@ none of them.
 trim the two lists are equal.
 (e) Home's own grants never wait (`GlobalGate.home_never_waits_on_a_global_record`).
 
-question (recorded in PROOF-TASKS.md): a lost append of home's group settles `v` (`settle_home([*version])` in the
-`Err` arm of `append_group`) without pushing the record to `globals`. If the frame did land, every other shard is then
-granted above `v` without receiving the record, until a resumed home rebuilds it from the log (the lost-append task
-replaces this case). The retention-only case of the same question is closed by `folds_on_shards`.
+A lost append (SHARD-v1 V6, §6.6; the question case `a_lost_append_opens_the_gate` is retired with 1169e281fd): a
+possibly-landed armed frame keeps `v` gating until home reads its stream back above its head before the lost group,
+after a later append of its own committed. A frame found there is folded as an appended frame is and joins `globals` in
+version order when it ships (`recovered_global`'s `partition_point` insert, `insRecovered`); one not found, or a log
+that reads nothing back, only leaves the gate; a failed read back leaves it armed. A begun record whose append was lost
+stops deferring home's own batches at once (`settle_begun`).
 
 `folds_on_shards`' declared-placement clause is subsumed by `gates_shard_grants`, whose `Effect::Place` arm already
 gates (and ships) every transaction that declares a placement (`Transaction::declared_placements` lists exactly its
@@ -58,7 +63,9 @@ Production correspondence (`shells/timed-global.json`):
 - `rust/crates/writer/src/multi/writer.rs` `plan` and `rust/crates/tx/src/transact/entry.rs`
   `TransactionRecord::entry`: the frame's sections are the transaction's metadata sections, then its `TxBatch`.
 - `rust/crates/writer/src/multi/shard/home.rs`: `Home::grant_for` arming (`arm`), `HomeState::{settle_home, passed}`,
-  `Home::{append_group, release}` (`step`), `ships_to_shards`, `HomeResume::of_frames` (`resumeGlobals`).
+  `Home::{append_group, release}` (`step`), `ships_to_shards`, `HomeResume::of_frames` (`resumeGlobals`);
+  `append_group`'s `Err` arm (`lost_globals`, `settle_begun`), `Home::recover_lost` and
+  `HomeState::recovered_global` (`readBack`, `insRecovered`) in `shells/global-gate.json`.
 -/
 
 namespace RTDB.Multi.TimedGlobal
@@ -271,6 +278,14 @@ structure Gate where
 /-- `grant_for` for home's ask with `ask.global`: the version is outstanding (`take`) and armed. -/
 def arm (v : Nat) (g : Gate) : Gate := { armed := v :: g.armed, outstanding := v :: g.outstanding }
 
+/-- What `recover_lost`'s read back of home's stream answered for a lost frame: found, absent (or a log that reads no
+stream back, `SHARD_UNSUPPORTED`), or a read that failed. -/
+inductive ReadBack where
+  | found
+  | absent
+  | failed
+  deriving DecidableEq, Repr
+
 /-- What can happen to home's versions. -/
 inductive Event where
   /-- A frame of home's stream at `w` lands in a group. -/
@@ -281,6 +296,8 @@ inductive Event where
   | refuse (vs : List Nat)
   /-- An append of home's whose outcome is lost: its frames' versions. -/
   | lost (vs : List Nat)
+  /-- `recover_lost` read home's stream back for its lost frame at `v`. -/
+  | readBack (v : Nat) (r : ReadBack)
   /-- Anything of another shard: its grants, frames, releases. -/
   | other
   deriving DecidableEq, Repr
@@ -291,7 +308,9 @@ def settled (outstanding : List Nat) : Event → List Nat
   | .land w => w :: outstanding.filter (fun h => decide (h < w))
   | .release vs => vs
   | .refuse vs => vs
-  | .lost vs => vs
+  | .lost _ => []
+  | .readBack _ .failed => []
+  | .readBack v _ => [v]
   | .other => []
 
 /-- `passed` keeps outstanding only above the landed version; a release, a refusal and a lost append take theirs out. -/
@@ -300,6 +319,7 @@ def remaining (outstanding : List Nat) : Event → List Nat
   | .release vs => outstanding.filter (fun h => decide (h ∉ vs))
   | .refuse vs => outstanding.filter (fun h => decide (h ∉ vs))
   | .lost vs => outstanding.filter (fun h => decide (h ∉ vs))
+  | .readBack _ _ => outstanding
   | .other => outstanding
 
 def step (g : Gate) (e : Event) : Gate :=
@@ -353,10 +373,10 @@ theorem no_other_shard_is_granted_until_v_settles (es : List Event) (g : Gate) (
     (v_stays_armed_until_it_settles es (arm v g) v (a_granted_global_is_armed v g) kept)
 
 /-- What settles `v`: its own frame landing, a later frame of home's passing it while outstanding, its release, its
-batch's refusal, or its append lost. -/
+batch's refusal, or a read back of its lost append that answered. -/
 theorem what_settles_v {o : List Nat} {e : Event} {v : Nat} (hv : v ∈ settled o e) :
     e = .land v ∨ (∃ w, e = .land w ∧ v < w ∧ v ∈ o) ∨ (∃ vs, e = .release vs ∧ v ∈ vs) ∨
-      (∃ vs, e = .refuse vs ∧ v ∈ vs) ∨ (∃ vs, e = .lost vs ∧ v ∈ vs) := by
+      (∃ vs, e = .refuse vs ∧ v ∈ vs) ∨ (∃ r, e = .readBack v r ∧ r ≠ .failed) := by
   cases e with
   | land w =>
     have hv' : v ∈ w :: o.filter (fun h => decide (h < w)) := hv
@@ -366,7 +386,24 @@ theorem what_settles_v {o : List Nat} {e : Event} {v : Nat} (hv : v ∈ settled 
       exact Or.inr (Or.inl ⟨w, rfl, of_decide_eq_true hole.2, hole.1⟩)
   | release vs => exact Or.inr (Or.inr (Or.inl ⟨vs, rfl, hv⟩))
   | refuse vs => exact Or.inr (Or.inr (Or.inr (Or.inl ⟨vs, rfl, hv⟩)))
-  | lost vs => exact Or.inr (Or.inr (Or.inr (Or.inr ⟨vs, rfl, hv⟩)))
+  | lost vs =>
+    have none_ : v ∈ ([] : List Nat) := hv
+    cases none_
+  | readBack w r =>
+    cases r with
+    | failed =>
+      have none_ : v ∈ ([] : List Nat) := hv
+      cases none_
+    | found =>
+      have hv' : v ∈ [w] := hv
+      rw [List.mem_singleton] at hv'
+      subst hv'
+      exact Or.inr (Or.inr (Or.inr (Or.inr ⟨.found, rfl, by decide⟩)))
+    | absent =>
+      have hv' : v ∈ [w] := hv
+      rw [List.mem_singleton] at hv'
+      subst hv'
+      exact Or.inr (Or.inr (Or.inr (Or.inr ⟨.absent, rfl, by decide⟩)))
   | other =>
     have none_ : v ∈ ([] : List Nat) := hv
     cases none_
@@ -460,13 +497,183 @@ theorem a_resumed_home_never_ships_a_record_that_does_not {homeFrames : List Nat
   rw [resumeGlobals, List.mem_filter, quiet] at hv
   cases hv.2
 
-/-! ## The question's cases -/
+/-! ## A lost append keeps its version gating until home reads it back -/
 
-/-- A lost append settles `v` whatever happened to its frame. -/
-theorem a_lost_append_opens_the_gate {g : Gate} {v : Nat} {vs : List Nat} (hv : v ∈ vs) :
-    v ∉ (step g (.lost vs)).armed := by
-  show v ∉ settle g.armed (settled g.outstanding (.lost vs))
-  exact RTDB.Multi.GlobalGate.a_settled_version_leaves_the_gate hv
+/-- (a) A lost append settles nothing: an armed version of it stays armed. -/
+theorem a_lost_append_keeps_v_armed {g : Gate} {v : Nat} (vs : List Nat) (armed : v ∈ g.armed) :
+    v ∈ (step g (.lost vs)).armed :=
+  an_unsettled_version_stays_armed armed (by
+    intro hv
+    have none_ : v ∈ ([] : List Nat) := hv
+    cases none_)
+
+/-- (a) A lost append takes its versions out of the outstanding set, so no later frame of home's passes them. -/
+theorem a_lost_version_is_no_longer_outstanding {g : Gate} {v : Nat} {vs : List Nat} (hv : v ∈ vs) :
+    v ∉ (step g (.lost vs)).outstanding := by
+  intro h
+  have h' : v ∈ g.outstanding.filter (fun x => decide (x ∉ vs)) := h
+  exact of_decide_eq_true (List.mem_filter.mp h').2 hv
+
+/-- (a) A later frame of home's landing keeps an armed version that is not outstanding armed. -/
+theorem a_later_frame_does_not_pass_a_lost_version {g : Gate} {v w : Nat} (armed : v ∈ g.armed)
+    (notOutstanding : v ∉ g.outstanding) (other : w ≠ v) : v ∈ (step g (.land w)).armed := by
+  apply an_unsettled_version_stays_armed armed
+  intro hv
+  have hv' : v ∈ w :: g.outstanding.filter (fun h => decide (h < w)) := hv
+  rcases List.mem_cons.mp hv' with same | hole
+  · exact other same.symm
+  · exact notOutstanding (List.mem_filter.mp hole).1
+
+/-- (a) So after a lost append, until home reads it back, no grant to a shard other than home is handed out: a run of
+landings of other versions and events of other shards keeps `v` armed. -/
+theorem no_other_shard_is_granted_until_home_reads_a_lost_v_back :
+    ∀ (es : List Event) (g : Gate) (v : Nat), v ∈ g.armed → v ∉ g.outstanding →
+      (∀ e ∈ es, e = .other ∨ ∃ w, e = .land w ∧ w ≠ v) → v ∈ (run g es).armed := by
+  intro es
+  induction es with
+  | nil =>
+    intro g v armed _ _
+    exact armed
+  | cons e rest ih =>
+    intro g v armed notOutstanding only
+    have kept : v ∈ (step g e).armed := by
+      rcases only e List.mem_cons_self with rfl | ⟨w, rfl, other⟩
+      · exact another_shard_s_event_keeps_v_armed armed
+      · exact a_later_frame_does_not_pass_a_lost_version armed notOutstanding other
+    have stillOut : v ∉ (step g e).outstanding := by
+      rcases only e List.mem_cons_self with rfl | ⟨w, rfl, other⟩
+      · exact notOutstanding
+      · intro h
+        have h' : v ∈ g.outstanding.filter (fun x => decide (w < x)) := h
+        exact notOutstanding (List.mem_filter.mp h').1
+    exact ih (step g e) v kept stillOut (fun e' he' => only e' (List.mem_cons_of_mem _ he'))
+
+theorem a_lost_v_shuts_the_gate_until_read_back {g : Gate} {v : Nat} {vs : List Nat} {shard : Nat}
+    (notHome : shard ≠ home) (armed : v ∈ g.armed) (hv : v ∈ vs) (es : List Event)
+    (only : ∀ e ∈ es, e = .other ∨ ∃ w, e = .land w ∧ w ≠ v) :
+    mayGrant shard (run (step g (.lost vs)) es).armed = false :=
+  RTDB.Multi.GlobalGate.a_shard_waits_while_a_global_record_is_armed notHome
+    (no_other_shard_is_granted_until_home_reads_a_lost_v_back es _ v (a_lost_append_keeps_v_armed vs armed)
+      (a_lost_version_is_no_longer_outstanding hv) only)
+
+/-- (b) A read back that answered, found or absent, takes `v` out of the gate. -/
+theorem a_read_back_that_answers_opens_the_gate (g : Gate) (v : Nat) {r : ReadBack} (answered : r ≠ .failed) :
+    v ∉ (step g (.readBack v r)).armed := by
+  show v ∉ settle g.armed (settled g.outstanding (.readBack v r))
+  apply RTDB.Multi.GlobalGate.a_settled_version_leaves_the_gate
+  cases r with
+  | failed => exact absurd rfl answered
+  | found => exact List.mem_singleton.mpr rfl
+  | absent => exact List.mem_singleton.mpr rfl
+
+/-- (d) A failed read back leaves `v` armed; the next lost append or a reseat retries. -/
+theorem a_failed_read_back_keeps_v_armed {g : Gate} {v w : Nat} (armed : v ∈ g.armed) :
+    v ∈ (step g (.readBack w .failed)).armed :=
+  an_unsettled_version_stays_armed armed (by
+    intro hv
+    have none_ : v ∈ ([] : List Nat) := hv
+    cases none_)
+
+/-- `recovered_global`'s insert: at `partition_point(global.version < version)`, unless the version is shipped. -/
+def insRecovered (v : Nat) (globals : List Nat) : List Nat := if v ∈ globals then globals else ins v globals
+
+/-- (b) What a read back does to the shipped list: a found frame that ships joins it in version order. -/
+def recoverGlobals (globals : List Nat) (v : Nat) (r : ReadBack) (shipsAt : Nat → Bool) : List Nat :=
+  match r with
+  | .found => if shipsAt v then insRecovered v globals else globals
+  | _ => globals
+
+theorem mem_ins (v : Nat) : ∀ (l : List Nat) (x : Nat), x ∈ ins v l ↔ x = v ∨ x ∈ l
+  | [], x => by simp [ins]
+  | y :: ys, x => by
+    simp only [ins]
+    split
+    · simp
+    · rw [List.mem_cons, mem_ins v ys x, List.mem_cons]
+      constructor
+      · rintro (h | h | h)
+        · exact Or.inr (Or.inl h)
+        · exact Or.inl h
+        · exact Or.inr (Or.inr h)
+      · rintro (h | h | h)
+        · exact Or.inr (Or.inl h)
+        · exact Or.inl h
+        · exact Or.inr (Or.inr h)
+
+theorem ins_rising (v : Nat) : ∀ (l : List Nat), l.Pairwise (· < ·) → v ∉ l → (ins v l).Pairwise (· < ·)
+  | [], _, _ => by simp [ins]
+  | y :: ys, rising, fresh => by
+    have parts := List.pairwise_cons.mp rising
+    have ne : v ≠ y := fun h => fresh (by rw [h]; exact List.mem_cons_self)
+    have freshTail : v ∉ ys := fun h => fresh (List.mem_cons_of_mem _ h)
+    simp only [ins]
+    split
+    · rename_i le
+      have lt : v < y := Nat.lt_of_le_of_ne le ne
+      refine List.pairwise_cons.mpr ⟨?_, rising⟩
+      intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx'
+      · exact lt
+      · exact Nat.lt_trans lt (parts.1 x hx')
+    · rename_i gt
+      refine List.pairwise_cons.mpr ⟨?_, ins_rising v ys parts.2 freshTail⟩
+      intro x hx
+      rcases (mem_ins v ys x).mp hx with rfl | hx'
+      · exact Nat.lt_of_not_le gt
+      · exact parts.1 x hx'
+
+/-- (b) The shipped list stays in rising version order through a read back. -/
+theorem a_read_back_keeps_the_shipped_list_in_version_order {globals : List Nat} (rising : globals.Pairwise (· < ·))
+    (v : Nat) (r : ReadBack) (shipsAt : Nat → Bool) : (recoverGlobals globals v r shipsAt).Pairwise (· < ·) := by
+  cases r with
+  | found =>
+    show (if shipsAt v then insRecovered v globals else globals).Pairwise (· < ·)
+    split
+    · unfold insRecovered
+      split
+      · exact rising
+      · rename_i fresh
+        exact ins_rising v globals rising fresh
+    · exact rising
+  | absent => exact rising
+  | failed => exact rising
+
+/-- (b) A found frame that ships is shipped after the read back; nothing else joins the list. -/
+theorem a_found_frame_that_ships_is_shipped (globals : List Nat) (v : Nat) {shipsAt : Nat → Bool}
+    (shipping : shipsAt v = true) : v ∈ recoverGlobals globals v .found shipsAt := by
+  show v ∈ (if shipsAt v then insRecovered v globals else globals)
+  rw [if_pos shipping]
+  unfold insRecovered
+  split
+  · assumption
+  · exact (mem_ins v globals v).mpr (Or.inl rfl)
+
+theorem a_read_back_adds_only_its_own_shipping_frame (globals : List Nat) (v x : Nat) (r : ReadBack)
+    (shipsAt : Nat → Bool) (hx : x ∈ recoverGlobals globals v r shipsAt) : x ∈ globals ∨ (x = v ∧ shipsAt v = true ∧
+      r = .found) := by
+  cases r with
+  | found =>
+    have hx' : x ∈ (if shipsAt v then insRecovered v globals else globals) := hx
+    split at hx'
+    · rename_i shipping
+      unfold insRecovered at hx'
+      split at hx'
+      · exact Or.inl hx'
+      · rcases (mem_ins v globals x).mp hx' with rfl | h
+        · exact Or.inr ⟨rfl, shipping, rfl⟩
+        · exact Or.inl h
+    · exact Or.inl hx'
+  | absent => exact Or.inl hx
+  | failed => exact Or.inl hx
+
+/-- (c) `settle_begun`: a begun record whose append was lost leaves `begun` at once, so it defers none of home's own
+batches, while the gate is left as it is. -/
+def settleBegun (begun vs : List Nat) : List Nat := begun.filter (fun b => decide (b ∉ vs))
+
+theorem a_lost_begun_record_stops_deferring_at_once {begun vs : List Nat} {v : Nat} (hv : v ∈ vs) :
+    v ∉ settleBegun begun vs := by
+  intro h
+  exact of_decide_eq_true (List.mem_filter.mp h).2 hv
 
 /-! ## Controls -/
 
@@ -523,6 +730,35 @@ def liveAppliesGatingOnly (effects : List Eff) : List Eff := if shipsGatingOnly 
 theorem shipping_only_what_gates_disagrees_on_a_retention_only_record :
     liveAppliesGatingOnly [.retention] = [] ∧ replayFolds [.retention] = [.retention] ∧
       liveApplies [.retention] = [.retention] := by
+  decide
+
+/-- Mutation: the `Err` arm settles the lost version (`settle_home` for `settle_begun`), the behaviour before
+1169e281fd. A frame that did land then opens the gate, and a shard is granted above it without receiving it. -/
+def settledLostOpening (outstanding : List Nat) : Event → List Nat
+  | .lost vs => vs
+  | e => settled outstanding e
+
+theorem settling_a_lost_global_grants_a_shard_above_a_frame_that_landed :
+    mayGrant 1 (settle [5] (settledLostOpening [5] (.lost [5]))) = true ∧
+      mayGrant 1 (step ⟨[5], [5]⟩ (.lost [5])).armed = false := by
+  decide
+
+/-- Mutation: a read back never settles (no `settle_home` after recovery): the gate then stays shut for ever. -/
+def settledNeverAfterReadBack (outstanding : List Nat) : Event → List Nat
+  | .readBack _ _ => []
+  | e => settled outstanding e
+
+theorem never_settling_after_a_read_back_shuts_the_gate_for_ever :
+    mayGrant 1 (settle [5] (settledNeverAfterReadBack [] (.readBack 5 .absent))) = false ∧
+      mayGrant 1 (step ⟨[5], []⟩ (.readBack 5 .absent)).armed = true := by
+  decide
+
+/-- Mutation: a found frame is not pushed to the shipped list; a shard then never receives a record that landed. -/
+def recoverGlobalsDropping (globals : List Nat) (v : Nat) (r : ReadBack) (shipsAt : Nat → Bool) : List Nat := globals
+
+theorem dropping_the_push_loses_a_landed_record :
+    recoverGlobalsDropping [2] 5 .found (fun _ => true) = [2] ∧
+      recoverGlobals [2] 5 .found (fun _ => true) = [2, 5] := by
   decide
 
 /-- Mutation: a resumed home ships every frame of home's. -/
