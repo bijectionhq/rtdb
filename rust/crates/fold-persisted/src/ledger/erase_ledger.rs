@@ -111,19 +111,6 @@ pub fn prefixes(domain: &str, issuer: Uuid) -> [String; 5] {
         predicates(domain, issuer), resolved(domain, issuer), punctured_prefix(domain, issuer)]
 }
 
-/// Every prefix an adapter erase records beside `issuer`'s ledger in `domain`, swept at disposal.
-pub fn adapter_prefixes(domain: &str, issuer: Uuid) -> [String; 6] {
-    let issuer = issuer.simple();
-    [
-        format!("data/{domain}/erase-ledger/selectors/{issuer}"),
-        format!("data/{domain}/erase-ledger/selections/{issuer}"),
-        format!("data/{domain}/erase-ledger/frames/{issuer}"),
-        format!("data/{domain}/erase-ledger/seals/{issuer}"),
-        format!("data/{domain}/erase-ledger/attempts/{issuer}"),
-        format!("data/{domain}/erase-ledger/settled/{issuer}"),
-    ]
-}
-
 /// Passive: one read's re-read of its ancestors' masking past the marks its lineage erasures were read under. Each
 /// call reads every ancestor's mark once afresh and re-reads only the ledgers whose mark moved.
 pub struct AncestorRemask {

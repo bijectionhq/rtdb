@@ -113,12 +113,11 @@ impl<'a> EraseProgressRecords<'a> {
         format!("data/{domain}/erase-progress/{}", issuer.simple())
     }
 
-    /// Every prefix `issuer`'s erase ledger, erase progress, and adapter-erase records live under in `domain`,
-    /// swept by disposal once no descendant reads it.
+    /// Every prefix `issuer`'s erase ledger and erase progress live under in `domain`, swept by disposal once no
+    /// descendant reads it.
     pub(crate) fn disposal_prefixes(domain: &str, issuer: Uuid) -> Vec<String> {
         let mut prefixes = Vec::from(erase_ledger::prefixes(domain, issuer));
         prefixes.push(Self::issuer_prefix(domain, issuer));
-        prefixes.extend(erase_ledger::adapter_prefixes(domain, issuer));
         prefixes
     }
 
@@ -285,6 +284,14 @@ mod tests {
             EraseUploads::new(Arc::clone(raw) as Arc<dyn ObjectStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)
+    }
+
+    #[test]
+    fn disposal_sweeps_the_erase_ledger_and_erase_progress_prefixes_only() {
+        let issuer = Uuid::from_u128(1);
+        let mut expected = Vec::from(erase_ledger::prefixes("test", issuer));
+        expected.push(EraseProgressRecords::issuer_prefix("test", issuer));
+        assert_eq!(EraseProgressRecords::disposal_prefixes("test", issuer), expected);
     }
 
     #[tokio::test]
