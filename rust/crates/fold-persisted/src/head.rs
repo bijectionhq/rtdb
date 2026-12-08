@@ -28,8 +28,8 @@ use sketches::PublishedSketches;
 /// [`HeadState::make_resident`] for the tables it touches, so writer memory stays bounded by the page cache.
 #[derive(Clone, Debug)]
 pub struct HeadState {
-    pub snapshot: Snapshot,
-    pub catalog: Arc<BoundedCatalog>,
+    snapshot: Snapshot,
+    catalog: Arc<BoundedCatalog>,
     pub meta: Arc<FoldMeta>,
 }
 
