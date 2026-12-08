@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use rtdb_format::census::CensusRegister;
 
-use super::{BindSource, BirthPlan, Born, LifecycleActs, PostSealRecord, SealOp, SealOutcome, SealPlan};
+use super::{BindSource, BirthPlan, Born, LifecycleActs, NameWrite, PostSealRecord, SealOp, SealOutcome, SealPlan};
 use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::decide::LossEvidence;
 use crate::due::{Disposition, DueSet, EndDisposition};
@@ -24,7 +24,7 @@ use crate::lifecycle::desk::{DropScope, LifecycleAct};
 use crate::name::DatabaseName;
 use crate::records::{
     ControlFamily, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, LifecycleOutcome,
-    NamedRecord, TerminalSealEvidenceRecord,
+    NamedRecord, RouteClaim, TerminalSealEvidenceRecord,
 };
 use crate::residency::{Tenancy, TenancyState};
 use crate::standing::{Standing, StandingEvent, TerminalDecision};
@@ -70,7 +70,7 @@ impl LifecycleActs {
                 self.fork(parent, db, &child, cut_position, filter, window).await
             }
             LifecycleAct::DiscardFork { child, order } => self.discard_fork(child, order).await,
-            LifecycleAct::Drop { db, record, scope, .. } => self.drop_database(db, record, scope).await,
+            LifecycleAct::Drop { name, db, record, scope } => self.drop_database(db, &name, record, scope).await,
             LifecycleAct::Restore { db, target_position, keep_as, window, .. } => {
                 self.restore(db, target_position, keep_as, window).await
             }
@@ -83,7 +83,8 @@ impl LifecycleActs {
                 self.resume(db, expected_head, serving).await
             }
             LifecycleAct::MovePool { db, to_pool, .. } => self.move_out(db, to_pool).await,
-            LifecycleAct::Adopt { db, from_pool, .. } => self.adopt(db, from_pool).await,
+            LifecycleAct::Adopt { name, db, from_pool } => self.adopt(db, &name, from_pool).await,
+            LifecycleAct::MarkMoved { name, db, to_pool } => self.mark_moved(db, &name, to_pool).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
             LifecycleAct::BindSource { db, retry_key, source, cursor, .. } => {
@@ -92,8 +93,8 @@ impl LifecycleActs {
             LifecycleAct::UnbindSource { db, retry_key, .. } => self.unbind_source(db, retry_key).await,
             LifecycleAct::ClearQuarantine { db, .. } => self.clear_quarantine(db).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
-            LifecycleAct::DeclareLost { db, successor, window, evidence, .. } => {
-                self.declare_lost(db, successor, window, evidence).await
+            LifecycleAct::DeclareLost { name, db, successor, window, evidence } => {
+                self.declare_lost(db, &name, successor, window, evidence).await
             }
         }
     }
@@ -107,8 +108,9 @@ impl LifecycleActs {
     }
 
     /// Births `db` under its turn, binds `source` on its own writer before its name binds, writes
-    /// `records` create-only, then the exact report of the `Cold` birth and hygiene. There is no
-    /// cover: nothing stood before a birth.
+    /// its birth binding create-only and binds its pool name, claiming the route, then the exact
+    /// report of the `Cold` birth and hygiene. There is no cover: nothing stood before a birth. A
+    /// declared loss's successor takes the lost database's name only once the loss is sealed.
     async fn execute_birth(&self, db: Db, plan: BirthPlan, named: NamedRecord, source: Option<SourceDeclaration>) -> Result<Born> {
         let born = {
             let tenancy = self.residency.tenancy(db);
@@ -127,6 +129,7 @@ impl LifecycleActs {
         named: NamedRecord,
         source: Option<SourceDeclaration>,
     ) -> Result<Born> {
+        let takes_name = !matches!(plan, BirthPlan::LossSuccessor { .. });
         let born = self.heads.birth(db, plan).await?;
         if let Some(source) = source {
             // The born database's own writer binds it under its id, seated for the binding and parked after:
@@ -144,6 +147,9 @@ impl LifecycleActs {
                     return Err(birth_conflict(db));
                 }
             }
+        }
+        if takes_name {
+            self.records.bind_name(&self.cell, &self.pool, &named.name, db, RouteClaim::Claim).await?;
         }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
         self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(born.version, born.lsn), &exact).await?;
@@ -261,13 +267,17 @@ impl LifecycleActs {
     }
 
     /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
-    /// report, and records the drop evidence after the seal. A quarantined database is dropped only
-    /// in [`DropScope::EvenQuarantined`].
-    pub async fn drop_database(&self, db: Db, record: DropRecord, scope: DropScope) -> Result<LifecycleOutcome> {
+    /// report, and records the drop evidence and `Dropped` name after the seal. A quarantined
+    /// database is dropped only in [`DropScope::EvenQuarantined`].
+    pub async fn drop_database(&self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope) -> Result<LifecycleOutcome> {
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        let records = vec![
+            PostSealRecord::DropEvidence(record),
+            PostSealRecord::Name(NameWrite::Drop { name: name.clone(), db }),
+        ];
         if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {
-            self.finish_standing_seal(db, version, end_position, &dropped, vec![PostSealRecord::DropEvidence(record)]).await?;
+            self.finish_standing_seal(db, version, end_position, &dropped, records).await?;
             return Ok(LifecycleOutcome::Dropped { database: db, end_position });
         }
         if current.is_quarantined() && scope == DropScope::Ordinary {
@@ -283,7 +293,7 @@ impl LifecycleActs {
             version + 1,
             lsn,
         );
-        match self.execute_seal_plan(db, plan, vec![PostSealRecord::DropEvidence(record)]).await? {
+        match self.execute_seal_plan(db, plan, records).await? {
             SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: lsn }),
             SealOutcome::Equivocated(_) => Err(quarantined_during("drop")),
         }
@@ -335,30 +345,33 @@ impl LifecycleActs {
     }
 
     /// Declared loss: waits the non-zero quiet window, births the successor from the lost
-    /// database's newest durable root, then seals `End{Lost{successor}}`.
+    /// database's newest durable root, then seals `End{Lost{successor}}`; `name` passes from the
+    /// lost database to the successor after the seal.
     pub async fn declare_lost(
         &self,
         db: Db,
+        name: &DatabaseName,
         successor: (DatabaseName, Db),
         window: Duration,
         evidence: LossEvidence,
     ) -> Result<LifecycleOutcome> {
-        let (name, successor) = successor;
+        let (successor_name, successor) = successor;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        let records = vec![PostSealRecord::Name(NameWrite::Succeed { name: name.clone(), lost: db, successor })];
         if let Standing::Ended(TerminalDecision::Lost { successor: sealed, end_position }) = &current {
             if *sealed != successor.0 {
                 return Err(ended(db));
             }
             let born = self.heads.birth(successor, BirthPlan::LossSuccessor { lost: db, window }).await?;
-            self.finish_standing_seal(db, version, *end_position, &after, Vec::new()).await?;
+            self.finish_standing_seal(db, version, *end_position, &after, records).await?;
             return Ok(LifecycleOutcome::Lost { database: db, successor, end_position: *end_position, birth_bytes: born.birth_bytes });
         }
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
         self.records.require_rebuildable(&self.cell, db).await?;
         self.heads.await_quiet(db).await?;
-        let named = NamedRecord { succeeds: Some(db), ..NamedRecord::new(name.as_str()) };
+        let named = NamedRecord { succeeds: Some(db), ..NamedRecord::new(successor_name.as_str()) };
         let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window }, named, None).await?;
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
         let plan = SealPlan::bracketed(
@@ -368,7 +381,7 @@ impl LifecycleActs {
             version + 1,
             lsn,
         );
-        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+        match self.execute_seal_plan(db, plan, records).await? {
             SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Lost {
                 database: db,
                 successor,
@@ -446,8 +459,9 @@ impl LifecycleActs {
 
     /// Pool move, destination side: adopts the head the source ended, carrying the source's
     /// `Live` standing stepped through `PoolMove` (a suspension keeps its identity), bracketed by
-    /// both reports of the destination's derivation.
-    pub async fn adopt(&self, db: Db, from_pool: Pool) -> Result<LifecycleOutcome> {
+    /// both reports of the destination's derivation, and binds `name` here after the seal. The
+    /// route still names `from_pool`: the desk moves it once this name binds.
+    pub async fn adopt(&self, db: Db, name: &DatabaseName, from_pool: Pool) -> Result<LifecycleOutcome> {
         let (version, lsn, _) = self.heads.read_standing(db).await?;
         let carried = self.heads.moved_standing(db, &from_pool).await?;
         let next_standing = carried
@@ -461,12 +475,32 @@ impl LifecycleActs {
             version + 1,
             lsn,
         );
-        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+        let records = vec![PostSealRecord::Name(NameWrite::Bind { name: name.clone(), db, route: RouteClaim::Keep })];
+        match self.execute_seal_plan(db, plan, records).await? {
             SealOutcome::Sealed { lsn, .. } => {
                 Ok(LifecycleOutcome::Moved { database: db, to_pool: self.pool.clone(), end_position: lsn })
             }
             SealOutcome::Equivocated(_) => Err(quarantined_during("pool adopt")),
         }
+    }
+
+    /// Pool move, source side, last step: once the route names `to_pool`, `name`'s
+    /// `Bound{db} → Moved{db, to_pool}` here. Only a database this pool ended by moving it to
+    /// `to_pool` is marked; a retry finds the name moved.
+    pub async fn mark_moved(&self, db: Db, name: &DatabaseName, to_pool: Pool) -> Result<LifecycleOutcome> {
+        let (_, _, current) = self.heads.read_standing(db).await?;
+        let Standing::Ended(TerminalDecision::Moved { to_pool: moved, end_position }) = current else {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/move",
+                format!("{db} has not been moved out of {}", self.pool),
+            ));
+        };
+        if moved != to_pool.as_str() {
+            return Err(ended(db));
+        }
+        self.records.mark_name_moved(&self.pool, name.as_str(), &to_pool).await?;
+        Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position })
     }
 
     /// Idle park of a held database: the plan writes both cover and exact (its cover equals its

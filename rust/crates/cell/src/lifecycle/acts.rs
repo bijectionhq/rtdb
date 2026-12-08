@@ -6,7 +6,7 @@
 //! 1. Cover report (before seal, omitted only when cover adds nothing)
 //! 2. Seal / `Standing` head-annex CAS under the database's single [`Tenancy`] turn
 //!    (equivocation aborts before an `End` seal and records quarantine in `Standing` + evidence)
-//! 3. Create-only record writes (quarantine evidence, terminal-seal evidence, drop record, binding)
+//! 3. Record writes (quarantine evidence, terminal-seal evidence, drop record, birth binding, the pool name)
 //! 4. Exact report (ALWAYS before returning the outcome so it precedes the request's receipt)
 //! 5. Hygiene steps (propagating all read errors; I05-07, I05-08).
 
@@ -22,8 +22,9 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
 
 use crate::due::{Disposition, DueReporter, DueSet, ReportPosition};
+use crate::name::DatabaseName;
 use crate::records::{
-    ControlFamily, ControlRecords, DropRecord, ForkDiscard, LifecycleOutcome, QuarantineEvidenceRecord,
+    ControlFamily, ControlRecords, DropRecord, ForkDiscard, LifecycleOutcome, QuarantineEvidenceRecord, RouteClaim,
     TerminalSealEvidenceRecord,
 };
 use crate::decide::{LossEvidence, Place};
@@ -166,6 +167,21 @@ pub enum PostSealRecord {
     DropEvidence(DropRecord),
     TerminalSealEvidence(TerminalSealEvidenceRecord),
     QuarantineEvidence(QuarantineEvidenceRecord),
+    /// What the seal makes of the pool name: written after the seal, so a name never binds a database before its
+    /// birth or past its `End`.
+    Name(NameWrite),
+}
+
+/// A pool name transition a plan writes after its seal (Pass C §3.1, §3.2); each is idempotent against the name it
+/// finds, so a retried plan finishes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NameWrite {
+    /// `name` binds `db`, born or adopted here: a birth claims the route, an adopt keeps it until the move moves it.
+    Bind { name: DatabaseName, db: Db, route: RouteClaim },
+    /// `Bound{db} → Dropped{db}`: the drop's `End` stands.
+    Drop { name: DatabaseName, db: Db },
+    /// `Bound{lost} → Bound{successor}`: the declared loss's `End` stands.
+    Succeed { name: DatabaseName, lost: Db, successor: Db },
 }
 
 /// Result of attempting a seal against [`HeadAuthority`].
@@ -350,9 +366,22 @@ impl LifecycleActs {
                     let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
                     let _ = self.records.quarantine_evidence().create(&key, &ev).await?;
                 }
+                PostSealRecord::Name(write) => self.write_name(write).await?,
             }
         }
         Ok(())
+    }
+
+    async fn write_name(&self, write: NameWrite) -> Result<()> {
+        match write {
+            NameWrite::Bind { name, db, route } => {
+                self.records.bind_name(&self.cell, &self.pool, name.as_str(), db, route).await
+            }
+            NameWrite::Drop { name, db } => self.records.drop_name(&self.pool, name.as_str(), db).await,
+            NameWrite::Succeed { name, lost, successor } => {
+                self.records.succeed_name(&self.cell, &self.pool, name.as_str(), lost, successor).await
+            }
+        }
     }
 
     /// Amendment 8 suspension act: transitions `Standing` -> `Suspending` -> `Suspended`, releases
@@ -932,6 +961,9 @@ mod tests {
         );
         assert_eq!(*trace.events.lock(), vec![format!("birth:{db}"), "exact:v1".into(), "hygiene".into()]);
         assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().name, "orders");
+        assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
+        let route = records.read_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
+        assert_eq!((route.pool, route.claimant), (Pool::new("p1"), Some(db)), "a birth claims the name's route");
         assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
         trace.events.lock().clear();
@@ -941,6 +973,13 @@ mod tests {
 
         let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None }).await.unwrap_err();
         assert_eq!(other.code, crate::decide::CLAIMED_ID_TAKEN);
+
+        let taken = acts
+            .act(LifecycleAct::Create { name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None })
+            .await
+            .unwrap_err();
+        assert_eq!(taken.code, "rtdb/name-taken", "a name another database holds is never rebound by a birth");
+        assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
     }
 
     #[tokio::test]
@@ -1077,6 +1116,7 @@ mod tests {
         );
         let bound = records.binding(&Cell::new("c1"), kept).await.unwrap().unwrap();
         assert_eq!(bound.fork_source.map(|source| (source.parent, source.cut.position)), Some((parent, 10)));
+        assert_eq!(records.name(&Pool::new("p1"), "orders-before").await.unwrap().unwrap().value.serving(), Some(kept));
         assert!(matches!(trace.births.lock()[0].1, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p == parent));
 
         let past = acts
@@ -1091,6 +1131,7 @@ mod tests {
         let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let db = Db(Uuid::from_u128(40));
         let record = DropRecord { unreadable_by_micros: 77, origin: crate::records::DropOrigin::default() };
+        records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
 
         let dropped = acts
             .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary })
@@ -1099,11 +1140,13 @@ mod tests {
         assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10 });
         assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
         assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), Some(record.clone()));
+        assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value, crate::records::NameRecord::Dropped { db });
 
         trace.events.lock().clear();
         let retried = acts.act(LifecycleAct::Drop { name: name("orders"), db, record, scope: DropScope::Ordinary }).await.unwrap();
         assert_eq!(retried, dropped);
         assert_eq!(*trace.events.lock(), vec!["exact:v5", "hygiene"], "a retry seals nothing and only finishes");
+        assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value, crate::records::NameRecord::Dropped { db });
     }
 
     #[tokio::test]
@@ -1167,8 +1210,11 @@ mod tests {
     #[tokio::test]
     async fn a_pool_move_ends_the_source_with_nothing_owed_and_the_destination_keeps_the_suspension_identity() {
         let id = SuspensionId { database_id: Uuid::from_u128(60), writer_epoch: 4, retry_key: b"move".to_vec() };
-        let (source_trace, source, _, _) = harness((4, 10, Standing::default()));
+        let (source_trace, source, source_records, _) = harness((4, 10, Standing::default()));
         let db = Db(id.database_id);
+        source_records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
+        let early = source.act(LifecycleAct::MarkMoved { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap_err();
+        assert_eq!(early.code, "rtdb.multi/move", "a name says Moved only once its database moved");
         source.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
         let suspended = source_trace.standing.lock().2.clone();
         source_trace.events.lock().clear();
@@ -1179,10 +1225,28 @@ mod tests {
         source_trace.events.lock().clear();
         assert_eq!(source.act(LifecycleAct::MovePool { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap(), moved);
         assert_eq!(*source_trace.events.lock(), vec!["exact:v6", "hygiene"]);
+        assert_eq!(
+            source_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(),
+            Some(db),
+            "the source's name binds the database until the route moves"
+        );
+        let marked = source.act(LifecycleAct::MarkMoved { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap();
+        assert_eq!(marked, moved);
+        assert_eq!(
+            source_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value,
+            crate::records::NameRecord::Moved { db, pool: Pool::new("p2") }
+        );
+        let elsewhere = source.act(LifecycleAct::MarkMoved { name: name("orders"), db, to_pool: Pool::new("p3") }).await.unwrap_err();
+        assert_eq!(elsewhere.code, "rtdb.multi/standing-state");
 
-        let (destination_trace, destination, _, _) = harness((0, 10, Standing::default()));
+        let (destination_trace, destination, destination_records, _) = harness((0, 10, Standing::default()));
         *destination_trace.carried.lock() = suspended;
         destination.act(LifecycleAct::Adopt { name: name("orders"), db, from_pool: Pool::new("p1") }).await.unwrap();
+        assert_eq!(destination_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
+        assert!(
+            destination_records.read_route(&Cell::new("c1"), "orders").await.unwrap().is_none(),
+            "an adopt leaves the route to the move"
+        );
         let Standing::Live { service: Service::Suspended { identity, .. }, .. } = destination_trace.standing.lock().2.clone() else {
             panic!("a suspended database stays suspended across a pool move");
         };
@@ -1194,6 +1258,7 @@ mod tests {
         let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let lost = Db(Uuid::from_u128(70));
         let successor = Db(Uuid::from_u128(71));
+        records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", lost, RouteClaim::Claim).await.unwrap();
 
         let outcome = acts
             .act(LifecycleAct::DeclareLost {
@@ -1216,6 +1281,13 @@ mod tests {
         assert_eq!(events[1], format!("birth:{successor}"));
         assert!(events.iter().position(|event| event == "lost:v5") > events.iter().position(|event| *event == format!("birth:{successor}")));
         assert_eq!(records.binding(&Cell::new("c1"), successor).await.unwrap().unwrap().succeeds, Some(lost));
+        assert_eq!(
+            records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(),
+            Some(successor),
+            "the name passes to the successor once the loss is sealed"
+        );
+        let route = records.read_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
+        assert_eq!(route.claimant, Some(lost), "the successor's birth claims no route");
     }
 
     #[tokio::test]

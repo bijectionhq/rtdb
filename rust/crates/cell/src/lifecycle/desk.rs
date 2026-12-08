@@ -442,8 +442,10 @@ pub enum LifecycleAct {
     Resume { name: DatabaseName, db: Db, expected_head: ExpectedHead },
     /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
     MovePool { name: DatabaseName, db: Db, to_pool: Pool },
-    /// The destination pool's half of a pool move: adopt what `from_pool` ended.
+    /// The destination pool's half of a pool move: adopt what `from_pool` ended and bind `name` there.
     Adopt { name: DatabaseName, db: Db, from_pool: Pool },
+    /// The source pool's last step of a pool move, once the route names `to_pool`: its name says `Moved{to_pool}`.
+    MarkMoved { name: DatabaseName, db: Db, to_pool: Pool },
     EditHistoryWindow { name: DatabaseName, db: Db, window: Duration },
     ClearQuarantine { name: DatabaseName, db: Db },
     SealTerminal { name: DatabaseName, db: Db, evidence: TerminalSealEvidenceRecord },
@@ -734,9 +736,11 @@ impl LifecycleDesk {
 }
 
 impl LifecycleDesk {
-    /// Sends `act` to the node holding `pool`. A pool move is two acts: the source seals
-    /// `End{Moved}`, then the destination adopts it; a retry re-drives both, each idempotent
-    /// against the head it finds.
+    /// Sends `act` to the node holding `pool`. A pool move is three acts and a route write: the
+    /// source seals `End{Moved}`, the destination adopts it and binds the name, the route moves
+    /// to the destination, and only then does the source's name say `Moved`, so a reader the old
+    /// route sends to the source still finds the name bound. A retry re-drives every step, each
+    /// idempotent against what it finds.
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
         let LifecycleAct::MovePool { name, db, to_pool } = act else {
             return self.dispatcher.dispatch(pool, act).await;
@@ -748,7 +752,16 @@ impl LifecycleDesk {
         if !matches!(&moved, LifecycleOutcome::Moved { to_pool: moved_to, .. } if *moved_to == to_pool) {
             return Ok(moved);
         }
-        self.dispatcher.dispatch(&to_pool, LifecycleAct::Adopt { name, db, from_pool: pool.clone() }).await
+        let adopted = self
+            .dispatcher
+            .dispatch(&to_pool, LifecycleAct::Adopt { name: name.clone(), db, from_pool: pool.clone() })
+            .await?;
+        if !matches!(&adopted, LifecycleOutcome::Moved { to_pool: adopted_in, .. } if *adopted_in == to_pool) {
+            return Ok(adopted);
+        }
+        self.records.move_route(&self.cell, name.as_str(), pool, &to_pool, db).await?;
+        self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool }).await?;
+        Ok(adopted)
     }
 }
 
@@ -1043,7 +1056,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_pool_move_dispatches_the_source_end_then_the_destination_adopt_and_records_one_receipt() {
-        struct MoveDispatcher(parking_lot::Mutex<Vec<(Pool, LifecycleAct)>>);
+        struct MoveDispatcher(parking_lot::Mutex<Vec<(Pool, LifecycleAct)>>, ControlRecords);
         #[async_trait]
         impl ActDispatcher for MoveDispatcher {
             async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
@@ -1052,8 +1065,15 @@ mod tests {
                     LifecycleAct::MovePool { db, to_pool, .. } => {
                         Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 10 })
                     }
-                    LifecycleAct::Adopt { db, .. } => {
+                    LifecycleAct::Adopt { name, db, .. } => {
+                        self.1.bind_name(&Cell::new("c1"), pool, name.as_str(), db, crate::records::RouteClaim::Keep).await?;
                         Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 10 })
+                    }
+                    LifecycleAct::MarkMoved { name, db, to_pool } => {
+                        let route = self.1.read_route(&Cell::new("c1"), name.as_str()).await?.unwrap();
+                        assert_eq!(route.value.pool, to_pool, "the source's name says Moved only once the route moved");
+                        self.1.mark_name_moved(pool, name.as_str(), &to_pool).await?;
+                        Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 10 })
                     }
                     other => panic!("unexpected act {other:?}"),
                 }
@@ -1062,9 +1082,10 @@ mod tests {
 
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
-        let dispatcher = Arc::new(MoveDispatcher(parking_lot::Mutex::new(Vec::new())));
-        let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
+        let dispatcher = Arc::new(MoveDispatcher(parking_lot::Mutex::new(Vec::new()), records.clone()));
+        let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
         let db = Db(Uuid::from_u128(5));
+        records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, crate::records::RouteClaim::Claim).await.unwrap();
         let request = LifecycleRequest::MovePool {
             name: DatabaseName::parse("orders").unwrap(),
             from_pool: Pool::new("p1"),
@@ -1076,11 +1097,18 @@ mod tests {
 
         assert_eq!(outcome, LifecycleOutcome::Moved { database: db, to_pool: Pool::new("p2"), end_position: 10 });
         let sent = dispatcher.0.lock().clone();
-        assert_eq!(sent.len(), 2);
+        assert_eq!(sent.len(), 3);
         assert_eq!(sent[0].0, Pool::new("p1"));
         assert!(matches!(&sent[0].1, LifecycleAct::MovePool { to_pool, .. } if *to_pool == Pool::new("p2")));
         assert_eq!(sent[1].0, Pool::new("p2"));
         assert!(matches!(&sent[1].1, LifecycleAct::Adopt { from_pool, .. } if *from_pool == Pool::new("p1")));
+        assert_eq!(sent[2].0, Pool::new("p1"));
+        assert!(matches!(&sent[2].1, LifecycleAct::MarkMoved { to_pool, .. } if *to_pool == Pool::new("p2")));
+        assert_eq!(records.read_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value.pool, Pool::new("p2"));
+        assert_eq!(
+            records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value,
+            crate::records::NameRecord::Moved { db, pool: Pool::new("p2") }
+        );
     }
 
     #[test]
