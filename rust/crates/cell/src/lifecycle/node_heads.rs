@@ -1,0 +1,199 @@
+//! The node's [`HeadAuthority`]: the head-register half [`PoolHeads`] composed with the writer-bound half
+//! [`Seats`] (Pass C §3.2, §4 `seam` row: "one injected storage port stays").
+//!
+//! Each [`SealOp`] goes to the half that owns it. A seal that ends or restores a head this node holds `Hot`
+//! parks it first through [`Seats`], then seals from the parked version, so an `End` or a restore always seals a
+//! `Cold` head; a `Standing` the seal carries is then committed by the annex CAS on the head it left.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use rtdb_effects::Monotonic;
+use rtdb_store::register::{Db, Pool};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+
+use super::acts::{BirthPlan, Born, HeadAuthority, SealOp, SealOutcome};
+use super::pool_heads::PoolHeads;
+use super::seats::{Rolled, Seats};
+use crate::PoolLogs;
+use crate::decide::Place;
+use crate::due::{Disposition, DueSet};
+use crate::records::ForkDiscard;
+use crate::standing::{Standing, TerminalDecision};
+
+/// The node's one injected head port: [`PoolHeads`] and [`Seats`].
+pub struct NodeHeads {
+    heads: PoolHeads,
+    seats: Arc<Seats>,
+    pools: Arc<dyn PoolLogs>,
+    monotonic: Arc<dyn Monotonic>,
+}
+
+impl NodeHeads {
+    pub fn new(heads: PoolHeads, seats: Arc<Seats>, pools: Arc<dyn PoolLogs>, monotonic: Arc<dyn Monotonic>) -> Self {
+        Self { heads, seats, pools, monotonic }
+    }
+
+    pub fn seats(&self) -> &Arc<Seats> { &self.seats }
+
+    /// The version of `db`'s head once any `Hot{me}` head this node holds is parked: a seal that ends or
+    /// restores always seals a `Cold` head. A head another node writes is not this node's to seal.
+    async fn parked_version(&self, db: Db, expected_version: u64) -> Result<u64> {
+        match self.seats.locate(db).await? {
+            Some((version, Place::Here)) if version == expected_version => Ok(self.seats.park(db).await?.version.0),
+            Some((_, Place::Writer(_))) => Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD,
+                format!("{db}: another node writes it; its writer acts on it"))),
+            _ => Ok(expected_version),
+        }
+    }
+
+    /// Commits `next` on the head a seal left at `outcome`, unless it already carries it.
+    async fn with_standing(&self, db: Db, outcome: SealOutcome, next: &Standing) -> Result<SealOutcome> {
+        let SealOutcome::Sealed { version, .. } = outcome else { return Ok(outcome) };
+        let (_, _, current) = self.heads.read_standing(db).await?;
+        if current == *next {
+            return Ok(outcome);
+        }
+        self.heads.commit_standing(db, version, next).await
+    }
+}
+
+#[async_trait]
+impl HeadAuthority for NodeHeads {
+    async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)> {
+        self.heads.read_standing(db).await
+    }
+
+    async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
+        self.seats.locate(db).await
+    }
+
+    async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
+        match op {
+            SealOp::CommitStanding { expected_version, next_standing } => {
+                self.heads.commit_standing(db, expected_version, &next_standing).await
+            }
+            SealOp::Seat { expected_version, writer_epoch, next_standing } => {
+                self.seats.seat(db, expected_version, writer_epoch, &next_standing).await
+            }
+            SealOp::Park { expected_version, next_standing } => {
+                let parked = match self.seats.locate(db).await? {
+                    Some((version, Place::Here)) if version == expected_version => self.seats.park(db).await?,
+                    Some((version, _)) => {
+                        return Err(Anomaly::new(AnomalyCategory::Conflict, rtdb_value::error::HEAD_MOVED,
+                            format!("{db}: a park expected version {expected_version} of a head this node writes, found {version}")));
+                    }
+                    None => return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-database", format!("{db} does not exist"))),
+                };
+                let outcome = SealOutcome::Sealed {
+                    version: parked.version.0,
+                    lsn: parked.value.recorded().0,
+                    writer_epoch: self.heads.read(db).await?.map_or(0, |committed| committed.writer_epoch),
+                };
+                self.with_standing(db, outcome, &next_standing).await
+            }
+            SealOp::End { expected_version, decision } => {
+                let version = self.parked_version(db, expected_version).await?;
+                // A held head parks first: the end seals at the position the park recorded.
+                let decision = if version == expected_version {
+                    decision
+                } else {
+                    let (_, position, _) = self.heads.read_standing(db).await?;
+                    retarget(decision, position)
+                };
+                self.heads.end_parked(db, version, &decision).await
+            }
+            SealOp::Restore { expected_version, target_position, next_standing } => {
+                let version = self.parked_version(db, expected_version).await?;
+                let restored = self.seats.restore(db, version, target_position).await?;
+                self.with_standing(db, restored, &next_standing).await
+            }
+            SealOp::Adopt { from_pool, next_standing } => {
+                let adopted = self.seats.adopt(db, &from_pool, self.pools.as_ref()).await?;
+                self.with_standing(db, adopted, &next_standing).await
+            }
+            SealOp::DeclareLost { expected_version, successor, evidence, .. } => {
+                self.seats.declare_lost(db, expected_version, successor, &evidence).await
+            }
+        }
+    }
+
+    async fn roll(&self, db: Db) -> Result<Rolled> {
+        self.seats.roll(db).await
+    }
+
+    async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born> {
+        self.seats.birth(db, &plan).await
+    }
+
+    async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet> {
+        self.seats.derive(db, disposition).await
+    }
+
+    async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64> {
+        self.seats.append_history_window(db, window).await
+    }
+
+    async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>> {
+        self.heads.retire_unborn(child, order).await
+    }
+
+    /// A declared loss can seal without a fence quorum: one quiet window from the keepers' required limits
+    /// outlasts any segment lease started before the operator's evidence of termination.
+    async fn await_quiet(&self, _db: Db) -> Result<()> {
+        let quiet = self.heads.quiet_window()?;
+        self.monotonic.sleep(quiet.duration()).await;
+        Ok(())
+    }
+
+    async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<Standing> {
+        self.heads.moved_standing(db, from_pool).await
+    }
+
+    async fn run_hygiene(&self, db: Db) -> Result<()> {
+        self.seats.hygiene(db).await
+    }
+
+    async fn release(&self, db: Db) {
+        self.seats.release(db).await;
+    }
+}
+
+/// `decision` at the `end_position` a park recorded, for an end planned against the `Hot` head it replaced.
+fn retarget(decision: TerminalDecision, end_position: u64) -> TerminalDecision {
+    match decision {
+        TerminalDecision::Dropped { .. } => TerminalDecision::Dropped { end_position },
+        TerminalDecision::Sealed { successor, capture_digest, evidence_digest, .. } => {
+            TerminalDecision::Sealed { successor, capture_digest, end_position, evidence_digest }
+        }
+        TerminalDecision::Moved { to_pool, .. } => TerminalDecision::Moved { to_pool, end_position },
+        TerminalDecision::Lost { successor, .. } => TerminalDecision::Lost { successor, end_position },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_end_planned_against_a_held_head_seals_at_the_position_its_park_recorded() {
+        assert_eq!(
+            retarget(TerminalDecision::Dropped { end_position: 4 }, 9),
+            TerminalDecision::Dropped { end_position: 9 }
+        );
+        assert_eq!(
+            retarget(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 4 }, 9),
+            TerminalDecision::Moved { to_pool: "p2".into(), end_position: 9 }
+        );
+        let sealed = TerminalDecision::Sealed {
+            successor: uuid::Uuid::from_u128(2), capture_digest: [1; 32], end_position: 4, evidence_digest: [3; 32],
+        };
+        assert_eq!(
+            retarget(sealed, 9),
+            TerminalDecision::Sealed {
+                successor: uuid::Uuid::from_u128(2), capture_digest: [1; 32], end_position: 9, evidence_digest: [3; 32],
+            }
+        );
+    }
+}

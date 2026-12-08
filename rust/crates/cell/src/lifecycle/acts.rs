@@ -24,7 +24,8 @@ use crate::records::{
     ControlFamily, ControlRecords, DropRecord, ForkDiscard, LifecycleOutcome, QuarantineEvidenceRecord,
     TerminalSealEvidenceRecord,
 };
-use crate::decide::LossEvidence;
+use crate::decide::{LossEvidence, Place};
+use crate::lifecycle::seats::Rolled;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use crate::standing::{
     ExpectedHead, Quarantine, Service, Standing, StandingEvent, SuspensionCut, SuspensionId,
@@ -162,6 +163,8 @@ pub enum SealOutcome {
 pub trait HeadAuthority: Send + Sync {
     /// The committed head's version, log position and `Standing`.
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)>;
+    /// The committed head's version and where it is from this node; `None` when `db` does not exist.
+    async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>>;
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;
     /// Births `db` (`Heads::birth` → `Cold`); create-only, so a retry answers the birth that stands.
     async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born>;
@@ -177,11 +180,18 @@ pub trait HeadAuthority: Send + Sync {
     /// The `Live` standing the source pool's head carried when a pool move ended it in `from_pool`.
     async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<Standing>;
     async fn run_hygiene(&self, db: Db) -> Result<()>;
+    /// The held writer's roll ([`Seats::roll`](crate::lifecycle::seats::Seats::roll)).
+    async fn roll(&self, db: Db) -> Result<Rolled>;
+    /// Releases the writer this node holds of `db`, if any, and shuts it down.
+    async fn release(&self, db: Db);
 }
 
 /// Passive executor running pure `decide` / [`SealPlan`] plans under each database's single
 /// [`Tenancy`] turn inside [`Residency`] (Pass C §1.3, §3.2).
 mod verbs;
+mod wake;
+
+pub use wake::{Handed, WAKE_CONTENDED};
 
 pub struct LifecycleActs {
     cell: Cell,
@@ -461,6 +471,7 @@ mod tests {
         quiet_waits: Mutex<usize>,
         derived: Mutex<Vec<(Db, Disposition)>>,
         carried: Mutex<Standing>,
+        place: Mutex<Option<Place>>,
     }
 
     impl DueReporter for Trace {
@@ -489,6 +500,24 @@ mod tests {
     impl HeadAuthority for Trace {
         async fn read_standing(&self, _db: Db) -> Result<(u64, u64, Standing)> {
             Ok(self.standing.lock().clone())
+        }
+
+        async fn locate(&self, _db: Db) -> Result<Option<(u64, Place)>> {
+            let version = self.standing.lock().0;
+            let place = self.place.lock().clone().unwrap_or(Place::Parked {
+                version: logkeeper_contract::HeadVersion(version),
+                root: bytes::Bytes::new(),
+            });
+            Ok(Some((version, place)))
+        }
+
+        async fn roll(&self, _db: Db) -> Result<Rolled> {
+            self.events.lock().push("roll".into());
+            Ok(Rolled::Kept)
+        }
+
+        async fn release(&self, _db: Db) {
+            self.events.lock().push("release".into());
         }
 
         async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
@@ -1011,5 +1040,79 @@ mod tests {
         trace.standing.lock().2 = Standing::Ended(TerminalDecision::Dropped { end_position: 11 });
         let refused = acts.act(LifecycleAct::EditHistoryWindow { name: name("orders"), db, window: Duration::from_secs(60) }).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.multi/standing-state");
+    }
+
+    #[tokio::test]
+    async fn a_wake_seats_at_the_standing_floor_and_reports_the_seat_before_hygiene() {
+        let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(100));
+        let woken = acts.wake(db, false, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
+        assert_eq!(woken, crate::decide::Outcome::Writing { db });
+        assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
+        assert_eq!(*trace.derived.lock(), vec![(db, Disposition::Serving)]);
+    }
+
+    #[tokio::test]
+    async fn a_wake_of_a_head_another_node_writes_redirects_unless_it_fails_over() {
+        let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(101));
+        let other = logkeeper_contract::KeyDigest::from([7; 32]);
+        *trace.place.lock() = Some(Place::Writer(other));
+        let redirected = acts.wake(db, false, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
+        assert_eq!(redirected, crate::decide::Outcome::Redirect { writer: other });
+        assert!(trace.events.lock().is_empty(), "a redirect seals nothing");
+
+        let taken = acts.wake(db, true, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
+        assert_eq!(taken, crate::decide::Outcome::Writing { db });
+        assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
+    }
+
+    #[tokio::test]
+    async fn a_suspended_database_wakes_only_for_erasure() {
+        let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(102));
+        let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"k".to_vec() };
+        acts.suspend(db, id, DueSet::empty()).await.unwrap();
+        trace.events.lock().clear();
+
+        let refused = acts.wake(db, false, crate::lifecycle::seats::SeatKind::Serving).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
+        assert!(trace.events.lock().is_empty(), "a refused wake seals nothing");
+
+        acts.wake(db, false, crate::lifecycle::seats::SeatKind::Erasure).await.unwrap();
+        assert_eq!(*trace.events.lock(), vec!["seat:v6:e1", "exact:v6", "hygiene"]);
+        assert_eq!(trace.derived.lock().last(), Some(&(db, Disposition::Parked)));
+    }
+
+    #[tokio::test]
+    async fn a_wake_whose_seat_report_fails_releases_the_writer_it_seated() {
+        let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(103));
+        *trace.fail_next_exact_report.lock() = true;
+        acts.wake(db, false, crate::lifecycle::seats::SeatKind::Serving).await.unwrap_err();
+        assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact-failed:v5", "release"]);
+    }
+
+    #[tokio::test]
+    async fn a_handoff_seals_only_the_pinned_head_and_otherwise_follows_it() {
+        let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(104));
+        let last_writer = logkeeper_contract::KeyDigest::from([9; 32]);
+        *trace.place.lock() = Some(Place::Writer(last_writer));
+
+        let moved_on = acts.handoff(db, Handed { version: 3, last_writer }).await.unwrap();
+        assert_eq!(moved_on, crate::decide::Outcome::Redirect { writer: last_writer });
+        assert!(trace.events.lock().is_empty());
+
+        let sealed = acts.handoff(db, Handed { version: 4, last_writer }).await.unwrap();
+        assert_eq!(sealed, crate::decide::Outcome::Writing { db });
+        assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
+    }
+
+    #[tokio::test]
+    async fn a_roll_runs_under_the_turn() {
+        let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+        assert_eq!(acts.roll(Db(Uuid::from_u128(105))).await.unwrap(), Rolled::Kept);
+        assert_eq!(*trace.events.lock(), vec!["roll"]);
     }
 }

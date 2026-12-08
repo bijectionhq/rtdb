@@ -1,0 +1,1114 @@
+//! The writer-bound half of the node's [`HeadAuthority`](super::acts::HeadAuthority) (Pass C §3.2, §3.4,
+//! T11a, Amendment 8).
+//!
+//! [`Seats`] owns every act on a database's head that needs this node's writer: sealing `Hot{me}` and opening
+//! the writer under the [`SeatGrant`] built from the sealed [`Standing`], parking a held `Hot` head, the writer's
+//! roll, restoring a parked head, adopting a moved head, declaring a held head lost, births, pass E's `derive`
+//! over committed state and the history-window record. Its sibling [`PoolHeads`](super::pool_heads::PoolHeads)
+//! owns the head register; [`NodeHeads`](super::node_heads::NodeHeads) composes the two.
+//!
+//! The seated writer lives only in the database's [`Tenancy`](crate::residency::Tenancy): a seat swaps it to
+//! `Held{writer}`, a park, a release or a lost roll swaps it to `Released`. Every call here runs under the
+//! database's turn, which [`LifecycleActs`](super::acts::LifecycleActs) holds.
+//!
+//! The writer reads no control register: what it admits is the grant built here from the `Standing` the seat
+//! committed. A quarantined or ended database has no writer, and a suspended one holds only a transient
+//! erase-only seat (Amendment 8).
+
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use logkeeper_contract::{
+    CheckpointEvidence, DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Next, Predecessor, Refusal, RootBasis,
+    SegmentRef, Sealed, Versioned, WriteError, Writer as LogWriter,
+};
+use rtdb_fold_persisted::persisted::history::ForkFrom;
+use rtdb_fold_persisted::placed_roots::{ColdImage as RootImage, ColdRoot, recovery::{ResealRefused, Won}};
+use rtdb_history::lineage::ForkFilter;
+use rtdb_history::lineage::restore::RestoreScopeChange;
+use rtdb_log::fence_backed::FenceBacked;
+use rtdb_log::scoped_head::HeadObservation;
+use rtdb_log::writer_seal::WriterSeal;
+use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error, write_error};
+use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_store::fork_upload::staging::{WritingForkStaging, staging_pending};
+use rtdb_store::register::{Cell, Db, NodeId, Pool};
+use rtdb_store::PutOutcome;
+use rtdb_value::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, AnomalyCategory, HEAD_MOVED, NOT_HELD, Result};
+use rtdb_value::timestamp::Timestamp;
+use rtdb_writer::{Roll, SeatGrant};
+use sha2::{Digest, Sha256};
+
+use super::acts::SealOutcome;
+use crate::database_handle::DatabaseHandle;
+use crate::databases::WriterDatabases;
+use crate::decide::{self, AfterUnknown, Continued, Loss, LossEvidence, Place, Reseal};
+use crate::due::{Disposition, DueSet, EndDisposition};
+use crate::due_queue::{DueKind, DueMarker};
+use crate::fresh::FreshProbes;
+use crate::records::{ControlRecords, ParkedSeal};
+use crate::registers::Registers;
+use crate::residency::{Residency, TenancyState};
+use crate::standing::{Service, Standing};
+
+/// How many times a seal whose outcome is unknown is sent again from a head that did not move.
+const SEAL_ATTEMPTS: usize = 3;
+
+/// How long a fork's staging attempt may take before its due item collects what it left.
+const STAGING_BOUND: Duration = Duration::from_secs(300);
+
+/// A seat refused because the database's `Standing` admits no writer of that kind.
+pub const SEAT_REFUSED: &str = "rtdb.multi/seat-refused";
+
+/// A seat whose seal landed below the epoch the act retires through: the writer could serve nothing.
+pub const SEAT_EPOCH: &str = "rtdb.multi/seat-epoch";
+
+/// What a seat is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeatKind {
+    /// An ordinary serving seat.
+    Serving,
+    /// A transient erase-only seat, for one ordered erase while suspended (Amendment 8).
+    Erasure,
+}
+
+/// The kind of seat a seal under `standing` opens: a suspended database admits only a transient erase-only seat.
+pub fn seat_kind(standing: &Standing) -> SeatKind {
+    if standing.is_suspended() { SeatKind::Erasure } else { SeatKind::Serving }
+}
+
+/// The grant a seat of `kind` opens its writer under, from the `Standing` the seat commits (Pass C §3.4).
+///
+/// An ended or quarantined database has no writer. A suspended one holds no idle seat: it admits only a
+/// transient erase-only seat. A database suspending or resuming retires every epoch through its
+/// `retired_through`.
+pub fn seat_grant(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
+    let Standing::Live { service, quarantine } = standing else {
+        return Err(Anomaly::new(AnomalyCategory::Conflict, SEAT_REFUSED, "An ended database has no writer"));
+    };
+    if quarantine.is_some() {
+        return Err(Anomaly::new(
+            AnomalyCategory::Conflict,
+            rtdb_value::error::WRITER_QUARANTINED,
+            "A quarantined database has no writer until its quarantine is cleared",
+        ));
+    }
+    let retired_through = service.retired_through();
+    match (service, kind) {
+        (Service::Serving { .. } | Service::Resuming { .. }, SeatKind::Serving) => Ok(SeatGrant::Serving { retired_through }),
+        (Service::Suspended { .. }, SeatKind::Serving) => Err(Anomaly::new(
+            AnomalyCategory::Conflict,
+            rtdb_value::error::SUSPENDED,
+            "A suspended database holds no idle seat; only a transient erase-only seat is admitted",
+        )),
+        (_, SeatKind::Erasure) | (Service::Suspending { .. }, SeatKind::Serving) => {
+            Ok(SeatGrant::ErasureOnly { retired_through, scope: None, fence: None })
+        }
+    }
+}
+
+/// What a writer's roll did (SPEC r4 §3.3; storage's `SeatStatus::needs_reseal`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rolled {
+    /// Nothing was due, or nothing is held here.
+    Kept,
+    /// The writer rolled in place, keeping its seat and every append in flight.
+    InPlace,
+    /// The writer was torn down and a fresh writer seated above its fenced segment.
+    Reseated,
+    /// The writer is gone and no writer is held: the head stays `Hot{me}` for the next wake to seal onward.
+    Released,
+}
+
+fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, HEAD_MOVED, format!("{db}'s head moved: {detail}"))
+}
+
+fn not_held(db: Db) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, format!("{db}: this node does not write it"))
+}
+
+fn ended(db: Db) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/standing-state", format!("{db} has ended"))
+}
+
+/// The anomaly a definite refusal of a `Hot` seal answers. A moved or ended head is read again by the act; a
+/// writer the keepers still hear (S1) is not held here.
+pub fn seat_refused(db: Db, refusal: Refusal) -> Anomaly {
+    match refusal {
+        Refusal::HeadMoved { current } => head_moved(db, format!("found version {}", current.version.0)),
+        Refusal::Ended { .. } => head_moved(db, "it ended"),
+        Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced => not_held(db),
+        refusal => log_error(refusal),
+    }
+}
+
+/// The construction parts of [`Seats`].
+pub struct SeatsParts {
+    pub cell: Cell,
+    pub pool: Pool,
+    /// This node's id, as its certificate names it: who armed a due item.
+    pub node: NodeId,
+    /// This node's writer key digest: what a `Hot` head names it by.
+    pub me: KeyDigest,
+    pub own: PoolLog,
+    pub databases: Arc<dyn WriterDatabases>,
+    pub registers: Registers,
+    pub residency: Arc<Residency>,
+}
+
+/// Passive writer-bound authority of one pool node (Pass C §3.2: the acting node owns head authority).
+pub struct Seats {
+    cell: Cell,
+    pool: Pool,
+    node: NodeId,
+    me: KeyDigest,
+    own: PoolLog,
+    databases: Arc<dyn WriterDatabases>,
+    registers: Registers,
+    records: ControlRecords,
+    residency: Arc<Residency>,
+    fresh: FreshProbes,
+}
+
+impl Seats {
+    pub fn new(parts: SeatsParts) -> Self {
+        let SeatsParts { cell, pool, node, me, own, databases, registers, residency } = parts;
+        let fresh = FreshProbes::new(own.clone());
+        let records = registers.control_records();
+        Self { cell, pool, node, me, own, databases, registers, records, residency, fresh }
+    }
+
+    pub fn me(&self) -> KeyDigest { self.me }
+
+    fn log(&self, db: Db) -> DatabaseLog { self.own.database(db.0) }
+
+    /// `db`'s checked head and writer epoch, or `None` before its birth.
+    pub async fn observe(&self, db: Db) -> Result<Option<HeadObservation>> {
+        let log = self.log(db);
+        let observed = match log.observe_head().await {
+            Ok(observed) => observed,
+            Err(Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(log_error(error)),
+        };
+        rtdb_log::checked_head(&log, &observed.head.value)?;
+        Ok(Some(observed))
+    }
+
+    /// `db`'s head version and where it leaves an act of this node.
+    pub async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
+        Ok(self.observe(db).await?.map(|observed| (observed.head.version.0, decide::place(&observed.head, self.me))))
+    }
+
+    /// The writer this node holds for `db`, if it is seated here.
+    pub fn held(&self, db: Db) -> Option<Arc<DatabaseHandle>> {
+        self.residency.get(db).and_then(|tenancy| tenancy.held()).map(|(_, _, writer, _)| writer)
+    }
+
+    /// Ends this node's writing of `db`: the tenancy is `Released`, then the writer shuts down. Called after any
+    /// seal that moved the head away, and after a failed one (the head stays `Hot{me}` and the next wake seals
+    /// it onward).
+    pub async fn release(&self, db: Db) {
+        let Some(tenancy) = self.residency.get(db) else { return };
+        let prior = tenancy.swap_state(TenancyState::Released);
+        self.residency.prune_if_released(db);
+        if let TenancyState::Held { writer, .. } = prior
+            && let Err(error) = writer.shutdown_writer().await
+        {
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "The writer did not shut down cleanly");
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Seat
+
+    /// Seals `db`'s head at `expected_version` to `Hot{me}` and opens its writer under the grant `next_standing`
+    /// admits ([`seat_kind`], [`seat_grant`]), then commits `next_standing` in the annex of the head it sealed. A
+    /// writer already held here answers the committed head: a wake keeps it. The seat refuses an epoch below
+    /// `writer_epoch`, the successor of every retired epoch: such a writer would serve nothing.
+    pub async fn seat(&self, db: Db, expected_version: u64, writer_epoch: u64, next_standing: &Standing) -> Result<SealOutcome> {
+        let kind = seat_kind(next_standing);
+        let grant = seat_grant(next_standing, kind)?;
+        if let Some(writer) = self.held(db) {
+            if !writer.writer().status().handed_off {
+                return self.committed(db).await;
+            }
+            // Storage withdrew it on its own (an adapter handoff whose successor never sealed): seal onward.
+            self.release(db).await;
+        }
+        let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        if current.head.version.0 != expected_version {
+            return Err(head_moved(db, format!("expected version {expected_version}, found {}", current.head.version.0)));
+        }
+        if let Place::Ended { .. } = decide::place(&current.head, self.me) {
+            return Err(ended(db));
+        }
+        let log = self.log(db);
+        // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over
+        // it, and the parking node, which alone cached them, may be gone.
+        if let Head::Cold(..) = &current.head.value {
+            self.databases.storage().parent_roots().remember(log.db.clone(), &current.head.value, self.own.verifier.as_ref());
+        }
+        let loss_birth = match &current.head.value {
+            Head::Cold(image) => loss_birth(db, image)?,
+            _ => None,
+        };
+        let sealed = match self.seal_hot(db, current.head.version, loss_birth).await? {
+            Ok(sealed) => sealed,
+            Err(refusal) => return Err(seat_refused(db, refusal)),
+        };
+        let Sealed::Hot { head: won, writer } = sealed else {
+            return Err(Anomaly::fault("rtdb.multi/seat", "A seat installed a head that is not Hot"));
+        };
+        let seat_version = won.version.0;
+        let serving = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
+        if let Some(report) = serving.writer().take_equivocation().await? {
+            let _ = serving.shutdown_writer().await;
+            return Ok(SealOutcome::Equivocated(report));
+        }
+        let tenancy = self.residency.tenancy(db);
+        tenancy.swap_state(TenancyState::Held {
+            seat_version,
+            grant,
+            writer: Arc::clone(&serving),
+            transient_erase: matches!(kind, SeatKind::Erasure),
+        });
+        let committed = match self.commit_seated_standing(db, next_standing).await {
+            Ok(committed) => committed,
+            Err(error) => {
+                self.release(db).await;
+                return Err(error);
+            }
+        };
+        if let SealOutcome::Sealed { writer_epoch: seated, .. } = &committed
+            && *seated < writer_epoch
+        {
+            self.release(db).await;
+            return Err(Anomaly::fault(SEAT_EPOCH,
+                format!("{db}: the seat landed at writer epoch {seated}, below the retired floor's successor {writer_epoch}")));
+        }
+        Ok(committed)
+    }
+
+    /// The committed head of a database seated here, as a [`SealOutcome`].
+    async fn committed(&self, db: Db) -> Result<SealOutcome> {
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        Ok(SealOutcome::Sealed {
+            version: observed.head.version.0,
+            lsn: observed.head.value.recorded().0,
+            writer_epoch: observed.writer_epoch,
+        })
+    }
+
+    /// Commits `next` in the annex of the `Hot` head this node just sealed, unless it already carries it: an
+    /// annex-only CAS on a `Hot` head keeps the writer epoch (Pass C §3.1, pass L).
+    async fn commit_seated_standing(&self, db: Db, next: &Standing) -> Result<SealOutcome> {
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let control = DatabaseLog::control_annex(&observed.head).map_err(log_error)?;
+        if Standing::decode(&control)? == *next {
+            return Ok(SealOutcome::Sealed {
+                version: observed.head.version.0,
+                lsn: observed.head.value.recorded().0,
+                writer_epoch: observed.writer_epoch,
+            });
+        }
+        let log = self.log(db);
+        let head = log.compare_control_annex(observed.head.clone(), next.encode()?).await.map_err(write_error)?;
+        Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: observed.writer_epoch })
+    }
+
+    /// The `Hot` seal of `db` from `expected`. A seal Logkeeper could not settle is never answered as a refusal
+    /// (API-v1 §5.3): the head is read again; a head still at `expected` is sealed again, any other move answers
+    /// `HeadMoved`, and the next wake seals onward from the observed version, fencing a segment this seal may
+    /// have installed with no capability returned.
+    async fn seal_hot(
+        &self, db: Db, expected: HeadVersion, loss_birth: Option<rtdb_history::lineage::ForkedBirth>,
+    ) -> Result<std::result::Result<Sealed, Refusal>> {
+        let log = self.log(db);
+        let next = Next::Hot { checkpoint: None };
+        for _ in 0..SEAL_ATTEMPTS {
+            match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_birth.clone()).await? {
+                Ok(sealed) => return Ok(Ok(sealed)),
+                Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
+                Err(WriteError::Unknown(unknown)) => {
+                    let observed = log.observe_head().await.map_err(log_error)?;
+                    rtdb_log::checked_head(&log, &observed.head.value)?;
+                    let attempted = if observed.last_seal <= expected { observed.head.version } else { expected };
+                    match decide::after_unknown_seal(&next, attempted, &observed.head) {
+                        AfterUnknown::Retry => {
+                            tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
+                                "A hot seal's outcome was unknown and the head did not move; sealing again");
+                        }
+                        AfterUnknown::Landed => return Ok(Ok(Sealed::Settled(observed.head))),
+                        AfterUnknown::Moved => return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) })),
+                    }
+                }
+            }
+        }
+        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::LOG_UNKNOWN,
+            format!("{db}: the log could not settle a seal's outcome; retry")))
+    }
+
+    /// Opens a writer on the `Hot` head `won` this node's seal installed. A wake opens from the `Cold` head it
+    /// sealed, with no tail; a failover or planned move opens from the newest root object, with the fenced
+    /// segments above it. `writer` is the only capability that appends to the segment `won` names; any refusal
+    /// here drops it, which zeroizes its keys.
+    async fn open(
+        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, grant: SeatGrant,
+    ) -> Result<Arc<DatabaseHandle>> {
+        let Some(segment) = won.value.segment() else {
+            return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
+        };
+        if segment.id != writer.segment().id {
+            return Err(Anomaly::fault("rtdb.multi/open", "The seal's writer does not write the segment its head names"));
+        }
+        rtdb_log::checked_head(&log, &previous)?;
+        // The woken segment continues the parked end and chain.
+        if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &previous
+            && !match &segment.genesis.predecessor {
+                Predecessor::Empty => through.0 == 0,
+                Predecessor::Checkpoint(checkpoint) => checkpoint.through == *through && checkpoint.chain == *chain,
+                Predecessor::Root { through: from, chain: continued, .. } => from == through && continued == chain,
+                Predecessor::Segment { .. } => false,
+            }
+        {
+            return Err(Anomaly::fault("rtdb/root-mismatch", "The woken segment does not continue the parked head's end and chain"));
+        }
+        let won = match previous {
+            cold @ Head::Cold(..) => Won {
+                log, writer, version: won.version,
+                root: RootImage::of_cold_head(&cold).ok_or_else(|| Anomaly::fault("rtdb.multi/open", "A Cold head names no root"))?,
+                tail: Vec::new(),
+            },
+            Head::Hot { .. } => {
+                let buffers = self.databases.storage().buffers();
+                Won::failover(log, writer, buffers.object_store().as_ref(), won).await?
+            }
+            Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/open", "An ended head has no writer to open")),
+        };
+        self.open_won(db, won, grant).await
+    }
+
+    /// Opens a fresh writer of `db` on `won` under `grant`.
+    async fn open_won(&self, db: Db, won: Won, grant: SeatGrant) -> Result<Arc<DatabaseHandle>> {
+        let database = self.databases.writer_database(DatabaseId::from(db.0)).await?;
+        database.read_fresh(self.fresh.of(db)).await?;
+        database.open_writer_with_grant(won, grant).await?;
+        Ok(Arc::new(DatabaseHandle::open(database)))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Roll
+
+    /// The writer's roll, checked on every writer tick and after an append error. A writer whose segment is
+    /// unfenced, due by its lifetime or record count or degraded by a lost member rolls in place. A fenced roll
+    /// never rolls in place: the writer is withdrawn once every append in flight returned, its capability
+    /// reseals the segment onto fresh members (`Withdrawn::reseal`), and a fresh writer opens on the `Won` it
+    /// returns under the same grant. A lost roll releases the writer and never tries again in place.
+    pub async fn roll(&self, db: Db) -> Result<Rolled> {
+        let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
+        let Some((_, grant, serving, transient_erase)) = tenancy.held() else { return Ok(Rolled::Kept) };
+        let status = serving.writer().status();
+        match decide::reseal(status.needs_reseal, status.handed_off) {
+            Reseal::Keep => return Ok(Rolled::Kept),
+            Reseal::Drop => {
+                self.release(db).await;
+                return Ok(Rolled::Released);
+            }
+            Reseal::Reseal => {}
+        }
+        match serving.writer().roll().await? {
+            Roll::InPlace(_) => return Ok(Rolled::InPlace),
+            Roll::NotDue => return Ok(Rolled::Kept),
+            Roll::Lost => {
+                self.release(db).await;
+                return Ok(Rolled::Released);
+            }
+            Roll::Fenced => {}
+        }
+        let withdrawn = serving.writer().withdraw().await;
+        self.release(db).await;
+        // No capability to reseal with (an adapter handoff took it, or an earlier withdrawal): the head stays
+        // `Hot{me}` with no writer here, which the next wake seals onward.
+        let Some(withdrawn) = withdrawn? else { return Ok(Rolled::Released) };
+        let buffers = self.databases.storage().buffers();
+        let store = buffers.object_store();
+        let won = match withdrawn.reseal(store.as_ref()).await {
+            Ok(won) => won,
+            Err(ResealRefused { anomaly, withdrawn: Some(kept) }) => {
+                tracing::warn!(target: "rtdb_multi::cell", %db, code = %anomaly.code,
+                    "A self-seal was refused before any fence; the writer reopens on its segment");
+                let head = kept.log.head().await.map_err(log_error)?;
+                Won::failover(kept.log, kept.writer, store.as_ref(), head).await?
+            }
+            Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),
+        };
+        let seat_version = won.version.0;
+        let serving = self.open_won(db, won, grant).await?;
+        self.residency.tenancy(db).swap_state(TenancyState::Held { seat_version, grant, writer: serving, transient_erase });
+        Ok(Rolled::Reseated)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Park
+
+    /// Park of the `Hot{me}` head this node holds (`Hot{me} → Cold{R′}`): the writer rolls first when it must
+    /// (Logkeeper refuses an expired segment's appends before the tick rolls it), then storage stops, flushes,
+    /// fences and cuts a root exact at the recovered end and seals it. Once the `Cold` head is confirmed the
+    /// parker keeps the exact seal of its cut and drops the segment the `Hot` head named. The writer is released
+    /// whatever the outcome; a failed park leaves the head `Hot{me}` for the next wake to seal onward.
+    pub async fn park(&self, db: Db) -> Result<Versioned<Head>> {
+        if self.held(db).is_none() { return Err(not_held(db)) }
+        if let Rolled::Released = self.roll(db).await? { return Err(not_held(db)) }
+        let serving = self.held(db).ok_or_else(|| not_held(db))?;
+        let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let segment = decide::parked_segment(&before.head.value, self.me);
+        let parked = match serving.writer().park_cold().await {
+            Ok(parked) => parked,
+            Err(error) => match decide::park_refused(&error.code) {
+                decide::ParkRefused::Again => {
+                    // The segment expired under the park: roll onto a fresh segment of this node and park once more.
+                    if !matches!(self.roll(db).await?, Rolled::Reseated | Rolled::InPlace) {
+                        return Err(error);
+                    }
+                    let serving = self.held(db).ok_or_else(|| not_held(db))?;
+                    return self.seal_park(db, &serving, serving.writer().park_cold().await?, segment).await;
+                }
+                decide::ParkRefused::SealOnward | decide::ParkRefused::Fail => {
+                    self.release(db).await;
+                    return Err(error);
+                }
+            },
+        };
+        self.seal_park(db, &serving, parked, segment).await
+    }
+
+    async fn seal_park(
+        &self, db: Db, serving: &DatabaseHandle, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
+    ) -> Result<Versioned<Head>> {
+        // What the park reads of its settled head is never the park's to fail on.
+        let settled = serving.writer().settled_head().await.unwrap_or_else(|error| {
+            tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "A park settled with no frame or seal read");
+            None
+        });
+        let sealed = serving.writer().seal_parked(parked).await;
+        self.release(db).await;
+        let head = sealed?;
+        let through = head.value.recorded().0;
+        if let Some(segment) = &segment {
+            let kept = settled.as_ref().and_then(|(position, _, sealed)| {
+                sealed.as_ref().filter(|seal| {
+                    *position == through && seal.genesis.id() == segment.id && seal.seal.is_some_and(|batch| batch.last.0 == through)
+                })
+            });
+            match kept.cloned().or_else(|| sealed_at_park(segment, &head.value)) {
+                Some(exact) => self.keep_parked_exact(db, head.version.0, &exact).await?,
+                None => keep_parked_fence(&self.registers, &self.cell, &self.log(db), &head, head.version.0).await?,
+            }
+            self.drop_parked_segment(segment, &head).await?;
+        }
+        Ok(head)
+    }
+
+    async fn keep_parked_exact(&self, db: Db, writer_epoch: u64, seal: &WriterSeal) -> Result<()> {
+        let sealed = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A parked seal carries no seal"))?;
+        keep_parked_seal(&self.registers, &self.cell, db, &ParkedSeal::Exact { writer_epoch, sealed }).await
+    }
+
+    /// The parker is the dropper of the segment a park leaves behind (IDEAL §0.1): once the `Cold` head is
+    /// confirmed, Logkeeper's `drop_segment` deletes the segment under the park's own checkpoint as coverage. The
+    /// drop fails closed and its refusal is the park's: the head stays `Cold`, and the next writer drops it.
+    async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned<Head>) -> Result<()> {
+        let Head::Cold(..) = &parked.value else { return Ok(()) };
+        let coverage = parked.value.checkpoint()
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/park-unchecked", "A park from a Hot head carries no checkpoint"))?;
+        let log = self.own.database(log_address::database(segment.db()));
+        let reader = self.databases.reader_database(DatabaseId::from(log.database())).await?;
+        reader.puncture_parked_records(&log, segment, coverage).await?;
+        self.own.maintenance.drop_segment(segment, coverage).await.map_err(write_error)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Restore
+
+    /// Restores `db`, parked at `version`, to `target_position`: storage rewinds the cold cut and seals the
+    /// restored head (`Cold{R} → Cold{R′}`), recording the scope change under a retry digest fixed by the
+    /// database, the version it replaces and the target, so a retry finds the restore it recorded.
+    pub async fn restore(&self, db: Db, version: u64, target_position: u64) -> Result<SealOutcome> {
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        if observed.head.version.0 != version {
+            return Err(head_moved(db, format!("expected version {version}, found {}", observed.head.version.0)));
+        }
+        if !matches!(observed.head.value, Head::Cold(..)) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, format!("{db} is not parked; its writer parks it first")));
+        }
+        let time_micros = self.cut_time(db, target_position).await?;
+        let to = TerminalCut { position: target_position, time_micros };
+        let successor_epoch = version.checked_add(1)
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-epoch", "The restore head version is exhausted"))?;
+        let retry_digest: [u8; 32] = Sha256::new()
+            .chain_update(b"rtdb.restore/act\0")
+            .chain_update(db.0.as_bytes())
+            .chain_update(version.to_be_bytes())
+            .chain_update(target_position.to_be_bytes())
+            .finalize()
+            .into();
+        let scope_change = RestoreScopeChange {
+            database: db.0.into_bytes(), retry_digest, predecessor_epoch: observed.writer_epoch, successor_epoch,
+            pool: self.pool.to_string(), cell: self.cell.to_string(), cut_time_micros: None, proof: None,
+            kept_database: None,
+        };
+        let log = self.log(db);
+        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
+        let (head, _) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change).await?;
+        let after = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: after.writer_epoch })
+    }
+
+    /// The keeper-witnessed system time of `db`'s cut at `position`, from its writer here or its newest root.
+    async fn cut_time(&self, db: Db, position: u64) -> Result<Option<i64>> {
+        if position == 0 { return Ok(None) }
+        if let Some(serving) = self.held(db) {
+            return Ok(serving.writer().restore_cap_time(position).await?.map(|time| time.0));
+        }
+        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
+        reader.load_newest_root().await?;
+        Ok(reader.restore_cap_time(position).await?.map(|time| time.0))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Pool move, destination side
+
+    /// Adopts into this pool the head a pool move ended in `from`: `B`'s head is created from `A`'s checked
+    /// `End` alone, carrying its restorable floor (witnessed by the kept fork seal at the floor), its birth
+    /// origin and its row-deadline roots (Amendment 7: destination-only firing after a pool move). A retry
+    /// finds the head adopted and answers it.
+    pub async fn adopt(&self, db: Db, from: &Pool, pools: &dyn crate::PoolLogs) -> Result<SealOutcome> {
+        if let Some(existing) = self.observe(db).await? {
+            return Ok(SealOutcome::Sealed {
+                version: existing.head.version.0,
+                lsn: existing.head.value.recorded().0,
+                writer_epoch: existing.writer_epoch,
+            });
+        }
+        let from_log = pools.of(from)?.database(db.0);
+        let old = from_log.observe_head().await.map_err(log_error)?;
+        rtdb_log::checked_head(&from_log, &old.head.value)?;
+        let moved = decide::moved_in(old.head.value.clone(), db, from, &self.pool)?;
+        let log = self.log(db);
+        let through = moved.cut.through.0;
+        let time = if through == 0 { None } else { self.cold_cut_time(db, through).await? };
+        let cut = rtdb_log::scoped_head::RecordedCut::adopted(time, old.cut.frame_digest);
+        let rtdb_log::deadline::RowDeadlineHead::Moving(roots) =
+            rtdb_log::deadline::RowDeadlineHead::from_head(&old.head).map_err(log_error)?
+        else {
+            return Err(log_error(Refusal::InvalidBasis));
+        };
+        if roots != Default::default() && log.scoped_heads.is_none() {
+            return Err(log_error(Refusal::Unreachable));
+        }
+        let origin = if log.scoped_heads.is_some() {
+            let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
+            if floor.position > 0 {
+                let witness = self.kept_fork_seal(db, Lsn(floor.position)).await?.ok_or_else(|| {
+                    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable", "The moved floor's Exact seal is unavailable")
+                })?;
+                if !witness.genesis.db.same_database(&log.db)
+                    || !witness.seal.is_some_and(|seal| seal.holds(Lsn(floor.position))
+                        && rtdb_log::writer_seal::VerifiedSeal::verify(&witness.genesis, &seal).is_ok())
+                {
+                    return Err(log_error(Refusal::InvalidBasis));
+                }
+            }
+            self.birth_origin(db).await?
+        } else {
+            None
+        };
+        crate::timers::row_deadlines::stage_move(&self.registers, from, &self.pool, db, roots, self.node.as_str()).await?;
+        match log.adopt_moved(moved, &old, cut, origin).await {
+            Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
+            // The create-only put may have landed: a head there now is this adoption's, or a repeat's.
+            Err(error @ WriteError::Unknown(_)) => if self.observe(db).await?.is_none() { return Err(write_error(error)) },
+            Err(error) => return Err(write_error(error)),
+        }
+        self.committed(db).await
+    }
+
+    async fn cold_cut_time(&self, db: Db, position: u64) -> Result<Option<i64>> {
+        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
+        reader.load_newest_root().await?;
+        Ok(reader.restore_cap_time(position).await?.map(|time| time.0))
+    }
+
+    async fn kept_fork_seal(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
+        let storage = self.databases.storage();
+        let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, at).await?;
+        Ok(kept.map(|(_, seal)| seal))
+    }
+
+    async fn birth_origin(&self, db: Db) -> Result<Option<rtdb_log::scoped_head::BirthOrigin>> {
+        use rtdb_log::scoped_head::BirthOrigin;
+        use rtdb_unit_store::crypt::lineage::{Birth, lineage};
+
+        let buffers = self.databases.storage().buffers();
+        let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;
+        Ok(manifest.born_of.map(|parent| match parent.birth {
+            Birth::Fork { .. } => BirthOrigin::Fork(parent.database),
+            Birth::DeclaredLoss => BirthOrigin::DeclaredLoss(parent.database),
+        }))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Declared loss
+
+    /// Declares `db`'s `Hot` head at `version` lost to `successor` (already born from `db`'s newest durable
+    /// root): `End{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. The caller
+    /// waited out the quiet window first. A head sealed onward by a quorum lost nothing and refuses
+    /// [`decide::NOT_LOST`]; a retry that finds the loss sealed to `successor` answers it.
+    pub async fn declare_lost(&self, db: Db, version: u64, successor: Db, evidence: &LossEvidence) -> Result<SealOutcome> {
+        decide::check_loss_evidence(evidence)?;
+        let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let name = db.to_string();
+        match decide::loss(&name, db, current.head.value.clone(), successor, evidence) {
+            Loss::Declare { .. } => {}
+            Loss::Declared => {
+                self.release(db).await;
+                return Ok(SealOutcome::Sealed {
+                    version: current.head.version.0,
+                    lsn: current.head.value.recorded().0,
+                    writer_epoch: current.writer_epoch,
+                });
+            }
+            Loss::SealedOnward => return Err(decide::not_lost(&name, db)),
+            Loss::Refused(refused) => return Err(refused),
+        }
+        if current.head.version.0 != version {
+            return Err(head_moved(db, format!("expected version {version}, found {}", current.head.version.0)));
+        }
+        let durable = self.durable(db).await?
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-durable", format!("{db} has a loss successor but no durable point")))?;
+        let continued = Continued {
+            successor: log_address::successor_ref(crate::pool_id(&self.pool)?, successor.0),
+            root: durable.1,
+            durable: durable.0.checkpoint().cloned(),
+        };
+        let sealed = self.seal_end(db, current.head.version, decide::lost(evidence, Some(continued))).await?;
+        self.release(db).await;
+        match sealed {
+            Ok(head) => Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch }),
+            // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
+            // next wake fails it over as a takeover does.
+            Err(Refusal::NotLost) => Err(decide::not_lost(&name, db)),
+            Err(refusal) => Err(log_error(refusal)),
+        }
+    }
+
+    /// An `End` seal of `db` from `expected`, retried while its outcome is unknown and the head did not move.
+    async fn seal_end(&self, db: Db, expected: HeadVersion, next: Next) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
+        let log = self.log(db);
+        for _ in 0..SEAL_ATTEMPTS {
+            match log.seal(expected, next.clone()).await {
+                Ok(Sealed::Settled(head)) => return Ok(Ok(head)),
+                Ok(Sealed::Hot { .. }) => return Err(Anomaly::fault("rtdb.multi/seal", "An End seal installed a Hot head")),
+                Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
+                Err(WriteError::Unknown(unknown)) => {
+                    let observed = log.observe_head().await.map_err(log_error)?;
+                    rtdb_log::checked_head(&log, &observed.head.value)?;
+                    let attempted = if observed.last_seal <= expected { observed.head.version } else { expected };
+                    match decide::after_unknown_seal(&next, attempted, &observed.head) {
+                        AfterUnknown::Retry => {
+                            tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
+                                "An end seal's outcome was unknown and the head did not move; sealing again");
+                        }
+                        AfterUnknown::Landed => return Ok(Ok(observed.head)),
+                        AfterUnknown::Moved => return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) })),
+                    }
+                }
+            }
+        }
+        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::LOG_UNKNOWN,
+            format!("{db}: the log could not settle a seal's outcome; retry")))
+    }
+
+    /// What survives `db`: its newest checkpoint, else its birth basis (Logkeeper's ruling 5).
+    async fn durable(&self, db: Db) -> Result<Option<(DurablePoint, Bytes)>> {
+        let buffers = self.databases.storage().buffers();
+        rtdb_fold_persisted::placed_roots::durable_point(buffers.object_store().as_ref(), db.0).await
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Births
+
+    /// Births `db` `Cold` with no writer. Create-only: a head already there is the birth that stands, and a
+    /// retry answers it.
+    pub async fn birth(&self, db: Db, plan: &super::acts::BirthPlan) -> Result<super::acts::Born> {
+        use super::acts::BirthPlan;
+        if let Some(existing) = self.observe(db).await? {
+            if matches!(existing.head.value, Head::End { .. }) {
+                return Err(Anomaly::new(AnomalyCategory::Conflict, decide::PLANNED_ENDED, format!("{db} ended; no database is born under it again")));
+            }
+            return self.born(db, existing).await;
+        }
+        let (root, basis) = match plan {
+            BirthPlan::Created { window } => {
+                let cold = RootImage::empty_birth(*window, rtdb_format::census::CensusRegister::ungrouped())?;
+                // Before the head: a failover finds the birth window only in this object.
+                let buffers = self.databases.storage().buffers();
+                rtdb_fold_persisted::placed_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;
+                (cold.root, RootBasis::Empty)
+            }
+            BirthPlan::Forked { parent, cut_position, filter, window } => {
+                self.fork_root(*parent, db, *cut_position, filter.as_ref(), *window).await?
+            }
+            BirthPlan::LossSuccessor { lost, .. } => self.loss_successor_root(*lost, db).await?,
+        };
+        let log = self.log(db);
+        let created = match basis {
+            RootBasis::Empty => log.create(root).await,
+            basis => log.adopt_fork(root, basis).await,
+        };
+        match created {
+            Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
+            Err(error @ WriteError::Unknown(_)) => if self.observe(db).await?.is_none() { return Err(write_error(error)) },
+            Err(error) => return Err(write_error(error)),
+        }
+        let born = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        self.born(db, born).await
+    }
+
+    async fn born(&self, db: Db, observed: HeadObservation) -> Result<super::acts::Born> {
+        let log = self.log(db);
+        let birth_bytes = log.birth_evidence(&observed.head.value).await?.map(|birth| birth.encode()).transpose()?.unwrap_or_default();
+        Ok(super::acts::Born {
+            version: observed.head.version.0,
+            lsn: observed.head.value.recorded().0,
+            writer_epoch: observed.writer_epoch,
+            birth_bytes,
+        })
+    }
+
+    /// The root `child` is born on as a fork of `parent` at `cut_position`, optionally filtered: from the parent's
+    /// writer when it is seated here (it rolls in place inside the fork when it must), else from its newest
+    /// root. Every staged upload runs under a fork-staging attempt whose collection is armed before any write.
+    async fn fork_root(
+        &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Duration,
+    ) -> Result<(Bytes, RootBasis)> {
+        let selection = match filter {
+            Some(filter) => {
+                super::admit_fork_filter(filter)?;
+                let time_micros = self.cut_time(parent, cut_position).await?
+                    .ok_or_else(|| Anomaly::incorrect("rtdb.multi/fork-evidence", "A filtered fork requires an exact cut time"))?;
+                let cut = rtdb_value::coord::TimedCut {
+                    basis: rtdb_value::coord::Cut::new(*parent.0.as_bytes(), cut_position),
+                    system_time: Timestamp(time_micros),
+                };
+                Some((filter.clone(), cut))
+            }
+            None => None,
+        };
+        let from = ForkFrom::Position(cut_position);
+        let cold = self.write_fork_staging(child, |staging| async move {
+            match self.held(parent) {
+                Some(serving) => serving.writer().fork_image(child.0, from, Some(window), window, selection, Some(staging)).await,
+                None => {
+                    let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
+                    let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
+                        .witness(crate::timers::fresh_nonce()).await?.upper();
+                    let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);
+                    match &selection {
+                        Some((filter, cut)) => database.filtered_birth(child.0, &origin, window, filter, *cut, Some(staging)).await,
+                        None => database.shared_birth(child.0, &origin, window, Some(staging)).await,
+                    }
+                }
+            }
+        }).await?;
+        self.publish_birth_root(parent, child, cold).await
+    }
+
+    /// Writes `child`'s birth root object. A retry that finds the object a fork of `parent` published answers it.
+    async fn publish_birth_root(&self, parent: Db, child: Db, cold: RootImage) -> Result<(Bytes, RootBasis)> {
+        let storage = self.databases.storage();
+        let buffers = storage.buffers();
+        let store = buffers.object_store();
+        match rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child.0, &cold).await {
+            Ok(()) => Ok((cold.root, cold.basis)),
+            Err(error) => {
+                let Some(published) = rtdb_fold_persisted::placed_roots::birth_object(store.as_ref(), child.0).await? else {
+                    return Err(error);
+                };
+                match published.decode()? {
+                    ColdRoot::Fork(fork) if fork.parent == parent.0 => {
+                        if let RootBasis::Fork { parent, .. } = &published.basis
+                            && let Some(image) = fork.checkpoint_image(parent)?
+                        {
+                            storage.parent_roots().remember_object(parent.db.clone(), &image);
+                        }
+                        Ok((published.root, published.basis))
+                    }
+                    _ => Err(Anomaly::new(AnomalyCategory::Forbidden, decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth")),
+                }
+            }
+        }
+    }
+
+    /// Runs `write` under a fresh fork-staging attempt of `child`. The preparer publishes its own cleanup (the
+    /// pool-level collection item) before admitting any storage write, then checks after publishing `Writing`
+    /// that no disposition owns the reservation and no head exists, so a disposer that closes the reservation
+    /// either sees this attempt or wins before it touches storage.
+    async fn write_fork_staging<T, F: Future<Output = Result<T>>>(
+        &self, child: Db, write: impl FnOnce(WritingForkStaging) -> F,
+    ) -> Result<T> {
+        let attempt = uuid::Uuid::new_v4();
+        let token = attempt.simple().to_string();
+        let stages = self.databases.storage().fork_staging(child)?;
+        let wall = self.databases.storage().options().wall.now().as_millis().max(0);
+        let mut due = DueMarker::of_db(self.pool.clone(), wall.saturating_add(super::millis(STAGING_BOUND)), DueKind::ForkStaging, child);
+        due.id = format!("{child}.{token}");
+        let preparing = stages.prepare(attempt, due.at).await?;
+        self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;
+        let writing = stages.start(preparing).await?;
+        let admission = async {
+            if self.records.fork_disposition(&self.pool, child).await?.is_some() {
+                return Err(Anomaly::gone("The fork reservation has a disposition"));
+            }
+            if self.observe(child).await?.is_some() {
+                return Err(staging_pending());
+            }
+            Ok(())
+        }.await;
+        if let Err(error) = admission {
+            writing.finish().await?;
+            return Err(error);
+        }
+        let staged = write(writing.clone()).await?;
+        writing.finish().await?;
+        Ok(staged)
+    }
+
+    /// The root a declared-loss successor is born on: a fork of `lost`'s newest checkpoint, or an unflushed
+    /// successor of its birth basis.
+    async fn loss_successor_root(&self, lost: Db, successor: Db) -> Result<(Bytes, RootBasis)> {
+        let (durable, _) = self.durable(lost).await?
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/loss-durable",
+                format!("{lost} has no durable point a successor can continue; retry")))?;
+        let birth_time = rtdb_log::KeeperTime::new(&self.own.database(lost.0)).witness(crate::timers::fresh_nonce()).await?.upper();
+        let (cold, basis) = match &durable {
+            DurablePoint::Checkpoint(checkpoint) => {
+                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(checkpoint, successor.0, birth_time).await?
+            }
+            DurablePoint::Fork { .. } | DurablePoint::Empty => {
+                let buffers = self.databases.storage().buffers();
+                rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, birth_time).await?
+            }
+        };
+        if let RootBasis::Fork { parent, .. } = &basis
+            && let ColdRoot::Fork(fork) = cold.decode()?
+            && let Some(image) = fork.checkpoint_image(parent)?
+        {
+            self.databases.storage().parent_roots().remember_object(parent.db.clone(), &image);
+        }
+        Ok((cold.root, basis))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Derivation, history window, hygiene
+
+    /// Pass E's pure `derive` over `db`'s committed state: the seated writer's folded head when it is held here,
+    /// else the newest root a reader loads. A database that moved out owes nothing in the pool it left.
+    pub async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet> {
+        if let Disposition::Ended(EndDisposition::Moved) = disposition {
+            return Ok(DueSet::empty());
+        }
+        if let Some(serving) = self.held(db) {
+            return Ok(serving.writer().due_report(disposition).await?.1);
+        }
+        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
+        if self.databases.newest_root(DatabaseId::from(db.0)).await?.is_none() {
+            return Ok(DueSet::empty());
+        }
+        reader.load_newest_root().await?;
+        Ok(reader.due_report(disposition).await?.1)
+    }
+
+    /// Appends pass B's `Record::HistoryWindow` on `db`'s writer, answering its position. A parked database is
+    /// seated for the record and parked again, so it stays parked.
+    pub async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64> {
+        if let Some(serving) = self.held(db) {
+            serving.writer().set_history_window(window).await?;
+            return Ok(serving.writer().applied_head().await?.cut().basis.position());
+        }
+        let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let control = DatabaseLog::control_annex(&current.head).map_err(log_error)?;
+        let standing = Standing::decode(&control)?;
+        let floor = standing_floor(&standing);
+        if let SealOutcome::Equivocated(_) = self.seat(db, current.head.version.0, floor, &standing).await? {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, rtdb_value::error::WRITER_QUARANTINED,
+                "Writer equivocated while seating for a history-window edit"));
+        }
+        let serving = self.held(db).ok_or_else(|| not_held(db))?;
+        let appended = async {
+            serving.writer().set_history_window(window).await?;
+            Ok::<_, Anomaly>(serving.writer().applied_head().await?.cut().basis.position())
+        }.await;
+        let parked = self.park(db).await;
+        let position = appended?;
+        parked?;
+        Ok(position)
+    }
+
+    /// Releases any writer this node still holds for `db` once its head no longer names this node. Read errors
+    /// propagate (I05-07, I05-08).
+    pub async fn hygiene(&self, db: Db) -> Result<()> {
+        let current = self.observe(db).await?;
+        let here = current.as_ref().is_some_and(|observed| matches!(decide::place(&observed.head, self.me), Place::Here));
+        if !here && self.held(db).is_some() {
+            self.release(db).await;
+        }
+        Ok(())
+    }
+}
+
+/// The lowest writer epoch a seat over `standing` may land at: one past every retired epoch.
+pub fn standing_floor(standing: &Standing) -> u64 {
+    match standing {
+        Standing::Live { service, .. } => service.retired_through().saturating_add(1),
+        Standing::Ended(_) => u64::MAX,
+    }
+}
+
+/// The signed birth a declared-loss successor's `Cold` image carries, which the `Hot` seal over it presents to the
+/// log: an empty successor of a lost database, or a fork of its newest checkpoint cut `DeclaredLoss`.
+pub fn loss_birth(db: Db, image: &logkeeper_contract::ColdImage) -> Result<Option<rtdb_history::lineage::ForkedBirth>> {
+    use rtdb_fold_persisted::placed_roots::ForkCut;
+    use rtdb_history::lineage::{ForkOrigin, ForkPoint as HistoryForkPoint, ForkedBirth, LossStart};
+    use rtdb_value::coord::{Cut, TimedCut};
+
+    match ColdRoot::decode(&image.root)? {
+        ColdRoot::Empty { lost: Some(lost), .. } => Ok(Some(ForkedBirth::new(
+            db.0.into(),
+            ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::Empty },
+        )?)),
+        ColdRoot::Fork(fork) => match fork.cut {
+            ForkCut::DeclaredLoss { lost } => {
+                let point = HistoryForkPoint {
+                    cut: TimedCut { basis: Cut::new(fork.parent.into_bytes(), fork.at), system_time: fork.as_of().unwrap_or(Timestamp::MIN) },
+                    filter: None,
+                };
+                Ok(Some(ForkedBirth::new(db.0.into(), ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) })?))
+            }
+            _ => Ok(None),
+        },
+        ColdRoot::Empty { lost: None, .. } | ColdRoot::Root(_) => Ok(None),
+    }
+}
+
+/// The writer's seal at the end its park of `segment` recovered, from the `Cold` head's committed checkpoint, with the
+/// segment's genesis, which the park then drops. `None` when the checkpoint's evidence is the keepers' fence
+/// certificate, or the segment held no batch: an earlier park's seal of the same end stays kept.
+pub(crate) fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<WriterSeal> {
+    match &parked.checkpoint()?.evidence {
+        CheckpointEvidence::Committed { genesis, batch_seal } if genesis.id() == segment.id && batch_seal.previous_last < batch_seal.last => {
+            Some(WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
+        }
+        CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
+    }
+}
+
+/// Keeps the fence-backed checkpoint before a park drops its segment or a terminal decision replaces the parked head.
+pub(crate) async fn keep_parked_fence(
+    registers: &Registers, cell: &Cell, log: &DatabaseLog, head: &Versioned<Head>, writer_epoch: u64,
+) -> Result<()> {
+    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = &head.value else { return Ok(()) };
+    let Some(checkpoint) = head.value.checkpoint() else { return Ok(()) };
+    if *through == Lsn(0) || !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { genesis, .. } if *through < genesis.base) {
+        return Ok(());
+    }
+    log.check_head(&head.value).map_err(|_| rtdb_log::fence_refused())?;
+    let evidence = FenceBacked { writer_epoch, checkpoint: checkpoint.bytes() };
+    keep_parked_seal(registers, cell, Db(log.database()), &ParkedSeal::FenceBacked(evidence)).await
+}
+
+pub(crate) async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
+    match registers.control_records().keep_parked_seal(cell, db, kept).await? {
+        PutOutcome::Applied(_) => Ok(()),
+        PutOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId, TerminalDecision};
+
+    fn suspended() -> Standing {
+        let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec() };
+        let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
+        Standing::default()
+            .step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
+            .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity, cut }))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_serving_standing_grants_a_serving_seat_above_its_retired_epochs() {
+        let standing = Standing::Live { service: Service::Serving { retired_through: 6 }, quarantine: None };
+        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 6 });
+        assert_eq!(standing_floor(&standing), 7);
+    }
+
+    #[test]
+    fn a_suspended_standing_holds_no_idle_seat_and_admits_only_a_transient_erase_seat() {
+        let standing = suspended();
+        assert_eq!(seat_kind(&standing), SeatKind::Erasure);
+        assert_eq!(seat_kind(&Standing::default()), SeatKind::Serving);
+        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert!(seat_grant(&standing, SeatKind::Erasure).unwrap().is_erasure_only());
+    }
+
+    #[test]
+    fn a_quarantined_or_ended_standing_has_no_writer() {
+        let quarantined = Standing::Live {
+            service: Service::default(),
+            quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
+        };
+        assert_eq!(seat_grant(&quarantined, SeatKind::Serving).unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(seat_grant(&quarantined, SeatKind::Erasure).unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
+        let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 3 });
+        assert_eq!(seat_grant(&ended, SeatKind::Serving).unwrap_err().code, SEAT_REFUSED);
+        assert_eq!(standing_floor(&ended), u64::MAX);
+    }
+
+    #[test]
+    fn a_resuming_standing_seats_a_serving_writer_that_retires_the_suspended_epochs() {
+        let standing = Standing::Live {
+            service: Service::Resuming {
+                identity: SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec() },
+                retired_through: 4,
+            },
+            quarantine: None,
+        };
+        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 4 });
+        assert_eq!(standing_floor(&standing), 5);
+    }
+
+    #[test]
+    fn a_definite_seat_refusal_is_a_moved_head_or_a_live_writer() {
+        let db = Db(uuid::Uuid::from_u128(9));
+        let parked = Versioned {
+            version: HeadVersion(3),
+            value: Head::Cold(logkeeper_contract::ColdImage {
+                root: Bytes::from_static(b"root"),
+                cut: logkeeper_contract::Cut { through: Lsn(2), chain: [0; 32], last_masking: Lsn(0) },
+                basis: RootBasis::Empty,
+            }),
+            annex: Bytes::new(),
+        };
+        assert_eq!(seat_refused(db, Refusal::HeadMoved { current: Box::new(parked.clone()) }).code, HEAD_MOVED);
+        assert_eq!(seat_refused(db, Refusal::Ended { current: Box::new(parked) }).code, HEAD_MOVED);
+        assert_eq!(seat_refused(db, Refusal::NotWriter).code, NOT_HELD);
+        assert_eq!(seat_refused(db, Refusal::Fenced).code, NOT_HELD);
+    }
+}

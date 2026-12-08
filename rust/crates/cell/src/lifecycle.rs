@@ -29,7 +29,6 @@ use crate::records::{ScopeRef, SuspensionRecord, WriterAdmission};
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_log::writer_seal::WriterSeal;
-use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
 use {rtdb_history::lineage::ForkFilter, rtdb_value::coord::DatabaseId, rtdb_log::log_address};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -46,8 +45,11 @@ use super::{PoolLogs, pool_id};
 pub mod acts;
 mod adapter;
 pub mod desk;
+pub mod node_heads;
 pub mod pool_heads;
 pub mod receipt_step;
+pub mod seats;
+pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};
 pub use adapter::{AdapterLifecycle, ErasureState, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
 pub(crate) mod create;
 pub use create::Planned;
@@ -1118,36 +1120,4 @@ fn unknown(name: &str) -> Anomaly {
 fn name_taken(name: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} is bound to another database"))
         .with_context("name", name.to_string().into())
-}
-
-/// The writer's seal at the end its park of `segment` recovered, from the `Cold` head's committed checkpoint, with the
-/// segment's genesis, which the park then drops. `None` when the checkpoint's evidence is the keepers' fence
-/// certificate, or the segment held no batch, whose empty beacon holds no position: an earlier park's seal of the same
-/// end stays kept.
-fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_log::writer_seal::WriterSeal> {
-    match &parked.checkpoint()?.evidence {
-        CheckpointEvidence::Committed { genesis, batch_seal } if genesis.id() == segment.id && batch_seal.previous_last < batch_seal.last => {
-            Some(rtdb_log::writer_seal::WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
-        }
-        CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
-    }
-}
-
-/// Keep the checkpoint before a park drops its segment or a terminal decision replaces the parked head.
-async fn keep_parked_fence(registers: &Registers, cell: &Cell, log: &DatabaseLog, head: &Versioned<Head>, writer_epoch: u64) -> Result<()> {
-    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = &head.value else { return Ok(()) };
-    let Some(checkpoint) = head.value.checkpoint() else { return Ok(()) };
-    if *through == Lsn(0) || !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { genesis, .. } if *through < genesis.base) {
-        return Ok(());
-    }
-    log.check_head(&head.value).map_err(|_| rtdb_log::fence_refused())?;
-    let evidence = FenceBacked { writer_epoch, checkpoint: checkpoint.bytes() };
-    keep_parked_seal(registers, cell, Db(log.database()), &ParkedSeal::FenceBacked(evidence)).await
-}
-
-async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
-    match registers.control_records().keep_parked_seal(cell, db, kept).await? {
-        PutOutcome::Applied(_) => Ok(()),
-        PutOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
-    }
 }
