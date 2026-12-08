@@ -19,9 +19,8 @@ mod shard_placement;
 mod snapshots;
 mod source;
 
-pub(crate) use {
-    definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope, source::Source,
-};
+pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
+pub use source::Source;
 pub use addresses::Addresses;
 pub use fork_child::fork_depth_overflow;
 pub use pins::HeldPin;
@@ -55,8 +54,10 @@ use rtdb_format::log_record::Record;
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
+    id::TableRef,
     timestamp::Timestamp,
 };
+use crate::meta::BranchTable;
 use event_listener::Event;
 use parking_lot::RwLock;
 
@@ -196,10 +197,94 @@ impl IndexHead {
 
     pub fn catalog(&self) -> &CatalogHead { &self.catalog }
 
-    /// The live definition of `table` as of `basis`.
-    pub fn definition(&self, table: &rtdb_value::id::TableRef, basis: Cut) -> Option<&crate::meta::BranchTable> {
-        self.definitions.definition(table, basis)
+    /// The basis a positional lookup at `basis` reads at: at the head, everything folded; below it, what was set at or
+    /// below `basis` ([`crate::meta::FoldMeta`]'s lookup, which the switch retires).
+    fn lookup_basis(&self, basis: Cut) -> Cut {
+        if basis == self.cut.basis { Cut::new(basis.database_id(), u64::MAX) } else { basis }
     }
+
+    /// Checks that `basis` names an applied version of this database.
+    pub fn require_applied(&self, basis: Cut) -> Result<()> {
+        if basis.database_id() != self.cut.basis.database_id() {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+        }
+        if basis > self.cut.basis {
+            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::NotFound, "rtdb/unknown-basis", "The database has no transaction at this basis")
+                .with_kind(rtdb_value::error::AnomalyKind::UnknownBasis));
+        }
+        Ok(())
+    }
+
+    /// The live definition of `table` at the head.
+    pub fn table(&self, table: &TableRef) -> Option<&BranchTable> {
+        self.definitions.definition(table, self.lookup_basis(self.cut.basis)).filter(|definition| !definition.dropped)
+    }
+
+    /// The definition of `table` as of `basis`.
+    pub fn definition(&self, table: &TableRef, basis: Cut) -> Option<&BranchTable> {
+        self.definitions.definition(table, self.lookup_basis(basis))
+    }
+
+    pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> { self.definitions.definition_at(table, time) }
+
+    pub fn tables(&self, basis: Cut) -> impl Iterator<Item = (&TableRef, &BranchTable)> { self.definitions.tables(self.lookup_basis(basis)) }
+
+    pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> { self.definitions.tables_at(time) }
+
+    pub fn defined_at(&self, table: &TableRef) -> Option<Cut> { self.definitions.defined_at(table) }
+
+    pub fn changed_catalog(&self) -> Option<Cut> { self.definitions.changed_catalog() }
+
+    pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
+        self.definitions.group_count_epoch(table, constraint)
+    }
+
+    pub fn has_visibility_history(&self) -> bool { self.definitions.has_visibility_history() }
+
+    /// Whether the live definition of `table` declares an index an accelerator answers from.
+    pub fn declares_accelerators(&self, table: &TableRef) -> bool {
+        self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.ranked_indexes.is_empty())
+    }
+
+    pub fn lineage_id(&self) -> rtdb_budget::kernel::LineageId { self.lineage.id() }
+
+    pub fn ancestors(&self) -> &[rtdb_fold_core::ancestry::Ancestor] { self.lineage.ancestors() }
+
+    pub fn birth_edge(&self) -> Option<rtdb_budget::kernel::ForkEdge> { self.lineage.birth_edge() }
+
+    pub fn fork_edge(&self) -> Option<rtdb_budget::kernel::ForkEdge> { self.lineage.edge() }
+
+    pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss() }
+
+    pub fn inherited_cap(&self, capped_at: rtdb_value::coord::Version) -> Option<Timestamp> { self.lineage.inherited_cap(capped_at) }
+
+    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_name(child) }
+
+    pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.lineage.restore_coverage(floor) }
+
+    pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.lineage.check_feed_resume(after) }
+
+    pub fn feed_bound(&self, after: u64, upper: u64) -> Result<crate::read::FeedBound> { self.lineage.feed_bound(after, upper) }
+
+    pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore { self.lineage.feed_restore(after, upper) }
+
+    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
+
+    pub fn readable_window(&self) -> std::time::Duration { self.retention.readable_window() }
+
+    pub fn live_scoped_hold_floor(&self, witnessed: Option<Timestamp>) -> Option<Timestamp> {
+        self.retention.live_scoped_hold_floor(witnessed)
+    }
+
+    pub fn oldest_scoped_hold_basis(&self) -> Option<u64> { self.retention.oldest_scoped_hold_basis() }
+
+    pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> { self.retention.oldest_scoped_hold_floor() }
+
+    pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&crate::scoped_hold::ScopedHold> { self.retention.scoped_hold(id, owner) }
+
+    pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> { self.erasure.earliest_erase_by(position) }
+
+    pub fn erase_by(&self, position: u64) -> rtdb_budget::kernel::EraseBy { self.erasure.erase_by(position) }
 
     /// Folds the keeper witness of the entry's header: the bound never falls, and the pins it passes expire.
     fn witness(&mut self, lo: Timestamp) {
@@ -310,43 +395,21 @@ fn snapshot<T: Schema>(snapshots: &Entry) -> Result<T> {
     snapshots.decode_section()?.ok_or_else(|| invalid(format!("The {} snapshot is absent", T::NAME)))
 }
 
-/// Host-composed source register implementing [`Register<IndexHead>`] over [`rtdb_source_state::SourceRegister`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct HostSourceRegister(pub rtdb_source_state::SourceRegister);
-
-impl Register<IndexHead> for HostSourceRegister {
-    const FAMILIES: &'static [&'static str] = <rtdb_source_state::SourceRegister as Register<rtdb_source_state::register::SourceFoldContext>>::FAMILIES;
-    const SNAPSHOT: &'static str = <rtdb_source_state::SourceRegister as Register<rtdb_source_state::register::SourceFoldContext>>::SNAPSHOT;
-
-    fn fold(&self, section: &Section, index: &IndexHead) -> Result<Self> {
-        let context = rtdb_source_state::register::SourceFoldContext {
-            database_id: index.cut().basis.database.0,
-            record_position: index.cut().basis.version.0,
-        };
-        Ok(Self(self.0.fold(section, &context)?))
-    }
-
-    fn snapshot(&self) -> Result<Section> {
-        self.0.snapshot()
-    }
-
-    fn restore(snapshot: &Section, index: &IndexHead) -> Result<Self> {
-        let context = rtdb_source_state::register::SourceFoldContext {
-            database_id: index.cut().basis.database.0,
-            record_position: index.cut().basis.version.0,
-        };
-        Ok(Self(rtdb_source_state::SourceRegister::restore(snapshot, &context)?))
-    }
-}
-
 /// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the source (pass F),
 /// the census (pass D) and the SHARD-v1 placement map.
-pub type HostRegisters = (HostSourceRegister, CensusHostRegister, ShardPlacement);
+pub type HostRegisters = (Source, CensusHostRegister, ShardPlacement);
 
 /// The full folded head generation of a database (Pass B §3.4, TB-30).
 pub type DbHead = Head<HostRegisters>;
 
 impl Head<HostRegisters> {
+    pub fn source(&self) -> &Source { &self.rest.0 }
+
+    pub fn census(&self) -> &CensusHostRegister { &self.rest.1 }
+
+    /// The SHARD-v1 placement map, absent in a database of one shard.
+    pub fn shard_placement(&self) -> &ShardPlacement { &self.rest.2 }
+
     /// Folds one frame at `cut`: its entry as [`Head::fold`] does, then its SHARD-v1 record into the placement map at
     /// the frame's version. A beacon's record folds nothing. A refusal anywhere leaves this head standing.
     pub fn fold_frame(
@@ -805,10 +868,42 @@ mod tests {
             Framed::encode(&SourceSection::Rewind).unwrap().into_untyped(),
         ]).unwrap();
         let restored = head.fold(Cut::new([1; 16], 10), None, None, &entry, &inventory).unwrap();
-        let expected = head.rest().0.0.apply_section(&SourceSection::Rewind, rtdb_source_state::register::SourceFoldContext {
+        let expected = head.rest().0.register.apply_section(&SourceSection::Rewind, rtdb_source_state::register::SourceFoldContext {
             database_id: [1; 16], record_position: 10,
         }).unwrap();
-        assert_eq!(restored.rest().0.0, expected);
+        assert_eq!(restored.rest().0.register, expected);
         assert_eq!(restored.index().restores().len(), 1);
+    }
+
+    #[test]
+    fn the_index_head_readers_answer_as_the_installed_fold_meta_does() {
+        let inventory = crate::catalog::roots::host_inventory();
+        let window = Entry::single(&HistoryWindow { micros: 60_000_000 }).unwrap();
+        let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &window, &inventory).unwrap();
+        let restored = Entry::single(&Restored {
+            cap: 300, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Version(9), root: [9; 32],
+            kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
+            scope_change: None, previous_marker: None,
+        }).unwrap();
+        let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
+        let installed = crate::meta::FoldMeta::new([1; 16])
+            .apply(crate::meta::FoldMetaEffect::SetHistoryWindow { micros: 60_000_000 }).unwrap()
+            .advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap()
+            .restored(RestoreRecord {
+                position: 3, cap: Timestamp(300), at: 10, through: 9, root: [9; 32],
+                kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
+            }).unwrap();
+        let index = folded.index();
+        assert_eq!(index.readable_window(), installed.readable_window());
+        assert_eq!(index.kept_name(&[2; 16]), installed.kept_name(&[2; 16]));
+        assert_eq!(index.fork_pin(&[2; 16]), installed.fork_pin(&[2; 16]));
+        assert_eq!(index.restore_coverage(0), installed.restore_coverage(0));
+        assert_eq!(index.feed_restore(2, 10), installed.feed_restore(2, 10));
+        assert_eq!(index.check_feed_resume(5).map_err(|refusal| refusal.code), installed.check_feed_resume(5).map_err(|refusal| refusal.code));
+        assert_eq!(index.lineage_id(), installed.lineage_id());
+        assert_eq!(index.inherited_cap(rtdb_value::coord::Version(4)), installed.inherited_cap(rtdb_value::coord::Version(4)));
+        assert!(index.require_applied(Cut::new([1; 16], 10)).is_ok());
+        assert_eq!(index.require_applied(Cut::new([1; 16], 11)).unwrap_err().code, "rtdb/unknown-basis");
+        assert_eq!(index.require_applied(Cut::new([2; 16], 1)).unwrap_err().code, "rtdb/foreign-basis");
     }
 }

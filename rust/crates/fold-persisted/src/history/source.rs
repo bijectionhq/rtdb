@@ -20,8 +20,32 @@ use crate::meta::FoldMeta;
 /// The external source state folded alongside a database's metadata, backed by Pass F's
 /// [`SourceRegister`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Source {
+pub struct Source {
     pub(crate) register: SourceRegister,
+}
+
+/// The host source register of a database head (Pass B §3.4, Pass F X7): it folds F's source sections at the entry's
+/// cut, and snapshots as F's register.
+impl rtdb_history::Register<super::IndexHead> for Source {
+    const FAMILIES: &'static [&'static str] = <SourceRegister as rtdb_history::Register<SourceFoldContext>>::FAMILIES;
+    const SNAPSHOT: &'static str = <SourceRegister as rtdb_history::Register<SourceFoldContext>>::SNAPSHOT;
+
+    fn fold(&self, section: &rtdb_history::Section, index: &super::IndexHead) -> Result<Self> {
+        Ok(Self { register: <SourceRegister as rtdb_history::Register<SourceFoldContext>>::fold(&self.register, section, &context(index))? })
+    }
+
+    fn snapshot(&self) -> Result<rtdb_history::Section> {
+        <SourceRegister as rtdb_history::Register<SourceFoldContext>>::snapshot(&self.register)
+    }
+
+    fn restore(snapshot: &rtdb_history::Section, index: &super::IndexHead) -> Result<Self> {
+        Ok(Self { register: <SourceRegister as rtdb_history::Register<SourceFoldContext>>::restore(snapshot, &context(index))? })
+    }
+}
+
+fn context(index: &super::IndexHead) -> SourceFoldContext {
+    let cut = index.cut().basis;
+    SourceFoldContext { database_id: cut.database.0, record_position: cut.version.0 }
 }
 
 impl FoldMeta {
@@ -108,7 +132,7 @@ impl Source {
         })
     }
 
-    fn running(&self, own: [u8; 16]) -> Option<&OwnedBinding> {
+    pub fn running(&self, own: [u8; 16]) -> Option<&OwnedBinding> {
         self.register.running_binding(own)
     }
 
