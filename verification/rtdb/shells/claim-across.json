@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a claim's cut time is read on every placed shard, home and the decider": "let\\s+every:\\s*BTreeSet<ShardId>\\s*=\\s*placement\\.shards\\(\\)\\.chain\\(\\[ShardId::HOME,\\s*own\\]\\)\\.collect\\(\\);[\\s\\S]*?ReadKey::CutTime\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*every\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),",
+        "a placed row's point is read on the shard owning its place": "ReadKey::Point\\s*\\{\\s*table,\\s*iid\\s*\\}\\s*if\\s+placed\\(table\\)\\s*=>\\s*\\{\\s*let\\s+mut\\s+prefix\\s*=\\s*\\[0;\\s*4\\];\\s*prefix\\.copy_from_slice\\(\\&iid\\.0\\[\\.\\.4\\]\\);\\s*vec!\\[placement\\.owner\\(rtdb_value::id::Place::At\\(prefix\\)\\)\\.shard\\]\\s*\\}",
+        "a decision across shards reads every other shard at the version below its own and merges the reads": "let\\s+mut\\s+split\\s*=\\s*split_keys\\(\\&head,\\s*keys,\\s*peers\\.own\\);\\s*let\\s+own\\s*=\\s*split\\.remove\\(\\&peers\\.own\\)\\.unwrap_or_default\\(\\);\\s*let\\s+mut\\s+round\\s*=\\s*prefetch\\(\\&head,\\s*buffers,\\s*\\&own,\\s*cut,\\s*admission\\)\\.await\\?;\\s*round\\.read_across\\(peers\\.before\\.0\\);[\\s\\S]*?round\\.adopt\\(prefetch\\(state\\.head\\(\\),\\s*buffers,\\s*\\&keys,\\s*\\*at,\\s*admission\\)\\.await\\?\\)\\?;",
+        "the peers' version is the one below the decision's": "Some\\(PeerContext\\s*\\{\\s*own,\\s*peers:\\s*peers\\?,\\s*port,\\s*before:\\s*Version\\(version\\.0\\.saturating_sub\\(1\\)\\),\\s*time,\\s*memory\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "the shards' cut times merge by max": "for\\s*\\(pos,\\s*time\\)\\s*in\\s+other\\.cut_times\\s*\\{\\s*let\\s+kept\\s*=\\s*self\\.cut_times\\.entry\\(pos\\)\\.or_insert\\(time\\);\\s*\\*kept\\s*=\\s*\\(\\*kept\\)\\.max\\(time\\);\\s*\\}"
+      }
+    }
+  ]
+}

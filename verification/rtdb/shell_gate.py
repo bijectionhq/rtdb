@@ -1879,6 +1879,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_claim_across_shards_reads_its_cut_time_and_points_where_they_lie(self):
+        shell = "claim-across"
+        for law, original, replacement in (
+            ("a claim's cut time is read on every placed shard, home and the decider",
+             "ReadKey::CutTime { .. } => every.iter().copied().collect(),", "ReadKey::CutTime { .. } => vec![own],"),
+            ("a placed row's point is read on the shard owning its place",
+             "vec![placement.owner(rtdb_value::id::Place::At(prefix)).shard]", "vec![own]"),
+            ("a decision across shards reads every other shard at the version below its own and merges the reads",
+             "round.read_across(peers.before.0);", ""),
+            ("the peers' version is the one below the decision's",
+             "before: Version(version.0.saturating_sub(1))", "before: version"),
+            ("the shards' cut times merge by max", "*kept = (*kept).max(time);", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"
