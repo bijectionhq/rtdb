@@ -9,7 +9,7 @@ pub mod disk_cache;
 pub mod peer_cache;
 pub mod read_tiers;
 
-pub use cache::{BudgetEntry, BudgetSlot, CacheBudget, CacheLease, Cached, ViewKey, view_overhead};
+pub use cache::{CacheBudget, CacheLease, Cached, DecodedPageKey, Family, LiveSlot, ViewKey, live_overhead, view_overhead};
 pub use disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic, Geometry, Staged};
 pub use peer_cache::{
     MAX_PEER_RANGE_BYTES, NodeId, PEER_CACHE_DOMAIN, PeerBytes, PeerCacheConfig, PeerFetch,
@@ -48,21 +48,22 @@ mod tests {
 
     #[test]
     fn unified_cache_budget_evicts_idle_views_to_admit_plaintext_charge() {
-        let det = DeterministicEffects::new(Seed(1), FaultPlan::empty());
+        let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let budget = CacheBudget::new(1024, Arc::clone(det.effects().monotonic()));
         let key = ObjectKey::new("obj/1").unwrap();
         let charge = budget.reserve_in(budget.memory(), 700).unwrap();
-        budget.insert(
+        budget.insert_view(
             0,
             key.clone(),
-            BudgetSlot::View(ViewKey::new(1, 0)),
-            BudgetEntry::new(Arc::new(DummyView(charge)), |_| true, None),
+            ViewKey::new(1, 0),
+            Arc::new(DummyView(charge)),
+            None,
         );
-        assert!(budget.get(0, &key, BudgetSlot::View(ViewKey::new(1, 0))).is_some());
+        assert!(budget.get_view::<DummyView>(0, &key, ViewKey::new(1, 0)).is_some());
 
         // Plaintext tier charges the exact same Monitor budget, evicting the idle view.
         let pt = budget.charge_plaintext(600).unwrap();
-        assert!(budget.get(0, &key, BudgetSlot::View(ViewKey::new(1, 0))).is_none());
+        assert!(budget.get_view::<DummyView>(0, &key, ViewKey::new(1, 0)).is_none());
         drop(pt);
     }
 
@@ -92,7 +93,7 @@ mod tests {
 
     #[test]
     fn read_tiers_fills_verified_peer_copy_and_rejects_corrupt_peer_copy() {
-        let det = DeterministicEffects::new(Seed(2), FaultPlan::empty());
+        let det = DeterministicEffects::new(Seed(2), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
         let dir = tempfile::tempdir().unwrap();

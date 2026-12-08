@@ -3,283 +3,19 @@ use rtdb_store::ObservedRead;
 use rtdb_store::ObjectRead;
 use rtdb_store::FrameRange;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-use crate::{ObjectStore, ReadPriority, object_store::{ReadReservation, RetainedBytes, ObjectReadAllocation, ScanRange, ScanRead}};
+use crate::{ObjectStore, ReadPriority, object_store::{ReadReservation, RetainedBytes, ScanRange, ScanRead}};
 use futures::{StreamExt, stream::BoxStream};
 use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::Monotonic;
-use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
-pub use rtdb_read_tiers::cache::{Cached, ViewKey};
-
-/// Typed residency key for a decoded page within a persisted object (Pass K §2, K-26).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct DecodedPageKey {
-    pub kind: u16,
-    pub object: ObjectKey,
-    pub offset: u64,
-    pub length: u32,
-}
-
-/// Typed residency key for lazily computed live side-index state (Pass K §2, K-09, K-10).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct LiveSlot {
-    pub database: String,
-    pub table: String,
-    pub live_generation: u64,
-    pub kind: String,
-    pub declaration_generation: u64,
-}
-
-/// The node's unified residency Monitor over object bytes, decoded pages, decoded views, and live side-index state.
-pub type Residency = BufferPool;
-
-/// A residency key family: each [`Cached`] type is one family, and every decoded slot is keyed by its family as
-/// well as its position, so a key of family `T` can only ever hold a `T` (Pass K §2, K-26).
-/// Two families decoded from the same object position are two entries, never a type mismatch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct Family(TypeId);
-
-impl Family {
-    fn of<T: Cached>() -> Self { Self(TypeId::of::<T>()) }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Slot {
-    Object,
-    View { family: Family, view: ViewKey },
-    Page { family: Family, kind: u16, offset: u64, length: u32 },
-}
-
-impl Slot {
-    fn page<T: Cached>(key: &DecodedPageKey) -> Self {
-        Self::Page { family: Family::of::<T>(), kind: key.kind, offset: key.offset, length: key.length }
-    }
-}
-
-#[derive(Clone, PartialEq, Eq, Hash)]
-enum EntryKey {
-    Object { key: ObjectKey, slot: Slot },
-    Live { family: Family, slot: LiveSlot },
-}
-
-#[derive(Clone, PartialEq, Eq, Hash)]
-enum FlightKey {
-    Page(Family, DecodedPageKey),
-    Live(Family, LiveSlot),
-}
-
-/// A resident decoded value. Its eviction test runs through `Cached` itself, so the pool never inspects its type.
-type ResidentValue = Arc<dyn Cached + Send + Sync>;
-
-enum Value {
-    Object(Arc<CacheEntry>),
-    Decoded { value: ResidentValue, _overhead: Arc<MemoryReservation> },
-}
-
-impl Value {
-    /// Whether evicting this entry releases its bytes without interrupting a load.
-    fn idle(&self) -> bool {
-        match self {
-            Self::Object(entry) => Arc::strong_count(entry) == 1
-                && entry.allocation.try_lock().is_ok_and(|slot| slot.as_ref().is_none_or(|allocation| Arc::strong_count(allocation) == 1)),
-            Self::Decoded { value, .. } => Arc::strong_count(value) == 1 && !value.in_use(),
-        }
-    }
-
-    fn decoded(&self) -> Option<ResidentValue> {
-        match self { Self::Decoded { value, .. } => Some(Arc::clone(value)), Self::Object(_) => None }
-    }
-}
-
-/// The value of a slot of family `T`. The slot's key carries `T`'s [`Family`], so only a `T` was ever inserted
-/// under it; the conversion is the type-erased container giving back what the family fixed, not a probe.
-fn typed<T: Cached>(value: ResidentValue) -> Option<Arc<T>> {
-    let value: Arc<dyn Any + Send + Sync> = value;
-    value.downcast::<T>().ok()
-}
-
-struct Entry { pool: u64, key: EntryKey, value: Value }
-
-const NIL: usize = usize::MAX;
-struct Node { prev: usize, next: usize, entry: Option<Entry> }
-
-/// Every entry of every pool sharing a budget, in one recency list from `head`, used last, to `tail`, used first.
-struct Lru {
-    index: HashMap<u64, HashMap<ObjectKey, HashMap<Slot, usize>>>,
-    live: HashMap<u64, HashMap<(Family, LiveSlot), usize>>,
-    nodes: Vec<Node>,
-    free: Vec<usize>,
-    head: usize,
-    tail: usize,
-}
-
-impl Lru {
-    fn new() -> Self {
-        Self { index: HashMap::new(), live: HashMap::new(), nodes: Vec::new(), free: Vec::new(), head: NIL, tail: NIL }
-    }
-
-    fn find(&self, pool: u64, key: &ObjectKey, slot: Slot) -> Option<usize> {
-        self.index.get(&pool)?.get(key)?.get(&slot).copied()
-    }
-
-    fn find_live(&self, pool: u64, family: Family, slot: &LiveSlot) -> Option<usize> {
-        self.live.get(&pool)?.get(&(family, slot.clone())).copied()
-    }
-
-    fn value(&self, node: usize) -> Option<&Value> { self.nodes[node].entry.as_ref().map(|entry| &entry.value) }
-
-    fn unlink(&mut self, node: usize) {
-        let (prev, next) = (self.nodes[node].prev, self.nodes[node].next);
-        if prev == NIL { self.head = next; } else { self.nodes[prev].next = next; }
-        if next == NIL { self.tail = prev; } else { self.nodes[next].prev = prev; }
-    }
-
-    fn push_front(&mut self, node: usize) {
-        self.nodes[node].prev = NIL;
-        self.nodes[node].next = self.head;
-        if self.head == NIL { self.tail = node; } else { self.nodes[self.head].prev = node; }
-        self.head = node;
-    }
-
-    fn touch(&mut self, node: usize) {
-        if self.head != node { self.unlink(node); self.push_front(node); }
-    }
-
-    /// Returns the value this one replaces, for the caller to drop once it has released the lock.
-    fn insert(&mut self, pool: u64, key: &ObjectKey, slot: Slot, value: Value) -> Option<Value> {
-        if let Some(node) = self.find(pool, key, slot) {
-            self.touch(node);
-            return self.nodes[node].entry.as_mut().map(|entry| std::mem::replace(&mut entry.value, value));
-        }
-        let node = Node { prev: NIL, next: NIL, entry: Some(Entry { pool, key: EntryKey::Object { key: key.clone(), slot }, value }) };
-        let index = match self.free.pop() {
-            Some(index) => { self.nodes[index] = node; index }
-            None => { self.nodes.push(node); self.nodes.len() - 1 }
-        };
-        self.index.entry(pool).or_default().entry(key.clone()).or_default().insert(slot, index);
-        self.push_front(index);
-        None
-    }
-
-    fn insert_live(&mut self, pool: u64, family: Family, slot: LiveSlot, value: Value) -> Option<Value> {
-        if let Some(node) = self.find_live(pool, family, &slot) {
-            self.touch(node);
-            return self.nodes[node].entry.as_mut().map(|entry| std::mem::replace(&mut entry.value, value));
-        }
-        let node = Node { prev: NIL, next: NIL, entry: Some(Entry { pool, key: EntryKey::Live { family, slot: slot.clone() }, value }) };
-        let index = match self.free.pop() {
-            Some(index) => { self.nodes[index] = node; index }
-            None => { self.nodes.push(node); self.nodes.len() - 1 }
-        };
-        self.live.entry(pool).or_default().insert((family, slot), index);
-        self.push_front(index);
-        None
-    }
-
-    fn remove(&mut self, node: usize) -> Option<Value> {
-        let Entry { pool, key, value } = self.nodes[node].entry.take()?;
-        self.unlink(node);
-        self.free.push(node);
-        match key {
-            EntryKey::Object { key, slot } => {
-                if let Some(files) = self.index.get_mut(&pool) {
-                    if let Some(slots) = files.get_mut(&key) {
-                        slots.remove(&slot);
-                        if slots.is_empty() { files.remove(&key); }
-                    }
-                    if files.is_empty() { self.index.remove(&pool); }
-                }
-            }
-            EntryKey::Live { family, slot } => {
-                if let Some(slots) = self.live.get_mut(&pool) {
-                    slots.remove(&(family, slot));
-                    if slots.is_empty() { self.live.remove(&pool); }
-                }
-            }
-        }
-        Some(value)
-    }
-
-    /// Removes the least recently used entry that `evictable` accepts.
-    fn evict(&mut self, evictable: impl Fn(&Entry) -> bool) -> Option<Value> {
-        let mut node = self.tail;
-        while node != NIL {
-            if self.nodes[node].entry.as_ref().is_some_and(&evictable) { return self.remove(node); }
-            node = self.nodes[node].prev;
-        }
-        None
-    }
-
-    fn remove_key(&mut self, pool: u64, key: &ObjectKey) -> Vec<Value> {
-        let nodes: Vec<_> = self.index.get(&pool).and_then(|files| files.get(key))
-            .into_iter().flat_map(|slots| slots.values().copied()).collect();
-        nodes.into_iter().filter_map(|node| self.remove(node)).collect()
-    }
-
-    fn remove_live(&mut self, pool: u64, database: &str, table: &str) -> Vec<Value> {
-        let nodes: Vec<_> = self.live.get(&pool).into_iter().flat_map(|slots| {
-            slots.iter().filter(|((_, slot), _)| slot.database == database && slot.table == table).map(|(_, &node)| node)
-        }).collect();
-        nodes.into_iter().filter_map(|node| self.remove(node)).collect()
-    }
-
-    fn remove_pool(&mut self, pool: u64) -> Vec<Value> {
-        let mut nodes: Vec<usize> = self.index.get(&pool).into_iter().flat_map(|files| files.values().flat_map(|slots| slots.values().copied())).collect();
-        if let Some(live) = self.live.get(&pool) {
-            nodes.extend(live.values().copied());
-        }
-        nodes.into_iter().filter_map(|node| self.remove(node)).collect()
-    }
-}
-
-/// An allocation ceiling shared by every pool drawing on it, over their objects' bytes and their decoded views alike.
-/// A reservation that does not fit evicts the least recently used idle entries of any of those pools until it does.
-pub struct CacheBudget {
-    monotonic: Arc<dyn Monotonic>,
-    memory: Arc<MemoryBudget>,
-    lru: Mutex<Lru>,
-    pools: AtomicU64,
-    /// Reads any pool on this budget sent to its store, upstream's `memory-cache-misses`.
-    misses: AtomicU64,
-    /// Record batches requested from any pool on this budget, upstream's `record-batch-requests`.
-    record_batch_requests: AtomicU64,
-}
-
-impl CacheBudget {
-    pub fn new(limit: usize, monotonic: Arc<dyn Monotonic>) -> Arc<Self> {
-        Self::with_clock(MemoryBudget::new(limit), monotonic)
-    }
-
-    pub fn with_clock(memory: Arc<MemoryBudget>, monotonic: Arc<dyn Monotonic>) -> Arc<Self> {
-        Arc::new(Self { monotonic, memory, lru: Mutex::new(Lru::new()), pools: AtomicU64::new(0), misses: AtomicU64::new(0), record_batch_requests: AtomicU64::new(0) })
-    }
-    pub fn retained_bytes(&self) -> usize { self.memory.used_bytes() }
-    pub fn limit_bytes(&self) -> usize { self.memory.limit_bytes() }
-    /// The reads, since the budget opened, that its pools could not serve from memory.
-    pub fn misses(&self) -> u64 { self.misses.load(Ordering::Relaxed) }
-    fn missed(&self) { self.misses.fetch_add(1, Ordering::Relaxed); }
-    /// Record batches requested, since the budget opened, from any pool on this budget.
-    pub fn record_batch_requests(&self) -> u64 { self.record_batch_requests.load(Ordering::Relaxed) }
-    pub fn record_batch_requested(&self) { self.record_batch_requests.fetch_add(1, Ordering::Relaxed); }
-
-    fn limit_error(&self, requested: usize) -> Error {
-        Error::MemoryLimit { requested, limit: self.limit_bytes(), retained: self.retained_bytes() }
-    }
-
-    fn reserve(&self, scope: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryReservation>> {
-        // A request no eviction could make fit evicts nothing.
-        if bytes > self.limit_bytes() { return Err(self.limit_error(bytes)); }
-        loop {
-            if let Ok(reservation) = scope.reserve(bytes) { return Ok(reservation); }
-            let evicted = self.lru.lock().evict(|entry| entry.value.idle());
-            match evicted { Some(evicted) => drop(evicted), None => return Err(self.limit_error(bytes)) }
-        }
-    }
-}
+pub use rtdb_read_tiers::cache::{
+    CacheBudget, Cached, DecodedPageKey, LiveSlot, ViewKey,
+};
+use rtdb_read_tiers::cache::{Family, live_overhead, view_overhead};
 
 #[derive(Clone)]
 pub struct CacheLease {
@@ -292,6 +28,10 @@ impl AsRef<[u8]> for CacheLease {
 }
 
 impl CacheLease {
+    pub fn new(allocation: Arc<RetainedBytes>, range: Range<usize>) -> Self {
+        Self { allocation, range }
+    }
+
     pub fn as_slice(&self) -> &[u8] { &self.allocation.as_slice()[self.range.clone()] }
     pub fn is_partial_allocation(&self) -> bool { self.range.len() != self.allocation.len() }
 
@@ -307,9 +47,27 @@ impl CacheLease {
     }
 }
 
+/// The node's unified residency Monitor over object bytes, decoded pages, decoded views, and live side-index state.
+pub type Residency = BufferPool;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum FlightKey {
+    Page(Family, DecodedPageKey),
+    Live(Family, LiveSlot),
+}
+
 struct CacheEntry {
     allocation: tokio::sync::Mutex<Option<Arc<RetainedBytes>>>,
     _reservation: Option<Arc<MemoryReservation>>,
+}
+
+impl Cached for CacheEntry {
+    fn in_use(&self) -> bool {
+        !self
+            .allocation
+            .try_lock()
+            .is_ok_and(|slot| slot.as_ref().is_none_or(|allocation| Arc::strong_count(allocation) == 1))
+    }
 }
 
 struct EmptyEntryCleanup<'a> {
@@ -321,28 +79,14 @@ struct EmptyEntryCleanup<'a> {
 impl Drop for EmptyEntryCleanup<'_> {
     fn drop(&mut self) {
         if !self.armed { return; }
-        let mut lru = self.pool.budget.lru.lock();
-        let Some(node) = lru.find(self.pool.id, self.key, Slot::Object) else { return };
-        let empty = matches!(lru.value(node), Some(Value::Object(entry))
-            if Arc::strong_count(entry) == 1 && entry.allocation.try_lock().is_ok_and(|slot| slot.is_none()));
-        let removed = if empty { lru.remove(node) } else { None };
-        drop(lru);
-        drop(removed);
+        self.pool.budget.remove_object_if::<CacheEntry>(self.pool.id, self.key, |entry, sole| {
+            sole && entry.allocation.try_lock().is_ok_and(|slot| slot.is_none())
+        });
     }
 }
 
 fn reserve_from(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryReservation>> {
     memory.reserve(bytes).map_err(|_| Error::MemoryLimit { requested: bytes, limit: memory.limit_bytes(), retained: memory.used_bytes() })
-}
-
-/// What a view's entry retains beyond the view: its node, two copies of its key and its index slots.
-fn view_overhead(key: &ObjectKey) -> usize { key.as_str().len().saturating_mul(2).saturating_add(2 * std::mem::size_of::<Node>() + 256) }
-
-/// What a live slot's entry retains beyond the value: its node, key strings and index slots.
-fn live_overhead(slot: &LiveSlot) -> usize {
-    (slot.database.len() + slot.table.len() + slot.kind.len())
-        .saturating_mul(2)
-        .saturating_add(2 * std::mem::size_of::<Node>() + 256)
 }
 
 pub struct BufferPool {
@@ -394,7 +138,7 @@ impl ScanTiming {
 }
 
 impl BufferPool {
-    pub fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.budget.monotonic }
+    pub fn monotonic(&self) -> &Arc<dyn Monotonic> { self.budget.monotonic() }
 
     pub fn new(store: Arc<dyn ObjectStore>, byte_limit: usize, monotonic: Arc<dyn Monotonic>) -> Self {
         Self::with_budget(store, CacheBudget::new(byte_limit, monotonic))
@@ -406,8 +150,8 @@ impl BufferPool {
     }
 
     fn open(store: Arc<dyn ObjectStore>, budget: Arc<CacheBudget>, metadata: Option<Arc<MemoryBudget>>) -> Self {
-        let id = budget.pools.fetch_add(1, Ordering::Relaxed);
-        let memory = budget.memory.scope();
+        let id = budget.next_pool_id();
+        let memory = budget.memory().scope();
         let shares_reads = store.permits_shared_read_cache();
         Self {
             store,
@@ -490,57 +234,36 @@ impl BufferPool {
     pub fn shares_reads(&self) -> bool { self.shares_reads }
 
     fn reserve(&self, bytes: usize) -> Result<Arc<MemoryReservation>> {
-        self.budget.reserve(&self.memory, bytes)
+        self.budget.reserve_in(&self.memory, bytes)
     }
 
     /// Drops the object's bytes, decoded views and disk copy from this pool's caches. Outstanding leases keep their bytes.
     pub async fn invalidate(&self, key: &ObjectKey) -> Result<()> {
-        let removed = self.budget.lru.lock().remove_key(self.id, key);
-        drop(removed);
+        self.budget.remove_key(self.id, key);
         self.store.forget(key).await
     }
 
     /// An evicted object remains charged while a caller retains any slice of its lease.
     pub fn evict(&self, key: &ObjectKey) -> bool {
-        let mut lru = self.budget.lru.lock();
-        let Some(node) = lru.find(self.id, key, Slot::Object) else { return false };
-        if !matches!(lru.value(node), Some(Value::Object(entry)) if Arc::strong_count(entry) == 1) { return false; }
-        let removed = lru.remove(node);
-        drop(lru);
-        drop(removed);
-        true
+        self.budget.remove_object_if::<CacheEntry>(self.id, key, |_, sole| sole)
     }
 
     fn held(&self, key: &ObjectKey) -> Option<Arc<CacheEntry>> {
-        let mut lru = self.budget.lru.lock();
-        let node = lru.find(self.id, key, Slot::Object)?;
-        lru.touch(node);
-        match lru.value(node) { Some(Value::Object(entry)) => Some(Arc::clone(entry)), _ => None }
+        self.budget.get_object::<CacheEntry>(self.id, key)
     }
 
     fn entry(&self, key: &ObjectKey) -> Result<Arc<CacheEntry>> {
-        let mut lru = self.budget.lru.lock();
-        if let Some(node) = lru.find(self.id, key, Slot::Object) {
-            lru.touch(node);
-            if let Some(Value::Object(entry)) = lru.value(node) { return Ok(Arc::clone(entry)); }
-        }
-
-        let reservation = self.metadata.as_ref().map(|memory| {
-            let bytes = key.as_str().len().checked_add(std::mem::size_of::<CacheEntry>() + 1024)
-                .ok_or_else(|| Error::Task("Cache entry metadata allocation exceeds range".into()))?;
-            memory.reserve(bytes).or_else(|error| {
-                let pool = self.id;
-                match lru.evict(|entry| entry.pool == pool && matches!(entry.key, EntryKey::Object { slot: Slot::Object, .. }) && entry.value.idle()) {
-                    Some(evicted) => { drop(evicted); memory.reserve(bytes) }
-                    None => Err(error),
-                }
-            }).map_err(|_| Error::MemoryLimit { requested: bytes, limit: memory.limit_bytes(), retained: memory.used_bytes() })
-        }).transpose()?;
-        let entry = Arc::new(CacheEntry { allocation: tokio::sync::Mutex::new(None), _reservation: reservation });
-        let replaced = lru.insert(self.id, key, Slot::Object, Value::Object(Arc::clone(&entry)));
-        drop(lru);
-        drop(replaced);
-        Ok(entry)
+        let metadata = match &self.metadata {
+            Some(memory) => {
+                let bytes = key.as_str().len().checked_add(std::mem::size_of::<CacheEntry>() + 1024)
+                    .ok_or_else(|| Error::Task("Cache entry metadata allocation exceeds range".into()))?;
+                Some((memory, bytes))
+            }
+            None => None,
+        };
+        self.budget.get_or_create_object(self.id, key, metadata, |reservation| {
+            Arc::new(CacheEntry { allocation: tokio::sync::Mutex::new(None), _reservation: reservation })
+        })
     }
 
     fn held_range(&self, key: &ObjectKey, range: &Range<u64>) -> Option<CacheLease> {
@@ -548,7 +271,7 @@ impl BufferPool {
         let slot = entry.allocation.try_lock().ok()?;
         let allocation = slot.as_ref()?;
         let (start, end) = (usize::try_from(range.start).ok()?, usize::try_from(range.end).ok()?);
-        (start <= end && end <= allocation.len()).then(|| CacheLease { allocation: allocation.clone(), range: start..end })
+        (start <= end && end <= allocation.len()).then(|| CacheLease::new(allocation.clone(), start..end))
     }
 
     async fn fetch(&self, key: &ObjectKey, range: Range<u64>, reserve: impl Fn(usize) -> Result<Arc<MemoryReservation>>) -> Result<CacheLease> {
@@ -558,7 +281,7 @@ impl BufferPool {
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
         let allocation = Arc::new(self.store.get_reserved_range(key, range, reservation).await?);
-        Ok(CacheLease { allocation, range: 0..length })
+        Ok(CacheLease::new(allocation, 0..length))
     }
 
     /// `range` of an object: a slice of the object where the pool holds all of it, and otherwise those bytes alone,
@@ -625,10 +348,10 @@ impl BufferPool {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
         if version.is_none() && let Some(lease) = self.held_range(key, &range) { return Ok(lease); }
-        let started = self.budget.monotonic.now();
+        let started = self.budget.monotonic().now();
         let lease = self.scan_ranges_at_priority(key, length, version, [(range, digest)], priority, fallback)?.next().await
             .ok_or_else(|| Error::Task("scan returned no range".into()))??;
-        self.scan_timing.observe(lease.as_slice().len(), self.budget.monotonic.now().saturating_duration_since(started));
+        self.scan_timing.observe(lease.as_slice().len(), self.budget.monotonic().now().saturating_duration_since(started));
         Ok(lease)
     }
 
@@ -661,7 +384,10 @@ impl BufferPool {
         let budget = Arc::clone(&self.budget);
         Ok(Arc::clone(&self.store).get_reserved_scan_ranges(read).map(move |result| {
             budget.missed();
-            result.map(|bytes| CacheLease { range: 0..bytes.len(), allocation: Arc::new(bytes) })
+            result.map(|bytes| {
+                let len = bytes.len();
+                CacheLease::new(Arc::new(bytes), 0..len)
+            })
         }).boxed())
     }
 
@@ -678,10 +404,10 @@ impl BufferPool {
         let allocation = self.store.scan_range_allocation(key, length)?;
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
-        let started = self.budget.monotonic.now();
+        let started = self.budget.monotonic().now();
         let allocation = self.store.get_reserved_scan_range(key, range, reservation).await?;
-        self.scan_timing.observe(length, self.budget.monotonic.now().saturating_duration_since(started));
-        Ok(CacheLease { allocation: Arc::new(allocation), range: 0..length })
+        self.scan_timing.observe(length, self.budget.monotonic().now().saturating_duration_since(started));
+        Ok(CacheLease::new(Arc::new(allocation), 0..length))
     }
 
     /// Reads an immutable object of the recorded length without filling the pool on a miss.
@@ -703,7 +429,7 @@ impl BufferPool {
         let store = crate::with_read_context(&self.store, &ctx);
         let bytes = store.read_object(key, ObjectRead::FreshExact(length)).await?;
         let allocation = Arc::new(reservation.finish(bytes)?);
-        Ok(CacheLease { allocation, range: 0..length })
+        Ok(CacheLease::new(allocation, 0..length))
     }
 
     /// Reopens the recorded publication, checking the provider version on the response that supplies its bytes.
@@ -717,7 +443,7 @@ impl BufferPool {
         let observed = store.observe_object(key, ObservedRead::Exact(length)).await?;
         if observed.version.as_ref() != publication { return Ok(None); }
         let allocation = Arc::new(reservation.finish(observed.value)?);
-        Ok(Some(CacheLease { allocation, range: 0..length }))
+        Ok(Some(CacheLease::new(allocation, 0..length)))
     }
 
     fn reserve_exact_read(&self, key: &ObjectKey, length: usize, fallback: &Arc<MemoryBudget>) -> Result<ReadReservation> {
@@ -736,7 +462,7 @@ impl BufferPool {
             match slot.as_ref() {
                 Some(allocation) if allocation.len() == length => {
                     cleanup.armed = false;
-                    return Ok(CacheLease { allocation: allocation.clone(), range: 0..length });
+                    return Ok(CacheLease::new(allocation.clone(), 0..length));
                 }
                 None => {
                     let allocation = self.store.exact_object_allocation(key, length)?;
@@ -748,7 +474,7 @@ impl BufferPool {
                         let allocation = Arc::new(reservation.finish(bytes)?);
                         *slot = Some(allocation.clone());
                         cleanup.armed = false;
-                        return Ok(CacheLease { allocation, range: 0..length });
+                        return Ok(CacheLease::new(allocation, 0..length));
                     }
                 }
                 Some(_) => (),
@@ -771,7 +497,7 @@ impl BufferPool {
                 let size = self.store.head(key).await?.size;
                 let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;
                 let allocation = self.fetch_whole(key, size, |bytes| reserve_from(fallback, bytes)).await?;
-                Ok(CacheLease { allocation, range: 0..size })
+                Ok(CacheLease::new(allocation, 0..size))
             }
             fetched => fetched,
         }
@@ -779,11 +505,9 @@ impl BufferPool {
 
     /// Whether the pool holds all of an object, so that a whole read of it costs nothing more.
     pub fn holds(&self, key: &ObjectKey) -> bool {
-        let held = {
-            let lru = self.budget.lru.lock();
-            match lru.find(self.id, key, Slot::Object).and_then(|node| lru.value(node)) { Some(Value::Object(entry)) => Some(Arc::clone(entry)), _ => None }
-        };
-        held.is_some_and(|entry| entry.allocation.try_lock().is_ok_and(|slot| slot.is_some()))
+        self.budget
+            .peek_object::<CacheEntry>(self.id, key)
+            .is_some_and(|entry| entry.allocation.try_lock().is_ok_and(|slot| slot.is_some()))
     }
 
     /// Concurrent fetches of a key share one load; cancellation releases that caller's wait.
@@ -793,7 +517,7 @@ impl BufferPool {
             let size = self.store.head(key).await?.size;
             let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;
             let allocation = self.fetch_whole(key, size, |bytes| self.reserve(bytes)).await?;
-            return Ok(CacheLease { allocation, range: 0..size });
+            return Ok(CacheLease::new(allocation, 0..size));
         }
         let mut cleanup = EmptyEntryCleanup { pool: self, key, armed: true };
         let allocation = {
@@ -812,7 +536,7 @@ impl BufferPool {
         };
         cleanup.armed = false;
         let length = allocation.len();
-        Ok(CacheLease { allocation, range: 0..length })
+        Ok(CacheLease::new(allocation, 0..length))
     }
 
     /// Reserves `bytes` from the pool's budget for a view about to be decoded, evicting idle entries to make room.
@@ -827,22 +551,13 @@ impl BufferPool {
     pub fn insert_view<T: Cached>(&self, key: &ObjectKey, view: ViewKey, value: Arc<T>) -> bool {
         if !self.shares_reads { return false; }
         let Ok(overhead) = self.reserve(view_overhead(key)) else { return false };
-        let value = Value::Decoded { value, _overhead: overhead };
-        let replaced = self.budget.lru.lock().insert(self.id, key, Slot::View { family: Family::of::<T>(), view }, value);
-        drop(replaced);
+        self.budget.insert_view(self.id, key.clone(), view, value, Some(overhead));
         true
     }
 
     /// The `T` held as `view` of the object; a value of another family at the same view is a different entry.
     pub fn view<T: Cached>(&self, key: &ObjectKey, view: ViewKey) -> Option<Arc<T>> {
-        typed(self.decoded(key, Slot::View { family: Family::of::<T>(), view })?)
-    }
-
-    fn decoded(&self, key: &ObjectKey, slot: Slot) -> Option<ResidentValue> {
-        let mut lru = self.budget.lru.lock();
-        let node = lru.find(self.id, key, slot)?;
-        lru.touch(node);
-        lru.value(node)?.decoded()
+        self.budget.get_view(self.id, key, view)
     }
 
     fn flight_lock(&self, key: &FlightKey) -> Arc<tokio::sync::Mutex<()>> {
@@ -860,15 +575,13 @@ impl BufferPool {
     pub fn insert_page<T: Cached>(&self, key: &DecodedPageKey, value: Arc<T>) -> bool {
         if !self.shares_reads { return false; }
         let Ok(overhead) = self.reserve(view_overhead(&key.object)) else { return false };
-        let value = Value::Decoded { value, _overhead: overhead };
-        let replaced = self.budget.lru.lock().insert(self.id, &key.object, Slot::page::<T>(key), value);
-        drop(replaced);
+        self.budget.insert_page(self.id, key, value, Some(overhead));
         true
     }
 
     /// Returns a resident decoded page of family `T` and touches it in the shared LRU.
     pub fn page<T: Cached>(&self, key: &DecodedPageKey) -> Option<Arc<T>> {
-        typed(self.decoded(&key.object, Slot::page::<T>(key))?)
+        self.budget.get_page(self.id, key)
     }
 
     /// Single-flight decoded page residency: concurrent callers for the same page share one load.
@@ -904,21 +617,13 @@ impl BufferPool {
     pub fn insert_live<T: Cached>(&self, slot: LiveSlot, value: Arc<T>) -> bool {
         if !self.shares_reads { return false; }
         let Ok(overhead) = self.reserve(live_overhead(&slot)) else { return false };
-        let value = Value::Decoded { value, _overhead: overhead };
-        let replaced = self.budget.lru.lock().insert_live(self.id, Family::of::<T>(), slot, value);
-        drop(replaced);
+        self.budget.insert_live(self.id, slot, value, Some(overhead));
         true
     }
 
     /// Returns resident live side-index state for an exact `(database, table, live_generation, kind, declaration_generation)`.
     pub fn live<T: Cached>(&self, slot: &LiveSlot) -> Option<Arc<T>> {
-        let value = {
-            let mut lru = self.budget.lru.lock();
-            let node = lru.find_live(self.id, Family::of::<T>(), slot)?;
-            lru.touch(node);
-            lru.value(node)?.decoded()?
-        };
-        typed(value)
+        self.budget.get_live(self.id, slot)
     }
 
     /// Finds the highest-generation resident live state strictly below `below_generation` for incremental advance (K-09).
@@ -930,24 +635,14 @@ impl BufferPool {
         declaration_generation: u64,
         below_generation: u64,
     ) -> Option<(u64, Arc<T>)> {
-        let family = Family::of::<T>();
-        let (generation, value) = {
-            let mut lru = self.budget.lru.lock();
-            let best = lru.live.get(&self.id)?.iter()
-                .filter(|((held, slot), _)| {
-                    *held == family
-                        && slot.database == database
-                        && slot.table == table
-                        && slot.kind == kind
-                        && slot.declaration_generation == declaration_generation
-                        && slot.live_generation < below_generation
-                })
-                .max_by_key(|((_, slot), _)| slot.live_generation)
-                .map(|((_, slot), &node)| (slot.live_generation, node))?;
-            lru.touch(best.1);
-            (best.0, lru.value(best.1)?.decoded()?)
-        };
-        Some((generation, typed(value)?))
+        self.budget.nearest_live_predecessor(
+            self.id,
+            database,
+            table,
+            kind,
+            declaration_generation,
+            below_generation,
+        )
     }
 
     /// Single-flight live side-index state residency keyed by [`LiveSlot`].
@@ -981,15 +676,13 @@ impl BufferPool {
 
     /// Drops all resident live side-index state for `(database, table)`.
     pub fn invalidate_live(&self, database: &str, table: &str) {
-        let removed = self.budget.lru.lock().remove_live(self.id, database, table);
-        drop(removed);
+        self.budget.remove_live(self.id, database, table);
     }
 }
 
 impl Drop for BufferPool {
     fn drop(&mut self) {
-        let removed = self.budget.lru.lock().remove_pool(self.id);
-        drop(removed);
+        self.budget.remove_pool(self.id);
     }
 }
 
