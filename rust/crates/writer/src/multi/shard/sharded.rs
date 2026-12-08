@@ -219,6 +219,9 @@ impl Sharded {
     /// The port of `shard`, whose stream lives in its own database; `None` in stage 1.
     pub fn own_port(&self, shard: ShardId) -> Option<Arc<OwnLogPort>> { self.own_ports.get(&shard).map(|(port, _)| Arc::clone(port)) }
 
+    /// The trim gate of `shard`'s own log; `None` in stage 1.
+    pub fn own_gate(&self, shard: ShardId) -> Option<Arc<TrimGate>> { self.own_ports.get(&shard).map(|(_, gate)| Arc::clone(gate)) }
+
     /// Moves `shard`'s stream into a new database of its own (SHARD-v1 §9 "Moving a shard to stage 2", [`move_to_own`])
     /// over the writers at rest, and reopens its writer on the port that appends there, from the state it had committed.
     /// Answers the new database.
@@ -371,7 +374,7 @@ impl Sharded {
 
     /// The shards to flush: those home's trim gate asks (§8 "Trim, stage 1"), and each writing its own log whose own
     /// frames above its root exceed `U` (§8 "Trim, stage 2").
-    fn must_flush(&self) -> Vec<ShardId> {
+    pub(crate) fn must_flush(&self) -> Vec<ShardId> {
         let mut due = self.trim.must_flush();
         if self.trim.control_due() && !due.contains(&ShardId::HOME) {
             due.push(ShardId::HOME);

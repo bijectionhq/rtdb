@@ -2839,6 +2839,67 @@ async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_lo
     }
 }
 
+/// SHARD-v1 §8 "Trim, stage 2": a shard moved to its own log and written past 2U at once. Its own gate counts only the
+/// frames its own log holds, so it closes at 2U over them; it asks its shard to flush and root in its own log (not a root
+/// naming home's log); the root and the trim after it reopen it with a real drop; and every write completes, each refusal
+/// retried after the flush round the gate asked.
+#[tokio::test]
+async fn a_moved_shard_s_own_gate_reopens_after_its_own_flush() {
+    use crate::multi::shard::ShardDatabases as _;
+    use rtdb_fold_persisted::catalog::OVERLOADED_UNPUBLISHED_BYTES;
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::{id::Place, coord::Version};
+
+    const TRIM_BUDGET: u64 = 2_000;
+    let shard = ShardId(1);
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.options.limits.unpublished_bytes = TRIM_BUDGET;
+    writer.start_shards().await.unwrap();
+    writer.opt_into_stage_2().unwrap();
+    writer.split_shard(ShardId::HOME, shard, shard_one_places()).await.unwrap();
+    let database = writer.move_shard_to_own(shard).await.unwrap();
+    let gate = writer.sharded().unwrap().own_gate(shard).expect("the moved shard has a gate of its own log");
+
+    let (mut refused, mut closed_seen, mut reopened) = (0u32, false, false);
+    for key in 0..120u8 {
+        let request = placed_put(key, i64::from(key), "written at once after the move", Place::At([0x50, 0, 0, 0]));
+        let mut landed = false;
+        for _ in 0..8 {
+            match writer.shard_transact(&request).await {
+                Ok(_) => {
+                    landed = true;
+                    break;
+                }
+                Err(error) => {
+                    assert_eq!(error.code, OVERLOADED_UNPUBLISHED_BYTES, "a write is refused only as Busy: {error:?}");
+                    refused += 1;
+                    let ledger = gate.ledger();
+                    assert!(ledger.closed(), "the own gate refuses only while it is closed");
+                    assert!(ledger.own_bytes(shard) > TRIM_BUDGET, "closed over frames of its own log, which no root of home's log covers");
+                    assert!(writer.sharded().unwrap().must_flush().contains(&shard), "the closed own gate asks its shard to flush");
+                    closed_seen = true;
+                    writer.shard_enforce_trim().await.unwrap();
+                    reopened |= !gate.closed();
+                }
+            }
+        }
+        assert!(landed, "write {key} completes once the own flush landed");
+    }
+    assert!(closed_seen && refused > 0, "past 2U the own gate closed and refused a write");
+    assert!(reopened, "the own flush and the trim after it reopened the gate");
+
+    // A real drop: the trim point advanced to a position of the own log, never past what the own log holds.
+    let frames = writer.shard_databases().unwrap().reader(database).await.unwrap().stream_end(shard, Version(0)).await.unwrap();
+    let own_next = frames.last().map_or(0, |frame| frame.lsn.0 + 1);
+    let committed = gate.ledger().committed_trim();
+    assert!(committed.0 > 0, "an own trim committed");
+    assert!(committed.0 <= own_next, "no vacuous trim: the committed point {} is a position of the own log, which ends at {own_next}", committed.0);
+}
+
 /// SHARD-v1 stage 2 on Logkeeper (§3, V5, V9): an append to a shard's own Logkeeper database whose outcome is lost is
 /// resolved by the writer's reopen, which takes the database over, fencing the seat the append went through, and reads
 /// the stream back: the lost write never landed, the shard is complete again, and the next write lands in its own log.
