@@ -52,10 +52,13 @@ impl AccessAuthorizer for AllowAll {
 struct FakeHeads {
     events: Mutex<Vec<String>>,
     heads: Mutex<std::collections::BTreeMap<Db, (u64, u64, u64, Standing)>>,
+    hot_dbs: Mutex<BTreeSet<Db>>,
     births: Mutex<std::collections::BTreeMap<Db, Vec<u8>>>,
     end_on_second_head_view: Mutex<Option<Db>>,
     restores: Mutex<std::collections::BTreeMap<(Db, [u8; 32]), (Option<Db>, RestoreReceipt)>>,
     occupied_children: Mutex<BTreeSet<Db>>,
+    fork_time_lo: Mutex<i64>,
+    wakes: Mutex<Vec<Db>>,
 }
 
 impl FakeHeads {
@@ -83,8 +86,16 @@ impl HeadAuthority for FakeHeads {
     }
 
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
-        Ok(self.heads.lock().get(&db).map(|(v, _, _, _)| {
-            (*v, Place::Parked { version: logkeeper_contract::HeadVersion(*v), root: bytes::Bytes::new() })
+        let hot = self.hot_dbs.lock().contains(&db);
+        Ok(self.heads.lock().get(&db).map(|(v, _, _, s)| {
+            let place = match s {
+                Standing::Ended(_) => Place::Ended { moved_to: None },
+                Standing::Live { .. } if hot => Place::Here,
+                Standing::Live { .. } => {
+                    Place::Parked { version: logkeeper_contract::HeadVersion(*v), root: bytes::Bytes::new() }
+                }
+            };
+            (*v, place)
         }))
     }
 
@@ -100,6 +111,8 @@ impl HeadAuthority for FakeHeads {
                 entry.0 += 1;
                 entry.2 = writer_epoch;
                 entry.3 = next_standing;
+                self.hot_dbs.lock().insert(db);
+                self.wakes.lock().push(db);
             }
             SealOp::End { decision, .. } => {
                 entry.0 += 1;
@@ -207,7 +220,11 @@ impl HeadAuthority for FakeHeads {
         Ok(self.births.lock().get(&child).cloned())
     }
 
-    async fn fork_time(&self) -> Result<(i64, i64)> { Ok((100, 200)) }
+    async fn fork_time(&self) -> Result<(i64, i64)> {
+        let lo = *self.fork_time_lo.lock();
+        let lo = if lo == 0 { 100 } else { lo };
+        Ok((lo, lo + 100))
+    }
     async fn resolve_restore_time(&self, _db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
         Ok((1, TerminalCut { position: 1, time_micros: Some(as_of_micros) }))
     }
@@ -754,4 +771,276 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
         records.fork_disposition(&Pool::new("p1"), child).await.unwrap().unwrap().value,
         ForkDisposition::Discarded { fence: ForkDiscardFence::Born { .. }, .. }
     ));
+}
+
+#[derive(Default)]
+struct RecordingSourceDue {
+    probe_result: Mutex<Option<std::result::Result<rtdb_cell::due_runner::SourceProbeOutcome, rtdb_cell::due_runner::UpstreamOutage>>>,
+    releases: Mutex<Vec<u64>>,
+}
+
+#[async_trait]
+impl rtdb_cell::due_runner::SourceDuePort for RecordingSourceDue {
+    async fn probe_source(
+        &self,
+        _binding: &[u8],
+        _cursor: &[u8],
+    ) -> std::result::Result<rtdb_cell::due_runner::SourceProbeOutcome, rtdb_cell::due_runner::UpstreamOutage> {
+        self.probe_result
+            .lock()
+            .clone()
+            .unwrap_or(Ok(rtdb_cell::due_runner::SourceProbeOutcome::Pending))
+    }
+
+    async fn release_lease(
+        &self,
+        pending: &rtdb_cell::due::PendingRelease,
+    ) -> std::result::Result<rtdb_cell::due_runner::LeaseReleaseOutcome, String> {
+        self.releases.lock().push(pending.generation);
+        Ok(rtdb_cell::due_runner::LeaseReleaseOutcome::Released)
+    }
+}
+
+#[derive(Default)]
+struct RecordingPoolWork {
+    ops: Mutex<Vec<String>>,
+    fence_still_named: Mutex<bool>,
+}
+
+#[async_trait]
+impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
+    async fn erase(&self, db: Db) -> Result<()> {
+        self.ops.lock().push(format!("erase:{db}"));
+        Ok(())
+    }
+    async fn collect(&self, db: Db) -> Result<()> {
+        self.ops.lock().push(format!("collect:{db}"));
+        Ok(())
+    }
+    async fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<Option<rtdb_store::register::Millis>> {
+        self.ops.lock().push(format!("dispose:{}", ended.db()));
+        Ok(None)
+    }
+    async fn reclaim(&self, db: Db) -> Result<()> {
+        self.ops.lock().push(format!("reclaim:{db}"));
+        Ok(())
+    }
+    async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
+        self.ops.lock().push(format!("close_fork_edge:{parent}->{child}"));
+        Ok(())
+    }
+    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<()> {
+        self.ops.lock().push(format!("collect_fork_staging:{child}:{attempt}"));
+        Ok(())
+    }
+    async fn fence_segment(&self, db: Db, _segment: &[u8], orphan: bool) -> Result<bool> {
+        self.ops.lock().push(format!("fence:{db}:orphan={orphan}"));
+        Ok(*self.fence_still_named.lock())
+    }
+    async fn run_app_due(&self, db: Db, app: &rtdb_cell::due::AppDue) -> Result<rtdb_cell::due_runner::FireOutcome> {
+        self.ops.lock().push(format!("app:{db}:{}", app.at_micros));
+        Ok(rtdb_cell::due_runner::FireOutcome::Done)
+    }
+}
+
+fn test_pool_log() -> rtdb_log::PoolLog {
+    use logkeeper_contract::{CellId, NoRoots, NodeId, PoolId, Scope};
+    use logkeeper_testkit::MemoryLog;
+
+    let world = MemoryLog::world(Duration::from_millis(100));
+    let scope = Scope { cell: CellId::new("c1").unwrap(), pool: PoolId::new("p1").unwrap() };
+    let verifier = world.lock().unwrap().identities();
+    let handle = MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
+    rtdb_log::PoolLog::new(Arc::new(handle), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope)
+}
+
+fn due_harness() -> (
+    ControlRecords,
+    Arc<FakeHeads>,
+    Arc<LifecycleActs>,
+    Arc<RecordingSourceDue>,
+    Arc<RecordingPoolWork>,
+    Arc<rtdb_cell::due_runner::NodeDueExecutor>,
+    Arc<rtdb_cell::due_runner::DueRunner>,
+) {
+    let store = Arc::new(MemoryStore::default());
+    let registers = rtdb_cell::registers::Registers::new(store.clone());
+    let records = registers.control_records();
+    let heads = Arc::new(FakeHeads::default());
+    let acts = Arc::new(LifecycleActs::new(
+        Cell::new("c1"),
+        Pool::new("p1"),
+        Arc::new(Residency::new(64, 16)),
+        records.clone(),
+        heads.clone(),
+        heads.clone(),
+    ));
+    let sources = Arc::new(RecordingSourceDue::default());
+    let work = Arc::new(RecordingPoolWork::default());
+    let executor = Arc::new(rtdb_cell::due_runner::NodeDueExecutor::new(rtdb_cell::due_runner::NodeDueParts {
+        cell: Cell::new("c1"),
+        pool: Pool::new("p1"),
+        acts: acts.clone(),
+        registers,
+        log: test_pool_log(),
+        sources: sources.clone(),
+        work: work.clone(),
+    }));
+    let runner = Arc::new(rtdb_cell::due_runner::DueRunner::new(
+        Pool::new("p1"),
+        rtdb_effects::system::monotonic(),
+        rtdb_cell::due_runner::DueRunnerConfig::default(),
+        records.clone(),
+        executor.clone(),
+    ));
+    (records, heads, acts, sources, work, executor, runner)
+}
+
+#[tokio::test]
+async fn node_due_executor_classifies_heads_gates_leases_defers_suspended_rows_and_wakes_only_cold() {
+    use rtdb_cell::due::{DuePurpose, PendingRelease, Release, RowDeadlineDue, SourceDemand};
+    use rtdb_cell::due_runner::{DueExecutor, FireOutcome, HeadFireState};
+    use rtdb_cell::records::SourceWatchEntry;
+    use rtdb_cell::standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId};
+
+    let (_records, heads, _acts, sources, _work, executor, runner) = due_harness();
+    let cold_db = Db(Uuid::from_u128(601));
+    let hot_db = Db(Uuid::from_u128(602));
+    let susp_db = Db(Uuid::from_u128(603));
+    let quar_db = Db(Uuid::from_u128(604));
+    let dropped_db = Db(Uuid::from_u128(605));
+    let moved_db = Db(Uuid::from_u128(606));
+    let split_db = Db(Uuid::from_u128(607));
+    let missing_db = Db(Uuid::from_u128(608));
+
+    heads.insert_live(cold_db, 2, 10, 1);
+    heads.insert_live(hot_db, 2, 10, 1);
+    heads.hot_dbs.lock().insert(hot_db);
+
+    let id = SuspensionId { database_id: susp_db.0, writer_epoch: 1, retry_key: b"s".to_vec() };
+    let cut = SuspensionCut { head_position: 10, head_version: 2, time_micros: None, frame_digest: None };
+    let suspended = Standing::default()
+        .step(StandingEvent::BeginSuspend { identity: id.clone(), cut })
+        .and_then(|s| s.step(StandingEvent::CompleteSuspend { identity: id, cut }))
+        .unwrap();
+    heads.heads.lock().insert(susp_db, (2, 10, 1, suspended));
+
+    heads.heads.lock().insert(
+        quar_db,
+        (2, 10, 1, Standing::Live { service: Default::default(), quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }) }),
+    );
+    heads.heads.lock().insert(dropped_db, (3, 10, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 10 })));
+    heads.heads.lock().insert(moved_db, (3, 10, 1, Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 10 })));
+    heads.heads.lock().insert(
+        split_db,
+        (3, 10, 1, Standing::Ended(TerminalDecision::Split { children: vec![(Uuid::from_u128(1), [1; 32])], end_position: 10, evidence_digest: [2; 32] })),
+    );
+
+    assert_eq!(executor.head_state(cold_db).await.unwrap(), HeadFireState::Cold);
+    assert_eq!(executor.head_state(hot_db).await.unwrap(), HeadFireState::Hot);
+    assert_eq!(executor.head_state(susp_db).await.unwrap(), HeadFireState::Suspended);
+    assert_eq!(executor.head_state(dropped_db).await.unwrap(), HeadFireState::EndDropped);
+    assert_eq!(executor.head_state(moved_db).await.unwrap(), HeadFireState::EndMoved);
+    assert_eq!(executor.head_state(split_db).await.unwrap(), HeadFireState::OtherEnd);
+    assert_eq!(executor.head_state(missing_db).await.unwrap(), HeadFireState::OtherEnd);
+
+    // X7-r': Superseded fires against a hot head without waking; AtEnd fires only on EndDropped.
+    let pending = PendingRelease { generation: 7, source_kind: "postgres".into(), credential_ref: "c".into(), lease: vec![1] };
+    assert_eq!(runner.fire_purpose(hot_db, &DuePurpose::LeaseRelease(Release::Superseded(pending.clone()))).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*sources.releases.lock(), vec![7]);
+    assert!(heads.wakes.lock().is_empty());
+
+    sources.releases.lock().clear();
+    assert_eq!(runner.fire_purpose(cold_db, &DuePurpose::LeaseRelease(Release::AtEnd(pending.clone()))).await.unwrap(), FireOutcome::NotYet);
+    assert_eq!(runner.fire_purpose(moved_db, &DuePurpose::LeaseRelease(Release::AtEnd(pending.clone()))).await.unwrap(), FireOutcome::Superseded);
+    assert_eq!(runner.fire_purpose(dropped_db, &DuePurpose::LeaseRelease(Release::AtEnd(pending))).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*sources.releases.lock(), vec![7]);
+    assert!(heads.wakes.lock().is_empty());
+
+    // Amendment 7: row deadlines defer while Suspended and supersede on EndMoved / EndDropped.
+    let row = RowDeadlineDue { table: TableRef::new("public", "t"), row_key: vec![1], role: "due".into(), at_micros: 100, event_id: Uuid::from_u128(9) };
+    assert_eq!(runner.fire_purpose(susp_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Deferred);
+    assert_eq!(runner.fire_purpose(moved_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Superseded);
+    assert_eq!(runner.fire_purpose(dropped_db, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);
+
+    // wake_if_cold wakes ONLY cold non-suspended non-quarantined live DBs.
+    assert!(!executor.wake_if_cold(hot_db).await.unwrap());
+    assert!(!executor.wake_if_cold(susp_db).await.unwrap());
+    assert!(!executor.wake_if_cold(quar_db).await.unwrap());
+    assert!(!executor.wake_if_cold(dropped_db).await.unwrap());
+    assert!(heads.wakes.lock().is_empty());
+
+    let demand = SourceDemand { upstream_id: "pg".into(), binding: vec![1], cursor: vec![2] };
+    let pos = ReportPosition::sealed(2, 10);
+    runner.apply_report(cold_db, pos, DueSet::from_iter([DuePurpose::Source(demand)])).await.unwrap();
+    let entry = SourceWatchEntry { upstream_id: "pg".into(), database: cold_db, binding: vec![1], cursor: vec![2], position: pos };
+    assert_eq!(runner.sample_source_entry(&entry).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*heads.wakes.lock(), vec![cold_db]);
+}
+
+#[tokio::test]
+async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound_cleanup() {
+    use rtdb_cell::due::{AppDue, DuePurpose};
+    use rtdb_cell::due_runner::FireOutcome;
+    use rtdb_cell::records::{ForkSource, RouteClaim};
+
+    let (records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let db = Db(Uuid::from_u128(701));
+    let bound_db = Db(Uuid::from_u128(702));
+    let unbound_db = Db(Uuid::from_u128(703));
+    let fork_db = Db(Uuid::from_u128(704));
+    let parent_db = Db(Uuid::from_u128(700));
+
+    heads.insert_live(db, 2, 10, 1);
+    heads.insert_live(bound_db, 2, 10, 1);
+    heads.insert_live(unbound_db, 2, 10, 1);
+    heads.insert_live(fork_db, 2, 10, 1);
+
+    // Pool-level storage and app work dispatch cleanly.
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::Erase { due_at_micros: None }).await.unwrap(), FireOutcome::Done);
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::Collect { due_at_micros: None }).await.unwrap(), FireOutcome::Done);
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::ForkEdge { parent: parent_db.0, at_micros: 0 }).await.unwrap(), FireOutcome::Done);
+    let attempt = Uuid::from_u128(77);
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::ForkStaging { attempt: attempt.to_string(), at_micros: 0 }).await.unwrap(), FireOutcome::Done);
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::App(AppDue { at_micros: 55, opaque: vec![1] })).await.unwrap(), FireOutcome::Done);
+
+    // PinExpiry waits for keeper lower bound > at_micros before collecting without waking.
+    *heads.fork_time_lo.lock() = 500;
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::PinExpiry { at_micros: 1_000 }).await.unwrap(), FireOutcome::NotYet);
+    *heads.fork_time_lo.lock() = 1_500;
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::PinExpiry { at_micros: 1_000 }).await.unwrap(), FireOutcome::Done);
+    assert!(heads.wakes.lock().is_empty());
+
+    // Fence that leaves head naming the fenced segment triggers failover wake.
+    *work.fence_still_named.lock() = true;
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::Fence { segment: vec![1], at_micros: 0 }).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*heads.wakes.lock(), vec![db]);
+
+    // Unbound cleanup never ends a bound database, and ends an unbound one with DropRecord.
+    records.create_named(&Cell::new("c1"), bound_db, &NamedRecord::new("orders")).await.unwrap();
+    records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", bound_db, RouteClaim::Claim).await.unwrap();
+    assert_eq!(runner.fire_purpose(bound_db, &DuePurpose::Unbound { at_micros: 0 }).await.unwrap(), FireOutcome::Superseded);
+    assert!(matches!(heads.heads.lock().get(&bound_db).unwrap().3, Standing::Live { .. }));
+
+    assert_eq!(runner.fire_purpose(unbound_db, &DuePurpose::Unbound { at_micros: 0 }).await.unwrap(), FireOutcome::Done);
+    assert!(matches!(heads.heads.lock().get(&unbound_db).unwrap().3, Standing::Ended(TerminalDecision::Dropped { .. })));
+    assert!(records.dropped(&Pool::new("p1"), unbound_db).await.unwrap().is_some());
+
+    // Fork expiry waits for keeper time >= at_micros, then ends unattached fork.
+    records
+        .create_named(
+            &Cell::new("c1"),
+            fork_db,
+            &NamedRecord {
+                fork_source: Some(ForkSource { parent: parent_db, cut: TerminalCut { position: 10, time_micros: None } }),
+                ..NamedRecord::new("")
+            },
+        )
+        .await
+        .unwrap();
+    *heads.fork_time_lo.lock() = 2_000;
+    assert_eq!(runner.fire_purpose(fork_db, &DuePurpose::Fork { at_micros: 5_000 }).await.unwrap(), FireOutcome::NotYet);
+    *heads.fork_time_lo.lock() = 6_000;
+    assert_eq!(runner.fire_purpose(fork_db, &DuePurpose::Fork { at_micros: 5_000 }).await.unwrap(), FireOutcome::Done);
+    assert!(matches!(heads.heads.lock().get(&fork_db).unwrap().3, Standing::Ended(TerminalDecision::Dropped { .. })));
 }

@@ -42,7 +42,13 @@ use crate::records::{
     SourceWatchEntry,
 };
 
+pub mod node_executor;
 pub(crate) mod row_deadlines;
+
+pub use node_executor::{
+    NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, SegmentDuePayload,
+    SourceDuePort,
+};
 
 /// The shortest wait the writer tick schedules, so failing chores never spin.
 pub(crate) const MIN_TICK: Duration = Duration::from_millis(100);

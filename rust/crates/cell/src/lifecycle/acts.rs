@@ -325,6 +325,10 @@ impl LifecycleActs {
     }
 
     pub fn residency(&self) -> &Arc<Residency> { &self.residency }
+    pub fn heads(&self) -> &Arc<dyn HeadAuthority> { &self.heads }
+    pub fn records(&self) -> &ControlRecords { &self.records }
+    pub fn cell(&self) -> &Cell { &self.cell }
+    pub fn pool(&self) -> &Pool { &self.pool }
 
     async fn record_equivocation_quarantine(
         &self,

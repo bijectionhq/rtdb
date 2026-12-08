@@ -59,6 +59,26 @@ pub(crate) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
     if due.event_id != event_id || due.at_micros < 0 || pacing_millis(due.at_micros) > marker.at {
         return Err(invalid("The row deadline payload does not match the marker"));
     }
+    fire_timer(registers, logs, &marker.pool, db, &due).await
+}
+
+pub(crate) async fn fire_due(
+    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, row: &crate::due::RowDeadlineDue,
+) -> Result<bool> {
+    if pool.as_str() != logs.scope.pool.as_str() {
+        return Err(invalid("The deadline pool does not match this pool log"));
+    }
+    let due = RowDeadlineTimer::from(row);
+    if due.at_micros < 0 {
+        return Err(invalid("The row deadline timestamp is negative"));
+    }
+    fire_timer(registers, logs, pool, db, &due).await
+}
+
+async fn fire_timer(
+    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, due: &RowDeadlineTimer,
+) -> Result<bool> {
+    let event_id = due.event_id;
     let log = logs.database(db.0);
     // Adoption stages invitations before it publishes the destination head.
     let mut observed = log.head().await.map_err(|error| {
@@ -66,8 +86,8 @@ pub(crate) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
     })?;
 
     let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &marker.pool, db);
-    let row = RowAddress { table: due.table, row_key: due.row_key };
+    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, db);
+    let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
 
     for _ in 0..8 {
         log.check_head(&observed.value).map_err(rtdb_log::log_error)?;

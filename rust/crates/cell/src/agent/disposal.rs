@@ -8,7 +8,7 @@ use rtdb_writer::domain::DisposalStep;
 
 use crate::{databases::WriterDatabases, due_queue::{DueKind, DueMarker}, registers::Registers, seam::{DisposalStorage, Fut}};
 
-pub(super) struct DisposalRunner {
+pub(crate) struct DisposalRunner {
     wall: Arc<dyn WallClock>,
     cell: Cell,
     pool: Pool,
@@ -18,7 +18,7 @@ pub(super) struct DisposalRunner {
 }
 
 impl DisposalRunner {
-    pub(super) fn new(
+    pub(crate) fn new(
         wall: Arc<dyn WallClock>, cell: Cell, pool: Pool, registers: Registers,
         log: PoolLog, databases: Arc<dyn WriterDatabases>,
     ) -> Self {
@@ -36,7 +36,7 @@ impl DisposalRunner {
 
     /// Advances disposal and then expiry of the drop record, as the `dispose` timer asks.
     /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
-    async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
+    pub(crate) async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
         let db = Db(ended.db());
         if self.registers.control_records().quarantine(&self.cell, db).await?.is_some_and(|record| record.active())
             && matches!(self.log.database(db.0).head().await.map_err(log_error)?.value, Head::End { root: None, .. })

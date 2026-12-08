@@ -950,4 +950,64 @@ impl LifecycleActs {
         self.wake_locked(db, tenancy, false, SeatKind::Serving, None).await?;
         Ok(LifecycleOutcome::QuarantineCleared { database: db })
     }
+
+    /// Ends an unbound database or an expired unattached fork reservation (Pass C §3.3).
+    ///
+    /// Never ends a database whose pool name binds it or a fork reservation whose disposition has
+    /// selected `Attaching` / `Attached`. Returns `Ok(true)` when this call ended or fenced the
+    /// database, and `Ok(false)` when nothing remained to end (already bound, attached, or ended).
+    pub async fn end_unbound(&self, db: Db) -> Result<bool> {
+        let ended = {
+            let tenancy = self.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            self.end_unbound_locked(db, &tenancy).await
+        };
+        self.residency.prune_if_released(db);
+        ended
+    }
+
+    async fn end_unbound_locked(&self, db: Db, tenancy: &Tenancy) -> Result<bool> {
+        if let Some(named) = self.records.named(&self.cell, db).await?.map(|observed| observed.value) {
+            if !named.name.is_empty()
+                && self.records.name(&self.pool, &named.name).await?.and_then(|observed| observed.value.serving()) == Some(db)
+            {
+                return Ok(false);
+            }
+            if named.fork_source.is_some() {
+                if let Some(state) = self.records.fork_disposition(&self.pool, db).await? {
+                    match state.value {
+                        ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => return Ok(false),
+                        ForkDisposition::Discarded { .. } => return Ok(false),
+                        ForkDisposition::Discarding { .. } => {}
+                    }
+                }
+            }
+        }
+        let Some(view) = self.heads.head_view(db).await? else {
+            return Ok(false);
+        };
+        if matches!(view.standing, Standing::Ended(_)) {
+            return Ok(false);
+        }
+        let (lo, _) = self.heads.fork_time().await?;
+        let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let drop_record = DropRecord {
+            unreadable_by_micros: lo.saturating_add(bound),
+            origin: crate::records::DropOrigin::default(),
+        };
+        let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
+        let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        let decision = TerminalDecision::Dropped { end_position: view.position };
+        let plan = SealPlan::for_drop(
+            &standing_set,
+            dropped_set,
+            SealOp::End { expected_version: view.version, decision },
+            view.version + 1,
+            view.position,
+        );
+        match self.execute_seal_plan_locked(db, tenancy, plan, vec![PostSealRecord::DropEvidence(drop_record)]).await? {
+            SealOutcome::Sealed { .. } => Ok(true),
+            SealOutcome::Equivocated(_) => Err(quarantined_during("unbound cleanup")),
+        }
+    }
 }
