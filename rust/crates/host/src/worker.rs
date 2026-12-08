@@ -1,4 +1,4 @@
-//! `rtdb worker`: a stateless compaction worker of one pool (SPEC §4.2). Writers send jobs to their pool's workers; a
+//! The worker process (`rtdb run` with a `worker` process section): a stateless compaction worker of one pool (SPEC §4.2). Writers send jobs to their pool's workers; a
 //! worker reads P2, runs `merge_step`, creates P2 outputs and hands the result back for the writer to accept by
 //! appending. Its task role may create and read, never delete (OD-SP14).
 //!

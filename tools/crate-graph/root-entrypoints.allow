@@ -76,27 +76,6 @@ rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the borrowed byte s
 
 # rtdb-host
 rtdb-host	rust/crates/host/src/assemble.rs	fn assemble	Assembles a process from its role's spec and its providers (Pass O).
-rtdb-host	rust/crates/host/src/command.rs	const HELP	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn configuration	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn due_signing_key	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn execution_memory	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn identity	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn io	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn local_process_arguments	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn peer_cache_port	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn register_store	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn registers	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn seconds	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn start_node	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	fn usage	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn address	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn number	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn optional	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn parse	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn present	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn required	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	impl Arguments > fn required_number	Parses launcher arguments and starts or stops a hosted process.
-rtdb-host	rust/crates/host/src/command.rs	struct Arguments	Parses launcher arguments and starts or stops a hosted process.
 rtdb-host	rust/crates/host/src/config/bounded.rs	impl EnvironmentValue > fn copy	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedConfiguration > fn allocation_bound	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedConfiguration > fn configuration	Parses or carries typed host startup configuration.
@@ -111,14 +90,7 @@ rtdb-host	rust/crates/host/src/config/bounded.rs	struct EnvironmentValue	Parses 
 rtdb-host	rust/crates/host/src/config/bounded.rs	struct ParsedConfiguration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/bounded.rs	struct ParsedYamlDocument	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/bounded.rs	trait ConfigurationEnvironment	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/domain_storage.rs	enum CloudObjects	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/domain_storage.rs	enum DomainObjects	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/domain_storage.rs	enum KeyServiceSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/domain_storage.rs	impl KmsKeyArn > fn as_str	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/domain_storage.rs	impl KmsKeyArn > fn parse	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/domain_storage.rs	impl KmsKeyArn > fn region	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/domain_storage.rs	struct DomainStorageSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/domain_storage.rs	struct KmsKeyArn	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/domain_storage.rs	struct PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/hosted.rs	const HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	const APPLE_SYNC_SETTING	Parses or carries typed host startup configuration.
@@ -128,9 +100,7 @@ rtdb-host	rust/crates/host/src/config/mod.rs	fn apple_sync	Parses or carries typ
 rtdb-host	rust/crates/host/src/config/mod.rs	fn default_compaction_threads	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn parse_duration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn parse_signed_duration	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_hosted_yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_ingest_yaml	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_local_multi_yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_yaml_with_environment	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_handoff	Parses or carries typed host startup configuration.
@@ -156,17 +126,15 @@ rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::ConfigurationEnvironme
 rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::EnvironmentValue	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::ParsedConfiguration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::ParsedYamlDocument	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use domain_storage::CloudObjects	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use domain_storage::DomainObjects	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use domain_storage::DomainStorageSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use domain_storage::KeyServiceSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use domain_storage::KmsKeyArn	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use domain_storage::PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use hosted::HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use remotes::RemoteConfig	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_engine	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn node_options	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn node_timezone	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn pgwire_timezone	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn execution_memory	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/remotes.rs	enum RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/control.rs	fn run_control	Starts and tears down the operator listener and membership refresh.
 rtdb-host	rust/crates/host/src/driver.rs	enum HostExit	Supervises one hosted process: its driver, lifecycle and addresses.
@@ -213,7 +181,6 @@ rtdb-host	rust/crates/host/src/host_effects.rs	impl ObservabilityConfig > fn fro
 rtdb-host	rust/crates/host/src/host_effects.rs	impl ObservabilityConfig > fn from_lookup	Supplies root production effects and parsed host observability config.
 rtdb-host	rust/crates/host/src/host_effects.rs	struct ObservabilityConfig	Supplies root production effects and parsed host observability config.
 rtdb-host	rust/crates/host/src/lib.rs	mod assemble	Assembles a process from its role's spec and its providers (Pass O).
-rtdb-host	rust/crates/host/src/lib.rs	mod command	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod config	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod control	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod driver	Exposes hosted process supervision and handles.
@@ -232,7 +199,6 @@ rtdb-host	rust/crates/host/src/lib.rs	mod tls	Exposes the shared host assembly a
 rtdb-host	rust/crates/host/src/lib.rs	mod tracing	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod worker	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::KeyHomeMedia	Exposes the shared host assembly and lifecycle API to launchers.
-rtdb-host	rust/crates/host/src/lib.rs	use resources::domain_source_credentials	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::source_kinds	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ListenerAddresses	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::PlacedOptions	Exposes the shared host assembly and lifecycle API to launchers.
@@ -263,7 +229,6 @@ rtdb-host	rust/crates/host/src/process.rs	const DRAIN_WITHIN	Selects providers o
 rtdb-host	rust/crates/host/src/process.rs	const KEY_RETIREMENT_ROLE	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	fn domain_storage	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	fn join	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	fn open_domain_media	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	fn run_ingress	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	struct IngressSettings	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	struct PeerCache	Selects providers or connects services for a Multi process.
@@ -277,10 +242,14 @@ rtdb-host	rust/crates/host/src/providers.rs	impl Keys > fn service	Assembles a p
 rtdb-host	rust/crates/host/src/providers.rs	struct DomainMedia	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct Providers	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct StorageMedia	Assembles a process from its role's spec and its providers (Pass O).
-rtdb-host	rust/crates/host/src/resources.rs	fn domain_source_credentials	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	fn source_kinds	Opens the concrete storage, key or ingestion providers for assembly.
-rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn open	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	struct KeyHomeMedia	Opens the concrete storage, key or ingestion providers for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn new	Carries a storage domain's key home media and opens its key services for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn domain	Carries a storage domain's key home media and opens its key services for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn source_credentials	Carries a storage domain's key home media and opens its key services for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn due_signing_keys	Carries a storage domain's key home media and opens its key services for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn keyrings	Carries a storage domain's key home media and opens its key services for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn segment_keys	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn close_without_run	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn open_placed_application	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn run	Configures or drives the shared server lifecycle and listeners.

@@ -47,8 +47,8 @@ async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>) -> rtd
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
 
-fn zones(names: &[&str]) -> super::Zones {
-    super::keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap()
+fn zones(names: &[&str]) -> rtdb_log::keeper::Zones {
+    rtdb_log::keeper::Zones::new(names.iter().map(|name| (*name).to_owned())).unwrap()
 }
 
 /// The cell's keeper directory over `hints`, and the one discovery it teaches.
@@ -103,13 +103,6 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
 
     store.delete(&rtdb_blob::key::ObjectKey::new(hint_members_key("cell", &logkeeper_contract::Zone::new("a").unwrap(), HintBucket::ROOT)).unwrap()).await.unwrap();
     assert_eq!(tier.refresh_keepers(&own).await.unwrap(), live.len() - 1, "a zone whose summary is gone reads as empty: nothing lists it");
-}
-
-#[test]
-fn a_node_on_keeper_hints_without_its_cells_zones_is_refused() {
-    let refused = |names: &[&str]| super::keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap_err().code;
-    assert_eq!(refused(&[]), super::NO_KEEPER_ZONES);
-    assert_eq!(refused(&["a", ""]), super::NO_KEEPER_ZONES, "an unnamed zone");
 }
 
 async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
@@ -219,21 +212,6 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_effects::system::effects()).err().unwrap();
     assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
 }
-
-#[tokio::test]
-async fn the_keepers_transport_presents_the_node_certificates_key() {
-    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
-    let identity = certified(&authority).await;
-    let effects = rtdb_effects::system::effects();
-    let store: Arc<dyn rtdb_store::ObjectStore> = Arc::new(MemoryStore::default());
-    let (boundary, transport) = super::open_keepers(&identity, Arc::clone(&store), rtdb_log::keeper::Scale::default(), zones(&["a", "b", "c"]), &effects).unwrap();
-    let logs = super::LogkeeperLogs::over(&identity, boundary, store, LIMITS, rtdb_log::keeper::Scale::default(), super::keeper_verifier(identity.trust()),
-        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &effects).unwrap();
-    assert_eq!(logs.of(&Pool::new("pool")).unwrap().limits, LIMITS);
-    assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
-    transport.renew(&identity).unwrap();
-}
-
 
 #[tokio::test]
 async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {

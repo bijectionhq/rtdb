@@ -1,0 +1,136 @@
+//! One parsed invocation of `rtdb` (Pass O §2 `rtdb` CLI command, §3.3): the verb and its flags. A process's
+//! configuration is its document (`rtdb_deploy::config::Config`); flags name only that document, the ready-file
+//! handshake of a local process, and an operator's own request.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use rtdb_deploy::deployment::{CertificateFiles, IdentitySource};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+
+pub(crate) const HELP: &str = "RTDB cell processes\n\n\
+Usage: rtdb --build-info\n\
+       rtdb run --config FILE [--ready-file FILE] [--parent-stdin]\n\
+       rtdb admin OPERATOR --control ADDR --request JSON\n\
+       rtdb move OPERATOR --node ADDR --db-id UUID [--to NODE-ID]\n\
+       rtdb drain OPERATOR --node ADDR\n\
+       rtdb source-credential --config FILE --name NAME --credential-file FILE\n\
+       rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
+       rtdb iam-policy\n\n\
+`run` runs the process its configuration document names: a node, worker, ingress (the edge) or control process, on\n\
+the deployment the same document names, cloud or local. The document is YAML:\n\
+  deployment: {cloud: {trust, identity: {issued: {url}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\
+    prefix}, keepers: {zones, quietMs}, domain, objects: {s3 | azure | gcs: ...}, keys: {primaryBucket, replicaBucket,\n\
+    kmsKeyArn, replicaKmsKeyArn}, clientTls: {certificate, privateKey}}}\n\
+    or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}, clientTls}}\n\
+  process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {listen, ...}} | {ingress: {cell, listen,\n\
+    ...}} | {control: {listen, ...}}\n\
+A node's and a worker's `engine` mapping holds their serving-engine settings. A local cell's processes listen on\n\
+loopback; only they take --ready-file (written once the process serves) and --parent-stdin (stop when stdin closes).\n\
+A node places segments on the keepers that advertise themselves under hint/<cell>/ in the registers; keepers.quietMs is\n\
+the keepers' writer silence q, and keepers.zones the cell's keeper zones, where a node reads their hints.\n\
+OPERATOR is --trust FILE and either --identity-url URL (the issuance function) or --certificate FILE --private-key FILE\n\
+(a PKCS#8 DER key; the certificate is not renewed).\n\
+An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
+(tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
+route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
+resolve, restore_points or pool_signer (pool); see `admin::Request`.\n\
+source-credential stores the file's credential in the key home of the document's storage domain as NAME, the name a\n\
+source binding's credential reference gives; it replaces what NAME held. It runs where the operator holds the key home's\n\
+write role, never over the wire: a source's credential never travels in a lifecycle request.\n\
+due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the next grant-root set version.\n\
+Run it with the operator's register and due-signing key-home grants.\n\
+A node terminates client TLS on its client port (default 6432, on the IP of its peer listener) with the cell's client\n\
+certificate. The edge holds no certificate: it reads the SNI of each client's ClientHello and splices the TCP stream to\n\
+a node's client port. pgwire clients use direct TLS (sslnegotiation=direct); Flight SQL clients use ALPN h2.\n";
+
+const OPERATOR_FLAGS: &[&str] = &["trust", "identity-url", "certificate", "private-key"];
+
+pub(crate) struct Arguments { flags: BTreeMap<String, Option<String>> }
+
+impl Arguments {
+    pub(crate) fn parse(command: &str, arguments: &[String]) -> Result<Self> {
+        let (own, operator): (&[&str], bool) = match command {
+            "help" | "--help" | "-h" => (&[], false),
+            "run" => (&["config", "ready-file", "parent-stdin"], false),
+            "admin" => (&["control", "request"], true),
+            "move" => (&["node", "db-id", "to"], true),
+            "drain" => (&["node"], true),
+            "source-credential" => (&["config", "name", "credential-file"], false),
+            "due-signing-key" => (&["config", "cell", "pool", "version"], false),
+            _ => return Err(usage(format!("Unknown command {command}"))),
+        };
+        let mut flags = BTreeMap::new();
+        let mut iterator = arguments.iter().peekable();
+        while let Some(flag) = iterator.next() {
+            let name = flag.strip_prefix("--").ok_or_else(|| usage(format!("Unexpected argument {flag}")))?;
+            if !own.contains(&name) && !(operator && OPERATOR_FLAGS.contains(&name)) {
+                return Err(usage(format!("Unknown {command} option {flag}")));
+            }
+            let value = if iterator.peek().is_some_and(|next| !next.starts_with("--")) { iterator.next().cloned() } else { None };
+            flags.insert(name.to_owned(), value);
+        }
+        Ok(Self { flags })
+    }
+
+    pub(crate) fn optional(&self, name: &str) -> Option<&str> { self.flags.get(name).and_then(|value| value.as_deref()) }
+    pub(crate) fn required(&self, name: &str) -> Result<&str> { self.optional(name).ok_or_else(|| usage(format!("--{name} is required"))) }
+    pub(crate) fn present(&self, name: &str) -> bool { self.flags.contains_key(name) }
+
+    pub(crate) fn required_number<T: std::str::FromStr>(&self, name: &str) -> Result<T> {
+        self.required(name)?.parse().map_err(|_| usage(format!("--{name} must be a number")))
+    }
+
+    /// The configuration document `--config` names.
+    pub(crate) fn config(&self) -> Result<rtdb_deploy::config::Config> {
+        let path = self.required("config")?;
+        rtdb_deploy::config::Config::decode(&std::fs::read_to_string(path).map_err(io)?)
+    }
+
+    /// An operator's trust anchors and identity: `--trust`, and `--identity-url` or `--certificate` with
+    /// `--private-key`.
+    pub(crate) fn operator(&self) -> Result<(PathBuf, IdentitySource)> {
+        let trust = PathBuf::from(self.required("trust")?);
+        let source = match self.optional("identity-url") {
+            Some(url) => IdentitySource::Issued { url: url.to_owned() },
+            None => IdentitySource::Certificate(CertificateFiles {
+                certificate: self.required("certificate")?.into(),
+                private_key: self.required("private-key")?.into(),
+            }),
+        };
+        Ok((trust, source))
+    }
+}
+
+pub(crate) fn usage(message: String) -> Anomaly { Anomaly::incorrect("rtdb.cli/usage", format!("{message}\n\n{HELP}")) }
+pub(crate) fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cli/io", error.to_string()) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(command: &str, options: &[&str]) -> Result<Arguments> {
+        Arguments::parse(command, &options.iter().map(|value| (*value).to_owned()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn no_flag_carries_a_processs_configuration() {
+        assert!(parsed("run", &["--config", "/etc/rtdb.yaml", "--ready-file", "/tmp/ready", "--parent-stdin"]).is_ok());
+        for flag in ["--registers", "--peer", "--q-cell-ms", "--zones", "--local", "--trust"] {
+            assert_eq!(parsed("run", &["--config", "/etc/rtdb.yaml", flag, "x"]).err().unwrap().code, "rtdb.cli/usage", "{flag}");
+        }
+        for retired in ["node", "worker", "ingress", "control"] {
+            assert!(parsed(retired, &[]).is_err(), "{retired} runs through `run`");
+        }
+    }
+
+    #[test]
+    fn an_operator_names_its_own_identity() {
+        let (trust, source) = parsed("drain", &["--trust", "/t.pem", "--identity-url", "https://issuer", "--node", "a:1"]).unwrap().operator().unwrap();
+        assert_eq!((trust, source), (PathBuf::from("/t.pem"), IdentitySource::Issued { url: "https://issuer".into() }));
+        let fixed = parsed("move", &["--trust", "/t.pem", "--certificate", "/c.pem", "--private-key", "/k.der"]).unwrap().operator().unwrap().1;
+        assert_eq!(fixed, IdentitySource::Certificate(CertificateFiles { certificate: "/c.pem".into(), private_key: "/k.der".into() }));
+        assert!(parsed("move", &["--trust", "/t.pem"]).unwrap().operator().is_err());
+        assert!(parsed("source-credential", &["--trust", "/t.pem"]).is_err(), "a key-home verb runs under the document's deployment");
+    }
+}

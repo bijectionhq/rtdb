@@ -61,14 +61,14 @@ typedef struct RtdbAbi {
     size_t size;
 
     int32_t (*database_attach)(
-        const uint8_t *arguments, size_t arguments_length,
+        const uint8_t *config, size_t config_length,
         const uint8_t *name, size_t name_length,
         size_t memory_bytes,
         const uint8_t *properties, size_t properties_length,
         RtdbHandle *out, RtdbHandle *error);
 
     int32_t (*database_attach_scoped)(
-        const uint8_t *arguments, size_t arguments_length,
+        const uint8_t *config, size_t config_length,
         const uint8_t *name, size_t name_length,
         size_t memory_bytes,
         const uint8_t *properties, size_t properties_length,

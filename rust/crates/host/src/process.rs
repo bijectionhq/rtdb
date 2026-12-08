@@ -19,16 +19,14 @@ use crate::handle::{HostHandle, NodeParts};
 use crate::providers::{DomainMedia, OpenedObjects, Keys, Providers, StorageMedia};
 use crate::spec::NodeSections;
 use crate::logkeeper_logs::LogkeeperLogs;
-use crate::{PlacedOptions, ServerDriver, config::{CloudObjects, DomainObjects, NodeConfiguration, PeerCacheSettings}};
+use crate::{PlacedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
 use rtdb_unit_store::IoRegion;
 use rtdb_read_tiers::DiskCache;
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, SpillConfig};
 use rtdb_erasure::ByReachability;
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
-use rtdb_store_fs::LocalStore;
 use rtdb_writer::{DomainOptions, DomainStorage, domain::PlacedDomainInputs};
-use rtdb_blob::key::ObjectKey;
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_keys::lineage::LineageSecrets};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -50,55 +48,10 @@ use rtdb_cell::zone_peers;
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 
-/// Opens the media of the storage domain `configuration`'s `domainStorage` section names, for a process of `scope`'s
-/// pool: its objects (a local directory or a provider leaf) and the services of its key home, `key_home`.
-pub async fn open_domain_media(
-    configuration: &NodeConfiguration, key_home: &crate::KeyHomeMedia, scope: &rtdb_identity::PoolAddress,
-    effects: &rtdb_effects::Effects,
-) -> Result<DomainMedia> {
-    let settings = domain_settings(configuration)?;
-    let domain = settings.domain.clone();
-    tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
-    let root = rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?;
-    let objects = match &settings.objects {
-        DomainObjects::Files(directory) => OpenedObjects::Store(Arc::new(LocalStore::open(
-            directory.join("objects").join(domain.as_str()),
-            Arc::clone(effects.monotonic()),
-        )?)),
-        DomainObjects::S3 { bucket, prefix } => {
-            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
-            let mut objects = rtdb_s3::S3Config::new(bucket.clone());
-            objects.prefix = prefix.clone();
-            objects.region = aws.region().map(|region| region.as_ref().to_owned());
-            let wall = Arc::clone(effects.wall());
-            let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
-            OpenedObjects::Provider(objects.open(creds, rtdb_blob::IoRegion::new(), &root).await?)
-        }
-        DomainObjects::Cloud(objects) => OpenedObjects::Provider(open_cloud_objects(objects, &root, rtdb_blob::IoRegion::new()).await?),
-    };
-    Ok(DomainMedia {
-        storage: StorageMedia {
-            domain,
-            objects,
-            // A process over a storage domain disposes of its databases' key series, so it holds the retirement.
-            keys: Keys::Retiring(crate::resources::domain_key_service(settings).await?.with_retirement::<rtdb_erasure::CondemnedSeries>().1),
-            keyrings: key_home.keyrings(scope).await?,
-        },
-        due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
-        credentials: Arc::new(key_home.source_credentials()?),
-    })
-}
-
 /// The process's `Keys` arm does not match its role (cross-pass X13-p).
 pub const KEY_RETIREMENT_ROLE: &str = "rtdb.host/key-retirement-role";
 
-fn domain_settings(configuration: &NodeConfiguration) -> Result<&crate::config::DomainStorageSettings> {
-    configuration.domain_storage.as_ref().ok_or_else(|| {
-        Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
-    })
-}
-
-/// The storage domain over `media`, with `configuration`'s `domainStorage` settings. Its databases charge their memory
+/// The storage domain over `media`, with `configuration`'s `domainStorage` engine settings. Its databases charge their memory
 /// to a scope of the process's `memory`. With `cache`, the node's or worker's disk cache, its immutable objects are read
 /// from that cache, then from the zone peer the cache consults, then from storage. Each database derives its iids from
 /// its fork family's lineage secret, from the domain's key home; its log records are sealed by Logkeeper's client under
@@ -107,7 +60,7 @@ pub fn domain_storage(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
 ) -> Result<DomainStorage> {
-    let settings = domain_settings(configuration)?;
+    let settings = &configuration.domain_storage;
     let StorageMedia { domain, objects, keys, keyrings } = media;
     let plaintext_tier = match &settings.plaintext_cache {
         None => PlaintextTier::Off,
@@ -149,50 +102,10 @@ pub fn domain_storage(
     DomainStorage::from_units(domain, units, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))))
 }
 
-async fn open_cloud_objects(
-    objects: &CloudObjects,
-    root: &rtdb_blob::StorageRoot,
-    io: Arc<rtdb_blob::IoRegion>,
-) -> Result<rtdb_blob::OpenedProvider> {
-    #[cfg(not(any(feature = "azure", feature = "gcs")))]
-    let _ = (root, io);
-
-    match objects {
-        #[cfg(feature = "azure")]
-        CloudObjects::Azure { storage_account, container, prefix, user_managed_identity_client_id, storage_account_endpoint } => {
-            let mut config = rtdb_azure::AzureConfig::new(storage_account.clone(), container.clone());
-            config.prefix = prefix.clone();
-            config.user_managed_identity_client_id = user_managed_identity_client_id.clone();
-            config.storage_account_endpoint = storage_account_endpoint.clone();
-            let wall = Arc::clone(rtdb_effects::system::effects().wall());
-            let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> =
-                Arc::new(rtdb_cloud_identity::AzureManagedIdentitySource::new(user_managed_identity_client_id.clone(), wall)?);
-            Ok(config.open(creds, io, root).await?)
-        }
-        #[cfg(not(feature = "azure"))]
-        CloudObjects::Azure { .. } => Err(Anomaly::incorrect(
-            "rtdb.server/domain-storage", "Azure domain objects require the azure feature",
-        )),
-        #[cfg(feature = "gcs")]
-        CloudObjects::Gcs { project_id, bucket, prefix } => {
-            let mut config = rtdb_gcs::GcsConfig::new(project_id.clone(), bucket.clone());
-            config.prefix = prefix.clone();
-            let wall = Arc::clone(rtdb_effects::system::effects().wall());
-            let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> =
-                Arc::new(rtdb_cloud_identity::GcpAdcSource::default_adc(wall)?);
-            Ok(config.open(creds, io, root).await?)
-        }
-        #[cfg(not(feature = "gcs"))]
-        CloudObjects::Gcs { .. } => Err(Anomaly::incorrect(
-            "rtdb.server/domain-storage", "GCS domain objects require the gcs feature",
-        )),
-    }
-}
-
 struct NodeSettings {
     effects: rtdb_effects::Effects,
     identity: NodeIdentity,
-    /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
+    /// The registers (`route/`, `name/`, `member/`, `due/`), opened from the deployment.
     registers: rtdb_cell::registers::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     logs: rtdb_cell::lifecycle::LifecycleLogs,

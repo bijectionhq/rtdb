@@ -61,14 +61,14 @@ pub struct RtdbAbi {
     pub major: u32,
     pub size: usize,
     pub database_attach: unsafe extern "C" fn(
-        arguments: *const u8, arguments_length: usize,
+        config: *const u8, config_length: usize,
         name: *const u8, name_length: usize,
         memory_bytes: usize,
         properties: *const u8, properties_length: usize,
         out: *mut u64, error: *mut u64,
     ) -> i32,
     pub database_attach_scoped: unsafe extern "C" fn(
-        arguments: *const u8, arguments_length: usize,
+        config: *const u8, config_length: usize,
         name: *const u8, name_length: usize,
         memory_bytes: usize,
         properties: *const u8, properties_length: usize,
@@ -275,14 +275,14 @@ unsafe fn call(error: *mut u64, work: impl FnOnce() -> Result<()>) -> i32 {
 }
 
 unsafe extern "C" fn database_attach(
-    arguments: *const u8, arguments_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
+    config: *const u8, config_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
     properties: *const u8, properties_length: usize, out: *mut u64, error: *mut u64,
 ) -> i32 {
     unsafe {
         call(error, || {
             let out = output(out)?;
             *out = 0;
-            let region = attach_region(arguments, arguments_length, name, name_length, memory_bytes, properties, properties_length)?;
+            let region = attach_region(config, config_length, name, name_length, memory_bytes, properties, properties_length)?;
             *out = handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
             Ok(())
         })
@@ -290,7 +290,7 @@ unsafe extern "C" fn database_attach(
 }
 
 unsafe extern "C" fn database_attach_scoped(
-    arguments: *const u8, arguments_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
+    config: *const u8, config_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
     properties: *const u8, properties_length: usize, out: *mut u64, scope: *mut u64, error: *mut u64,
 ) -> i32 {
     unsafe {
@@ -302,7 +302,7 @@ unsafe extern "C" fn database_attach_scoped(
             *out = 0;
             let scope = output(scope)?;
             *scope = 0;
-            let region = attach_region(arguments, arguments_length, name, name_length, memory_bytes, properties, properties_length)?;
+            let region = attach_region(config, config_length, name, name_length, memory_bytes, properties, properties_length)?;
             let opened_scope = scope_handle(&region)?;
             match handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region)))) {
                 Ok(database) => {
@@ -320,14 +320,14 @@ unsafe extern "C" fn database_attach_scoped(
 }
 
 unsafe fn attach_region(
-    arguments: *const u8, arguments_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
+    config: *const u8, config_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
     properties: *const u8, properties_length: usize,
 ) -> Result<Arc<region::EmbeddedRegion>> {
     if properties_length > 4096 {
         return Err(invalid("Native system properties exceed 4096 bytes"));
     }
     let properties = unsafe { optional_text(properties, properties_length)? }.unwrap_or("{}");
-    unsafe { region::EmbeddedRegion::open(text(arguments, arguments_length)?, text(name, name_length)?, memory_bytes, properties) }
+    unsafe { region::EmbeddedRegion::open(text(config, config_length)?, text(name, name_length)?, memory_bytes, properties) }
 }
 
 fn scope_handle(region: &region::EmbeddedRegion) -> Result<u64> {

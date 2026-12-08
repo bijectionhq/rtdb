@@ -38,7 +38,7 @@ def selected_features(matrix, variant, platform):
     if variant != "multi" or variant not in matrix["variants"]:
         raise ValueError("release selection is absent from the source matrix")
     features = matrix["variants"][variant]
-    if not features or any(not re.fullmatch(r"rtdb-cli/[a-z0-9-]+", feature) for feature in features):
+    if any(not re.fullmatch(r"rtdb-cli/[a-z0-9-]+", feature) for feature in features):
         raise ValueError("release feature selection is invalid")
     return features
 

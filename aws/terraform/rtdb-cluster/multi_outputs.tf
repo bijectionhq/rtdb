@@ -41,7 +41,7 @@ output "multi_registers" {
 }
 
 output "multi_logkeeper" {
-  description = "Multi mode, for the Logkeeper module: the keeper task role, which holds no keys and has no key-home access (IDEAL §0.1); the registers bucket and the keepers' hints prefix; `q_ms`, the nodes' `--q-cell-ms`, which every keeper's `[segments].quiet_ms` must equal; and `segment_expiry_secs`, every keeper's `[segments].segment_expiry_secs`."
+  description = "Multi mode, for the Logkeeper module: the keeper task role, which holds no keys and has no key-home access (IDEAL §0.1); the registers bucket and the keepers' hints prefix; `q_ms`, the deployment's `keepers.quietMs`, which every keeper's `[segments].quiet_ms` must equal; and `segment_expiry_secs`, every keeper's `[segments].segment_expiry_secs`."
   value = !local.multi_services ? null : {
     keeper_role_arn       = aws_iam_role.multi_keeper[0].arn
     registers_bucket_name = aws_s3_bucket.multi_registers[0].bucket

@@ -30,7 +30,7 @@ fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_value::error::
     (*diagnostic.error).clone()
 }
 
-struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, identity: Option<Vec<String>> }
+struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, identity: Option<String> }
 
 #[test]
 fn abi_v2_table_reports_major_size_and_non_null_entries() {
@@ -264,56 +264,76 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
 }
 
 #[test]
-fn database_properties_and_node_arguments_are_refused_before_node_resources_open() {
-    let arguments = b"[]";
+fn database_properties_and_documents_other_than_a_node_are_refused_before_node_resources_open() {
+    let document = |process: &str| format!("\
+deployment:
+  local:
+    directory: /var/lib/rtdb
+    trust: /var/lib/rtdb/trust.pem
+    identity: {{certificate: /var/lib/rtdb/node.pem, privateKey: /var/lib/rtdb/node.key}}
+    keepers: {{zones: [a], quietMs: 1000}}
+    domain: local
+    keys: {{directory: /var/lib/rtdb/keys}}
+    clientTls: {{certificate: /var/lib/rtdb/client.pem, privateKey: /var/lib/rtdb/client.key}}
+process:
+  {process}
+");
+    let node = document("node: {peer: '127.0.0.1:0', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}");
     let name = b"refused";
-    let attach = |arguments: &[u8], properties: *const u8, properties_length: usize| {
+    let attach = |config: &[u8], properties: *const u8, properties_length: usize| {
         let (mut database, mut error) = (42, 0);
-        let status = unsafe { (abi().database_attach)(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 1 << 20, properties, properties_length, &mut database, &mut error) };
+        let status = unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 1 << 20, properties, properties_length, &mut database, &mut error) };
         assert_eq!((status, database), (1, 0));
         let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
         handles::release(error).unwrap();
         diagnostic
     };
     for properties in [r#"{"xtdb.vector.null-checks":"false"}"#, r#"{"java.util.Arrays.useLegacyMergeSort":true}"#] {
-        let diagnostic = attach(arguments, properties.as_ptr(), properties.len());
+        let diagnostic = attach(node.as_bytes(), properties.as_ptr(), properties.len());
         assert_eq!(diagnostic.error.code, "xtdb/invalid-node-config");
         assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("system propert")));
     }
-    let diagnostic = attach(arguments, std::ptr::null(), 4097);
+    let diagnostic = attach(node.as_bytes(), std::ptr::null(), 4097);
     assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("4096")));
-    let refused: [(&[u8], &str); 3] = [(b"not json", "JSON array"), (br#"["--memory-limit", "1"]"#, "--memory-limit"), (br#"["--ready-file", "/tmp/r"]"#, "--ready-file")];
-    for (arguments, says) in refused {
-        let diagnostic = attach(arguments, std::ptr::null(), 0);
+    let limited = node.replace("maxRecordBytes: 64", "maxRecordBytes: 64, memoryLimitBytes: 1");
+    let worker = document("worker: {listen: '127.0.0.1:0'}");
+    let refused: [(&[u8], &str); 4] = [
+        (b"not a document", "configuration document"),
+        (br#"["--peer", "127.0.0.1:0"]"#, "configuration document"),
+        (limited.as_bytes(), "memoryLimitBytes"),
+        (worker.as_bytes(), "node process"),
+    ];
+    for (config, says) in refused {
+        let diagnostic = attach(config, std::ptr::null(), 0);
         assert_eq!(diagnostic.error.code, "rtdb.ffi/invalid-argument");
         assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains(says)), "{says}");
     }
 }
 
-/// The cell the suite's regions join. `RTDB_FFI_CELL` names a JSON file holding an array of `rtdb node` argument
-/// arrays, one per node identity the cell issued for the suite, each naming its own listeners. A region holds one identity while it is open, so as many regions are open at once as the
+/// The cell the suite's regions join. `RTDB_FFI_CELL` names a JSON file holding an array of node configuration
+/// documents, one per node identity the cell issued for the suite, each naming its own listeners. A region holds one identity while it is open, so as many regions are open at once as the
 /// file has identities.
-struct Cell { free: std::sync::Mutex<Vec<Vec<String>>>, returned: std::sync::Condvar }
+struct Cell { free: std::sync::Mutex<Vec<String>>, returned: std::sync::Condvar }
 
 impl Cell {
     fn get() -> &'static Self {
         static CELL: std::sync::OnceLock<Cell> = std::sync::OnceLock::new();
         CELL.get_or_init(|| {
             let path = std::env::var("RTDB_FFI_CELL").expect("RTDB_FFI_CELL names the cell the ffi suite's regions join");
-            let identities: Vec<Vec<String>> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let identities: Vec<String> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
             assert!(!identities.is_empty(), "the cell issues the suite at least one identity");
             Cell { free: std::sync::Mutex::new(identities), returned: std::sync::Condvar::new() }
         })
     }
 
-    fn take(&self) -> Vec<String> {
+    fn take(&self) -> String {
         let free = self.free.lock().unwrap();
         let mut free = self.returned.wait_while(free, |free| free.is_empty()).unwrap();
         free.pop().unwrap()
     }
 
-    fn give(&self, arguments: Vec<String>) {
-        self.free.lock().unwrap().push(arguments);
+    fn give(&self, config: String) {
+        self.free.lock().unwrap().push(config);
         self.returned.notify_one();
     }
 }
@@ -329,9 +349,9 @@ impl Native {
     fn open() -> Self { Self::attach(&fresh_name()) }
     fn attach(name: &str) -> Self {
         let identity = Cell::get().take();
-        let arguments = serde_json::to_vec(&identity).unwrap();
+        let config = identity.as_bytes();
         let mut database = 0; let mut session = 0; let mut error = 0;
-        let status = unsafe { (abi().database_attach)(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, std::ptr::null(), 0, &mut database, &mut error) };
+        let status = unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, std::ptr::null(), 0, &mut database, &mut error) };
         if status != 0 { Cell::get().give(identity); }
         ok(status, error);
         let app = b"ffi-test";
@@ -381,10 +401,10 @@ impl Native {
 fn native_attach_returns_the_scope_of_the_open_database() {
     let name = fresh_name();
     let identity = Cell::get().take();
-    let arguments = serde_json::to_vec(&identity).unwrap();
+    let config = identity.as_bytes();
     let (mut database, mut scope, mut error) = (0, 0, 0);
     ok(unsafe {
-        (abi().database_attach_scoped)(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024,
+        (abi().database_attach_scoped)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024,
             std::ptr::null(), 0, &mut database, &mut scope, &mut error)
     }, error);
     let native = Native { database, session: 0, retained: vec![scope], name, identity: Some(identity) };
@@ -1479,14 +1499,14 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
         .stack_size(512 * 1024)
         .spawn(|| {
             let identity = Cell::get().take();
-            let arguments = serde_json::to_vec(&identity).unwrap();
+            let config = identity.as_bytes();
             let name = fresh_name();
             let app = b"constrained-stack";
             let props = b"{}";
             let (mut database, mut session, mut operation, mut error) = (0, 0, 0, 0);
             ok(unsafe {
                 (abi().database_attach)(
-                    arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 256 * 1024 * 1024,
+                    config.as_ptr(), config.len(), name.as_ptr(), name.len(), 256 * 1024 * 1024,
                     props.as_ptr(), props.len(),
                     &mut database, &mut error,
                 )

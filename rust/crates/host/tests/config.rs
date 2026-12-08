@@ -177,84 +177,36 @@ fn deployment_administration_grants_require_explicit_principals_and_flight() {
 
 #[cfg(feature = "multi")]
 const DOMAIN_STORAGE: &str = "domainStorage:
-  bucket: objects
-  prefix: cells/one
-  domain: pool-a
   collectionInterval: PT5M
   jobInterval: PT10S
-  keyService:
-    primaryBucket: keys-primary
-    replicaBucket: keys-replica
-    kmsKeyArn: arn:aws:kms:eu-north-1:000000000000:key/mrk-0
-    replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0
 ";
 
 #[cfg(feature = "multi")]
 #[test]
-fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
-    let settings = decode(DOMAIN_STORAGE).unwrap().domain_storage.unwrap();
-    let rtdb_host::config::DomainObjects::S3 { bucket, prefix } = &settings.objects else {
-        panic!("the hosted fixture uses object storage");
-    };
-    assert_eq!(bucket, "objects");
-    assert_eq!(prefix.as_deref(), Some("cells/one"));
-    assert_eq!(settings.domain.as_str(), "pool-a");
+fn a_domain_storage_section_names_the_collection_and_job_cadence_and_no_medium() {
+    let settings = decode(DOMAIN_STORAGE).unwrap().domain_storage;
     assert_eq!(settings.collection_interval, Duration::from_secs(5 * 60));
     assert_eq!(settings.job_interval, Duration::from_secs(10));
-    let rtdb_host::config::KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } = &settings.key_service
-    else { panic!("expected bucket key media") };
-    assert_eq!(primary_bucket, "keys-primary");
-    assert_eq!(replica_bucket, "keys-replica");
-    assert_eq!(kms_key.as_str(), "arn:aws:kms:eu-north-1:000000000000:key/mrk-0");
-    assert_eq!(kms_key.region(), "eu-north-1");
-    assert_eq!(replica_kms_key.as_str(), "arn:aws:kms:eu-west-1:000000000000:key/mrk-0");
-    assert_eq!(replica_kms_key.region(), "eu-west-1");
 
-    let defaults = DOMAIN_STORAGE.replace("  prefix: cells/one\n", "").replace("  collectionInterval: PT5M\n", "")
-        .replace("  jobInterval: PT10S\n", "");
-    let settings = decode(&defaults).unwrap().domain_storage.unwrap();
-    assert!(matches!(settings.objects, rtdb_host::config::DomainObjects::S3 { prefix: None, .. }));
-    assert_eq!(settings.collection_interval, Duration::from_secs(10 * 60));
+    let defaults = decode("server: null").unwrap().domain_storage;
+    assert_eq!(defaults, rtdb_host::config::DomainStorageSettings::default(), "an absent section takes every default");
+    assert_eq!(defaults.collection_interval, Duration::from_secs(10 * 60));
+    assert_eq!(defaults.job_interval, Duration::from_secs(30));
     assert!(decode(&DOMAIN_STORAGE.replace("  jobInterval: PT10S\n", "  jobInterval: PT10S\n  retiredGenerationGrace: P2D\n")).is_err(),
         "key generations are gone, and so is their grace");
-    assert_eq!(settings.job_interval, Duration::from_secs(30));
     assert!(decode(&DOMAIN_STORAGE.replace("jobInterval: PT10S", "jobInterval: PT0S")).is_err());
-    assert!(decode("server: null").unwrap().domain_storage.is_none());
-}
-
-#[cfg(feature = "multi")]
-#[test]
-fn a_hosted_domain_selects_one_cloud_object_medium() {
-    use rtdb_host::config::{CloudObjects, DomainObjects, NodeConfiguration};
-
-    let s3_fields = "  bucket: objects\n  prefix: cells/one\n";
-    let azure = "  azure: {storageAccount: account, container: objects, prefix: cells/one, userManagedIdentityClientId: client}\n";
-    let gcs = "  gcs: {projectId: project, bucket: objects, prefix: cells/two}\n";
-    let hosted = |objects: &str| NodeConfiguration::from_hosted_yaml(
-        &DOMAIN_STORAGE.replace(s3_fields, objects), std::time::UNIX_EPOCH,
-    );
-
-    assert_eq!(hosted(azure).unwrap().domain_storage.unwrap().objects, DomainObjects::Cloud(CloudObjects::Azure {
-        storage_account: "account".into(), container: "objects".into(), prefix: Some("cells/one".into()),
-        user_managed_identity_client_id: Some("client".into()), storage_account_endpoint: None,
-    }));
-    assert_eq!(hosted(gcs).unwrap().domain_storage.unwrap().objects, DomainObjects::Cloud(CloudObjects::Gcs {
-        project_id: "project".into(), bucket: "objects".into(), prefix: Some("cells/two".into()),
-    }));
-    assert!(hosted(&format!("{azure}{gcs}")).is_err());
-    assert!(hosted(&format!("{s3_fields}{azure}")).is_err());
-    assert!(hosted(&format!("  prefix: cells/one\n{gcs}")).is_err());
-    assert!(hosted("  gcs: {bucket: objects}\n").is_err());
-    assert!(decode(&format!("domainStorage:\n{azure}  domain: pool-a\n  keyService: {{files: /keys}}\n")).is_err());
+    for medium in ["  bucket: objects\n", "  domain: pool-a\n", "  keyService: {files: /keys}\n", "  gcs: {projectId: p, bucket: b}\n"] {
+        assert!(decode(&format!("{DOMAIN_STORAGE}{medium}")).is_err(), "the deployment names the medium: {medium}");
+    }
 }
 
 #[cfg(feature = "multi")]
 #[test]
 fn a_domain_storage_section_names_t_inflight_and_refuses_one_outside_its_bounds() {
-    assert_eq!(decode(DOMAIN_STORAGE).unwrap().domain_storage.unwrap().erase_inflight, Duration::from_secs(60 * 60));
+    assert_eq!(decode(DOMAIN_STORAGE).unwrap().domain_storage.erase_inflight, Duration::from_secs(60 * 60));
     let named = |inflight: &str| decode(&DOMAIN_STORAGE.replace("  jobInterval: PT10S\n", &format!("  jobInterval: PT10S\n  eraseInflight: {inflight}\n")));
-    assert_eq!(named("PT1M").unwrap().domain_storage.unwrap().erase_inflight, Duration::from_secs(60));
-    assert_eq!(named("P1D").unwrap().domain_storage.unwrap().erase_inflight, Duration::from_secs(24 * 60 * 60));
+    assert_eq!(named("PT1M").unwrap().domain_storage.erase_inflight, Duration::from_secs(60));
+    assert_eq!(named("P1D").unwrap().domain_storage.erase_inflight, Duration::from_secs(24 * 60 * 60));
     for refused in ["PT59S", "PT24H1S", "P30D"] {
         assert!(named(refused).is_err(), "{refused}");
     }
@@ -262,31 +214,14 @@ fn a_domain_storage_section_names_t_inflight_and_refuses_one_outside_its_bounds(
 
 #[cfg(feature = "multi")]
 #[test]
-fn a_files_key_service_names_one_local_directory_and_nothing_else() {
-    let files = "domainStorage:\n  domain: pool-a\n  keyService:\n    files: /var/lib/rtdb/keys\n";
-    let local = rtdb_host::config::NodeConfiguration::from_local_multi_yaml(
-        &format!("{files}peerCache: {{enabled: false}}\n"), std::time::UNIX_EPOCH,
-    ).unwrap();
-    assert!(!local.peer_cache.enabled);
-    assert!(rtdb_host::config::NodeConfiguration::from_hosted_yaml(files, std::time::UNIX_EPOCH).is_err());
-    assert!(rtdb_host::config::NodeConfiguration::from_local_multi_yaml(DOMAIN_STORAGE, std::time::UNIX_EPOCH).is_err());
-    let settings = decode(files).unwrap().domain_storage.unwrap();
-    assert_eq!(settings.objects, rtdb_host::config::DomainObjects::Files("/var/lib/rtdb/keys".into()));
-    assert_eq!(settings.key_service, rtdb_host::config::KeyServiceSettings::Files("/var/lib/rtdb/keys".into()));
-    assert!(decode(&format!("{files}    primaryBucket: keys-primary\n")).is_err(), "files beside a bucket");
-    assert!(decode(&files.replace("files: /var/lib/rtdb/keys", "files: ''")).is_err(), "an empty path");
-}
-
-#[cfg(feature = "multi")]
-#[test]
-fn a_key_home_bucket_that_is_the_data_bucket_is_refused() {
-    for shared in [
-        DOMAIN_STORAGE.replace("primaryBucket: keys-primary", "primaryBucket: objects"),
-        DOMAIN_STORAGE.replace("replicaBucket: keys-replica", "replicaBucket: objects"),
-    ] {
-        let error = decode(&shared).unwrap_err();
-        assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect, "{shared}");
-    }
+fn a_processs_engine_settings_follow_the_one_engine_contract() {
+    use rtdb_host::config::NodeConfiguration;
+    let engine = |yaml: &str| NodeConfiguration::from_engine(rtdb_format::config::parse_yaml(yaml).unwrap(), std::time::UNIX_EPOCH);
+    assert!(!engine("peerCache: {enabled: false}").unwrap().peer_cache.enabled);
+    assert!(NodeConfiguration::from_engine(rtdb_format::config::Yaml::Null, std::time::UNIX_EPOCH).is_ok(), "an absent engine mapping takes every default");
+    assert!(engine(DOMAIN_STORAGE).is_ok());
+    assert!(engine("domainStorage: {domain: pool-a, keyService: {files: /var/lib/rtdb/keys}}").is_err(), "media are the deployment's");
+    assert!(engine("defaultV1Serving: true").is_err());
 }
 
 #[cfg(feature = "multi")]
@@ -294,40 +229,6 @@ fn a_key_home_bucket_that_is_the_data_bucket_is_refused() {
 fn a_collection_grace_is_no_longer_accepted() {
     let error = decode(&DOMAIN_STORAGE.replace("  collectionInterval: PT5M\n", "  collectionInterval: PT5M\n  collectionGrace: PT30M\n")).unwrap_err();
     assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
-}
-
-#[cfg(feature = "multi")]
-#[test]
-fn a_domain_storage_section_refuses_unknown_and_missing_keys() {
-    for invalid in [
-        DOMAIN_STORAGE.replace("  domain: pool-a\n", "  domain: pool-a\n  region: eu-north-1\n"),
-        DOMAIN_STORAGE.replace("    kmsKeyArn:", "    kmsKeyId:"),
-        DOMAIN_STORAGE.replace("    replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0\n", ""),
-        DOMAIN_STORAGE.replace("  bucket: objects\n", ""),
-        DOMAIN_STORAGE.replace("domain: pool-a", "domain: Pool_A"),
-    ] {
-        assert_eq!(decode(&invalid).unwrap_err().category(), rtdb_value::error::AnomalyCategory::Incorrect, "{invalid}");
-    }
-    assert!(decode("log: binding.json").is_err());
-}
-
-#[cfg(feature = "multi")]
-#[test]
-fn a_kms_key_arn_without_a_parseable_region_is_refused() {
-    for arn in [
-        "arn:aws:kms::000000000000:key/mrk-0",
-        "arn:aws:s3:eu-west-1:000000000000:key/mrk-0",
-        "arn:aws:kms:eu-west-1:000000000000:alias/rtdb",
-        "arn:aws:kms:eu-west-1:000000000000:key/",
-        "mrk-0",
-    ] {
-        for key in ["kmsKeyArn: arn:aws:kms:eu-north-1", "replicaKmsKeyArn: arn:aws:kms:eu-west-1"] {
-            let field = key.split_once(':').unwrap().0;
-            let invalid = DOMAIN_STORAGE.replace(&format!("{key}:000000000000:key/mrk-0"), &format!("{field}: {arn}"));
-            assert_ne!(invalid, DOMAIN_STORAGE);
-            assert_eq!(decode(&invalid).unwrap_err().category(), rtdb_value::error::AnomalyCategory::Incorrect, "{invalid}");
-        }
-    }
 }
 
 #[test]
@@ -449,9 +350,7 @@ fn compactor_config_refuses_automatic_in_yaml() {
         decode,
         |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
         #[cfg(feature = "multi")]
-        |yaml| NodeConfiguration::from_hosted_yaml(yaml, std::time::UNIX_EPOCH),
-        #[cfg(feature = "multi")]
-        |yaml| NodeConfiguration::from_local_multi_yaml(yaml, std::time::UNIX_EPOCH),
+        |yaml| NodeConfiguration::from_engine(rtdb_format::config::parse_yaml(yaml)?, std::time::UNIX_EPOCH),
     ];
     for value in ["true", "false", "null", "!Env RTDB_RETIRED_COMPACTOR_AUTOMATIC"] {
         let yaml = format!("compactor: {{threads: 2, automatic: {value}}}");
@@ -478,9 +377,7 @@ fn a_java_keystore_setting_is_refused_by_every_decoder() {
         decode,
         |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
         #[cfg(feature = "multi")]
-        |yaml| NodeConfiguration::from_hosted_yaml(yaml, std::time::UNIX_EPOCH),
-        #[cfg(feature = "multi")]
-        |yaml| NodeConfiguration::from_local_multi_yaml(yaml, std::time::UNIX_EPOCH),
+        |yaml| NodeConfiguration::from_engine(rtdb_format::config::parse_yaml(yaml)?, std::time::UNIX_EPOCH),
     ];
     for (yaml, key) in [
         ("server: {ssl: {keyStore: /tls/server.jks, keyStorePassword: fixture}}", "server.ssl.keyStore"),
@@ -610,7 +507,7 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
     use std::sync::Arc;
     use rtdb_host::providers::{Keys, OpenedObjects, StorageMedia};
 
-    let configuration = decode("domainStorage:\n  domain: pool-a\n  keyService:\n    files: /var/lib/rtdb/keys\n").unwrap();
+    let configuration = decode("server: null").unwrap();
     let media = StorageMedia {
         domain: rtdb_keys::bucket::StorageDomain::new("pool-a").unwrap(),
         objects: OpenedObjects::Store(Arc::new(rtdb_store::memory::MemoryStore::new())),

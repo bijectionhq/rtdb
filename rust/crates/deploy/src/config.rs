@@ -1,0 +1,282 @@
+//! The one configuration document (Pass O §2, §3.3): `Config { deployment, process }`, YAML with no unknown field.
+//!
+//! The deployment names the real media ([`Deployment`]); the process names the role and that role's own sections. A
+//! node's and a worker's serving-engine settings are the document's `engine` mapping, decoded by
+//! `NodeConfiguration::from_engine`; it names no medium. No flag carries configuration, and no document selects memory
+//! media.
+
+use std::net::SocketAddr;
+use std::num::NonZeroUsize;
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
+
+use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
+use rtdb_cell::zone_peers;
+use rtdb_edge::ingress::IngressOptions;
+use rtdb_format::config::Yaml;
+use rtdb_host::config::NodeConfiguration;
+use rtdb_host::spec::{NodeSections, ProcessSpec, Role};
+use rtdb_log::CellLimits;
+use rtdb_log::keeper::Scale;
+use rtdb_value::error::{Anomaly, Result};
+use serde::Deserialize;
+
+use crate::deployment::Deployment;
+
+/// The document a process runs from.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Config {
+    #[serde(with = "serde_yaml::with::singleton_map")]
+    pub deployment: Deployment,
+    #[serde(with = "serde_yaml::with::singleton_map")]
+    pub process: Process,
+}
+
+/// The process a document runs, and its own sections.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum Process {
+    Node(NodeProcess),
+    Worker(WorkerProcess),
+    Ingress(IngressProcess),
+    Control(ControlProcess),
+}
+
+/// A node: the agent, the relay and the serving engine.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NodeProcess {
+    /// Where the node accepts verified peers.
+    pub peer: SocketAddr,
+    /// The address peers use when the peer listener binds on all interfaces.
+    #[serde(default)]
+    pub advertise_host: Option<String>,
+    /// Where the node terminates client TLS, on the peer listener's IP; `rtdb_edge::ingress::NODE_CLIENT_PORT` when
+    /// absent.
+    #[serde(default)]
+    pub client_port: Option<u16>,
+    /// The node's zone; the agent's default when absent.
+    #[serde(default)]
+    pub zone: Option<String>,
+    /// The node's disk cache directory.
+    pub cache: PathBuf,
+    /// Where the node serves its disk cache to its zone, on the peer listener's IP; `zone_peers::PEER_CACHE_PORT` when
+    /// absent, `0` for a free port.
+    #[serde(default)]
+    pub peer_cache_port: Option<u16>,
+    /// Bounds on per-database retained bytes and on one record's size.
+    pub quota_bytes: u64,
+    pub max_record_bytes: usize,
+    /// How many hint leaves the node reads per keeper zone; Logkeeper's default when absent.
+    #[serde(default)]
+    pub node_buckets: Option<usize>,
+    /// How long a bound on now reuses keeper-witnessed time; Logkeeper's default when absent.
+    #[serde(default)]
+    pub witness_reuse_ms: Option<u64>,
+    /// How long an idle database stays awake; `0` never parks. Absent: the agent's default, and never in a local cell.
+    #[serde(default)]
+    pub park_after_secs: Option<u64>,
+    #[serde(default)]
+    pub member_ttl_secs: Option<u64>,
+    #[serde(default)]
+    pub max_holdings: Option<usize>,
+    #[serde(default)]
+    pub activations: Option<usize>,
+    #[serde(default)]
+    pub drain_per_second: Option<u32>,
+    /// Whether this node's writers compact their own databases; off when the pool has workers.
+    #[serde(default = "enabled")]
+    pub local_compaction: bool,
+    /// The node's allocation limit; unbounded when absent.
+    #[serde(default)]
+    pub memory_limit_bytes: Option<usize>,
+    /// The serving engine's settings.
+    #[serde(default)]
+    pub engine: Yaml,
+}
+
+/// A worker: compaction jobs from its pool's nodes.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerProcess {
+    pub listen: SocketAddr,
+    #[serde(default)]
+    pub advertise_host: Option<String>,
+    #[serde(default)]
+    pub zone: Option<String>,
+    /// The worker's disk cache, when the engine settings name none.
+    #[serde(default)]
+    pub cache: Option<PathBuf>,
+    #[serde(default)]
+    pub peer_cache_port: Option<u16>,
+    #[serde(default)]
+    pub memory_limit_bytes: Option<usize>,
+    #[serde(default)]
+    pub engine: Yaml,
+}
+
+/// The edge: a stateless layer-4 SNI splice that holds no certificate.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct IngressProcess {
+    /// The cell the edge routes into.
+    pub cell: String,
+    pub listen: SocketAddr,
+    #[serde(default)]
+    pub flight_listen: Option<SocketAddr>,
+    #[serde(default)]
+    pub node_client_port: Option<u16>,
+    #[serde(default)]
+    pub k: Option<usize>,
+    #[serde(default)]
+    pub max_connections: Option<usize>,
+    #[serde(default)]
+    pub max_connections_per_pool: Option<usize>,
+    #[serde(default)]
+    pub shutdown_grace_secs: Option<u64>,
+}
+
+/// The control process: the admin API and `route/`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ControlProcess {
+    pub listen: SocketAddr,
+    #[serde(default)]
+    pub advertise_host: Option<String>,
+}
+
+fn enabled() -> bool { true }
+
+/// A document that does not decode, or whose sections do not fit its deployment.
+pub const INVALID_CONFIG: &str = "rtdb.deploy/invalid-config";
+
+impl Config {
+    /// Decodes and checks a document.
+    pub fn decode(text: &str) -> Result<Self> {
+        let config: Self = serde_yaml::from_str(text).map_err(|error| invalid(format!("Invalid configuration: {error}")))?;
+        config.deployment.validate()?;
+        if matches!(config.deployment, Deployment::Local(_)) {
+            config.process.require_loopback()?;
+        }
+        Ok(config)
+    }
+
+    /// Whether the document runs on one machine's disk.
+    pub fn is_local(&self) -> bool { matches!(self.deployment, Deployment::Local(_)) }
+}
+
+impl Process {
+    /// A local cell's processes listen on loopback only, and advertise no other host.
+    fn require_loopback(&self) -> Result<()> {
+        let (listen, advertise_host) = match self {
+            Self::Node(node) => (node.peer, &node.advertise_host),
+            Self::Worker(worker) => (worker.listen, &worker.advertise_host),
+            Self::Control(control) => (control.listen, &control.advertise_host),
+            Self::Ingress(ingress) => (ingress.listen, &None),
+        };
+        if !listen.ip().is_loopback() || advertise_host.is_some() {
+            return Err(invalid("A local cell's processes listen on loopback addresses and advertise no host"));
+        }
+        Ok(())
+    }
+}
+
+impl NodeProcess {
+    /// The keepers' sizing this node reads hints at.
+    pub fn scale(&self) -> Result<Scale> {
+        let defaults = Scale::default();
+        let node_buckets = match self.node_buckets {
+            Some(buckets) => NonZeroUsize::new(buckets).ok_or_else(|| invalid("nodeBuckets must be positive"))?,
+            None => defaults.node_buckets,
+        };
+        Ok(Scale {
+            node_buckets,
+            witness_reuse: self.witness_reuse_ms.map_or(defaults.witness_reuse, Duration::from_millis),
+        })
+    }
+
+    /// The node's process spec, under `deployment`'s keepers.
+    pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
+        let configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+        let allocation_limit_bytes = self.memory_limit_bytes.unwrap_or(usize::MAX);
+        let memory = configuration.execution_memory(allocation_limit_bytes)?;
+        let defaults = AgentOptions::default();
+        let zone = self.zone.clone().unwrap_or_else(|| defaults.zone.clone());
+        let node_admission = AdmissionOptions::for_memory(memory.limit_bytes() as u64);
+        let agent = AgentOptions {
+            zone,
+            admission: AdmissionOptions {
+                max_activations: self.activations.unwrap_or(node_admission.max_activations),
+                max_open: self.max_holdings.unwrap_or(node_admission.max_open),
+                ..node_admission
+            },
+            park_after: match self.park_after_secs {
+                Some(seconds) => Some(Duration::from_secs(seconds)).filter(|after| !after.is_zero()),
+                None if matches!(deployment, Deployment::Local(_)) => None,
+                None => defaults.park_after,
+            },
+            member_ttl: self.member_ttl_secs.map_or(defaults.member_ttl, Duration::from_secs),
+            drain_per_second: self.drain_per_second.unwrap_or(defaults.drain_per_second),
+            collection_every: configuration.domain_storage.collection_interval,
+            job_every: configuration.domain_storage.job_interval,
+            ..defaults
+        };
+        let peer = self.peer;
+        Ok(ProcessSpec { role: Role::Node(NodeSections {
+            configuration, allocation_limit_bytes, memory,
+            limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, self.quota_bytes, self.max_record_bytes),
+            scale: self.scale()?,
+            peer,
+            client: SocketAddr::new(peer.ip(), self.client_port.unwrap_or(rtdb_edge::ingress::NODE_CLIENT_PORT)),
+            advertise_host: self.advertise_host.clone(),
+            peer_cache: Some(SocketAddr::new(peer.ip(), self.peer_cache_port.unwrap_or(zone_peers::PEER_CACHE_PORT))),
+            cache_dir: self.cache.clone(),
+            local_compaction: self.local_compaction,
+            agent,
+            history_policy: rtdb_cell::records::HistoryPolicy::default(),
+        }) })
+    }
+}
+
+impl WorkerProcess {
+    /// The worker's engine settings, with its disk cache.
+    pub fn configuration(&self, wall: SystemTime) -> Result<NodeConfiguration> {
+        let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+        if configuration.disk_cache.is_none() && let Some(path) = &self.cache {
+            configuration.disk_cache = Some(rtdb_host::config::DiskCacheSettings {
+                path: path.clone(), maximum_bytes: Some(WORKER_CACHE_BYTES), maximum_ratio: 0.5,
+            });
+        }
+        Ok(configuration)
+    }
+
+    /// Where the worker serves its disk cache to its zone, on its listener's IP.
+    pub fn peer_cache(&self, listening: SocketAddr) -> SocketAddr {
+        SocketAddr::new(listening.ip(), self.peer_cache_port.unwrap_or(zone_peers::PEER_CACHE_PORT))
+    }
+}
+
+/// A worker's disk cache when the document gives only its path.
+pub const WORKER_CACHE_BYTES: u64 = 1 << 30;
+
+impl IngressProcess {
+    pub fn options(&self) -> IngressOptions {
+        let defaults = IngressOptions::default();
+        IngressOptions {
+            k: self.k.unwrap_or(defaults.k),
+            maximum_connections: self.max_connections.unwrap_or(defaults.maximum_connections),
+            maximum_connections_per_pool: self.max_connections_per_pool.unwrap_or(defaults.maximum_connections_per_pool),
+            shutdown_grace: self.shutdown_grace_secs.map_or(defaults.shutdown_grace, Duration::from_secs),
+            node_client_port: self.node_client_port.unwrap_or(defaults.node_client_port),
+            ..defaults
+        }
+    }
+}
+
+fn invalid(message: impl Into<String>) -> Anomaly {
+    Anomaly::incorrect(INVALID_CONFIG, message.into())
+}
+
+#[cfg(test)]
+mod tests;

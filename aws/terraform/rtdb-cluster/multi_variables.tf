@@ -19,8 +19,8 @@ variable "multi" {
     - `issuer`: the issuance function's package when `identity` is null: a zip whose root holds `bootstrap`, the
       `rtdb-identity-issuer` binary built for Linux arm64.
     - `logkeeper`: the Logkeeper module's keeper list: each keeper's `id` (UUID), `zone` and `address`
-      (`host:port`), in at least three distinct zones. Nodes read only its zones (`--zones`): they choose keepers from the hints the
-      keepers publish under `hint/<cell>/`. `q_ms` is the writer silence `q`, a node's `--q-cell-ms`; it
+      (`host:port`), in at least three distinct zones. Nodes read only its zones (the deployment's `keepers.zones`): they choose keepers from the hints the
+      keepers publish under `hint/<cell>/`. `q_ms` is the writer silence `q`, the deployment's `keepers.quietMs`; it
       must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`). `segment_expiry_secs` must
       equal every keeper's `[segments].segment_expiry_secs` and be at least 60 · q, or the keepers refuse to start.
       Nodes also join `log_client_security_group_id`.
@@ -28,8 +28,8 @@ variable "multi" {
       role, the only writer of `route/<cell>/` (multi_registers.tf).
     - `storage`: the cell's storage domain, shared by every pool, an optional object prefix and the `domainStorage`
       timings. The data bucket, key buckets and domain KMS keys are this module's storage.tf resources.
-    - `node_configuration_secret`: optional complete node YAML; keep its `domainStorage` section equal to the one
-      this module renders.
+    - `node_configuration_secret`: optional node engine settings (the `engine` mapping of a node's configuration
+      document); keep its `domainStorage` section equal to the one this module renders. It names no medium.
     - `ingress`: the public NLB's subnets and client CIDRs. Ingress is a layer-4 splice and holds no TLS key.
     - `client_tls`: the certificate and key every node presents to clients, as Secrets Manager selectors holding
       PEM: a SAN per pool hostname, or a wildcard `*.<cell hostname>` for the cell.

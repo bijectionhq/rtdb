@@ -1,0 +1,41 @@
+use rtdb_budget::kernel::{DatabaseId, KeyName};
+use rtdb_keys::{GenerationState, KeyService};
+
+use super::*;
+use crate::deployment::{FileKeyHome, Keepers};
+
+fn local(directory: &Path) -> Deployment {
+    let file = |name: &str| directory.join(name);
+    Deployment::Local(Local {
+        directory: directory.to_owned(),
+        trust: file("trust.pem"),
+        identity: CertificateFiles { certificate: file("node.pem"), private_key: file("node.key") },
+        keepers: Keepers { zones: vec!["a".into()], quiet_ms: 1000 },
+        domain: "local".into(),
+        keys: FileKeyHome { directory: directory.join("keys") },
+        client_tls: CertificateFiles { certificate: file("client.pem"), private_key: file("client.key") },
+    })
+}
+
+#[tokio::test]
+async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_directories() {
+    let directory = tempfile::tempdir().unwrap();
+    let deployment = local(directory.path());
+    let effects = rtdb_effects::system::effects();
+
+    let registers = register_store(&deployment, &effects).await.unwrap();
+    let key = rtdb_blob::key::ObjectKey::new("probe").unwrap();
+    registers.put_if(&key, bytes::Bytes::from_static(b"x"), rtdb_store::Condition::Absent, rtdb_store::UploadStaging::Plain).await.unwrap();
+    assert!(directory.path().join("registers").exists());
+
+    let home = key_home(&deployment).await.unwrap();
+    assert_eq!(home.domain().as_str(), "local");
+    let scope = PoolAddress::new("cell", "pool").unwrap();
+    let media = domain_media(&deployment, &home, &scope, &effects).await.unwrap();
+    assert!(matches!(media.storage.keys, Keys::Retiring(_)), "a process over a storage domain holds the retirement");
+    assert!(matches!(media.storage.objects, OpenedObjects::Store(_)));
+    let generation = KeyName { domain: DatabaseId([3; 32]), generation: 1 };
+    media.storage.keys.service().create(generation).await.unwrap();
+    assert_eq!(media.storage.keys.service().state(generation).await.unwrap(), GenerationState::Live);
+    assert!(directory.path().join("keys").exists());
+}

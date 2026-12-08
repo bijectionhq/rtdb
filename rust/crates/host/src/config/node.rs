@@ -26,4 +26,9 @@ impl NodeConfiguration {
         options.execution_memory_bytes = execution_memory_bytes;
         Ok(options)
     }
+
+    /// The process's execution memory budget under `allocation_limit_bytes`.
+    pub fn execution_memory(&self, allocation_limit_bytes: usize) -> Result<std::sync::Arc<rtdb_budget::memory::MemoryBudget>> {
+        Ok(rtdb_budget::memory::MemoryBudget::new(self.node_options(allocation_limit_bytes)?.execution_memory_bytes))
+    }
 }

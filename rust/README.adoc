@@ -26,7 +26,7 @@ See link:../dev/architecture/README.md[crate architecture] and link:../spec/rtdb
 
 == Local development
 
-For local Multi development, use a loopback `rtdb node --local` with file-backed registers and a local storage domain.
+For local Multi development, run `rtdb run --config FILE` with a `deployment.local` section: a loopback node whose registers, objects and key home live under one directory.
 
 == Ownership
 

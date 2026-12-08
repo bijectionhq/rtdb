@@ -4,7 +4,7 @@
   "rust_version": "1.94.1",
   "platforms": ["linux/amd64", "linux/arm64"],
   "variants": {
-    "multi": ["rtdb-cli/s3", "rtdb-cli/aws"]
+    "multi": []
   },
   "jvm_variants": {
     "standalone": {"gradle_task": ":docker:standalone:shadowJar", "docker_variant": "standalone", "capabilities": ["local", "pg-source"]},

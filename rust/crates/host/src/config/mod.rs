@@ -18,7 +18,7 @@ pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguratio
 #[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]
-pub use domain_storage::{CloudObjects, DomainObjects, DomainStorageSettings, KeyServiceSettings, KmsKeyArn, PlaintextCacheSettings};
+pub use domain_storage::{DomainStorageSettings, PlaintextCacheSettings};
 
 #[derive(Clone, Debug)]
 pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<PemIdentitySettings> }
@@ -132,7 +132,7 @@ pub struct NodeConfiguration {
     pub generate_series_end_exclusive: bool,
     pub apple_sync: rtdb_store_fs::AppleSync,
     #[cfg(feature = "multi")]
-    pub domain_storage: Option<DomainStorageSettings>,
+    pub domain_storage: DomainStorageSettings,
     /// The destinations this node's sources may reach (`egress`); an absent section denies every one.
     #[cfg(feature = "multi")]
     pub egress: rtdb_outbound::EgressPolicy,
@@ -174,35 +174,17 @@ impl NodeConfiguration {
     }
 
     pub fn from_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), false, wall) }
+    /// A node's or worker's engine settings, the `engine` mapping of its configuration document. They name no medium:
+    /// the deployment does. A null mapping takes every default.
     #[cfg(feature = "multi")]
-    pub fn from_hosted_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> {
+    pub fn from_engine(mut value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
         let environment = |name: &str| std::env::var(name).ok();
-        let mut value = parse_yaml(text)?;
+        if value.is_null() { value = Yaml::Mapping(Default::default()); }
         reject_retired_compactor_setting(&value)?;
         reject_java_keystore(&value)?;
         hosted::check(&value)?;
         resolve_env_vars(&mut value, &environment)?;
-        let config = Self::from_value(value, &environment, false, wall)?;
-        hosted::require_kms_key_home(config.domain_storage.as_ref())?;
-        Ok(config)
-    }
-
-    /// A loopback Multi process persists both its objects and keys on local disk.
-    #[cfg(feature = "multi")]
-    pub fn from_local_multi_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> {
-        let environment = |name: &str| std::env::var(name).ok();
-        let mut value = parse_yaml(text)?;
-        reject_retired_compactor_setting(&value)?;
-        reject_java_keystore(&value)?;
-        hosted::check_local(&value)?;
-        resolve_env_vars(&mut value, &environment)?;
-        let config = Self::from_value(value, &environment, false, wall)?;
-        if !matches!(config.domain_storage.as_ref().map(|settings| &settings.objects),
-            Some(DomainObjects::Files(path)) if path.is_absolute())
-        {
-            return Err(invalid("A local Multi process requires an absolute domainStorage.keyService.files directory"));
-        }
-        Ok(config)
+        Self::from_value(value, &environment, false, wall)
     }
 
     pub fn from_ingest_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true, wall) }
@@ -249,7 +231,7 @@ impl NodeConfiguration {
             kafka: erasure_flag(&mut fields, "defaultKafkaErasure", "RTDB_DEFAULT_KAFKA_ERASURE", environment)?,
         };
         #[cfg(feature = "multi")]
-        let domain_storage = fields.take_nullable("domainStorage").map(DomainStorageSettings::decode).transpose()?;
+        let domain_storage = fields.take_nullable("domainStorage").map(DomainStorageSettings::decode).transpose()?.unwrap_or_default();
         #[cfg(feature = "multi")]
         let egress = egress::decode(fields.take_nullable("egress"))?;
         let apple_sync = apple_sync(environment)?;

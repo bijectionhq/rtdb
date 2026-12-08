@@ -1,6 +1,6 @@
 [package]
 name = "rtdb-host"
-description = "Shared node assembly for native RTDB processes and embedded hosts"
+description = "RTDB process assembly: assemble(ProcessSpec, Providers), the host driver and handle, and memory media"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,21 +9,16 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "s3", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-net", "dep:logkeeper-proto"]
-registers-s3 = ["hosted"]
-aws = ["hosted", "dep:rtdb-identity-aws"]
-azure = ["hosted", "dep:rtdb-azure", "dep:rtdb-cloud-identity"]
-gcs = ["hosted", "dep:rtdb-gcs", "dep:rtdb-cloud-identity"]
+hosted = ["multi", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto"]
 multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-cell-api", "dep:rtdb-data-api", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "dep:rtdb-outbound", "dep:rtdb-source", "serde_json/arbitrary_precision"]
 kafka-connect = ["source-kafka"]
 source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka", "dep:rtdb-outbound"]
-s3 = ["dep:rtdb-s3", "dep:rtdb-cloud-identity", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "keyhome/aws"]
 # Serialization audit: profile heap allocations into RTDB_DHAT_DIR.
 dhat-heap = ["dep:dhat"]
 pg-source = ["source-postgres"]
 source-postgres = ["multi", "dep:rtdb-source", "dep:rtdb-source-postgres", "dep:rtdb-outbound"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
-all-backends = ["source-kafka", "s3", "source-postgres", "cloudwatch"]
+all-backends = ["source-kafka", "source-postgres", "cloudwatch"]
 
 [dependencies]
 rtdb-blob.workspace = true
@@ -34,7 +29,6 @@ rtdb-effects.workspace = true
 rtdb-value.workspace = true
 logkeeper = { workspace = true, optional = true }
 logkeeper-contract = { workspace = true, optional = true }
-logkeeper-net = { workspace = true, optional = true }
 logkeeper-proto = { workspace = true, optional = true }
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
@@ -45,12 +39,9 @@ chrono-tz.workspace = true
 rtdb-keys = { workspace = true, optional = true }
 rtdb-unit-store.workspace = true
 parking_lot.workspace = true
-rtdb-azure = { workspace = true, optional = true }
-rtdb-cloud-identity = { workspace = true, optional = true }
 rtdb-cell.workspace = true
 rtdb-store = { workspace = true, optional = true }
 rtdb-edge = { workspace = true, optional = true }
-rtdb-gcs = { workspace = true, optional = true }
 rtdb-log = { workspace = true, optional = true }
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
@@ -64,8 +55,6 @@ async-trait.workspace = true
 chrono.workspace = true
 aws-config = { version = "=1.13.0", optional = true }
 aws-sdk-cloudwatch = { version = "=1.136.0", optional = true }
-aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"], optional = true }
-aws-sdk-s3 = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true
 serde.workspace = true
@@ -77,7 +66,6 @@ rtdb-source-state.workspace = true
 rtdb-writer = { path = "../writer", optional = true }
 rtdb-erasure = { workspace = true, optional = true }
 rtdb-identity = { workspace = true, optional = true }
-rtdb-identity-aws = { workspace = true, optional = true }
 rtdb-search.workspace = true
 tempfile.workspace = true
 rtdb-tx.workspace = true
@@ -92,7 +80,6 @@ rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
 rtdb-store-fs = { workspace = true, optional = true }
 keyhome = { workspace = true, features = ["logkeeper"] }
-rtdb-s3 = { workspace = true, optional = true }
 regex.workspace = true
 uuid.workspace = true
 bytes.workspace = true
@@ -114,6 +101,7 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+logkeeper-net.workspace = true
 logkeeper-testkit.workspace = true
 ring = "0.17"
 rtdb-store.workspace = true

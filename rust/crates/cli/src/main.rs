@@ -1,25 +1,27 @@
 #![recursion_limit = "256"]
 
-//! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `node`, `worker`, `ingress` (the edge) and `control`, plus the operator's
-//! requests: `admin` to the control process, and `move` and `drain` to one node, each sent over the peer protocol
-//! under a certificate of the cell's control pool (task role `rtdb.<cell>.control`).
+//! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `rtdb run --config FILE` runs the node, worker, ingress (the
+//! edge) or control process its configuration document names, plus the operator's requests: `admin` to the control
+//! process, and `move` and `drain` to one node, each sent over the peer protocol under a certificate of the cell's
+//! control pool (task role `rtdb.<cell>.control`).
 //!
 //! Every process but the edge holds one key for its life and presents its node certificate on every channel (P6); the
 //! edge splices bytes and holds no key. No process keeps durable state (R2).
 
-use std::net::SocketAddr;
+mod arguments;
+
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use arguments::{Arguments, HELP, io, usage};
 use rtdb_cell::agent::AgentOptions;
-use rtdb_host::command::{Arguments, HELP, configuration, execution_memory, identity, io, local_process_arguments, peer_cache_port, registers, seconds, start_node, usage};
-use rtdb_edge::ingress::IngressOptions;
 use rtdb_cell::peer::{Dialer, Request, parse_db_id};
+use rtdb_cell::zone_peers;
+use rtdb_deploy::config::{Config, ControlProcess, IngressProcess, NodeProcess, Process, WorkerProcess, WORKER_CACHE_BYTES};
+use rtdb_deploy::providers;
 use rtdb_host::process::{self, IngressSettings};
 use rtdb_host::worker::{WorkerSettings, run_worker};
-use rtdb_cell::zone_peers;
-use rtdb_host::config::{DiskCacheSettings, NodeConfiguration};
 use rtdb_read_tiers::DiskCache;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
@@ -66,34 +68,10 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         return Ok(());
     }
     let arguments = Arguments::parse(&command, &arguments[1..])?;
-    if arguments.present("local") && matches!(command.as_str(), "node" | "control") {
-        use rtdb_host::host_effects::{install_logging, process_environment};
-        use rtdb_metrics::logging::{LogConfig, LogOutput};
-        install_logging(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
-    }
     let effects = rtdb_effects::system::effects();
     match command.as_str() {
         "help" | "--help" | "-h" => { print!("{HELP}"); Ok(()) }
-        "node" => node(&arguments, effects).await,
-        "worker" => worker(&arguments, &effects).await,
-        "ingress" => ingress(&arguments, &effects).await,
-        "control" => {
-            let ready = local_ready_file(&arguments)?;
-            if arguments.present("local") { local_process_arguments(&arguments, "listen")?; }
-            let (identity, _certification) = identity(&arguments, &effects).await?;
-            let store = rtdb_host::command::register_store(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
-            let cancellation = process_cancellation(&arguments)?;
-            let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
-            let bound = listener.local_addr().map_err(io)?;
-            let addr = rtdb_cell::peer::advertised(bound, arguments.optional("advertise-host"))?;
-            if let Some(path) = ready {
-                publish_ready(path, &serde_json::json!({
-                    "format": LOCAL_PROCESS_PROTOCOL,
-                    "control": bound,
-                }))?;
-            }
-            rtdb_host::control::run_control(identity, store, listener, addr, &effects, cancellation).await
-        }
+        "run" => run_process(&arguments, effects).await,
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)
                 .map_err(|error| usage(format!("--request is not an admin request: {error}")))?;
@@ -111,25 +89,49 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             operator_dialer(&arguments, &effects).await?
                 .request_node_control(arguments.required("node")?, Request::Drain).await
         }
-        "source-credential" => source_credential(&arguments, effects.wall().as_ref()).await,
-        "due-signing-key" => rtdb_host::command::due_signing_key(&arguments, &effects).await,
+        "source-credential" => source_credential(&arguments).await,
+        "due-signing-key" => due_signing_key(&arguments, &effects).await,
         _ => Err(usage(format!("Unknown command {command}"))),
     }
 }
 
+/// `run`: the process the document names, on the deployment it names. Only a local cell's processes take the ready-file
+/// handshake.
+async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
+    let config = arguments.config()?;
+    let ready = local_ready_file(arguments, &config)?;
+    if config.is_local() && matches!(config.process, Process::Node(_) | Process::Control(_)) {
+        use rtdb_host::host_effects::{install_logging, process_environment};
+        use rtdb_metrics::logging::{LogConfig, LogOutput};
+        install_logging(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
+    }
+    let cancellation = process_cancellation(arguments)?;
+    match &config.process {
+        Process::Node(node_process) => node(&config, node_process, ready, cancellation, effects).await,
+        Process::Worker(worker_process) => worker(&config, worker_process, cancellation, &effects).await,
+        Process::Ingress(ingress_process) => ingress(&config, ingress_process, cancellation, &effects).await,
+        Process::Control(control_process) => control(&config, control_process, ready, cancellation, &effects).await,
+    }
+}
+
+fn now(effects: &rtdb_effects::Effects) -> SystemTime {
+    effects.wall().now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
 /// `node`: the agent, the relay and the serving engine. `SIGTERM` drains (OD-SP12); the agent's exit stops the process.
 /// With `--ready-file`, the ready file is written once the node serves.
-async fn node(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
-    let ready = local_ready_file(arguments)?;
-    let configuration = configuration(arguments, "peer", effects.wall().as_ref())?;
-    let cancellation = process_cancellation(arguments)?;
-    let (handle, driver) = start_node(arguments, configuration, effects).await?;
+async fn node(
+    config: &Config, node: &NodeProcess, ready: Option<&Path>, cancellation: CancellationToken, effects: rtdb_effects::Effects,
+) -> Result<()> {
+    let spec = node.spec(&config.deployment, now(&effects))?;
+    let providers = providers::providers(&config.deployment, node.scale()?, effects).await?;
+    let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
     let mut running = tokio::spawn(driver.run());
     if let Some(path) = ready {
         let mut lifecycle = handle.lifecycle();
         let served = tokio::select! {
             addresses = lifecycle.serving() => addresses,
-            () = cancellation.cancelled() => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/local-membership",
+            () = cancellation.cancelled() => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cli/local-membership",
                 "The local node stopped before it served")),
         };
         let published = served.and_then(|addresses| publish_ready(path, &serde_json::json!({
@@ -147,34 +149,31 @@ async fn node(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<(
     }
     tokio::select! {
         () = cancellation.cancelled() => handle.shutdown(),
-        finished = &mut running => return finished.map_err(|error| Anomaly::fault("rtdb.multi/driver", error.to_string()))?,
+        finished = &mut running => return finished.map_err(|error| Anomaly::fault("rtdb.cli/driver", error.to_string()))?,
     }
-    running.await.map_err(|error| Anomaly::fault("rtdb.multi/driver", error.to_string()))?
+    running.await.map_err(|error| Anomaly::fault("rtdb.cli/driver", error.to_string()))?
 }
 
-async fn worker(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let mut configuration = configuration(arguments, "listen", effects.wall().as_ref())?;
-    let (identity, _certification) = identity(arguments, effects).await?;
-    let registers = registers(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
-    // `--cache`, like the node's, when the configuration names no disk cache.
-    if configuration.disk_cache.is_none() && let Some(path) = arguments.optional("cache") {
-        configuration.disk_cache = Some(DiskCacheSettings { path: path.into(), maximum_bytes: Some(WORKER_CACHE_BYTES), maximum_ratio: 0.5 });
-    }
-    let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
+/// `worker`: compaction jobs from its pool's nodes, over the deployment's storage domain.
+async fn worker(config: &Config, worker: &WorkerProcess, cancellation: CancellationToken, effects: &rtdb_effects::Effects) -> Result<()> {
+    let deployment = &config.deployment;
+    let configuration = worker.configuration(now(effects))?;
+    let (identity, _certification) = providers::identity(deployment, effects).await?;
+    let registers = providers::registers(deployment, effects).await?;
+    let listener = tokio::net::TcpListener::bind(worker.listen).await.map_err(io)?;
     let listening = listener.local_addr().map_err(io)?;
-    let addr = rtdb_cell::peer::advertised(listening, arguments.optional("advertise-host"))?;
-    let memory = execution_memory(&configuration, arguments.number("memory-limit", usize::MAX)?)?;
+    let addr = rtdb_cell::peer::advertised(listening, worker.advertise_host.as_deref())?;
+    let memory = configuration.execution_memory(worker.memory_limit_bytes.unwrap_or(usize::MAX))?;
     // The worker's disk cache: its jobs read their inputs through it, its lifetime orders the worker in `rank`, and the
     // zone's peers read it over mTLS.
     let disk = match &configuration.disk_cache {
         Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory), Arc::clone(effects.monotonic()))?),
         None => None,
     };
-    let key_home = rtdb_host::KeyHomeMedia::open(&configuration).await?;
-    let media = process::open_domain_media(&configuration, &key_home, &identity.scope(), effects).await?;
+    let key_home = providers::key_home(deployment).await?;
+    let media = providers::domain_media(deployment, &key_home, &identity.scope(), effects).await?;
     let jobs = rtdb_cell::databases::jobs(process::domain_storage(&configuration, media.storage, &memory, disk.as_ref(), effects)?);
-    let zone = arguments.optional("zone").unwrap_or("local").to_owned();
-    let cancellation = cancel_on_signal();
+    let zone = worker.zone.clone().unwrap_or_else(|| "local".to_owned());
     let mut peer_tasks = tokio::task::JoinSet::new();
     let (mut cache, mut peer_cache) = (None, None);
     if let (Some(settings), Some(opened)) = (&configuration.disk_cache, &disk) {
@@ -184,7 +183,7 @@ async fn worker(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Resul
             wall: Arc::clone(effects.wall()),
             identity: &identity, registers: registers.clone(), membership: None, zone: zone.clone(),
             settings: &configuration.peer_cache, cache: Arc::clone(opened), lifetime, memory: &memory,
-            bind: SocketAddr::new(listening.ip(), peer_cache_port(arguments)?), advertise_host: arguments.optional("advertise-host"),
+            bind: worker.peer_cache(listening), advertise_host: worker.advertise_host.as_deref(),
         };
         peer_cache = process::join(peer, cancellation.clone(), &mut peer_tasks).await?;
     }
@@ -203,59 +202,80 @@ async fn worker(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Resul
     served
 }
 
-/// A worker's disk cache when `--cache` gives only its path.
-const WORKER_CACHE_BYTES: u64 = 1 << 30;
-
-
-async fn ingress(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let cell = rtdb_store::register::Cell::new(arguments.required("cell")?);
-    let trust = std::fs::read(arguments.required("trust")?).map_err(io)?;
+/// `ingress`: the edge. It holds no identity, only the cell CA's anchors for membership gossip.
+async fn ingress(config: &Config, ingress: &IngressProcess, cancellation: CancellationToken, effects: &rtdb_effects::Effects) -> Result<()> {
+    let cell = rtdb_store::register::Cell::new(&ingress.cell);
+    let trust = providers::trust_pem(&config.deployment)?;
     let membership_client = rtdb_cell::membership::MembershipClient::from_pem(cell.as_str(), &trust)?;
-    let registers = registers(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
-    let mut listeners = vec![tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?];
-    if arguments.optional("flight-listen").is_some() {
-        listeners.push(tokio::net::TcpListener::bind(arguments.address("flight-listen")?).await.map_err(io)?);
+    let registers = providers::registers(&config.deployment, effects).await?;
+    let mut listeners = vec![tokio::net::TcpListener::bind(ingress.listen).await.map_err(io)?];
+    if let Some(flight) = ingress.flight_listen {
+        listeners.push(tokio::net::TcpListener::bind(flight).await.map_err(io)?);
     }
-    let defaults = IngressOptions::default();
-    let options = IngressOptions {
-        k: arguments.number("k", defaults.k)?,
-        maximum_connections: arguments.number("max-connections", defaults.maximum_connections)?,
-        maximum_connections_per_pool: arguments.number("max-connections-per-pool", defaults.maximum_connections_per_pool)?,
-        shutdown_grace: seconds(arguments, "shutdown-grace", defaults.shutdown_grace)?,
-        node_client_port: arguments.number("node-client-port", defaults.node_client_port)?,
-        ..defaults
-    };
-    process::run_ingress(IngressSettings { cell, registers, membership_client, listeners, options, wall: Arc::clone(effects.wall()) }, cancel_on_signal()).await
+    process::run_ingress(
+        IngressSettings { cell, registers, membership_client, listeners, options: ingress.options(), wall: Arc::clone(effects.wall()) },
+        cancellation,
+    ).await
+}
+
+/// `control`: the admin API and `route/`.
+async fn control(
+    config: &Config, control: &ControlProcess, ready: Option<&Path>, cancellation: CancellationToken, effects: &rtdb_effects::Effects,
+) -> Result<()> {
+    let (identity, _certification) = providers::identity(&config.deployment, effects).await?;
+    let store = providers::register_store(&config.deployment, effects).await?;
+    let listener = tokio::net::TcpListener::bind(control.listen).await.map_err(io)?;
+    let bound = listener.local_addr().map_err(io)?;
+    let addr = rtdb_cell::peer::advertised(bound, control.advertise_host.as_deref())?;
+    if let Some(path) = ready {
+        publish_ready(path, &serde_json::json!({
+            "format": LOCAL_PROCESS_PROTOCOL,
+            "control": bound,
+        }))?;
+    }
+    rtdb_host::control::run_control(identity, store, listener, addr, effects, cancellation).await
 }
 
 /// Builds an authenticated peer dialer for one operator command (`admin`, `move`, or `drain`).
 async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<Dialer> {
-    let (identity, _certification) = identity(arguments, effects).await?;
+    let (trust, source) = arguments.operator()?;
+    let (identity, _certification) = providers::open_identity(&trust, &source, effects).await?;
     Dialer::new(identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))
 }
 
 fn print(answer: &impl serde::Serialize) -> Result<()> {
-    println!("{}", serde_json::to_string(answer).map_err(|error| Anomaly::fault("rtdb.multi/operator", error.to_string()))?);
+    println!("{}", serde_json::to_string(answer).map_err(|error| Anomaly::fault("rtdb.cli/operator", error.to_string()))?);
     Ok(())
 }
 
-
-/// `source-credential`: one credential stored in the storage domain's key home.
-async fn source_credential(arguments: &Arguments, wall: &dyn rtdb_effects::WallClock) -> Result<()> {
-    let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
-    let now = wall.now().to_system_time().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-    let configuration = if arguments.present("local") { NodeConfiguration::from_local_multi_yaml(&yaml, now)? } else { NodeConfiguration::from_hosted_yaml(&yaml, now)? };
-    let settings = configuration.domain_storage.as_ref()
-        .ok_or_else(|| usage("A source credential is kept in the key home of the configuration's domain storage".into()))?;
+/// `source-credential`: one credential stored in the key home of the document's storage domain.
+async fn source_credential(arguments: &Arguments) -> Result<()> {
+    let config = arguments.config()?;
     let name = rtdb_source_state::CredentialRef::new(arguments.required("name")?)?;
     let secret = rtdb_keys::secret_vault::Secret::new(std::fs::read(arguments.required("credential-file")?).map_err(io)?);
-    rtdb_host::domain_source_credentials(settings).await?.put(name.key_home_name(), &secret).await
+    providers::key_home(&config.deployment).await?.source_credentials()?.put(name.key_home_name(), &secret).await
 }
 
+/// `due-signing-key`: provisions or rotates the pool's wrapped due-ticket signing key, kept in the key home of the
+/// document's storage domain, which must be the pool's.
+async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+    let config = arguments.config()?;
+    let scope = rtdb_identity::PoolAddress::new(arguments.required("cell")?, arguments.required("pool")?)?;
+    let pool = rtdb_cell::peer::own_pool(&scope)?;
+    let version = arguments.required_number("version")?;
+    let store = providers::register_store(&config.deployment, effects).await?;
+    let records = rtdb_cell::records::ControlRecords::new(store.clone());
+    if records.pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != config.deployment.domain()) {
+        return Err(usage("The configuration names a different storage domain than the pool".into()));
+    }
+    let keys = providers::key_home(&config.deployment).await?.due_signing_keys(&scope.cell, &scope.pool)?;
+    rtdb_cell::grant_roots::GrantRoots::new(store).activate_signer(&pool, version, &keys).await
+}
 
-fn local_ready_file(arguments: &Arguments) -> Result<Option<&Path>> {
-    if (arguments.present("ready-file") || arguments.present("parent-stdin")) && !arguments.present("local") {
-        return Err(usage("--ready-file and --parent-stdin require --local".into()));
+/// `--ready-file`, an absolute path, for a local cell's process only.
+fn local_ready_file<'a>(arguments: &'a Arguments, config: &Config) -> Result<Option<&'a Path>> {
+    if (arguments.present("ready-file") || arguments.present("parent-stdin")) && !config.is_local() {
+        return Err(usage("--ready-file and --parent-stdin are for a local cell's processes".into()));
     }
     if arguments.optional("parent-stdin").is_some() {
         return Err(usage("--parent-stdin takes no value".into()));

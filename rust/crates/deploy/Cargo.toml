@@ -5,12 +5,51 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "RTDB deployment assembly: the IAM policy rendered from the register-family grant classes"
+description = "RTDB deployment assembly: the configuration document, the real providers of each deployment and the IAM policy"
 
 [dependencies]
+async-trait.workspace = true
+aws-config = "=1.13.0"
+aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"] }
+aws-sdk-s3.workspace = true
+bytes.workspace = true
+futures.workspace = true
+keyhome = { workspace = true, features = ["aws", "logkeeper"] }
+logkeeper.workspace = true
+logkeeper-contract.workspace = true
+logkeeper-net.workspace = true
+rtdb-azure.workspace = true
+rtdb-blob.workspace = true
 rtdb-cell.workspace = true
+rtdb-cloud-identity.workspace = true
+rtdb-edge.workspace = true
+rtdb-effects.workspace = true
+rtdb-erasure.workspace = true
+rtdb-format.workspace = true
+rtdb-gcs.workspace = true
+rtdb-host = { workspace = true, features = ["hosted"] }
+rtdb-identity.workspace = true
+rtdb-identity-aws.workspace = true
+rtdb-log.workspace = true
+rtdb-s3.workspace = true
 rtdb-store.workspace = true
+rtdb-store-fs.workspace = true
+rtdb-unit-store.workspace = true
+rtdb-value.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+serde_yaml.workspace = true
+tokio.workspace = true
+tokio-rustls = "=0.26.6"
+tracing.workspace = true
+zeroize = "1.8"
+
+[dev-dependencies]
+rtdb-budget.workspace = true
+rtdb-keys.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+uuid.workspace = true
 
 [lints]
 workspace = true

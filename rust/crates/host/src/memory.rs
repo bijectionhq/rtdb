@@ -65,12 +65,12 @@ impl MemoryMedia {
         let client_tls = Arc::new(crate::tls::pool_identity_of(chain, key)?);
         let mut kms_key = [0; 32];
         effects.entropy().fill_bytes(&mut kms_key)?;
-        let key_home = KeyHomeMedia {
-            domain: StorageDomain::new(MEMORY_DOMAIN)?,
-            primary: Arc::new(keyhome::MemoryKeyBucket::new("primary")),
-            secondary: Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
-            kms: Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key))),
-        };
+        let key_home = KeyHomeMedia::new(
+            StorageDomain::new(MEMORY_DOMAIN)?,
+            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
+            Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+            Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key))),
+        );
         Ok(Self {
             effects,
             registers: Arc::new(MemoryStore::new()),
@@ -121,7 +121,7 @@ impl MemoryMedia {
         let scope = identity.scope();
         let domain = DomainMedia {
             storage: StorageMedia {
-                domain: self.key_home.domain.clone(),
+                domain: self.key_home.domain().clone(),
                 objects: OpenedObjects::Store(Arc::clone(&self.objects)),
                 keys: Keys::Retiring(self.keys.clone().with_retirement::<rtdb_erasure::CondemnedSeries>().1),
                 keyrings: self.key_home.keyrings(&scope).await?,

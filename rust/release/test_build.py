@@ -144,7 +144,7 @@ class ReleaseSelectionTests(unittest.TestCase):
     def test_matrix_rejects_unadvertised_platform_or_feature_variant(self):
         matrix = json.loads((HERE / "matrix.json").read_bytes())
         for platform in matrix["platforms"]:
-            self.assertEqual(selected_features(matrix, "multi", platform), ["rtdb-cli/s3", "rtdb-cli/aws"])
+            self.assertEqual(selected_features(matrix, "multi", platform), [])
         for variant, platform in [("local", "linux/amd64"), ("all-backends", "linux/arm64"), ("multi", "linux/mips")]:
             with self.assertRaises(ValueError):
                 selected_features(matrix, variant, platform)

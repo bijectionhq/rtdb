@@ -248,12 +248,9 @@ impl Cell {
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
 
-        let yaml = format!(
-            "server: {{port: 0}}\nflightSql: null\nhealthz: null\ncompactor: {{threads: 0}}\n\
-             domainStorage: {{domain: {DOMAIN}, keyService: {{files: '{}'}}}}",
-            self.key_files.0.display(),
-        );
-        let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
+        let configuration = NodeConfiguration::from_yaml_with_environment(
+            "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}", &|_| None, false, std::time::UNIX_EPOCH,
+        )?;
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
         let placed = PlacedOptions { capabilities: None, flight_peer: None, exact_replicas: None, ..Default::default() };
         let effects = rtdb_effects::system::effects();

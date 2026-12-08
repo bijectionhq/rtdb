@@ -1,16 +1,13 @@
 use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_host::command::{self, Arguments};
+use rtdb_deploy::config::{Config, NodeProcess, Process};
 use rtdb_host::handle::{Attachment, HostHandle};
 use rtdb_host::ServerHandle;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::runtime::Runtime;
 
 struct Admission { closing: AtomicBool, calls: RwLock<()> }
-
-/// `rtdb node`'s flags the open call owns, or that only a process of its own has.
-const HOST_FLAGS: [&str; 3] = ["--memory-limit", "--ready-file", "--parent-stdin"];
 
 pub(crate) struct EmbeddedRegion {
     pub server: ServerHandle,
@@ -26,19 +23,21 @@ pub(crate) struct EmbeddedRegion {
 }
 
 impl EmbeddedRegion {
-    /// `arguments` is a JSON array of `rtdb node`'s arguments, after `node`; `memory_bytes` is the node's
-    /// allocation limit, its `--memory-limit`.
-    pub(crate) fn open(arguments: &str, name: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
+    /// `config` is a configuration document (`rtdb_deploy::config::Config`) whose process is a node; `memory_bytes` is
+    /// the node's allocation limit, which the open call owns.
+    pub(crate) fn open(config: &str, name: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
         blocking_caller()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
         validate_empty_properties(properties)?;
-        let arguments = node_arguments(arguments, memory_bytes)?;
+        let (config, node) = node_config(config, memory_bytes)?;
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
         let name = name.to_owned();
         let (handle, attachment, driver) = Self::run_on(&runtime, move || async move {
             let effects = rtdb_effects::system::effects();
-            let configuration = command::configuration(&arguments, "peer", effects.wall().as_ref())?;
-            let (handle, driver) = command::start_node(&arguments, configuration, effects).await?;
+            let now = effects.wall().now().to_system_time().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            let spec = node.spec(&config.deployment, now)?;
+            let providers = rtdb_deploy::providers::providers(&config.deployment, node.scale()?, effects).await?;
+            let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
             let driver = tokio::spawn(driver.run());
             match handle.attach(&name).await {
                 Ok(attachment) => Ok((handle, attachment, driver)),
@@ -121,15 +120,18 @@ impl EmbeddedRegion {
 }
 impl Drop for EmbeddedRegion { fn drop(&mut self) { let _ = self.close(); } }
 
-/// `arguments` as `rtdb node` parses them, with `memory_bytes` as their `--memory-limit`.
-fn node_arguments(arguments: &str, memory_bytes: usize) -> Result<Arguments> {
-    let mut arguments: Vec<String> = serde_json::from_str(arguments)
-        .map_err(|error| super::invalid(format!("Node arguments are not a JSON array of strings: {error}")))?;
-    if let Some(flag) = arguments.iter().find(|argument| HOST_FLAGS.contains(&argument.as_str())) {
-        return Err(super::invalid(format!("{flag} is not a node argument of an embedded region")));
+/// The node a region opens: a configuration document naming a node, whose allocation limit is the open call's.
+fn node_config(config: &str, memory_bytes: usize) -> Result<(Config, NodeProcess)> {
+    let config = Config::decode(config)
+        .map_err(|error| super::invalid(format!("Not a node configuration document: {}", error.message.unwrap_or_default())))?;
+    let Process::Node(node) = &config.process else {
+        return Err(super::invalid("An embedded region's configuration document names a node process"));
+    };
+    if node.memory_limit_bytes.is_some() {
+        return Err(super::invalid("memoryLimitBytes is the open call's allocation limit, not the document's"));
     }
-    arguments.extend(["--memory-limit".to_owned(), memory_bytes.to_string()]);
-    Arguments::parse("node", &arguments)
+    let node = NodeProcess { memory_limit_bytes: Some(memory_bytes), ..node.clone() };
+    Ok((config, node))
 }
 
 fn validate_empty_properties(properties: &str) -> Result<()> {

@@ -1,5 +1,5 @@
 //! One process's port handles (Pass O §2, §3.1): the only thing that differs between a production process and a test
-//! one. Production providers are opened from the process's configuration (`command::start_node`); memory providers come
+//! one. Production providers are opened from the process's deployment (`rtdb_deploy::providers`); memory providers come
 //! from [`MemoryMedia`](crate::memory::MemoryMedia).
 
 use std::sync::Arc;

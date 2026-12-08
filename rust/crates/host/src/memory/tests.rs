@@ -40,12 +40,11 @@ async fn a_node_assembled_over_memory_media_serves_and_drains_on_shutdown() {
     let media = media();
     let providers = media.providers("pool-a").await.unwrap();
     let configuration = crate::config::NodeConfiguration::from_yaml_with_environment(
-        "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}\n\
-         domainStorage: {domain: memory, keyService: {files: /memory-media-hold-no-files}}",
+        "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}",
         &|_| None, false, std::time::UNIX_EPOCH,
     ).unwrap();
     let allocation_limit_bytes = 512 << 20;
-    let memory = crate::command::execution_memory(&configuration, allocation_limit_bytes).unwrap();
+    let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
     let cache = tempfile::tempdir().unwrap();
     let spec = ProcessSpec { role: Role::Node(NodeSections {
         configuration, allocation_limit_bytes, memory,

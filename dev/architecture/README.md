@@ -242,14 +242,14 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 - `rtdb-acceptance` drives the RTDB binary black-box across RTDB-owned SQL/XTQL, client-driver, bitemporal history, recovery, and ingest acceptance tiers.
 - `rtdb-cloud-identity` implements production cloud credential sources (AWS default chain, Azure managed identity and workload federation, GCP ADC, static) and developer token-file sources for `rtdb-s3`, `rtdb-gcs` and `rtdb-azure`.
-- `rtdb-deploy` sits between `rtdb-host` and the process roots; it renders the registers bucket's IAM policy from the register-family grant classes (`rtdb iam-policy`), which `aws/terraform/rtdb-cluster` consumes.
+- `rtdb-deploy` sits between `rtdb-host` and the process roots and is the only crate that names provider leaves: it owns the one configuration document `Config { deployment, process }`, the sealed `Deployment::{Cloud, Local}` a process runs on (no memory variant), the real `Providers` each deployment opens (`providers`), and the registers bucket's IAM policy rendered from the register-family grant classes (`rtdb iam-policy`), which `aws/terraform/rtdb-cluster` consumes.
 - `rtdb-e2e` exercises deployed processes and providers through end-to-end scenarios.
-- `rtdb-ffi` starts an embedded node and binds its runtime to the C ABI.
-- `rtdb-host` parses process configuration, selects concrete providers, connects cell and session ports to listeners, and manages startup, exporters and teardown; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
+- `rtdb-ffi` starts an embedded node from a configuration document through `rtdb-deploy` and binds its runtime to the C ABI.
+- `rtdb-host` decodes a process's engine settings, connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers.
 - `rtdb-metrics` installs concrete observers and exposes their measurements to process exporters.
-- `rtdb-cli` (the `rtdb` binary) dispatches the node, worker, ingress and control modes.
+- `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
 - `rtdb-node` exercises placed node assembly through shared fixtures.
 - `rtdb-simulation` assembles deterministic clocks, schedules and fault inputs for protocol scenarios.
 - `rtdb-source-import` is the offline compatibility tool translating legacy Java properties, JAAS, keystores, Connect converters/SMTs, and `SimpleDateFormat` patterns into typed RTDB source bindings and credentials.
@@ -263,9 +263,9 @@ The only incoming edges to other Roots are the exceptions below.
 **Allowed dependencies.** Process roots and test support can assemble parts from every lower layer, including concrete provider and ingestion leaves.
 `rtdb-metrics` uses Foundation to implement observation ports.
 
-- `rtdb-cli` may use `rtdb-deploy` for deployment rendering.
-- `rtdb-cli`, `rtdb-ffi` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
-- `rtdb-host` may use `rtdb-cloud-identity` to wire cloud credential ports into provider leaves.
+- `rtdb-cli` and `rtdb-ffi` may use `rtdb-deploy` to decode the configuration document and open a deployment's providers.
+- `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
+- `rtdb-deploy` may use `rtdb-cloud-identity` to wire cloud credential ports into provider leaves.
 - Roots other than `rtdb-testkit` may use `rtdb-metrics` to install or inspect the concrete observation implementation; `rtdb-testkit` records spans through its own recorder at the `rtdb-observe` port (see [Forbidden edges](#forbidden-edges)).
 - The `rtdb-node`, `rtdb-acceptance` and `rtdb-e2e` test harnesses may use other Roots through dev-dependencies to exercise real assembly.
 

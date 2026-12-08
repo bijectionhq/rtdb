@@ -1,0 +1,199 @@
+//! The real providers of a [`Deployment`] (Pass O §2 `providers`, §3.3): the exhaustive match from deployment to the
+//! process's port handles, yielding a keeper boundary, never a log tier. `assemble` composes the engine over them;
+//! nothing here knows of faults, and nothing here builds memory media.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use rtdb_cell::registers::Registers;
+use rtdb_effects::{Effects, Monotonic, WallClock, WallTime, deadline_tick};
+use rtdb_host::KeyHomeMedia;
+use rtdb_host::providers::{Certification, DomainMedia, Keys, OpenedObjects, Providers, StorageMedia};
+use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
+use rtdb_log::keeper::Scale;
+use rtdb_store::ObjectStore;
+use rtdb_store_fs::LocalStore;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use tokio::sync::watch;
+use tokio_rustls::rustls;
+
+use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
+
+mod key_home;
+mod keepers;
+mod registers;
+
+pub use keepers::{KeeperTransport, NO_KEEPER_ZONES, keeper_zones};
+
+#[cfg(test)]
+mod tests;
+
+/// A node's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
+/// identity, the storage domain's media under the domain's key home, and the cell's client certificate. `scale` is the
+/// share of the keepers' hints the node reads.
+pub async fn providers(deployment: &Deployment, scale: Scale, effects: Effects) -> Result<Providers> {
+    let (identity, certification) = identity(deployment, &effects).await?;
+    let registers = register_store(deployment, &effects).await?;
+    let key_home = key_home(deployment).await?;
+    let segment_keys = key_home.segment_keys().await?;
+    let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
+    let (log, transport) = keepers::open(&identity, Arc::clone(&registers), scale, zones, &effects)?;
+    // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
+    // across it.
+    if let Certification::Renewed(renewal) = &certification {
+        renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
+    }
+    let domain = domain_media(deployment, &key_home, &identity.scope(), &effects).await?;
+    let keeper_verifier = keepers::verifier(identity.trust());
+    let client_tls = client_tls(deployment.client_tls())?;
+    Ok(Providers { effects, identity, certification, registers, log, keeper_verifier, segment_keys, domain, client_tls })
+}
+
+/// The cell CA's anchors, PEM, for a process that holds no identity of its own (the edge).
+pub fn trust_pem(deployment: &Deployment) -> Result<Vec<u8>> {
+    read(deployment.trust())
+}
+
+/// The process identity and how its certificate stays current; a renewed certificate renews for as long as the
+/// process holds its [`Certification`].
+pub async fn identity(deployment: &Deployment, effects: &Effects) -> Result<(NodeIdentity, Certification)> {
+    match deployment {
+        Deployment::Cloud(cloud) => open_identity(&cloud.trust, &cloud.identity, effects).await,
+        Deployment::Local(local) => open_identity(&local.trust, &IdentitySource::Certificate(local.identity.clone()), effects).await,
+    }
+}
+
+/// An identity from `source`, under the anchors at `trust`: a deployment's, or an operator's own.
+pub async fn open_identity(trust: &Path, source: &IdentitySource, effects: &Effects) -> Result<(NodeIdentity, Certification)> {
+    let trust = Trust::from_pem(&read(trust)?, Arc::new(rtdb_log::keeper::subject::LogkeeperSubjectCodec))?;
+    let wall = Arc::clone(effects.wall());
+    let monotonic = Arc::clone(effects.monotonic());
+    match source {
+        IdentitySource::Issued { url } => {
+            let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&wall)).await?;
+            let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
+            let identity = NodeIdentity::obtain(port.as_ref(), trust, now).await?;
+            let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), wall, monotonic);
+            Ok((identity, Certification::Renewed(renewal)))
+        }
+        IdentitySource::Certificate(files) => fixed_identity(files, trust, wall, monotonic),
+    }
+}
+
+/// A certificate that is never renewed still hands off before it expires: `Expiring` one lead before `not_after`, then
+/// `Expired`.
+fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: Arc<dyn Monotonic>) -> watch::Receiver<Standing> {
+    let not_after_sys = identity.not_after();
+    let not_before = WallTime::from_system_time(identity.not_before());
+    let not_after = WallTime::from_system_time(not_after_sys);
+    let lead = Policy::default().expiry_lead;
+    let expiring_at = not_after.checked_sub(lead).unwrap_or(not_before).max(not_before);
+    let standing = move |now: WallTime| {
+        if now >= not_after { Standing::Expired }
+        else if now >= expiring_at { Standing::Expiring { not_after: not_after_sys } }
+        else { Standing::Serving { not_after: not_after_sys } }
+    };
+    let (sender, receiver) = watch::channel(standing(wall.now()));
+    tokio::spawn(async move {
+        loop {
+            let now = wall.now();
+            let next = if now < expiring_at { expiring_at } else if now < not_after { not_after } else { return };
+            let capped = now.saturating_add(Duration::from_secs(60)).min(next);
+            let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), capped);
+            monotonic.sleep_until(deadline).await;
+            let current = standing(wall.now());
+            sender.send_if_modified(|value| { let changed = *value != current; *value = current; changed });
+            if sender.is_closed() { return; }
+        }
+    });
+    receiver
+}
+
+/// The cell's registers.
+pub async fn registers(deployment: &Deployment, effects: &Effects) -> Result<Registers> {
+    Ok(Registers::new(register_store(deployment, effects).await?))
+}
+
+/// The store the cell's registers live in: a local directory, or an S3 bucket with conditional puts.
+pub async fn register_store(deployment: &Deployment, effects: &Effects) -> Result<Arc<dyn ObjectStore>> {
+    match deployment {
+        Deployment::Local(local) => Ok(Arc::new(LocalStore::open(local.directory.join("registers"), Arc::clone(effects.monotonic()))?)),
+        Deployment::Cloud(cloud) => registers::s3(&cloud.registers, effects).await,
+    }
+}
+
+/// The key home of the deployment's storage domain.
+pub async fn key_home(deployment: &Deployment) -> Result<KeyHomeMedia> {
+    key_home::open(deployment).await
+}
+
+/// The media of the deployment's storage domain for a process of `scope`'s pool: its objects (a local directory or a
+/// provider leaf) and the services of its key home, `key_home`.
+pub async fn domain_media(
+    deployment: &Deployment, key_home: &KeyHomeMedia, scope: &PoolAddress, effects: &Effects,
+) -> Result<DomainMedia> {
+    let domain = key_home.domain().clone();
+    tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
+    let root = rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?;
+    let objects = match deployment {
+        Deployment::Local(local) => OpenedObjects::Store(Arc::new(LocalStore::open(
+            local.directory.join("objects").join(domain.as_str()),
+            Arc::clone(effects.monotonic()),
+        )?)),
+        Deployment::Cloud(cloud) => OpenedObjects::Provider(cloud_objects(&cloud.objects, &root, effects).await?),
+    };
+    Ok(DomainMedia {
+        storage: StorageMedia {
+            domain,
+            objects,
+            // A process over a storage domain disposes of its databases' key series, so it holds the retirement.
+            keys: Keys::Retiring(key_home::key_service(deployment).await?.with_retirement::<rtdb_erasure::CondemnedSeries>().1),
+            keyrings: key_home.keyrings(scope).await?,
+        },
+        due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
+        credentials: Arc::new(key_home.source_credentials()?),
+    })
+}
+
+/// A cloud domain's objects at their provider, under the domain's root.
+async fn cloud_objects(objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects) -> Result<rtdb_blob::OpenedProvider> {
+    let io = rtdb_blob::IoRegion::new();
+    let wall = Arc::clone(effects.wall());
+    match objects {
+        CloudObjects::S3(location) => {
+            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
+            let mut config = rtdb_s3::S3Config::new(location.bucket.clone());
+            config.prefix = location.prefix.clone();
+            config.region = aws.region().map(|region| region.as_ref().to_owned());
+            let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
+            Ok(config.open(creds, io, root).await?)
+        }
+        CloudObjects::Azure(azure) => {
+            let mut config = rtdb_azure::AzureConfig::new(azure.storage_account.clone(), azure.container.clone());
+            config.prefix = azure.prefix.clone();
+            config.user_managed_identity_client_id = azure.user_managed_identity_client_id.clone();
+            config.storage_account_endpoint = azure.storage_account_endpoint.clone();
+            let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> =
+                Arc::new(rtdb_cloud_identity::AzureManagedIdentitySource::new(azure.user_managed_identity_client_id.clone(), wall)?);
+            Ok(config.open(creds, io, root).await?)
+        }
+        CloudObjects::Gcs(gcs) => {
+            let mut config = rtdb_gcs::GcsConfig::new(gcs.project_id.clone(), gcs.bucket.clone());
+            config.prefix = gcs.prefix.clone();
+            let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(rtdb_cloud_identity::GcpAdcSource::default_adc(wall)?);
+            Ok(config.open(creds, io, root).await?)
+        }
+    }
+}
+
+/// The client-facing TLS configuration: the cell's public certificate, never the node identity.
+fn client_tls(files: &CertificateFiles) -> Result<Arc<rustls::ServerConfig>> {
+    let certificate = read(&files.certificate)?;
+    let key = zeroize::Zeroizing::new(read(&files.private_key)?);
+    Ok(Arc::new(rtdb_host::tls::pool_identity(&certificate, &key)?))
+}
+
+fn read(path: &Path) -> Result<Vec<u8>> {
+    std::fs::read(path).map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.deploy/io", format!("{}: {error}", path.display())))
+}

@@ -1,5 +1,4 @@
 use std::{
-    io,
     sync::{Arc, OnceLock, Weak},
     time::Duration,
 };
@@ -15,19 +14,18 @@ use rtdb_cell::{
 };
 use rtdb_fold_persisted::placed_roots::cold_root_time;
 use rtdb_fold_persisted::placed_roots::{ParentLogs, ParentRoots};
-use logkeeper::{HintStore, KeeperDirectory, KeeperPort, LogConfig, TransportPort};
+use logkeeper::LogConfig;
 use logkeeper_contract::{
     AdvanceStream, AdvanceVector, CellId, DbRef, FeedKey, FeedKeyRange, HeadReads,
     IdentityVerifier, KeeperId, OwnerCursor, PoolFeed, PoolId, Refusal, RootFetch, Scope,
     SegmentKeys,
 };
-use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
 use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_store::ObjectStore;
 use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog};
-use rtdb_log::keeper::{KeeperBoundary, LogTier, Placement, Scale, Zones};
+use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 #[cfg(test)]
@@ -36,14 +34,6 @@ mod tests;
 /// The node's keeper port and its certificate name different keys (`LogkeeperLogs::over`).
 const WRITER_KEY_MISMATCH: &str = "rtdb.multi/writer-key-mismatch";
 
-/// A node on keeper hints was told no zone, or an unnamed one, to read them in.
-pub(crate) const NO_KEEPER_ZONES: &str = "rtdb.multi/no-keeper-zones";
-
-/// The cell's zones a node reads keeper hints in: at least one, each named.
-pub(crate) fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
-    Zones::new(zones).ok_or_else(|| Anomaly::incorrect(NO_KEEPER_ZONES, "A node on keeper hints needs the cell's zones, each a valid Logkeeper zone"))
-}
-
 /// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over
 /// mTLS with the node's certificate, written under the cell's limits.
 ///
@@ -51,7 +41,7 @@ pub(crate) fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zo
 /// store ([`LogkeeperLogs::refresh_keepers`]), never from a configured list: a node reads the leaves of its own few hash
 /// points in each of the cell's zones, a segment's members are the better loaded of two rendezvous candidates per zone
 /// among their eligible hints, and the transport dials the address each hint names, learned by the cell's one
-/// [`KeeperDirectory`] until its hint expires, or else looked up. A stale hint costs a failed genesis, never safety.
+/// [`logkeeper::KeeperDirectory`] until its hint expires, or else looked up. A stale hint costs a failed genesis, never safety.
 pub(crate) struct LogkeeperLogs {
     tier: Arc<LogTier>,
     cell_id: CellId,
@@ -202,37 +192,6 @@ impl LogkeeperLogs {
         }))
     }
 
-}
-
-/// The node's mTLS transport to the cell's keepers, which a certificate renewal re-keys in place.
-pub(crate) struct KeeperTransport(Arc<dyn Transport>);
-
-impl KeeperTransport {
-    /// SPEC P6: installs a renewed certificate into the keepers' transport, for `Renewal::on_renew`.
-    pub(crate) fn renew(&self, identity: &NodeIdentity) -> Result<()> {
-        renew(self.0.as_ref(), identity).map_err(tier_error)?;
-        Ok(())
-    }
-}
-
-/// Opens the production keeper boundary: keepers are chosen from the hints they advertise in the registers `store`
-/// under the cell's `zones`, and reached over mTLS presenting `identity`'s certificate.
-pub(crate) fn open_keepers(
-    identity: &NodeIdentity, store: Arc<dyn ObjectStore>, scale: Scale, zones: Zones, effects: &Effects,
-) -> Result<(KeeperBoundary, KeeperTransport)> {
-    let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterStore::new(store), Arc::clone(effects.monotonic())));
-    let cell = CellId::new(identity.scope().cell)
-        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
-    let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
-    let transport = connect(identity, directory.discovery().clone()).map_err(tier_error)?;
-    let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport)));
-    Ok((KeeperBoundary::new(port, Placement::Hints(directory)), KeeperTransport(transport)))
-}
-
-/// The verifier of keepers' fence certificates under the cell CA of `trust`, the anchors peer TLS and the node's own
-/// identity chain to.
-pub(crate) fn keeper_verifier(trust: &rtdb_identity::Trust) -> Arc<dyn IdentityVerifier> {
-    ca_verifier(trust)
 }
 
 impl PoolLogs for LogkeeperLogs {
@@ -581,34 +540,4 @@ fn tier_error(error: std::io::Error) -> Anomaly {
         _ => AnomalyCategory::Unavailable,
     };
     Anomaly::new(category, "rtdb.multi/log-tier", error.to_string())
-}
-
-/// The verifier of keepers' fence replies over the cell's trust anchors: the `--trust` anchors the node's own identity
-/// and its peer TLS chain to. A reply verifies only under a certificate those anchors issued in the `keepers` pool,
-/// naming the replying keeper, valid when the keeper signed it.
-fn ca_verifier(trust: &rtdb_identity::Trust) -> Arc<dyn IdentityVerifier> {
-    Arc::new(CaIdentityVerifier::new(trust.root_store()))
-}
-
-/// The node's mTLS transport to the keepers `discovery` locates, presenting `identity`'s certificate. The keepers derive
-/// the caller's key and `{cell, pool}` from it; [`renew`] swaps the chain in place.
-fn connect(identity: &rtdb_identity::NodeIdentity, discovery: Arc<dyn Discovery>) -> io::Result<Arc<dyn Transport>> {
-    Ok(logkeeper_net::connect(transport_identity(identity)?, discovery))
-}
-
-/// SPEC P6: installs a renewed certificate over the same key into the keepers' transport. Calls in flight finish on
-/// their connections; new connections present the renewed chain. Writer state is untouched, because the key digest,
-/// node and scope keepers derive are unchanged.
-fn renew(transport: &dyn Transport, identity: &rtdb_identity::NodeIdentity) -> io::Result<()> {
-    transport.renew(transport_identity(identity)?)
-}
-
-/// The keepers' transport identity for an identity-lane node identity: its
-/// chain and key as they stand now, and the cell's trust anchors.
-fn transport_identity(identity: &rtdb_identity::NodeIdentity) -> io::Result<logkeeper_net::NodeIdentity> {
-    logkeeper_net::NodeIdentity::new(
-        identity.chain(),
-        identity.private_key(),
-        identity.trust().root_store(),
-    )
 }

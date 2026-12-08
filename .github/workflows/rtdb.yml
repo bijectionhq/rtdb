@@ -75,7 +75,7 @@ jobs:
       - run: rustup toolchain install 1.94.1 --profile minimal
       - name: Build rtdb
         run: |
-          cargo +1.94.1 build --release --locked -p rtdb-cli --features s3,aws
+          cargo +1.94.1 build --release --locked -p rtdb-cli
           target/release/rtdb --build-info
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

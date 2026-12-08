@@ -18,10 +18,7 @@
   "deploymentCreatePrincipals": [true],
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
   "domainStorage": {
-    "bucket": true, "prefix": true, "domain": true, "collectionInterval": true, "jobInterval": true,
-    "azure": {"storageAccount": true, "container": true, "prefix": true, "userManagedIdentityClientId": true, "storageAccountEndpoint": true},
-    "gcs": {"projectId": true, "bucket": true, "prefix": true},
-    "keyService": {"primaryBucket": true, "replicaBucket": true, "kmsKeyArn": true, "replicaKmsKeyArn": true},
+    "collectionInterval": true, "jobInterval": true,
     "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true}
   },
   "egress": {"allowedHosts": [true], "allowedPorts": [true], "allowLoopback": true, "allowPrivate": true, "allowPlaintext": true},
@@ -37,6 +34,7 @@
     "skipTxs": [true], "enabled": true
   },
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
+  "peerCache": {"enabled": true, "timeout": true},
   "modules": [{"$tags": {
     "!CloudWatch": {"namespace": true},
     "!AzureMonitor": {"connectionString": true}

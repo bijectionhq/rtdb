@@ -88,8 +88,8 @@ USES = {
     'data-api': 'blob cell-api fold-persisted native-api trust log store tx',
     'flight-sql': 'blob native-api trust keys log tx',
     'native-api': 'blob trust keys log plan tx',
-    'ffi': 'host',
-    'host': 'cloud-identity',
+    'deploy': 'cloud-identity host',
+    'ffi': 'deploy host',
     'cli': 'deploy host',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}

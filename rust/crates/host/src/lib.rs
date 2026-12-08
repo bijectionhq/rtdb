@@ -1,4 +1,5 @@
-//! Configures and opens the listeners, storage, and node runtime used by the Multi launcher and embedded hosts.
+//! Assembles RTDB processes (Pass O §3.1): `assemble(ProcessSpec, Providers)` composes the engine over a process's port
+//! handles. Which real media those handles come from is `rtdb-deploy`'s; memory media are [`memory::MemoryMedia`].
 //!
 //! Authority is the head register's (SPEC r4 §2): a node writes a database because its CAS installed `Hot{segment,
 //! writer: me}`, and stops when it seals the head on or is fenced. The cell's registers, lifecycle and peer protocol
@@ -9,8 +10,6 @@
 //! process; a host process embeds a node by attaching a database through its [`handle::HostHandle`].
 #![recursion_limit = "256"]
 
-#[cfg(feature = "hosted")]
-pub mod command;
 #[cfg(feature = "hosted")]
 pub mod control;
 #[cfg(feature = "hosted")]
@@ -47,4 +46,4 @@ pub mod node_assembly;
 mod resources;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
 #[cfg(feature = "multi")]
-pub use resources::{KeyHomeMedia, domain_source_credentials, source_kinds};
+pub use resources::{KeyHomeMedia, source_kinds};

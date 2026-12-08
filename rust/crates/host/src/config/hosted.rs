@@ -7,7 +7,7 @@ use super::invalid;
 #[cfg(any(feature = "multi", test))]
 use rtdb_value::error::Result;
 
-/// Structural contract shared by the Multi launcher and image release consumers.
+/// The structural contract of a node's and a worker's engine settings, shared with the image release's label.
 pub const HOSTED_CONFIGURATION_FIELDS: &str = include_str!("hosted-fields.json");
 
 #[cfg(any(feature = "multi", test))]
@@ -15,27 +15,6 @@ pub(super) fn check(document: &Yaml) -> Result<()> {
     let fields = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
         .expect("the embedded hosted configuration contract is valid JSON");
     check_value(document, &fields)
-}
-
-#[cfg(feature = "multi")]
-pub(super) fn check_local(document: &Yaml) -> Result<()> {
-    let mut fields: Value = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
-        .expect("the embedded hosted configuration contract is valid JSON");
-    fields["domainStorage"]["keyService"] = serde_json::json!({ "files": true });
-    fields["peerCache"] = serde_json::json!({ "enabled": true, "timeout": true });
-    check_value(document, &fields)
-}
-
-/// A hosted node's key home is the domain's key buckets under its AWS KMS key: `domainStorage.keyService` with
-/// `kmsKeyArn`. A local `files` medium, or no domain storage, which leaves a node on a file or in-memory KMS, is refused
-/// `rtdb.server/hosted-key-home`, whatever the structural contract admits.
-#[cfg(feature = "multi")]
-pub(super) fn require_kms_key_home(storage: Option<&super::DomainStorageSettings>) -> Result<()> {
-    match storage.map(|storage| &storage.key_service) {
-        Some(super::KeyServiceSettings::Buckets { .. }) => Ok(()),
-        Some(super::KeyServiceSettings::Files(_)) | None => Err(rtdb_value::error::Anomaly::incorrect("rtdb.server/hosted-key-home",
-            "A hosted node keeps its keys under AWS KMS: domainStorage.keyService needs kmsKeyArn and the key buckets")),
-    }
 }
 
 #[cfg(any(feature = "multi", test))]
@@ -82,7 +61,8 @@ mod tests {
             "server: {ssl: {certificate: /tls/certificate.pem, privateKey: !Env RTDB_TLS_KEY}}",
             "authn: !UserList {users: {principal: !BCrypt fixture}}",
             "remotes: {source: !S3 {accessKey: access, secretKey: secret}}",
-            "domainStorage: {bucket: !Env BUCKET, domain: pool, keyService: {primaryBucket: keys, replicaBucket: replica, kmsKeyArn: arn, replicaKmsKeyArn: arn}}",
+            "domainStorage: {collectionInterval: !Env INTERVAL, plaintextCache: {memoryBytes: 1024}}",
+            "peerCache: {enabled: false, timeout: PT1S}",
         ] {
             check(&parse_yaml(yaml).unwrap()).unwrap();
         }
@@ -100,6 +80,7 @@ mod tests {
             "log: !Env LOG",
             "domainStorage: {keyService: {kmsKeyId: arn}}",
             "domainStorage: {domain: pool, keyService: {files: /keys}}",
+            "domainStorage: {bucket: data}",
             "defaultV1Serving: true",
             "defaultLocalErasure: true",
             "defaultKafkaErasure: true",
@@ -108,18 +89,5 @@ mod tests {
         ] {
             assert!(check(&parse_yaml(yaml).unwrap()).is_err());
         }
-    }
-
-    #[cfg(feature = "multi")]
-    #[test]
-    fn a_hosted_node_keeps_its_keys_under_aws_kms_and_never_on_a_file_or_in_memory() {
-        let decode = |yaml: &str| crate::config::DomainStorageSettings::decode(parse_yaml(yaml).unwrap()).unwrap();
-        let kms = decode("{bucket: data, domain: pool, keyService: {primaryBucket: keys, replicaBucket: replica, \
-            kmsKeyArn: 'arn:aws:kms:eu-north-1:111122223333:key/mrk-1', replicaKmsKeyArn: 'arn:aws:kms:eu-west-1:111122223333:key/mrk-1'}}");
-        require_kms_key_home(Some(&kms)).unwrap();
-        let files = decode("{domain: pool, keyService: {files: /keys}}");
-        assert_eq!(require_kms_key_home(Some(&files)).unwrap_err().code, "rtdb.server/hosted-key-home");
-        assert_eq!(require_kms_key_home(None).unwrap_err().code, "rtdb.server/hosted-key-home",
-            "with no domain storage a node would fall back to a file or in-memory key home");
     }
 }
