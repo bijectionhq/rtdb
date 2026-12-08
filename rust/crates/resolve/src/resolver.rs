@@ -37,7 +37,6 @@ use transaction_reads::TransactionReads;
 mod transaction_writes;
 use transaction_writes::TransactionWrites;
 mod writer_batch;
-mod footprint;
 
 #[derive(Clone)]
 pub struct ResolveContext {
@@ -108,7 +107,6 @@ impl SqlResolve {
 struct OpenTransaction<'a> {
     reads: TransactionReads<'a>,
     writes: TransactionWrites<'a>,
-    attempt: footprint::Attempt,
     /// The resolver's kept plans, where this transaction may reuse and keep them.
     plans: Option<Arc<mutation_plans::MutationPlans>>,
 }
@@ -124,7 +122,7 @@ impl<'a> OpenTransaction<'a> {
         Self {
             reads: TransactionReads::new(base, options, context),
             writes: TransactionWrites::new(buffer, context),
-            attempt: Default::default(), plans: None,
+            plans: None,
         }
     }
 
