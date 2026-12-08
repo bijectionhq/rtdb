@@ -46,4 +46,4 @@ mod ordered_sections;
 mod resources;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
 #[cfg(feature = "multi")]
-pub use resources::{domain_segment_keys, domain_source_credentials, source_kinds};
+pub use resources::{KeyHomeMedia, domain_source_credentials, source_kinds};

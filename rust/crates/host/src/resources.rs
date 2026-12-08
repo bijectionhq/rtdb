@@ -141,19 +141,69 @@ pub fn source_kinds(
 /// The source credentials kept in the key home of `settings`' storage domain.
 #[cfg(feature = "multi")]
 pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_keys::secret_vault::KeyHomeSecretVault> {
-    let (primary, secondary, kms) = domain_key_media(settings).await?;
-    rtdb_keys::secret_vault::KeyHomeSecretVault::new(settings.domain.as_str(), primary, secondary, kms)
+    KeyHomeMedia::of(settings).await?.source_credentials()
 }
 
-#[cfg(feature = "hosted")]
-pub(crate) async fn domain_due_signing_keys(
-    settings: &crate::config::DomainStorageSettings, cell: &str, pool: &str,
-) -> Result<rtdb_unit_store::crypt::due_signing::DueSigningKeys> {
-    let domain = rtdb_value::names::DomainName::try_from(settings.domain.as_str().to_owned())?;
-    let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
-    let pool = rtdb_value::names::PoolName::try_from(pool.to_owned())?;
-    let (primary, replica, kms) = domain_key_media(settings).await?;
-    Ok(rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(&domain, &cell, &pool, primary, replica, kms))
+/// A storage domain's key home: its two key buckets and its KMS. Every key-home service of the domain (lineage keys,
+/// due signing keys, source credentials, segment keys) opens over the same media.
+#[cfg(feature = "multi")]
+#[derive(Clone)]
+pub struct KeyHomeMedia {
+    pub(crate) domain: rtdb_unit_store::crypt::StorageDomain,
+    pub(crate) primary: Arc<dyn keyhome::KeyBucket>,
+    pub(crate) secondary: Arc<dyn keyhome::KeyBucket>,
+    pub(crate) kms: Arc<dyn keyhome::Kms>,
+}
+
+#[cfg(feature = "multi")]
+impl KeyHomeMedia {
+    /// The key home of the storage domain `configuration`'s `domainStorage` section names.
+    pub async fn open(configuration: &NodeConfiguration) -> Result<Self> {
+        let settings = configuration.domain_storage.as_ref().ok_or_else(|| rtdb_value::error::Anomaly::incorrect(
+            "rtdb.multi/domain-storage", "A process over a storage domain requires a domainStorage section"))?;
+        Self::of(settings).await
+    }
+
+    /// The key home `settings`' key service names: S3 buckets with KMS clients for each key's region, or directories
+    /// under one local path.
+    async fn of(settings: &crate::config::DomainStorageSettings) -> Result<Self> {
+        let (primary, secondary, kms) = domain_key_media(settings).await?;
+        Ok(Self { domain: settings.domain.clone(), primary, secondary, kms })
+    }
+
+    /// The source credentials kept in this key home.
+    pub(crate) fn source_credentials(&self) -> Result<rtdb_keys::secret_vault::KeyHomeSecretVault> {
+        rtdb_keys::secret_vault::KeyHomeSecretVault::new(
+            self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
+        )
+    }
+
+    /// The due-ticket signing keys of `cell`'s `pool`, kept in this key home.
+    #[cfg(feature = "hosted")]
+    pub(crate) fn due_signing_keys(&self, cell: &str, pool: &str) -> Result<rtdb_unit_store::crypt::due_signing::DueSigningKeys> {
+        let domain = rtdb_value::names::DomainName::try_from(self.domain.as_str().to_owned())?;
+        let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
+        let pool = rtdb_value::names::PoolName::try_from(pool.to_owned())?;
+        Ok(rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
+            &domain, &cell, &pool, Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
+        ))
+    }
+
+    /// The keyrings of `scope`'s pool: each database's lineage secret, wrapped under the pool's KEK in this key home.
+    pub(crate) async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
+        let lineages = rtdb_unit_store::crypt::pool_lineage::PoolLineageKms::open(
+            self.domain.as_str(), scope.to_string(), Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
+        ).await.map_err(key_home_error)?;
+        Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages)))
+    }
+
+    /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in
+    /// this key home (IDEAL §0.1).
+    pub(crate) async fn segment_keys(&self) -> Result<Arc<keyhome::SegmentKeys>> {
+        let home = keyhome::KeyHome::open(self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary))
+            .await.map_err(key_home_error)?;
+        Ok(Arc::new(keyhome::SegmentKeys::new(Arc::new(home), Arc::clone(&self.kms))))
+    }
 }
 
 /// Opens the domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
@@ -188,40 +238,10 @@ pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSe
     }
 }
 
-/// Opens the key home the domain's publication keyrings live in, on the same two media as its key service: S3 buckets
-/// under the domain's KMS key, or directories under one local path keyed by a local file.
-#[cfg(feature = "multi")]
-pub(crate) async fn domain_keyrings(
-    settings: &crate::config::DomainStorageSettings, scope: &rtdb_identity::PoolAddress,
-) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
-    let (primary, replica, kms) = domain_key_media(settings).await?;
-    let lineages = rtdb_unit_store::crypt::pool_lineage::PoolLineageKms::open(
-        settings.domain.as_str(), scope.to_string(), primary, replica, kms,
-    ).await.map_err(key_home_error)?;
-    Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages)))
-}
-
-#[cfg(feature = "multi")]
-/// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in the
-/// domain's key home (IDEAL §0.1).
-pub async fn domain_segment_keys(settings: &crate::config::DomainStorageSettings) -> Result<Arc<keyhome::SegmentKeys>> {
-    let (home, kms) = domain_key_home(settings).await?;
-    Ok(Arc::new(keyhome::SegmentKeys::new(home, kms)))
-}
-
 #[cfg(feature = "multi")]
 fn key_home_error(error: keyhome::Error) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.server/key-home",
         format!("The domain's key home does not open: {error}"))
-}
-
-#[cfg(feature = "multi")]
-async fn domain_key_home(
-    settings: &crate::config::DomainStorageSettings,
-) -> Result<(Arc<keyhome::KeyHome>, Arc<dyn keyhome::Kms>)> {
-    let (primary, secondary, kms) = domain_key_media(settings).await?;
-    let home = keyhome::KeyHome::open(settings.domain.as_str(), primary, secondary).await.map_err(key_home_error)?;
-    Ok((Arc::new(home), kms))
 }
 
 /// The two buckets and the KMS of `settings`' key home.

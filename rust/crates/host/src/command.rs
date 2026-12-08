@@ -85,16 +85,15 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         arguments.required_number("max-record-bytes")?,
     );
     let scale = scale(arguments)?;
-    let settings = configuration.domain_storage.as_ref()
-        .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
-    let segment_keys = crate::domain_segment_keys(settings).await?;
+    let key_home = crate::KeyHomeMedia::open(&configuration).await?;
+    let segment_keys = key_home.segment_keys().await?;
     let (log, transport) = logkeeper_logs::open_keepers(&identity, Arc::clone(&store), scale, keeper_zones(arguments)?, &effects)?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
     if let Some(renewal) = &renewal {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
-    let domain = crate::process::open_domain_media(&configuration, &identity.scope(), &effects).await?;
+    let domain = crate::process::open_domain_media(&configuration, &key_home, &identity.scope(), &effects).await?;
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let defaults = AgentOptions::default();
@@ -156,7 +155,7 @@ pub async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effe
     if records.pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != domain.domain.as_str()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
-    let keys = crate::resources::domain_due_signing_keys(domain, &scope.cell, &scope.pool).await?;
+    let keys = crate::KeyHomeMedia::open(&config).await?.due_signing_keys(&scope.cell, &scope.pool)?;
     rtdb_cell::grant_roots::GrantRoots::new(store).activate_signer(&pool, version, &keys).await
 }
 

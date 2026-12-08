@@ -51,9 +51,10 @@ use rtdb_cell::zone_peers;
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 
 /// Opens the media of the storage domain `configuration`'s `domainStorage` section names, for a process of `scope`'s
-/// pool: its objects (a local directory or a provider leaf) and its key home's services.
+/// pool: its objects (a local directory or a provider leaf) and the services of its key home, `key_home`.
 pub async fn open_domain_media(
-    configuration: &NodeConfiguration, scope: &rtdb_identity::PoolAddress, effects: &rtdb_effects::Effects,
+    configuration: &NodeConfiguration, key_home: &crate::KeyHomeMedia, scope: &rtdb_identity::PoolAddress,
+    effects: &rtdb_effects::Effects,
 ) -> Result<DomainMedia> {
     let settings = domain_settings(configuration)?;
     let domain = settings.domain.clone();
@@ -81,10 +82,10 @@ pub async fn open_domain_media(
             objects,
             // A process over a storage domain disposes of its databases' key series, so it holds the retirement.
             keys: Keys::Retiring(crate::resources::domain_key_service(settings).await?.with_retirement::<rtdb_erasure::CondemnedSeries>().1),
-            keyrings: crate::resources::domain_keyrings(settings, scope).await?,
+            keyrings: key_home.keyrings(scope).await?,
         },
-        due_keys: crate::resources::domain_due_signing_keys(settings, scope.cell.as_str(), scope.pool.as_str()).await?,
-        credentials: Arc::new(crate::domain_source_credentials(settings).await?),
+        due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
+        credentials: Arc::new(key_home.source_credentials()?),
     })
 }
 

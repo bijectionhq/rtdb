@@ -230,7 +230,7 @@ rtdb-host	rust/crates/host/src/lib.rs	mod spec	Assembles a process from its role
 rtdb-host	rust/crates/host/src/lib.rs	mod tls	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod tracing	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod worker	Exposes the shared host assembly and lifecycle API to launchers.
-rtdb-host	rust/crates/host/src/lib.rs	use resources::domain_segment_keys	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/host/src/lib.rs	use resources::KeyHomeMedia	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::domain_source_credentials	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::source_kinds	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ListenerAddresses	Exposes the shared host assembly and lifecycle API to launchers.
@@ -268,9 +268,10 @@ rtdb-host	rust/crates/host/src/providers.rs	impl Keys > fn service	Assembles a p
 rtdb-host	rust/crates/host/src/providers.rs	struct DomainMedia	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct Providers	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct StorageMedia	Assembles a process from its role's spec and its providers (Pass O).
-rtdb-host	rust/crates/host/src/resources.rs	fn domain_segment_keys	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	fn domain_source_credentials	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	fn source_kinds	Opens the concrete storage, key or ingestion providers for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn open	Opens the concrete storage, key or ingestion providers for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	struct KeyHomeMedia	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn close_without_run	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn open_placed_application	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn run	Configures or drives the shared server lifecycle and listeners.

@@ -170,7 +170,8 @@ async fn worker(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Resul
         Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory), Arc::clone(effects.monotonic()))?),
         None => None,
     };
-    let media = process::open_domain_media(&configuration, &identity.scope(), effects).await?;
+    let key_home = rtdb_host::KeyHomeMedia::open(&configuration).await?;
+    let media = process::open_domain_media(&configuration, &key_home, &identity.scope(), effects).await?;
     let jobs = rtdb_cell::databases::jobs(process::domain_storage(&configuration, media.storage, &memory, disk.as_ref(), effects)?);
     let zone = arguments.optional("zone").unwrap_or("local").to_owned();
     let cancellation = cancel_on_signal();
