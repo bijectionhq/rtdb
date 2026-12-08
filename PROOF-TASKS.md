@@ -1677,7 +1677,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §6: every exit after a cross-shard grant settles its slot (RT-B)
 
-- status: written b6cd1a2405 (proved in `RTDB.Multi.CrossSettle`; `shells/shard-cross-settle.json` from d5849e2bc5 plus the reporting law, see the note)
+- status: written 6db15e0a8b (proved in `RTDB.Multi.CrossSettle`; `shells/shard-cross-settle.json` from d5849e2bc5 plus the reporting law, see the note)
 - note: (RT-B 2026-12-08) (c) as the code has it: a refused `Settle` that does not land is always warned of, and leaves the writer uncertain on an unknown outcome or when home appended nothing; on a definite refusal it does not, since nothing landed and there is nothing to catch up. (a)'s "exactly one" is of `Settle`s that land: the decision's path submits a second, refused, `Settle` only after home refused the committed one definitely, and home admits no `Settle` of a decided slot (`RTDB.Multi.SlotLedger`).
 - files: `rust/crates/writer/src/multi/shard/writer/cross.rs` (`ShardWriter::{cross_attempt, refuse_granted}`), `verification/rtdb/shells/shard-cross-settle.json`.
 - obligation: (a) after `grant_slot` returns a grant, every way out of `cross_attempt` appends exactly one `Settle` of that slot, `Refused` on every exit before a decision (`take_granted` fails, `check_grant` fails, the grant carries no terminal) and the decision's own on every exit after it, so a live coordinator never leaves a participant's `Slot` held until a fence or a reseat; (b) the refused `Settle` is never appended on the success path, so no slot is settled twice; (c) a refused `Settle` that does not land is reported (a warning, and the writer is left uncertain so its next request catches up) and never swallowed, home's installed end (O-M2) staying the backstop; (d) the returned error is the cause, not the settle's; (e) the exits that name no slot (`grant_slot` itself fails, an empty grant list) have nothing to settle. Also on record, outside this fix: `Home appended no Settle`, a failed `reopen_lost` and a failed `slot_end` return after the `Settle` was submitted, so they rest on O-M2 alone: O-M2's obligation explicitly names these three post-Settle exits ("Home appended no Settle", `reopen_lost` failing, `slot_end` failing), covered by the lost/reopen path; no local Settle is added on them, to avoid a double settle.
@@ -2034,7 +2034,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 F6: a shard's flush publishes its root only when its image is complete
 
-- status: todo (un-mooted: `flush_shard` is restored at 67f2e3c84e)
+- status: claimed RT-B 2026-12-08T14:00 (un-mooted: `flush_shard` is restored at 67f2e3c84e)
 - files: `rust/crates/writer/src/multi/shard/catalog_flush.rs` (`flush_shard`), `verification/rtdb/shells/shard-image.json`
 - obligation: `flush_shard` writes and returns a `ShardRoot` only if `catalog.image_complete(frontier)` holds for the catalog it writes, as home's `publish_catalog` and park do; otherwise it fails `rtdb/shard-image-incomplete` (Busy) before any root is written, leaving the shard's head unchanged. So the union theorem for exact reads across shard roots may assume every listed shard root's image complete.
 - maps-to: SHARD-v1 §0, exact reads across shard roots; `image_complete` (FL-3(a)).
