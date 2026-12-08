@@ -27,7 +27,11 @@ served: `AdmittedRead::open` opens each part through `read::open`, which runs `c
 `Unbounded` or name every place a row it reads lies at (`TableKeys::for_scan`; proved here for point access,
 `point_keys_are_sound`, a premise for the other access paths), the places are unioned across scans (`ScanKeys::places`,
 `None` where any is unbounded), and `Placement::read_shards` maps them to their owners, an unbounded read to home and
-every shard holding a range (`a_statement_s_shards_hold_every_row_it_reads`).
+every shard holding a range (`a_statement_s_shards_hold_every_row_it_reads`). A statement that is not a query goes to
+`ShardReads::every_shard`, which since 9218f27e40 is home and every shard the placement map gives a range, never the
+writers running here (`everyShard`), so it holds every place's owner (`every_owner_is_in_every_shard`); the former
+premise that every shard holding a range runs a reader here is now a theorem of that set
+(`a_ranged_shard_is_in_every_shard`).
 (e) The merged feed (`merged_change_page`) emits each version at most once, ascending, above the cursor `after` and at
 or below its own cursor `through` (`a_page_emits_each_version_once`); a stream contributes a version only above its
 `born` (`a_stream_contributes_only_above_its_birth`); each `(table, iid)` of a version is emitted by one part only, the
@@ -35,9 +39,19 @@ first holding it, with every write of that part to it, so a batch writing an iid
 (`each_key_of_a_version_comes_from_one_part`); and a cursor resumes with no version skipped or repeated, over the same
 streams (`a_cursor_resumes_with_no_version_skipped_or_repeated`) and across a split or a merge, which keeps every owned
 version owned (`a_split_or_merge_keeps_every_owned_version`, `a_cursor_resumes_across_a_split_or_a_merge`).
+(f) A read over every placed owner (9218f27e40, b65f75c04e): `ShardReads::fresh` over `every_shard` refuses
+`SHARD_INCOMPLETE` (Busy) where a placed owner has no reader here, never answering short of it
+(`a_read_over_a_placed_owner_without_a_reader_is_refused`), and answers only where every one has a reader
+(`a_read_over_every_shard_answers_only_over_served_owners`); the merged feed's progress is that read, so a stopped owner
+holds it back and no page passes versions that shard may still write (`a_stopped_owner_holds_back_the_feed_s_progress`,
+`the_feed_s_progress_is_over_every_placed_owner`); `provable_through` is 0 over a set holding a shard no writer serves
+(`nothing_is_provable_through_an_unserved_shard`, `nothing_is_provable_over_every_shard_past_a_stopped_owner`) and
+otherwise at or below every shard's `applied` (`the_provable_version_is_at_most_every_served_shard_s_applied`).
 
-Scope and premises. (b) takes `fresh_across`'s answer as a version every touched shard is complete through; see the
-question under the task in PROOF-TASKS.md for its marker branch. The ascending feed is modelled; the descending order
+Scope and premises. (b) takes `fresh_across`'s answer as a version every touched shard is complete through; since
+4f0917ba74 that is `RTDB.Multi.MarkerBasis.every_touched_shard_is_complete_through_the_answer` (the answer lies at or
+below the version every touched shard was awaited complete through). `statement_shards`' placement (the captured head's)
+and `every_shard`'s (the runtime's) are taken as the same map. The ascending feed is modelled; the descending order
 reverses the same groups. `merge_by_version`'s heap is modelled by its result: the owned versions of the window in
 ascending order, each once (its unit tests). A part's rows of a version are its batch's writes in order, as
 `(key, payload)` with the key a `(table, iid)`. `TableKeys::for_scan`'s other access paths (`_id` and locality
@@ -52,6 +66,12 @@ Production correspondence (`shells/sharded-serving.json`):
 - `rust/crates/session/src/cut.rs`: `statement_shards`; `rust/crates/cell/src/database_handle/placement.rs`:
   `Placement::read_shards`; `rust/crates/plan/src/access.rs`: `TableKeys::for_scan` (point access), `ScanKeys::places`.
 - `rust/crates/session/src/feeds/merged.rs`: `owned_window`, `merged_change_page`.
+- `rust/crates/writer/src/multi/shard/read.rs`: `ShardReads::{every_shard, fresh, provable_through}`, `not_running`
+  (rules `a read or feed covers every owner shard of the ranges it touches`, `a follower proves nothing through a shard
+  no writer serves`, and, on `merged_changes`, `the merged feed's progress is bounded by every placed owner's provable
+  version`; their mutants are `Controls.everyRunning`, `Controls.provableUnguarded` and the feed over the running
+  readers' keys). Tests `a_stopped_owner_holds_back_the_feed_s_progress` and
+  `an_unbounded_read_at_two_shards_reads_every_shard_at_one_version` (`writer/src/multi/tests/seated.rs`).
 -/
 
 namespace RTDB.Multi.ShardedServing
@@ -305,8 +325,8 @@ structure ScanOf where
 def queryShards (owner : RowPlace → Nat) (ranged : List Nat) (scans : List ScanOf) : List Nat :=
   readShards owner ranged (unionPlaces (scans.map ScanOf.keys))
 
-/-- `statement_shards`: each query's shards are accumulated, a statement that is not a query (`none`) returns every
-running shard at once, and an empty set is home. -/
+/-- `statement_shards`: each query's shards are accumulated, a statement that is not a query (`none`) returns `every`
+(the caller's `ShardReads::every_shard`) at once, and an empty set is home. -/
 def statementShards (owner : RowPlace → Nat) (ranged every : List Nat) :
     List (Option (List ScanOf)) → List Nat → List Nat
   | [], acc => match acc with
@@ -315,12 +335,32 @@ def statementShards (owner : RowPlace → Nat) (ranged every : List Nat) :
   | none :: _, _ => every
   | some scans :: rest, acc => statementShards owner ranged every rest (acc ++ queryShards owner ranged scans)
 
-/-- The placement map's premises: every place's owner is home or a shard holding a range, and every such shard runs a
-reader here (the second is the question under the task). -/
-structure Wellplaced (owner : RowPlace → Nat) (ranged every : List Nat) : Prop where
+/-- `ShardReads::every_shard` (9218f27e40): home and every shard the placement map gives a range, from placement and
+never from the writers running here. -/
+def everyShard (ranged : List Nat) : List Nat := 0 :: ranged
+
+/-- The placement map's premise: every place's owner is home or a shard holding a range. -/
+structure Wellplaced (owner : RowPlace → Nat) (ranged : List Nat) : Prop where
   owned : ∀ p, owner p = 0 ∨ owner p ∈ ranged
-  homeRuns : 0 ∈ every
-  rangedRun : ∀ s ∈ ranged, s ∈ every
+
+theorem home_is_in_every_shard (ranged : List Nat) : 0 ∈ everyShard ranged := by
+  show 0 ∈ 0 :: ranged
+  exact List.mem_cons_self
+
+/-- The former premise `Wellplaced.rangedRun`, now a theorem: every shard holding a range is in `every_shard`, whatever
+runs here. -/
+theorem a_ranged_shard_is_in_every_shard {ranged : List Nat} {s : Nat} (inRange : s ∈ ranged) :
+    s ∈ everyShard ranged := by
+  show s ∈ 0 :: ranged
+  exact List.mem_cons.mpr (Or.inr inRange)
+
+/-- Every place's owner is in `every_shard`. -/
+theorem every_owner_is_in_every_shard {owner : RowPlace → Nat} {ranged : List Nat} (placed : Wellplaced owner ranged)
+    (p : RowPlace) : owner p ∈ everyShard ranged := by
+  rcases placed.owned p with home | inRange
+  · rw [home]
+    exact home_is_in_every_shard ranged
+  · exact a_ranged_shard_is_in_every_shard inRange
 
 theorem a_query_s_shards_hold_its_rows {owner : RowPlace → Nat} {ranged : List Nat} {pre : Nat → Nat}
     {scans : List ScanOf} {reads : ScanOf → Nat → Prop}
@@ -354,41 +394,35 @@ theorem a_query_s_shards_hold_its_rows {owner : RowPlace → Nat} {ranged : List
       show owner (rowPlace pre scan.placed i) ∈ (p :: rest).map owner
       exact List.mem_map.mpr ⟨_, placeIn, rfl⟩
 
-theorem an_owner_stays_routed {owner : RowPlace → Nat} {ranged every : List Nat} (placed : Wellplaced owner ranged every)
+theorem an_owner_stays_routed {owner : RowPlace → Nat} {ranged : List Nat} (placed : Wellplaced owner ranged)
     {x : RowPlace} :
     ∀ (stmts : List (Option (List ScanOf))) (acc : List Nat), owner x ∈ acc →
-      owner x ∈ statementShards owner ranged every stmts acc
+      owner x ∈ statementShards owner ranged (everyShard ranged) stmts acc
   | [], acc, hx => by
     cases acc with
     | nil => simp at hx
     | cons a l => exact hx
   | none :: _, _, _ => by
-    show owner x ∈ every
-    rcases placed.owned x with home | inRange
-    · rw [home]
-      exact placed.homeRuns
-    · exact placed.rangedRun _ inRange
+    show owner x ∈ everyShard ranged
+    exact every_owner_is_in_every_shard placed x
   | some scans :: rest, acc, hx =>
     an_owner_stays_routed placed rest (acc ++ queryShards owner ranged scans) (List.mem_append.mpr (Or.inl hx))
 
-/-- (d) `statement_shards` holds the owner of every row any of its queries reads, and every running shard for a
-statement that is not a query. -/
-theorem a_statement_s_shards_hold_every_row_it_reads {owner : RowPlace → Nat} {ranged every : List Nat}
-    {pre : Nat → Nat} {reads : ScanOf → Nat → Prop} (placed : Wellplaced owner ranged every) :
+/-- (d) `statement_shards`, given `every_shard`, holds the owner of every row any of its queries reads, and every
+shard holding a range for a statement that is not a query. -/
+theorem a_statement_s_shards_hold_every_row_it_reads {owner : RowPlace → Nat} {ranged : List Nat}
+    {pre : Nat → Nat} {reads : ScanOf → Nat → Prop} (placed : Wellplaced owner ranged) :
     ∀ (stmts : List (Option (List ScanOf))) (acc : List Nat),
       (∀ scans, some scans ∈ stmts → ∀ scan ∈ scans, Sound pre scan.placed (reads scan) scan.keys) →
       ∀ scans, some scans ∈ stmts → ∀ scan ∈ scans, ∀ i, reads scan i →
-        owner (rowPlace pre scan.placed i) ∈ statementShards owner ranged every stmts acc
+        owner (rowPlace pre scan.placed i) ∈ statementShards owner ranged (everyShard ranged) stmts acc
   | [], _, _, scans, m, _, _, _, _ => by simp at m
   | none :: rest, acc, _, scans, m, scan, hs, i, hi => by
-    show owner (rowPlace pre scan.placed i) ∈ every
-    rcases placed.owned (rowPlace pre scan.placed i) with home | inRange
-    · rw [home]
-      exact placed.homeRuns
-    · exact placed.rangedRun _ inRange
+    show owner (rowPlace pre scan.placed i) ∈ everyShard ranged
+    exact every_owner_is_in_every_shard placed _
   | some current :: rest, acc, sound, scans, m, scan, hs, i, hi => by
     show owner (rowPlace pre scan.placed i) ∈
-      statementShards owner ranged every rest (acc ++ queryShards owner ranged current)
+      statementShards owner ranged (everyShard ranged) rest (acc ++ queryShards owner ranged current)
     rcases List.mem_cons.mp m with same | later
     · have eq : current = scans := by
         injection same with e
@@ -400,6 +434,93 @@ theorem a_statement_s_shards_hold_every_row_it_reads {owner : RowPlace → Nat} 
       exact a_query_s_shards_hold_its_rows placed.owned (sound scans m) hs hi
     · exact a_statement_s_shards_hold_every_row_it_reads placed rest _
         (fun scans' m' => sound scans' (List.mem_cons.mpr (Or.inr m'))) scans later scan hs i hi
+
+/-! ## (f) A read or the merged feed over every placed owner (9218f27e40, b65f75c04e) -/
+
+/-- `ShardReads::fresh` over `shards`: refused `SHARD_INCOMPLETE` (Busy, `none`) where a shard has no reader here
+(`running` false: its writer is failed over, moved or stopped), else `fresh_across`'s answer. -/
+def freshOver (running : Nat → Bool) (shards : List Nat) (answer : Nat) : Option Nat :=
+  if shards.all running = true then some answer else none
+
+/-- (f) A read no `PLACE BY` predicate bounds, a statement that is not a query, a read held with no statement known and
+the session's write read go over `every_shard`: a placed owner with no reader here refuses them `SHARD_INCOMPLETE`,
+never answered short of it. -/
+theorem a_read_over_a_placed_owner_without_a_reader_is_refused {running : Nat → Bool} {ranged : List Nat} {s : Nat}
+    (answer : Nat) (inRange : s ∈ ranged) (stopped : running s = false) :
+    freshOver running (everyShard ranged) answer = none := by
+  have notAll : ¬ ((everyShard ranged).all running = true) := fun allServed => by
+    have served := List.all_eq_true.mp allServed s (a_ranged_shard_is_in_every_shard inRange)
+    rw [stopped] at served
+    cases served
+  unfold freshOver
+  rw [if_neg notAll]
+
+/-- (f) A read over `every_shard` answers only where every placed owner and home has a reader here. -/
+theorem a_read_over_every_shard_answers_only_over_served_owners {running : Nat → Bool} {ranged : List Nat}
+    {answer v : Nat} (answered : freshOver running (everyShard ranged) answer = some v) :
+    ∀ s ∈ everyShard ranged, running s = true := by
+  unfold freshOver at answered
+  by_cases allServed : (everyShard ranged).all running = true
+  · exact List.all_eq_true.mp allServed
+  · rw [if_neg allServed] at answered
+    cases answered
+
+/-- `merged_changes`: the feed's progress, each stream's `complete`, is the fresh read's version over `every_shard`; a
+refused read pages nothing. -/
+def feedProgress (running : Nat → Bool) (ranged : List Nat) (answer : Nat) : Option Nat :=
+  freshOver running (everyShard ranged) answer
+
+/-- (f, b65f75c04e) A stopped owner holds back the merged feed's progress: no progress, hence no page and no cursor,
+past versions that shard may still write. -/
+theorem a_stopped_owner_holds_back_the_feed_s_progress {running : Nat → Bool} {ranged : List Nat} {s : Nat}
+    (answer : Nat) (inRange : s ∈ ranged) (stopped : running s = false) :
+    feedProgress running ranged answer = none :=
+  a_read_over_a_placed_owner_without_a_reader_is_refused answer inRange stopped
+
+/-- (f) Where the feed makes progress, every placed owner and home has a reader here, so the progress is the fresh read
+of every one of them (complete through it, V5). -/
+theorem the_feed_s_progress_is_over_every_placed_owner {running : Nat → Bool} {ranged : List Nat} {answer v : Nat}
+    (progressed : feedProgress running ranged answer = some v) : ∀ s ∈ everyShard ranged, running s = true :=
+  a_read_over_every_shard_answers_only_over_served_owners progressed
+
+theorem foldr_min_le_mem (top : Nat) : ∀ (l : List Nat) (a : Nat), a ∈ l → l.foldr min top ≤ a
+  | [], a, h => by simp at h
+  | x :: rest, a, h => by
+    rw [List.foldr_cons]
+    rcases List.mem_cons.mp h with e | e
+    · rw [e]
+      exact Nat.min_le_left _ _
+    · exact Nat.le_trans (Nat.min_le_right _ _) (foldr_min_le_mem top rest a e)
+
+/-- `ShardReads::provable_through`: 0 where a shard of the set has no writer here, else the lowest `applied` of the set
+(`top`, `u64::MAX`, for none). -/
+def provableOver (running : Nat → Bool) (applied : Nat → Nat) (top : Nat) (shards : List Nat) : Nat :=
+  if shards.any (fun s => !running s) = true then 0 else (shards.map applied).foldr min top
+
+/-- (f) A follower proves nothing through a shard no writer serves: the bound is 0, never the others' alone. -/
+theorem nothing_is_provable_through_an_unserved_shard {running : Nat → Bool} (applied : Nat → Nat) (top : Nat)
+    {shards : List Nat} {s : Nat} (held : s ∈ shards) (stopped : running s = false) :
+    provableOver running applied top shards = 0 := by
+  unfold provableOver
+  rw [if_pos (List.any_eq_true.mpr ⟨s, held, by simp [stopped]⟩)]
+
+/-- (f) Over served shards the provable version is at or below each one's `applied`: each holds a frame at or above it. -/
+theorem the_provable_version_is_at_most_every_served_shard_s_applied {running : Nat → Bool} (applied : Nat → Nat)
+    (top : Nat) {shards : List Nat} (served : ∀ s ∈ shards, running s = true) :
+    ∀ s ∈ shards, provableOver running applied top shards ≤ applied s := by
+  intro s held
+  have noneUnserved : ¬ (shards.any (fun s => !running s) = true) := fun anyUnserved => by
+    obtain ⟨t, present, unserved⟩ := List.any_eq_true.mp anyUnserved
+    simp [served t present] at unserved
+  unfold provableOver
+  rw [if_neg noneUnserved]
+  exact foldr_min_le_mem top _ _ (List.mem_map.mpr ⟨s, held, rfl⟩)
+
+/-- (f) `provable_through` over `every_shard` with a placed owner stopped is 0. -/
+theorem nothing_is_provable_over_every_shard_past_a_stopped_owner {running : Nat → Bool} (applied : Nat → Nat)
+    (top : Nat) {ranged : List Nat} {s : Nat} (inRange : s ∈ ranged) (stopped : running s = false) :
+    provableOver running applied top (everyShard ranged) = 0 :=
+  nothing_is_provable_through_an_unserved_shard applied top (a_ranged_shard_is_in_every_shard inRange) stopped
 
 /-! ## (e) The merged feed -/
 
@@ -789,6 +910,34 @@ def readShardsHomeOnly : Option (List RowPlace) → List Nat
 
 theorem an_unbounded_read_routed_to_home_misses_shard_one :
     1 ∉ readShardsHomeOnly none ∧ 1 ∈ readShards owner [1] none := by
+  decide
+
+/-- Shard 2 holds a range and has no reader here. -/
+def stoppedTwo (s : Nat) : Bool := s != 2
+
+/-- Mutation (the code before 9218f27e40; the shell's "iterate only running shards"): `every_shard` is the shards with
+a reader here, so a read over it answers short of the stopped owner 2. -/
+def everyRunning (running : Nat → Bool) (ranged : List Nat) : List Nat := (0 :: ranged).filter running
+
+theorem reading_only_the_running_shards_answers_short_of_a_stopped_owner :
+    freshOver stoppedTwo (everyRunning stoppedTwo [1, 2]) 9 = some 9 ∧ 2 ∉ everyRunning stoppedTwo [1, 2] ∧
+      freshOver stoppedTwo (everyShard [1, 2]) 9 = none := by
+  decide
+
+/-- Mutation (b65f75c04e's shell mutant): the merged feed's progress over the running readers' keys moves past the
+stopped owner 2, where the feed over `every_shard` makes none. -/
+theorem a_feed_over_the_running_shards_passes_a_stopped_owner :
+    freshOver stoppedTwo (everyRunning stoppedTwo [1, 2]) 9 = some 9 ∧ feedProgress stoppedTwo [1, 2] 9 = none := by
+  decide
+
+/-- Mutation (the shell's `if false`): `provable_through` without its guard, the lowest `applied` of the served shards
+alone, proves 7 through a set holding the stopped shard 2. -/
+def provableUnguarded (running : Nat → Bool) (applied : Nat → Nat) (top : Nat) (shards : List Nat) : Nat :=
+  ((shards.filter running).map applied).foldr min top
+
+theorem proving_through_the_served_shards_alone_passes_a_stopped_owner :
+    provableUnguarded stoppedTwo (fun _ => 7) 100 [0, 1, 2] = 7 ∧
+      provableOver stoppedTwo (fun _ => 7) 100 [0, 1, 2] = 0 := by
   decide
 
 /-- Mutation: the `born` window dropped: the receiver, born at 6, contributes the giver's version 5 it adopted. -/

@@ -17,7 +17,11 @@ client sees.
 (c) No client-visible version is a marker's. The writer's `real` is published at or below its `applied` and is a
 non-marker (`publishing_keeps_the_real_version_real`); a one-shard fresh read answers at it, or at a basis that is no
 marker's (`a_fresh_read_answers_at_no_marker`); a read across shards answers at the highest of such versions
-(`a_fresh_read_across_shards_answers_at_no_marker`). A basis or floor that is a marker's maps down: the writer's
+(`a_fresh_read_across_shards_answers_at_no_marker`), and, since 4f0917ba74, only among reals at or below `checked`, the
+version every touched shard was awaited complete through: the answer lies in `[v_r, checked]`
+(`a_fresh_read_across_shards_answers_at_or_above_the_version_read`,
+`a_fresh_read_across_shards_answers_within_the_checked_bound`), so every touched shard is complete through it
+(`every_touched_shard_is_complete_through_the_answer`, V5). A basis or floor that is a marker's maps down: the writer's
 `real_below` to the last version at or below it that is no marker's (`real_below_is_no_marker`,
 `real_below_skips_only_markers`), a follower's `MarkerMap` to the last real frame below it
 (`the_index_maps_a_marker_to_a_real_frame`, `the_index_maps_to_the_last_real_frame_below`), and the follower maps its
@@ -37,7 +41,11 @@ Production correspondence (`shells/idle-marker.json`):
   `note_stream_frame`, `real_applied`, `settle_live`; `home.rs`: `append_marker`, `recover_lost`, the reopen branch,
   `HomeState::mark`, `is_marker`, the `admit_batch` refusal.
 - `writer/src/multi/shard/read.rs`: `ShardProgress::{publish, real}`, `ShardReader::fresh`, `fresh_across`,
-  `ShardReads::{real_below, provable_through}`.
+  `ShardReads::{real_below, provable_through}`. `fresh_across`'s wait and its clamp are bound in
+  `shells/fresh-read.json` (rules `a read of one shard is fresh, and across shards waits until every touched shard is
+  complete through v_r`, whose `checked` is the model's `checked`, and `a fresh read across shards answers at or below
+  the version every touched shard was checked complete through`, whose "post-wait maximum" mutant is
+  `Controls.freshAcrossUnclamped`).
 - `tx/src/replay.rs`: `StreamIndexes::{mark, marker_map}`, `StreamIndex::real_below`, `MarkerMap::real`.
 - `cell/src/database_handle/sharded_read.rs`: `select`, `complete_cuts`, `real_selector`, `cuts_at`.
 
@@ -45,7 +53,10 @@ Premises: version 0 is no marker's (a marker is a fresh grant above genesis); th
 that folds a record, never a marker's (`stream_record` folds nothing for a marker); `real_applied ≤ applied` as
 `note_frame` raises `last_frame` with `last_real`; an `AsOf` read's latest surviving batch is a real version; the
 change feed and a session's basis take their positions from these cuts. The marker sets are the remembered ones
-(`MARKERS_KEPT`): a marker no longer remembered maps to itself.
+(`MARKERS_KEPT`): a marker no longer remembered maps to itself. `provableThrough` is `provable_through` over shards
+every one of which a writer serves here; over a set holding a shard no writer serves it is 0 (9218f27e40), which
+`RTDB.Multi.ShardedServing` proves (`nothing_is_provable_through_an_unserved_shard`). Completeness through a version
+holding through every lower one is V5's (`RTDB.Multi.Completeness`).
 -/
 
 namespace RTDB.Multi.MarkerBasis
@@ -256,9 +267,20 @@ def basisIsMarker (marker : Nat → Bool) : Option Nat → Bool
 def versionRead (marker : Nat → Bool) (heads : List Nat) (basis : Option Nat) : Nat :=
   (heads ++ basisPart marker basis).foldr max 0
 
-/-- `fresh_across`'s answer: `v_r`, or, for a marker basis, the highest of `v_r` and each shard's real version. -/
+/-- `fresh_across`'s `checked`, `marker.unwrap_or(v_r).max(v_r)`: the version every touched shard is awaited complete
+through, the marker basis raised to `v_r`, else `v_r` itself. -/
+def checked (marker : Nat → Bool) (heads : List Nat) : Option Nat → Nat
+  | some b => if marker b = true then max b (versionRead marker heads (some b)) else versionRead marker heads (some b)
+  | none => versionRead marker heads none
+
+/-- Whether a shard's real version may join the answer: it lies at or below `checked` (4f0917ba74). -/
+def withinChecked (c r : Nat) : Bool := decide (r ≤ c)
+
+/-- `fresh_across`'s answer: `v_r`, or, for a marker basis, the highest of `v_r` and each shard's real version at or
+below `checked`, every `real` read after the wait (a real a shard applied above `checked` meanwhile is left out). -/
 def freshAcross (marker : Nat → Bool) (heads : List Nat) (basis : Option Nat) (reals : List Nat) : Nat :=
-  if basisIsMarker marker basis = true then reals.foldr max (versionRead marker heads basis)
+  if basisIsMarker marker basis = true then
+    (reals.filter (withinChecked (checked marker heads basis))).foldr max (versionRead marker heads basis)
   else versionRead marker heads basis
 
 theorem basis_part_is_real (marker : Nat → Bool) (basis : Option Nat) :
@@ -287,9 +309,67 @@ theorem a_fresh_read_across_shards_answers_at_no_marker (marker : Nat → Bool) 
   unfold freshAcross
   by_cases mb : basisIsMarker marker basis = true
   · rw [if_pos mb]
-    exact fold_max_keeps (fun v => marker v = false) _ reals readReal realsReal
+    exact fold_max_keeps (fun v => marker v = false) _ _ readReal
+      (fun r present => realsReal r (List.mem_filter.mp present).1)
   · rw [if_neg mb]
     exact readReal
+
+theorem fold_max_ge_init (init : Nat) : ∀ l : List Nat, init ≤ l.foldr max init
+  | [] => Nat.le_refl _
+  | x :: rest => by
+    rw [List.foldr_cons]
+    exact Nat.le_trans (fold_max_ge_init init rest) (Nat.le_max_right _ _)
+
+/-- `v_r` is within the checked bound: the wait is through `checked`, which is `v_r` or the marker above it. -/
+theorem the_version_read_is_within_the_checked_bound (marker : Nat → Bool) (heads : List Nat) (basis : Option Nat) :
+    versionRead marker heads basis ≤ checked marker heads basis := by
+  cases basis with
+  | none => exact Nat.le_refl _
+  | some b =>
+    show versionRead marker heads (some b) ≤
+      (if marker b = true then max b (versionRead marker heads (some b)) else versionRead marker heads (some b))
+    by_cases mb : marker b = true
+    · rw [if_pos mb]
+      exact Nat.le_max_right _ _
+    · rw [if_neg mb]
+      exact Nat.le_refl _
+
+/-- (4f0917ba74, V5) A fresh read across shards never answers above the version every touched shard was checked
+complete through: `v_r` is within `checked`, and only a real at or below `checked` joins the answer. -/
+theorem a_fresh_read_across_shards_answers_within_the_checked_bound (marker : Nat → Bool) (heads : List Nat)
+    (basis : Option Nat) (reals : List Nat) :
+    freshAcross marker heads basis reals ≤ checked marker heads basis := by
+  have floor := the_version_read_is_within_the_checked_bound marker heads basis
+  unfold freshAcross
+  by_cases mb : basisIsMarker marker basis = true
+  · rw [if_pos mb]
+    apply fold_max_keeps (fun v => v ≤ checked marker heads basis) _ _ floor
+    intro r present
+    exact of_decide_eq_true (List.mem_filter.mp present).2
+  · rw [if_neg mb]
+    exact floor
+
+/-- The answer is never below `v_r`, which bounds every head and the basis (`RTDB.Multi.FreshRead`). -/
+theorem a_fresh_read_across_shards_answers_at_or_above_the_version_read (marker : Nat → Bool) (heads : List Nat)
+    (basis : Option Nat) (reals : List Nat) :
+    versionRead marker heads basis ≤ freshAcross marker heads basis reals := by
+  unfold freshAcross
+  by_cases mb : basisIsMarker marker basis = true
+  · rw [if_pos mb]
+    exact fold_max_ge_init _ _
+  · rw [if_neg mb]
+    exact Nat.le_refl _
+
+/-- (V5, §4) Every touched shard is complete through the answer. A shard's completeness through a version holds through
+every lower one (V5: no version at or below it granted to the shard is unwritten and unreleased), and the read awaited
+every touched shard complete through `checked` (`await_complete(checked)`), at or above the answer. -/
+theorem every_touched_shard_is_complete_through_the_answer (marker : Nat → Bool) (heads : List Nat)
+    (basis : Option Nat) (reals : List Nat) (shards : List (Nat → Prop))
+    (downward : ∀ complete ∈ shards, ∀ v w, w ≤ v → complete v → complete w)
+    (awaited : ∀ complete ∈ shards, complete (checked marker heads basis)) :
+    ∀ complete ∈ shards, complete (freshAcross marker heads basis reals) := fun complete present =>
+  downward complete present _ _ (a_fresh_read_across_shards_answers_within_the_checked_bound marker heads basis reals)
+    (awaited complete present)
 
 /-- `ShardReads::real_below`: steps down while the version is a marker's. -/
 def realBelow (marker : Nat → Bool) : Nat → Nat
@@ -548,22 +628,22 @@ theorem reporting_past_provable_reports_an_unprovable_version :
     reportedVersion 12 (provableThrough [12, 9] 100) = 9 ∧ ¬(12 ≤ 9) := by
   decide
 
-end Controls
-
-/-! ## Findings -/
-
-namespace Findings
-
 def markersAtTen (v : Nat) : Bool := v == 10
 
-/-- `fresh_across`, marker basis: it waits for every shard to be complete through `max marker v_r` and then folds each
-shard's current `real`, which a write that landed meanwhile may have raised above it: the answer is then a version
-another touched shard was never waited complete through. Here the marker basis is 10 and `v_r` 5; one shard's real
-moved to 12 meanwhile, so the read answers at 12 having waited only through 10. -/
-theorem a_marker_basis_read_across_shards_can_answer_above_what_it_waited_for :
-    freshAcross markersAtTen [5, 4] (some 10) [5, 12] = 12 ∧ max 10 (versionRead markersAtTen [5, 4] (some 10)) = 10 := by
+/-- Mutation (the shell's "post-wait maximum", the code before 4f0917ba74): the marker branch folds every shard's
+`real` read after the wait, unfiltered. -/
+def freshAcrossUnclamped (marker : Nat → Bool) (heads : List Nat) (basis : Option Nat) (reals : List Nat) : Nat :=
+  if basisIsMarker marker basis = true then reals.foldr max (versionRead marker heads basis)
+  else versionRead marker heads basis
+
+/-- The marker basis is 10 and `v_r` 5, so every shard is awaited complete through 10; one shard's real moved to 12
+meanwhile. Unclamped, the read answers at 12, above the checked bound, which another touched shard was never awaited
+complete through (the former finding); clamped, it answers at 5. -/
+theorem answering_the_post_wait_maximum_passes_the_checked_bound :
+    freshAcrossUnclamped markersAtTen [5, 4] (some 10) [5, 12] = 12 ∧ checked markersAtTen [5, 4] (some 10) = 10 ∧
+      freshAcross markersAtTen [5, 4] (some 10) [5, 12] = 5 := by
   decide
 
-end Findings
+end Controls
 
 end RTDB.Multi.MarkerBasis
