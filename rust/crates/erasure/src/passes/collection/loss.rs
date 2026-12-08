@@ -115,7 +115,6 @@ mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{EndCause, Head, Lsn, PoolId, RootBasis};
     use rtdb_log::lost_end::LostEnd;
-    use rtdb_store::memory::MemoryStore;
 
     use super::*;
 
@@ -134,7 +133,7 @@ mod tests {
 
     #[tokio::test]
     async fn unrooted_successor_maps_kernel_await_reason_to_typed_refusal() {
-        let store = MemoryStore::default();
+        let store = rtdb_unit_store::memory::units();
         let lost_db = Uuid::from_u128(10);
         let successor = Uuid::from_u128(20);
         let witness = lost_witness(lost_db, successor, Lsn(0));
@@ -153,7 +152,7 @@ mod tests {
 
     #[tokio::test]
     async fn checked_loss_evidence_certifies_the_range_above_its_durable_point_as_dead() {
-        let store = MemoryStore::default();
+        let store = rtdb_unit_store::memory::units();
         let lost_db = Uuid::from_u128(12);
         let successor = Uuid::from_u128(22);
         let named = rtdb_log::log_address::successor_ref(PoolId::new("pool").unwrap(), successor);
@@ -183,7 +182,7 @@ mod tests {
     /// The same loss shape without loss evidence in its head certifies nothing past its root and waits.
     #[tokio::test]
     async fn uncertified_loss_range_refuses_with_uncertified_coverage() {
-        let store = MemoryStore::default();
+        let store = rtdb_unit_store::memory::units();
         let lost_db = Uuid::from_u128(11);
         let successor = Uuid::from_u128(21);
         let witness = lost_witness(lost_db, successor, Lsn(5));

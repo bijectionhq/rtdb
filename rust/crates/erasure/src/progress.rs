@@ -263,7 +263,6 @@ mod tests {
     use std::sync::Arc;
 
     use rtdb_budget::kernel::LineageId;
-    use rtdb_store::ObjectStore as _;
     use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag, unit_store::UnitStore};
 
     use super::*;
@@ -369,20 +368,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_digest_mismatch_on_unsealed_body_and_malformed_keys_abort_read() {
-        let raw = Arc::new(rtdb_store::memory::MemoryStore::default());
+    async fn a_sealed_record_under_another_digest_name_and_a_malformed_key_abort_read() {
+        let (_raw, units) = sealed_store().await;
         let issuer = Uuid::from_u128(5);
-        let records = EraseProgressRecords::new(raw.as_ref(), "test");
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let records = EraseProgressRecords::new(units.as_ref(), "test");
 
         let value = EraseProgress::Landed { landing: "a".into() };
         let (bytes, _) = canonical_bytes(&value).unwrap();
         let wrong_digest_key = records.record_key(issuer, 6, &[0xbb; 32]).unwrap();
-        raw.put(&wrong_digest_key, Bytes::from(bytes)).await.unwrap();
-        assert_eq!(records.read_all(issuer, 6).await.unwrap_err().code, "rtdb.multi/erase-progress");
+        erase_ledger::put_unit(sealing.as_ref(), wrong_digest_key, Bytes::from(bytes)).await.unwrap();
+        let extra = ObjectKey::new(format!("{}/{:016x}/not-a-digest/extra", EraseProgressRecords::issuer_prefix("test", issuer), 8u64)).unwrap();
+        erase_ledger::put_unit(sealing.as_ref(), extra, Bytes::from_static(b"x")).await.unwrap();
+        keys.publish().await.unwrap();
 
-        raw.delete(&wrong_digest_key).await.unwrap();
-        let extra = ObjectKey::new(format!("{}/{:016x}/not-a-digest/extra", EraseProgressRecords::issuer_prefix("test", issuer), 6u64)).unwrap();
-        raw.put(&extra, Bytes::new()).await.unwrap();
         assert_eq!(records.read_all(issuer, 6).await.unwrap_err().code, "rtdb.multi/erase-progress");
+        assert_eq!(records.read_all(issuer, 8).await.unwrap_err().code, "rtdb.multi/erase-progress");
     }
 }
