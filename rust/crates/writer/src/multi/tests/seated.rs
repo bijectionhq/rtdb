@@ -3050,6 +3050,50 @@ async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
     }
 }
 
+/// SHARD-v1 §8 "Trim, stage 1": a round whose publish fails leaves the ledger's trim point where it was, and the next round
+/// trims. The store fails the first put of a root object once, in the round the gate asks after a laggard shard held the trim
+/// point back; the ledger then still counts every frame the log holds and its trim point has not moved, and an explicit flush
+/// round afterwards drops the log and advances it.
+#[tokio::test]
+async fn a_failed_publish_leaves_the_trim_point_unchanged_and_the_next_round_trims() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    const TRIM_BUDGET: u64 = 2_000;
+    let cell = Cell::new();
+    let log = Mem::new();
+    log.world().set_max_segment_records(8);
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.options.limits.unpublished_bytes = TRIM_BUDGET;
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.shard_transact(&placed_put(1, 1, "the laggard's only write", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+
+    // Home writes until the gate asks a flush round: shard 1's one frame holds the trim point back.
+    let mut key = 10u8;
+    while !writer.sharded().unwrap().trim_pending() {
+        assert!(key < 250, "the gate never asked a flush round");
+        let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
+        key += 1;
+    }
+    let before = writer.sharded().unwrap().trim().ledger();
+    assert_eq!(before.committed_trim(), rtdb_value::coord::Lsn(0), "no round has trimmed yet");
+
+    cell.faults.fail_next_put("/roots/");
+    let _ = writer.shard_enforce_trim().await;
+    assert_eq!(cell.faults.failures(), 1, "the round's publish reached a root object and the store failed it once");
+    let failed = writer.sharded().unwrap().trim().ledger();
+    assert_eq!(failed.committed_trim(), before.committed_trim(), "a round that failed leaves the ledger's trim point unchanged");
+    assert!(failed.above() >= before.above(), "and the ledger still counts every frame the log holds: {} then {}", before.above(), failed.above());
+
+    writer.shard_flush().await.unwrap();
+    let trimmed = writer.sharded().unwrap().trim().ledger();
+    assert!(trimmed.committed_trim() > failed.committed_trim(), "the next round trims: the ledger's trim point advances");
+    assert!(trimmed.above() < failed.above(), "and forgets the frames below it");
+}
+
 #[tokio::test]
 async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_offset() {
     use rtdb_format::log_record::shard::ShardId;

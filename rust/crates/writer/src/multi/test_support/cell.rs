@@ -66,6 +66,8 @@ pub struct Cell {
     pub logs: LogCell,
     keys: Arc<LocalKeyService>,
     pub store: Arc<MemoryStore>,
+    /// The domain storage's store: `store` behind a fault the tests arm ([`rtdb_testkit::FaultyStore::fail_next_put`]).
+    pub faults: Arc<rtdb_testkit::FaultyStore>,
     pub time: Arc<AtomicI64>,
     pub keyrings: Arc<UnitKeyrings>,
     pub storage: DomainStorage,
@@ -85,7 +87,7 @@ impl Cell {
         let mut options = self.storage.options().clone();
         configure(&mut options);
         DomainStorage::new(
-            self.storage.domain(), self.store.clone(), self.keys.clone(),
+            self.storage.domain(), self.faults.clone(), self.keys.clone(),
             Arc::clone(&self.keyrings), options, Arc::new(FixtureCollection(self.passes.clone())),
         ).unwrap()
             .with_incidents(Arc::clone(self.storage.incidents()))
@@ -148,6 +150,7 @@ impl Cell {
         lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>,
     ) -> Self {
         let store = Arc::new(MemoryStore::default());
+        let faults = rtdb_testkit::FaultyStore::over(store.clone());
         let time = Arc::new(AtomicI64::new(10));
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let options = DomainOptions {
@@ -179,7 +182,7 @@ impl Cell {
             store.clone(), keys.clone(), Arc::clone(&keyrings), Arc::clone(&options.memory), Arc::clone(&options.wall),
             Arc::clone(&options.lineage_secrets), rtdb_store::directory::Registers::new(marks.clone()),
         );
-        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
+        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), faults.clone(),
             keys.clone(), Arc::clone(&keyrings), options, Arc::new(FixtureCollection(passes.clone()))).unwrap()
             .with_incidents(Arc::clone(passes.storage().incidents()))
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
@@ -187,7 +190,7 @@ impl Cell {
         let logs = LogCell::new(storage.clone(), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));
-        Self { logs, store, keys, time, keyrings, storage, marks, lease, passes }
+        Self { logs, store, faults, keys, time, keyrings, storage, marks, lease, passes }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.

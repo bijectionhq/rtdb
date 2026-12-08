@@ -2,6 +2,8 @@
 
 pub mod cell;
 pub mod fold;
+mod faulty_store;
+pub use faulty_store::FaultyStore;
 mod collection_fixture;
 pub use collection_fixture::{
     Audit, AwaitReason, Collected, DisposalProgress, EraseOutcome, FixtureCollector, FixtureDisposal,
