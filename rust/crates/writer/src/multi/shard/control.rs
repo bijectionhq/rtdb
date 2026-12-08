@@ -10,7 +10,8 @@
 //!
 //! The match over [`Record`] and [`ShardRecord`] names every variant and has no wildcard arm, so a new variant does not
 //! compile until it is classified. Section families are strings, so [`SECTIONS`] lists each one, and a test checks it
-//! against the families the index folds; a family the table does not name is data, never exempt.
+//! against the families the index folds; a family the table does not name is data, never exempt, and fails a
+//! `debug_assert` so a build that checks assertions finds it at once.
 
 use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_format::schema::Schema;
@@ -69,7 +70,10 @@ fn sections_are_control(record: &Record, sections: &rtdb_history::Entry) -> bool
     sections.sections().iter().all(|section| match section_class(section.family()) {
         Some(SectionClass::Control) => true,
         Some(SectionClass::ByContent) => ships_to_shards(record, sections),
-        None => false,
+        None => {
+            debug_assert!(false, "the section family {} is not classified in SECTIONS", section.family());
+            false
+        }
     })
 }
 
@@ -92,11 +96,22 @@ pub(super) fn is_control_frame(record: &Record, sections: &rtdb_history::Entry) 
 mod tests {
     use super::*;
 
-    /// Every family the index folds is classified, so a new one fails here until it is named in [`SECTIONS`].
+    /// The families host registers fold from a log entry beside the index's: the census's and the source register's.
+    const HOST_FAMILIES: &[&str] = &[CensusRegisterEdit::NAME, CensusSnapshot::NAME, rtdb_source_state::SOURCE_SECTION_FAMILY];
+
+    /// [`SECTIONS`] and the families a frame of home's log may carry are the same set: every family a register folds is
+    /// classified, so a new one fails here until it is named, and every classified family is one a register folds, so a
+    /// family dropped from the fold leaves no stale entry.
     #[test]
-    fn every_family_the_index_folds_is_classified() {
-        for family in rtdb_fold_persisted::history::IndexHead::families() {
-            assert!(section_class(family).is_some(), "the section family {family} is not classified in SECTIONS");
+    fn every_folded_family_is_classified_and_every_classified_family_is_folded() {
+        use std::collections::BTreeSet;
+        let folded: BTreeSet<&str> = rtdb_fold_persisted::history::IndexHead::families().iter().copied().chain(HOST_FAMILIES.iter().copied()).collect();
+        let named: BTreeSet<&str> = SECTIONS.iter().map(|(family, _)| *family).collect();
+        for family in &folded {
+            assert!(named.contains(family), "the section family {family} is folded but not classified in SECTIONS");
+        }
+        for family in &named {
+            assert!(folded.contains(family), "the section family {family} is classified in SECTIONS but no register folds it");
         }
         let mut named: Vec<&str> = SECTIONS.iter().map(|(family, _)| *family).collect();
         named.sort_unstable();
@@ -112,9 +127,16 @@ mod tests {
         assert!(is_control_frame(&Record::Shard(ShardRecord::Void { slot: 1 }), &rtdb_history::Entry::default()), "an ending is control");
         assert_eq!(section_class(TxBatch::NAME), Some(SectionClass::ByContent), "a transaction batch is classified by its content");
         assert_eq!(section_class("rtdb.test.Unnamed"), None, "an unnamed family is data");
+    }
+
+    /// A frame of a family no table names fails loudly where assertions are checked, and is data where they are not.
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "is not classified in SECTIONS")]
+    fn an_unclassified_section_family_fails_loudly() {
         let unnamed = rtdb_history::Entry::new(vec![
             rtdb_history::Section::from_parts("rtdb.test.Unnamed".into(), rtdb_format::schema::SchemaId([1; 32]), Vec::new()),
         ]).unwrap();
-        assert!(!is_control_frame(&beacon, &unnamed), "a frame of a family no table names is checked like data");
+        is_control_frame(&Record::Beacon, &unnamed);
     }
 }

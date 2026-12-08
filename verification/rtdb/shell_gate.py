@@ -2041,18 +2041,26 @@ class ShellTests(unittest.TestCase):
              "        Record::Beacon => sections_are_control(record, sections),\n", "        Record::Beacon => sections.is_empty(),\n"),
             (": every record variant is named, a beacon by its sections and every shard record control",
              "            | ShardRecord::Place { .. } | ShardRecord::Adopted { .. }", "            | ShardRecord::Adopted { .. }"),
-            (": a section family is control, by content, or unnamed and data", "        None => false,\n", "        None => true,\n"),
-            (": a section family is control, by content, or unnamed and data",
+            (": a section family is control, by content, or unnamed and fails a debug_assert",
+             "            false\n        }\n    })", "            true\n        }\n    })"),
+            (": a section family is control, by content, or unnamed and fails a debug_assert",
+             "            debug_assert!(false, \"the section family", "            debug_assert!(true, \"the section family"),
+            (": a section family is control, by content, or unnamed and fails a debug_assert",
              "Some(SectionClass::ByContent) => ships_to_shards(record, sections),", "Some(SectionClass::ByContent) => false,"),
+            (": the table names every family a frame may carry", "    (HistoryPin::NAME, SectionClass::Control),\n", ""),
+            (": the table names every family a frame may carry", "    (CensusSnapshot::NAME, SectionClass::Control),\n", ""),
+            (": the table names every family a frame may carry", "    (TxBatch::NAME, SectionClass::ByContent),\n", ""),
             (": a transaction batch is the one family classified by content",
              "(TxBatch::NAME, SectionClass::ByContent),", "(TxBatch::NAME, SectionClass::Control),"),
-            (": every family the index folds is classified",
-             "assert!(section_class(family).is_some()", "assert!(true || section_class(family).is_some()"),
+            (": every family the index folds is classified, and every classified family is folded",
+             "assert!(named.contains(family),", "assert!(true || named.contains(family),"),
+            (": every family the index folds is classified, and every classified family is folded",
+             "assert!(folded.contains(family),", "assert!(true || folded.contains(family),"),
         ):
             self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
         for original, replacement in (
             ("            | ShardRecord::VersionLease { .. },\n        ) => true,\n", "            | ShardRecord::VersionLease { .. },\n        ) => true,\n        _ => false,\n"),
-            ("        None => false,\n", "        None => false,\n        _ => true,\n"),
+            ("            false\n        }\n    })", "            false\n        }\n        _ => true,\n    })"),
         ):
             self.check_forbidden_replacements(shell, wildcard, original, (replacement,))
 
