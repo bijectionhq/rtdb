@@ -97,6 +97,11 @@ theorem trimmed_attempt_without_receipt_expires (state : State) (start : Nat)
     decideRequest state = .keyExpired := by
   simp [decideRequest, scanSince, noReceipt, noFrame, recorded, trimmed]
 
+/-- Model only, with no product binding: the retired byte-erase retry, which kept a stored
+attempt and cleared it by scanning the writer log from it. The scan and its budget were deleted
+with the byte adapter erase (9aa3679e45, owner ruling 2026-12-08 "Remove 5, then restate"). A
+typed submit's retry is decided by its retained receipt alone, proved by the Verus area
+`adapter_submit_judge` (`an_absent_receipt_proceeds` and its siblings over `decide_receipt`). -/
 theorem recorded_retry_requires_clear_scan (state : State) (start : Nat)
     (noReceipt : state.receipt = false) (recorded : state.firstAttempt = some start) :
     decideRequest state = .execute ↔ state.frame = false ∧ scanSince state start = .clear := by
@@ -107,6 +112,8 @@ theorem recorded_retry_requires_clear_scan (state : State) (start : Nat)
     · simp [decideRequest, noReceipt, recorded, frame, clear]
   | true => simp [decideRequest, noReceipt, frame]
 
+/-- Model only, with no product binding: the retired byte-erase retry's scan budget. No scan
+remains on the typed path (see `recorded_retry_requires_clear_scan`). -/
 theorem recorded_retry_past_scan_budget_expires (state : State) (start : Nat)
     (noReceipt : state.receipt = false) (recorded : state.firstAttempt = some start)
     (pastBudget : maxScanRecords < state.head - start) : decideRequest state = .keyExpired := by
