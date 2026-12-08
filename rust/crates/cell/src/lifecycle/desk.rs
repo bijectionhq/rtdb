@@ -96,6 +96,9 @@ pub enum LifecycleRequest {
         planned: Db,
         /// The class the database is born with, fixed for its life.
         class: DatabaseClass,
+        census: CensusRegister,
+        /// The source the database is born bound to.
+        source: Option<SourceDeclaration>,
     },
     Fork {
         parent: DatabaseName,
@@ -308,13 +311,15 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { history_window, planned, class, .. } => {
+            Self::Create { history_window, planned, class, census, source, .. } => {
                 h.update(planned.0.as_bytes());
                 window(&mut h, *history_window);
                 h.update([match class {
                     DatabaseClass::Data => 0,
                     DatabaseClass::Ledger => 1,
                 }]);
+                json(&mut h, census)?;
+                json(&mut h, source)?;
             }
             Self::Fork { parent, parent_db, cut_position, filter, history_window, planned, .. } => {
                 h.update(parent.as_str().as_bytes());
@@ -411,7 +416,14 @@ impl LifecycleRequest {
 /// Typed `Act` dispatched from [`LifecycleDesk`] to the holding node's `LifecycleActs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LifecycleAct {
-    Create { name: DatabaseName, db: Db, window: Duration, class: DatabaseClass },
+    Create {
+        name: DatabaseName,
+        db: Db,
+        window: Duration,
+        class: DatabaseClass,
+        census: CensusRegister,
+        source: Option<SourceDeclaration>,
+    },
     Fork { child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
     DiscardFork { child: Db, order: ForkDiscard },
     Drop { name: DatabaseName, db: Db, record: DropRecord },
@@ -499,9 +511,16 @@ impl LifecycleDesk {
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, class, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, class, census, source, .. } => {
                 let window = self.policy.resolve(*history_window)?;
-                LifecycleAct::Create { name: name.clone(), db: *planned, window, class: *class }
+                LifecycleAct::Create {
+                    name: name.clone(),
+                    db: *planned,
+                    window,
+                    class: *class,
+                    census: census.clone(),
+                    source: source.clone(),
+                }
             }
             LifecycleRequest::Fork { parent_db, cut_position, filter, child, history_window, planned, .. } => {
                 if let Some(filter) = filter {
@@ -783,6 +802,8 @@ mod tests {
             history_window: Some(Duration::from_secs(7200)),
             planned: db,
             class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
         };
 
         // First call dispatches once and persists the typed receipt.
@@ -801,6 +822,8 @@ mod tests {
             history_window: None,
             planned: Db(Uuid::from_u128(11)),
             class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
         };
         assert_eq!(desk.admit(&caller, &key, 1_002, conflict).await.unwrap_err().code, "rtdb.multi/retry-conflict");
 
@@ -811,6 +834,8 @@ mod tests {
             history_window: Some(Duration::from_secs(90_000)),
             planned: Db(Uuid::from_u128(12)),
             class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
         };
         let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
         assert_eq!(desk.admit(&caller, &key2, 1_002, bad_window).await.unwrap_err().code, "rtdb.multi/history-window");
@@ -830,6 +855,8 @@ mod tests {
             history_window: None,
             planned: Db(Uuid::from_u128(13)),
             class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
         };
         assert_eq!(denied_desk.admit(&caller, &key2, 1_002, req3).await.unwrap_err().code, "rtdb.auth/access-denied");
     }
@@ -885,6 +912,8 @@ mod tests {
             history_window: None,
             planned: db,
             class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
         };
 
         let (a, b) = tokio::join!(
@@ -985,6 +1014,8 @@ mod tests {
             history_window: None,
             planned: Db(Uuid::from_u128(99)),
             class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
         };
 
         // Watermark races past 4_000 after initial read and receipt create; post-create re-read
@@ -1063,17 +1094,46 @@ mod tests {
     }
 
     #[test]
-    fn a_create_fingerprint_binds_its_database_class() {
+    fn a_create_fingerprint_binds_its_database_class_and_source() {
         let data = LifecycleRequest::Create {
             name: DatabaseName::parse("orders").unwrap(),
             pool: Pool::new("p1"),
             history_window: None,
             planned: Db(Uuid::from_u128(1)),
             class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
         };
-        let LifecycleRequest::Create { name, pool, history_window, planned, .. } = data.clone() else { unreachable!() };
-        let ledger = LifecycleRequest::Create { name, pool, history_window, planned, class: DatabaseClass::Ledger };
+        let LifecycleRequest::Create { name, pool, history_window, planned, census, .. } = data.clone() else {
+            unreachable!()
+        };
+        let ledger = LifecycleRequest::Create {
+            name: name.clone(),
+            pool: pool.clone(),
+            history_window,
+            planned,
+            class: DatabaseClass::Ledger,
+            census: census.clone(),
+            source: None,
+        };
         assert_ne!(data.fingerprint().unwrap(), ledger.fingerprint().unwrap());
+        let sourced = LifecycleRequest::Create {
+            name,
+            pool,
+            history_window,
+            planned,
+            class: DatabaseClass::Data,
+            census,
+            source: Some(SourceDeclaration {
+                kind: rtdb_source_state::SourceKindId::Kafka,
+                settings: b"{}".to_vec(),
+                credential: rtdb_source_state::CredentialRef::new("orders-kafka").unwrap(),
+                decode_env: Default::default(),
+                mapper: rtdb_source_state::MapperSpec::mirror(Vec::new()),
+                refusal_policy: Default::default(),
+            }),
+        };
+        assert_ne!(data.fingerprint().unwrap(), sourced.fingerprint().unwrap());
     }
 
     #[tokio::test]

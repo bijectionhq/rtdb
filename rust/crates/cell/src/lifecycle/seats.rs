@@ -760,8 +760,8 @@ impl Seats {
             return self.born(db, existing).await;
         }
         let (root, basis) = match plan {
-            BirthPlan::Created { window } => {
-                let cold = RootImage::empty_birth(*window, rtdb_format::census::CensusRegister::ungrouped())?;
+            BirthPlan::Created { window, census } => {
+                let cold = RootImage::empty_birth(*window, census.clone())?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.storage().buffers();
                 rtdb_fold_persisted::placed_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;

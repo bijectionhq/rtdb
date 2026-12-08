@@ -91,7 +91,7 @@ impl LifecycleActs {
         acted
     }
 
-    async fn on_writer_locked<T, F, Fut>(&self, db: Db, tenancy: &Tenancy, act: F) -> Result<T>
+    pub(super) async fn on_writer_locked<T, F, Fut>(&self, db: Db, tenancy: &Tenancy, act: F) -> Result<T>
     where
         F: FnOnce(WriterSeat) -> Fut + Send,
         Fut: Future<Output = Result<T>> + Send,

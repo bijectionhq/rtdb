@@ -142,8 +142,8 @@ pub struct BindSource {
 /// What a birth seals: the database is born `Cold` with no writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
-    /// A new empty database.
-    Created { window: Duration },
+    /// A new empty database, born with its census register.
+    Created { window: Duration, census: CensusRegister },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
     Forked { parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
     /// The successor of a database declared lost, inheriting its newest durable root.
@@ -224,6 +224,7 @@ mod on_writer;
 mod verbs;
 mod wake;
 
+pub use verbs::Created;
 pub use wake::{Handed, WAKE_CONTENDED};
 
 pub struct LifecycleActs {
@@ -924,7 +925,7 @@ mod tests {
         let db = Db(Uuid::from_u128(21));
         let window = Duration::from_secs(3600);
 
-        let created = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data }).await.unwrap();
+        let created = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None }).await.unwrap();
         assert_eq!(
             created,
             LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec() }
@@ -934,12 +935,58 @@ mod tests {
         assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
         trace.events.lock().clear();
-        let replayed = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data }).await.unwrap();
+        let replayed = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None }).await.unwrap();
         assert_eq!(replayed, created);
         assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
-        let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window, class: DatabaseClass::Data }).await.unwrap_err();
+        let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None }).await.unwrap_err();
         assert_eq!(other.code, crate::decide::CLAIMED_ID_TAKEN);
+    }
+
+    #[tokio::test]
+    async fn a_create_with_a_source_binds_it_on_the_born_writer_before_the_name_binds() {
+        let (trace, acts, records, residency) = harness((1, 0, Standing::default()));
+        let db = Db(Uuid::from_u128(22));
+        let source = crate::lifecycle::source_declaration::SourceDeclaration {
+            kind: rtdb_source_state::SourceKindId::Kafka,
+            settings: b"{}".to_vec(),
+            credential: rtdb_source_state::CredentialRef::new("orders-kafka").unwrap(),
+            decode_env: Default::default(),
+            mapper: rtdb_source_state::MapperSpec::mirror(Vec::new()),
+            refusal_policy: Default::default(),
+        };
+        let created = acts
+            .act(LifecycleAct::Create {
+                name: name("orders"),
+                db,
+                window: Duration::from_secs(60),
+                class: DatabaseClass::Data,
+                census: CensusRegister::ungrouped(),
+                source: Some(source),
+            })
+            .await
+            .unwrap();
+        assert!(matches!(created, LifecycleOutcome::Created { database, .. } if database == db));
+        assert_eq!(
+            *trace.events.lock(),
+            vec![
+                format!("birth:{db}"),
+                "seat:v2:e1".into(),
+                "exact:v2".into(),
+                "hygiene".into(),
+                "bind:Transient:16".into(),
+                "cover:v3".into(),
+                "seal:v3".into(),
+                "exact:v3".into(),
+                "hygiene".into(),
+                "exact:v1".into(),
+                "hygiene".into(),
+            ],
+            "the born writer binds the source under the database's id and parks before the name binds"
+        );
+        assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().name, "orders");
+        assert!(matches!(&trace.births.lock()[0].1, BirthPlan::Created { census, .. } if *census == CensusRegister::ungrouped()));
+        assert!(residency.get(db).is_none());
     }
 
     #[tokio::test]
@@ -947,10 +994,10 @@ mod tests {
         let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let ledger = Db(Uuid::from_u128(25));
         let window = Duration::from_secs(60);
-        acts.act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger }).await.unwrap();
+        acts.act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), source: None }).await.unwrap();
         assert_eq!(records.class(&Cell::new("c1"), ledger).await.unwrap(), DatabaseClass::Ledger);
         let reclassed = acts
-            .act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Data })
+            .act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None })
             .await
             .unwrap_err();
         assert_eq!(reclassed.code, crate::decide::CLAIMED_ID_TAKEN);
