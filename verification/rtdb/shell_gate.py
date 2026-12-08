@@ -1530,6 +1530,40 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_shard_reader_reads_under_the_epoch_its_writer_holds_now(self):
+        shell = "reader-epoch"
+        for law, original, replacement in (
+            ("a shard reader holds no epoch of its own, only its writer's progress",
+             "    home_epoch: WriterEpoch,\n    port: Arc<dyn ShardPort>,\n    progress: Arc<ShardProgress>,\n    patience: Duration,\n}",
+             "    home_epoch: WriterEpoch,\n    port: Arc<dyn ShardPort>,\n    progress: Arc<ShardProgress>,\n    patience: Duration,\n    epoch: u64,\n}"),
+            ("a fresh read's round names the epoch the writer holds now",
+             "let round = self.port.stream_round(self.shard, self.progress.epoch(), self.home_epoch).await?;",
+             "let round = self.port.stream_round(self.shard, self.epoch, self.home_epoch).await?;"),
+            ("the progress's epoch is the one the writer last held",
+             "pub fn hold_epoch(&self, epoch: u64) { self.epoch.store(epoch, Ordering::Release); }",
+             "pub fn hold_epoch(&self, epoch: u64) { let _ = epoch; }"),
+            ("the writer takes an epoch and publishes it to its progress in one step",
+             "        self.progress.hold_epoch(epoch);\n", ""),
+            ("a writer's reader shares its progress",
+             "Arc::clone(&self.port), Arc::clone(&self.progress))",
+             "Arc::clone(&self.port), ShardProgress::new(self.progress.applied(), self.epoch))"),
+            ("a self-recovery holds the epoch home's fence returned, once the fence committed",
+             "        let reopened = self.port.reopen(self.shard, self.epoch, self.home_epoch, before, Vec::new()).await?;\n",
+             "        self.progress.hold_epoch(self.epoch + 1);\n"
+             "        let reopened = self.port.reopen(self.shard, self.epoch, self.home_epoch, before, Vec::new()).await?;\n"),
+            ("home answers a round only under the shard's current epoch and home's",
+             "        if !Self::current(&state, &state.meta, shard, epoch, home_epoch) {\n            return Err(stale(\"The read's shard epoch or home epoch is no longer current\"));\n        }\n",
+             ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "a reader's round naming an epoch other than its writer's progress's",
+            "let round = self.port.stream_round(self.shard, self.progress.epoch(), self.home_epoch).await?;",
+            ("let round = self.port.stream_round(self.shard, self.epoch, self.home_epoch).await?;",))
+        self.check_forbidden_replacements(
+            shell, "a writer epoch taken outside hold_epoch",
+            "        self.hold_epoch(reopened.epoch);\n", ("        self.epoch = reopened.epoch;\n",))
+
     def test_home_s_root_publish_carries_the_frame_chain_at_its_beacon(self):
         shell = "root-chain"
         rooted = ("home appends the group's records, reads the chain through the record before its RootPublish, "

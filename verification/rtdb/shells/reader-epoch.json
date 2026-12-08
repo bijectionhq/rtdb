@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/read.rs"
+      ],
+      "require": {
+        "a shard reader holds no epoch of its own, only its writer's progress": "pub\\s+struct\\s+ShardReader\\s*\\{\\s*shard:\\s*ShardId,\\s*home_epoch:\\s*WriterEpoch,\\s*port:\\s*Arc<dyn\\s+ShardPort>,\\s*progress:\\s*Arc<ShardProgress>,\\s*patience:\\s*Duration,\\s*\\}",
+        "the progress's epoch is the one the writer last held": "pub\\s+fn\\s+epoch\\(&self\\)\\s*->\\s*u64\\s*\\{\\s*self\\.epoch\\.load\\(Ordering::Acquire\\)\\s*\\}[\\s\\S]*?pub\\s+fn\\s+hold_epoch\\(&self,\\s*epoch:\\s*u64\\)\\s*\\{\\s*self\\.epoch\\.store\\(epoch,\\s*Ordering::Release\\);\\s*\\}",
+        "a fresh read's round names the epoch the writer holds now": "pub\\s+async\\s+fn\\s+fresh\\(&self,\\s*basis:\\s*Option<Version>\\)\\s*->\\s*Result<Version>\\s*\\{\\s*let\\s+round\\s*=\\s*self\\.port\\.stream_round\\(self\\.shard,\\s*self\\.progress\\.epoch\\(\\),\\s*self\\.home_epoch\\)\\.await\\?;"
+      },
+      "forbid": {
+        "a reader's round naming an epoch other than its writer's progress's": "stream_round\\(self\\.shard,\\s*(?!\\s|self\\.progress\\.epoch\\(\\))"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "the writer takes an epoch and publishes it to its progress in one step": "fn\\s+hold_epoch\\(&mut\\s+self,\\s*epoch:\\s*u64\\)\\s*\\{\\s*self\\.epoch\\s*=\\s*epoch;\\s*self\\.progress\\.hold_epoch\\(epoch\\);\\s*\\}",
+        "a writer's reader shares its progress": "pub\\s+fn\\s+reader\\(&self\\)\\s*->\\s*ShardReader\\s*\\{\\s*ShardReader::new\\(self\\.shard,\\s*self\\.home_epoch,\\s*Arc::clone\\(&self\\.port\\),\\s*Arc::clone\\(&self\\.progress\\)\\)\\s*\\}",
+        "a self-recovery holds the epoch home's fence returned, once the fence committed": "self\\.pipeline\\.withdraw\\(\\);\\s*let\\s+reopened\\s*=\\s*self\\.port\\.reopen\\(self\\.shard,\\s*self\\.epoch,\\s*self\\.home_epoch,\\s*before,\\s*Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.hold_epoch\\(reopened\\.epoch\\);"
+      },
+      "forbid": {
+        "a writer epoch taken outside hold_epoch": "self\\.epoch\\s*=(?!=)\\s*(?!\\s|epoch;)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home answers a round only under the shard's current epoch and home's": "async\\s+fn\\s+stream_round\\(&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*->\\s*Result<StreamRound>\\s*\\{\\s*let\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(&state,\\s*&state\\.meta,\\s*shard,\\s*epoch,\\s*home_epoch\\)\\s*\\{\\s*return\\s+Err\\(stale\\(",
+        "current is home's epoch and the placement map's epoch of the shard": "fn\\s+current\\(state:\\s*&HomeState,\\s*meta:\\s*&FoldMeta,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*->\\s*bool\\s*\\{\\s*let\\s+home\\s*=\\s*state\\.sequencer\\.home_epoch\\(\\);\\s*home_epoch\\s*==\\s*home\\s*&&\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*epoch\\s*==\\s*home\\.0\\s*\\}\\s*else\\s*\\{\\s*meta\\.shard_placement\\(\\)\\.epoch\\(shard\\)\\s*==\\s*Some\\(epoch\\)\\s*\\}",
+        "a reopen returns the epoch of the fence it committed": "home\\.fence\\(shard\\)\\.await\\?\\s*\\};\\s*let\\s+landed\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await\\?;[\\s\\S]*?Ok\\(Reopened\\s*\\{\\s*epoch,\\s*landed\\s*\\}\\)"
+      }
+    }
+  ]
+}
