@@ -1,7 +1,5 @@
 //! Concrete ports over a placed database attachment.
 
-#[cfg(test)]
-mod batches;
 mod held_query_delivery;
 mod multi;
 

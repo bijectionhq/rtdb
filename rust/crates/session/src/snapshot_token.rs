@@ -214,7 +214,12 @@ mod tests {
     }
 
     fn committed_capture(db_id: [u8; 16], cap: Option<Timestamp>) -> CommittedCapture {
-        CommittedCapture::single("xtdb", rtdb_testkit::fold::empty_capture(db_id).with_system_time_cap(cap).unwrap())
+        CommittedCapture::single(
+            "xtdb",
+            rtdb_cell::database_handle::read_capture::CapturedHead::empty_capture(db_id, rtdb_effects::system::monotonic())
+                .with_system_time_cap(cap)
+                .unwrap(),
+        )
     }
 
     #[test]

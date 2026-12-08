@@ -1016,7 +1016,7 @@ fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<Lo
 fn arrow_surface_preparation_reuses_the_first_plan_across_query_budgets() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
 
-    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(rtdb_testkit::fold::buffer_pool(), rtdb_query::open_source))].into_iter().collect()).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect()).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let statement_budget = MemoryBudget::new(1 << 20);
     let context = QueryContext::new(catalog, Arc::clone(&statement_budget), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
@@ -1046,7 +1046,7 @@ fn a_bound_plan_matches_exactly_the_options_its_arguments_bind_with() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_value::logical::ScalarType;
 
-    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(rtdb_testkit::fold::buffer_pool(), rtdb_query::open_source))].into_iter().collect()).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect()).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let context = QueryContext::new(catalog, MemoryBudget::new(1 << 22), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
     let (unsigned, signed, text) = (LogicalType::Scalar(ScalarType::U32), LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8));
@@ -1090,7 +1090,7 @@ fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
     let plans = Arc::new(SharedPlans::new(&node_budget));
     let cancellation = tokio_util::sync::CancellationToken::new();
     let session = || {
-        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(rtdb_testkit::fold::buffer_pool(), rtdb_query::open_source))].into_iter().collect()).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect()).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap()
     };
     let sql = "SELECT 1 AS one";
@@ -1107,8 +1107,7 @@ fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
 mod shared_plan_tests {
     use super::*;
     use rtdb_columnar::read_value;
-    use rtdb_testkit::fold::MemoryDatabase;
-    use rtdb_query::{CatalogSnapshot, QueryOptions};
+    use rtdb_query::{CatalogSnapshot, MemoryDatabase, QueryOptions};
     use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}};
     use std::collections::BTreeMap;
 
@@ -1117,7 +1116,7 @@ mod shared_plan_tests {
     }
 
     fn session(databases: &[(&str, &MemoryDatabase)], default: &str, timezone: &str) -> Arc<QueryContext> {
-        let snapshots = databases.iter().map(|(name, state)| ((*name).to_owned(), state.snapshot())).collect::<BTreeMap<_, _>>();
+        let snapshots = databases.iter().map(|(name, state)| ((*name).to_owned(), state.snapshot(rtdb_effects::system::monotonic()))).collect::<BTreeMap<_, _>>();
         let catalog = CatalogSnapshot::new(default, snapshots).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(100), timezone, QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap()
     }
@@ -1669,7 +1668,7 @@ mod argument_cast_tests {
     fn prepared_cast_retains_unchanged_owners_and_funds_the_one_row_replacements() {
         let memory = MemoryBudget::new(1 << 20);
         let source_memory = MemoryBudget::new(1 << 24);
-        let database = DatabaseSnapshot::without_partitions(rtdb_testkit::fold::buffer_pool(), rtdb_query::open_source);
+        let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into()).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
         let options = PrepareOptions {

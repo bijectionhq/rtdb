@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn an_update_moving_a_row_to_another_shard_s_place_spans_shards_and_within_one_shard_does_not() {
         // Shard 1 owns prefixes `[0x40, 0x80)`, home the rest.
-        let placement = rtdb_testkit::fold::placement(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1));
+        let placement = rtdb_cell::database_handle::read_capture::single_shard_placement(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1));
         let rows = by_customer();
         let owner = |name: &str| placement.owner(rows.place(&customer(name))).shard;
         let names: Vec<String> = (0..).map(|index| format!("customer-{index}")).take(4096).collect();

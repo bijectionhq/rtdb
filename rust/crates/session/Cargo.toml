@@ -54,9 +54,6 @@ tracing.workspace = true
 rtdb-unit-store.workspace = true
 bytes.workspace = true
 tempfile.workspace = true
-rtdb-maintenance.workspace = true
-rtdb-reclaim = { path = "../reclaim" }
-rtdb-testkit.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]

@@ -5,14 +5,14 @@ use rtdb_cell::database_handle::retained_batches::read_applied_batches;
 use rtdb_testkit::fold::FlushedDocs;
 use rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, id::{EntityId, TableRef}, timestamp::Timestamp};
 
-use crate::feeds::{ChangeSource, change_page};
+use rtdb_session::feeds::{ChangeSource, change_page};
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 
 /// A change page over a table no batch wrote, from the cap of a restore of the docs head back to batch 2 by the
 /// record at 10, which the head has folded, through `until`.
-async fn page_from_the_cap(until: u64) -> crate::feeds::ChangePage {
-    use crate::{feeds::{ChangeImages, ChangeOrder, Changes}};
+async fn page_from_the_cap(until: u64) -> rtdb_session::feeds::ChangePage {
+    use rtdb_session::{feeds::{ChangeImages, ChangeOrder, Changes}};
     let database = FlushedDocs::without_the_later_file().await;
     let (head, storage) = (database.restored(Some(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) })), database.storage());
     let memory = MemoryBudget::new(1 << 20);
@@ -38,8 +38,8 @@ async fn a_change_page_from_the_cap_reports_the_marker_with_no_selected_batch_an
 
 #[tokio::test]
 async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker() {
-    use crate::ServingScope;
-    use crate::{feeds::{ChangeImages, ChangeOrder, Changes}};
+    use rtdb_session::ServingScope;
+    use rtdb_session::{feeds::{ChangeImages, ChangeOrder, Changes}};
     let database = FlushedDocs::without_the_later_file().await;
     let (head, storage) = (database.restored(None), database.storage());
     let memory = MemoryBudget::new(1 << 20);

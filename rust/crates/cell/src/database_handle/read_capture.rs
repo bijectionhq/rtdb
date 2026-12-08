@@ -99,6 +99,45 @@ impl CapturedHead {
     pub async fn read(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
         read(&self.0, cut, tables).await
     }
+
+    /// The empty head of `database`, born with no table, over a fresh in-memory store.
+    pub fn empty_in_memory(database: [u8; 16]) -> Self {
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+        Self(empty_fold(database, &store))
+    }
+
+    /// The read of `database`'s empty head at its own cut, over a fresh in-memory buffer pool.
+    pub fn empty_capture(database: [u8; 16], monotonic: Arc<dyn rtdb_effects::Monotonic>) -> DatabaseCapture {
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let head = empty_fold(database, &store);
+        let read = rtdb_fold_persisted::read::read(&head, None, head.cut()).unwrap();
+        DatabaseCapture::from_read(read, Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, monotonic))).unwrap()
+    }
+}
+
+fn empty_fold(database: [u8; 16], store: &Arc<dyn rtdb_unit_store::ObjectStore>) -> HeadState {
+    let mut raw = [0u8; 32];
+    raw[..16].copy_from_slice(&database);
+    HeadState::empty(
+        rtdb_budget::kernel::DatabaseId(raw),
+        rtdb_fold_persisted::meta::FoldMeta::new(database),
+        store,
+        rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+        Default::default(),
+        rtdb_keys::memory::lineage_keys(),
+    )
+}
+
+/// The placement in which `shard` owns `ranges` and home the rest, as one placement record at version 1 sets it.
+pub fn single_shard_placement(
+    ranges: &[rtdb_format::log_record::shard::PlaceRange],
+    shard: ShardId,
+) -> ShardPlacement {
+    rtdb_fold_persisted::meta::FoldMeta::new([1; 16])
+        .apply(rtdb_fold_persisted::history::place_effect(ranges, shard, 1, 1))
+        .unwrap()
+        .shard_placement()
+        .clone()
 }
 
 impl EraseBasis for CapturedHead {

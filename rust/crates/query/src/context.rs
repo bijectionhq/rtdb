@@ -1447,3 +1447,41 @@ impl rtdb_query_operators::materialized::MaterializedWork for QueryContext {
     fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create() }
     fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file) }
 }
+
+/// An in-memory database of committed writes with no persistent store behind it.
+pub struct MemoryDatabase(rtdb_fold_persisted::PartitionState);
+
+impl Default for MemoryDatabase {
+    fn default() -> Self {
+        Self(rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap())
+    }
+}
+
+impl MemoryDatabase {
+    /// Commits a put of `document` into `table` over `valid`, as the transaction `key`.
+    pub fn put(
+        &self,
+        key: rtdb_value::position::TransactionKey,
+        table: TableRef,
+        document: rtdb_value::ordered::StructFields<rtdb_value::value::Value>,
+        valid: rtdb_value::time::Interval,
+        memory: &Arc<MemoryBudget>,
+    ) {
+        let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
+            self.0.value().snapshot(),
+            key,
+            Arc::clone(memory),
+        ).unwrap();
+        buffer.put(table, document, valid).unwrap();
+        self.0.apply(&buffer.stage().unwrap()).unwrap();
+    }
+
+    /// The engine's database over the committed writes so far, over a fresh in-memory buffer pool.
+    pub fn snapshot(&self, monotonic: Arc<dyn rtdb_effects::Monotonic>) -> DatabaseSnapshot {
+        DatabaseSnapshot::new(
+            vec![rtdb_fold_persisted::read::over_bare_snapshot(self.0.value().snapshot())],
+            Arc::new(BufferPool::in_memory(1 << 20, monotonic)),
+            crate::open_source,
+        )
+    }
+}

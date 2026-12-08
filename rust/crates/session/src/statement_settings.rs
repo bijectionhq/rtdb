@@ -155,7 +155,7 @@ mod tests {
     fn context() -> Arc<QueryContext> {
         let memory = MemoryBudget::new(1 << 27);
         let index_memory = MemoryBudget::new(1 << 27);
-        let state = rtdb_testkit::fold::MemoryDatabase::default();
+        let state = rtdb_query::MemoryDatabase::default();
         for (id, at, value) in [(0, 100, "old"), (1, 200, "new")] {
             state.put(
                 TransactionKey { tx_id: TxId(id), system_time: Timestamp(at) },
@@ -165,7 +165,7 @@ mod tests {
                 &index_memory,
             );
         }
-        let database = state.snapshot();
+        let database = state.snapshot(rtdb_effects::system::monotonic());
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         QueryContext::new(
             catalog,

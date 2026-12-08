@@ -31,7 +31,7 @@ pub use side_index::{
     SideIndexPlugin, SideIndexes,
 };
 mod entity_history;
-pub use context::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};
+pub use context::{CatalogSnapshot, DatabaseSnapshot, MemoryDatabase, Observation, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};
 pub use scan::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
 pub use query_cpu::QueryCpu;
