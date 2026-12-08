@@ -1658,6 +1658,20 @@ class ShellTests(unittest.TestCase):
             ("        let mut ask = Ask::of(request, floor, false);\n        ask.framed = true;\n",
              "        let ask = Ask { framed: true, ..Ask::of(request, floor, false) };\n"))
 
+    def test_home_s_shared_log_is_trimmed_below_the_stage_1_trim_point_after_each_flush_round(self):
+        shell = "home-trim"
+        trimmed = "home's shared log is trimmed below the stage-1 trim point after each flush round"
+        for law, original, replacement in (
+            (trimmed, "            Ok(sharded) => sharded.trim().trim(),\n", "            Ok(sharded) => sharded.trim().ledger().trim_point(),\n"),
+            (trimmed, "let ceiling = logkeeper_contract::Lsn(point.0 - 1);", "let ceiling = logkeeper_contract::Lsn(u64::MAX);"),
+            (trimmed, ".drop_covered_segments_through(epoch, ceiling)", ".drop_covered_segments(epoch)"),
+            ("a trim-gate round trims home's log after it flushed",
+             "            self.shards_rooted().await;\n            self.trim_home_log().await;\n", "            self.shards_rooted().await;\n"),
+            ("an explicit flush round trims home's log after it flushed",
+             "        self.shards_rooted().await;\n        self.trim_home_log().await;\n", "        self.shards_rooted().await;\n"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_an_unrooted_shard_is_rooted_below_its_batch_s_first_frame(self):
         shell = "trim-root"
         rooted = "an unrooted shard is rooted below its batch's first frame"
@@ -4960,8 +4974,11 @@ class ShellTests(unittest.TestCase):
              "(_, Some(from)) => observed.value.verified(from, resumed.position).ok_or_else(busy)?,",
              "(_, Some(_)) => observed.value.clone(),"),
             ("dropping covered segments honours suspension retention",
-             "drop_covered(&coverage, roots.as_ref(), database.drop_limit(),",
-             "drop_covered(&coverage, roots.as_ref(), Lsn(u64::MAX),"),
+             "drop_covered(&coverage, roots.as_ref(), database.drop_limit().min(ceiling),",
+             "drop_covered(&coverage, roots.as_ref(), Lsn(u64::MAX).min(ceiling),"),
+            ("dropping covered segments honours suspension retention",
+             "drop_covered(&coverage, roots.as_ref(), database.drop_limit().min(ceiling),",
+             "drop_covered(&coverage, roots.as_ref(), database.drop_limit(),"),
             ("recorded reads refuse unread ranges and retry gaps from the verified cut",
              "if let SegmentReading::Unread { from, end, .. } = reading {", "if false {"),
             ("rolled segments release only after a reading is recorded",

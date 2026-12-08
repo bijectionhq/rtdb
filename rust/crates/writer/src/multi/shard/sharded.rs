@@ -994,6 +994,7 @@ impl WriterCore {
         let mut root = self.sharded_or_refuse()?.flush_all().await?;
         root = self.cut_overtaken_roots(root).await?;
         self.shards_rooted().await;
+        self.trim_home_log().await;
         Ok(Some(logkeeper_contract::Lsn(root.through.0 + 1)))
     }
 
@@ -1009,8 +1010,33 @@ impl WriterCore {
         if let Some(root) = self.sharded_or_refuse()?.enforce_trim().await? {
             self.cut_overtaken_roots(root).await?;
             self.shards_rooted().await;
+            self.trim_home_log().await;
         }
         Ok(())
+    }
+
+    /// Trims home's shared log below the stage-1 trim point after a flush round (SHARD-v1 §8 "Trim, stage 1"): the
+    /// ledger forgets every frame below the minimum `replay_start` over shards ([`TrimGate::trim`]), and the log drops
+    /// each rolled segment that ends below it and that home's newest root covers, as a root's flush drops them at one
+    /// shard. A trim that fails drops nothing and fails nothing: the trim point is derived from the roots, so the next
+    /// flush round tries again.
+    async fn trim_home_log(&mut self) {
+        let point = match self.sharded_or_refuse() {
+            Ok(sharded) => sharded.trim().trim(),
+            Err(_) => return,
+        };
+        if point.0 <= 1 {
+            return;
+        }
+        let ceiling = logkeeper_contract::Lsn(point.0 - 1);
+        let result = match self.authority() {
+            Ok(epoch) => self.flush_writer().drop_covered_segments_through(epoch, ceiling).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            tracing::warn!(code = %error.code, database = %self.options.database, trim_point = point.0,
+                "Home's shared log was not trimmed below the stage-1 trim point; the next flush round tries again");
+        }
     }
 
     /// Re-reads the ledgers once the roots are written, as today's root does after its root object is written: where

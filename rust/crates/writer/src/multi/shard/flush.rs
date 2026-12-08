@@ -265,6 +265,41 @@ mod tests {
         assert_eq!(ledger.replay_start(ONE), Lsn(4), "a root never moves back");
     }
 
+    /// Each flush round trims home's log below the ledger's trim point ([`Sharded::trim_home_log`]): an idle shard
+    /// holding old frames holds the trim point back while the others flush, and the round after it flushes trims.
+    #[test]
+    fn home_s_log_stays_within_two_u_across_rounds_while_a_lagging_idle_shard_holds_the_trim_point_back() {
+        let unpublished = 100;
+        let frame = 30;
+        let mut ledger = TrimLedger::new(unpublished, Lsn(1));
+        for shard in [ShardId::HOME, ONE, TWO] {
+            ledger.rooted(shard, Lsn(0));
+        }
+        ledger.appended(ONE, Lsn(1), frame);
+        let mut lsn = 2;
+        for round in 0..20u64 {
+            let shard = if round % 2 == 0 { TWO } else { ShardId::HOME };
+            if ledger.admit(shard).is_ok() {
+                ledger.appended(shard, Lsn(lsn), frame);
+                lsn += 1;
+            }
+            // The round flushes the shards over U, never the laggard under U: it is idle, so it holds the point.
+            for due in ledger.must_flush() {
+                if due != ONE {
+                    ledger.rooted(due, Lsn(lsn - 1));
+                }
+            }
+            assert_eq!(ledger.trim(), Lsn(1), "round {round}: the idle shard's frame holds the trim point back");
+            assert!(ledger.above() <= 2 * unpublished + frame, "round {round}: {} bytes above the trim point", ledger.above());
+        }
+        assert!(ledger.must_flush().contains(&ONE), "past 2U the laggard is flushed");
+        for shard in [ShardId::HOME, ONE, TWO] {
+            ledger.rooted(shard, Lsn(lsn - 1));
+        }
+        assert_eq!(ledger.trim(), Lsn(lsn), "the round after the laggard flushed trims to the tail");
+        assert_eq!(ledger.above(), 0, "nothing stays above the trim point once every shard is rooted at the tail");
+    }
+
     #[test]
     fn an_unrooted_shard_is_rooted_below_its_batch_s_first_frame_so_trim_leaves_the_whole_batch_replayable() {
         let mut ledger = TrimLedger::new(100, Lsn(1));

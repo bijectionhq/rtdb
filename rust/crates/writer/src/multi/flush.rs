@@ -684,6 +684,12 @@ impl FlushWriter<'_> {
     /// a Store watch reads its changes from the roots and the fold. Log retention alone: collection protects only the
     /// newest root's files (IDEAL §1).
     pub(super) async fn drop_covered_segments(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        self.drop_covered_segments_through(writer_epoch, Lsn(u64::MAX)).await
+    }
+
+    /// [`Self::drop_covered_segments`], dropping no segment that ends above `ceiling`: home's log of a database of more
+    /// than one shard goes only below the stage-1 trim point (SHARD-v1 §8), which a shard's replay start holds back.
+    pub(super) async fn drop_covered_segments_through(&mut self, writer_epoch: AppendAuthority, ceiling: Lsn) -> Result<()> {
         let Some(coverage) = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await? else {
             return Ok(());
         };
@@ -697,7 +703,7 @@ impl FlushWriter<'_> {
         let roots = database.options.domain_storage.parent_roots();
         let head = &head;
         let checkpoint = &coverage;
-        let result = database.db_log.drop_covered(&coverage, roots.as_ref(), database.drop_limit(), |segment, end| async move {
+        let result = database.db_log.drop_covered(&coverage, roots.as_ref(), database.drop_limit().min(ceiling), |segment, end| async move {
             database.write_view().keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
             database.write_view().puncture_segment_records(log, &segment, end, checkpoint).await
         }).await;
