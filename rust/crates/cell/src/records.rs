@@ -25,7 +25,9 @@ use crate::due::{DueKey, DuePurpose, DueSet, ReportApplied, ReportPosition};
 use crate::name::DatabaseName;
 use crate::standing::{SuspensionCut, SuspensionId};
 
+mod names;
 pub mod suspension;
+pub use names::RouteClaim;
 pub use suspension::{
     HeldSuspension, Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord,
     WriterAdmission,

@@ -1,0 +1,192 @@
+//! The name and route transitions every lifecycle act makes (Pass C §3.1): a pool name binds, drops, passes to a
+//! declared loss's successor or moves out, and the cell route follows a pool move. Each is idempotent against the
+//! record it finds, so a retried act finishes what an earlier attempt began.
+
+use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_store::PutOutcome;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+
+use super::{ControlFamily, ControlRecords, NameRecord};
+
+/// Whether binding a name also claims its cell route for the binding pool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RouteClaim {
+    /// A create, fork or attach: the name routes to this pool, claimed for the bound database.
+    Claim,
+    /// A pool move's adopt: the route still names the pool the database left until the move moves it.
+    Keep,
+}
+
+fn name_taken(name: &str) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} is bound to another database"))
+        .with_context("name", name.to_string().into())
+}
+
+impl ControlRecords {
+    /// Records that `db` was bound to `name` in `pool`, so disposal finds every name the database held.
+    pub async fn index_name(&self, cell: &Cell, db: Db, pool: &Pool, name: &str) -> Result<()> {
+        let key = ControlFamily::NameIndex.key(cell.as_str(), &[&db.to_string(), pool.as_str(), name])?;
+        let _ = self.name_indexes().create(&key, &()).await?;
+        Ok(())
+    }
+
+    /// Binds `name` to `db` in `pool`, from absent, `Dropped` or `Moved`; a retry finds it bound. `rtdb/name-taken`
+    /// when another database holds it, it is retiring, or another bind won the put.
+    pub async fn bind_name(&self, cell: &Cell, pool: &Pool, name: &str, db: Db, route: RouteClaim) -> Result<()> {
+        let observed = self.name(pool, name).await?;
+        if observed.as_ref().is_some_and(|observed| matches!(observed.value, NameRecord::Retiring { .. })
+            || observed.value.serving().is_some_and(|bound| bound != db))
+        {
+            return Err(name_taken(name));
+        }
+        self.index_name(cell, db, pool, name).await?;
+        if route == RouteClaim::Claim {
+            self.claim_route_for(cell, name, pool, Some(db), observed.is_none()).await?;
+        }
+        if observed.as_ref().and_then(|observed| observed.value.serving()) != Some(db)
+            && self.put_name(pool, name, observed.as_ref(), &NameRecord::bound(db)).await? == PutOutcome::Conflict
+        {
+            return Err(name_taken(name));
+        }
+        if route == RouteClaim::Claim {
+            self.claim_route_for(cell, name, pool, Some(db), false).await?;
+        }
+        Ok(())
+    }
+
+    /// `Bound{db} → Dropped{db}`, if `name` still binds `db` in `pool`.
+    pub async fn drop_name(&self, pool: &Pool, name: &str, db: Db) -> Result<()> {
+        if let Some(observed) = self.name(pool, name).await?
+            && observed.value.serving() == Some(db)
+        {
+            self.put_name(pool, name, Some(&observed), &NameRecord::Dropped { db }).await?;
+        }
+        Ok(())
+    }
+
+    /// `Bound{lost} → Bound{successor}`: a declared loss's name passes to its successor once the loss is sealed. A
+    /// name that binds anything else is left as it is.
+    pub async fn succeed_name(&self, cell: &Cell, pool: &Pool, name: &str, lost: Db, successor: Db) -> Result<()> {
+        let observed = self.name(pool, name).await?;
+        if observed.as_ref().and_then(|observed| observed.value.serving()) == Some(lost) {
+            self.index_name(cell, successor, pool, name).await?;
+            self.put_name(pool, name, observed.as_ref(), &NameRecord::bound(successor)).await?;
+        }
+        Ok(())
+    }
+
+    /// `Bound{db} → Moved{db, to}` in `pool`, the pool a move left, once the route names `to`.
+    pub async fn mark_name_moved(&self, pool: &Pool, name: &str, to: &Pool) -> Result<()> {
+        if let Some(observed) = self.name(pool, name).await?
+            && let Some(db) = observed.value.serving()
+        {
+            self.put_name(pool, name, Some(&observed), &NameRecord::Moved { db, pool: to.clone() }).await?;
+        }
+        Ok(())
+    }
+
+    /// Moves `name`'s route from `from` to `to` once `to`'s name binds `db`; a retry finds it moved.
+    pub async fn move_route(&self, cell: &Cell, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<()> {
+        let Some(route) = self.read_route(cell, name).await? else {
+            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} has no route")));
+        };
+        if self.name(to, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name} does not bind {db} in {to}")));
+        }
+        if route.value.pool == *to {
+            return Ok(());
+        }
+        if route.value.pool != *from {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/move",
+                format!("{name} routes to {}, not {from}", route.value.pool),
+            ));
+        }
+        match self.put_route(cell, name, Some(&route.tag), to).await? {
+            PutOutcome::Applied(_) => Ok(()),
+            PutOutcome::Conflict => Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/lifecycle-conflict",
+                format!("{name}'s route moved; retry"),
+            )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rtdb_store::memory::MemoryStore;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn records() -> (ControlRecords, Cell, Pool) {
+        (ControlRecords::new(Arc::new(MemoryStore::default())), Cell::new("c1"), Pool::new("p1"))
+    }
+
+    #[tokio::test]
+    async fn a_bind_claims_the_route_indexes_the_name_and_a_retry_finds_it_bound() {
+        let (records, cell, pool) = records();
+        let db = Db(Uuid::from_u128(1));
+        records.bind_name(&cell, &pool, "orders", db, RouteClaim::Claim).await.unwrap();
+        records.bind_name(&cell, &pool, "orders", db, RouteClaim::Claim).await.unwrap();
+        assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(db));
+        let route = records.read_route(&cell, "orders").await.unwrap().unwrap().value;
+        assert_eq!((route.pool, route.claimant), (pool.clone(), Some(db)));
+        let index = ControlFamily::NameIndex.key("c1", &[&db.to_string(), "p1", "orders"]).unwrap();
+        assert!(records.name_indexes().read(&index).await.unwrap().is_some());
+
+        let other = Db(Uuid::from_u128(2));
+        let taken = records.bind_name(&cell, &pool, "orders", other, RouteClaim::Claim).await.unwrap_err();
+        assert_eq!(taken.code, "rtdb/name-taken");
+    }
+
+    #[tokio::test]
+    async fn an_adopt_binds_without_claiming_the_route() {
+        let (records, cell, pool) = records();
+        let db = Db(Uuid::from_u128(3));
+        records.bind_name(&cell, &pool, "orders", db, RouteClaim::Keep).await.unwrap();
+        assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(db));
+        assert!(records.read_route(&cell, "orders").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn drop_and_succession_change_only_a_name_that_still_binds_the_database() {
+        let (records, cell, pool) = records();
+        let (lost, successor, other) = (Db(Uuid::from_u128(4)), Db(Uuid::from_u128(5)), Db(Uuid::from_u128(6)));
+        records.bind_name(&cell, &pool, "orders", lost, RouteClaim::Claim).await.unwrap();
+        records.drop_name(&pool, "orders", other).await.unwrap();
+        records.succeed_name(&cell, &pool, "orders", other, successor).await.unwrap();
+        assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(lost));
+
+        records.succeed_name(&cell, &pool, "orders", lost, successor).await.unwrap();
+        records.succeed_name(&cell, &pool, "orders", lost, successor).await.unwrap();
+        assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(successor));
+
+        records.drop_name(&pool, "orders", successor).await.unwrap();
+        records.drop_name(&pool, "orders", successor).await.unwrap();
+        assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value, NameRecord::Dropped { db: successor });
+    }
+
+    #[tokio::test]
+    async fn a_move_routes_to_the_destination_only_once_it_binds_and_then_marks_the_old_name_moved() {
+        let (records, cell, from) = records();
+        let to = Pool::new("p2");
+        let db = Db(Uuid::from_u128(7));
+        records.bind_name(&cell, &from, "orders", db, RouteClaim::Claim).await.unwrap();
+
+        let early = records.move_route(&cell, "orders", &from, &to, db).await.unwrap_err();
+        assert_eq!(early.code, "rtdb.multi/move");
+        records.bind_name(&cell, &to, "orders", db, RouteClaim::Keep).await.unwrap();
+        records.move_route(&cell, "orders", &from, &to, db).await.unwrap();
+        records.move_route(&cell, "orders", &from, &to, db).await.unwrap();
+        assert_eq!(records.read_route(&cell, "orders").await.unwrap().unwrap().value.pool, to);
+
+        records.mark_name_moved(&from, "orders", &to).await.unwrap();
+        records.mark_name_moved(&from, "orders", &to).await.unwrap();
+        assert_eq!(records.name(&from, "orders").await.unwrap().unwrap().value, NameRecord::Moved { db, pool: to });
+    }
+}

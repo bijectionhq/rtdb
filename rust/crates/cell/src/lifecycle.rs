@@ -19,7 +19,7 @@ use std::time::Duration;
 use rtdb_effects::{Monotonic, Tick, WallClock};
 
 use parking_lot::Mutex;
-use crate::records::{HistoryPolicy, NameRecord};
+use crate::records::{HistoryPolicy, NameRecord, RouteClaim};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool, Tagged};
 use crate::registers::Registers;
 use rtdb_store::PutOutcome;
@@ -421,36 +421,13 @@ impl CellLifecycle {
     /// Create-only bind of `name` to `db`, from absent, `Dropped` or `Moved`. `name-taken` when another database holds
     /// it, or another create won the put.
     async fn bind(&self, name: &str, db: Db, claim_route: bool) -> Result<()> {
-        let pool = self.pool();
-        let observed = self.registers.control_records().name(pool, name).await?;
-        if observed.as_ref().is_some_and(|observed| matches!(observed.value, NameRecord::Retiring { .. })
-            || observed.value.serving().is_some_and(|bound| bound != db))
-        {
-            return Err(name_taken(name));
-        }
-        self.registers.index_name(self.cell(), db, pool, name).await?;
-        if claim_route {
-            self.registers.control_records().claim_route_for(self.cell(), name, pool, Some(db), observed.is_none()).await?;
-        }
-        if observed.as_ref().and_then(|observed| observed.value.serving()) != Some(db)
-            && self.registers.control_records().put_name(pool, name, observed.as_ref(), &NameRecord::bound(db)).await? == PutOutcome::Conflict
-        {
-            return Err(name_taken(name));
-        }
-        if claim_route {
-            self.registers.control_records().claim_route_for(self.cell(), name, pool, Some(db), false).await?;
-        }
-        Ok(())
+        let route = if claim_route { RouteClaim::Claim } else { RouteClaim::Keep };
+        self.registers.control_records().bind_name(self.cell(), self.pool(), name, db, route).await
     }
 
     /// `Bound{db} → Dropped{db}`, if `name` still binds `db`.
     async fn unbind(&self, name: &str, db: Db) -> Result<()> {
-        if let Some(observed) = self.registers.control_records().name(&self.options.pool, name).await?
-            && observed.value.serving() == Some(db)
-        {
-            self.registers.control_records().put_name(&self.options.pool, name, Some(&observed), &NameRecord::Dropped { db }).await?;
-        }
-        Ok(())
+        self.registers.control_records().drop_name(&self.options.pool, name, db).await
     }
 
     /// A planned create's or fork's earlier attempt that finished: `Created` when `name` binds `db` already.
@@ -1001,7 +978,7 @@ impl CellLifecycle {
     }
 
     async fn seal_loss_at(&self, name: &str, evidence: &LossEvidence, successor: Db, deadline: Tick) -> Result<Outcome> {
-        let (db, observed) = match self.bound(name).await? {
+        let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
@@ -1014,8 +991,7 @@ impl CellLifecycle {
         let (segment, genesis) = match decide::loss(name, db, current.value.clone(), successor, evidence) {
             Loss::Declare { segment, genesis } => (segment, genesis),
             Loss::Declared => {
-                self.registers.index_name(self.cell(), successor, self.pool(), name).await?;
-                self.registers.control_records().put_name(&self.options.pool, name, Some(&observed), &NameRecord::bound(successor)).await?;
+                self.registers.control_records().succeed_name(self.cell(), self.pool(), name, db, successor).await?;
                 return Ok(Outcome::Created { db: successor });
             }
             Loss::SealedOnward => {
@@ -1053,11 +1029,7 @@ impl CellLifecycle {
         }
         self.drop_writer(db).await;
         // Step 4.
-        let observed = self.registers.control_records().name(&self.options.pool, name).await?;
-        if observed.as_ref().and_then(|observed| observed.value.serving()) == Some(db) {
-            self.registers.index_name(self.cell(), successor, self.pool(), name).await?;
-            self.registers.control_records().put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(successor)).await?;
-        }
+        self.registers.control_records().succeed_name(self.cell(), self.pool(), name, db, successor).await?;
         self.clear_fork_timer(successor).await;
         Ok(Outcome::Created { db: successor })
     }
@@ -1123,7 +1095,3 @@ fn unknown(name: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} does not exist"))
 }
 
-fn name_taken(name: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} is bound to another database"))
-        .with_context("name", name.to_string().into())
-}

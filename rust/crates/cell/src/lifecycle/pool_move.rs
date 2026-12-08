@@ -1,7 +1,6 @@
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_store::register::{Db, Pool};
 use crate::due_queue::{DueKind, DueMarker};
-use crate::records::NameRecord;
 use rtdb_log::{deadline::RowDeadlineHead, log_error, restorable_floor::RestorableFloor, scoped_head::RecordedCut, write_error};
 use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, Result};
@@ -129,11 +128,7 @@ impl CellLifecycle {
 
     /// Pool move, in `A` (step 6, after control moved the route): `Bound{db} → Moved{B}`.
     pub async fn mark_moved(&self, name: &str, to: &Pool) -> Result<Outcome> {
-        if let Some(observed) = self.registers.control_records().name(&self.options.pool, name).await?
-            && let Some(db) = observed.value.serving()
-        {
-            self.registers.control_records().put_name(&self.options.pool, name, Some(&observed), &NameRecord::Moved { db, pool: to.clone() }).await?;
-        }
+        self.registers.control_records().mark_name_moved(&self.options.pool, name, to).await?;
         Ok(Outcome::Done)
     }
 }

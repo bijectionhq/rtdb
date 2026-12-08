@@ -75,7 +75,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         objects.put_if(&key, vec![1_u8], Condition::Absent).await.unwrap();
     }
     for location in [&former, &pool] {
-        registers.index_name(&cell, db, location, name).await.unwrap();
+        registers.control_records().index_name(&cell, db, location, name).await.unwrap();
         registers.control_records().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
         registers.control_records().put_fork_disposition(location, db, None, &ForkDisposition::Attached {
             binding: ForkName { name: name.into(), principals: BTreeSet::from(["user".into()]) }, writer_epoch: 1,

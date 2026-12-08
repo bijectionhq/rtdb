@@ -237,15 +237,6 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
 const REGISTER_DISPOSAL_PAGE_SIZE: usize = 128;
 
 impl Registers {
-    pub(crate) async fn index_name(&self, cell: &Cell, db: Db, pool: &Pool, name: &str) -> Result<()> {
-        let key = crate::records::ControlFamily::NameIndex.key(
-            cell.as_str(),
-            &[&db.to_string(), pool.as_str(), name],
-        )?;
-        let _ = self.control_records().name_indexes().create(&key, &()).await?;
-        Ok(())
-    }
-
     pub(crate) async fn fire_register_disposal(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<()> {
         let marker = DueMarker::parse(key)?;
         let db = marker.db().filter(|_| marker.kind == DueKind::RegisterDisposal && marker.pool == *pool)
@@ -348,7 +339,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     let next = Db(uuid::Uuid::from_u128(2));
     let name = "orders";
     let records = node.control_records();
-    node.index_name(&cell, db, &pool, name).await.unwrap();
+    records.index_name(&cell, db, &pool, name).await.unwrap();
     records.claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
     records.create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();

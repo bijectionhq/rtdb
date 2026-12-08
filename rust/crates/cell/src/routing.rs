@@ -347,44 +347,7 @@ impl RouteControl {
     }
 
     async fn move_route(&self, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<()> {
-        let records = self.registers.control_records();
-        let Some(route) = records.read_route(&self.cell, name).await? else {
-            return Err(Anomaly::new(
-                AnomalyCategory::NotFound,
-                "rtdb.multi/unknown-name",
-                format!("{name} has no route"),
-            ));
-        };
-        if records
-            .name(to, name)
-            .await?
-            .and_then(|observed| observed.value.serving())
-            != Some(db)
-        {
-            return Err(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.multi/move",
-                format!("{name} does not bind {db} in {to}"),
-            ));
-        }
-        if route.value.pool == *to {
-            return Ok(());
-        }
-        if route.value.pool != *from {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/move",
-                format!("{name} routes to {}, not {from}", route.value.pool),
-            ));
-        }
-        match records.put_route(&self.cell, name, Some(&route.tag), to).await? {
-            PutOutcome::Applied(_) => Ok(()),
-            PutOutcome::Conflict => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/lifecycle-conflict",
-                format!("{name}'s route moved; retry"),
-            )),
-        }
+        self.registers.control_records().move_route(&self.cell, name, from, to, db).await
     }
 
     pub async fn route_record(&self, name: &str) -> Result<Tagged<RouteRecord>> {
