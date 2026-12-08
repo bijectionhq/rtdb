@@ -59,10 +59,10 @@ use rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, error::
 use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_operators::expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{ScanFragment, ScanPart, ScanParts};
 use rtdb_query_operators::{Admission, Predicates};
-use crate::{DatabaseSnapshot, QueryContext, accelerate::ExecutionConstants, context::Execution, invalid};
+use crate::{DatabaseSnapshot, QueryContext, context::Execution, invalid};
 
 #[cfg(test)]
-use crate::accelerate::{SearchQueries, verifier::ScanVerifier};
+use crate::accelerate::verifier::ScanVerifier;
 
 pub(crate) async fn primary_point_events(
     request: &crate::accelerate::ScanRequest<'_>, slug: &TableSlug, trie: &CatalogTrie, keys: Option<IidScope<'_>>, max_rows: usize,
@@ -1355,8 +1355,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             reject_data_head: true, reads: Default::default() });
         let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20, rtdb_effects::system::monotonic()));
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let constants = ExecutionConstants { execution: &execution, search_queries: &SearchQueries::default() };
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants: &constants, pushdowns: None,
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None,
             partition: &snapshot, storage: &storage, observation: execution.scan_observation() };
         let at = Interval::at(Timestamp(150)).unwrap();
         let keys = [events[1].iid].into();
@@ -1391,8 +1390,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             reject_data_head: true, reads: Default::default() });
         let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20, rtdb_effects::system::monotonic()));
         let (scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let constants = ExecutionConstants { execution: &execution, search_queries: &SearchQueries::default() };
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants: &constants, pushdowns: None,
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None,
             partition: &snapshot, storage: &storage, observation: execution.scan_observation() };
         let at = Interval::at(Timestamp(150)).unwrap();
         let keys = [events[1].iid].into();
@@ -1517,9 +1515,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store.clone(), 8 << 20, rtdb_effects::system::monotonic()));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let search_queries = SearchQueries::default();
-        let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants, pushdowns: None, partition: &snapshot,
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
         let point = Interval::at(Timestamp(150)).unwrap();
         let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
@@ -1614,9 +1610,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
         let snapshot = state.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let search_queries = SearchQueries::default();
-        let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants, pushdowns: None, partition: &snapshot,
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
         let point = Interval::at(Timestamp(150)).unwrap();
         let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
@@ -1672,9 +1666,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
         let snapshot = state.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let search_queries = SearchQueries::default();
-        let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants, pushdowns: None, partition: &snapshot,
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
         let point = Interval::at(Timestamp(190)).unwrap();
         let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
@@ -1722,9 +1714,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         for read_ahead in [false, true] {
             let storage = Arc::new(BufferPool::new(store.clone(), 16 << 20, rtdb_effects::system::monotonic()));
             let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table.clone(), storage.clone());
-            let search_queries = SearchQueries::default();
-            let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
-            let verifier = ScanVerifier { scan: &scan, execution: &execution, constants, pushdowns: None, partition: &snapshot,
+            let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
                 storage: &storage, observation: execution.scan_observation() };
             let point = Interval::at(Timestamp(150)).unwrap();
             let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
@@ -1762,9 +1752,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let search_queries = SearchQueries::default();
-        let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants, pushdowns: None, partition: &snapshot,
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
         let point = Interval::at(Timestamp(150)).unwrap();
         let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
@@ -1784,9 +1772,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let search_queries = SearchQueries::default();
-        let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants, pushdowns: None, partition: &snapshot,
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
         let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL }, memory: &memory,
@@ -1836,9 +1822,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let snapshot = state.value().snapshot();
         let live_trie = snapshot.trie_catalog().trie(&table, &trie).unwrap();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-        let search_queries = SearchQueries::default();
-        let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
-        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants, pushdowns: None, partition: &snapshot,
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
             storage: &storage, observation: execution.scan_observation() };
         let request = crate::accelerate::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL }, memory: &memory,

@@ -6,21 +6,15 @@ use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::RowSource;
-use rtdb_query_scan::{ConstantEvaluator, PreparedSearchQuery};
-use rtdb_plan::{Expr, Scan, Schema};
+use rtdb_plan::Scan;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{time::{EventHeader, EventOrigin, RowVersion, TemporalBounds}, id::Iid, error::Result, value::Value};
+use rtdb_value::{time::{EventHeader, EventOrigin, RowVersion, TemporalBounds}, id::Iid, error::Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::context::Execution;
-
-#[derive(Default)]
-pub(crate) struct SearchQueries(async_lock::Mutex<Vec<((Expr, rtdb_text::Analyzer), Option<Arc<PreparedSearchQuery>>)>>);
 
 /// One partition's scan as the host's intrinsic entity-history point read sees it before it opens.
 #[derive(Clone, Copy)]
@@ -106,33 +100,6 @@ fn resolve_located_point_in<W: Copy>(mut history: BTreeMap<Iid, Vec<LocatedHisto
         }
     }
     Ok(Some(visible))
-}
-
-pub(crate) struct ExecutionConstants<'a> {
-    pub(crate) execution: &'a Execution,
-    pub(crate) search_queries: &'a SearchQueries,
-}
-
-#[async_trait]
-impl ConstantEvaluator for ExecutionConstants<'_> {
-    async fn constant(&self, expression: &Expr) -> Result<Option<Value>> {
-        if !matches!(expression, Expr::Literal(_) | Expr::Parameter { .. }) { return Ok(None); }
-        let scope = self.execution.scope()?;
-        Ok(Some(self.execution.evaluate(&scope, expression, &Schema::default(), &[]).await?))
-    }
-
-    async fn search_query(&self, expression: &Expr, analyzer: rtdb_text::Analyzer) -> Result<Option<Arc<PreparedSearchQuery>>> {
-        let mut queries = self.search_queries.0.lock().await;
-        if let Some((_, query)) = queries.iter().find(|((bound, prepared), _)| bound == expression && *prepared == analyzer) {
-            return Ok(query.clone());
-        }
-        let query = match self.constant(expression).await? {
-            Some(Value::Utf8(text)) => Some(Arc::new(PreparedSearchQuery::new(text, analyzer))),
-            _ => None,
-        };
-        queries.push(((expression.clone(), analyzer), query.clone()));
-        Ok(query)
-    }
 }
 
 #[cfg(test)]

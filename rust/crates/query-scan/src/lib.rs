@@ -11,7 +11,7 @@ pub use observation::{DiscardingScanObservation, JoinFilterBuild, JoinFilterHead
 pub use heap_key::{Head, OrderedHead};
 pub use scan_tasks::{PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub use page_metadata::{PageTest, may_satisfy_not_null, page_temporal, summarize_headers};
-pub use projection::{gather, gather_with_funded_columns, history_column, resolved_match_column, resolved_text};
+pub use projection::{gather, gather_with_funded_columns, history_column, resolved_text};
 
 mod source;
 pub use source::{POINT_READ_AHEAD_WORKSPACE, PointEvent, PointPages, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
@@ -25,17 +25,15 @@ mod iid_path;
 pub use iid_path::file_iid_range;
 
 mod candidates;
-mod matches;
 
 pub use candidates::{CandidateIids, IidScope, OrderedIidBuffer};
-pub use matches::{ConstantEvaluator, FileMatches, MatchAnswers, PreparedSearchQuery};
 
 pub mod visibility;
 pub use visibility::{ReaderScope, RowVisibility};
 
 mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanPolicy,
-    ScanMatch, point_resolver};
+    point_resolver};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())

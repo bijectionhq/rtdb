@@ -281,44 +281,6 @@ fn prepare_with(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>>
     prune(relation, &required, ids)
 }
 
-/// Rewrites each `match(column, query)` of the scan's predicates whose query is constant into a column the scan evaluates itself (fts.allium: MatchEvaluatedByTheScan).
-/// Inspection and system tables are not read by the scan that evaluates such columns, so their MATCHes stay predicates.
-/// Returns whether it added any.
-fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids) -> Result<bool> {
-    if !scan.table.source().is_stored() { return Ok(false); }
-    let mut added = Vec::new();
-    let mut failure = None;
-    for predicate in &mut scan.predicates {
-        predicate.rewrite(&mut |expression| {
-            let Expr::Call { dispatch, args, .. } = expression else { return };
-            let id_fn = dispatch.scalar_id();
-            let ([Expr::Column { id, .. }, query, ..], true) = (args.as_slice(), id_fn == crate::ScalarId::Match) else { return };
-            if !matches!(query, Expr::Literal(_) | Expr::Parameter { .. }) { return; }
-            let Ok(analyzer) = crate::call_analyzer(id_fn, args) else { return };
-            let Some(column) = scan.columns.iter().find(|field| field.id == *id).map(|field| field.name.clone()) else { return };
-            let id = match ids.next() { Ok(id) => id, Err(error) => { failure = Some(error); return; } };
-            let data_type = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool).maybe();
-            added.push((crate::Field { id, name: format!("match({column})"), qualifier: None, qualified_only: true, unnamed: true, data_type: data_type.clone() },
-                crate::ScanMatch { id, column, query: query.clone(), analyzer }));
-            *expression = Expr::Column { id, data_type };
-        });
-    }
-    if let Some(error) = failure { return Err(error); }
-    let any = !added.is_empty();
-    if let Some(matches) = scan.access.matches_mut() {
-        for (field, evaluated) in added { scan.columns.push(field); matches.push(evaluated); }
-    }
-    Ok(any)
-}
-
-/// A projection of the scan's columns other than the MATCHes it evaluates for its own predicates, so that nothing above sees more fields than before the rewrite.
-fn without_matches(scan: Arc<Relation>) -> Result<Arc<Relation>> {
-    let RelationNode::Scan(inner) = scan.node() else { return Ok(scan) };
-    let kept = inner.columns.iter().filter(|field| !inner.access.matches().iter().any(|evaluated| evaluated.id == field.id))
-        .map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
-    Ok(Arc::new(scan.project(kept)?))
-}
-
 /// Prunes the scan a predicate was pushed into, through the nodes `select` pushes through, so that a column only a pushed MATCH read goes.
 fn prune_pushed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids) -> Result<Arc<Relation>> {
     let node = match relation.node() {
@@ -384,13 +346,10 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
         }
         RelationNode::Scan(scan) => {
             let mut scan = scan.clone();
-            let evaluated = evaluate_matches(&mut scan, ids)?;
             let mut columns = required.clone(); for predicate in &scan.predicates { columns.extend(predicate.referenced_columns()); }
             scan.columns.retain(|field| columns.contains(&field.id));
             scan.nullness.retain(|id| columns.contains(id));
-            if let Some(matches) = scan.access.matches_mut() { matches.retain(|evaluated| columns.contains(&evaluated.id)); }
-            let scan = Arc::new(Relation::scan(scan)?);
-            if evaluated { without_matches(scan) } else { Ok(scan) }
+            Ok(Arc::new(Relation::scan(scan)?))
         }
         // An opened VALUES table evaluates every cell, including fields discarded by a parent projection.
         RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } => Ok(relation),
@@ -1310,22 +1269,19 @@ mod tests {
     }
 
     #[test]
-    fn a_match_pushed_into_a_scan_is_evaluated_there_and_its_column_read_only_if_needed() {
+    fn a_match_pushed_into_a_scan_stays_a_row_local_predicate_over_its_column() {
         use crate::{NamedExpr, UnaryOp};
         let id = field(0);
         let body = Field { name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(), ..field(1) };
         let matching = Expr::call(crate::ScalarId::Match, vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))]).unwrap();
-        for (projected, reads_body) in [(vec![id.clone()], false), (vec![id.clone(), body.clone()], true)] {
+        for projected in [vec![id.clone()], vec![id.clone(), body.clone()]] {
             let filtered = Arc::new(base_scan(vec![id.clone(), body.clone()]).filter(Expr::unary(UnaryOp::Not, matching.clone())).unwrap());
             let output: Vec<_> = projected.iter().map(|field| NamedExpr { field: Field { id: ColumnId(field.id.0 + 10), ..field.clone() }, expr: field.expression() }).collect();
             let prepared = prepare(Arc::new(filtered.project(output).unwrap())).unwrap();
             let RelationNode::Project { input, .. } = prepared.node() else { panic!("Expected the projection") };
             let RelationNode::Scan(scan) = input.node() else { panic!("Expected the filter in the scan, not {:?}", input.node()) };
-            let [evaluated] = scan.access.matches() else { panic!("Expected one evaluated match: {:?}", scan.access.matches()) };
-            assert_eq!((evaluated.column.as_str(), &evaluated.query), ("body", &Expr::Literal(Value::Utf8("overdue".into()))));
-            assert!(evaluated.id.0 > 1 && projected.iter().all(|field| field.id.0 + 10 != evaluated.id.0), "a fresh column id");
-            assert_eq!(scan.predicates, [Expr::unary(UnaryOp::Not, Expr::Column { id: evaluated.id, data_type: LogicalType::Scalar(ScalarType::Bool).maybe() })]);
-            assert_eq!(scan.columns.iter().any(|field| field.id == body.id), reads_body, "{projected:?}");
+            assert_eq!(scan.predicates, [Expr::unary(UnaryOp::Not, matching.clone())], "MATCH is an ordinary row-local scalar (pass K K-14)");
+            assert!(scan.columns.iter().any(|field| field.id == body.id), "the predicate reads its column: {projected:?}");
         }
     }
 
@@ -1346,7 +1302,6 @@ mod tests {
         let input = Arc::new(Arc::new(Relation::scan(scan).unwrap()).filter(predicate.clone()).unwrap());
         let prepared = super::prepare(input, true).unwrap();
         let RelationNode::Scan(scan) = prepared.node() else { panic!("Expected a scan") };
-        assert!(scan.access.matches().is_empty());
         assert_eq!(scan.predicates, [matching]);
     }
 

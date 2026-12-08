@@ -16,11 +16,11 @@ use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch,
 use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_columnar::object_keys::TrieKey;
 
-use crate::{invalid, CandidateIids, Head, JoinFilterHeaders, JoinFilterObservation, MatchAnswers,
+use crate::{invalid, CandidateIids, Head, JoinFilterHeaders, JoinFilterObservation,
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, ReaderScope, RowVisibility,
     SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanPage, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
     file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
-    observation::visit_arrow_buffers, page_temporal, resolved_match_column, summarize_headers};
+    observation::visit_arrow_buffers, page_temporal, summarize_headers};
 
 const SCAN_BATCH_PAGES: usize = 4;
 
@@ -214,11 +214,6 @@ fn skip_entity(mut next: Option<Head>, heads: &mut BinaryHeap<Head>, active: &[&
     Ok(next)
 }
 
-pub struct ScanMatch {
-    pub query: Option<Arc<rtdb_text::Query>>,
-    pub files: Option<MatchAnswers>,
-}
-
 pub struct ResolvedScanTask {
     pub selected: Vec<usize>,
     pub groups: Vec<Vec<ResolvedRow<(u32, u32)>>>,
@@ -260,7 +255,6 @@ impl<F: PartitionFilter> FilteredScan<F> {
             };
             while let Some(rows) = task.groups.get_mut(group) {
                 let mut rows = std::mem::take(rows);
-                let page = task.selected[group];
                 group += 1;
                 if rows.is_empty() { continue; }
                 let filter = &self.filter;
@@ -290,7 +284,7 @@ impl<F: PartitionFilter> FilteredScan<F> {
                 };
                 drop(selection);
                 scan.materialize_output(&rows, &mut task).await?;
-                let output = scan.gather_group(page, &rows, &task.batches, true,
+                let output = scan.gather_group(&rows, &task.batches, true,
                     predicate_page.as_ref().map(|input| (filter.schema(), input))).await?;
                 self.pending = Some((task, group));
                 return Ok(Some(output));
@@ -332,25 +326,17 @@ pub struct PartitionScan<W: ScanEvaluator> {
     observation: Arc<dyn ScanObservation>,
     join_filter: Option<Arc<dyn JoinFilterObservation>>,
     read_any_rows: bool,
-    /// Parallel to the scan's matches: the query (`None` where it is null, so MATCH is too), and an accelerator's answers for some of the partition's data files.
-    matches: Vec<ScanMatch>,
     candidate_iids: Option<CandidateIids>,
-    /// Parallel to the scan's columns: the match each evaluates, if any.
-    slots: Vec<Option<usize>>,
 }
 
 impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn new(read: PartitionRead<W>, observation: Arc<dyn ScanObservation>) -> Self {
-        let slots = vec![None; read.scan.columns.len()];
         let visibility = RowVisibility::for_partition(&read.snapshot, &read.scan.table.name.table, &read.scope);
-        Self { read, visibility, matches: Vec::new(), candidate_iids: None, slots, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
+        Self { read, visibility, candidate_iids: None, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter: None, read_any_rows: false }
     }
-    pub fn projected(mut self, matches: Vec<ScanMatch>,
-        candidates: Option<CandidateIids>, slots: Vec<Option<usize>>, join_filter: Option<Arc<dyn JoinFilterObservation>>) -> Self {
-        self.matches = matches;
+    pub fn projected(mut self, candidates: Option<CandidateIids>, join_filter: Option<Arc<dyn JoinFilterObservation>>) -> Self {
         self.candidate_iids = candidates;
-        self.slots = slots;
         self.join_filter = join_filter;
         self
     }
@@ -378,7 +364,6 @@ impl<W: ScanEvaluator> BatchCursor for PartitionScan<W> {
 
 fn scan_put_columns(scan: &Scan, label_column: Option<&str>) -> Vec<String> {
     scan.columns.iter().map(|field| &field.name)
-        .chain(scan.access.matches().iter().map(|matched| &matched.column))
         .cloned()
         .chain(label_column.map(str::to_owned))
         .collect()
@@ -713,7 +698,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 let context = &self.read.evaluator;
                 let scan = &self.read.scan;
                 let columns = scan_put_columns(scan, self.visibility.label_column());
-                let filter = filter.filter(|_| scan.access.matches().is_empty() && !self.visibility.is_governed());
+                let filter = filter.filter(|_| !self.visibility.is_governed());
                 let decoded = self.files.entries[*file].decode(RangePageRead {
                     page: *page_index, columns, filter, wire, memory: context.memory(),
                 }).await?;
@@ -1012,9 +997,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     async fn buffer_task(&mut self, task: ResolvedScanTask) -> Result<()> {
-        let ResolvedScanTask { selected, groups, batches, reservation, .. } = task;
-        for (group, rows) in groups.iter().enumerate().filter(|(_, rows)| !rows.is_empty()) {
-            let output = self.gather_group(selected[group], rows, &batches, false, None).await?;
+        let ResolvedScanTask { groups, batches, reservation, .. } = task;
+        for rows in groups.iter().filter(|rows| !rows.is_empty()) {
+            let output = self.gather_group(rows, &batches, false, None).await?;
             self.output.push_back(output);
         }
         self.output_reservation = Some(reservation);
@@ -1048,11 +1033,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(())
     }
 
-    async fn gather_group(&mut self, page: usize, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
+    async fn gather_group(&mut self, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
         filtered: bool, predicate_page: Option<(&Schema, &ColumnBatch)>,
     ) -> Result<ColumnBatch> {
         let evidence = self.read.policy.range_event_positions;
-        let page = &self.pages.entries[page].source;
         let memory = self.read.evaluator.memory();
         let output = gather_with_funded_columns(rows, batches, &self.read.scan.columns, memory, |position| {
             let field = &self.read.scan.columns[position];
@@ -1069,9 +1053,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             }
             if let Some((column, charge)) = history_column(&field.name, rows, batches, evidence, memory)? {
                 return Ok(Some((column, Some(charge))));
-            }
-            if let Some(slot) = self.slots[position] {
-                return self.match_column(slot, page, rows, batches).map(|column| Some((column, None)));
             }
             if let Some((schema, input)) = predicate_page
                 && let Some(index) = schema.position(field.id)
@@ -1112,17 +1093,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             });
         }
         Ok(output)
-    }
-
-    fn match_column(&self, evaluated: usize, source: &PageSource, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<rtdb_columnar::Column> {
-        let ScanMatch { query, files } = &self.matches[evaluated];
-        let page_answers = match (files, source) {
-            (Some(answers), PageSource::File { file, page, .. }) => answers.file(self.files.entries[*file].key()).map(|matches| (matches, *page)),
-            _ => None,
-        };
-        resolved_match_column(&self.read.scan.access.matches()[evaluated].column, query.as_deref(), rows, batches, self.read.evaluator.memory(), |_, row, _| {
-            page_answers.and_then(|(matches, page)| matches.value(page, row.source.1 as usize).ok())
-        })
     }
 }
 

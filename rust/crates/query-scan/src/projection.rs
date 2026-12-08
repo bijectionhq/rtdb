@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use arrow_array::{Array, StructArray, UnionArray, builder::{BinaryBuilder, BooleanBuilder}};
+use arrow_array::{Array, StructArray, UnionArray, builder::BinaryBuilder};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::from_field;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -160,36 +160,6 @@ fn history_vector<A: Array + 'static>(name: &str, len: usize, cell_bytes: usize,
     let lease = Arc::get_mut(&mut charge).expect("The history column owns its reservation");
     if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
     Ok((Column::Arrow { array, field, logical: Some(logical) }, charge))
-}
-
-pub fn resolved_match_column(name: &str, query: Option<&rtdb_text::Query>,
-    rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], memory: &Arc<MemoryBudget>,
-    answer: impl Fn(usize, &ResolvedRow<(u32, u32)>, &rtdb_text::Query) -> Option<Option<bool>>) -> Result<rtdb_columnar::Column> {
-    let mut values = BooleanBuilder::with_capacity(rows.len());
-    for (index, row) in rows.iter().enumerate() {
-        let Some(query) = query else {
-            values.append_null();
-            continue;
-        };
-        if let Some(value) = answer(index, row, query) {
-            values.append_option(value);
-            continue;
-        }
-        let text = resolved_text(name, row, batches)?;
-        values.append_option(match text {
-            PutText::Missing => None,
-            PutText::Other => Some(false),
-            PutText::Utf8(text) => {
-                let _tokens = memory.reserve(256usize.saturating_add(text.len().saturating_mul(32)))?;
-                Some(query.matches_text(text))
-            }
-        });
-    }
-    Ok(rtdb_columnar::Column::Arrow {
-        array: Arc::new(values.finish()),
-        field: Arc::new(arrow_schema::Field::new(name, DataType::Boolean, true)),
-        logical: Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool).maybe()),
-    })
 }
 
 pub fn resolved_text<'a>(name: &str, row: &ResolvedRow<(u32, u32)>, batches: &'a [Arc<IndexBatch>]) -> Result<PutText<'a>> {

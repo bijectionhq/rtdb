@@ -153,7 +153,6 @@ pub fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafSt
     let Expr::Column { id, .. } = expr.as_ref() else {
         return true;
     };
-    if scan.access.matches().iter().any(|evaluated| evaluated.id == *id) { return true; }
     let mut fields = scan.columns.iter().filter(|field| field.id == *id);
     let (Some(field), None) = (fields.next(), fields.next()) else {
         return true;

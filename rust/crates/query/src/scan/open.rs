@@ -7,11 +7,11 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{ClaimShape, Scan, ScanPath};
 use rtdb_columnar::ColumnBatch;
 use rtdb_query_operators::join_filters::Pushdowns;
-use rtdb_query_scan::{BoundMerge, CandidateIids, ConstantEvaluator, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, PreparedSearchQuery, ScanFragment, ScanMatch, ScanObservation, ScanPart, ScanParts, basis::bounds};
+use rtdb_query_scan::{BoundMerge, CandidateIids, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds};
 use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound}, time::TemporalBounds};
 
 use crate::{Decline, DeclinePolicy, IndexAnswer, OrderedEntry, OrderedStream, PartitionReadContext, PartitionRoute, ReadOutcome,
-    accelerate::{ExecutionConstants, SearchQueries,
+    accelerate::{
     access_path::{AccessPathSelection, PrimaryAccess},
     point_read::{PointOutcome, PointRead}, verifier::ScanVerifier}, context::Execution, invalid};
 
@@ -20,38 +20,23 @@ use super::{PushdownFilters, ScanCursor, admission::{IidAdmission, ScanAdmission
 const ORDERED_HEAD_WINDOW: usize = 64;
 
 #[derive(Clone)]
-struct ScanProjection {
-    queries: Vec<Option<Arc<PreparedSearchQuery>>>,
-    slots: Vec<Option<usize>>,
-}
+struct ScanProjection;
 
 impl ScanProjection {
-    async fn prepare(scan: &Scan, constants: &ExecutionConstants<'_>) -> Result<Self> {
-        let mut queries = Vec::with_capacity(scan.access.matches().len());
-        for evaluated in scan.access.matches() {
-            queries.push(constants.search_query(&evaluated.query, evaluated.analyzer).await?);
-        }
-        let slots = scan.columns.iter().map(|field| scan.access.matches().iter().position(|evaluated| evaluated.id == field.id)).collect();
-        Ok(Self { queries, slots })
-    }
 
     fn primary(&self, iids: IidAdmission<'_>) -> PrimaryAccess {
         self.primary_candidates(iids.candidates().cloned())
     }
 
     fn primary_candidates(&self, candidate_iids: Option<CandidateIids>) -> PrimaryAccess {
-        let matches = self.queries.iter().map(|query| ScanMatch {
-            query: query.as_deref().map(PreparedSearchQuery::parsed), files: None,
-        }).collect();
-        PrimaryAccess { candidate_iids, matches }
+        PrimaryAccess { candidate_iids }
     }
 
     fn open(
         &self, read: PartitionRead<Execution>, access: PrimaryAccess,
         observation: Arc<dyn ScanObservation>, join_filter: Option<Arc<dyn JoinFilterObservation>>,
     ) -> PartitionScan<Execution> {
-        PartitionScan::new(read, observation).projected(
-            access.matches, access.candidate_iids, self.slots.clone(), join_filter)
+        PartitionScan::new(read, observation).projected(access.candidate_iids, join_filter)
     }
 }
 
@@ -97,15 +82,13 @@ impl ScanCursor {
             analysis.set_pushdowns(pushdowns, &scan.columns, canonical_entity_iids, &execution.context.memory)?;
         }
         let name = scan.table.name.database.clone();
-        let search_queries = SearchQueries::default();
-        let constants = ExecutionConstants { execution: &execution, search_queries: &search_queries };
-        let projection = ScanProjection::prepare(&scan, &constants).await?;
+        let projection = ScanProjection;
         let governed_scoped = execution.context.reader_scope().is_scoped()
             && database_partitions.iter().any(|snapshot| snapshot.label_column(&scan.table.name.table).is_some());
         let fragmenter = if governed_scoped || !accelerate { None } else { execution.context.catalog.fragmenter.clone() };
         let _verifier_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<ScanVerifier<'_>>()))?;
         let verifiers: Vec<_> = database_partitions.iter().map(|partition| ScanVerifier {
-            scan: &scan, execution: &execution, constants: &constants, pushdowns: pushdowns.clone(), partition, storage, observation: Arc::clone(&observation),
+            scan: &scan, execution: &execution, pushdowns: pushdowns.clone(), partition, storage, observation: Arc::clone(&observation),
         }).collect();
         let active_claim = accelerate
             .then(|| scan.access.claim())
@@ -251,8 +234,7 @@ impl ScanCursor {
                 }
                 OpenedPartition::Primary(primary) => primary,
             };
-            let split_allowed = primary.candidate_iids.is_none() && scan.access.points().is_none()
-                && scan.access.matches().is_empty();
+            let split_allowed = primary.candidate_iids.is_none() && scan.access.points().is_none();
             let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds, &primary,
                 pushdowns.clone(), canonical_entity_iids)?;
             read.confined = confined;

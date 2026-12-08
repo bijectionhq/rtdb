@@ -1025,7 +1025,6 @@ mod rendering_tests {
             ("public", "docs", ScanAccess::default(), "table-scan"),
             ("public", "docs", ScanAccess::from_points(Some(Default::default())), "points"),
             ("public", "docs", ScanAccess::Full {
-                matches: vec![],
                 claim: Some(crate::AccessClaim {
                     kind: rtdb_format::derived::KindId::literal("search"),
                     declaration_name: "docs_body".into(),

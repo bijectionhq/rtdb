@@ -79,7 +79,6 @@ impl Correlation<'_> {
 fn each_expression(relation: &Relation, f: &mut impl FnMut(&Expr)) {
     for expression in relation.expressions() { f(expression); }
     let RelationNode::Scan(scan) = relation.node() else { return };
-    for evaluated in scan.access.matches() { f(&evaluated.query); }
     if let Some(claim) = scan.access.claim()
         && let crate::ClaimShape::Ordered { order_key, .. } = &claim.shape
     {

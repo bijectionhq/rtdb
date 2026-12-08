@@ -5,18 +5,15 @@ use rtdb_fold_persisted::{catalog::TrieState, snapshot::Snapshot};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::Scan;
-use rtdb_query_scan::{ConstantEvaluator, PointPages, PointRowRead, PreparedSearchQuery, ScanCounts, ScanObservation, gather_with_funded_columns, resolved_match_column};
+use rtdb_query_scan::{PointPages, PointRowRead, ScanCounts, ScanObservation, gather_with_funded_columns};
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, timestamp::Timestamp};
 
 use crate::{context::Execution, invalid};
-
-use super::ExecutionConstants;
 
 /// One partition's scan as its point read resolves and gathers named IIDs through the intrinsic entity history.
 pub(crate) struct ScanVerifier<'a> {
     pub(crate) scan: &'a Scan,
     pub(crate) execution: &'a Execution,
-    pub(crate) constants: &'a ExecutionConstants<'a>,
     pub(crate) pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>,
     pub(crate) partition: &'a Snapshot,
     pub(crate) storage: &'a Arc<BufferPool>,
@@ -54,8 +51,7 @@ impl ScanVerifier<'_> {
             }
         }
         if let Some(point_pages) = point_pages { point_pages.keep_selected(&inputs); }
-        let put_columns: Vec<_> = scan.columns.iter().map(|field| field.name.clone())
-            .chain(scan.access.matches().iter().map(|matched| matched.column.clone())).collect();
+        let put_columns: Vec<_> = scan.columns.iter().map(|field| field.name.clone()).collect();
         let put_columns = put_columns.as_slice();
         let entry = self.partition.table_entry(table);
         let files = futures::stream::iter(inputs).map(|(trie, mut pages)| async move {
@@ -107,17 +103,7 @@ impl ScanVerifier<'_> {
             }
             resolved.push(ResolvedRow { source: (batch, position), valid_time: row.visibility.valid_time, system_time: row.visibility.system_time });
         }
-        let mut matches = BTreeMap::new();
-        for evaluated in scan.access.matches() {
-            let query = self.constants.search_query(&evaluated.query, evaluated.analyzer).await?;
-            matches.insert(evaluated.id, (&evaluated.column, query));
-        }
-        let result = gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |position| {
-            let id = scan.columns[position].id;
-            matches.get(&id).map(|(name, query)| {
-                resolved_match_column(name, query.as_deref().map(PreparedSearchQuery::query), &resolved, &sources, memory, |_, _, _| None).map(|column| (column, None))
-            }).transpose()
-        })?;
+        let result = gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |_| Ok(None))?;
         self.observation.record_scan(ScanCounts {
             pages_used: pages_used as u64,
             rows_read: resolved.len() as u64,

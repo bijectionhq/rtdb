@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_plan::{Scan, ScanPath};
-use rtdb_query_scan::{CandidateIids, ScanMatch};
+use rtdb_query_scan::CandidateIids;
 use rtdb_value::{id::Iid, time::TemporalBounds};
 
 use crate::{CatalogSnapshot, DatabaseSnapshot};
@@ -12,7 +12,6 @@ use super::verifier::ScanVerifier;
 
 pub(crate) struct PrimaryAccess {
     pub(crate) candidate_iids: Option<CandidateIids>,
-    pub(crate) matches: Vec<ScanMatch>,
 }
 
 pub(crate) struct AccessPathSelection<'a> {

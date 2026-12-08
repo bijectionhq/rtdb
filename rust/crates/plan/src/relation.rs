@@ -36,26 +36,24 @@ pub struct Scan {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ScanAccess {
     Full {
-        matches: Vec<ScanMatch>,
         #[serde(default)]
         claim: Option<crate::AccessClaim>,
     },
     Points {
         iids: BTreeSet<Iid>,
-        matches: Vec<ScanMatch>,
         #[serde(default)]
         claim: Option<crate::AccessClaim>,
     },
 }
 
 impl Default for ScanAccess {
-    fn default() -> Self { Self::Full { matches: Vec::new(), claim: None } }
+    fn default() -> Self { Self::Full { claim: None } }
 }
 
 impl ScanAccess {
     pub fn from_points(iids: Option<BTreeSet<Iid>>) -> Self {
         match iids {
-            Some(iids) => Self::Points { iids, matches: Vec::new(), claim: None },
+            Some(iids) => Self::Points { iids, claim: None },
             None => Self::default(),
         }
     }
@@ -70,29 +68,25 @@ impl ScanAccess {
     pub fn restrict(&mut self, iids: BTreeSet<Iid>) {
         match self {
             Self::Points { iids: current, .. } => *current = iids,
-            Self::Full { matches, claim } => *self = Self::Points {
-                iids,
-                matches: std::mem::take(matches),
-                claim: claim.take(),
-            },
+            Self::Full { claim } => *self = Self::Points { iids, claim: claim.take() },
         }
     }
 
     pub fn clear_points(&mut self) {
-        if let Self::Points { matches, claim, .. } = self {
-            *self = Self::Full { matches: std::mem::take(matches), claim: claim.take() };
+        if let Self::Points { claim, .. } = self {
+            *self = Self::Full { claim: claim.take() };
         }
     }
 
     pub fn claim(&self) -> Option<&crate::AccessClaim> {
         match self {
-            Self::Full { claim, .. } | Self::Points { claim, .. } => claim.as_ref(),
+            Self::Full { claim } | Self::Points { claim, .. } => claim.as_ref(),
         }
     }
 
     pub fn claim_mut(&mut self) -> &mut Option<crate::AccessClaim> {
         match self {
-            Self::Full { claim, .. } | Self::Points { claim, .. } => claim,
+            Self::Full { claim } | Self::Points { claim, .. } => claim,
         }
     }
 
@@ -100,33 +94,8 @@ impl ScanAccess {
         *self.claim_mut() = next;
     }
 
-    pub fn matches(&self) -> &[ScanMatch] {
-        match self {
-            Self::Full { matches, .. } | Self::Points { matches, .. } => matches,
-        }
-    }
-
-    pub fn matches_mut(&mut self) -> Option<&mut Vec<ScanMatch>> {
-        match self {
-            Self::Full { matches, .. } | Self::Points { matches, .. } => Some(matches),
-        }
-    }
-
-    pub fn is_plain(&self) -> bool {
-        match self {
-            Self::Full { matches, claim } | Self::Points { matches, claim, .. } => {
-                matches.is_empty() && claim.is_none()
-            }
-        }
-    }
-}
-
-/// `match(column, query[, analyzer])` with a constant query, as the scan's column `id`: the scan may answer it from an index under the same analyzer, reading no text.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ScanMatch {
-    pub id: ColumnId, pub column: String, pub query: Expr,
-    #[serde(with = "analyzer_name")]
-    pub analyzer: rtdb_text::Analyzer,
+    /// Whether the scan reads with no side-index claim.
+    pub fn is_plain(&self) -> bool { self.claim().is_none() }
 }
 
 /// Serializes a search analyzer as its name.

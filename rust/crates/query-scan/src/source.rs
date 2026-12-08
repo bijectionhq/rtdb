@@ -120,8 +120,7 @@ struct PointPage {
 
 impl PointPages {
     pub fn new(scan: &Scan) -> Self {
-        let put_columns = scan.columns.iter().map(|field| field.name.clone())
-            .chain(scan.access.matches().iter().map(|matched| matched.column.clone())).collect();
+        let put_columns = scan.columns.iter().map(|field| field.name.clone()).collect();
         Self { put_columns, pages: parking_lot::Mutex::new(BTreeMap::new()) }
     }
 
