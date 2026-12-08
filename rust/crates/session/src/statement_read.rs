@@ -6,7 +6,7 @@ use rtdb_cell::database_handle::delivery::DeliveryGrant;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Binder, QualifiedTable, Schema, TableBinding};
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCpu, QueryCursor, QueryOptions, open_source};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryCpu, QueryCursor, QueryOptions, open_source};
 use rtdb_sql::DeferredStatementSyntax;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -34,7 +34,7 @@ impl StatementRead {
 
 /// The CPU allowance shared by statements on an enrolled read replica.
 #[derive(Clone)]
-pub struct ReadCpuAllowance(Arc<QueryCpu>);
+pub struct ReadCpuAllowance(pub(crate) Arc<QueryCpu>);
 
 impl ReadCpuAllowance {
     pub fn limited(
@@ -80,35 +80,34 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 }
 
 impl StatementRead {
-    /// A read over a database with no partition, which holds no table.
+    /// A read over a database with no partition, which holds no table, observed through `observation`.
     pub fn without_partitions(
-        database: &str, storage: &DatabaseFiles, memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<Self> {
-        let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
-        Self::over(database, snapshot, memory, clock, cancellation)
-    }
-
-    /// A read over the cell's admitted `read`, whose statements each open the stored tables they scan (Pass J §3.1).
-    pub fn admitted(
-        database: &str, storage: &DatabaseFiles, read: AdmittedRead, memory: Arc<MemoryBudget>, clock: Timestamp,
+        database: &str, storage: &DatabaseFiles, memory: Arc<MemoryBudget>, clock: Timestamp, observation: Observation,
         cancellation: &CancellationToken,
     ) -> Result<Self> {
-        Self::over(database, crate::admitted_snapshot(read, storage)?, memory, clock, cancellation)
+        let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
+        Self::over(database, snapshot, memory, clock, observation, cancellation)
+    }
+
+    /// A read over the cell's admitted `read`, whose statements each open the stored tables they scan (Pass J §3.1),
+    /// observed through `observation`.
+    pub fn admitted(
+        database: &str, storage: &DatabaseFiles, read: AdmittedRead, memory: Arc<MemoryBudget>, clock: Timestamp,
+        observation: Observation, cancellation: &CancellationToken,
+    ) -> Result<Self> {
+        Self::over(database, crate::admitted_snapshot(read, storage)?, memory, clock, observation, cancellation)
     }
 
     fn over(
-        database: &str, snapshot: DatabaseSnapshot, memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
+        database: &str, snapshot: DatabaseSnapshot, memory: Arc<MemoryBudget>, clock: Timestamp, observation: Observation,
+        cancellation: &CancellationToken,
     ) -> Result<Self> {
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
-        QueryContext::new(catalog, memory, clock, "UTC", QueryOptions::default(), cancellation).map(StatementRead::new)
+        QueryContext::observed(catalog, observation, memory, clock, "UTC", QueryOptions::default(), cancellation).map(StatementRead::new)
     }
 
     pub fn for_page(&self, cancellation: &CancellationToken) -> Self {
         Self(self.0.for_wire_scope_page(cancellation), self.1.clone())
-    }
-
-    pub fn with_query_cpu(self, allowance: Option<&ReadCpuAllowance>) -> Self {
-        Self(self.0.with_query_cpu(allowance.map(|allowance| Arc::clone(&allowance.0))), self.1)
     }
 
     pub fn with_reader_scope(self, scope: ReaderScope) -> Self {

@@ -8,7 +8,7 @@ use rtdb_cell::agent::admission::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryHost};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryHost};
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_fold_persisted::read::{AdmittedRead, ReadSelector};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
@@ -204,6 +204,30 @@ impl Node {
     }
 
     /// The ports this node's statements execute with: its effects, wall clock, indexes and side indexes.
+    /// How a statement on `held` is observed: through the node's configured observer and tracer, against the
+    /// database's CPU budget, named by its session's `application_name` when a session issued it.
+    pub(crate) fn observation(&self, held: &Database, application_name: Option<&str>) -> Observation {
+        Observation {
+            observer: self.factory.execution_observer.clone(),
+            tracer: self.factory.tracer.clone(),
+            parent: None,
+            application_name: application_name.map(Arc::from),
+            cpu: held.query_cpu_tracker(),
+        }
+    }
+
+    /// How a wire read the node serves over a cell-admitted read is observed: through the node's configured observer
+    /// and tracer, against `cpu` when the read is metered.
+    pub fn wire_observation(&self, cpu: Option<&crate::ReadCpuAllowance>) -> Observation {
+        Observation {
+            observer: self.factory.execution_observer.clone(),
+            tracer: self.factory.tracer.clone(),
+            parent: None,
+            application_name: None,
+            cpu: cpu.map(|allowance| Arc::clone(&allowance.0)),
+        }
+    }
+
     fn query_host(&self) -> QueryHost {
         QueryHost {
             entropy: self.factory.entropy.clone(),
@@ -242,7 +266,8 @@ impl Node {
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::from_capture(read, rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots)?;
         let host = QueryHost { indexes: Arc::from(Vec::new()), side_indexes: Arc::new(rtdb_query::SideIndexes::empty()), ..self.query_host() };
-        let context = QueryContext::hosted(catalog, host, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
+        // A fragment is part of a statement its origin node observes.
+        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment_retained(context, fragment).await
     }
 
@@ -363,7 +388,7 @@ impl PlacedSessionHost for Node {
     }
 
     fn build_query_context(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, basis: &QueryBasis<QueryCapture<Database>>, include_virtual_providers: bool,
-        cancellation: &CancellationToken,
+        application_name: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
         let mut catalog = CatalogSnapshot::new(database, snapshots)?;
@@ -378,9 +403,8 @@ impl PlacedSessionHost for Node {
             });
         }
         catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
-        let context = QueryContext::hosted(catalog, self.query_host(), Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
-        let context = context.with_system_time_cap(basis.snapshot_time)?;
-        Ok(context.with_query_cpu(held.query_cpu_tracker()))
+        let context = QueryContext::hosted(catalog, self.query_host(), self.observation(held, application_name), Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
+        context.with_system_time_cap(basis.snapshot_time)
     }
 }
 

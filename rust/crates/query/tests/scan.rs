@@ -22,6 +22,16 @@ use rtdb_format::trie::TrieConfig;
 use rtdb_value::{coord::Version, position::{TransactionKey, TxId}, id::{EntityId, Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
+/// `context`'s statement rebuilt over the same catalog, memory, clock and options, traced by `tracer`.
+fn traced(context: &QueryContext, tracer: Arc<dyn rtdb_observe::Tracer>) -> Arc<QueryContext> {
+    observed(context, rtdb_query::Observation { tracer: Some(tracer), ..rtdb_query::Observation::unobserved() })
+}
+
+/// `context`'s statement rebuilt over the same catalog, memory, clock and options, observed through `observation`.
+fn observed(context: &QueryContext, observation: rtdb_query::Observation) -> Arc<QueryContext> {
+    QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), context.options.clone(), &context.cancellation).unwrap()
+}
+
 fn table() -> TableRef { TableRef::new("public", "docs") }
 fn iid(id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(&table()).of(id) }
 fn document(id: i64, value: Value) -> StructFields<Value> { StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), value)]) }
@@ -313,7 +323,7 @@ async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
 
     let context = query_context(state.snapshot(), store, false);
     let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 32, true, true).unwrap();
-    let context = context.with_tracer(Some(tracer.clone()), None);
+    let context = traced(&context, tracer.clone());
     let relation = scan(&context, &["v", "payload", "_system_from"], TemporalFilter::All, TemporalFilter::All, None);
     let rtdb_plan::RelationNode::Scan(source) = relation.node() else { unreachable!() };
     let relation = |position: usize, op, value| {
@@ -793,7 +803,7 @@ async fn join_bloom_prunes_a_nonmatching_older_page_and_preserves_a_newer_supers
         state.apply(&second.stage().unwrap()).unwrap(); persist_with_blooms(&state, &store, true).await;
         let context = query_context(state.value().snapshot(), store, false);
         let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
-        let context = context.with_tracer(Some(tracer.clone()), None);
+        let context = traced(&context, tracer.clone());
         let result = collect(string_join(&context, "match"), Arc::clone(&context)).await.unwrap();
         if newer_superseder { assert!(result.is_empty()); }
         else { assert_eq!(result, [vec![Value::Utf8("match".into()), Value::Utf8("match".into())]]); }
@@ -825,7 +835,7 @@ async fn join_iid_admission_uses_distinct_keys_and_reports_header_pruning() {
     ] {
         let context = query_context(state.value().snapshot(), Arc::new(MemoryStore::default()), false);
         let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
-        let context = context.with_tracer(Some(tracer.clone()), None);
+        let context = traced(&context, tracer.clone());
         let probe = scan(&context, &["_id"], TemporalFilter::Default, TemporalFilter::Default, None);
         let field = Field { id: ColumnId(100), name: "key".into(), qualifier: None, qualified_only: false, unnamed: false,
             data_type: LogicalType::Scalar(ScalarType::I64) };
@@ -871,7 +881,7 @@ async fn tracing_scan_reports_only_consulted_files_pages_and_loaded_rows() {
     state.apply(&first.stage().unwrap()).unwrap(); persist(&state, &store).await;
     let context = query_context(state.value().snapshot(), store, false);
     let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
-    let context = context.with_tracer(Some(tracer.clone()), None);
+    let context = traced(&context, tracer.clone());
     let relation = scan(&context, &["v"], TemporalFilter::All, TemporalFilter::All, None);
     assert_eq!(collect(relation, context).await.unwrap(), vec![vec![Value::I64(1)]]);
     tracer.close();
@@ -1105,7 +1115,7 @@ async fn collect_with_scan_counts(relation: Arc<Relation>, context: Arc<QueryCon
     use rtdb_plan::{PreparedStatement, Statement};
 
     let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
-    let context = context.with_tracer(Some(tracer.clone()), None);
+    let context = traced(&context, tracer.clone());
     let prepared = PreparedQuery::from_prepared(PreparedStatement {
         statement: Statement::Query(relation),
         parameter_types: BTreeMap::new(),

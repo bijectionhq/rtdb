@@ -328,7 +328,7 @@ async fn shared_mark_reuses_the_first_spill_page_until_a_later_page_is_reached()
         let baseline = execution.context.memory.used_bytes();
         let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 16, true, false).unwrap();
         let parent = tracer.start(None, "xtdb.query", &[]).unwrap();
-        execution.context = Arc::clone(&execution.context).with_tracer(Some(tracer.clone()), Some(parent.context()));
+        execution.context = Arc::clone(&execution.context).traced(Some(tracer.clone()), Some(parent.context()));
         let relation = mark(table(0, &[1, 1, 2, 1, 3, 1]), dependent, comparison.clone(), false);
         let mut cursor = open(relation, &execution).await;
         let page = cursor.next_batch().await.unwrap().unwrap();
@@ -467,7 +467,7 @@ async fn scalar_membership_traces_replay_and_peak_rows_across_build_partitions()
         let mut execution = execution_threshold(32, threshold);
         let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 16, tracing, false).unwrap();
         let parent = tracer.start(None, "xtdb.query", &[]).unwrap();
-        execution.context = Arc::clone(&execution.context).with_tracer(Some(tracer.clone()), Some(parent.context()));
+        execution.context = Arc::clone(&execution.context).traced(Some(tracer.clone()), Some(parent.context()));
         let mut cursor = open(Arc::clone(&relation), &execution).await;
         let mut rows = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {

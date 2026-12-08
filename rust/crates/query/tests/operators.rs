@@ -11,6 +11,16 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
+/// `context`'s statement rebuilt over the same catalog, memory, clock and options, traced by `tracer`.
+fn traced(context: &QueryContext, tracer: Arc<dyn rtdb_observe::Tracer>) -> Arc<QueryContext> {
+    observed(context, rtdb_query::Observation { tracer: Some(tracer), ..rtdb_query::Observation::unobserved() })
+}
+
+/// `context`'s statement rebuilt over the same catalog, memory, clock and options, observed through `observation`.
+fn observed(context: &QueryContext, observation: rtdb_query::Observation) -> Arc<QueryContext> {
+    QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), context.options.clone(), &context.cancellation).unwrap()
+}
+
 fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }
 fn field(id: u32, name: &str, ty: LogicalType) -> Field { Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty } }
 fn query_context(options: QueryOptions) -> Arc<QueryContext> {
@@ -87,7 +97,7 @@ struct Metrics { durations: std::sync::Mutex<Vec<rtdb_observe::ExecutionTimer>>,
 async fn tracing_cursor_parentage_counts_actual_operator_and_output_pages() {
     let context = query_context(QueryOptions { batch_rows: 2, ..Default::default() });
     let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
-    let context = context.with_tracer(Some(tracer.clone()), None);
+    let context = traced(&context, tracer.clone());
     let prepared = PreparedQuery::new(numbers(0, "n", &[1, 2, 3])).unwrap();
     let mut cursor = prepared.execute_with_text(Arc::clone(&context), vec![], Some("VALUES (1), (2), (3)")).await.unwrap();
     assert_eq!(cursor.next_batch().await.unwrap().unwrap().as_record_batch().num_rows(), 2);
@@ -110,7 +120,7 @@ async fn tracing_cursor_parentage_counts_actual_operator_and_output_pages() {
 async fn analyze_reports_the_arrow_union_it_actually_runs() {
     let context = query_context(Default::default());
     let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 32, true, false).unwrap();
-    let context = context.with_tracer(Some(tracer.clone()), None);
+    let context = traced(&context, tracer.clone());
     let left = numbers(0, "v", &[1, 2]);
     let right = numbers(0, "v", &[3]);
     let union = Arc::new(Relation::new(left.schema().clone(), RelationNode::Set {
@@ -256,7 +266,7 @@ async fn directly_projected_arrow_parameters_emit_an_operator_peak() {
     use arrow_array::{Int64Array, RecordBatch};
     let context = query_context(Default::default());
     let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 16, true, false).unwrap();
-    let context = context.with_tracer(Some(tracer.clone()), None);
+    let context = traced(&context, tracer.clone());
     let ty = scalar(ScalarType::I64);
     let schema = Schema::new(vec![field(0, "v", ty.clone())]).unwrap();
     let plan = Arc::new(Relation::new(schema, RelationNode::Values {
@@ -287,7 +297,7 @@ async fn directly_projected_arrow_parameters_emit_an_operator_peak() {
 async fn cancelled_query_closes_started_operator_spans_and_unpulled_query_has_no_operator_spans() {
     let context = query_context(QueryOptions { batch_rows: 1, ..Default::default() });
     let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
-    let context = context.with_tracer(Some(tracer.clone()), None);
+    let context = traced(&context, tracer.clone());
     let prepared = PreparedQuery::new(numbers(0, "n", &[1, 2])).unwrap();
     drop(prepared.execute(Arc::clone(&context), vec![]).await.unwrap());
     let mut cursor = prepared.execute(Arc::clone(&context), vec![]).await.unwrap();
@@ -308,7 +318,7 @@ impl rtdb_observe::ExecutionObserver for Metrics {
 #[tokio::test]
 async fn metered_cursor_records_lifetime_once_and_counts_pull_and_consumer_errors() {
     let metrics = Arc::new(Metrics::default());
-    let context = query_context(Default::default()).with_observer(Some(metrics.clone()));
+    let context = observed(&query_context(Default::default()), rtdb_query::Observation { observer: Some(metrics.clone()), ..rtdb_query::Observation::unobserved() });
     let prepared = PreparedQuery::new(numbers(0, "n", &[1])).unwrap();
     let mut first = prepared.execute(Arc::clone(&context), vec![]).await.unwrap();
     let mut second = prepared.execute(Arc::clone(&context), vec![]).await.unwrap();
@@ -578,7 +588,7 @@ async fn arrow_coalesce_text_lane_projects_selected_run_text_with_offset_and_lim
     use rtdb_value::logical::RunEndWidth;
 
     let (tracer, mut spans) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 16, true, false)?;
-    let context = query_context(Default::default()).with_tracer(Some(tracer.clone()), None);
+    let context = traced(&query_context(Default::default()), tracer.clone());
     let baseline = context.memory.used_bytes();
     let text = scalar(ScalarType::Utf8).maybe();
     let runs = text.clone().run_end_encoded(RunEndWidth::I32)?;

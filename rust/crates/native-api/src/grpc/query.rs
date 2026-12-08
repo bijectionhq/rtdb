@@ -339,10 +339,10 @@ impl NativeSessionService {
             read,
             Arc::clone(&replica.memory),
             clock,
+            self.host.node().wire_observation(replica.cpu.as_ref()),
             &call.cancellation,
         )
         .map_err(error::anomaly)?
-        .with_query_cpu(replica.cpu.as_ref())
         .with_reader_scope(ReaderScope::Unrestricted);
         let parameters = request
             .params_ipc
@@ -492,6 +492,7 @@ impl NativeSessionService {
                 read,
                 Arc::clone(call.memory()),
                 clock,
+                self.host.node().wire_observation(None),
                 &call.cancellation,
             )
             .map_err(error::anomaly)?;

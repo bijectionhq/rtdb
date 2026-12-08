@@ -15,9 +15,17 @@ fn context() -> Arc<QueryContext> {
 }
 
 fn context_with_sort_memory(sort_memory_bytes: usize) -> Arc<QueryContext> {
+    observed_context(sort_memory_bytes, rtdb_query::Observation::unobserved())
+}
+
+fn traced_context(sort_memory_bytes: usize, tracer: Arc<dyn rtdb_observe::Tracer>) -> Arc<QueryContext> {
+    observed_context(sort_memory_bytes, rtdb_query::Observation { tracer: Some(tracer), ..rtdb_query::Observation::unobserved() })
+}
+
+fn observed_context(sort_memory_bytes: usize, observation: rtdb_query::Observation) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows: 1, sort_memory_bytes, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::observed(catalog, observation, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows: 1, sort_memory_bytes, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 
 async fn query(sql: &str) -> Result<(Schema, Vec<Vec<V>>)> {
@@ -87,7 +95,7 @@ async fn bounded_row_number_preserves_first_seen_partitions_nulls_and_cutoff_pee
             .map(|(id, rank)| vec![V::I64(id), V::I64(rank)]).collect::<Vec<_>>();
         for sort_memory in [1, 256, 1 << 26] {
             let tracer = Arc::new(WindowTrace::default());
-            let context = context_with_sort_memory(sort_memory).with_tracer(Some(tracer.clone()), None);
+            let context = traced_context(sort_memory, tracer.clone());
             assert_eq!(query_at(&sql, context).await.unwrap().1, expected);
             let limits = tracer.1.lock().unwrap();
             if sort_memory == 1 << 26 { assert_eq!(*limits, [2]); }
@@ -113,7 +121,7 @@ async fn bounded_row_number_uses_both_numeric_keys_and_keeps_peers_at_the_cutoff
             .map(|(id, rank)| vec![V::I64(id), V::I64(rank)]).collect::<Vec<_>>();
         for sort_memory in [256, 1 << 26] {
             let tracer = Arc::new(WindowTrace::default());
-            let context = context_with_sort_memory(sort_memory).with_tracer(Some(tracer.clone()), None);
+            let context = traced_context(sort_memory, tracer.clone());
             assert_eq!(query_at(&sql, context).await.unwrap().1, expected, "{order}");
             let limits = tracer.1.lock().unwrap();
             if sort_memory == 1 << 26 {
@@ -139,7 +147,7 @@ async fn bounded_row_number_admits_strict_positive_prefixes_in_either_operand_or
         (order, "rn < 1", &[][..], &[][..]),
     ] {
         let tracer = Arc::new(WindowTrace::default());
-        let context = context_with_sort_memory(1 << 26).with_tracer(Some(tracer.clone()), None);
+        let context = traced_context(1 << 26, tracer.clone());
         let sql = format!("SELECT id,rn FROM (
             SELECT id,ROW_NUMBER() OVER (PARTITION BY p ORDER BY {order}) rn FROM {input}
         ) s WHERE {predicate}");
@@ -162,7 +170,7 @@ async fn bounded_row_number_keeps_the_ordinary_path_for_other_predicates_and_win
             vec![vec![V::I64(1), V::I64(1), V::I64(2)], vec![V::I64(2), V::I64(2), V::I64(3)]]),
     ] {
         let tracer = Arc::new(WindowTrace::default());
-        let context = context_with_sort_memory(1 << 26).with_tracer(Some(tracer.clone()), None);
+        let context = traced_context(1 << 26, tracer.clone());
         assert_eq!(query_at(&sql, context).await.unwrap().1, expected, "{sql}");
         assert!(tracer.1.lock().unwrap().is_empty(), "{sql}");
     }
@@ -181,7 +189,7 @@ async fn partitioned_windows_reuse_composite_order_and_keep_peers_across_spill()
             ("LAG(id)", vec![V::Null, V::I64(11), V::Null, V::I64(21), V::I64(20), V::Null, V::Null]),
         ] {
             let tracer = Arc::new(WindowTrace::default());
-            let context = context_with_sort_memory(sort_memory).with_tracer(Some(tracer.clone()), None);
+            let context = traced_context(sort_memory, tracer.clone());
             let sql = format!("SELECT id,{call} OVER(PARTITION BY p,q ORDER BY v DESC NULLS LAST) AS w FROM ({input}) AS s");
             let (_, rows) = query_at(&sql, Arc::clone(&context)).await.unwrap();
             let expected = [11,10,21,20,22,30,40].into_iter().zip(expected)
@@ -205,7 +213,7 @@ async fn window_order_reuse_keeps_float_order_peers_with_and_without_partitions(
             ("ORDER BY p DESC,score ASC NULLS LAST", [1,2,3,4,5,6,7]),
         ] {
             let tracer = Arc::new(WindowTrace::default());
-            let context = context_with_sort_memory(sort_memory).with_tracer(Some(tracer.clone()), None);
+            let context = traced_context(sort_memory, tracer.clone());
             let sql = format!("SELECT id,ROW_NUMBER() OVER({ordering}) AS rn FROM ({input}) AS s");
             let (_, rows) = query_at(&sql, context).await.unwrap();
             let expected = [21,22,24,23,25,11,12].into_iter().zip(ranks)
@@ -227,7 +235,7 @@ async fn partitioned_windows_sort_when_the_input_order_proof_does_not_match() {
         ("ORDER BY p,v ASC NULLS LAST LIMIT 4", [10,20,30,40], [1,2,3,1]),
     ] {
         let tracer = Arc::new(WindowTrace::default());
-        let context = context().with_tracer(Some(tracer.clone()), None);
+        let context = traced_context(1, tracer.clone());
         let sql = format!("SELECT id,ROW_NUMBER() OVER(PARTITION BY p ORDER BY v ASC NULLS LAST) AS rn FROM ({input} {suffix}) AS s");
         let (_, rows) = query_at(&sql, context).await.unwrap();
         let expected = expected_ids.into_iter().zip(expected_ordinals).map(|(id,rn)| vec![V::I64(id), V::I64(rn)]).collect::<Vec<_>>();
@@ -241,7 +249,7 @@ async fn partitioned_window_order_reuse_keeps_limit_error_reach() {
     let query = "SELECT LEAD(v,9223372036854775807) OVER(PARTITION BY p ORDER BY v)
         FROM (SELECT p,v FROM (VALUES (1,2),(1,1)) AS t(p,v) ORDER BY p,v) AS s";
     let tracer = Arc::new(WindowTrace::default());
-    let context = context().with_tracer(Some(tracer.clone()), None);
+    let context = traced_context(1, tracer.clone());
     assert!(query_at(&format!("{query} LIMIT 0"), Arc::clone(&context)).await.unwrap().1.is_empty());
     assert!(tracer.0.lock().unwrap().is_empty());
     let result = query_at(&format!("{query} LIMIT 1"), Arc::clone(&context)).await;

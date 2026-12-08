@@ -1196,8 +1196,11 @@ mod shared_plan_tests {
         let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I64(11), &node);
         let stages: Stages = Arc::default();
-        let at = |timezone| session(&[("xtdb", &state)], "xtdb", timezone)
-            .with_tracer(Some(Arc::new(PreparationTracer(Arc::clone(&stages)))), None);
+        let at = |timezone| {
+            let context = session(&[("xtdb", &state)], "xtdb", timezone);
+            let observation = rtdb_query::Observation { tracer: Some(Arc::new(PreparationTracer(Arc::clone(&stages)))), ..rtdb_query::Observation::unobserved() };
+            QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), context.options.clone(), &context.cancellation).unwrap()
+        };
         let utc = at("UTC");
         let prepare = || PreparedSql::prepare_typed_with_syntax_error("SELECT v FROM docs", &utc, vec!["public".into()], &[], true, Some(&plans), |error| error).unwrap();
         let take = || std::mem::take(&mut *stages.lock());

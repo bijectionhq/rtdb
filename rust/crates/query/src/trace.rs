@@ -180,7 +180,7 @@ mod tests {
         let context = query_context();
         let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 4, true, true).unwrap();
         let parent = tracer.start(None, "rtdb.query", &[]).unwrap();
-        let context = context.with_tracer(Some(tracer.clone()), Some(parent.context()));
+        let context = context.traced(Some(tracer.clone()), Some(parent.context()));
         let mut trace = CursorTrace::new(&context, "output", "query.cursor.output", true).unwrap();
         trace.start();
         trace.timing.record_duration(Duration::from_millis(7), Some(3));
@@ -197,7 +197,7 @@ mod tests {
     fn query_tracing_disabled_with_a_parent_leaves_reservation_peak_at_zero() {
         let parent = SpanContext { trace_id: [1; 16], span_id: [1; 8] };
         let (tracer, _receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 4, false, true).unwrap();
-        let context = query_context().with_tracer(Some(tracer), Some(parent));
+        let context = query_context().traced(Some(tracer), Some(parent));
 
         assert!(!operator_evidence_enabled(&context));
         assert!(operator_trace(&rtdb_plan::PhysicalNode::lower(Arc::new(Relation::unit())), &context).is_none());
@@ -207,9 +207,9 @@ mod tests {
     #[tokio::test]
     async fn trace_preserves_skipping_whole_series_pages() {
         let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 8, true, false).unwrap();
-        let context = query_context().with_tracer(Some(tracer.clone()), None);
+        let context = query_context().traced(Some(tracer.clone()), None);
         let query = QueryTrace::start(&context, None).unwrap();
-        let context = context.with_tracer(Some(tracer.clone()), Some(query.context()));
+        let context = context.traced(Some(tracer.clone()), Some(query.context()));
         let int = |value| Expr::Literal(Value::I64(value));
         let args = vec![int(1), int(10), int(1), Expr::Literal(Value::Bool(false))];
         let expr = Expr::call(ScalarId::GenerateSeries, args).unwrap();
@@ -249,9 +249,9 @@ mod tests {
 
         for enabled in [false, true] {
             let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 8, enabled, false).unwrap();
-            let context = query_context().with_tracer(Some(tracer.clone()), None);
+            let context = query_context().traced(Some(tracer.clone()), None);
             let query = QueryTrace::start(&context, None);
-            let context = context.with_tracer(Some(tracer.clone()), query.as_ref().map(QueryTrace::context));
+            let context = context.traced(Some(tracer.clone()), query.as_ref().map(QueryTrace::context));
             let mut cursor = open(Arc::clone(&project), context).await;
             let batch = cursor.next_batch().await.unwrap().unwrap();
             assert_eq!(batch.len, 2);
@@ -283,7 +283,7 @@ mod tests {
     #[tokio::test]
     async fn query_trace_reports_spill_region_peak_after_files_close() {
         let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 4, true, false).unwrap();
-        let context = query_context().with_tracer(Some(tracer.clone()), None);
+        let context = query_context().traced(Some(tracer.clone()), None);
         let query = QueryTrace::start(&context, None).unwrap();
         let mut writer = context.spill.create().unwrap();
         writer.write_frame(b"spill").unwrap();
@@ -302,7 +302,7 @@ mod tests {
     #[tokio::test]
     async fn plain_explain_retains_report_and_submission_text_without_operator_spans() {
         let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 8, true, false).unwrap();
-        let context = query_context().with_tracer(Some(tracer.clone()), None);
+        let context = query_context().traced(Some(tracer.clone()), None);
         let mut cursor = {
             let source = String::from("EXPLAIN SELECT 1 AS n");
             let relation = Arc::new(Relation::unit()).project(vec![

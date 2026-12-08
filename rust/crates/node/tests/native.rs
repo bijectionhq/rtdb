@@ -876,6 +876,25 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
 }
 
 #[tokio::test]
+async fn a_wire_read_is_traced_through_the_nodes_tracer() {
+    let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(rtdb_budget::memory::MemoryBudget::new(1 << 20), 32, true, false).unwrap();
+    let placed = Placed::start(NodeServices { tracer: Some(tracer.clone()), ..local() }).await;
+    let cancellation = CancellationToken::new();
+    let read = placed.node.wire_query_context("xtdb", placed::principal().as_ref(), false, &cancellation).await.unwrap();
+    let prepared = read.prepare(Default::default(), "SELECT 7 AS wire_traced", None).unwrap();
+    let mut cursor = read.execute(&prepared, Vec::new()).await.unwrap();
+    while cursor.next_batch().await.unwrap().is_some() {}
+    drop(cursor);
+    placed.stop().await;
+    tracer.close();
+    let mut queries = 0;
+    while let Some(span) = receiver.next().await {
+        if span.name == "rtdb.query" { queries += 1; }
+    }
+    assert_eq!(queries, 1);
+}
+
+#[tokio::test]
 async fn retained_prepared_statements_charge_only_their_own_bytes_after_their_queries_close() {
     let placed = placed().await;
     let node = &placed.node;

@@ -147,7 +147,7 @@ async fn hash_join_traces_completed_spill_bytes_and_decoded_replay_frames() {
         let mut execution = execution(32, threshold);
         let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 16, true, false).unwrap();
         let parent = tracer.start(None, "rtdb.query", &[]).unwrap();
-        execution.context = Arc::clone(&execution.context).with_tracer(Some(tracer.clone()), Some(parent.context()));
+        execution.context = Arc::clone(&execution.context).traced(Some(tracer.clone()), Some(parent.context()));
         let build = numbers(0, &[1, 1]);
         let probe = numbers(1, &[1]);
         let condition = equal(&build, &probe);

@@ -219,6 +219,7 @@ impl Admitted<'_> {
                     database.storage(),
                     Arc::clone(memory),
                     now,
+                    ports.node.wire_observation(None),
                     cancellation,
                 )?;
                 (page, read.with_plaintext())

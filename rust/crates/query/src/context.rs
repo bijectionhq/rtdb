@@ -562,6 +562,27 @@ impl Default for QueryOptions {
     }
 }
 
+/// How a statement is observed, stated when its context is built (Pass J §3.1 `Execution`; coordinator ruling
+/// 2026-12-08): the execution observer its cursors record durations and errors to, the tracer and span parent its spans
+/// open under, the application name those spans carry, and the CPU budget its pulls are measured against. Every
+/// statement a host builds, wire reads included, carries the host's configured observation;
+/// [`Observation::unobserved`] stands only where none is configured.
+#[derive(Clone)]
+pub struct Observation {
+    pub observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
+    pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
+    pub parent: Option<rtdb_observe::SpanContext>,
+    pub application_name: Option<Arc<str>>,
+    pub cpu: Option<Arc<crate::QueryCpu>>,
+}
+
+impl Observation {
+    /// No observer, tracer, application name or CPU budget: a tool's or test's bare engine.
+    pub fn unobserved() -> Self {
+        Self { observer: None, tracer: None, parent: None, application_name: None, cpu: None }
+    }
+}
+
 /// Where a query's executions are observed and its spans are parented, and the application name the spans carry.
 #[derive(Clone, Default)]
 pub(crate) struct QueryTracing {
@@ -663,15 +684,20 @@ pub trait QueryDeliveryGuard: Send + Sync {
 }
 
 impl QueryContext {
-    /// A statement on a [`QueryHost::detached`] host, cancelled by `parent_cancellation` alone.
+    /// An unobserved statement on a [`QueryHost::detached`] host, cancelled by `parent_cancellation` alone.
     pub fn new(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
-        Self::hosted(catalog, QueryHost::detached(), memory, current_time, timezone, options, parent_cancellation, parent_cancellation)
+        Self::observed(catalog, Observation::unobserved(), memory, current_time, timezone, options, parent_cancellation)
     }
-    /// A statement executing with `host`'s ports. Both cancellation sources end active pulls; cancelling a cursor
-    /// leaves either parent unchanged. The query holds a child of each, so its per-row checks never contend on a token
-    /// every query shares.
+    /// A statement on a [`QueryHost::detached`] host observed through `observation`, cancelled by `parent_cancellation`
+    /// alone.
+    pub fn observed(catalog: CatalogSnapshot, observation: Observation, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+        Self::hosted(catalog, QueryHost::detached(), observation, memory, current_time, timezone, options, parent_cancellation, parent_cancellation)
+    }
+    /// A statement executing with `host`'s ports, observed through `observation`. Both cancellation sources end active
+    /// pulls; cancelling a cursor leaves either parent unchanged. The query holds a child of each, so its per-row checks
+    /// never contend on a token every query shares.
     #[allow(clippy::too_many_arguments)]
-    pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, observation: Observation, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
             return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
         }
@@ -686,7 +712,15 @@ impl QueryContext {
         let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
         let statement_instant = rtdb_lang::StatementInstant::observed_instant(current_time, None);
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, snapshot_token: None, query_cpu: None, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted, read_ctx }))
+        let Observation { observer, tracer, parent, application_name, cpu } = observation;
+        let mut tracing = QueryTracing { observer, tracer, parent, application_name: None };
+        if tracing.query_tracer().is_some() {
+            tracing.application_name = application_name.and_then(|name| {
+                let reservation = memory.reserve(name.len().checked_add(64)?).ok()?;
+                Some((name, reservation))
+            });
+        }
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing, operator_root: None, snapshot_token: None, query_cpu: cpu, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted, read_ctx }))
     }
 
     pub fn with_timezone(mut self: Arc<Self>, timezone: impl Into<String>) -> Result<Arc<Self>> {
@@ -755,13 +789,15 @@ impl QueryContext {
     }
 
     pub fn execution_observer(&self) -> Option<&Arc<dyn rtdb_observe::ExecutionObserver>> { self.tracing.observer.as_ref() }
-    /// Applies only to cursors opened from this context; existing cursors retain their original observer.
-    pub fn with_observer(mut self: Arc<Self>, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>) -> Arc<Self> {
-        Arc::make_mut(&mut self).tracing.observer = observer;
+    /// This context with its executions' spans opened under `parent`, keeping its tracer: a statement's own derivation
+    /// as it opens its query span, without thread-local context.
+    pub(crate) fn under_span(mut self: Arc<Self>, parent: Option<rtdb_observe::SpanContext>) -> Arc<Self> {
+        Arc::make_mut(&mut self).tracing.parent = parent;
         self
     }
-    /// Applies explicit span parentage to subsequently opened executions without thread-local context.
-    pub fn with_tracer(mut self: Arc<Self>, tracer: Option<Arc<dyn rtdb_observe::Tracer>>, parent: Option<rtdb_observe::SpanContext>) -> Arc<Self> {
+    /// This context traced by `tracer` under `parent`, for the crate's own tracing tests.
+    #[cfg(test)]
+    pub(crate) fn traced(mut self: Arc<Self>, tracer: Option<Arc<dyn rtdb_observe::Tracer>>, parent: Option<rtdb_observe::SpanContext>) -> Arc<Self> {
         let tracing = &mut Arc::make_mut(&mut self).tracing;
         tracing.tracer = tracer;
         tracing.parent = parent;
@@ -770,17 +806,6 @@ impl QueryContext {
 
     pub fn start_preparation_span(&self, name: &'static str) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
         self.tracing.query_tracer()?.start(self.tracing.parent, name, &[])
-    }
-
-    pub fn with_application_name(mut self: Arc<Self>, name: Option<&str>) -> Arc<Self> {
-        if self.tracing.query_tracer().is_some() {
-            let application_name = name.and_then(|name| {
-                let reservation = self.memory.reserve(name.len().checked_add(64)?).ok()?;
-                Some((Arc::from(name), reservation))
-            });
-            Arc::make_mut(&mut self).tracing.application_name = application_name;
-        }
-        self
     }
 
 
@@ -792,11 +817,6 @@ impl QueryContext {
 
     pub fn reader_scope(&self) -> &rtdb_query_scan::ReaderScope {
         &self.reader_scope
-    }
-
-    pub fn with_query_cpu(mut self: Arc<Self>, counter: Option<Arc<crate::QueryCpu>>) -> Arc<Self> {
-        if let Some(counter) = counter { Arc::make_mut(&mut self).query_cpu = Some(counter); }
-        self
     }
 
 
@@ -1397,7 +1417,7 @@ mod accelerator_tests {
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, crate::open_source))])).unwrap();
         let host = QueryHost { indexes: Arc::from([Arc::new(Index) as Arc<dyn crate::IndexAccess>]), ..QueryHost::detached() };
         let cancellation = CancellationToken::new();
-        QueryContext::hosted(catalog, host, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &cancellation, &cancellation).unwrap()
+        QueryContext::hosted(catalog, host, crate::Observation::unobserved(), MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &cancellation, &cancellation).unwrap()
     }
 
     #[test]
@@ -1450,7 +1470,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::hosted(catalog, QueryHost::detached(), Arc::clone(&memory), rtdb_value::timestamp::Timestamp(0), "UTC",
+        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), Arc::clone(&memory), rtdb_value::timestamp::Timestamp(0), "UTC",
             QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
         let mut writer = context.spill.create()?;

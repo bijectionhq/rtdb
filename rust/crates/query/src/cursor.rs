@@ -302,9 +302,9 @@ impl PreparedQuery {
         let projected = arrow.funded_batch_with_page_reservation(columns, 1, reservation, memory)?;
         let query_span = crate::trace::QueryTrace::start(&context, text);
         let parent = query_span.as_ref().map(|span| span.context());
-        let operator = operator.with_tracer(context.tracing.tracer.clone(), parent);
+        let operator = operator.under_span(parent);
         let operator_trace = crate::trace::operator_trace(&self.physical, &operator);
-        let context = Arc::clone(&context).with_tracer(context.tracing.tracer.clone(), parent);
+        let context = Arc::clone(&context).under_span(parent);
         let trace = crate::trace::CursorTrace::new(&context, "output", "query.cursor.output", true);
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
         Ok(Some(QueryCursor { schema, runtime_schema, result_arrow: None, input: Some(QueryInput::Projection { batch: Some(projected), trace: operator_trace }), context,
@@ -379,7 +379,7 @@ impl PreparedQuery {
         let query_span = crate::trace::QueryTrace::start(&context, text);
         let context = match &query_span {
             None if context.tracing.parent.is_none() => context,
-            span => Arc::clone(&context).with_tracer(context.tracing.tracer.clone(), span.as_ref().map(|span| span.context())),
+            span => Arc::clone(&context).under_span(span.as_ref().map(|span| span.context())),
         };
         if let QueryOutput::Plan(plan) = &self.output {
             let reservation = context.memory.reserve(plan.copy_bound()?)?;

@@ -15,9 +15,10 @@ pub trait NativeSessionBackend: SessionService<Self::Capture, Self::Write> + 'st
 
     async fn reopen_settled(&self, database: &str);
     fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>>;
-    fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>>;
-    async fn query_context(&self, database: &str, basis: &QueryBasis<Self::Capture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>>;
-    async fn inspection_context(&self, database: &str, basis: &QueryBasis<Self::Capture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>>;
+    /// A context for the session's statement at `basis`, observed through the host's observation and named by the
+    /// session's `application_name`.
+    async fn query_context(&self, database: &str, basis: &QueryBasis<Self::Capture>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>>;
+    async fn inspection_context(&self, database: &str, basis: &QueryBasis<Self::Capture>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>>;
     async fn await_durable_source(&self, database: &str, cancellation: &CancellationToken) -> Result<()>;
     fn visible_databases(&self) -> Result<BTreeMap<String, Arc<Self::Attachment>>>;
 }
@@ -52,13 +53,13 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 
     pub async fn query_context(&mut self) -> Result<Arc<QueryContext>> {
         let basis = self.state.read_basis().await?;
-        Ok(self.instrument_query_context(self.service.query_context(self.state.database(), &basis, self.state.cancellation()).await?))
+        self.service.query_context(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await
     }
 
     pub async fn query_sql(&mut self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         let basis = self.state.read_basis().await?;
         let claim_reads = basis.capture.as_ref().and_then(SessionCapture::claim_reads).cloned();
-        let context = self.instrument_query_context(self.service.query_context(self.state.database(), &basis, self.state.cancellation()).await?);
+        let context = self.service.query_context(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
         let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive, ..Default::default() };
         let (prepared, context) = crate::prepare_query_at_snapshot(sql, context, &options, &arguments).await?;
         if let Some(reads) = &claim_reads {
@@ -69,7 +70,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn query_xtql(&mut self, source: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         let basis = self.state.read_basis().await?;
         let claim_reads = basis.capture.as_ref().and_then(SessionCapture::claim_reads).cloned();
-        let context = self.instrument_query_context(self.service.query_context(self.state.database(), &basis, self.state.cancellation()).await?);
+        let context = self.service.query_context(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
         let options = rtdb_xtql::CompileOptions { parameter_types: arguments.iter().map(|value| rtdb_columnar::execution_type(&value.logical_type())).collect(), default_timezone: context.timezone.clone(), ..Default::default() };
         let prepared = rtdb_xtql::compile_in(source, &context.catalog, &options, &context.memory)?;
         let query = PreparedQuery::from_prepared(prepared, &context.memory)?;

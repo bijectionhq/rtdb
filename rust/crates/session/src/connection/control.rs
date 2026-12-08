@@ -214,12 +214,6 @@ pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
 }
 
 impl<B: NativeSessionBackend> NativeSession<B> {
-    pub(crate) fn instrument_query_context(&self, context: Arc<QueryContext>) -> Arc<QueryContext> {
-        context.with_observer(crate::connection::SessionService::execution_observer(self.service.as_ref()))
-            .with_tracer(self.service.tracer(), None)
-            .with_application_name(Some(self.state.application_name()))
-    }
-
     /// `cancellation` must descend from `state().cancellation()`; dropping preparation never pins a bare BEGIN.
     pub async fn prepare_context(&mut self, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         self.prepare_context_with_timezone(None, cancellation).await
@@ -230,7 +224,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         cancellation.run_until_cancelled(async {
             let mut basis = self.state.prepare_basis().await?;
             if let Some(timezone) = timezone { basis.timezone = rtdb_lang::normalize_timezone(timezone)?; }
-            Ok(self.instrument_query_context(self.service.query_context(self.state.database(), &basis, cancellation).await?))
+            self.service.query_context(self.state.database(), &basis, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
@@ -239,7 +233,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn prepare_context_for(&mut self, database: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             let basis = self.state.prepare_basis().await?;
-            Ok(self.instrument_query_context(self.service.query_context(database, &basis, cancellation).await?))
+            self.service.query_context(database, &basis, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
@@ -248,7 +242,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn query_context_for(&mut self, database: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             let basis = self.state.read_basis().await?;
-            Ok(self.instrument_query_context(self.service.query_context(database, &basis, cancellation).await?))
+            self.service.query_context(database, &basis, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
@@ -257,7 +251,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn query_context_at(&mut self, basis: &QueryBasis<B::Capture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             self.state.prepare_basis().await?;
-            Ok(self.instrument_query_context(self.service.query_context(self.state.database(), basis, cancellation).await?))
+            self.service.query_context(self.state.database(), basis, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
@@ -266,7 +260,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn read_context(&mut self, cancellation: &CancellationToken) -> Result<(QueryBasis<B::Capture>, Arc<QueryContext>)> {
         cancellation.run_until_cancelled(async {
             let basis = self.state.read_basis().await?;
-            let context = self.instrument_query_context(self.service.query_context(self.state.database(), &basis, cancellation).await?);
+            let context = self.service.query_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?;
             Ok((basis, context))
         }).await.ok_or_else(cancelled)?
     }
@@ -276,7 +270,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn query_context_with(&mut self, cancellation: &CancellationToken, checked: bool) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             let basis = if checked { self.state.read_basis().await? } else { self.state.unchecked_read_basis().await? };
-            Ok(self.instrument_query_context(self.service.query_context(self.state.database(), &basis, cancellation).await?))
+            self.service.query_context(self.state.database(), &basis, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
@@ -384,7 +378,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         };
         let catalog_context = if needs_catalog {
             let basis = self.state.inspection_basis()?;
-            Some(self.service.inspection_context(self.state.database(), &basis, cancellation).await?)
+            Some(self.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?)
         } else { None };
         let catalog = catalog_context.as_ref().map(|context| &context.catalog as &dyn PgCatalogLookup);
         let entropy = crate::connection::SessionService::entropy(self.service.as_ref());
@@ -543,7 +537,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     async fn show(&mut self, name: &str, checked: bool, cancellation: &CancellationToken) -> Result<QueryCursor> {
         let context = if checked { self.query_context_with(cancellation, true).await? } else {
             let basis = self.state.inspection_basis()?;
-            self.instrument_query_context(self.service.inspection_context(self.state.database(), &basis, cancellation).await?)
+            self.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?
         };
         let mut bound = 8192usize;
         if let Some(value) = self.state.parameter(name) { bound = size(bound, value.len().checked_mul(4).ok_or_else(|| invalid("SHOW allocation size overflow"))?)?; }

@@ -93,10 +93,12 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
 
     fn attachment_storage(attachment: &Self::Attachment) -> &DatabaseFiles;
 
-    /// A query context over `snapshot`, with the host's configured runtime and query options.
+    /// A query context over `snapshot`, with the host's configured runtime and query options, observed through the
+    /// host's configured observation; a session's statement also carries its `application_name`.
+    #[allow(clippy::too_many_arguments)]
     fn build_query_context(
         &self, database: &str, held: &Arc<Self::Attachment>, snapshot: DatabaseSnapshot,
-        basis: &QueryBasis<QueryCapture<Self::Attachment>>, include_virtual_providers: bool,
+        basis: &QueryBasis<QueryCapture<Self::Attachment>>, include_virtual_providers: bool, application_name: Option<&str>,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>>;
 
@@ -118,7 +120,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     }
 
     async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment>>, principal: &Principal, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_context_in_placement(database, basis, principal, None, false, true, cancellation).await
+        self.query_context_in_placement(database, basis, principal, None, false, true, None, cancellation).await
     }
 
     /// Captures one database with the node's clock and time zone, from its writer's confirmed head when `linearizable`.
@@ -139,7 +141,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
             has_await_floor: false, snapshot_time: None, current_time,
             timezone: self.default_timezone().to_owned(),
         };
-        self.query_context_in_placement(database, &basis, principal, Some(&placement), false, false, cancellation).await
+        self.query_context_in_placement(database, &basis, principal, Some(&placement), false, false, None, cancellation).await
     }
 
     /// Builds a wire query context directly over the cell's admitted `read`, whose statements each open the tables they
@@ -157,7 +159,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
             has_await_floor: false, snapshot_time: Some(cut), current_time,
             timezone: self.default_timezone().to_owned(),
         };
-        let context = self.build_query_context(database, &held, snapshot, &basis, false, cancellation)?;
+        let context = self.build_query_context(database, &held, snapshot, &basis, false, None, cancellation)?;
         Ok(context.with_clock(current_time, false))
     }
 
@@ -180,12 +182,12 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
     /// opens at the selector derived from `basis` and `linearizable`.
     #[allow(clippy::too_many_arguments)]
-    async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment>>, principal: &Principal, placement: Option<&Weak<Self::Attachment>>, linearizable: bool, include_virtual_providers: bool, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment>>, principal: &Principal, placement: Option<&Weak<Self::Attachment>>, linearizable: bool, include_virtual_providers: bool, application_name: Option<&str>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let admitted = self.admit_attached(database, Right::Read, principal, cancellation).await?;
         let held = self.admitted_database(admitted, database, placement)?;
         let build = |snapshot: DatabaseSnapshot| {
             basis.require_applied(database, snapshot.partitions().first().and_then(|partition| partition.tx_basis()))?;
-            self.build_query_context(database, &held, snapshot, basis, include_virtual_providers, cancellation)
+            self.build_query_context(database, &held, snapshot, basis, include_virtual_providers, application_name, cancellation)
         };
         let delivery = |attachment, inflight| {
             Arc::new(crate::serving::HeldQueryDelivery::new(
@@ -262,9 +264,9 @@ impl<H: PlacedSessionHost> NativeSessionService<H> {
     }
 
     async fn query_context_at_cut(&self, database: &str, basis: &QueryBasis<QueryCapture<H::Attachment>>, linearizable: bool,
-        cancellation: &CancellationToken,
+        application_name: &str, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        self.while_placed(database, || self.query_context_on_attachment(database, basis, linearizable, cancellation)).await
+        self.while_placed(database, || self.query_context_on_attachment(database, basis, linearizable, application_name, cancellation)).await
     }
 
     async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, read: impl FnMut() -> F) -> Result<T> {
@@ -276,9 +278,9 @@ impl<H: PlacedSessionHost> NativeSessionService<H> {
     }
 
     async fn query_context_on_attachment(&self, database: &str, basis: &QueryBasis<QueryCapture<H::Attachment>>, linearizable: bool,
-        cancellation: &CancellationToken,
+        application_name: &str, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        self.node.query_context_in_placement(database, basis, self.identity.as_ref(), Some(&self.placement()), linearizable, true, cancellation).await
+        self.node.query_context_in_placement(database, basis, self.identity.as_ref(), Some(&self.placement()), linearizable, true, Some(application_name), cancellation).await
     }
 
     async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, cancellation: &CancellationToken)
@@ -304,15 +306,14 @@ impl<H: PlacedSessionHost> NativeSessionBackend for NativeSessionService<H> {
     async fn reopen_settled(&self, database: &str) { self.node.reopen_settled(database).await; }
 
     fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { self.node.shared_plans() }
-    fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { self.node.tracer() }
 
-    async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<H::Attachment>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_context_at_cut(database, basis, false, cancellation).await
+    async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<H::Attachment>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        self.query_context_at_cut(database, basis, false, application_name, cancellation).await
     }
 
-    async fn inspection_context(&self, database: &str, basis: &QueryBasis<QueryCapture<H::Attachment>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    async fn inspection_context(&self, database: &str, basis: &QueryBasis<QueryCapture<H::Attachment>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let linearizable = basis.capture.is_none() && basis.resume_token.is_none();
-        self.query_context_at_cut(database, basis, linearizable, cancellation).await
+        self.query_context_at_cut(database, basis, linearizable, application_name, cancellation).await
     }
 
     async fn await_durable_source(&self, database: &str, cancellation: &CancellationToken) -> Result<()> {

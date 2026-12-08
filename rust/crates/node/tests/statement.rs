@@ -19,9 +19,13 @@ use rtdb_value::{error::Anomaly, time::Interval, logical::{LogicalType, ScalarTy
 use tokio_util::sync::CancellationToken;
 
 fn context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>) -> Arc<QueryContext> {
+    observed_context(state, memory, rtdb_query::Observation::unobserved())
+}
+
+fn observed_context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>, observation: rtdb_query::Observation) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::new(state.map(|state| vec![state.value().snapshot()]).unwrap_or_default().into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect(), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, Arc::clone(memory), Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
+    QueryContext::observed(catalog, observation, Arc::clone(memory), Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
 
 #[tokio::test]
@@ -790,7 +794,8 @@ impl rtdb_observe::ExecutionObserver for WarningCount {
 async fn each_query_opened_from_a_warned_plan_counts_one_query_warning() {
     let memory = MemoryBudget::new(1 << 26);
     let warnings = Arc::new(WarningCount::default());
-    let context = context(None, &memory).with_observer(Some(warnings.clone() as Arc<dyn rtdb_observe::ExecutionObserver>));
+    let observer = warnings.clone() as Arc<dyn rtdb_observe::ExecutionObserver>;
+    let context = observed_context(None, &memory, rtdb_query::Observation { observer: Some(observer), ..rtdb_query::Observation::unobserved() });
     let warned = PreparedSql::prepare("SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY v NULLS FIRST) AS p FROM (VALUES (1), (3)) AS t(v)", &context, PrepareOptions::default()).unwrap();
     let clean = PreparedSql::prepare("SELECT 1 AS one", &context, PrepareOptions::default()).unwrap();
     for _ in 0..2 { drop(warned.open_query(Arc::clone(&context), vec![]).await.unwrap()); }

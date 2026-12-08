@@ -15,9 +15,12 @@ use rtdb_value::{time::Interval, id::{Keyword, TableRef}, error::Result, logical
 use tokio_util::sync::CancellationToken;
 
 fn context(batch_rows: usize) -> Arc<QueryContext> {
+    observed_context(batch_rows, rtdb_query::Observation::unobserved())
+}
+fn observed_context(batch_rows: usize, observation: rtdb_query::Observation) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::observed(catalog, observation, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 async fn query(context: &Arc<QueryContext>, sql: &str) -> Result<Vec<StructFields<Value>>> {
     let prepared = prepare(sql, &context.catalog, &PrepareOptions::default())?;
@@ -96,7 +99,7 @@ impl rtdb_observe::ExecutionObserver for Samples {
 #[tokio::test]
 async fn analyze_retains_one_execution_sample_until_result_cursor_close() {
     let samples = Arc::new(Samples::default());
-    let context = context(2).with_observer(Some(samples.clone()));
+    let context = observed_context(2, rtdb_query::Observation { observer: Some(samples.clone()), ..rtdb_query::Observation::unobserved() });
     let prepared = prepare("EXPLAIN ANALYZE SELECT 1", &context.catalog, &PrepareOptions::default()).unwrap();
     let query = PreparedQuery::from_prepared(prepared, &context.memory).unwrap();
     let mut cursor = query.execute(Arc::clone(&context), vec![]).await.unwrap();
