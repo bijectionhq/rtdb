@@ -119,7 +119,9 @@ fn decode_allocation(bytes: &[u8]) -> Result<PhysicalObjectName> {
         .try_into()
         .map_err(|_| invalid("Invalid page allocation address width"))?;
     let database_id = Uuid::from_bytes(bytes[..16].try_into().expect("database id width"));
-    if database_id.get_variant() != Variant::RFC4122 || database_id.get_version_num() != 4 {
+    if !database_id.is_nil()
+        && (database_id.get_variant() != Variant::RFC4122 || database_id.get_version_num() != 4)
+    {
         return Err(invalid("Invalid page allocation database id"));
     }
     Ok(PhysicalObjectName {
