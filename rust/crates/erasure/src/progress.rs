@@ -268,20 +268,38 @@ mod tests {
 
     use super::*;
 
-    async fn sealed_store() -> (Arc<rtdb_store::memory::MemoryStore>, Arc<UnitStore>) {
-        let raw = Arc::new(rtdb_store::memory::MemoryStore::default());
+    /// The provider leaf under a unit store opened at the storage root.
+    struct Raw(Arc<rtdb_blob::memory::MemoryBlobStore>);
+
+    impl Raw {
+        fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(key).unwrap() }
+
+        async fn read(&self, key: &ObjectKey) -> Bytes {
+            use rtdb_blob::BlobStore as _;
+            self.0.read(&Self::at(key), None, &rtdb_blob::ReadContext::foreground()).await.unwrap()
+        }
+
+        /// Plants `bytes` at the unit `key` past the unit store's sealing.
+        async fn plant(&self, key: &ObjectKey, bytes: Bytes) {
+            use rtdb_blob::BlobStore as _;
+            assert!(matches!(self.0.create(&Self::at(key), bytes).await.unwrap(), rtdb_blob::CreateOutcome::Created(_)));
+        }
+    }
+
+    async fn sealed_store() -> (Raw, Arc<UnitStore>) {
+        let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-erase-progress");
+        let (opened, _) = blob.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
         let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).await.unwrap();
-        let units = Arc::new(UnitStore::open(Arc::clone(&raw) as Arc<dyn ObjectStore>, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap());
-        (raw, units)
+        let (units, _) = UnitStore::open_provider(opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
+        (Raw(blob), Arc::new(units))
     }
 
     async fn sealing_handle(
-        raw: &Arc<rtdb_store::memory::MemoryStore>,
         units: &Arc<UnitStore>,
         issuer: Uuid,
     ) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(units.keys()), LineageId(*issuer.as_bytes())));
-        let uploads = UploadTag::erase_job(Arc::clone(raw) as Arc<dyn ObjectStore>, issuer, 0);
+        let uploads = UploadTag::erase_job(Arc::clone(units) as Arc<dyn ObjectStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)
     }
@@ -296,9 +314,9 @@ mod tests {
 
     #[tokio::test]
     async fn progress_records_roundtrip_all_variants_through_sealed_units() {
-        let (raw, units) = sealed_store().await;
+        let (_raw, units) = sealed_store().await;
         let (issuer, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
         let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
         let object = audited_name(&ObjectKey::new("~objects/a/0").unwrap());
 
@@ -325,7 +343,7 @@ mod tests {
         let value = EraseProgress::Landed { landing: "planted".into() };
         let (bytes, digest) = canonical_bytes(&value).unwrap();
         let key = EraseProgressRecords::new(units.as_ref(), "test").record_key(issuer, 4, &digest).unwrap();
-        raw.put(&key, Bytes::from(bytes)).await.unwrap();
+        raw.plant(&key, Bytes::from(bytes)).await;
 
         let err = EraseProgressRecords::new(units.as_ref(), "test").read_all(issuer, 4).await.unwrap_err();
         assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
@@ -335,7 +353,7 @@ mod tests {
     async fn a_unit_copied_to_another_progress_digest_name_aborts_read() {
         let (raw, units) = sealed_store().await;
         let issuer = Uuid::from_u128(4);
-        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
         let value = EraseProgress::Landed { landing: "real".into() };
         let (_, real_digest) = canonical_bytes(&value).unwrap();
         EraseProgressRecords::new(sealing.as_ref(), "test").write(issuer, 5, &value).await.unwrap();
@@ -343,8 +361,8 @@ mod tests {
 
         let src = EraseProgressRecords::new(units.as_ref(), "test").record_key(issuer, 5, &real_digest).unwrap();
         let dst = EraseProgressRecords::new(units.as_ref(), "test").record_key(issuer, 5, &[0xaa; 32]).unwrap();
-        let ciphertext = raw.read_object(&src, ObjectRead::Whole).await.unwrap();
-        raw.put(&dst, ciphertext).await.unwrap();
+        let ciphertext = raw.read(&src).await;
+        raw.plant(&dst, ciphertext).await;
 
         let err = EraseProgressRecords::new(units.as_ref(), "test").read_all(issuer, 5).await.unwrap_err();
         assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");

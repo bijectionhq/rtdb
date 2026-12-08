@@ -9,7 +9,7 @@ use std::sync::Arc;
 use rtdb_blob::{EraseOutcome, RetirementHandle, key::ObjectKey};
 use rtdb_value::error::{Anomaly, Code, Kind, Result, UnavailableKind};
 
-use crate::{ObjectStore, unit_name::{FamilySpace, KeyFamily}};
+use crate::{ObjectStore, ReservedReads as _, unit_name::{FamilySpace, KeyFamily}};
 
 /// The error code returned when a provider refuses physical deletion because an object hold is still active.
 pub const OBJECT_HELD: Code = Code::new("rtdb.storage/object-held", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -28,19 +28,21 @@ pub enum ObjectRetirement {
 impl ObjectRetirement {
     /// Physically retires `key`, routing through the provider's [`RetirementHandle`] when configured.
     ///
+    /// This node's copy of `key` is dropped before and after the provider erases it, as a store's delete drops it.
     /// An object under an active provider hold (`EraseOutcome::Held`) is refused as `Unavailable`
     /// so the collector never counts it as deleted and retries on the next pass.
     pub async fn retire(&self, store: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
         match self {
             Self::Store => crate::passthrough::delete_missing_ok(store, key).await,
             Self::Provider(handle) => {
+                store.forget(key).await?;
                 let outcome = match KeyFamily::of(key)?.space() {
                     FamilySpace::Unit => handle.erase_unit(key).await?,
                     FamilySpace::Immutable => handle.erase_immutable(key).await?,
                     FamilySpace::Register => handle.erase_register(key).await?,
                 };
                 match outcome {
-                    EraseOutcome::Settled => Ok(()),
+                    EraseOutcome::Settled => Ok(store.forget(key).await?),
                     EraseOutcome::Held { until } => Err(Anomaly::from_code(
                         OBJECT_HELD,
                         format!("Object {key} is held until {until:?} and cannot be deleted yet"),

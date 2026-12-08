@@ -721,30 +721,55 @@ mod tests {
             "a page written before its subjects carried their ordinals is refused");
     }
 
-    async fn sealed_store() -> (Arc<rtdb_store::memory::MemoryStore>, Arc<rtdb_unit_store::unit_store::UnitStore>) {
-        let raw = Arc::new(rtdb_store::memory::MemoryStore::default());
+    /// The provider leaf under a unit store opened at the storage root, planting and observing units past their
+    /// sealing.
+    struct Raw(Arc<rtdb_blob::memory::MemoryBlobStore>);
+
+    impl Raw {
+        fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(key).unwrap() }
+
+        async fn read(&self, key: &ObjectKey) -> Bytes {
+            use rtdb_blob::BlobStore as _;
+            self.0.read(&Self::at(key), None, &rtdb_blob::ReadContext::foreground()).await.unwrap()
+        }
+
+        async fn plant(&self, key: &ObjectKey, bytes: Bytes) {
+            use rtdb_blob::BlobStore as _;
+            assert!(matches!(self.0.create(&Self::at(key), bytes).await.unwrap(), rtdb_blob::CreateOutcome::Created(_)));
+        }
+
+        async fn remove(&self, key: &ObjectKey) {
+            use rtdb_blob::BlobStore as _;
+            let at = Self::at(key);
+            let (_, tag) = self.0.get_tagged(&at, &rtdb_blob::ReadContext::foreground()).await.unwrap().expect("the unit is stored");
+            assert!(self.0.delete_tagged(&at, &tag).await.unwrap());
+        }
+    }
+
+    async fn sealed_store() -> (Raw, Arc<rtdb_unit_store::unit_store::UnitStore>) {
+        let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-erase-ledger");
+        let (opened, _) = blob.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
         let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).await.unwrap();
-        let units = Arc::new(rtdb_unit_store::unit_store::UnitStore::open(Arc::clone(&raw) as Arc<dyn ObjectStore>, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap());
-        (raw, units)
+        let (units, _) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
+        (Raw(blob), Arc::new(units))
     }
 
     async fn sealing_handle(
-        raw: &Arc<rtdb_store::memory::MemoryStore>,
         units: &Arc<rtdb_unit_store::unit_store::UnitStore>,
         issuer: Uuid,
     ) -> (Arc<rtdb_unit_store::keyrings::PublicationKeys>, Arc<dyn ObjectStore>) {
         let lineage = rtdb_budget::kernel::LineageId(*issuer.as_bytes());
         let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(units.keys()), lineage));
-        let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(raw) as Arc<dyn ObjectStore>, issuer, 0);
+        let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(units) as Arc<dyn ObjectStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)
     }
 
     #[tokio::test]
     async fn a_racing_entry_write_adopts_the_entry_sealed_first() {
-        let (raw, units) = sealed_store().await;
+        let (_raw, units) = sealed_store().await;
         let (issuer, forked) = (Uuid::from_u128(40), Uuid::from_u128(41));
-        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
         let erased = [(TableRef::new("public", "docs"), Iid([1; 16]), 0)];
         let first = EraseInflight::DEFAULT;
         let racing = EraseInflight::recorded(Duration::from_secs(2 * 60 * 60)).unwrap();
@@ -762,9 +787,9 @@ mod tests {
 
     #[tokio::test]
     async fn the_one_ledger_writer_writes_the_owed_entry_and_publishes_it_before_naming_it() {
-        let (raw, units) = sealed_store().await;
+        let (_raw, units) = sealed_store().await;
         let issuer = Uuid::from_u128(50);
-        let (_, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let (_, sealing) = sealing_handle(&units, issuer).await;
         let ledger = EraseLedger::new(Arc::clone(&units) as Arc<dyn ObjectStore>, units.as_ref().clone(), "test".into(), issuer, None);
         let erased = [(TableRef::new("public", "docs"), Iid([3; 16]), 2)];
         ledger.write(sealing.as_ref(), OwedEntry {
@@ -780,15 +805,14 @@ mod tests {
 
     #[tokio::test]
     async fn unlogged_punctures_rejects_a_plaintext_plant_at_the_asking_databases_sibling() {
-        use rtdb_store::ObjectStore as _;
         let (raw, units) = sealed_store().await;
         let (issuer, asking) = (Uuid::from_u128(10), Uuid::from_u128(11));
-        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
         record_punctured(sealing.as_ref(), "test", issuer, 7).await.unwrap();
         keys.publish().await.unwrap();
 
         let sibling = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 7u64, asking.simple())).unwrap();
-        raw.put(&sibling, Bytes::new()).await.unwrap();
+        raw.plant(&sibling, Bytes::new()).await;
 
         let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
         assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
@@ -796,18 +820,17 @@ mod tests {
 
     #[tokio::test]
     async fn unlogged_punctures_rejects_a_sealed_unit_copied_from_another_sibling_name() {
-        use rtdb_store::ObjectStore as _;
         let (raw, units) = sealed_store().await;
         let (issuer, other, asking) = (Uuid::from_u128(20), Uuid::from_u128(21), Uuid::from_u128(22));
-        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
         record_punctured(sealing.as_ref(), "test", issuer, 9).await.unwrap();
         record_logged_puncture(sealing.as_ref(), "test", issuer, 9, other).await.unwrap();
         keys.publish().await.unwrap();
 
         let src = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 9u64, other.simple())).unwrap();
         let dst = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 9u64, asking.simple())).unwrap();
-        let ciphertext = raw.read_object(&src, ObjectRead::Whole).await.unwrap();
-        raw.put(&dst, ciphertext).await.unwrap();
+        let ciphertext = raw.read(&src).await;
+        raw.plant(&dst, ciphertext).await;
 
         let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
         assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
@@ -815,15 +838,14 @@ mod tests {
 
     #[tokio::test]
     async fn unlogged_punctures_passes_over_another_databases_sibling_unopened() {
-        use rtdb_store::ObjectStore as _;
         let (raw, units) = sealed_store().await;
         let (issuer, other, asking) = (Uuid::from_u128(30), Uuid::from_u128(31), Uuid::from_u128(32));
-        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
         record_punctured(sealing.as_ref(), "test", issuer, 12).await.unwrap();
         keys.publish().await.unwrap();
 
         let other_sibling = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 12u64, other.simple())).unwrap();
-        raw.put(&other_sibling, Bytes::from_static(b"unopenable plant for another db")).await.unwrap();
+        raw.plant(&other_sibling, Bytes::from_static(b"unopenable plant for another db")).await;
 
         let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap();
         assert_eq!(unlogged.iter().collect::<Vec<_>>(), vec![12]);
@@ -831,15 +853,14 @@ mod tests {
 
     #[tokio::test]
     async fn unlogged_punctures_omits_a_deleted_base_without_error() {
-        use rtdb_store::ObjectStore as _;
         let (raw, units) = sealed_store().await;
         let (issuer, asking) = (Uuid::from_u128(40), Uuid::from_u128(41));
-        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
         record_punctured(sealing.as_ref(), "test", issuer, 15).await.unwrap();
         keys.publish().await.unwrap();
 
         let base = ObjectKey::new(format!("{}/{:016x}", punctured_prefix("test", issuer), 15u64)).unwrap();
-        raw.delete(&base).await.unwrap();
+        raw.remove(&base).await;
 
         let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap();
         assert!(unlogged.is_empty());
@@ -847,11 +868,10 @@ mod tests {
 
     #[tokio::test]
     async fn unlogged_punctures_aborts_on_malformed_or_extra_segment_keys() {
-        use rtdb_store::ObjectStore as _;
         let (raw, units) = sealed_store().await;
         let (issuer, asking) = (Uuid::from_u128(50), Uuid::from_u128(51));
         let extra = ObjectKey::new(format!("{}/{:016x}/{}/extra", punctured_prefix("test", issuer), 1u64, asking.simple())).unwrap();
-        raw.put(&extra, Bytes::new()).await.unwrap();
+        raw.plant(&extra, Bytes::new()).await;
 
         let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
         assert_eq!(err.code, "rtdb.multi/erase-ledger");

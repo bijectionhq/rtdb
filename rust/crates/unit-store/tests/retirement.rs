@@ -7,8 +7,8 @@ use rtdb_blob::{
     key::ObjectKey,
     memory::MemoryBlobStore,
 };
-use rtdb_store::memory::MemoryStore;
-use rtdb_unit_store::retirement::{OBJECT_HELD, ObjectRetirement};
+use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
+use rtdb_unit_store::{retirement::{OBJECT_HELD, ObjectRetirement}, unit_store::{PlaintextTier, UnitStore}};
 use rtdb_value::{error::AnomalyCategory, timestamp::Timestamp};
 
 #[tokio::test]
@@ -16,9 +16,9 @@ async fn provider_retirement_erases_units_immutable_objects_and_registers_in_the
     let blob = MemoryBlobStore::new("test-ns");
     let root = StorageRoot::parse("data/test-domain").unwrap();
     let (opened, handle) = blob.open_with_retirement(&root).unwrap();
-    let ((), spaces) = opened.open_units(|_, _, _| Ok::<(), Error>(())).unwrap();
+    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
     let retirement = ObjectRetirement::Provider(Arc::new(handle));
-    let store = MemoryStore::default();
     let ctx = ReadContext::foreground();
 
     let unit_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000000001/u0").unwrap();
@@ -43,9 +43,10 @@ async fn provider_retirement_erases_units_immutable_objects_and_registers_in_the
 async fn provider_retirement_refuses_held_objects_as_unavailable() {
     let blob = MemoryBlobStore::new("test-ns");
     let root = StorageRoot::parse("data/test-domain").unwrap();
-    let (_opened, handle) = blob.open_with_retirement(&root).unwrap();
+    let (opened, handle) = blob.open_with_retirement(&root).unwrap();
+    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
+    let (store, _) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
     let retirement = ObjectRetirement::Provider(Arc::new(handle));
-    let store = MemoryStore::default();
     let ctx = ReadContext::foreground();
 
     let unit_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000000001/held").unwrap();

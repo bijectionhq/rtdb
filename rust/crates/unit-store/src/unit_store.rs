@@ -918,6 +918,12 @@ impl ReservedReads for UnitStore {
         tiers.fill_from_peer(key, stored, &expected.sha256).await;
         Ok(())
     }
+
+    /// Drops this node's sealed copy of a unit from its read tiers.
+    async fn forget(&self, key: &ObjectKey) -> Result<()> {
+        if let Some(tiers) = self.tiers(key) { tiers.forget(key); }
+        Ok(())
+    }
 }
 
 /// The page of `header` that holds byte `offset` of its plaintext.
@@ -1681,7 +1687,7 @@ mod tests {
     use rtdb_budget::kernel::LineageId;
 
     use super::*;
-    use rtdb_store::memory::MemoryStore;
+    use rtdb_blob::{BlobStore as _, memory::MemoryBlobStore};
     use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 
     const LINEAGE: LineageId = LineageId([6; 16]);
@@ -1701,21 +1707,72 @@ mod tests {
 
     fn name(key: &ObjectKey) -> UnitName { UnitName::new(key.clone()).unwrap() }
 
-    async fn store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualLeaseClock>) {
-        let raw = Arc::new(MemoryStore::default());
+    /// The provider leaf under a store opened at the storage root, addressed by the domain-relative key of an object
+    /// in the space its family lives in.
+    struct Raw(Arc<MemoryBlobStore>);
+
+    impl Raw {
+        fn at(key: &ObjectKey) -> ObjectKey {
+            let space = match KeyFamily::of(key).map(KeyFamily::space) {
+                Ok(FamilySpace::Immutable) => rtdb_blob::spaces::IMMUTABLE_SPACE_PREFIX,
+                Ok(FamilySpace::Register) => rtdb_blob::spaces::REGISTER_SPACE_PREFIX,
+                Ok(FamilySpace::Unit) | Err(_) => rtdb_blob::spaces::UNIT_SPACE_PREFIX,
+            };
+            ObjectKey::new(space).unwrap().join(key).unwrap()
+        }
+
+        async fn read_object(&self, key: &ObjectKey, _: ObjectRead<'_>) -> Result<Bytes> {
+            self.0.read(&Self::at(key), None, &ReadContext::foreground()).await
+        }
+
+        async fn delete(&self, key: &ObjectKey) -> Result<()> {
+            let at = Self::at(key);
+            if let Some((_, tag)) = self.0.get_tagged(&at, &ReadContext::foreground()).await? {
+                self.0.delete_tagged(&at, &tag).await?;
+            }
+            Ok(())
+        }
+
+        async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+            match self.0.create(&Self::at(key), bytes).await? {
+                rtdb_blob::CreateOutcome::Created(_) => Ok(()),
+                rtdb_blob::CreateOutcome::Occupied => Err(Error::ConflictingObject(key.to_string())),
+            }
+        }
+
+        /// Every object the leaf holds, named by its domain-relative key.
+        async fn list(&self, _: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
+            let entries = rtdb_blob::list_all(&*self.0, None, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT, &ReadContext::foreground()).await?;
+            Ok(entries.into_iter().map(|meta| {
+                let (_, key) = meta.key.as_str().split_once('/').expect("every object lives in a space");
+                StoredObject { key: ObjectKey::new(key).unwrap(), size: meta.size }
+            }).collect())
+        }
+    }
+
+    async fn store() -> (Raw, UnitStore, Arc<ManualLeaseClock>) {
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = memory_keyrings(clock.clone()).await.unwrap();
-        (raw.clone(), UnitStore::open(raw, keys, PlaintextTier::Off).unwrap(), clock)
+        let (raw, store) = open_at_root(keys, PlaintextTier::Off);
+        (raw, store, clock)
+    }
+
+    /// A store opened over a fresh provider leaf at the storage root.
+    fn open_at_root(keys: Arc<UnitKeyrings>, tier: PlaintextTier) -> (Raw, UnitStore) {
+        let blob = MemoryBlobStore::new("ns-unit-store");
+        let (opened, _) = blob.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+        let (store, _) = UnitStore::open_provider(opened, keys, tier).unwrap();
+        (Raw(blob), store)
     }
 
     /// Punctures every page of `unit`'s object in the keyring that sealed it, from this node.
-    async fn puncture(store: &UnitStore, raw: &MemoryStore, unit: &ObjectKey) {
+    async fn puncture(store: &UnitStore, raw: &Raw, unit: &ObjectKey) {
         let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
         store.puncture_object(unit, seal).await.unwrap();
     }
 
     /// Punctures every page of `unit`'s object from another node, whose keyrings share this one's key home and clock.
-    async fn puncture_elsewhere(store: &UnitStore, raw: &MemoryStore, unit: &ObjectKey, clock: &Arc<ManualLeaseClock>) {
+    async fn puncture_elsewhere(store: &UnitStore, raw: &Raw, unit: &ObjectKey, clock: &Arc<ManualLeaseClock>) {
         let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
         let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone());
         elsewhere.puncture_object(unit, seal).await.unwrap();
@@ -1732,7 +1789,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_provider_opened_store_keeps_units_immutable_objects_and_registers_in_their_own_spaces() {
-        use rtdb_blob::BlobStore as _;
         let (blob, store, spaces, _) = provider_store().await;
         let ctx = ReadContext::foreground();
 
@@ -1960,19 +2016,18 @@ mod tests {
     }
 
     /// A store whose keyrings lease on a clock the test moves, keeping plaintext in a cache.
-    async fn cached_store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualLeaseClock>) {
+    async fn cached_store() -> (Raw, UnitStore, Arc<ManualLeaseClock>) {
         use crate::plaintext_cache::{PageLock, PlaintextCacheConfig};
         struct Granted;
         impl PageLock for Granted {
             fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
             fn unlock(&self, _: &[u8]) {}
         }
-        let raw = Arc::new(MemoryStore::default());
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = memory_keyrings(clock.clone()).await.unwrap();
         let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
         let tier = PlaintextTier::On { config, budget: MemoryBudget::new(1 << 20), page_lock: Arc::new(Granted) };
-        let store = UnitStore::open(raw.clone(), keys, tier).unwrap();
+        let (raw, store) = open_at_root(keys, tier);
         (raw, store, clock)
     }
 
@@ -2055,7 +2110,7 @@ mod tests {
 
     #[tokio::test]
     async fn open_provider_confines_unit_space_seals_units_and_routes_non_units_to_disjoint_spaces() {
-        use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore};
+        use rtdb_blob::StorageRoot;
 
         let raw = MemoryBlobStore::new("ns-provider-confined");
         let (opened, _retirement) = raw.open_with_retirement(&StorageRoot::parse("data/test").unwrap()).unwrap();
