@@ -790,11 +790,7 @@ impl AdapterLifecycle for Attachment {
             if position == 0 || position > current.basis.position() {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/unknown-erasure", "No erase is recorded at this position"));
             }
-            let time = match position == current.basis.position() {
-                true => current.system_time,
-                false => self.storage.batch_time(&head, position).await?,
-            };
-            let erased = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(current.basis.database_id(), position), system_time: time };
+            let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
             let held = self.erase_held(&head, position).await?;
             self.handle.erase_status(erased, &head, held).await
         }).await

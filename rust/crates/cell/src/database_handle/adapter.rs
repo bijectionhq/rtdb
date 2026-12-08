@@ -101,19 +101,26 @@ impl DatabaseHandle {
         self.writes.hold_feed(name, after, until).await
     }
 
-    /// The state of the erase recorded at `erased`, read at `head`: purged once this database's erase job covered its
-    /// position, with the evidence the job recorded, and otherwise owed by the purge target and the legal bound from
-    /// its commit time.
+    /// The state of the erase recorded at the batch `erased`, read at `head`: purged once this database's erase job
+    /// covered its position, with the evidence the job recorded, and otherwise owed by the purge target and the legal
+    /// deadline.
+    /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was
+    /// acknowledged, never recomputed here; a batch with no ledger entry recorded no erase, and is not found.
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained.
-    pub async fn erase_status(&self, erased: Cut, head: &super::read_capture::CapturedHead, held: Option<u64>) -> Result<crate::lifecycle::ErasureState> {
+    pub async fn erase_status(
+        &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::CapturedHead, held: Option<u64>,
+    ) -> Result<crate::lifecycle::ErasureState> {
         use crate::lifecycle::ErasureState;
         let observed = head.cut().system_time;
         let site = self.writes.erase_site().await?;
-        let position = erased.basis.position();
+        let position = erased.position();
+        let Some(entry) = rtdb_fold_persisted::ledger::erase_ledger::written_entry(site.store.as_ref(), &site.domain, site.database, position).await? else {
+            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/unknown-erasure", "No erase is recorded at this position"));
+        };
+        let erased = Cut { basis: erased, system_time: entry.t_e };
+        let (target, erase_by) = (rtdb_fold_core::erasure::purge_target(entry.t_e), entry.erase_by);
         let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
             .evidence(site.database, position).await?;
-        let target = rtdb_fold_core::erasure::purge_target(erased.system_time);
-        let erase_by = rtdb_fold_core::erasure::legal_erase_by(erased.system_time);
         if !evidence.covered.contains_key(&site.database) {
             return Ok(ErasureState::Pending { erased, target, erase_by });
         }

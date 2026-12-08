@@ -83,6 +83,8 @@ entity MaskedVersion {
 entity EraseStatusAnswer {
     -- The state of the erase a typed submit recorded at a batch.
     -- A pending answer carries the operational purge target, 24 hours after the erase, and the legal deadline, 30 days after it.
+    -- The erase's admission time and legal deadline, in either answer, are those its erase ledger entry recorded before the erase was acknowledged, never recomputed at the read.
+    -- An erasure id naming a batch whose ledger holds no entry names no erase, and is answered no decision.
     -- A purged answer carries a receipt built only from what the erase job recorded.
     -- The receipt names one line per store surface: pages, log, objects, backups and derived files.
     -- Each line states whether its copies are pending, deleted or punctured, with its counts and a 32-byte digest of the evidence it counts.
@@ -102,6 +104,7 @@ entity EraseStatusAnswer {
     surface_count: Integer
     root_first: Boolean
     target_before_deadline: Boolean
+    deadline_from_ledger: Boolean
 
     invariant PurgedOnlyOnceCovered {
         -- Purged once the database's erase job covered the erase's position; pending, with its target and legal deadline, before.
@@ -121,6 +124,11 @@ entity EraseStatusAnswer {
     invariant TargetBeforeDeadline {
         -- The purge target never falls after the legal deadline.
         target_before_deadline
+    }
+
+    invariant DeadlineFromLedger {
+        -- The answer's admission time and legal deadline are its ledger entry's, never ones the read computes afresh.
+        deadline_from_ledger
     }
 }
 

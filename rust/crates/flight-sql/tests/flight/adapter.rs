@@ -1331,12 +1331,18 @@ mod erase {
         for at in [Some(written), Some(erased_at), None] {
             assert_eq!(count(&mut client, at).await, 1, "only the kept unit's row reads at {at:?}");
         }
+        let recorded = rtdb_fold_persisted::ledger::erase_ledger::entry(cell.storage().units(), "test", DATABASE, erased_at).await.unwrap();
         match status(&mut client, &erasure).await {
             erase_status_reply::Outcome::Pending(pending) => {
-                assert_eq!(pending.erased.map(|cut| cut.position), Some(erased_at));
-                assert!(pending.erase_by_micros > 0);
+                assert_eq!(pending.erased.map(|cut| (cut.position, cut.time_micros)), Some((erased_at, Some(recorded.t_e.0))));
+                assert_eq!(pending.erase_by_micros, recorded.erase_by.0, "the pending deadline is the one the ledger entry recorded");
             }
             other => panic!("an erase is pending until its erase job covers it: {other:?}"),
+        }
+        let no_erase = Bytes::copy_from_slice(&rtdb_tx::adapter_request::erasure_id(rtdb_value::coord::Version(written), 0));
+        match status(&mut client, &no_erase).await {
+            erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. }) => {}
+            other => panic!("a batch whose ledger records no erase has no erase status: {other:?}"),
         }
 
         serving.maintenance().retained_root(None).await.unwrap();
@@ -1349,6 +1355,7 @@ mod erase {
             erase_status_reply::Outcome::Purged(receipt) => {
                 assert_eq!(receipt.erasure, erasure);
                 assert_eq!(receipt.erased.map(|cut| cut.position), Some(erased_at));
+                assert_eq!(receipt.deadline_micros, recorded.erase_by.0, "the receipt states the deadline the ledger entry recorded");
             }
             other => panic!("the erase job covered the erase: {other:?}"),
         }
