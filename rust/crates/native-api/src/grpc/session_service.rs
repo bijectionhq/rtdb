@@ -153,14 +153,14 @@ fn prepare_read(
 
 /// Concrete session-backed `rtdb.v1` service over [`SessionHost`].
 #[derive(Clone)]
-pub struct NativeSessionService {
+pub struct NativeService {
     pub(crate) host: SessionHost,
     pub(crate) plans: Arc<ReadPlanCache>,
     pub(crate) page_token_ttl: Duration,
     pub(crate) exact_replicas: Option<Arc<dyn ExactReplicaResolver>>,
 }
 
-impl NativeSessionService {
+impl NativeService {
     pub fn new(host: SessionHost, page_token_ttl: Duration) -> Self {
         Self {
             host,

@@ -31,7 +31,7 @@ use crate::{
     flight::wire,
     grpc::{
         replica::ExactReplicaAttachment,
-        session_service::{MAX_PAGE_ROWS, NativeCall, NativeSessionService, Output, placement_changed, trailer},
+        session_service::{MAX_PAGE_ROWS, NativeCall, NativeService, Output, placement_changed, trailer},
     },
     transact::require_main_source,
     v1::{self as proto, at::Selection},
@@ -103,7 +103,7 @@ struct OpenedQuery {
     inflight: Option<InflightBasis>,
 }
 
-impl NativeSessionService {
+impl NativeService {
     async fn admit_query(
         &self,
         admitted: &Admitted<'_>,

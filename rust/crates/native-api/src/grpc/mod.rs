@@ -12,7 +12,7 @@ pub mod replica;
 pub mod session_service;
 
 pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver};
-pub use session_service::{NativeCall, NativeSessionService, Output};
+pub use session_service::{NativeCall, NativeService, Output};
 
 use std::convert::Infallible;
 use std::pin::Pin;

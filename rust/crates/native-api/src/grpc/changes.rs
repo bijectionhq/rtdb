@@ -26,14 +26,14 @@ use tonic::{Response, Status};
 use crate::{
     error::{self, cursor_expired},
     flight::wire,
-    grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeSessionService, Output, trailer},
+    grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeService, Output, trailer},
     v1 as proto,
 };
 
 pub const PROGRESS_ONLY: &str = "changes.progress-only";
 pub const APPLIED_POSITIONS: &str = "changes.applied-positions";
 
-impl NativeSessionService {
+impl NativeService {
     pub async fn v1_changes(
         &self,
         call: NativeCall,
