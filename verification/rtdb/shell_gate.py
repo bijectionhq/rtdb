@@ -1530,6 +1530,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_park_hand_back_resumes_today_s_writer_as_stream_zero_at_the_last_frame_s_offset(self):
+        shell = "multi-replay"
+        hand_back = ("a home-scope multiplexed replay hands back the aligned map at the highest version any stream holds, "
+                     "saturated at the frame's position")
+        for law, original, replacement in (
+            (hand_back, "                FrameCoordinates::aligned_at(lsn, top)?\n", "                FrameCoordinates::default()\n"),
+            (hand_back, "self.streams.heads().map(|(_, held)| held).max()",
+             "self.streams.heads().filter(|(ordinal, _)| *ordinal == 0).map(|(_, held)| held).max()"),
+            (hand_back, "let hand_back = if self.scope == FoldScope::Home {", "let hand_back = if true {"),
+            ("the hand-back is installed after the frame is pushed on its stream, and a one-stream replay keeps its fixed map",
+             "            if let Some(aligned) = hand_back {\n                self.stream = aligned;\n            }\n",
+             "            let _ = hand_back;\n"),
+            ("today's writer resumes its sequencer at the replayed stream's version of the head",
+             "Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?)",
+             "Sequencer::home(writer_epoch.epoch, Version(state.head.0))"),
+            ("a grant's first version is above the sequencer's last and at the stream's version of the next position",
+             ".max(stream.version(after.next_lsn)?);", ";"),
+            ("the aligned map is home's stream at ordinal 0, and aligned_at takes the version's offset from its position",
+             "Self { stream: FrameStream::Home, offset, ordinal: 0 }", "Self { stream: FrameStream::Home, offset, ordinal: 1 }"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_wake_from_own_logs_and_the_own_log_trim(self):
         shell = "own-wake"
         wake = "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions"

@@ -93,6 +93,39 @@
         "the shared scan validates each position against its page and selected end": "\\s*if !replay_order::admits_page_position\\(current\\.floor\\.0, current\\.head\\.0, end\\.0, expected\\.0, at\\.0\\) \\{\\s*return Err\\(match at\\.cmp\\(&expected\\) \\{\\s*Ordering::Less => ScanError::Regressed,\\s*Ordering::Greater => ScanError::Gap,\\s*Ordering::Equal => ScanError::Read\\(SegmentLogError::Corrupted\\),\\s*\\}\\);\\s*\\}\\s*let floor = current\\.floor;\\s*let cursor = match replay_order::after_page\\(expected\\.0, at\\.0, end\\.0\\) \\{\\s*replay_order::PageProgress::Complete => None,\\s*replay_order::PageProgress::Fetch\\(from\\) => Some\\(Lsn\\(from\\)\\),\\s*replay_order::PageProgress::Unavailable => return Err\\(ScanError::Gap\\),\\s*\\};\\s*Ok\\(Some\\(\\(\\(\\(at, bytes\\), floor\\), \\(read, cursor, page\\)\\)\\)\\)",
         "each scan iteration resumes at the stored cursor until the inclusive end": "let\\s+\\(start,\\s+end\\)\\s+=\\s+range\\.into_inner\\(\\);\\s+let\\s+cursor\\s+=\\s+\\(start\\s+<=\\s+end\\)\\.then_some\\(start\\);\\s+let\\s+scan\\s+=\\s+stream::try_unfold\\(\\(read,\\s+cursor,\\s+None::<ScanPage>\\),\\s+move\\s+\\|\\(mut\\s+read,\\s+cursor,\\s+mut\\s+page\\)\\|\\s+async\\s+move\\s+\\{\\s+let\\s+Some\\(expected\\)\\s+=\\s+cursor\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+if\\s+page\\.as_ref\\(\\)\\.is_none_or\\(\\|page\\|\\s+page\\.records\\.len\\(\\)\\s+==\\s+0\\)\\s+\\{\\s+let\\s+limit\\s+=\\s+\\(end\\.0\\s+\\-\\s+expected\\.0\\)\\.min\\(PAGE_SIZE\\s+as\\s+u64\\s+\\-\\s+1\\)\\s+as\\s+usize\\s+\\+\\s+1;\\s+let\\s+next\\s+=\\s+match\\s+read\\(expected,\\s+limit\\)\\.await\\s+\\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a home-scope multiplexed replay hands back the aligned map at the highest version any stream holds, saturated at the frame's position": "let\\s+hand_back\\s*=\\s*if\\s+self\\.scope\\s*==\\s*FoldScope::Home\\s*\\{\\s*let\\s+version\\s*=\\s*coordinates\\.version\\(lsn\\)\\?;\\s*let\\s+top\\s*=\\s*self\\.streams\\.heads\\(\\)\\.map\\(\\|\\(_,\\s*held\\)\\|\\s*held\\)\\.max\\(\\)\\.unwrap_or\\(version\\)\\.max\\(version\\);\\s*let\\s+aligned\\s*=\\s*if\\s+top\\.0\\s*<\\s*lsn\\.0\\s*\\{\\s*FrameCoordinates::default\\(\\)\\s*\\}\\s*else\\s*\\{\\s*FrameCoordinates::aligned_at\\(lsn,\\s*top\\)\\?\\s*\\};\\s*Some\\(aligned\\)\\s*\\}\\s*else\\s*\\{\\s*None\\s*\\};",
+        "the hand-back is installed after the frame is pushed on its stream, and a one-stream replay keeps its fixed map": "let\\s+version\\s*=\\s*self\\.streams\\.push\\(lsn,\\s*coordinates\\)\\?;\\s*if\\s+rtdb_fold_persisted::sections::is_idle_marker\\(&entry\\.record,\\s*&entry\\.sections\\)\\s*\\{\\s*self\\.streams\\.mark\\(version\\);\\s*\\}\\s*if\\s+let\\s+Some\\(aligned\\)\\s*=\\s*hand_back\\s*\\{\\s*self\\.stream\\s*=\\s*aligned;\\s*\\}\\s*return\\s+Ok\\(version\\);\\s*\\}\\s*let\\s+stream\\s*=\\s*coordinates\\.require_aligned\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "today's writer resumes its sequencer at the replayed stream's version of the head": "let\\s+sequencer\\s*=\\s*Sequencer::home\\(writer_epoch\\.epoch,\\s*state\\.stream\\.version\\(state\\.head\\)\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/sequencer.rs"
+      ],
+      "require": {
+        "a grant's first version is above the sequencer's last and at the stream's version of the next position": "let\\s+mut\\s+version\\s*=\\s*Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/frame_header.rs"
+      ],
+      "require": {
+        "the aligned map is home's stream at ordinal 0, and aligned_at takes the version's offset from its position": "pub\\s+fn\\s+aligned\\(offset:\\s*i64\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*stream:\\s*FrameStream::Home,\\s*offset,\\s*ordinal:\\s*0\\s*\\}\\s*\\}[\\s\\S]*?pub\\s+fn\\s+aligned_at\\(at:\\s*Lsn,\\s*version:\\s*Version\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+offset\\s*=\\s*version\\.0\\.checked_sub\\(at\\.0\\)\\.and_then\\(\\|offset\\|\\s*i64::try_from\\(offset\\)\\.ok\\(\\)\\);\\s*offset\\.map\\(Self::aligned\\)"
+      }
     }
   ]
 }
