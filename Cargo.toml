@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["rust/crates/*"]
-exclude = ["rust/vendor/apache-avro", "rust/vendor/arrow-data", "rust/vendor/arrow-ipc", "rust/vendor/validation-json", "rust/vendor/validation-referencing", "rust/vendor/validation-jsonschema", "rust/vendor/rdkafka", "rust/vendor/rdkafka-sys", "rust/vendor/rustls", "rust/vendor/openssl-src"]
+exclude = ["rust/vendor/apache-avro", "rust/vendor/arrow-data", "rust/vendor/arrow-ipc", "rust/vendor/validation-json", "rust/vendor/validation-referencing", "rust/vendor/validation-jsonschema", "rust/vendor/rustls", "rust/vendor/openssl-src"]
 
 [patch.crates-io]
 arrow-data = { path = "rust/vendor/arrow-data" }
