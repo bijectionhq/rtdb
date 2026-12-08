@@ -14,7 +14,7 @@ use rtdb_blob::error::{Error, Result};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_store::{ObjectStore as _, UploadStaging, memory::MemoryStore};
 
-use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+use rtdb_blob::{BlobStore, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_budget::kernel::LineageId;
 
 use crate::{
@@ -43,6 +43,45 @@ pub const WRITER_LINEAGE: LineageId = LineageId([0x5a; 16]);
 /// [`WRITER_LINEAGE`]: the unit store a test both writes and reads its units through.
 pub fn writer() -> Arc<UnitStore> {
     publisher(&units(), WRITER_LINEAGE)
+}
+
+/// Publishes the plaintext `bytes` as the unit `key` through `units`, laid out as an Arrow IPC file where `key` names
+/// one (`.arrow`) and in fixed pages otherwise, as a writer publishes a data file or any other unit.
+pub async fn put(units: &UnitStore, key: &ObjectKey, bytes: Bytes) -> Result<StoredUnit> {
+    let form = if key.as_str().ends_with(".arrow") { ObjectForm::ArrowIpc } else { ObjectForm::Opaque };
+    units.put_unit(&UnitName::new(key.clone())?, form, bytes).await
+}
+
+/// A memory leaf, the keyrings its units are sealed under, and a [`writer`] of them. A test that observes or delays
+/// what reaches the leaf opens another reader of the same units through [`Self::reader`], as another node would.
+pub struct MemoryUnits {
+    leaf: Arc<MemoryBlobStore>,
+    keyrings: Arc<UnitKeyrings>,
+    writer: Arc<UnitStore>,
+}
+
+impl MemoryUnits {
+    pub fn new() -> Self {
+        let leaf = MemoryBlobStore::new("memory-units");
+        let keyrings = rtdb_keys::memory::boot_clock_keyrings();
+        let writer = publisher(&units_of(&leaf, Arc::clone(&keyrings)), WRITER_LINEAGE);
+        Self { leaf, keyrings, writer }
+    }
+
+    /// The writer of these units, as [`writer`] makes one.
+    pub fn writer(&self) -> &Arc<UnitStore> { &self.writer }
+
+    /// A reader of these units with no plaintext tier, whose every provider request reaches the leaf through
+    /// `decorate`: a test's observing or delaying [`BlobStore`] decorator.
+    pub fn reader(&self, decorate: impl FnOnce(Arc<dyn BlobStore>) -> Arc<dyn BlobStore>) -> UnitStore {
+        let (opened, _) = self.leaf.open_decorated(&StorageRoot::root(), decorate).expect("a memory leaf opens at its root");
+        UnitStore::open_provider(opened, Arc::clone(&self.keyrings), PlaintextTier::Off)
+            .expect("a unit store opens over a memory leaf").0
+    }
+}
+
+impl Default for MemoryUnits {
+    fn default() -> Self { Self::new() }
 }
 
 /// A writer of `units` confined to the fork family `lineage`, sealing under a new publication keyring of it and
@@ -107,11 +146,12 @@ mod tests {
         let name = UnitName::new(rtdb_blob::key::ObjectKey::new("~objects/a/0").unwrap()).unwrap();
         let bytes = Bytes::from_static(b"unit body");
         let stored = publisher(&units, LineageId([3; 16])).put_unit(&name, ObjectForm::Opaque, bytes.clone()).await.unwrap();
-        assert_eq!(stored.sha256, rtdb_store::sha256(&bytes));
         assert!(stored.sealed.is_some());
         let at_rest = crate::unit_name::stored_key(name.key()).unwrap();
         let sealed = rtdb_blob::BlobStore::read(leaf.as_ref(), &at_rest, None, &rtdb_blob::ReadContext::foreground()).await.unwrap();
         assert_ne!(sealed, bytes);
+        assert_eq!(stored.sha256, rtdb_store::sha256(&sealed), "a unit's digest is that of the bytes stored, not of its plaintext");
+        assert_eq!(stored.length, bytes.len() as u64);
         assert_eq!(units_of(&leaf, keyrings).read_object(name.key(), ObjectRead::Whole).await.unwrap(), bytes);
     }
 }

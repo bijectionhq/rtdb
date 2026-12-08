@@ -1153,7 +1153,6 @@
    "rtdb.storage/apple-sync",
    "rtdb.storage/closed",
    "rtdb.storage/corrupt-unit",
-   "rtdb.storage/cow-page-length",
    "rtdb.storage/foreign-upload-token",
    "rtdb.storage/immutable-object-conflict",
    "rtdb.storage/invalid-key",
@@ -9662,6 +9661,12 @@
     "error.code rtdb.query/history-length"
    ],
    "reason": "lx-trait-3 1f674c3e4f: the whole-body entity-history read is gone (a unit store always reads ranges), and with it the length check that raised rtdb.query/history-length"
+  },
+  {
+   "names": [
+    "error.code rtdb.storage/cow-page-length"
+   ],
+   "reason": "lx-trait-4: fold-persisted io/cow_pages (ObjectPageStore, FreshPages) deleted as dead code; its cow-page-length refusal goes with it"
   }
  ]
 }

@@ -967,7 +967,6 @@ impl<'a> CollectionRecords<'a> {
 mod tests {
     use std::sync::Arc;
     use super::*;
-    use rtdb_store::memory::MemoryStore;
 
     #[test]
     fn collection_key_round_trips_every_variant_and_refuses_unknown_or_malformed_keys() {
@@ -1019,7 +1018,7 @@ mod tests {
 
     #[tokio::test]
     async fn root_register_refuses_stale_writer_epoch_and_unknown_format() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
         records.write_root_register(db, 5, [(10, [1; 32])], Some((12, [2; 32]))).await.unwrap();
@@ -1049,7 +1048,7 @@ mod tests {
         let mismatched = br#"{"format":1,"at":7,"root":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"retired":[{"kind":"catalog_page","key":"~objects/ab/1"}],"added":[]}"#;
         assert!(Retirement::decode(mismatched).is_err());
 
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(2);
         let final_record = FinalRetirement::from_keys(db, [data]).unwrap();
@@ -1059,7 +1058,7 @@ mod tests {
 
     #[tokio::test]
     async fn claims_support_multiple_claimants_and_refuse_malformed_listed_keys() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = Arc::new(crate::memory::units());
         let records = CollectionRecords::new(store.as_ref());
         let db = Uuid::from_u128(3);
         let ring = KeyringId { lineage: LineageId([2; 16]), keyring: [3; 16] };
@@ -1087,7 +1086,7 @@ mod tests {
 
     #[tokio::test]
     async fn tombstone_read_refuses_unversioned_key_and_stale_delete_keeps_replacement() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(4);
         let parent = Uuid::from_u128(5);

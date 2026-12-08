@@ -108,7 +108,6 @@ fn segment(name: &str) -> Result<&str> {
 mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
-    use rtdb_store::memory::MemoryStore;
     use crate::unit_name::KeyFamily;
 
     #[test]
@@ -140,7 +139,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_passthrough_write_repeats_over_its_own_bytes_and_conflicts_over_others() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         for write in [Passthrough::register_entry(Register::Lineage, "a/0000000000000001").unwrap(), Passthrough::collection("retired/a").unwrap()] {
             write.write(&store, Bytes::from_static(b"one")).await.unwrap();
             write.write(&store, Bytes::from_static(b"one")).await.unwrap();

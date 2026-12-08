@@ -14,7 +14,7 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_store::memory::MemoryStore;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
@@ -69,7 +69,7 @@ async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut put = tx(&state, &memory, 0, 10);
     put.put(table(), document(1, Value::Utf8("captured".into())), Interval::ALL).unwrap();
     state.apply(&put.stage().unwrap()).unwrap();
@@ -119,7 +119,7 @@ async fn a_delegated_scan_preserves_definite_refusals() {
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut put = tx(&state, &memory, 0, 10);
     put.put(table(), document(1, Value::Utf8("persisted".into())), Interval::ALL).unwrap();
     state.apply(&put.stage().unwrap()).unwrap();
@@ -152,7 +152,7 @@ async fn a_cold_fragment_sends_selected_fixed_lists_as_arrow() {
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let width = 1 << 16;
     let selected = Value::FixedSizeList(vec![Value::I64(7)].into());
     let skipped = Value::FixedSizeList(vec![Value::FixedSizeBinary(vec![13; width])].into());
@@ -271,7 +271,7 @@ async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
     state.apply(&write.stage().unwrap()).unwrap();
     let snapshot = state.snapshot();
     let basis = snapshot.tx_basis().unwrap();
-    let context = query_context(snapshot, Arc::new(MemoryStore::default()), false);
+    let context = query_context(snapshot, rtdb_unit_store::memory::writer(), false);
     let relation = scan(&context, &["v", "_id"], at(50), at(10), None);
     let rtdb_plan::RelationNode::Scan(source) = relation.node() else { unreachable!() };
     let value = source.columns[0].expression();
@@ -302,7 +302,7 @@ async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
 async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let writes = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let width = 1 << 16;
     let mut ids = [1, 2, 3];
     ids.sort_by_key(|id| iid(&EntityId::Integer(*id)));
@@ -363,102 +363,62 @@ async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
 async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain() {
     use rtdb_query_scan::{ScanFragment, TriePrefix};
     use rtdb_query::evaluate_fragment;
-    use rtdb_unit_store::{IoRegion, ReadContext, ReadContextSource, ReservedReads};
-    use rtdb_store::StoredObject;
-    use std::{path::Path, sync::{Mutex, mpsc}, time::Duration};
+    use rtdb_blob::BlobStore;
+    use rtdb_unit_store::{IoRegion, ReadContext, memory::MemoryUnits};
+    use std::{sync::{Mutex, mpsc}, time::Duration};
     use tokio::sync::oneshot;
 
     struct ReadGate { started: oneshot::Sender<()>, finish: mpsc::Receiver<()> }
-    #[derive(Clone)]
-    struct PausedStore {
-        inner: Arc<MemoryStore>,
+    /// Holds the first ranged read that reaches the leaf on `io` until the test lets it finish, under the context the
+    /// reader passed it.
+    struct Paused {
+        inner: Arc<dyn BlobStore>,
         io: Arc<IoRegion>,
         gate: Arc<Mutex<Option<ReadGate>>>,
-        read_ctx: ReadContextSource,
     }
 
     #[async_trait::async_trait]
-    impl rtdb_store::ObjectStore for PausedStore {
-        async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> { self.inner.head(key).await }
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> {
-            match read {
-                ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
-                ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
-                ObjectRead::Range(range) => {
-                    let bytes = self.inner.read_object(key, ObjectRead::Range(range)).await?;
-                    let gate = self.gate.lock().unwrap().take();
-                    if let Some(gate) = gate {
-                        let ctx = self.read_ctx.current();
-                        return self.io.run_blocking(&ctx, move || {
-                            let _ = gate.started.send(());
-                            let _ = gate.finish.recv();
-                            Ok(bytes)
-                        }).await;
-                    }
-                    Ok(bytes)
-                }
-                read => self.inner.read_object(key, read).await,
-            }
+    impl BlobStore for Paused {
+        fn namespace(&self) -> &rtdb_blob::NamespaceId { self.inner.namespace() }
+        async fn create(&self, key: &ObjectKey, bytes: bytes::Bytes) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.create(key, bytes).await }
+        async fn replace(&self, key: &ObjectKey, tag: &rtdb_blob::Tag, bytes: bytes::Bytes) -> rtdb_blob::Result<rtdb_blob::ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::Result<bool> { self.inner.delete_tagged(key, tag).await }
+        async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> rtdb_blob::Result<bytes::Bytes> {
+            let ranged = range.is_some();
+            let bytes = self.inner.read(key, range, ctx).await?;
+            let gate = if ranged { self.gate.lock().unwrap().take() } else { None };
+            let Some(gate) = gate else { return Ok(bytes) };
+            self.io.run_blocking(ctx, move || {
+                let _ = gate.started.send(());
+                let _ = gate.finish.recv();
+                Ok(bytes)
+            }).await
         }
-        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
-            self.inner.get_tagged(key).await
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> rtdb_blob::Result<Option<(bytes::Bytes, rtdb_blob::Tag)>> { self.inner.get_tagged(key, ctx).await }
+        async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &ReadContext) -> rtdb_blob::Result<rtdb_blob::ListPage> {
+            self.inner.list_page(prefix, continuation, limit, ctx).await
         }
-        async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition, staging).await }
-        async fn put_file(&self, key: &ObjectKey, source: &Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, source, staging).await }
-        async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> { self.inner.list(directory).await }
-        async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> { self.inner.delete(key).await }
-        fn bind_read_context(&self, source: &ReadContextSource) -> Option<Arc<dyn rtdb_store::ObjectStore>> {
-            let mut bound = self.clone();
-            bound.read_ctx = self.read_ctx.overlay(source);
-            Some(Arc::new(bound))
-        }
+        async fn stage(&self, key: &ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_blob::Result<rtdb_blob::UploadToken> { self.inner.stage(key, payload).await }
+        async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
+        async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<()> { self.inner.abort(token).await }
+        async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
     }
-
-    #[async_trait::async_trait]
-    impl ObjectStore for PausedStore {
-        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-            let stored = rtdb_unit_store::StoredUnit { sha256: rtdb_store::sha256(&bytes), length: bytes.len() as u64, sealed: None };
-            self.put(name.key(), bytes).await?;
-            Ok(stored)
-        }
-        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-            let path = source.to_path_buf();
-            let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
-                .await
-                .map_err(|error| rtdb_blob::error::Error::Task(error.to_string()))??;
-            self.put_file(name.key(), source, rtdb_store::UploadStaging::Plain).await?;
-            Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
-        }
-        fn bind_unit_read_context(&self, source: &ReadContextSource) -> Option<Arc<dyn ObjectStore>> {
-            let mut bound = self.clone();
-            bound.read_ctx = self.read_ctx.overlay(source);
-            Some(Arc::new(bound))
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl ReservedReads for PausedStore {
-        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_blob::error::Result<()> { self.inner.prefetch_sealed(key, expected).await }
-}
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
-    let inner = Arc::new(MemoryStore::default());
+    let units = MemoryUnits::new();
     let mut put = tx(&state, &memory, 0, 10);
     put.put(table(), document(1, Value::Utf8("captured".into())), Interval::ALL).unwrap();
     state.apply(&put.stage().unwrap()).unwrap();
-    persist(&state, &inner).await;
+    persist(&state, units.writer()).await;
     let snapshot = state.snapshot();
     let basis = snapshot.tx_basis().unwrap();
     let io = IoRegion::new();
     let (started, reading) = oneshot::channel();
     let (resume, finish) = mpsc::channel();
-    let store = Arc::new(PausedStore {
-        inner,
-        io: Arc::clone(&io),
-        gate: Arc::new(Mutex::new(Some(ReadGate { started, finish }))),
-        read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
-    });
+    let gate = Arc::new(Mutex::new(Some(ReadGate { started, finish })));
+    let store = Arc::new(units.reader(|inner| Arc::new(Paused { inner, io: Arc::clone(&io), gate }) as Arc<dyn BlobStore>));
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let cancellation = CancellationToken::new();
@@ -495,7 +455,7 @@ async fn live_unsigned_cells_open_signed_while_native_metadata_rejects_unsigned_
     transaction.put(table(), document(1, Value::Struct(StructFields::from([("scalar".into(), Value::U64(u64::MAX)), ("list".into(), Value::list(vec![Value::U8(255)]))]))), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();
     let physical = state.value().snapshot().column_types(&table())["v"].clone();
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let live = state.value().snapshot();
     let error = rtdb_format::columns::type_to_proto(&physical).unwrap_err();
     assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Unsupported);
@@ -524,10 +484,10 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
         transaction.put(table(), document(1, Value::Utf8(value.into())), Interval::ALL).unwrap();
         state.apply(&transaction.stage().unwrap()).unwrap();
     }
-    let original = Arc::new(MemoryStore::default());
+    let original = rtdb_unit_store::memory::writer();
     persist(&state, &original).await;
     for codec in [arrow_ipc::CompressionType::LZ4_FRAME, arrow_ipc::CompressionType::ZSTD] {
-        let store = Arc::new(MemoryStore::default());
+        let store = rtdb_unit_store::memory::writer();
         for object in original.list(None).await.unwrap() {
             let bytes = original.read_object(&object.key, ObjectRead::Whole).await.unwrap();
             let bytes = if object.key.as_str().ends_with(".arrow") {
@@ -537,7 +497,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
                 for page in 0..reader.page_count() { writer.write(&reader.read_page(page).unwrap()).unwrap(); }
                 writer.finish().unwrap(); writer.into_inner().unwrap().into()
             } else { bytes };
-            store.put(&object.key, bytes).await.unwrap();
+            rtdb_unit_store::memory::put(&store, &object.key, bytes).await.unwrap();
         }
         for (time, expected) in [(15, "old"), (25, "new")] {
             let context = query_context(state.value().snapshot().with_system_time_cap(None).unwrap(), Arc::clone(&store), false);
@@ -561,7 +521,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
 async fn historical_trie_recency_beyond_chrono_range_remains_queryable() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut transaction = tx(&state, &memory, 0, 10);
     transaction.put(table(), document(1, Value::Utf8("wide recency".into())), Interval::ALL).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();
@@ -572,7 +532,7 @@ async fn historical_trie_recency_beyond_chrono_range_remains_queryable() {
     let key: TrieKey = "l02-r2800000103-b00".parse().unwrap();
     for (source, target) in [(slug.data_key(&original.key), slug.data_key(&key)), (slug.metadata_key(&original.key), slug.metadata_key(&key))] {
         let bytes = store.read_object(&ObjectKey::new(source).unwrap(), ObjectRead::Whole).await.unwrap();
-        store.put(&ObjectKey::new(target).unwrap(), bytes).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(target).unwrap(), bytes).await.unwrap();
     }
     let trie = CatalogTrie::notification(key, original.data_file_size, original.metadata).unwrap();
     let catalog = TrieCatalog::default().with_tries(table(), [trie], Timestamp(20)).unwrap();
@@ -592,7 +552,7 @@ async fn trie_stats_admits_java_maximum_recency_with_date32_narrowing() {
     state.apply(&transaction.stage().unwrap()).unwrap();
     let trie = CatalogTrie::notification("l02-r9999999991231-b00".parse().unwrap(), 0, None).unwrap();
     state.add_tries(&BTreeMap::from([(table(), vec![trie])]), Timestamp(20)).unwrap();
-    let context = query_context(state.value().snapshot(), Arc::new(MemoryStore::default()), false);
+    let context = query_context(state.value().snapshot(), rtdb_unit_store::memory::writer(), false);
     let relation = system_scan(&context, "trie_stats", &["recency"]);
     assert_eq!(collect(relation, context).await.unwrap(), vec![vec![Value::DateDay(169_560_311)]]);
 }
@@ -608,7 +568,7 @@ async fn live_catalog_shows_staged_columns_before_applied_columns_and_respects_l
     pending.put(table(), StructFields::from([("_id".into(), Value::I64(2)), ("staged".into(), Value::I64(20))]), Interval::ALL).unwrap();
     let staged = [Arc::new(pending.stage().unwrap())];
     let uncovered = state.value().snapshot().with_staged(&staged).unwrap();
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     persist(&state, &store).await;
     let covered = state.value().snapshot().with_staged(&staged).unwrap();
 
@@ -635,7 +595,7 @@ async fn live_catalog_omits_tables_whose_live_rows_are_all_flushed() {
     let mut applied = tx(&state, &memory, 0, 10);
     applied.put(table(), StructFields::from([("_id".into(), Value::I64(1)), ("applied".into(), Value::I64(10))]), Interval::ALL).unwrap();
     state.apply(&applied.stage().unwrap()).unwrap();
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     persist(&state, &store).await;
     let context = query_context(state.value().snapshot(), store, false);
     let docs = Value::Utf8("docs".into());
@@ -656,7 +616,7 @@ fn with_predicate(relation: Arc<Relation>, predicate: impl FnOnce(&Scan) -> Expr
 async fn an_id_written_into_a_partition_is_point_read_through_a_later_snapshot_of_the_database() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut write = tx(&state, &memory, 0, 10);
     write.put(table(), document(7, Value::I64(70)), Interval::ALL).unwrap();
     state.apply(&write.stage().unwrap()).unwrap();
@@ -681,7 +641,7 @@ fn system_scan(context: &QueryContext, table: &str, columns: &[&str]) -> Arc<Rel
 }
 
 fn at(value: i64) -> TemporalFilter { TemporalFilter::At(Expr::Literal(timestamp(value))) }
-fn query_context(snapshot: Snapshot, store: Arc<MemoryStore>, bypass: bool) -> Arc<QueryContext> {
+fn query_context(snapshot: Snapshot, store: Arc<UnitStore>, bypass: bool) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 28), Timestamp(50), "UTC", QueryOptions { batch_rows: 2, bypass_temporal_pruning: bypass, ..QueryOptions::default() }, &CancellationToken::new()).unwrap()
@@ -712,10 +672,10 @@ async fn collect_rows(mut cursor: rtdb_query::QueryCursor) -> Result<Vec<Vec<Val
     Ok(result)
 }
 /// Flushes the live rows as one L0 trie per table, named through the frozen cut, and returns that trie's key.
-async fn persist(state: &PartitionState, store: &Arc<MemoryStore>) -> TrieKey {
+async fn persist(state: &PartitionState, store: &Arc<UnitStore>) -> TrieKey {
     persist_with_blooms(state, store, false).await
 }
-async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, blooms: bool) -> TrieKey {
+async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blooms: bool) -> TrieKey {
     use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_budget::kernel::DatabaseId;
@@ -737,8 +697,8 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, b
         let bytes = write_file(batch.schema().as_ref(), &[batch]).unwrap();
         let slug = &catalog.entry(table).unwrap().slug;
         let size = bytes.len() as i64;
-        store.put(&ObjectKey::new(slug.data_key(&key)).unwrap(), bytes.into()).await.unwrap();
-        store.put(&ObjectKey::new(slug.metadata_key(&key)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(slug.data_key(&key)).unwrap(), bytes.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(slug.metadata_key(&key)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
         additions.insert(table.clone(), vec![CatalogTrie::notification(key.clone(), size, Some(statistics)).unwrap()]);
         table_stats.insert(table.clone(), live.block_metadata(seed).unwrap().0);
     }
@@ -778,7 +738,7 @@ async fn computed_projection_reusing_a_column_id_stops_an_inherited_iid_filter()
     let mut transaction = tx(&state, &memory, 0, 1_000);
     transaction.put(table(), document(1, Value::Utf8("original".into())), Interval::ALL).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();
-    let context = query_context(state.value().snapshot(), Arc::new(MemoryStore::default()), false);
+    let context = query_context(state.value().snapshot(), rtdb_unit_store::memory::writer(), false);
     let source = scan(&context, &["_id"], TemporalFilter::Default, TemporalFilter::Default, None);
     let field = source.schema().fields()[0].clone();
     let right = Arc::new(source.project(vec![NamedExpr { field: field.clone(), expr: Expr::Literal(Value::I64(2)) }]).unwrap());
@@ -794,7 +754,7 @@ async fn computed_projection_reusing_a_column_id_stops_an_inherited_iid_filter()
 async fn join_bloom_prunes_a_nonmatching_older_page_and_preserves_a_newer_superseder() {
     for newer_superseder in [false, true] {
         let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
-        let memory = MemoryBudget::new(1 << 27); let store = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 27); let store = rtdb_unit_store::memory::writer();
         let mut first = tx(&state, &memory, 0, 1_000);
         first.put(table(), document(1, Value::Utf8(if newer_superseder { "match" } else { "absent" }.into())), Interval::ALL).unwrap();
         state.apply(&first.stage().unwrap()).unwrap(); persist_with_blooms(&state, &store, true).await;
@@ -833,7 +793,7 @@ async fn join_iid_admission_uses_distinct_keys_and_reports_header_pruning() {
         (vec![3, 1, 3, 1, 1], vec![1, 3], true),
         (vec![3, 1, 2, 4, 1], vec![1, 2, 3, 4], false),
     ] {
-        let context = query_context(state.value().snapshot(), Arc::new(MemoryStore::default()), false);
+        let context = query_context(state.value().snapshot(), rtdb_unit_store::memory::writer(), false);
         let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
         let context = traced(&context, tracer.clone());
         let probe = scan(&context, &["_id"], TemporalFilter::Default, TemporalFilter::Default, None);
@@ -875,7 +835,7 @@ async fn join_iid_admission_uses_distinct_keys_and_reports_header_pruning() {
 async fn tracing_scan_reports_only_consulted_files_pages_and_loaded_rows() {
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut first = tx(&state, &memory, 0, 100);
     first.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
     state.apply(&first.stage().unwrap()).unwrap(); persist(&state, &store).await;
@@ -897,7 +857,7 @@ async fn tracing_scan_reports_only_consulted_files_pages_and_loaded_rows() {
 async fn persisted_and_live_history_resolves_before_value_filtering() {
     let state = PartitionState::empty(TrieConfig::new(2, 2).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut first = tx(&state, &budget, 0, 100);
     first.put(table(), document(1, Value::I64(1)), Interval::from_micros(0, 100).unwrap()).unwrap();
     state.apply(&first.stage().unwrap()).unwrap();
@@ -931,7 +891,7 @@ async fn scan_project_and_sort_pages_preserve_patch_history_across_output_batch_
     use rtdb_plan::{NamedExpr,RelationNode,Schema,SortExpr};
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut first = tx(&state,&memory,0,100);
     first.put(table(),document(1,Value::I64(1)),Interval::from_micros(10,20).unwrap()).unwrap();
     state.apply(&first.stage().unwrap()).unwrap();persist(&state,&store).await;
@@ -958,7 +918,7 @@ async fn scan_project_and_sort_pages_preserve_patch_history_across_output_batch_
 async fn erase_suppresses_history_before_its_system_time_and_reinsert_starts_new_history() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut first = tx(&state, &budget, 0, 100);
     first.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
     state.apply(&first.stage().unwrap()).unwrap();
@@ -982,7 +942,7 @@ async fn erase_suppresses_history_before_its_system_time_and_reinsert_starts_new
 async fn iid_lookup_and_pruned_scans_match_general_history_across_live_leaves() {
     let state = PartitionState::empty(TrieConfig::new(1, 2).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut write = tx(&state, &budget, 0, 100);
     for id in 0..20 { write.put(table(), document(id, Value::I64(id)), Interval::ALL).unwrap(); }
     state.apply(&write.stage().unwrap()).unwrap();
@@ -1005,7 +965,7 @@ async fn iid_lookup_and_pruned_scans_match_general_history_across_live_leaves() 
 async fn reopened_catalog_reads_persisted_data_and_reads_a_later_system_time_as_of_its_basis() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut write = tx(&state, &budget, 0, 100);
     write.put(table(), document(1, Value::I64(9)), Interval::ALL).unwrap();
     state.apply(&write.stage().unwrap()).unwrap();
@@ -1024,7 +984,7 @@ async fn reopened_catalog_reads_persisted_data_and_reads_a_later_system_time_as_
 async fn changing_union_schema_requires_repreparation_and_old_snapshot_remains_valid() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut first = tx(&state, &budget, 0, 100);
     first.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
     state.apply(&first.stage().unwrap()).unwrap();
@@ -1044,7 +1004,7 @@ async fn changing_union_schema_requires_repreparation_and_old_snapshot_remains_v
 async fn independent_query_cap_keeps_the_captured_live_generation_and_durable_identity() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut first = tx(&state, &budget, 0, 100);
     first.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
     state.apply(&first.stage().unwrap()).unwrap();
@@ -1072,7 +1032,7 @@ async fn independent_query_cap_keeps_the_captured_live_generation_and_durable_id
 #[tokio::test]
 async fn each_partition_uses_its_own_read_basis() {
     let budget = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let mut partitions = Vec::new();
     for id in [1, 2] {
         let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
@@ -1090,7 +1050,7 @@ async fn each_partition_uses_its_own_read_basis() {
     assert_eq!(rows, vec![vec![Value::I64(1), Value::I64(1)], vec![Value::I64(2), Value::I64(2)]]);
 }
 
-async fn persisted_root_count(snapshot: &Snapshot, store: &MemoryStore, trie_key: &TrieKey, name: &str) -> Option<i64> {
+async fn persisted_root_count(snapshot: &Snapshot, store: &UnitStore, trie_key: &TrieKey, name: &str) -> Option<i64> {
     use rtdb_format::metadata::{MetadataFile, MetadataNode};
 
     let slug = &snapshot.table_entry(&table()).unwrap().slug;
@@ -1145,7 +1105,7 @@ async fn is_not_null_prunes_a_known_zero_root_through_direct_columns_and_identit
 
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
     let valid = Interval::from_micros(0, 100).unwrap();
 
     let mut first = tx(&state, &budget, 0, 100);
@@ -1212,7 +1172,7 @@ async fn is_not_null_keeps_zero_count_pages_that_correct_delete_or_erase_matchin
     for operation in [EventOp::Put, EventOp::Delete, EventOp::Erase] {
         let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
         let budget = MemoryBudget::new(1 << 27);
-        let store = Arc::new(MemoryStore::default());
+        let store = rtdb_unit_store::memory::writer();
         let original = Interval::from_micros(0, 100).unwrap();
         let corrected = Interval::from_micros(20, 80).unwrap();
         let target = EntityId::Integer(1);
@@ -1273,7 +1233,7 @@ async fn an_inverted_temporal_range_matches_nothing() {
     let mut transaction = tx(&state, &budget, 0, 10);
     transaction.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();
-    let context = query_context(state.value().snapshot(), Arc::new(MemoryStore::default()), false);
+    let context = query_context(state.value().snapshot(), rtdb_unit_store::memory::writer(), false);
     for valid_time in [
         TemporalFilter::FromTo { from: Expr::Literal(timestamp(500)), to: Expr::Literal(timestamp(100)) },
         TemporalFilter::Between { from: Expr::Literal(timestamp(500)), to: Expr::Literal(timestamp(100)) },
@@ -1285,7 +1245,7 @@ async fn an_inverted_temporal_range_matches_nothing() {
 #[tokio::test]
 async fn a_nonmatching_page_overlapping_no_emitted_version_in_valid_time_is_pruned() {
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
-    let budget = MemoryBudget::new(1 << 27); let store = Arc::new(MemoryStore::default());
+    let budget = MemoryBudget::new(1 << 27); let store = rtdb_unit_store::memory::writer();
     for (index, (system, v, from, to)) in [(100, 1, 100, 200), (200, 2, 300, 400), (300, 1, 500, 700), (400, 3, 600, 800)].into_iter().enumerate() {
         let mut transaction = tx(&state, &budget, index as i64, system);
         transaction.put(table(), document(1, Value::I64(v)), Interval::from_micros(from, to).unwrap()).unwrap();
@@ -1306,7 +1266,7 @@ async fn a_nonmatching_page_overlapping_no_emitted_version_in_valid_time_is_prun
 async fn future_system_time_ranges_see_versions_live_at_the_basis() {
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
-    let store = Arc::new(MemoryStore::default());
+    let store = rtdb_unit_store::memory::writer();
 
     let mut first = tx(&state, &budget, 0, 100);
     first.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();

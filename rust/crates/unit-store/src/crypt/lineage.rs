@@ -547,7 +547,6 @@ pub fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &LossLinks) ->
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_store::memory::MemoryStore;
     use rtdb_value::error::AnomalyCategory;
 
     use super::*;
@@ -556,7 +555,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_lineage_manifest_of_an_unknown_format_is_refused() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = Arc::new(crate::memory::units());
         let (parent, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
         record_child(store.as_ref(), parent, child, FORK).await.unwrap();
         assert_eq!(children(store.as_ref(), parent).await.unwrap(), BTreeSet::from([child]));
@@ -570,7 +569,7 @@ mod tests {
 
     #[tokio::test]
     async fn child_membership_counts_across_pages_and_disposal_deletes_the_index_entry() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let parent = Uuid::from_u128(1);
         for id in 2..=302 {
             record_child(&store, parent, Uuid::from_u128(id), FORK).await.unwrap();
@@ -590,7 +589,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_interrupted_unlink_keeps_the_parent_until_the_count_is_settled() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         record_child(&store, parent, child, Birth::DeclaredLoss).await.unwrap();
         edit(&store, parent, |manifest| {
@@ -609,7 +608,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_child_mutation_finishes_an_interrupted_birth_before_it_updates_the_count() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let [parent, first, second] = [1, 2, 3].map(Uuid::from_u128);
         edit(&store, first, |manifest| {
             manifest.born_of = Some(Parent { database: parent, birth: FORK });
@@ -629,7 +628,7 @@ mod tests {
 
     #[tokio::test]
     async fn of_writers_racing_different_manifests_from_one_read_exactly_one_wins_and_a_removed_manifest_reads_absent() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let register = manifest(Uuid::from_u128(1));
         let observed = register.read(&store).await.unwrap();
         assert_eq!(observed.bytes, None);
@@ -650,7 +649,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_format_3_manifest_without_the_children_counter_is_refused() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let parent = Uuid::from_u128(1);
         let register = manifest(parent);
         let observed = register.read(&store).await.unwrap();
@@ -661,7 +660,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_birth_root_reference_belongs_to_its_one_parent_edge() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let [parent, child, sibling, other] = [1, 2, 3, 4].map(Uuid::from_u128);
         reference_birth_root(&store, parent, child, 7, [1; 32]).await.unwrap();
         reference_birth_root(&store, parent, sibling, 8, [2; 32]).await.unwrap();
@@ -674,7 +673,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_reverse_birth_reference_that_can_disappear_at_first_publish_is_refused() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(1, &[0; 40])).await.unwrap();
         assert_eq!(birth_root_references(&store, parent).await.unwrap_err().code, "rtdb/fork-root-reference-format");
@@ -682,7 +681,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_format_2_manifest_with_embedded_children_is_refused() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = Arc::new(crate::memory::units());
         let child = Uuid::from_u128(2);
         let old = manifest(child);
         let observed = old.read(store.as_ref()).await.unwrap();
@@ -694,7 +693,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_childs_birth_is_its_fork_cut_only_when_both_manifests_record_the_fork() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = Arc::new(crate::memory::units());
         let [parent, forked, as_of, successor, stranger, unrecorded] = [1, 2, 3, 4, 5, 6].map(Uuid::from_u128);
         record_child(store.as_ref(), parent, forked, Birth::Fork { at: 7, as_of: None }).await.unwrap();
         record_child(store.as_ref(), parent, as_of, Birth::Fork { at: 7, as_of: Some(650) }).await.unwrap();

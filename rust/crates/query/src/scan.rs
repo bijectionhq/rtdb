@@ -474,9 +474,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_fold_persisted::live::LiveIndex;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_store::{ObjectRead, StoredObject};
-    use rtdb_blob::error::Result as StorageResult;
+    use rtdb_store::ObjectRead;
+    use rtdb_blob::probe::Probe;
+    use rtdb_unit_store::{memory::MemoryUnits, unit_store::UnitStore};
     use rtdb_unit_store::ObjectStore;
     use rtdb_format::trie::TrieConfig;
     use rtdb_value::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, coord::Version, position::{TransactionKey, TxId}};
@@ -806,7 +806,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         }
     }
 
-    async fn assert_descriptor_lifetime(snapshot: Snapshot, table: TableRef, store: Arc<MemoryStore>, persisted: Option<usize>) {
+    async fn assert_descriptor_lifetime(snapshot: Snapshot, table: TableRef, store: Arc<UnitStore>, persisted: Option<usize>) {
         let metadata_charge = persisted.unwrap_or_default();
         let mut held = 0;
         let files_used = usize::from(persisted.is_some());
@@ -970,14 +970,14 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(segments.len(), 1);
         assert_eq!(segments[0].trie().leaves().len(), 3);
         assert!(snapshot.trie_entries(&table).is_empty());
-        assert_descriptor_lifetime(snapshot, table, Arc::new(MemoryStore::default()), None).await;
+        assert_descriptor_lifetime(snapshot, table, Arc::new(rtdb_unit_store::memory::units()), None).await;
     }
 
     fn catalogued<'a>(request: &crate::point_read::ScanRequest<'a>, trie: &TrieKey) -> &'a CatalogTrie {
         request.snapshot.trie_catalog().trie(&request.scan.table.name.table, trie).expect("the fixture catalogues its trie")
     }
 
-    async fn persisted_page_fixture() -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<MemoryStore>, usize) {
+    async fn persisted_page_fixture() -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<UnitStore>, usize) {
         persisted_pages(false).await
     }
 
@@ -999,8 +999,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let published = CatalogTrie::published(&publication::File {
             data: object(1, Some(data.len() as u64)), metadata: object(2, None), trie_key: Some(keyed.key.to_string()), ..Default::default()
         }).unwrap();
-        store.put(&published.data_key(&slug).unwrap(), data.to_vec().into()).await.unwrap();
-        store.put(&published.metadata_key(&slug).unwrap(), metadata.to_vec().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &published.data_key(&slug).unwrap(), data.to_vec().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &published.metadata_key(&slug).unwrap(), metadata.to_vec().into()).await.unwrap();
         store.delete(&keyed.data_key(&slug).unwrap()).await.unwrap();
         store.delete(&keyed.metadata_key(&slug).unwrap()).await.unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
@@ -1082,8 +1082,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
             build_event_batch(events, Some(fields.clone()), Some(rtdb_value::logical::RunEndWidth::I32)).unwrap()
         });
         let data = write_file(pages[0].schema_ref(), &pages).unwrap();
-        let store = Arc::new(MemoryStore::default());
-        store.put(&key, data.into()).await.unwrap();
+        let store = rtdb_unit_store::memory::writer();
+        rtdb_unit_store::memory::put(&store, &key, data.into()).await.unwrap();
         let storage = Arc::new(BufferPool::new(store.clone(), 128 << 20, rtdb_effects::system::monotonic()));
         let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
         let mut context = execution.context.as_ref().clone();
@@ -1111,11 +1111,17 @@ use rtdb_query_operators::expression_execution::OuterRows;
     }
 
     /// Persists one page per event; `misplaced` writes the second event's page in the first one's place too.
-    async fn persisted_pages(misplaced: bool) -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<MemoryStore>, usize) {
+    async fn persisted_pages(misplaced: bool) -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<UnitStore>, usize) {
         persisted_pages_with_directory(misplaced, false).await
     }
 
-    async fn persisted_pages_with_directory(misplaced: bool, publish_directory: bool) -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<MemoryStore>, usize) {
+    async fn persisted_pages_with_directory(misplaced: bool, publish_directory: bool) -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<UnitStore>, usize) {
+        persisted_pages_on(&MemoryUnits::new(), misplaced, publish_directory).await
+    }
+
+    /// [`persisted_pages_with_directory`], persisted through `units`' writer, so that a test can open an observed reader
+    /// of the same units.
+    async fn persisted_pages_on(units: &MemoryUnits, misplaced: bool, publish_directory: bool) -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<UnitStore>, usize) {
         let (state, table, events) = live_table();
         let captured = state.value();
         let table_entry = captured.table_catalog().entry(&table).unwrap();
@@ -1144,15 +1150,15 @@ use rtdb_query_operators::expression_execution::OuterRows;
         drop(opened);
         assert_eq!(probe.used_bytes(), 0);
 
-        let store = Arc::new(MemoryStore::default());
+        let store = Arc::clone(units.writer());
         let mut addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(statistics)).unwrap();
         if publish_directory {
             addition.metadata_file_size = Some(meta.len() as u64);
             addition.run_index = run_index;
         }
         let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
-        store.put(&ObjectKey::new(table_entry.slug.metadata_key(&trie)).unwrap(), meta.into()).await.unwrap();
-        store.put(&ObjectKey::new(table_entry.slug.data_key(&trie)).unwrap(), data.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(table_entry.slug.metadata_key(&trie)).unwrap(), meta.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(table_entry.slug.data_key(&trie)).unwrap(), data.into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition, nascent])]), Timestamp(200)).unwrap();
         (state, table, events, store, metadata_charge)
     }
@@ -1182,10 +1188,10 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let file = rtdb_format::ipc::inspect_file(&mut Cursor::new(data.as_slice())).unwrap();
         assert!(file.page_decoding_bounds[0] > memory.limit_bytes());
         let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(statistics)).unwrap();
-        let store = Arc::new(MemoryStore::default());
-        store.put(&ObjectKey::new(table_entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
+        let store = rtdb_unit_store::memory::writer();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(table_entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
         let key = ObjectKey::new(table_entry.slug.data_key(&trie)).unwrap();
-        store.put(&key, data.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &key, data.into()).await.unwrap();
         let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition, nascent])]), Timestamp(200)).unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
@@ -1215,70 +1221,44 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!((counts.files_used, counts.pages_used, counts.rows_read), (1, 1, 3));
     }
 
-    struct ScanStore {
-        inner: Arc<MemoryStore>,
-        data: ObjectKey,
-        reject_data_head: bool,
-        reads: std::sync::Mutex<Vec<Range<u64>>>,
+    /// The sealed bytes that reading each plaintext range of the unit `key` fetches from the leaf: the chunks covering
+    /// it, as `UnitStore` reads a range.
+    async fn sealed_reads(units: &UnitStore, key: &ObjectKey, plaintext: impl IntoIterator<Item = Range<u64>>) -> Vec<Range<u64>> {
+        let header = units.header_of(key).await.unwrap();
+        plaintext.into_iter().map(|range| header.physical(&header.covering(key, &range).unwrap())).collect()
     }
 
-    #[async_trait]
-    impl rtdb_store::ObjectStore for ScanStore {
-        async fn head(&self, key: &ObjectKey) -> StorageResult<StoredObject> {
-            assert!(!self.reject_data_head || key != &self.data);
-            self.inner.head(key).await
-        }
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> StorageResult<Bytes> {
-            match read {
-                ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => self.read_object(key, ObjectRead::Range(0..self.head(key).await?.size)).await,
-                ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
-                ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
-                ObjectRead::Range(range) => {
-                    if key == &self.data { self.reads.lock().unwrap().push(range.clone()); }
-                    self.inner.read_object(key, ObjectRead::Range(range)).await
-                }
-            }
-        }
-        async fn get_tagged(&self, key: &ObjectKey) -> StorageResult<Option<(bytes::Bytes, rtdb_store::Tag)>> {
-            self.inner.get_tagged(key).await
-        }
-        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> StorageResult<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition, staging).await }
-        async fn put_file(&self, key: &ObjectKey, path: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> StorageResult<()> { self.inner.put_file(key, path, staging).await }
-        async fn list(&self, directory: Option<&ObjectKey>) -> StorageResult<Vec<StoredObject>> { self.inner.list(directory).await }
-        async fn delete(&self, key: &ObjectKey) -> StorageResult<()> { self.inner.delete(key).await }
+    /// The reads of the unit `key`'s sealed pages that `probe` saw reach the leaf, in order: every ranged read past the
+    /// unit's header. A unit's header reads, which also answer its length, are not page reads.
+    async fn page_reads(units: &UnitStore, probe: &Probe, key: &ObjectKey) -> Vec<Range<u64>> {
+        let header = units.header_of(key).await.unwrap();
+        let body = header.physical(&(0..0)).start;
+        probe.ranges_of(&rtdb_unit_store::unit_name::stored_key(key).unwrap()).into_iter()
+            .map(|range| range.expect("a scan reads a unit in ranges, never whole"))
+            .filter(|range| range.start >= body)
+            .collect()
     }
 
-    #[async_trait]
-    impl ObjectStore for ScanStore {
-        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-            let stored = rtdb_unit_store::StoredUnit { sha256: rtdb_store::sha256(&bytes), length: bytes.len() as u64, sealed: None };
-            self.put(name.key(), bytes).await?;
-            Ok(stored)
-        }
-        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-            let path = source.to_path_buf();
-            let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
-                .await
-                .map_err(|error| rtdb_blob::error::Error::Task(error.to_string()))??;
-            self.put_file(name.key(), source, rtdb_store::UploadStaging::Plain).await?;
-            Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
-        }
-    }
-
-    impl ReservedReads for ScanStore {
+    /// Replaces the unit `key` with `bytes` laid out in fixed pages: a damaged Arrow file need not parse as one.
+    async fn replace_damaged(units: &UnitStore, key: &ObjectKey, bytes: Vec<u8>) {
+        units.delete(key).await.unwrap();
+        let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
+        units.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes.into()).await.unwrap();
     }
 
     #[tokio::test]
     async fn a_cold_point_scan_returns_arrow_after_reading_the_selected_page() {
-        let (state, table, events, store, _) = persisted_page_fixture().await;
+        let units = MemoryUnits::new();
+        let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
         let data = store.list(None).await.unwrap().into_iter()
             .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
         let bytes = store.read_object(&data, ObjectRead::Whole).await.unwrap();
         let tail = bytes.len() - 10;
         let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
-        let store = Arc::new(ScanStore { inner: Arc::clone(&store), data: data.clone(), reject_data_head: false, reads: Default::default() });
-        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, rtdb_effects::system::monotonic()));
+        let probe = Probe::new();
+        let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
+        let storage = Arc::new(BufferPool::new(observed, 1 << 20, rtdb_effects::system::monotonic()));
         let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
         scan.access.restrict([events[1].iid].into());
         let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
@@ -1290,47 +1270,52 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(values.values().as_ref(), &[2]);
         assert_eq!(page.len, 1);
         assert!(cursor.next_batch().await.unwrap().is_none());
-        let expected = vec![tail as u64..bytes.len() as u64, footer as u64..tail as u64, decoder.page_range(1).unwrap()];
-        assert_eq!(*store.reads.lock().unwrap(), expected);
+        let expected = sealed_reads(&store, &data, [tail as u64..bytes.len() as u64, footer as u64..tail as u64, decoder.page_range(1).unwrap()]).await;
+        assert_eq!(page_reads(&store, &probe, &data).await, expected);
     }
 
     #[tokio::test]
     async fn published_page_directory_opens_cold_point_and_dense_scans_directly() {
-        let (state, table, events, inner, _) = persisted_pages_with_directory(false, true).await;
+        let units = MemoryUnits::new();
+        let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
         let data = inner.list(None).await.unwrap().into_iter()
             .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
         let bytes = inner.read_object(&data, ObjectRead::Whole).await.unwrap();
         let tail = bytes.len() - 10;
         let footer = tail - arrow_footer_length(&bytes[tail..]).unwrap();
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
+        let [sealed_footer] = sealed_reads(&inner, &data, [footer as u64..tail as u64]).await.try_into().unwrap();
 
         for point in [true, false] {
-            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: data.clone(), reject_data_head: true, reads: Default::default() });
-            let storage = Arc::new(BufferPool::new(observed.clone(), 1 << 20, rtdb_effects::system::monotonic()));
+            let probe = Probe::new();
+            let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
+            let storage = Arc::new(BufferPool::new(observed, 1 << 20, rtdb_effects::system::monotonic()));
             let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             if point { scan.access.restrict([events[1].iid].into()); }
             let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
             let mut rows = 0;
             while let Some(page) = cursor.next_batch().await.unwrap() { rows += page.len; }
             assert_eq!(rows, if point { 1 } else { events.len() });
-            let reads = observed.reads.lock().unwrap();
-            if point { assert_eq!(reads.as_slice(), [decoder.page_range(1).unwrap()]); }
+            let reads = page_reads(&inner, &probe, &data).await;
+            if point { assert_eq!(reads, sealed_reads(&inner, &data, [decoder.page_range(1).unwrap()]).await); }
             else {
                 assert_eq!(reads.len(), events.len());
-                assert!(reads.iter().all(|range| range.end <= footer as u64));
+                assert!(reads.iter().all(|range| range.end <= sealed_footer.start));
             }
         }
     }
 
     #[tokio::test]
     async fn run_index_point_reads_only_the_prefix_and_reuses_it_for_gathering() {
-        let (state, table, events, inner, _) = persisted_pages_with_directory(false, true).await;
+        let units = MemoryUnits::new();
+        let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
         let snapshot = state.value().snapshot();
         let record = snapshot.trie_catalog().iter_tries(&table).find(|trie| trie.state == TrieState::Live).unwrap();
         let index = record.run_index.unwrap();
         let key = ObjectKey::new(snapshot.table_entry(&table).unwrap().slug.metadata_key(&record.key)).unwrap();
-        let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), reject_data_head: true, reads: Default::default() });
-        let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20, rtdb_effects::system::monotonic()));
+        let probe = Probe::new();
+        let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
+        let storage = Arc::new(BufferPool::new(Arc::clone(&observed), 8 << 20, rtdb_effects::system::monotonic()));
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None,
             partition: &snapshot, storage: &storage, observation: execution.scan_observation() };
@@ -1346,25 +1331,26 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let rows = crate::entity_history::table_point_rows(&request, &keys).await.unwrap().unwrap();
         let columns = verifier.gather_point_rows(&scan, &rows, None).await.unwrap();
         assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
-        assert_eq!(observed.reads.lock().unwrap().as_slice(), [0..u64::from(index.prefix_length)]);
+        assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [0..u64::from(index.prefix_length)]).await);
 
         let original = inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         let mut damaged = original.to_vec();
         damaged[0] ^= 1;
-        inner.delete(&key).await.unwrap();
-        inner.put(&key, damaged.into()).await.unwrap();
+        replace_damaged(&inner, &key, damaged).await;
         let storage = Arc::new(BufferPool::new(observed, 8 << 20, rtdb_effects::system::monotonic()));
         assert!(read_point_directory(&storage, &key, Some(record), &memory).await.is_err(), "a prefix without its magic is refused");
     }
 
     #[tokio::test]
     async fn a_point_reuses_its_projected_page_without_a_pool_cache() {
-        let (state, table, events, inner, _) = persisted_pages_with_directory(false, true).await;
+        let units = MemoryUnits::new();
+        let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
         let snapshot = state.value().snapshot();
         let data = inner.list(None).await.unwrap().into_iter()
             .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
-        let observed = Arc::new(ScanStore { inner, data, reject_data_head: true, reads: Default::default() });
-        let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20, rtdb_effects::system::monotonic()));
+        let probe = Probe::new();
+        let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
+        let storage = Arc::new(BufferPool::new(observed, 8 << 20, rtdb_effects::system::monotonic()));
         let (scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None,
             partition: &snapshot, storage: &storage, observation: execution.scan_observation() };
@@ -1375,13 +1361,14 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let PointOutcome::Batch(batch) = read.read(TemporalBounds { valid_time: at, system_time: at }, &keys).await.unwrap()
                 else { panic!("Expected an admitted point batch"); };
             assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(2));
-            assert_eq!(observed.reads.lock().unwrap().len(), reads);
+            assert_eq!(page_reads(&inner, &probe, &data).await.len(), reads);
         }
     }
 
     #[tokio::test]
     async fn scan_read_ahead_coalesces_adjacent_tasks_and_delivers_verified_pages() {
-        let (state, table, _, inner, _) = persisted_pages_with_directory(false, true).await;
+        let units = MemoryUnits::new();
+        let (state, table, _, inner, _) = persisted_pages_on(&units, false, true).await;
         let key = inner.list(None).await.unwrap().into_iter()
             .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
         let base = absorbed_fixture_snapshot(&state);
@@ -1402,22 +1389,19 @@ use rtdb_query_operators::expression_execution::OuterRows;
             if corrupt {
                 let mut damaged = bytes.to_vec();
                 damaged[last.start as usize] ^= 1;
-                inner.delete(&key).await.unwrap();
-                inner.put(&key, damaged.into()).await.unwrap();
+                replace_damaged(&inner, &key, damaged).await;
             }
-            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), reject_data_head: true, reads: Default::default() });
+            let probe = Probe::new();
             let directory = tempfile::tempdir().unwrap();
             let cache = rtdb_read_tiers::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic()).unwrap();
-            let scoped = rtdb_unit_store::unit_store::cached_store(
-                rtdb_unit_store::unit_store::read_tiers_for(Arc::clone(&cache), ObjectKey::new("db").unwrap(), observed.clone()),
-            );
-            let storage = Arc::new(BufferPool::new(scoped, 8 << 20, rtdb_effects::system::monotonic()));
+            let scoped = units.reader(|blob| probe.decorate(blob)).with_disk_cache(Arc::clone(&cache), ObjectKey::new("db").unwrap());
+            let storage = Arc::new(BufferPool::new(Arc::new(scoped), 8 << 20, rtdb_effects::system::monotonic()));
             let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);
             let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
             let page = cursor.next_batch().await.unwrap().unwrap();
             assert_eq!(page.len, 1);
             assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(1));
-            assert_eq!(observed.reads.lock().unwrap().as_slice(), [first.clone()]);
+            assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [first.clone()]).await);
             if !stop_after_first {
                 let page = cursor.next_batch().await.unwrap().unwrap();
                 assert_eq!(page.len, 1);
@@ -1430,7 +1414,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
                     assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(3));
                     assert!(cursor.next_batch().await.unwrap().is_none());
                 }
-                assert_eq!(observed.reads.lock().unwrap().as_slice(), [first.clone(), second.start..last.end]);
+                assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [first.clone(), second.start..last.end]).await);
             }
             drop(cursor);
             cache.close_and_wait().await;
@@ -1483,9 +1467,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
         metadata.write_recency_branch(vec![(Timestamp(100), first_leaf), (Timestamp::MAX, second_leaf)]).unwrap();
         let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         store.delete(&metadata_key).await.unwrap();
-        store.put(&metadata_key, metadata.write().unwrap().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &metadata_key, metadata.write().unwrap().into()).await.unwrap();
         store.delete(&key).await.unwrap();
-        store.put(&key, write_file(pages[0].schema().as_ref(), &pages).unwrap().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &key, write_file(pages[0].schema().as_ref(), &pages).unwrap().into()).await.unwrap();
 
         let storage = Arc::new(BufferPool::new(store.clone(), 8 << 20, rtdb_effects::system::monotonic()));
         let snapshot = value.snapshot();
@@ -1504,7 +1488,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let mut bytes = store.read_object(&key, ObjectRead::Whole).await.unwrap().to_vec();
         bytes[bad..bad + 8].fill(0);
         store.delete(&key).await.unwrap();
-        store.put(&key, bytes.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &key, bytes.into()).await.unwrap();
 
         let keys = [events[0].iid].into();
         let scope = Some(IidScope::Set(&keys));
@@ -1570,11 +1554,11 @@ use rtdb_query_operators::expression_execution::OuterRows;
         builder.write_leaf(&page).unwrap();
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary)).unwrap();
-        let store = Arc::new(MemoryStore::default());
+        let store = rtdb_unit_store::memory::writer();
         let key = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
-        store.put(&key, data.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &key, data.into()).await.unwrap();
         let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap();
-        store.put(&metadata_key, metadata.write().unwrap().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &metadata_key, metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
         let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
         let snapshot = state.snapshot();
@@ -1622,9 +1606,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
         builder.write_leaf(&page).unwrap();
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary)).unwrap();
-        let store = Arc::new(MemoryStore::default());
-        store.put(&ObjectKey::new(entry.slug.data_key(&trie)).unwrap(), data.into()).await.unwrap();
-        store.put(&ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
+        let store = rtdb_unit_store::memory::writer();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(entry.slug.data_key(&trie)).unwrap(), data.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
         let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
         let snapshot = state.snapshot();
@@ -1715,15 +1699,16 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
         let expected = [tail as u64..bytes.len() as u64, footer as u64..tail as u64, decoder.page_metadata_range(0).unwrap()];
-        let inner = Arc::new(MemoryStore::default());
+        let units = MemoryUnits::new();
+        let inner = Arc::clone(units.writer());
         let data = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
         let addition = CatalogTrie::notification(trie.clone(), bytes.len() as i64, Some(statistics)).unwrap();
-        inner.put(&data, bytes.into()).await.unwrap();
-        inner.put(&ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&inner, &data, bytes.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&inner, &ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
 
-        let store = Arc::new(ScanStore { inner, data, reject_data_head: false, reads: Default::default() });
-        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, rtdb_effects::system::monotonic()));
+        let probe = Probe::new();
+        let storage = Arc::new(BufferPool::new(Arc::new(units.reader(|blob| probe.decorate(blob))), 1 << 20, rtdb_effects::system::monotonic()));
         let snapshot = state.value().snapshot();
         let live_trie = snapshot.trie_catalog().trie(&table, &trie).unwrap();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
@@ -1738,7 +1723,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             panic!("An over-limit page must never reach the visitor");
         }).await.unwrap();
         assert_eq!(inspected, None);
-        assert_eq!(*store.reads.lock().unwrap(), expected);
+        assert_eq!(page_reads(&inner, &probe, &data).await, sealed_reads(&inner, &data, expected).await);
     }
 
     #[tokio::test]
@@ -2867,7 +2852,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(rows, [Value::I64(5)]);
     }
 
-    async fn assert_combined_summary_replacement(snapshot: Snapshot, table: TableRef, store: Arc<MemoryStore>) {
+    async fn assert_combined_summary_replacement(snapshot: Snapshot, table: TableRef, store: Arc<UnitStore>) {
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(110) };
         let mut write = TransactionBuffer::new(snapshot, key, MemoryBudget::new(1 << 20)).unwrap();
         write.append(table.clone(), StoredEvent { position: None,

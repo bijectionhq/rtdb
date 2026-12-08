@@ -318,7 +318,6 @@ impl<'a> Archive<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::memory::MemoryStore;
 
     #[test]
     fn seal_manifest_refuses_pack_bytes_and_unknown_versions() {
@@ -332,7 +331,7 @@ mod tests {
 
     #[test]
     fn retiring_an_unindexed_pack_upload_uses_the_canonical_name_and_inclusive_floor() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let archive = Archive::new(&store, "domain", Uuid::nil());
         let pack = archive.key(SegmentRange { first: 3, last: 5, segment: 1 }).unwrap();
         assert!(!archive.expired_upload(&pack, 5));
@@ -343,7 +342,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_pack_publications_survive_retirement_and_retry() {
-        let store = MemoryStore::default();
+        let store = crate::memory::units();
         let archive = Archive::new(&store, "domain", Uuid::nil());
         let first = Entry { range: SegmentRange { first: 4, last: 7, segment: 1 }, birth: true };
         let second = Entry { range: SegmentRange { first: 8, last: 9, segment: 2 }, birth: false };

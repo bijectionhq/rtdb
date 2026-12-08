@@ -1,5 +1,4 @@
 
-use rtdb_store::ObjectStore as _;
 use super::{ScanCursor, absorbed_fixture_snapshot, descriptor_scan, live_table_with_values};
 use rtdb_columnar::BatchCursor;
 
@@ -11,10 +10,9 @@ use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Expr, TemporalFilter};
-use rtdb_store::memory::MemoryStore;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_unit_store::object_store::ObjectStore;
+use rtdb_unit_store::memory;
 use rtdb_value::{time::Interval, error::Result, ordered::StructFields, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 
 fn at(micros: i64) -> Expr {
@@ -53,7 +51,7 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
     let head = state.value();
     let slug = &head.table_catalog().entry(&table).unwrap().slug;
     let fields = head.live().tables()[&table].column_types();
-    let store = Arc::new(MemoryStore::default());
+    let store = memory::writer();
     let mut tries = Vec::new();
     for (name, event) in [("l01-r19700102-b00", &historical), ("l01-rc-b00", &current)] {
         let trie: TrieKey = name.parse()?;
@@ -62,16 +60,9 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
         let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         builder.write_leaf(&page)?;
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
-        store
-            .put(
-                &ObjectKey::new(slug.metadata_key(&trie))?,
-                metadata.write()?.into(),
-            )
-            .await?;
+        memory::put(&store, &ObjectKey::new(slug.metadata_key(&trie))?, metadata.write()?.into()).await?;
         let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary))?;
-        store
-            .put(&ObjectKey::new(slug.data_key(&trie))?, data.into())
-            .await?;
+        memory::put(&store, &ObjectKey::new(slug.data_key(&trie))?, data.into()).await?;
         tries.push(addition);
     }
     state.add_tries(&BTreeMap::from([(table.clone(), tries)]), superseded)?;

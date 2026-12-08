@@ -287,11 +287,10 @@ mod tests {
     use rtdb_fold_persisted::HeadState;
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_fold_persisted::catalog::PageCache;
-    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::ObjectStore;
 
     fn sample_read() -> (Read, Arc<BufferPool>) {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_unit_store::memory::units());
         let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
             DatabaseId([3; 32]),

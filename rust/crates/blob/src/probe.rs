@@ -27,6 +27,7 @@ pub struct Probe {
     armed: Mutex<Option<String>>,
     failures: AtomicU64,
     reads: Mutex<BTreeMap<ObjectKey, u64>>,
+    ranges: Mutex<BTreeMap<ObjectKey, Vec<Option<Range<u64>>>>>,
     lists: Mutex<BTreeMap<Option<ObjectKey>, u64>>,
 }
 
@@ -54,6 +55,11 @@ impl Probe {
     /// How many reads have reached the store, found or not, for stored keys under `directory`.
     pub fn reads_under(&self, directory: &ObjectKey) -> u64 {
         self.reads.lock().iter().filter(|(key, _)| key.is_under(directory)).map(|(_, count)| count).sum()
+    }
+
+    /// The range of every read of the stored key `key` that reached the store, in order; `None` is a whole read.
+    pub fn ranges_of(&self, key: &ObjectKey) -> Vec<Option<Range<u64>>> {
+        self.ranges.lock().get(key).cloned().unwrap_or_default()
     }
 
     /// How many listings of exactly `prefix` have started at the store (a listing's later pages are not counted).
@@ -99,6 +105,7 @@ impl BlobStore for Probed {
 
     async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
         self.probe.read(key);
+        self.probe.ranges.lock().entry(key.clone()).or_default().push(range.clone());
         self.inner.read(key, range, ctx).await
     }
 
@@ -150,7 +157,9 @@ mod tests {
         assert_eq!(probe.failures(), 1);
 
         opened.immutable.read(&key, None, &ctx).await.unwrap();
-        assert_eq!(probe.reads_under(&ObjectKey::new("immutable/db").unwrap()), 1);
+        opened.immutable.read(&key, Some(0..1), &ctx).await.unwrap();
+        assert_eq!(probe.reads_under(&ObjectKey::new("immutable/db").unwrap()), 2);
+        assert_eq!(probe.ranges_of(&ObjectKey::new("immutable/db/x/roots/1").unwrap()), [None, Some(0..1)]);
         opened.immutable.list_all(Some(&ObjectKey::new("db").unwrap()), &ctx).await.unwrap();
         assert_eq!(probe.lists_of(&ObjectKey::new("immutable/db").unwrap()), 1);
     }
