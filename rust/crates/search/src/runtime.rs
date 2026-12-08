@@ -82,7 +82,7 @@ pub(crate) enum LiveMatch<'a> {
 
 impl LiveMatch<'_> {
     #[allow(dead_code)]
-    pub(crate) fn score(&self, scorer: &rtdb_text::Scorer) -> f64 {
+    pub(crate) fn score(&self, scorer: &crate::scorer::Scorer) -> f64 {
         match *self {
             Self::Posting(page, row) => page.score(row, scorer),
             Self::Text(text) => scorer.bm25_text(text),
@@ -366,10 +366,10 @@ impl LivePostingPage {
         Some(&self.rows().values().as_primitive::<UInt32Type>().values()[range])
     }
 
-    fn score(&self, row: u32, scorer: &rtdb_text::Scorer) -> f64 {
+    fn score(&self, row: u32, scorer: &crate::scorer::Scorer) -> f64 {
         let offsets = self.tokens_list().value_offsets();
         let offset = (row - self.first_row) as usize;
-        let length = rtdb_text::stored_length((offsets[offset + 1] - offsets[offset]) as usize);
+        let length = crate::bm25::stored_length((offsets[offset + 1] - offsets[offset]) as usize);
         let rows = self.rows().values().as_primitive::<UInt32Type>().values();
         let frequencies = self.frequencies();
         scorer

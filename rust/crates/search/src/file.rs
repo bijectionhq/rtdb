@@ -16,7 +16,7 @@ use rtdb_format::{
     cow_page::{RootRef, Row},
     event::PutText,
 };
-use rtdb_text::{Analyzer, RankScorer, stored_length};
+use rtdb_text::Analyzer;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::{Anomaly, FaultKind, Kind, Result},
@@ -25,6 +25,8 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
+
+use crate::{bm25::stored_length, scorer::RankScorer};
 
 /// The single persisted search format: per-owner packed `CowTree` with corpus-independent summaries.
 pub const FORMAT_VERSION: i32 = 17;
@@ -456,7 +458,8 @@ mod tests {
     use super::*;
     use rtdb_format::event::PageEvent;
     use rtdb_store::ObjectStore as _;
-    use rtdb_text::{Corpus, Query, Scorer, Statistics};
+    use rtdb_text::Query;
+    use crate::{bm25::{Corpus, Statistics}, scorer::Scorer};
     use rtdb_value::{
         id::EntityId,
         ordered::OrderedMap,

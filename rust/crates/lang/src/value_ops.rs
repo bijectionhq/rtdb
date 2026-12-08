@@ -1,6 +1,6 @@
 //! Pure value-level query-language helpers: timezone/timestamp conversion, scalar casts,
 //! SQL equality via `rtdb_value::order::OrderKey`, decimal arithmetic helpers, Arrow cell
-//! formatting, and explicit BM25 corpus scorers.
+//! formatting.
 
 use std::sync::Arc;
 
@@ -21,7 +21,6 @@ use rtdb_budget::{
     memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_columnar::ArrowCell;
-use rtdb_text::{Corpus, Query, Scorer, Statistics};
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime},
     decimal_text::DecimalValue,
@@ -29,7 +28,6 @@ use rtdb_value::{
     instant_text::Instant,
     list_value::{ListValue, ListView},
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
-    numeric::integer,
     order::OrderKey,
     sql_time::{parse_query_clock, parse_timestamp},
     timestamp::Timestamp,
@@ -669,52 +667,6 @@ pub fn is_true(value: &Value) -> Result<bool> {
             "Boolean predicate requires a boolean value",
         )),
     }
-}
-
-/// Builds an explicit-corpus BM25 [`Scorer`] from validated statistics values.
-pub fn search_corpus_scorer(
-    query: Query,
-    documents: &Value,
-    tokens: &Value,
-    frequencies: &Value,
-) -> Result<Scorer> {
-    let invalid = || {
-        Anomaly::incorrect(
-            "rtdb.lang/invalid-search-corpus",
-            "Search statistics require nonnegative counts and one document frequency per search term",
-        )
-    };
-    let count = |value: &Value| {
-        integer(value)
-            .and_then(|value| u64::try_from(value).ok())
-            .ok_or_else(invalid)
-    };
-    let Value::List(list) = frequencies else {
-        return Err(invalid());
-    };
-    let documents = count(documents)?;
-    let tokens = count(tokens)?;
-    if list.len() != query.terms().len() {
-        return Err(invalid());
-    }
-    let frequencies = query
-        .terms()
-        .iter()
-        .zip(list.iter())
-        .map(|(term, value)| {
-            let frequency = count(value.as_ref())?;
-            if frequency > documents || frequency > tokens {
-                return Err(invalid());
-            }
-            Ok((term.clone(), frequency))
-        })
-        .collect::<Result<_>>()?;
-    let corpus = Corpus {
-        documents,
-        tokens,
-        frequencies,
-    };
-    Ok(Scorer::new(query, Statistics::Supplied(&corpus)))
 }
 
 /// Evaluates a single built-in scalar callable by canonical name against `args` under `ctx`.

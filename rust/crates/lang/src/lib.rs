@@ -58,7 +58,7 @@ pub use value_ops::{
     CosineVector, arrow_text, cast, cast_bound_float_list, cast_bound_timestamp,
     cast_date_timestamp_ticks, cast_target, decimal_sum, decimal_to_f64, infer_decimal, is_true,
     normalize_timezone, null_eq, null_eq_in_timezone, query_clock_instant, scalar_call,
-    search_corpus_scorer, sql_eq, sql_eq_in_timezone, timestamp_micros,
+    sql_eq, sql_eq_in_timezone, timestamp_micros,
 };
 pub use volatility::Volatility;
 

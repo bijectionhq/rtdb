@@ -9,7 +9,7 @@ use rtdb_format::{
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
 use rtdb_query::{DamageCause, Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
-use rtdb_text::{Analyzer, Query, Scorer, Statistics};
+use rtdb_text::{Analyzer, Query};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
@@ -17,6 +17,8 @@ use rtdb_value::{
     value::Value,
 };
 use tokio_util::sync::CancellationToken;
+
+use crate::{bm25::Statistics, scorer::Scorer};
 
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 pub const SEARCH_FORMAT: FormatGeneration = FormatGeneration::new(17).unwrap();

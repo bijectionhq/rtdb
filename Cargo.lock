@@ -5198,7 +5198,6 @@ dependencies = [
  "rtdb-effects",
  "rtdb-geometry",
  "rtdb-sql-syntax",
- "rtdb-text",
  "rtdb-value",
  "serde",
  "uuid",
@@ -6180,7 +6179,6 @@ dependencies = [
  "arrow-array",
  "rtdb-value",
  "rust-stemmers",
- "sha2 0.10.9",
  "unicode-normalization",
  "unicode-segmentation",
 ]

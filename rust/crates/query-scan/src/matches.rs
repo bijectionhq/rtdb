@@ -21,13 +21,12 @@ pub trait ConstantEvaluator: Send + Sync {
 pub struct PreparedSearchQuery {
     text: String,
     query: Arc<rtdb_text::Query>,
-    scorer: std::sync::OnceLock<Arc<rtdb_text::Scorer>>,
 }
 
 impl PreparedSearchQuery {
     pub fn new(text: String, analyzer: rtdb_text::Analyzer) -> Self {
         let query = Arc::new(rtdb_text::Query::analyzed(analyzer, &text));
-        Self { text, query, scorer: Default::default() }
+        Self { text, query }
     }
 
     pub fn text(&self) -> &str { &self.text }
@@ -35,10 +34,6 @@ impl PreparedSearchQuery {
     pub fn query(&self) -> &rtdb_text::Query { &self.query }
 
     pub fn parsed(&self) -> Arc<rtdb_text::Query> { Arc::clone(&self.query) }
-
-    pub fn scorer(&self) -> &Arc<rtdb_text::Scorer> {
-        self.scorer.get_or_init(|| Arc::new(rtdb_text::Scorer::new(self.query.as_ref().clone(), rtdb_text::Statistics::Unit)))
-    }
 }
 
 /// MATCH on the rows of one data file, by page and row within the page: `None` where the column is null or absent, as MATCH is.

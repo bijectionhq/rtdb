@@ -539,7 +539,6 @@ use rtdb_query_operators::expression_execution::OuterRows;
                 assert_eq!(scope.iter().collect::<Vec<_>>(), [self.0]);
                 let second = request.constants.search_query(&self.1, rtdb_text::Analyzer::Simple).await?.unwrap();
                 assert!(Arc::ptr_eq(&first, &second));
-                assert!(Arc::ptr_eq(first.scorer(), second.scorer()));
                 Ok(Some(Narrowing::Candidates(CandidateIids::from_sorted(&[self.0], request.memory)?)))
             }
         }

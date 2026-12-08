@@ -1210,15 +1210,15 @@ def replay_rust_trace(args):
 
 def replay_rank_witness(args, scratch):
     test = "tests::a_rounded_frequency_reversal_still_has_a_conservative_window_bound"
-    path = Path("rust/crates/text/src/lib.rs")
+    path = Path("rust/crates/search/src/bm25.rs")
     for mutated in (False, True):
         case = "rust-rank-unpadded" if mutated else "rust-rank-baseline"
         directory = scratch / case
         source = clone_file(path, directory)
-        executable = (directory / "rtdb-text-tests").resolve()
+        executable = (directory / "rtdb-search-bm25-tests").resolve()
         if mutated:
             replace_once(source, " * (1.0 + 16.0 * f64::EPSILON)", "")
-        # rtdb-text has no dependencies, so the unchanged source can compile on its own.
+        # The BM25 weights module uses only std, so the unchanged source compiles on its own.
         built = run_case(
             ["rustc", "--edition=2024", "--test", str(source), "-o", str(executable)],
             directory, args.evidence, f"{case}-build",
@@ -1306,7 +1306,8 @@ def main():
         if path.is_file() and path.suffix in {".lean", ".tla", ".cfg", ".mcrl2", ".hltl", ".smv", ".py", ".rs", ".json", ".tsv", ".smt2"}
     ]
     source_paths.extend(ROOT / path for path in (
-        "rust/crates/text/src/lib.rs",
+        "rust/crates/search/src/bm25.rs",
+        "rust/crates/search/src/scorer.rs",
         "rust/crates/search/src/file.rs",
         "rust/crates/search/src/lib.rs",
         "rust/crates/query/src/cursor.rs",
