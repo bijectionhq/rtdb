@@ -51,9 +51,27 @@ pub enum DerivedOutput<'a> {
 pub async fn publish_derived_file(output: DerivedOutput<'_>, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
     table: &TableEntry, base: Version, tries: &[TrieKey], staged: StagedDerived<'_>) -> Result<Decision>
 {
-    let rebuilt = tries.iter().flat_map(|key| catalog.rebuilt_files(&table.table, key, &staged.record))
-        .collect::<std::collections::BTreeSet<_>>();
-    publish_derived_run(output, publisher, catalog, table, base, tries, staged, rebuilt.into_iter().collect()).await
+    let rebuilt = rebuilt_derived_files(catalog, &table.table, tries, &staged.record);
+    publish_derived_run(output, publisher, catalog, table, base, tries, staged, rebuilt).await
+}
+
+/// The derived files `tries` of `table` hold for `record`'s definition version: the files a rebuild of it replaces.
+pub fn rebuilt_derived_files(catalog: &dyn DerivedCatalog, table: &TableRef, tries: &[TrieKey], record: &ArtefactRecord)
+    -> Vec<ObjectName>
+{
+    tries.iter().flat_map(|key| catalog.rebuilt_files(table, key, record))
+        .collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+}
+
+/// The data objects a derived file over `tries` extends, one per trie: each must be a trie of `table` in `catalog`
+/// published with object names.
+pub fn derived_extends(catalog: &dyn DerivedCatalog, table: &TableRef, tries: &[TrieKey]) -> Result<Vec<ObjectName>> {
+    tries.iter().map(|key| match catalog.derived_input(table, key) {
+        Some(DerivedInput::Published(data)) => Ok(data),
+        Some(DerivedInput::Keyed) => Err(Anomaly::incorrect("rtdb.index/derived-over-keyed-trie",
+            format!("Trie {key} of {table} was not published with object names, so no derived file can extend it"))),
+        None => Err(Anomaly::incorrect("rtdb.index/derived-over-unknown-trie", format!("Trie {key} is not in {table}'s catalog"))),
+    }).collect()
 }
 
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries` beside the files they
@@ -63,13 +81,7 @@ pub async fn publish_derived_file(output: DerivedOutput<'_>, publisher: &dyn Der
 pub async fn publish_derived_run(output: DerivedOutput<'_>, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
     entry: &TableEntry, base: Version, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>) -> Result<Decision>
 {
-    let table = &entry.table;
-    let extends = tries.iter().map(|key| match catalog.derived_input(table, key) {
-        Some(DerivedInput::Published(data)) => Ok(data),
-        Some(DerivedInput::Keyed) => Err(Anomaly::incorrect("rtdb.index/derived-over-keyed-trie",
-            format!("Trie {key} of {table} was not published with object names, so no derived file can extend it"))),
-        None => Err(Anomaly::incorrect("rtdb.index/derived-over-unknown-trie", format!("Trie {key} is not in {table}'s catalog"))),
-    }).collect::<Result<Vec<_>>>()?;
+    let extends = derived_extends(catalog, &entry.table, tries)?;
     let name = ObjectAllocator::fresh().allocate()?.history_name();
     let key = ObjectKey::new(published_object_key(name)?)?;
     let (version, stored) = match output {

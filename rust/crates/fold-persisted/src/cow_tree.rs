@@ -520,6 +520,11 @@ pub struct PackedPageStore {
 }
 
 impl PackedPageStore {
+    /// Reads the pages of an already packed object, such as one `into_bytes` returned.
+    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self { bytes: parking_lot::Mutex::new(bytes) }
+    }
+
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes.into_inner()
     }
@@ -617,6 +622,23 @@ mod packed_residency_tests {
         assert_eq!(rows.len(), 7);
         assert_eq!(rows[0].key, 5u32.to_be_bytes());
         assert_eq!(rows[6].key, 11u32.to_be_bytes());
+    }
+
+    #[tokio::test]
+    async fn packed_bytes_with_a_trailer_read_back_through_from_bytes() {
+        let memory = MemoryBudget::new(16 << 20);
+        let packed = PackedPageStore::default();
+        let edits: Vec<_> = (0u32..40)
+            .map(|i| Edit::Put(Row { key: i.to_be_bytes().to_vec(), value: vec![i as u8; 8] }))
+            .collect();
+        let root = apply(&packed, None, edits, &NoSummary, &memory).await.unwrap().unwrap();
+        let mut bytes = packed.into_bytes();
+        bytes.extend_from_slice(b"TRAILER!");
+
+        let reread = PackedPageStore::from_bytes(bytes);
+        let rows = scan(&reread, &root, 5u32.to_be_bytes().to_vec()..12u32.to_be_bytes().to_vec(), &memory).await.unwrap();
+        assert_eq!(rows.iter().map(|row| row.key.clone()).collect::<Vec<_>>(),
+            (5u32..12).map(|i| i.to_be_bytes().to_vec()).collect::<Vec<_>>());
     }
 }
 
