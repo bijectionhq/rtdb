@@ -476,6 +476,7 @@ fn key_vaults_are_captured_from_the_startup_environment() {
     assert_eq!(decode("").unwrap().key_vaults, KeyVaultSettings::default());
 }
 
+#[cfg(feature = "multi")]
 #[test]
 fn apple_sync_is_validated_from_the_startup_environment() {
     let typo = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsnyc".to_owned());

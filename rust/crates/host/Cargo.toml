@@ -9,19 +9,17 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-net", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto"]
-multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-reclaim", "dep:rtdb-cell-api", "dep:rtdb-data-api", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "dep:rtdb-outbound", "dep:rtdb-source"]
+hosted = ["multi", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-net", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto"]
+multi = ["dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-reclaim", "dep:rtdb-cell-api", "dep:rtdb-data-api", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "dep:rtdb-outbound", "dep:rtdb-source"]
 kafka-connect = ["source-kafka"]
 source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka", "dep:rtdb-outbound"]
-# Serialization audit: profile heap allocations into RTDB_DHAT_DIR.
-dhat-heap = ["dep:dhat"]
 pg-source = ["source-postgres"]
 source-postgres = ["multi", "dep:rtdb-source", "dep:rtdb-source-postgres", "dep:rtdb-outbound"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["source-kafka", "source-postgres", "cloudwatch"]
 
 [dependencies]
-rtdb-blob.workspace = true
+rtdb-blob = { workspace = true, optional = true }
 rtdb-read-tiers.workspace = true
 rtdb-trust.workspace = true
 rtdb-budget.workspace = true
@@ -30,46 +28,38 @@ rtdb-value.workspace = true
 logkeeper = { workspace = true, optional = true }
 logkeeper-contract = { workspace = true, optional = true }
 logkeeper-proto = { workspace = true, optional = true }
-rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-ordered-index.workspace = true
 rtdb-spatial.workspace = true
 rtdb-vector.workspace = true
-chrono-tz.workspace = true
 rtdb-keys = { workspace = true, optional = true }
-rtdb-unit-store.workspace = true
+rtdb-unit-store = { workspace = true, optional = true }
 parking_lot.workspace = true
 rtdb-cell.workspace = true
 rtdb-store = { workspace = true, optional = true }
 rtdb-edge = { workspace = true, optional = true }
 rtdb-log = { workspace = true, optional = true }
 rtdb-net = { workspace = true, optional = true }
-rtdb-fold-core.workspace = true
+rtdb-fold-core = { workspace = true, optional = true }
 rtdb-fold-persisted.workspace = true
 rtdb-cell-api = { workspace = true, optional = true }
 rtdb-data-api = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
-dhat = { version = "=0.3.3", optional = true }
-mimalloc = { version = "=0.1.52", default-features = false }
 async-trait.workspace = true
 chrono.workspace = true
 aws-config = { version = "=1.13.0", optional = true }
 aws-sdk-cloudwatch = { version = "=1.136.0", default-features = false, features = ["default-https-client", "rt-tokio"], optional = true }
-arrow-array.workspace = true
-arrow-schema.workspace = true
 serde.workspace = true
 rtdb-outbound = { workspace = true, optional = true }
 rtdb-source = { workspace = true, optional = true }
 rtdb-source-kafka = { workspace = true, optional = true }
 rtdb-source-postgres = { workspace = true, optional = true }
-rtdb-source-state.workspace = true
-rtdb-writer = { path = "../writer", optional = true }
+rtdb-writer = { workspace = true, optional = true }
 rtdb-erasure = { workspace = true, optional = true }
 rtdb-reclaim = { workspace = true, optional = true }
 rtdb-identity = { workspace = true, optional = true }
 rtdb-search.workspace = true
-tempfile.workspace = true
 rtdb-tx.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
@@ -103,9 +93,11 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-flight = { version = "=58.4.1", features = ["flight-sql"] }
 arrow-ipc.workspace = true
+arrow-schema.workspace = true
 base64.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-net.workspace = true
@@ -114,33 +106,38 @@ prost.workspace = true
 prost-types.workspace = true
 rcgen = "=0.14.10"
 rtdb-adapter-api.workspace = true
+rtdb-blob.workspace = true
 rtdb-cell-api.workspace = true
 rtdb-columnar.workspace = true
 rtdb-data-api.workspace = true
 rtdb-erasure.workspace = true
 rtdb-eval.workspace = true
 rtdb-flight-sql = { workspace = true, features = ["multi"] }
+rtdb-fold-core.workspace = true
 rtdb-history.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true
-rtdb-log.workspace = true
+rtdb-log = { workspace = true, features = ["memory"] }
 rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
 rtdb-outbound.workspace = true
 rtdb-pg-codec.workspace = true
+rtdb-plan.workspace = true
 rtdb-query-scan.workspace = true
-rtdb-reclaim = { path = "../reclaim" }
+rtdb-reclaim.workspace = true
 rtdb-source.workspace = true
 rtdb-source-postgres.workspace = true
+rtdb-source-state.workspace = true
 rtdb-sql.workspace = true
 rtdb-store.workspace = true
 rtdb-text.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
-rtdb-wire.workspace = true
-rtdb-writer = { path = "../writer" }
+rtdb-writer.workspace = true
 rtdb-xtdb-wire.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 sha2.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }
 tokio-postgres = "0.7"
 rtdb-effects = { workspace = true, features = ["deterministic"] }

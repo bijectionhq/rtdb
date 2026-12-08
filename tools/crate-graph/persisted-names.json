@@ -511,7 +511,6 @@
    "rtdb.format/invalid-key",
    "rtdb.format/invalid-log-envelope",
    "rtdb.format/invalid-log-message",
-   "rtdb.format/invalid-memory-trie",
    "rtdb.format/invalid-publication",
    "rtdb.format/invalid-trie-key",
    "rtdb.format/invalid-trie-metadata",
@@ -8526,6 +8525,12 @@
     "serde.variant TerminalAnswer::terminal"
    ],
    "reason": "sync persisted snapshot with retired upstream protos/enums/codes (xtdb.*, arrow.flight.protocol.*, rtdb.store.v1.*, rtdb.adapter.v1.*, Op/Act/StoredOutcome refactors) and retired dead rtdb.tls/invalid-tls-config from removed rtdb_tls::validation::native"
+  },
+  {
+   "names": [
+    "error.code rtdb.format/invalid-memory-trie"
+   ],
+   "reason": "gate test-only rtdb-format::memory_trie behind #[cfg(test)]"
   }
  ]
 }

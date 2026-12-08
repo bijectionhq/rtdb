@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{log_cell::LogCell, test_support::TestCollection};
-use crate::ByReachability;
+use rtdb_erasure::ByReachability;
 
 /// One write of the workload, applied the same way by both routes.
 enum Write { Put(i64, &'static str), Delete(i64) }

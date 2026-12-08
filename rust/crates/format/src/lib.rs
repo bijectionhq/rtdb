@@ -18,6 +18,7 @@ pub mod hll;
 pub mod ipc;
 mod ipc_decimal;
 pub mod artefact_keys;
+#[cfg(test)]
 pub mod memory_trie;
 pub mod metadata;
 pub mod page_directory;

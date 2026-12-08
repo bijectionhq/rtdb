@@ -8,5 +8,11 @@ pub use passes::collector::Collector;
 pub use passes::erasure::{EraseOutcome, audit::EraseAudit};
 pub use storage::{DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 
-#[cfg(test)]
-mod tests;
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use passes::erasure::{
+    DEADLINE_MARGIN, ERASURE_INCIDENT, data_object,
+    audit::ErasureAudit,
+    patch::{derived_objects, put_metadata_patch},
+    plan::{ErasePlan, Unrouted},
+};

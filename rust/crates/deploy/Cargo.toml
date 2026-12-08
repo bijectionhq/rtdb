@@ -8,7 +8,6 @@ publish = false
 description = "RTDB deployment assembly: the configuration document, the real providers of each deployment and the IAM policy"
 
 [dependencies]
-async-trait.workspace = true
 aws-config = "=1.13.0"
 aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-s3.workspace = true
@@ -24,7 +23,6 @@ rtdb-cell.workspace = true
 rtdb-cloud-identity.workspace = true
 rtdb-edge.workspace = true
 rtdb-effects.workspace = true
-rtdb-erasure.workspace = true
 rtdb-format.workspace = true
 rtdb-gcs.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }

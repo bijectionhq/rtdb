@@ -19,6 +19,7 @@ use crate::{
 #[derive(Default)]
 pub struct PlacedOptions {
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
+    #[cfg(feature = "multi")]
     pub exact_replicas: Option<Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>>,
     #[cfg(feature = "multi")]
     pub adapter_ingress: Option<Arc<dyn rtdb_data_api::AdapterIngress>>,
@@ -151,7 +152,9 @@ impl ServerDriver {
             Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone()));
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
         let PlacedOptions {
-            flight_peer, exact_replicas: _,
+            flight_peer,
+            #[cfg(feature = "multi")]
+            exact_replicas: _,
             #[cfg(feature = "multi")]
             adapter_ingress,
         } = placed;

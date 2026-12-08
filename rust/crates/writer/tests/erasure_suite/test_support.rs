@@ -19,7 +19,7 @@ use super::log_cell::LogCell;
 struct TestParkedFloor(rtdb_writer::DomainStorage);
 
 #[async_trait::async_trait]
-impl crate::ParkedFloorReader for TestParkedFloor {
+impl rtdb_erasure::ParkedFloorReader for TestParkedFloor {
     async fn retention_floor(
         &self,
         log: &rtdb_log::DatabaseLog,
@@ -35,13 +35,13 @@ impl crate::ParkedFloorReader for TestParkedFloor {
     }
 }
 
-pub(crate) fn erasure_storage(storage: &rtdb_writer::DomainStorage) -> crate::ErasureStorage {
+pub(crate) fn erasure_storage(storage: &rtdb_writer::DomainStorage) -> rtdb_erasure::ErasureStorage {
     let options = storage.options();
-    crate::ErasureStorage::new(
+    rtdb_erasure::ErasureStorage::new(
         storage.domain(),
         std::sync::Arc::clone(storage.store()),
         std::sync::Arc::clone(storage.keys()),
-        crate::ErasureOptions {
+        rtdb_erasure::ErasureOptions {
             cache_bytes: options.cache_bytes,
             memory: std::sync::Arc::clone(&options.memory),
             buffer_bytes: options.buffer_bytes,
@@ -60,7 +60,7 @@ pub(crate) fn erasure_storage(storage: &rtdb_writer::DomainStorage) -> crate::Er
     )
 }
 
-pub(crate) struct TestCollection(pub(crate) crate::ByReachability);
+pub(crate) struct TestCollection(pub(crate) rtdb_erasure::ByReachability);
 
 #[async_trait::async_trait]
 impl rtdb_writer::Collection for TestCollection {
@@ -72,9 +72,9 @@ impl rtdb_writer::Collection for TestCollection {
     ) -> rtdb_value::error::Result<rtdb_writer::domain::DisposalStep> {
         let erasure = erasure_storage(storage);
         Ok(match self.0.dispose(&erasure, pool, ended).await? {
-            crate::DisposalStep::Gone => rtdb_writer::domain::DisposalStep::Gone,
-            crate::DisposalStep::Deferred => rtdb_writer::domain::DisposalStep::Deferred,
-            crate::DisposalStep::Remaining { until } => rtdb_writer::domain::DisposalStep::Remaining { until },
+            rtdb_erasure::DisposalStep::Gone => rtdb_writer::domain::DisposalStep::Gone,
+            rtdb_erasure::DisposalStep::Deferred => rtdb_writer::domain::DisposalStep::Deferred,
+            rtdb_erasure::DisposalStep::Remaining { until } => rtdb_writer::domain::DisposalStep::Remaining { until },
         })
     }
 
@@ -202,7 +202,7 @@ impl Cell {
         configure(&mut options);
         DomainStorage::new(
             self.storage.domain(), self.store.clone(), self.keys.clone(),
-            Arc::clone(&self.keyrings), options, Arc::new(TestCollection(crate::ByReachability::without_retirement())),
+            Arc::clone(&self.keyrings), options, Arc::new(TestCollection(rtdb_erasure::ByReachability::without_retirement())),
         ).unwrap()
             .with_incidents(Arc::clone(self.storage.incidents()))
             .with_masking_marks(rtdb_store::directory::Registers::new(self.marks.clone()))
@@ -291,7 +291,7 @@ impl Cell {
         });
         let keys = Arc::new(LocalKeyService::default());
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
-            keys.clone(), Arc::clone(&keyrings), options, Arc::new(TestCollection(crate::ByReachability::without_retirement()))).unwrap()
+            keys.clone(), Arc::clone(&keyrings), options, Arc::new(TestCollection(rtdb_erasure::ByReachability::without_retirement()))).unwrap()
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
             .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
         let logs = LogCell::new(storage.clone(), store.clone()).with_limits(LIMITS);
@@ -384,11 +384,11 @@ impl Cell {
 }
 
 /// Collects each database the test fixture names.
-pub async fn collect_all(cell: &Cell) -> crate::Collected {
-    let mut collected = crate::Collected::default();
+pub async fn collect_all(cell: &Cell) -> rtdb_erasure::Collected {
+    let mut collected = rtdb_erasure::Collected::default();
     let storage = erasure_storage(&cell.storage);
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = crate::Reclamation::over(&storage, cell.keeper_time(db)).collect_db(&cell.logs.observer(db)).await.unwrap();
+        let pass = rtdb_erasure::Reclamation::over(&storage, cell.keeper_time(db)).collect_db(&cell.logs.observer(db)).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
     }

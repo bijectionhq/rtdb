@@ -8,12 +8,10 @@ publish.workspace = true
 
 [dependencies]
 rtdb-blob.workspace = true
-rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-value.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
-fs2.workspace = true
 memmap2.workspace = true
 parking_lot.workspace = true
 rtdb-columnar.workspace = true

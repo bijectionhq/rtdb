@@ -130,6 +130,7 @@ pub struct NodeConfiguration {
     /// Overrides the per-query spill limit: `query.spillLimitBytes`, else `RTDB_QUERY_SPILL_LIMIT_BYTES`.
     pub query_spill_limit_bytes: Option<u64>,
     pub generate_series_end_exclusive: bool,
+    #[cfg(feature = "multi")]
     pub apple_sync: rtdb_store_fs::AppleSync,
     #[cfg(feature = "multi")]
     pub domain_storage: DomainStorageSettings,
@@ -233,6 +234,7 @@ impl NodeConfiguration {
         let domain_storage = fields.take_nullable("domainStorage").map(DomainStorageSettings::decode).transpose()?.unwrap_or_default();
         #[cfg(feature = "multi")]
         let egress = egress::decode(fields.take_nullable("egress"))?;
+        #[cfg(feature = "multi")]
         let apple_sync = apple_sync(environment)?;
         let configuration = if ingest {
             let fixed_databases = match fields.take("databases") {
@@ -252,7 +254,9 @@ impl NodeConfiguration {
                 trust_roots: None,
                 health, remotes, primary, fixed_databases: Some(fixed_databases), memory_cache, disk_cache, peer_cache,
                 default_timezone: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
-                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, apple_sync,
+                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive,
+                #[cfg(feature = "multi")]
+                apple_sync,
                 #[cfg(feature = "multi")]
                 domain_storage,
                 #[cfg(feature = "multi")]
@@ -292,7 +296,9 @@ impl NodeConfiguration {
                 adapter_heads: None,
                 #[cfg(feature = "multi")]
                 trust_roots: None,
-                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, peer_cache, default_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, apple_sync,
+                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, peer_cache, default_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive,
+                #[cfg(feature = "multi")]
+                apple_sync,
                 #[cfg(feature = "multi")]
                 domain_storage,
                 #[cfg(feature = "multi")]
@@ -338,6 +344,7 @@ pub const APPLE_SYNC_SETTING: &str = "RTDB_APPLE_SYNC";
 
 /// Validates `RTDB_APPLE_SYNC` from the startup environment.
 /// - Errors: a value other than blank, `full` or `fsync`.
+#[cfg(feature = "multi")]
 pub fn apple_sync(environment: &impl Fn(&str) -> Option<String>) -> Result<rtdb_store_fs::AppleSync> {
     rtdb_store_fs::AppleSync::from_setting(environment(APPLE_SYNC_SETTING).as_deref())
         .map_err(|error| error.with_context("setting", APPLE_SYNC_SETTING.into()))

@@ -6,15 +6,15 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+test-support = []
+
 [dependencies]
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
-rtdb-reclaim = { path = "../reclaim" }
-arrow-schema.workspace = true
-arrow-buffer.workspace = true
-arrow-array.workspace = true
+rtdb-reclaim.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-store.workspace = true
@@ -40,11 +40,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-keyhome = { workspace = true, features = ["logkeeper"] }
 logkeeper-testkit.workspace = true
-rtdb-source-state.workspace = true
-rtdb-tx.workspace = true
-rtdb-writer.workspace = true
 
 [lints]
 workspace = true

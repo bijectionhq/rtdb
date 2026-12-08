@@ -82,7 +82,7 @@ fn sealed_object(object: Option<&publication::PhysicalObject>) -> Result<Option<
 
 /// The data object of `file` an erase or its audit reaches, as its key, seal and page count; `None` for a file with no
 /// data object. A data object stored unsealed refuses and raises [`ErasureIncident::Unsealed`].
-pub(crate) fn data_object(file: &publication::File, incidents: &rtdb_observe::reclaim::ReclaimIncidents) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
+pub fn data_object(file: &publication::File, incidents: &rtdb_observe::reclaim::ReclaimIncidents) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
     let Some(data) = &file.data else { return Ok(None) };
     match sealed_object(Some(data))? {
         Some(sealed) => Ok(Some(sealed)),

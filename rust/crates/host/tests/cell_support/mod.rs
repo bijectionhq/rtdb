@@ -262,7 +262,7 @@ impl Cell {
             "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}", &|_| None, false, std::time::UNIX_EPOCH,
         )?;
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
-        let placed = PlacedOptions { flight_peer: None, exact_replicas: None, ..Default::default() };
+        let placed = PlacedOptions::default();
         let effects = rtdb_effects::system::effects();
         // The node's source registry, as `start_node` builds it: this build installs no adapter, so it refuses every bind.
         let sources = rtdb_host::source_kinds(&self.source_credentials()?, &effects, configuration.egress.clone());

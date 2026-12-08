@@ -7,7 +7,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Table
 use rtdb_writer::WriterHandle;
 use uuid::Uuid;
 
-use crate::{Collector, Reclamation};
+use rtdb_erasure::{Collector, Reclamation};
 
 mod cases;
 mod log_cell;

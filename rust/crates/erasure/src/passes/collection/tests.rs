@@ -1,15 +1,15 @@
 use rtdb_unit_store::collection::{CollectionRecords, FinalRetirement, Retirement};
-use rtdb_unit_store::crypt::{lineage, lineage_secrets};
+use rtdb_unit_store::crypt::{StorageDomain, lineage, lineage_secrets};
 use rtdb_store::ObjectStore as _;
-use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use logkeeper_contract::{EndCause, Head};
+use logkeeper_contract::{CellId, EndCause, Head, KeyDigest, NodeId, PoolId, RootFetch, Scope};
+use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
 use rtdb_log::lost_end::LostEnd;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::{ObjectStore, passthrough::delete_missing_ok};
+use rtdb_unit_store::passthrough::delete_missing_ok;
 
-use std::sync::Arc;
+use std::{sync::{Arc, Mutex, atomic::AtomicI64}, time::Duration};
 use uuid::Uuid;
 use rtdb_store::memory::MemoryStore;
 use super::{Collected, Reclamation};
@@ -17,15 +17,101 @@ use super::{Collected, Reclamation};
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 
-fn fixture() -> (crate::tests::Cell, Arc<MemoryStore>) {
-    let cell = crate::tests::Cell::new();
-    cell.set_keeper_interval(10, 10);
-    let store = Arc::clone(&cell.store);
-    (cell, store)
+struct NoopParkedFloor;
+
+#[async_trait::async_trait]
+impl crate::ParkedFloorReader for NoopParkedFloor {
+    async fn retention_floor(
+        &self,
+        _log: &rtdb_log::DatabaseLog,
+        head: &logkeeper_contract::Versioned<Head>,
+        _witnessed: rtdb_value::timestamp::Timestamp,
+    ) -> rtdb_value::error::Result<rtdb_log::restorable_floor::RestorableFloor> {
+        rtdb_log::restorable_floor::RestorableFloor::from_head(head).map_err(rtdb_log::log_anomaly)
+    }
+
+    async fn retains_terminal_root(&self, _database: Uuid, _through: u64) -> rtdb_value::error::Result<bool> {
+        Ok(false)
+    }
 }
 
-fn collector(cell: &crate::tests::Cell) -> crate::Collector {
-    crate::Collector::over(&crate::tests::erasure_storage(&cell.storage), cell.keeper_time(Uuid::from_u128(1)))
+struct Fixture {
+    world: Arc<Mutex<MemoryLogWorld>>,
+    store: Arc<MemoryStore>,
+    roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+    erasure: crate::ErasureStorage,
+}
+
+impl Fixture {
+    fn scope() -> Scope {
+        Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() }
+    }
+
+    fn handle(&self, node: u8) -> MemoryLog {
+        let scope = Self::scope();
+        MemoryLog::handle(&self.world, KeyDigest::from([node; 32]), NodeId(u128::from(node)), scope.cell, scope.pool, Arc::clone(&self.roots) as Arc<dyn RootFetch>)
+    }
+
+    fn observer(&self, db: Uuid) -> rtdb_log::DatabaseLog {
+        let identities = self.world.lock().unwrap().identities();
+        rtdb_log::DatabaseLog::open(Arc::new(self.handle(0)), identities, rtdb_log::CellLimits::TEST_DEFAULT, &Self::scope(), db)
+    }
+
+    fn keeper_time(&self, db: Uuid) -> rtdb_log::KeeperTime {
+        rtdb_log::KeeperTime::new(&self.observer(db))
+    }
+
+    async fn create(&self, db: Uuid) {
+        let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), db, &cold).await.unwrap();
+        self.observer(db).create(cold.root).await.unwrap();
+    }
+}
+
+fn fixture() -> (Fixture, Arc<MemoryStore>) {
+    let store = Arc::new(MemoryStore::default());
+    let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+    let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease)).unwrap();
+    let keys = Arc::new(rtdb_keys::memory::LocalKeyService::default());
+    let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
+    let units = rtdb_unit_store::unit_store::UnitStore::open(
+        store.clone(),
+        Arc::clone(&keyrings),
+        rtdb_unit_store::unit_store::PlaintextTier::Off,
+    ).unwrap();
+    let unit_store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(units.clone());
+    let families = rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets::new(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));
+    let options = crate::ErasureOptions {
+        cache_bytes: 1 << 20,
+        memory: rtdb_budget::memory::MemoryBudget::new(64 << 20),
+        buffer_bytes: 1 << 20,
+        monotonic: rtdb_effects::system::monotonic(),
+        wall: rtdb_effects::manual::SharedWall::over(Arc::new(AtomicI64::new(10))),
+        disposal_pace: Duration::from_secs(60),
+        lineage_secrets,
+        erase_ledger_bytes: 64 << 20,
+        erase_audit_pages: 1024,
+    };
+    let erasure = crate::ErasureStorage::new(
+        StorageDomain::new("test").unwrap(),
+        Arc::clone(&unit_store),
+        keys,
+        options,
+        families,
+        units,
+        rtdb_store::directory::Registers::new(store.clone()),
+        Arc::new(rtdb_observe::reclaim::ReclaimIncidents::default()),
+        Arc::new(NoopParkedFloor),
+    );
+    let roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
+    roots.read_objects(unit_store);
+    let world = MemoryLog::world(Duration::from_millis(100));
+    world.lock().unwrap().set_time(10);
+    (Fixture { world, store: Arc::clone(&store), roots, erasure }, store)
+}
+
+fn collector(cell: &Fixture) -> crate::Collector {
+    crate::Collector::over(&cell.erasure, cell.keeper_time(Uuid::from_u128(1)))
 }
 
 #[tokio::test]
@@ -34,8 +120,7 @@ async fn collection_checks_for_children_without_listing_the_index() {
     let store = store.as_ref();
     let key = ObjectKey::new(format!("lineage/{}/children/invalid", DATABASE.simple())).unwrap();
     store.put(&key, Bytes::new()).await.unwrap();
-    let erasure = crate::tests::erasure_storage(&cell.storage);
-    let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
 
     assert!(lineage::children(store, DATABASE).await.is_err());
     assert!(!reclamation.has_lineage_holds(DATABASE).await.unwrap());
@@ -59,8 +144,7 @@ async fn a_lost_head_fences_collection_before_the_release_marker() {
         end: logkeeper_contract::Lsn(0), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
         cause: EndCause::Lost { successor: None }, last_masking: logkeeper_contract::Lsn(0),
     };
-    let erasure = crate::tests::erasure_storage(&cell.storage);
-    let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost), None).await.unwrap(), Collected::default());
     assert_eq!(collection.retirements(CHILD).await.unwrap().len(), 1);
     assert!(store.head_fresh(&object).await.is_ok());
@@ -77,25 +161,8 @@ async fn a_collection_pass_deletes_unreached_retired_objects_over_fresh_evidence
     let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
 
-    let collected = Reclamation::over(&crate::tests::erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(CHILD)).await.unwrap();
+    let collected = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_db(&cell.observer(CHILD)).await.unwrap();
     assert_eq!(collected, Collected { deleted: 1, pending: 0 });
-    assert!(store.head_fresh(&object).await.is_err());
-}
-
-#[tokio::test]
-async fn disposal_collects_retired_objects_for_a_dropped_database() {
-    let (cell, store) = fixture();
-    cell.create(CHILD).await;
-    let collection = CollectionRecords::new(store.as_ref());
-    let object = ObjectKey::new(format!("~objects/{}/disposal-retired", CHILD.simple())).unwrap();
-    store.as_ref().put(&object, Bytes::from_static(b"pending")).await.unwrap();
-    let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
-    collection.write_retirement(CHILD, &record).await.unwrap();
-
-    let writer = cell.writer(CHILD, 1).await;
-    drop(writer);
-    let ended = cell.end(CHILD).await;
-    collector(&cell).dispose(ended).await.unwrap();
     assert!(store.head_fresh(&object).await.is_err());
 }
 
@@ -115,7 +182,7 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
     lineage::remove(store, CHILD).await.unwrap();
     lineage_secrets::forget_birth(store, CHILD).await.unwrap();
-    Reclamation::over(&crate::tests::erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).forget_ended(CHILD).await.unwrap();
+    Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).forget_ended(CHILD).await.unwrap();
     assert!(!collection.is_disposed(CHILD).await.unwrap());
 }
 
@@ -127,7 +194,7 @@ async fn a_child_disposal_resumes_its_parents_sweep_after_the_loss_marker_goes()
     collection.write_tombstone(DATABASE, None).await.unwrap();
     collection.write_tombstone(CHILD, Some(DATABASE)).await.unwrap();
 
-    Reclamation::over(&crate::tests::erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).forget_ended(CHILD).await.unwrap();
+    Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).forget_ended(CHILD).await.unwrap();
     assert!(!collection.is_disposed(CHILD).await.unwrap());
     assert!(!collection.is_disposed(DATABASE).await.unwrap());
 }
@@ -148,7 +215,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     store.as_ref().put(&upload, Bytes::new()).await.unwrap();
     let record = Retirement::from_keys(1, [0; 32], [upload.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
-    let result = Reclamation::over(&crate::tests::erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).collect_after_head(CHILD, false, None).await.unwrap();
+    let result = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_after_head(CHILD, false, None).await.unwrap();
     assert_eq!(result.pending, 0);
     assert!(matches!(store.head_fresh(&upload).await, Err(rtdb_blob::error::Error::MissingObject(_))));
 }
@@ -180,8 +247,7 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
     let (cell, store) = fixture();
     let store_ref = store.as_ref();
     let collection = CollectionRecords::new(store_ref);
-    let erasure = crate::tests::erasure_storage(&cell.storage);
-    let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     let grandchild = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
     let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
     let mut collected = Collected { pending: 1, ..Collected::default() };
@@ -227,8 +293,7 @@ async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
     store.put(&object, Bytes::from_static(b"birth-object")).await.unwrap();
     collection.claim(CHILD, Claimant::WriterEpoch(0), None, object.clone()).await.unwrap();
 
-    let erasure = crate::tests::erasure_storage(&cell.storage);
-    let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     assert_eq!(reclamation.collect_after_head(CHILD, false, None).await.unwrap(), Collected::default());
     assert!(store.head_fresh(&object).await.is_ok());
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
@@ -254,8 +319,7 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
     let foreign_root = rtdb_fold_persisted::placed_roots::root_key(DATABASE, logkeeper_contract::Lsn(1)).unwrap();
     store_ref.put(&foreign_root, Bytes::from_static(b"parent-root")).await.unwrap();
 
-    let erasure = crate::tests::erasure_storage(&cell.storage);
-    let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
     let claims = BTreeMap::new();
 
@@ -335,8 +399,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
         cause: EndCause::Lost { successor: Some(named) }, last_masking: Lsn(0),
     };
     let lost = LostEnd::checked(CHILD, &lost).unwrap();
-    let erasure = crate::tests::erasure_storage(&cell.storage);
-    Reclamation::over(&erasure, cell.keeper_time(CHILD)).release_lost(lost).await.unwrap();
+    Reclamation::over(&cell.erasure, cell.keeper_time(CHILD)).release_lost(lost).await.unwrap();
     assert!(collection.has_final_retirement(CHILD).await.unwrap() || !collection.is_disposed(CHILD).await.unwrap());
     assert!(store_ref.head_fresh(&tail).await.is_err(), "the dead tail's orphan is collected");
 

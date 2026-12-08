@@ -18,7 +18,6 @@ async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
 http.workspace = true
-hyper-util = { version = "=0.1.18", features = ["tokio"] }
 logkeeper-contract.workspace = true
 minicbor = { version = "=2.3.1", features = ["alloc"] }
 prost.workspace = true
@@ -46,7 +45,6 @@ tokio-util.workspace = true
 tonic = "=0.14.5"
 tonic-prost = "=0.14.5"
 tower = { version = "=0.5.3", features = ["util"] }
-tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
@@ -54,14 +52,13 @@ keyhome.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
 parking_lot.workspace = true
-rtdb-blob.workspace = true
 rtdb-erasure.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true
 rtdb-maintenance.workspace = true
-rtdb-reclaim = { path = "../reclaim" }
+rtdb-reclaim.workspace = true
 rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-writer.workspace = true

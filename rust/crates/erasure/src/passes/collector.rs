@@ -173,8 +173,9 @@ impl Collector {
         late
     }
 
-    #[cfg(test)]
-    pub(crate) async fn retained_disposal_until_for_test(&self, ended: LogEnded) -> Option<Timestamp> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub async fn retained_disposal_until_for_test(&self, ended: LogEnded) -> Option<Timestamp> {
         self.retained_disposal_until(ended).await
     }
 }

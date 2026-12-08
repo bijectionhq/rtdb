@@ -27,6 +27,7 @@ pub use time::{Due, KeeperTime, Verdict, Witnessed, WitnessedDeadline};
 
 pub mod contract;
 pub mod keeper;
+#[cfg(any(test, feature = "memory"))]
 pub mod memory;
 
 pub mod seal_pack;

@@ -2,18 +2,19 @@
 name = "rtdb-value"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license = "MPL-2.0 AND LicenseRef-FSL-1.1-Apache-2.0"
 publish = false
 
 [features]
 default = []
-arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:half"]
+arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:base64", "dep:half"]
 
 [dependencies]
 arrow-array = { workspace = true, optional = true }
 arrow-buffer = { workspace = true, optional = true }
 arrow-schema = { workspace = true, optional = true }
-base64.workspace = true
+base64 = { workspace = true, optional = true }
 bigdecimal.workspace = true
 half = { workspace = true, optional = true }
 indexmap.workspace = true

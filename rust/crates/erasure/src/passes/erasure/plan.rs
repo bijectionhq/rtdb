@@ -94,7 +94,7 @@ fn artefact_objects(artefact: &publication::DerivedFile) -> Result<Vec<ObjectKey
 }
 
 /// A page index that routes nothing: what a locator of table-level pages, which reads none, is given.
-pub(crate) struct Unrouted;
+pub struct Unrouted;
 
 #[async_trait::async_trait]
 impl PageIndex for Unrouted {
@@ -141,12 +141,12 @@ pub(super) fn in_subtree(family: &BTreeSet<Uuid>, member: &Member) -> bool {
     family.contains(&member.database) || member.chain.iter().any(|db| family.contains(db))
 }
 
-pub(crate) struct ErasePlan<'a> {
+pub struct ErasePlan<'a> {
     storage: &'a DomainStorage,
 }
 
 impl<'a> ErasePlan<'a> {
-    pub(crate) fn over(storage: &'a DomainStorage) -> Self {
+    pub fn over(storage: &'a DomainStorage) -> Self {
         Self { storage }
     }
 
@@ -282,8 +282,8 @@ impl<'a> ErasePlan<'a> {
 
     /// The pages of `file`'s data object that hold a version at or below `t_e` of a subject of `subjects`, as the
     /// erase job's [`PageIndex`] for `catalog` finds them.
-    #[cfg(test)]
-    pub(crate) async fn erased_data_pages(
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn erased_data_pages(
         &self, catalog: &BoundedCatalog, table: &TableRef, file: &publication::File, subjects: &ErasedSubjects,
     ) -> Result<Option<BTreeSet<u32>>> {
         let index = RootPages {

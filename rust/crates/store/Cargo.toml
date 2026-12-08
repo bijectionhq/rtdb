@@ -9,8 +9,6 @@ publish.workspace = true
 [dependencies]
 rtdb-blob.workspace = true
 rtdb-effects.workspace = true
-thiserror.workspace = true
-rtdb-budget.workspace = true
 rtdb-log.workspace = true
 rtdb-value.workspace = true
 tokio.workspace = true

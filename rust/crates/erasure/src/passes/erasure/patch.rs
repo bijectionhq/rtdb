@@ -88,8 +88,8 @@ pub(super) async fn read_metadata_patch(store: &dyn ObjectStore, successor: &Suc
 }
 
 /// Writes, through `sealing`, a metadata patch at `key` replacing a file's metadata with `file`'s.
-#[cfg(test)]
-pub(crate) async fn put_metadata_patch(
+#[cfg(any(test, feature = "test-support"))]
+pub async fn put_metadata_patch(
     sealing: &dyn ObjectStore, key: ObjectKey, file: publication::File,
 ) -> Result<()> {
     let record = Replacement { file }.encode()?;
@@ -98,7 +98,7 @@ pub(crate) async fn put_metadata_patch(
 
 /// The metadata object and derived files of `file`, as their keys and seals. An object stored unsealed refuses and
 /// raises [`ErasureIncident::Unsealed`].
-pub(crate) fn derived_objects(file: &publication::File, incidents: &rtdb_observe::reclaim::ReclaimIncidents) -> Result<Vec<(ObjectKey, UnitSeal)>> {
+pub fn derived_objects(file: &publication::File, incidents: &rtdb_observe::reclaim::ReclaimIncidents) -> Result<Vec<(ObjectKey, UnitSeal)>> {
     let objects = file.metadata.iter().chain(file.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()));
     objects.map(|object| match sealed_object(Some(object))? {
         Some((key, seal, _)) => Ok((key, seal)),

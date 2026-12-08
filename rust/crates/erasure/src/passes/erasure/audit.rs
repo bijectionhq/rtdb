@@ -21,7 +21,7 @@ use super::{
 };
 use crate::ErasureStorage as DomainStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords, audited_name};
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use super::plan::family;
 use rtdb_fold_persisted::ledger::erase_ledger;
 
@@ -169,12 +169,12 @@ fn value_bearing(file: &publication::File) -> bool {
     temporal.is_some_and(|temporal| !rtdb_format::catalog_time::is_coarsened(temporal, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS))
 }
 
-pub(crate) struct ErasureAudit<'a> {
+pub struct ErasureAudit<'a> {
     storage: &'a DomainStorage,
 }
 
 impl<'a> ErasureAudit<'a> {
-    pub(crate) fn over(storage: &'a DomainStorage) -> Self {
+    pub fn over(storage: &'a DomainStorage) -> Self {
         Self { storage }
     }
 
@@ -190,8 +190,8 @@ impl<'a> ErasureAudit<'a> {
 
     /// Whether `file` of `table` holds a version at or below `t_e` of a subject of `subjects`, read whatever its
     /// summary says.
-    #[cfg(test)]
-    pub(crate) async fn content_holds(&self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects) -> Result<bool> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn content_holds(&self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects) -> Result<bool> {
         let mut content = self.content_audit(subjects, BTreeSet::new(), None);
         content.remaining = usize::MAX;
         Ok(content.data_file(table, slug, file).await? == Read::Holds)
@@ -199,8 +199,8 @@ impl<'a> ErasureAudit<'a> {
 
     /// Whether `file` of `table` was read whole within `budget` pages and holds no version at or below `t_e` of a
     /// subject of `subjects`: what leaves an original the locators reach unrewritten.
-    #[cfg(test)]
-    pub(crate) async fn content_file_clean(
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn content_file_clean(
         &self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects, budget: usize,
     ) -> Result<bool> {
         let mut content = self.content_audit(subjects, BTreeSet::new(), None);
@@ -210,8 +210,8 @@ impl<'a> ErasureAudit<'a> {
 
     /// The audit of each erase in `issuer`'s ledger as the domain stands now, by ledger position, past what earlier
     /// passes read clean; it records nothing.
-    #[cfg(test)]
-    pub(crate) async fn audit_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseAudit>> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn audit_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseAudit>> {
         let domain = self.storage.domain_name();
         let members = ErasePlan::over(&self.storage).members(issuer).await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(BTreeMap::new()) };

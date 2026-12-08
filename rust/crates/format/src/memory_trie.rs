@@ -60,3 +60,26 @@ fn decode_node(node: pb::HashTrieNode, depth: usize) -> Result<Option<PersistedN
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect("rtdb.format/invalid-memory-trie", error.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_trie_codec_preserves_empty_buckets_and_descending_row_ties() {
+        let trie = PersistedTrie {
+            log_limit: 64, page_limit: 1024, root_path: Vec::new(),
+            root: PersistedNode::Branch(vec![Some(PersistedNode::Leaf(vec![8, 3, 1])), None, Some(PersistedNode::Leaf(vec![2])), None]),
+        };
+        let bytes = encode(&trie).unwrap();
+        let decoded = decode(&bytes).unwrap();
+        assert_eq!(decoded.log_limit, 64);
+        assert_eq!(decoded.page_limit, 1024);
+        assert_eq!(decoded.root_path, Vec::<u8>::new());
+        let PersistedNode::Branch(children) = decoded.root else { panic!("expected branch"); };
+        assert!(children[1].is_none());
+        assert!(children[3].is_none());
+        let Some(PersistedNode::Leaf(rows)) = &children[0] else { panic!("expected leaf"); };
+        assert_eq!(rows, &[8, 3, 1]);
+    }
+}

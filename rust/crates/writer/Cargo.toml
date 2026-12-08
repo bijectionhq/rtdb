@@ -13,7 +13,7 @@ rtdb-history.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
-rtdb-reclaim = { path = "../reclaim" }
+rtdb-reclaim.workspace = true
 rtdb-observe.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
@@ -23,8 +23,6 @@ async-trait.workspace = true
 bytes.workspace = true
 ciborium.workspace = true
 futures.workspace = true
-keyhome.workspace = true
-prost.workspace = true
 rtdb-columnar.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
@@ -35,7 +33,6 @@ rtdb-maintenance.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
@@ -46,11 +43,12 @@ rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_r
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-erasure.workspace = true
+rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-identity.workspace = true
 async-trait.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
 logkeeper-testkit.workspace = true
+serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 

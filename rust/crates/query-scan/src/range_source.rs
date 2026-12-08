@@ -6,7 +6,7 @@ use rtdb_format::metadata::{MetadataFile, OpenedPointDirectory};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Schema;
 use rtdb_unit_store::cache::CacheLease;
-use {rtdb_value::error::Result, rtdb_store as store};
+use rtdb_value::error::Result;
 
 pub const MAX_SCAN_BATCH_BYTES: u64 = 4 << 20;
 
