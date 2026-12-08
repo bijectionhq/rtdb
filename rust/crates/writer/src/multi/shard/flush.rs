@@ -8,7 +8,9 @@
 //!   the minimum `replay_start` holds `2U` or more, frames of shards other than the laggard are refused `Overloaded`
 //!   until the laggard's flush lands; the laggard itself lands one unchecked batch per round.
 //! - [`TrimGate`] applies the ledger at home's port. Every writer of the runtime submits through it, home's own
-//!   included, so the ledger counts every frame a writer appends; home's frames and the laggard's are never refused.
+//!   included, so the ledger counts every frame a writer appends. Home's data batches are checked against the cap and
+//!   the fit like any shard's; only its control frames, which a round needs to make progress, are counted and never
+//!   refused ([`is_control_batch`]).
 //!
 //! At N = 1 none of it runs: the one stream's log is trimmed below its root as today.
 
@@ -72,8 +74,15 @@ impl TrimLedger {
     /// the batch's earlier frames are not covered, and trim never passes them before the shard flushes.
     /// The batch's reservation ([`Self::reserve_batch`]) becomes the bytes counted: never both.
     pub fn appended_batch(&mut self, shard: ShardId, first: Lsn, last: Lsn, bytes: u64) {
-        self.roots.entry(shard).or_insert(Lsn(first.0.saturating_sub(1)));
         self.unreserve(shard, bytes);
+        self.enter(shard, first, last, bytes);
+    }
+
+    /// Enters a frame or batch of `shard` in the log above the trim point. A reservation is not touched: the batch's own
+    /// frames convert it ([`Self::appended_batch`]), and home's control frames hold none, so one landing never releases
+    /// the reservation of a home data batch in flight.
+    fn enter(&mut self, shard: ShardId, first: Lsn, last: Lsn, bytes: u64) {
+        self.roots.entry(shard).or_insert(Lsn(first.0.saturating_sub(1)));
         self.frames.insert(last, (shard, bytes));
         self.tail = self.tail.max(Lsn(last.0.saturating_add(1)));
     }
@@ -120,11 +129,11 @@ impl TrimLedger {
     }
 
     /// Whether home admits a frame of `shard`: always while the log above the trim point holds less than `2U`, and only
-    /// the laggard's beyond that, once in a round ([`Self::reserve_batch`]), so the laggard's flush can land. Home's own
-    /// frames are admitted against home's own `U` at admission, as today, and are never refused here, so a global record
-    /// never waits on a shard's flush.
+    /// the laggard's beyond that, once in a round ([`Self::reserve_batch`]), so the laggard's flush can land. Home's data
+    /// batches are admitted like any shard's; its control frames do not come here: they are counted and never refused,
+    /// so a global record never waits on a shard's flush.
     pub fn admit(&self, shard: ShardId) -> Result<()> {
-        if shard == ShardId::HOME || self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {
+        if self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {
             return Ok(());
         }
         Err(WritePressure::UnpublishedBytes.into_anomaly_with(
@@ -159,22 +168,23 @@ impl TrimLedger {
 
     /// Whether home admits a batch of `shard` of `bytes` bytes: [`Self::admit`], and a batch that does not fit is
     /// refused too, the log above the trim point plus its own bytes passing `2U`, unless nothing is above the trim point
-    /// or the batch is home's or the laggard's one unchecked batch of the round. So an oversized batch does not overshoot
-    /// `2U` by its own size while anything waits above the trim point, and it is not refused for good: it fits, or finds
-    /// nothing above the trim point, once the laggard's flush lands and the log is trimmed, and is retried then, as the
-    /// refusal says. The overshoot left is one batch: the one admitted over an empty log, and the laggard's one of the
-    /// round: its next batches are refused, however many land before its flush does.
+    /// or the batch is the laggard's one unchecked batch of the round. Home's data batches are batches like any
+    /// shard's: the cap and the fit apply to them. So an oversized batch does not overshoot `2U` by its own size while
+    /// anything waits above the trim point, and it is not refused for good: it fits, or finds nothing above the trim
+    /// point, once the laggard's flush lands and the log is trimmed, and is retried then, as the refusal says. The
+    /// overshoot left is one batch: the one admitted over an empty log, and the laggard's one of the round: its next
+    /// batches are refused, however many land before its flush does.
     pub fn admit_batch(&self, shard: ShardId, bytes: u64, frames: u64) -> Result<()> { self.admission(shard, bytes, frames).map(|_| ()) }
 
     /// [`Self::admit_batch`], answering whether the batch is admitted only by the laggard's exemption.
     fn admission(&self, shard: ShardId, bytes: u64, frames: u64) -> Result<bool> {
-        if shard != ShardId::HOME && (frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames)) {
+        if frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames) {
             return Err(Anomaly::incorrect(SHARD_BATCH_TOO_LARGE, "A shard's batch holds more bytes than MAX_BATCH_BYTES, which its admission to U never passes")
                 .with_context("shard", shard.0.into()));
         }
         self.admit(shard)?;
         let held = self.above().saturating_add(self.reserved_bytes());
-        if shard == ShardId::HOME || held == 0 || held.saturating_add(bytes) <= self.unpublished.saturating_mul(2) {
+        if held == 0 || held.saturating_add(bytes) <= self.unpublished.saturating_mul(2) {
             return Ok(false);
         }
         if self.exempt(shard) {
@@ -197,10 +207,8 @@ impl TrimLedger {
         if exempt {
             self.spent.insert(shard);
         }
-        if shard != ShardId::HOME {
-            let reserved = self.reserved.entry(shard).or_default();
-            *reserved = reserved.saturating_add(bytes);
-        }
+        let reserved = self.reserved.entry(shard).or_default();
+        *reserved = reserved.saturating_add(bytes);
         Ok(())
     }
 
@@ -215,9 +223,9 @@ impl TrimLedger {
     }
 
     /// Records a control frame home appended ([`CONTROL_FRAMES_PER_ROUND`]): a frame of `shard` as [`Self::appended`]
-    /// records one, and one more of the round's control frames, which are counted and never refused.
+    /// records one but holds no reservation, and one more of the round's control frames, which are counted and never refused.
     pub fn control_appended(&mut self, shard: ShardId, lsn: Lsn, bytes: u64) {
-        self.appended(shard, lsn, bytes);
+        self.enter(shard, lsn, lsn, bytes);
         self.control = self.control.saturating_add(1);
         debug_assert!(self.control <= CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES,
             "a round holds {} control frames, past the round's bound and one group", self.control);
@@ -271,9 +279,9 @@ struct Reservation {
 }
 
 impl Reservation {
-    /// The reservation `reserve_batch` made for a batch of `shard` of `bytes` bytes: none for home.
+    /// The reservation `reserve_batch` made for a batch of `shard` of `bytes` bytes.
     fn of(ledger: &Arc<Mutex<TrimLedger>>, shard: ShardId, bytes: u64) -> Self {
-        Self { ledger: Arc::clone(ledger), shard, bytes: if shard == ShardId::HOME { 0 } else { bytes } }
+        Self { ledger: Arc::clone(ledger), shard, bytes }
     }
 }
 
@@ -308,6 +316,13 @@ pub const FRAME_OVERHEAD_MAX_BYTES: u64 = rtdb_log::frame_header::FRAME_OVERHEAD
 /// The most frames one shard batch holds: a group's cap ([`MAX_GROUP_FRAMES`]), which today's group commit takes
 /// requests by. A batch of more is refused definitely.
 pub const MAX_FRAMES_PER_BATCH: u64 = MAX_GROUP_FRAMES;
+
+/// Whether `batch` is made of home's control frames alone: its shard is home and every frame is one of the control
+/// frames the ledger counts at their append ([`super::home::is_control_frame`]). A batch with one data frame is a data
+/// batch, checked like any shard's.
+pub(super) fn is_control_batch(batch: &FrameBatch) -> bool {
+    batch.shard == ShardId::HOME && batch.frames.iter().all(|frame| super::home::is_control_frame(&frame.record, &frame.sections))
+}
 
 /// The bytes a batch counts in the ledger: its frames' ([`frame_bytes`]).
 pub(super) fn batch_bytes(batch: &FrameBatch) -> u64 {
@@ -376,6 +391,10 @@ impl ShardPort for TrimGate {
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
         if batch.frames.is_empty() {
+            return self.port.submit(batch).await;
+        }
+        if self.counted && is_control_batch(&batch) {
+            // Home's control frames are counted by the port at their append and never refused or reserved.
             return self.port.submit(batch).await;
         }
         if let Err(error) = self.lock().reserve_batch(batch.shard, batch_bytes(&batch), batch.frames.len() as u64) {
@@ -509,7 +528,7 @@ mod tests {
             // A mix of home's control frames: global records, a lost marker, endings on a participant's behalf.
             ledger.control_appended(ShardId::HOME, Lsn(lsn), 10 + step % 3);
             lsn += 1;
-            assert!(ledger.admit(ShardId::HOME).is_ok(), "control frames are never refused");
+            assert_eq!(ledger.reserved_bytes(), 0, "control frames hold no reservation");
             if ledger.control_due() {
                 assert_eq!(ledger.control_frames(), CONTROL_FRAMES_PER_ROUND, "the flush is asked at the bound");
                 // The flush's root group: counted as control frames too, then the trim ends the round.
@@ -540,7 +559,9 @@ mod tests {
         assert_eq!(ledger.batch_cap(1), 100 + FRAME_OVERHEAD_MAX_BYTES, "a batch is at most U and its frames' encoding overhead");
         assert_eq!(ledger.admit_batch(TWO, 1, MAX_FRAMES_PER_BATCH + 1).unwrap_err().code, SHARD_BATCH_TOO_LARGE, "a batch of too many frames is refused");
         assert_eq!(ledger.admit_batch(TWO, ledger.batch_cap(1) + 1, 1).unwrap_err().code, SHARD_BATCH_TOO_LARGE, "a batch past its cap is refused for good");
-        assert!(ledger.admit_batch(ShardId::HOME, 500, 1).is_ok(), "home's batch is not a shard's");
+        assert_eq!(ledger.admit_batch(ShardId::HOME, ledger.batch_cap(1) + 1, 1).unwrap_err().code, SHARD_BATCH_TOO_LARGE,
+            "home's data batch is held to the cap like any shard's");
+        assert!(ledger.admit_batch(ShardId::HOME, 100, 1).is_ok(), "over an empty log home's batch of U is admitted");
         assert!(ledger.admit_batch(TWO, 100, 1).is_ok(), "over an empty log a batch of U is admitted");
         ledger.appended(ONE, Lsn(1), 120);
         ledger.appended(TWO, Lsn(2), 30);
@@ -552,7 +573,9 @@ mod tests {
         let mut reserving = ledger.clone();
         assert!(reserving.reserve_batch(ONE, 100, 1).is_ok(), "the laggard's one unchecked batch of the round is reserved");
         assert!(reserving.admit_batch(ONE, 100, 1).is_err(), "and its next one is refused, not admitted unchecked");
-        assert!(ledger.admit_batch(ShardId::HOME, 500, 1).is_ok(), "home's batch is never refused");
+        assert!(ledger.admit_batch(ShardId::HOME, 50, 1).is_ok(), "150 + 50 fits in 2U for home's data batch too");
+        assert_eq!(ledger.admit_batch(ShardId::HOME, 51, 1).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES,
+            "home's data batch that does not fit is refused like any shard's");
         assert!(ledger.above() + ledger.max_batch_bytes() <= 2 * 100 + 2 * ledger.max_batch_bytes(), "the bound is 2U and two batches");
 
         ledger.rooted(ONE, Lsn(1));
@@ -600,6 +623,33 @@ mod tests {
 
         ledger.end_round();
         assert!(ledger.reserve_batch(ONE, 100, 1).is_ok(), "the next round gives the laggard its one unchecked batch back");
+    }
+
+    /// Home's data batches are checked like any shard's: over the cap they are refused for good, and past 2U they wait for
+    /// the trim. Its control frames hold no reservation, and landing one never releases a data batch's.
+    #[test]
+    fn home_s_data_batches_pass_the_cap_and_the_fit_check_and_its_control_frames_hold_no_reservation() {
+        let mut ledger = TrimLedger::new(100, Lsn(1));
+        for shard in [ShardId::HOME, ONE] {
+            ledger.rooted(shard, Lsn(0));
+        }
+        assert_eq!(ledger.reserve_batch(ShardId::HOME, ledger.batch_cap(1) + 1, 1).unwrap_err().code, SHARD_BATCH_TOO_LARGE,
+            "a home data batch over the cap is refused");
+        assert_eq!(ledger.reserve_batch(ShardId::HOME, 1, MAX_FRAMES_PER_BATCH + 1).unwrap_err().code, SHARD_BATCH_TOO_LARGE,
+            "and one of too many frames");
+        ledger.reserve_batch(ShardId::HOME, 80, 1).unwrap();
+        assert_eq!(ledger.reserved_bytes(), 80, "a home data batch is reserved like any shard's");
+        ledger.control_appended(ShardId::HOME, Lsn(1), 30);
+        assert_eq!(ledger.reserved_bytes(), 80, "a control frame landing releases no reservation");
+        ledger.appended(ShardId::HOME, Lsn(2), 80);
+        assert_eq!(ledger.reserved_bytes(), 0, "the data batch's frames convert its reservation");
+        assert_eq!(ledger.above(), 110);
+
+        ledger.rooted(ShardId::HOME, Lsn(2));
+        ledger.appended(ONE, Lsn(3), 90);
+        assert_eq!(ledger.laggard(), Some(ONE));
+        assert_eq!(ledger.reserve_batch(ShardId::HOME, 1, 1).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES,
+            "past 2U a home data batch that is not the laggard's is refused");
     }
 
     /// A reservation is released once, whatever the outcome, and counted frames convert it instead of adding to it.
@@ -650,7 +700,7 @@ mod tests {
         let refused = ledger.admit(TWO).unwrap_err();
         assert_eq!(refused.code, OVERLOADED_UNPUBLISHED_BYTES);
         assert!(ledger.admit(ONE).is_ok(), "the laggard is admitted so its flush can land");
-        assert!(ledger.admit(ShardId::HOME).is_ok(), "home's global records never wait on a shard's flush");
+        assert!(ledger.admit(ShardId::HOME).is_err(), "home's data batches wait like any shard's: its control frames never come to the gate");
 
         ledger.rooted(ONE, Lsn(1));
         assert_eq!(ledger.trim_point(), Lsn(2));
@@ -683,9 +733,15 @@ mod tests {
         let laggard = gate.submit(batch(ONE, 1, Record::Beacon)).await;
         assert!(laggard.as_ref().err().is_none_or(|error| error.code != OVERLOADED_UNPUBLISHED_BYTES),
             "the laggard is never refused at the gate: {laggard:?}");
-        let home_frame = gate.submit(batch(ShardId::HOME, 7, Record::Beacon)).await;
-        assert!(home_frame.as_ref().err().is_none_or(|error| error.code != OVERLOADED_UNPUBLISHED_BYTES),
-            "home is never refused at the gate: {home_frame:?}");
+        let home_batch = batch(ShardId::HOME, 7, Record::Beacon);
+        let control = is_control_batch(&home_batch);
+        let home_frame = gate.submit(home_batch).await;
+        if control {
+            assert!(home_frame.as_ref().err().is_none_or(|error| error.code != OVERLOADED_UNPUBLISHED_BYTES),
+                "home's control frames are never refused at the gate: {home_frame:?}");
+        } else {
+            assert_eq!(home_frame.unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES, "home's data batch waits for the flush like any shard's");
+        }
     }
 
     /// The trim bound: whatever order shards append in, with each shard over `U`, and the laggard past `2U`, flushed

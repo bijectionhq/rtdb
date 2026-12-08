@@ -17,7 +17,7 @@
         "rust/crates/writer/src/multi/shard/home.rs"
       ],
       "require": {
-        "every frame on home's shared log is counted by the trim ledger: a group's frames, its global records, markers and endings on a participant's behalf included": "Ok\\(appended\\) => \\{\\s*self\\.count_appended\\(frames\\.iter\\(\\)\\.enumerate\\(\\)\\.map\\(\\|\\(offset, \\(_, index, record, sections\\)\\)\\| \\{\\s*let shard = if behalf\\[\\*index\\] \\{ ShardId::HOME \\} else \\{ accepted\\[\\*index\\]\\.0\\.shard \\};\\s*let control = shard == ShardId::HOME && \\(matches!\\(record, Record::Shard\\(_\\)\\) \\|\\| ships_to_shards\\(record, sections\\)\\);\\s*\\(shard, first\\.0 \\+ offset as u64, super::flush::frame_bytes\\(record, sections\\), control\\)\\s*\\}\\)\\);\\s*appended\\s*\\}",
+        "every frame on home's shared log is counted by the trim ledger: a group's frames, its global records, markers and endings on a participant's behalf included": "Ok\\(appended\\) => \\{\\s*self\\.count_appended\\(frames\\.iter\\(\\)\\.enumerate\\(\\)\\.map\\(\\|\\(offset, \\(_, index, record, sections\\)\\)\\| \\{\\s*let shard = if behalf\\[\\*index\\] \\{ ShardId::HOME \\} else \\{ accepted\\[\\*index\\]\\.0\\.shard \\};\\s*let control = shard == ShardId::HOME && is_control_frame\\(record, sections\\);\\s*\\(shard, first\\.0 \\+ offset as u64, super::flush::frame_bytes\\(record, sections\\), control\\)\\s*\\}\\)\\);\\s*appended\\s*\\}",
         "every frame on home's shared log is counted by the trim ledger: the root group": "self\\.count_appended\\(slots\\.iter\\(\\)\\.zip\\(records\\.iter\\(\\)\\)\\.map\\(\\|\\(\\(_, lsn\\), sections\\)\\| \\{\\s*\\(ShardId::HOME, lsn\\.0, super::flush::frame_bytes\\(&Record::Beacon, sections\\), true\\)\\s*\\}\\)\\);",
         "every frame on home's shared log is counted by the trim ledger: home takes a ledger and answers that it counts": "fn count_into\\(&self, ledger: Arc<Mutex<super::TrimLedger>>\\) -> bool \\{\\s*\\*self\\.ledger\\.lock\\(\\)\\.unwrap_or_else\\(\\|error\\| error\\.into_inner\\(\\)\\) = Some\\(ledger\\);\\s*true\\s*\\}",
         "control frames per round stay within CONTROL_FRAMES_PER_ROUND: home counts a control frame as one": "if control \\{ ledger\\.control_appended\\(shard, lsn, bytes\\) \\} else \\{ ledger\\.appended\\(shard, lsn, bytes\\) \\}"
@@ -37,7 +37,7 @@
       ],
       "require": {
         "control frames per round stay within CONTROL_FRAMES_PER_ROUND: the ledger asks a flush at the bound": "pub fn control_due\\(&self\\) -> bool \\{ self\\.control >= CONTROL_FRAMES_PER_ROUND \\}",
-        "control frames per round stay within CONTROL_FRAMES_PER_ROUND: a control frame is one of the round": "self\\.appended\\(shard, lsn, bytes\\);\\s*self\\.control = self\\.control\\.saturating_add\\(1\\);",
+        "control frames per round stay within CONTROL_FRAMES_PER_ROUND: a control frame is one of the round": "self\\.enter\\(shard, lsn, lsn, bytes\\);\\s*self\\.control = self\\.control\\.saturating_add\\(1\\);",
         "control frames per round stay within CONTROL_FRAMES_PER_ROUND: the round ends at the trim": "let mut ledger = self\\.lock\\(\\);\\s*ledger\\.end_round\\(\\);\\s*ledger\\.trim\\(\\)"
       }
     },
@@ -73,7 +73,8 @@
       ],
       "require": {
         "a participant's ending is a control frame counted at home, never a shard batch admitted to U: home appends it on the participant's behalf and counts it as its own": "let shard = if behalf\\[\\*index\\] \\{ ShardId::HOME \\} else \\{ accepted\\[\\*index\\]\\.0\\.shard \\};",
-        "a participant's ending is a control frame counted at home, never a shard batch admitted to U: every shard record is a control frame": "let control = shard == ShardId::HOME && \\(matches!\\(record, Record::Shard\\(_\\)\\) \\|\\| ships_to_shards\\(record, sections\\)\\);"
+        "a participant's ending is a control frame counted at home, never a shard batch admitted to U: the append counts a frame control by that definition": "let control = shard == ShardId::HOME && is_control_frame\\(record, sections\\);",
+        "a participant's ending is a control frame counted at home, never a shard batch admitted to U: one definition of a control frame, a shard record or one that ships to the shards": "pub\\(super\\) fn is_control_frame\\(record: &Record, sections: &rtdb_history::Entry\\) -> bool \\{\\s*matches!\\(record, Record::Shard\\(_\\)\\) \\|\\| ships_to_shards\\(record, sections\\)\\s*\\}"
       }
     },
     {

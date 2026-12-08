@@ -1956,14 +1956,14 @@ class ShellTests(unittest.TestCase):
         law = "admission reserves before it answers"
         for suffix, original, replacement in (
             (": the reservation is made in the admitting step",
-             "            let reserved = self.reserved.entry(shard).or_default();\n            *reserved = reserved.saturating_add(bytes);\n",
+             "        let reserved = self.reserved.entry(shard).or_default();\n        *reserved = reserved.saturating_add(bytes);\n",
              "            let _ = bytes;\n"),
             (": the gate takes the reservation",
              "self.lock().reserve_batch(batch.shard, batch_bytes(&batch), batch.frames.len() as u64)", "self.lock().admit_batch(batch.shard, batch_bytes(&batch), batch.frames.len() as u64)"),
             (": a reservation is released once, on every path",
              "self.ledger.lock().unwrap_or_else(|error| error.into_inner()).unreserve(self.shard, self.bytes);", "let _ = self.bytes;"),
             (": counted frames convert the reservation, never add to it",
-             "        self.unreserve(shard, bytes);\n        self.frames.insert(last", "        self.frames.insert(last"),
+             "        self.unreserve(shard, bytes);\n        self.enter(shard, first, last, bytes);", "        self.enter(shard, first, last, bytes);"),
         ):
             self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
 
@@ -1985,9 +1985,12 @@ class ShellTests(unittest.TestCase):
             (": home appends it on the participant's behalf and counts it as its own",
              "if behalf[*index] { ShardId::HOME } else { accepted[*index].0.shard };",
              "if false { ShardId::HOME } else { accepted[*index].0.shard };"),
-            (": every shard record is a control frame",
-             "(matches!(record, Record::Shard(_)) || ships_to_shards(record, sections))",
-             "(matches!(record, Record::Shard(ShardRecord::Settle { .. })) || ships_to_shards(record, sections))"),
+            (": one definition of a control frame, a shard record or one that ships to the shards",
+             "-> bool {\n    matches!(record, Record::Shard(_)) || ships_to_shards(record, sections)\n}",
+             "-> bool {\n    matches!(record, Record::Shard(ShardRecord::Settle { .. })) || ships_to_shards(record, sections)\n}"),
+            (": the append counts a frame control by that definition",
+             "let control = shard == ShardId::HOME && is_control_frame(record, sections);",
+             "let control = shard == ShardId::HOME && ships_to_shards(record, sections);"),
             (": no shard writer submits one",
              "ShardRecord::Slot { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. } => {\n                Err(stale(",
              "ShardRecord::Slot { .. } | ShardRecord::Void { .. } => {\n                Err(stale("),
@@ -1997,11 +2000,11 @@ class ShellTests(unittest.TestCase):
     def test_a_shard_batch_never_exceeds_max_batch_bytes(self):
         for law, original, replacement in (
             ("a shard batch never exceeds MAX_BATCH_BYTES",
-             "(frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames)) {", "false {"),
+             "frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames) {", "false {"),
             ("a shard batch never exceeds MAX_BATCH_BYTES",
-             "(frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames)) {", "(frames > u64::MAX || bytes > self.batch_cap(frames)) {"),
+             "frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames) {", "frames > u64::MAX || bytes > self.batch_cap(frames) {"),
             ("a shard batch never exceeds MAX_BATCH_BYTES",
-             "(frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames)) {", "(frames > MAX_FRAMES_PER_BATCH || bytes > u64::MAX) {"),
+             "frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames) {", "frames > MAX_FRAMES_PER_BATCH || bytes > u64::MAX {"),
             ("MAX_BATCH_BYTES is U", "pub fn max_batch_bytes(&self) -> u64 { self.batch_cap(MAX_FRAMES_PER_BATCH) }",
              "pub fn max_batch_bytes(&self) -> u64 { u64::MAX }"),
             ("a batch's cap allows its frames' encoding overhead", "self.unpublished.saturating_add(FRAME_OVERHEAD_MAX_BYTES.saturating_mul(frames))",
@@ -2022,13 +2025,31 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("frame-overhead", law, original, (replacement,))
 
     def test_a_batch_is_admitted_only_if_it_fits_in_2u(self):
-        law = "a batch is admitted only if it fits: its own bytes count against 2U, unless nothing is above the trim point, or it is home's or the laggard's one unchecked batch of the round"
+        law = "a batch is admitted only if it fits: its own bytes count against 2U, unless nothing is above the trim point, or it is the laggard's one unchecked batch of the round"
         for original, replacement in (
             ("|| held.saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| true"),
             ("|| held.saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| self.above() <= self.unpublished.saturating_mul(2)"),
             ("held == 0 || ", ""),
         ):
             self.check_rejected_replacements("stage-one-trim", law, original, (replacement,))
+
+    def test_home_s_data_batches_pass_the_cap_and_the_fit_check(self):
+        self.check_forbidden_replacements(
+            "stage-one-trim", "home's data batches pass the cap and the fit check: no step of admission names home",
+            "        if frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames) {",
+            ("        if shard != ShardId::HOME && (frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames)) {",))
+        self.check_forbidden_replacements(
+            "stage-one-trim", "home's data batches pass the cap and the fit check: no step of admission names home",
+            "        if held == 0 || held.saturating_add(bytes)",
+            ("        if shard == ShardId::HOME || held == 0 || held.saturating_add(bytes)",))
+        self.check_forbidden_replacements(
+            "stage-one-trim", "home's data batches pass the cap and the fit check: no step of admission names home",
+            "        if self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {",
+            ("        if shard == ShardId::HOME || self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {",))
+        self.check_forbidden_replacements(
+            "stage-one-trim", "home's data batches pass the cap and the fit check: no step of admission names home",
+            "        let reserved = self.reserved.entry(shard).or_default();\n        *reserved = reserved.saturating_add(bytes);\n        Ok(())",
+            ("        if shard != ShardId::HOME {\n            let reserved = self.reserved.entry(shard).or_default();\n            *reserved = reserved.saturating_add(bytes);\n        }\n        Ok(())",))
 
     def test_the_laggard_lands_at_most_one_unchecked_batch_per_round(self):
         law = "the laggard lands at most one unchecked batch per round"
@@ -2050,8 +2071,16 @@ class ShellTests(unittest.TestCase):
              "batch.frames.iter().map(|frame| frame.record.encode().map_or(0, |bytes| bytes.len() as u64)).sum()"),
             ("a landed batch converts exactly its reservation: a frame counts the larger of its encodings",
              "    record_bytes.max(section_bytes)\n}", "    record_bytes\n}"),
-            ("home's own frames are never reserved: they are counted at their append",
-             "bytes: if shard == ShardId::HOME { 0 } else { bytes } }", "bytes }"),
+            ("home's control frames are never reserved or refused: the port counts them at their append",
+             "if self.counted && is_control_batch(&batch) {", "if false && is_control_batch(&batch) {"),
+            ("home's control frames are never reserved or refused: the port counts them at their append",
+             "if self.counted && is_control_batch(&batch) {", "if self.counted {"),
+            ("home's control frames are the frames the ledger counts as control, and a batch with one data frame is a data batch",
+             "batch.frames.iter().all(|frame|", "batch.frames.iter().any(|frame|"),
+            ("home's control frames are the frames the ledger counts as control, and a batch with one data frame is a data batch",
+             "batch.shard == ShardId::HOME && batch.frames", "batch.frames"),
+            ("home's control frames are the frames the ledger counts as control, and a batch with one data frame is a data batch",
+             "super::home::is_control_frame(&frame.record", "super::home::ships_to_shards(&frame.record"),
             ("no shard batch is admitted inside a flush round: every writer is at rest before the round's first root",
              "        self.rest().await?;\n        for shard in due.into_iter()", "        for shard in due.into_iter()"),
             ("no shard batch is admitted inside a flush round: the round's trim follows its roots before any lane resumes",
@@ -2105,7 +2134,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
         self.check_rejected_replacements(
             shell, "every frame on home's shared log is counted by the trim ledger: a group's frames, its global records, markers and endings on a participant's behalf included",
-            "let control = shard == ShardId::HOME && (matches!(record, Record::Shard(_)) || ships_to_shards(record, sections));",
+            "let control = shard == ShardId::HOME && is_control_frame(record, sections);",
             ("let control = false;",))
 
     def test_home_s_checkpoint_sits_at_its_root_group_s_committed_batch_end(self):
@@ -3236,10 +3265,11 @@ class ShellTests(unittest.TestCase):
              "{ after } else { self.tail }", "{ after } else { after }"),
             ("a shard over U must flush, and the laggard past 2U",
              " || Some(shard) == laggard).collect()", ").collect()"),
-            ("home, every shard below 2U, and the laggard are admitted; any other shard past 2U is refused",
+            ("every shard below 2U, and the laggard once a round, are admitted; any other shard past 2U is refused, home's data batches too",
              " || self.exempt(shard) {", " {"),
-            ("home, every shard below 2U, and the laggard are admitted; any other shard past 2U is refused",
-             "if shard == ShardId::HOME || self.above()", "if self.above()"),
+            ("every shard below 2U, and the laggard once a round, are admitted; any other shard past 2U is refused, home's data batches too",
+             "if self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {",
+             "if shard == ShardId::HOME || self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {"),
             ("a refused batch's versions are released at home before the refusal",
              "            self.port.submit(release).await?;\n", ""),
             ("a root never moves back", "*root = (*root).max(through);", "*root = through;"),
@@ -3397,8 +3427,8 @@ class ShellTests(unittest.TestCase):
         terms = "a batch with frames whose cutoff the witnessed lower has reached is refused, and only such a batch"
         group = "the group's appender reads the witnessed lower once before it checks the group, and judges every batch on it"
         refused = "a refused batch appends nothing and its versions stop being outstanding at once"
-        gate = "the gate admits by the batch's shard alone: home and the laggard always, another shard only under 2U"
-        submit = "every batch with frames passes the gate, a refused one released at home first, and every landed one is entered"
+        gate = "the gate admits by the batch's shard alone: the laggard once a round, any other shard only under 2U"
+        submit = "every batch with frames passes the gate but home's control frames, a refused one released at home first, and every landed one is entered"
         for law, original, replacement in (
             (terms, "batch.terms.admit_before.is_some_and(|cutoff| lower >= cutoff)", "batch.terms.admit_before.is_some_and(|cutoff| lower > cutoff)"),
             (group, ".and_then(|()| admit_terms(&batch, lower))", ".and_then(|()| admit_terms(&batch, Timestamp::MIN))"),

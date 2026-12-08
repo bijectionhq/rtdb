@@ -3025,7 +3025,8 @@ async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
     let control = writer.sharded().unwrap().trim().ledger().control_allowance_bytes(one_frame) + 2 * max_batch;
 
     for key in 10..70u8 {
-        // Home's frames are never refused at the gate; a refusal of any other kind is not under test here.
+        // Home's data batches are checked at the gate like any shard's (a refusal is retried next round); its control
+        // frames are never refused. A refusal is not under test here.
         let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
         writer.shard_enforce_trim().await.unwrap();
         let above = writer.sharded().unwrap().trim().ledger().above();

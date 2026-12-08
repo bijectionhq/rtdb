@@ -446,6 +446,14 @@ pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
     rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
 }
 
+/// Whether a frame of `record` and `sections` on home's log is one of home's control frames, which the trim ledger
+/// counts and never refuses ([`super::TrimLedger::control_appended`]): a shard record, or one that ships to the shards.
+/// The count at the append ([`Home::count_appended`]) and the trim gate's reading of a batch ([`super::flush::is_control_batch`])
+/// are this one definition.
+pub(super) fn is_control_frame(record: &Record, sections: &rtdb_history::Entry) -> bool {
+    matches!(record, Record::Shard(_)) || ships_to_shards(record, sections)
+}
+
 impl Home {
     /// Home over `log` under the writer epoch `home_epoch`, after the version `last` its log already holds, with the
     /// fold metadata `meta` of its head (its placement map) and its stream map `stream`: a home whose log holds no frame
@@ -1265,7 +1273,7 @@ impl Home {
             Ok(appended) => {
                 self.count_appended(frames.iter().enumerate().map(|(offset, (_, index, record, sections))| {
                     let shard = if behalf[*index] { ShardId::HOME } else { accepted[*index].0.shard };
-                    let control = shard == ShardId::HOME && (matches!(record, Record::Shard(_)) || ships_to_shards(record, sections));
+                    let control = shard == ShardId::HOME && is_control_frame(record, sections);
                     (shard, first.0 + offset as u64, super::flush::frame_bytes(record, sections), control)
                 }));
                 appended
