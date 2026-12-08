@@ -583,3 +583,23 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
     let refused = rtdb_host::process::domain_storage(&configuration, media, &memory, None, &rtdb_effects::system::effects()).err().unwrap();
     assert_eq!(refused.code, rtdb_host::process::KEY_RETIREMENT_ROLE);
 }
+
+#[cfg(feature = "multi")]
+#[test]
+fn egress_admits_only_the_configured_destinations() {
+    let config = decode("egress:\n  allowedHosts: [pg.internal.example, .brokers.example]\n  allowedPorts: [5432, 9092]\nserver: null\nflightSql: null").unwrap();
+    assert!(config.egress.admit_tcp("pg.internal.example", 5432, false).is_ok());
+    assert!(config.egress.admit_tcp("b-1.brokers.example", 9092, false).is_ok());
+    assert_eq!(config.egress.admit_tcp("other.example", 5432, false).unwrap_err().code, "rtdb/outbound-egress");
+    assert_eq!(config.egress.admit_tcp("pg.internal.example", 6432, false).unwrap_err().code, "rtdb/outbound-egress");
+    assert_eq!(config.egress.admit_tcp("pg.internal.example", 5432, true).unwrap_err().code, "rtdb/outbound-egress", "plaintext stays refused unless configured");
+    assert_eq!(config.egress.admit_url("https://registry.example/schemas/ids/1").unwrap_err().code, "rtdb/outbound-egress");
+
+    let unconfigured = decode("server: null\nflightSql: null").unwrap();
+    assert_eq!(unconfigured.egress.admit_tcp("pg.internal.example", 5432, false).unwrap_err().code, "rtdb/outbound-egress", "no egress section denies every destination");
+
+    assert!(decode("egress: {allowedHosts: ['']}").is_err());
+    assert!(decode("egress: {allowedPorts: [0]}").is_err());
+    assert!(decode("egress: {allowedPorts: [65536]}").is_err());
+    assert!(decode("egress: {allowedHost: [pg.internal.example]}").is_err());
+}

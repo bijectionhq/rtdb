@@ -105,11 +105,13 @@ impl rtdb_observe::CatalogMetrics for DiskCacheMetrics {
 }
 
 /// The external source runtime a Multi node installs, built as an immutable [`rtdb_source::SourceKinds`]
-/// registry over the storage domain's key-home secret vault and outbound egress policy (Pass F §1.2, M1, M7).
+/// registry over the storage domain's key-home secret vault and the node's configured `egress` policy, raising its
+/// incidents through the node's logged incident sink (Pass F §1.2, §1.4, §3.2, M1, M7).
 #[cfg(feature = "multi")]
 pub fn source_kinds(
     credentials: &Arc<dyn rtdb_keys::secret_vault::SecretVault>,
     effects: &rtdb_effects::Effects,
+    egress: rtdb_outbound::EgressPolicy,
 ) -> Arc<dyn rtdb_tx::ingest::SourceRuntime> {
     #[cfg(any(feature = "source-postgres", feature = "source-kafka"))]
     {
@@ -123,9 +125,9 @@ pub fn source_kinds(
             Arc::clone(effects.monotonic()),
             Arc::clone(effects.wall()),
             Arc::clone(effects.entropy()),
-            Arc::new(rtdb_observe::NoopIncidents),
+            Arc::new(LoggedIncidents),
             Arc::new(rtdb_source::SecretVaultCredentials::new(Arc::clone(credentials))),
-            rtdb_outbound::OutboundConnector::new(Arc::new(rtdb_outbound::EgressPolicy::default())),
+            rtdb_outbound::OutboundConnector::new(Arc::new(egress)),
             Arc::new(rtdb_source::MapperRegistry::new(std::iter::empty())),
             rtdb_source::SupervisionPolicy::default(),
         );
@@ -133,8 +135,23 @@ pub fn source_kinds(
     }
     #[cfg(not(any(feature = "source-postgres", feature = "source-kafka")))]
     {
-        let _ = (credentials, effects);
+        let _ = (credentials, effects, egress);
         Arc::new(rtdb_tx::ingest::NoopSourceRuntime)
+    }
+}
+
+/// The node's incident sink (Pass G incident port): each incident is logged through `tracing` at error level with its
+/// kind, code and database, which the node's log export carries to the operator.
+#[cfg(any(feature = "source-postgres", feature = "source-kafka"))]
+struct LoggedIncidents;
+
+#[cfg(any(feature = "source-postgres", feature = "source-kafka"))]
+impl rtdb_observe::IncidentSink for LoggedIncidents {
+    fn record(&self, incident: rtdb_observe::Incident) {
+        tracing::error!(
+            kind = incident.kind, code = incident.code, database = incident.database.as_deref().unwrap_or("-"),
+            "{}", incident.detail,
+        );
     }
 }
 

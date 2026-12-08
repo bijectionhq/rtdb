@@ -319,7 +319,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: Providers) -> 
     ));
     configuration = configuration.with_adapter_heads(Arc::new(rtdb_cell_api::heads::route::HeadsRoute(Arc::clone(&heads))));
     configuration.trust_roots = Some(heads.clone());
-    let sources = crate::source_kinds(&domain.credentials, &effects);
+    let sources = crate::source_kinds(&domain.credentials, &effects, configuration.egress.clone());
     let settings = NodeSettings {
         effects, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, sources, agent, history_policy,
