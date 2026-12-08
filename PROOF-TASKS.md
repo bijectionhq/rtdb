@@ -2384,7 +2384,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Byte-erase retry scan retired (erase-legacy)
 
-- status: claimed RT-C 2026-12-08T05:02Z (was: open, proof-text re-point only; the code binding is gone by design).
+- status: retired 1254d3184e (RT-C: the code went with 9aa3679e45 and the shell laws were restated on the typed path by 80eeb21b8d; the surviving receipt decision is the Verus `adapter_submit_judge` area's, named in the TRACE P18 row; the two scan theorems are marked as models with no product binding; the W2b `committed_attempt` control and the erasure-crate entry's `committed_since` controls retire with the code)
 - cause: the owner ruling of 2026-12-08 ("Remove 5, then restate") and 9aa3679e45 removed the byte adapter erase, whose retry kept a stored attempt and cleared it by scanning the writer log.
   Its last pieces had no caller and are deleted: `WriteView::committed_since`, `committed_attempt`, `ATTEMPT_SCAN_RECORDS` and the `WriterHandle::{committed_since, check_expected_head, erase_publication, seal_predicate}` controls.
   A typed submit's retry is decided by its retained receipt alone (`tx/src/adapter.rs` `SubmitJudge::judge_at` over `judge_step::decide_receipt`, still bound in `shells/adapter-erase.json`).
