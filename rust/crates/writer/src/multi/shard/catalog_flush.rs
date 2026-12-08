@@ -255,7 +255,13 @@ impl CatalogFlush {
             let (beacon, beacon_at) = slots[records.len() + dropping];
             let through = Lsn(beacon_at.0);
             let meta = folded.meta.compact_writer_history(0)?;
+            // As a shard's flush: the root of roots lists home among the roots the union of exact reads across shards
+            // takes complete against their frontiers, so home's image is judged against its own, the beacon, before the
+            // root is written. The group's versions are holes, and nothing of it is appended, if it is not.
             let catalog = folded.catalog().with_fold_meta(&meta)?;
+            if !catalog.image_complete(beacon) {
+                return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/shard-image-incomplete", "Home's image is incomplete at its root's frontier"));
+            }
             let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;
             publication.keys.publish().await?;
             let root_publish = RootPublish {

@@ -61,6 +61,14 @@
       "require": {
         "image_complete compares versions against the root's frontier": "pub\\s+fn\\s+image_complete\\(\\&self,\\s+frontier:\\s+Version\\)\\s+\\->\\s+bool\\s+\\{\\s*self\\.tables\\.0\\.values\\(\\)\\.all\\(\\|slot\\|\\s+slot\\.scalars\\.last_write\\s+<=\\s+slot\\.scalars\\.flushed\\s+\\&\\&\\s+slot\\.scalars\\.flushed\\s+<=\\s+frontier\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+      ],
+      "require": {
+        "home's flush judges its image against the beacon, Busy when incomplete, before its root is written": "let\\s+catalog\\s*=\\s*folded\\.catalog\\(\\)\\.with_fold_meta\\(&meta\\)\\?;\\s*if\\s*!catalog\\.image_complete\\(beacon\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s*\\\"rtdb/shard\\-image\\-incomplete\\\",[^;]*?\\)\\);\\s*\\}\\s*let\\s*\\(root,\\s*image\\)\\s*=\\s*write_root\\(&catalog,\\s*&since,\\s*through,\\s*&publication\\.store\\)\\.await\\?;"
+      }
     }
   ]
 }

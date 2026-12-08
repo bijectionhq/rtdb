@@ -2603,6 +2603,34 @@ async fn a_shard_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
     assert!(!one.head().catalog().image_complete(at), "a refused flush leaves the shard's head as it was");
 }
 
+/// The root of roots lists home among the roots exact reads across shards take complete: home's flush refuses to publish
+/// a root whose catalog leaves a table's last write unflushed, as a shard's flush does, and appends nothing.
+#[tokio::test]
+async fn home_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
+    use crate::multi::shard::CatalogFlush;
+    use rtdb_fold_persisted::catalog::CatalogEvent;
+    use rtdb_value::{id::{Place, TableRef}, coord::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    let written = runtime.home_writer.transact(&[shard_delete(b"b", Place::Home)]).await.remove(0).unwrap().basis.position();
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+        Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
+    // A batch touch of `docs` no file covers leaves home's last write past what any flush wrote.
+    let head = runtime.home_writer.head().clone();
+    let at = Version(written + 1);
+    let touched = head.catalog().step(at, &CatalogEvent::BatchTouch { tables: vec![TableRef::new("public", "docs")], at }).unwrap();
+    runtime.home_writer.rebase(head.with_catalog(Arc::new(touched))).unwrap();
+    let end = writer.db_log.head().await.unwrap();
+    let refused = flush.publish_roots(&mut runtime.home_writer, Vec::new()).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/shard-image-incomplete");
+    assert_eq!(writer.db_log.head().await.unwrap(), end, "a refused root of roots appends nothing");
+}
+
 /// A shard's flush masks a row the lineage chain erased out of the file it writes, while a row no erase names stays,
 /// and its root's catalog drops the column sketches of a table an inherited erase names, by a `SketchesDropped` of home's
 /// stream in the root's own group, as today's root does: no sketch page the root names was taken from an erased value.
