@@ -106,6 +106,8 @@ pub struct HostDriver {
     drain: Option<BoxFuture<'static, ()>>,
     drain_within: Duration,
     stop: Option<Box<dyn FnOnce() + Send>>,
+    /// Async cleanup run after all components have joined (for example closing a worker's disk cache).
+    after_stop: Option<BoxFuture<'static, ()>>,
     /// Values the process holds for its life, such as its certificate's renewal.
     held: Vec<Box<dyn Any + Send>>,
 }
@@ -124,7 +126,7 @@ impl HostDriver {
         let (commands, receiver) = mpsc::unbounded_channel();
         let driver = Self {
             status, commands: receiver, components: JoinSet::new(), cancellation: CancellationToken::new(), exit: CancellationToken::new(), ready: Box::pin(std::future::pending()),
-            drain: None, drain_within: Duration::ZERO, stop: None, held: Vec::new(),
+            drain: None, drain_within: Duration::ZERO, stop: None, after_stop: None, held: Vec::new(),
         };
         Supervision { driver, commands, lifecycle: HostLifecycle(lifecycle) }
     }
@@ -165,6 +167,11 @@ impl HostDriver {
         self.stop = Some(Box::new(stop));
     }
 
+    /// Async cleanup run once every component has joined.
+    pub(crate) fn after_stop_with(&mut self, cleanup: BoxFuture<'static, ()>) {
+        self.after_stop = Some(cleanup);
+    }
+
     /// Keeps `value` for the process's life.
     pub(crate) fn hold(&mut self, value: impl Any + Send) {
         self.held.push(Box::new(value));
@@ -203,6 +210,9 @@ impl HostDriver {
             }
         };
         let failure = self.stop_components().await;
+        if let Some(cleanup) = self.after_stop.take() {
+            cleanup.await;
+        }
         let exit = match (exit, failure) {
             (HostExit::Failed(error), _) => HostExit::Failed(error),
             (_, Some(error)) => HostExit::Failed(error),

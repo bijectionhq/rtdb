@@ -56,7 +56,9 @@ fn a_cloud_document_names_its_media_and_its_node() {
     assert!(!config.is_local());
     let Process::Node(node) = &config.process else { panic!("a node") };
     assert!(node.local_compaction, "a node compacts its own databases unless told otherwise");
-    let ProcessSpec { role: Role::Node(sections) } = node.spec(&config.deployment, UNIX_EPOCH).unwrap();
+    let ProcessSpec { role: Role::Node(sections) } = node.spec(&config.deployment, UNIX_EPOCH).unwrap() else {
+        panic!("expected Role::Node");
+    };
     assert_eq!(sections.limits, CellLimits::from_quiet_ms(10_000, 1 << 30, 1 << 20), "q is the keepers' own");
     assert_eq!(sections.client, "0.0.0.0:6432".parse().unwrap());
     assert_eq!(sections.peer_cache, Some(SocketAddr::new(sections.peer.ip(), zone_peers::PEER_CACHE_PORT)));
@@ -92,7 +94,9 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
     let config = Config::decode(&local(LOCAL_NODE)).unwrap();
     assert!(config.is_local());
     let Process::Node(node) = &config.process else { panic!("a node") };
-    let ProcessSpec { role: Role::Node(sections) } = node.spec(&config.deployment, UNIX_EPOCH).unwrap();
+    let ProcessSpec { role: Role::Node(sections) } = node.spec(&config.deployment, UNIX_EPOCH).unwrap() else {
+        panic!("expected Role::Node");
+    };
     assert_eq!(sections.agent.park_after, None, "a local node never parks unless told to");
 
     let relative = local(LOCAL_NODE).replace("keys: {directory: /var/lib/rtdb/keys}", "keys: {directory: keys}");
@@ -129,4 +133,19 @@ fn a_worker_without_an_engine_cache_takes_its_sections_cache() {
     let Process::Worker(worker) = &config.process else { panic!("a worker") };
     let cache = worker.configuration(UNIX_EPOCH).unwrap().disk_cache.unwrap();
     assert_eq!((cache.path.as_path(), cache.maximum_bytes), (std::path::Path::new("/var/lib/rtdb/worker"), Some(WORKER_CACHE_BYTES)));
+    let ProcessSpec { role: Role::Worker(sections) } = config.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Worker") };
+    assert_eq!(sections.listen, "127.0.0.1:3002".parse().unwrap());
+    assert_eq!(sections.peer_cache, Some(SocketAddr::new(sections.listen.ip(), zone_peers::PEER_CACHE_PORT)));
+}
+
+#[test]
+fn ingress_and_control_configs_produce_their_role_specs() {
+    let ingress = Config::decode(&local("  ingress: {cell: test-cell, listen: '127.0.0.1:6432', flightListen: '127.0.0.1:50051'}\n")).unwrap();
+    let ProcessSpec { role: Role::Ingress(sections) } = ingress.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Ingress") };
+    assert_eq!(sections.cell.as_str(), "test-cell");
+    assert_eq!(sections.listeners, vec!["127.0.0.1:6432".parse().unwrap(), "127.0.0.1:50051".parse().unwrap()]);
+
+    let control = Config::decode(&local("  control: {listen: '127.0.0.1:3005'}\n")).unwrap();
+    let ProcessSpec { role: Role::Control(sections) } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
+    assert_eq!(sections.listen, "127.0.0.1:3005".parse().unwrap());
 }

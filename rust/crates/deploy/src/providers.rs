@@ -9,15 +9,20 @@ use std::time::{Duration, SystemTime};
 use rtdb_cell::registers::Registers;
 use rtdb_effects::{Effects, Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_host::KeyHomeMedia;
-use rtdb_host::providers::{Certification, DomainMedia, Keys, OpenedObjects, Providers, StorageMedia};
+use rtdb_host::providers::{
+    Certification, ControlProviders, DomainMedia, IngressProviders, Keys, NodeProviders, Observers, OpenedObjects,
+    Providers, StorageMedia, WorkerProviders,
+};
 use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
 use rtdb_log::keeper::Scale;
+use rtdb_net::{Network, TcpNetwork};
 use rtdb_store::ObjectStore;
 use rtdb_store_fs::LocalStore;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch;
 use tokio_rustls::rustls;
 
+use crate::config::Process;
 use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
 
 mod key_home;
@@ -29,10 +34,23 @@ pub use keepers::{KeeperTransport, NO_KEEPER_ZONES, keeper_zones};
 #[cfg(test)]
 mod tests;
 
+/// Opens only the providers `process` requires over `deployment` (Pass O §3.1, §3.3): a node opens keepers, storage
+/// domain with key retirement and client TLS; a worker opens storage with a shared key service and no retirement;
+/// ingress opens only the cell CA's trust anchors and registers (no node identity); control opens a control-pool
+/// identity and registers.
+pub async fn providers(deployment: &Deployment, process: &Process, effects: Effects) -> Result<Providers> {
+    match process {
+        Process::Node(node) => node_providers(deployment, node.scale()?, effects).await,
+        Process::Worker(_) => worker_providers(deployment, effects).await,
+        Process::Ingress(_) => ingress_providers(deployment, effects).await,
+        Process::Control(_) => control_providers(deployment, effects).await,
+    }
+}
+
 /// A node's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
 /// identity, the storage domain's media under the domain's key home, and the cell's client certificate. `scale` is the
 /// share of the keepers' hints the node reads.
-pub async fn providers(deployment: &Deployment, scale: Scale, effects: Effects) -> Result<Providers> {
+pub async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effects) -> Result<Providers> {
     let (identity, certification) = identity(deployment, &effects).await?;
     let registers = register_store(deployment, &effects).await?;
     let key_home = key_home(deployment).await?;
@@ -47,7 +65,76 @@ pub async fn providers(deployment: &Deployment, scale: Scale, effects: Effects) 
     let domain = domain_media(deployment, &key_home, &identity.scope(), &effects).await?;
     let keeper_verifier = keepers::verifier(identity.trust());
     let client_tls = client_tls(deployment.client_tls())?;
-    Ok(Providers { effects, identity, certification, registers, log, keeper_verifier, segment_keys, domain, client_tls })
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
+    let sources = rtdb_host::default_source_kinds();
+    Ok(Providers::Node(NodeProviders {
+        effects,
+        identity,
+        certification,
+        registers,
+        log,
+        keeper_verifier,
+        segment_keys,
+        domain,
+        client_tls,
+        network,
+        sources,
+        observers: Observers::logged(),
+    }))
+}
+
+/// A compaction worker's providers over `deployment`: its identity, the cell's registers, and the storage domain's
+/// objects and shared key service (no key retirement, no provider retirement handle).
+pub async fn worker_providers(deployment: &Deployment, effects: Effects) -> Result<Providers> {
+    let (identity, certification) = identity(deployment, &effects).await?;
+    let registers = register_store(deployment, &effects).await?;
+    let key_home = key_home(deployment).await?;
+    let storage = worker_storage_media(deployment, &key_home, &identity.scope(), &effects).await?;
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
+    Ok(Providers::Worker(WorkerProviders {
+        effects,
+        identity,
+        certification,
+        registers,
+        storage,
+        network,
+        observers: Observers::logged(),
+    }))
+}
+
+/// The edge's providers over `deployment`: only the cell CA's trust anchors and the cell's registers, with no node
+/// identity.
+pub async fn ingress_providers(deployment: &Deployment, effects: Effects) -> Result<Providers> {
+    let trust = trust(deployment)?;
+    let registers = register_store(deployment, &effects).await?;
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
+    Ok(Providers::Ingress(IngressProviders {
+        effects,
+        trust,
+        registers,
+        network,
+        observers: Observers::logged(),
+    }))
+}
+
+/// The control process's providers over `deployment`: its control-pool identity and the cell's registers.
+pub async fn control_providers(deployment: &Deployment, effects: Effects) -> Result<Providers> {
+    let (identity, certification) = identity(deployment, &effects).await?;
+    let registers = register_store(deployment, &effects).await?;
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
+    Ok(Providers::Control(ControlProviders {
+        effects,
+        identity,
+        certification,
+        registers,
+        network,
+        observers: Observers::logged(),
+    }))
+}
+
+/// The cell CA's trust anchors, parsed for membership gossip on a process that holds no identity of its own (the edge).
+pub fn trust(deployment: &Deployment) -> Result<Trust> {
+    Trust::from_pem(&trust_pem(deployment)?, Arc::new(rtdb_log::keeper::subject::LogkeeperSubjectCodec))
 }
 
 /// The cell CA's anchors, PEM, for a process that holds no identity of its own (the edge).
@@ -141,8 +228,8 @@ pub async fn key_home(deployment: &Deployment) -> Result<KeyHomeMedia> {
     key_home::open(deployment).await
 }
 
-/// The media of the deployment's storage domain for a process of `scope`'s pool: its objects (a local directory or a
-/// provider leaf) and the services of its key home, `key_home`.
+/// The media of the deployment's storage domain for a node of `scope`'s pool: its objects (a local directory or a
+/// provider leaf with its retirement handle) and the services of its key home, `key_home`.
 pub async fn domain_media(
     deployment: &Deployment, key_home: &KeyHomeMedia, scope: &PoolAddress, effects: &Effects,
 ) -> Result<DomainMedia> {
@@ -155,7 +242,7 @@ pub async fn domain_media(
             Arc::clone(effects.monotonic()),
         )?)),
         Deployment::Cloud(cloud) => {
-            let (opened, retirement) = cloud_objects(&cloud.objects, &root, effects).await?;
+            let (opened, retirement) = cloud_objects(&cloud.objects, &root, effects, true).await?;
             OpenedObjects::Provider { opened, retirement }
         }
     };
@@ -163,7 +250,7 @@ pub async fn domain_media(
         storage: StorageMedia {
             domain,
             objects,
-            // A process over a storage domain disposes of its databases' key series, so it holds the retirement.
+            // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
             keys: Keys::Retiring(key_home::key_service(deployment).await?.with_retirement::<rtdb_reclaim::CondemnedSeries>().1),
             keyrings: key_home.keyrings(scope).await?,
         },
@@ -172,10 +259,37 @@ pub async fn domain_media(
     })
 }
 
-/// A cloud domain's objects at their provider, under the domain's root, together with its retirement handle.
+/// The storage media of `deployment` for a compaction worker of `scope`'s pool: its objects (without a provider
+/// retirement handle) and the shared key service (without a key retirement).
+pub async fn worker_storage_media(
+    deployment: &Deployment, key_home: &KeyHomeMedia, scope: &PoolAddress, effects: &Effects,
+) -> Result<StorageMedia> {
+    let domain = key_home.domain().clone();
+    tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's worker storage domain");
+    let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
+    let objects = match deployment {
+        Deployment::Local(local) => OpenedObjects::Store(Arc::new(LocalStore::open(
+            local.directory.join("objects").join(domain.as_str()),
+            Arc::clone(effects.monotonic()),
+        )?)),
+        Deployment::Cloud(cloud) => {
+            let (opened, retirement) = cloud_objects(&cloud.objects, &root, effects, false).await?;
+            OpenedObjects::Provider { opened, retirement }
+        }
+    };
+    Ok(StorageMedia {
+        domain,
+        objects,
+        keys: Keys::Shared(Arc::new(key_home::key_service(deployment).await?)),
+        keyrings: key_home.keyrings(scope).await?,
+    })
+}
+
+/// A cloud domain's objects at their provider, under the domain's root, together with its retirement handle when
+/// `with_retirement` is true (nodes only; workers never delete).
 async fn cloud_objects(
-    objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects,
-) -> Result<(rtdb_blob::OpenedProvider, Arc<rtdb_blob::RetirementHandle>)> {
+    objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects, with_retirement: bool,
+) -> Result<(rtdb_blob::OpenedProvider, Option<Arc<rtdb_blob::RetirementHandle>>)> {
     let io = rtdb_blob::IoRegion::new();
     let wall = Arc::clone(effects.wall());
     match objects {
@@ -187,8 +301,8 @@ async fn cloud_objects(
             let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
                 Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
             let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = config.open_retirement(creds, io, root).await?;
-            Ok((opened, Arc::new(retirement)))
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(creds, io, root).await?)) } else { None };
+            Ok((opened, retirement))
         }
         CloudObjects::Azure(azure) => {
             let mut config = rtdb_azure::AzureConfig::new(azure.storage_account.clone(), azure.container.clone());
@@ -198,16 +312,16 @@ async fn cloud_objects(
             let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> =
                 Arc::new(rtdb_cloud_identity::AzureManagedIdentitySource::new(azure.user_managed_identity_client_id.clone(), wall)?);
             let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = config.open_retirement(creds, io, root).await?;
-            Ok((opened, Arc::new(retirement)))
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(creds, io, root).await?)) } else { None };
+            Ok((opened, retirement))
         }
         CloudObjects::Gcs(gcs) => {
             let mut config = rtdb_gcs::GcsConfig::new(gcs.project_id.clone(), gcs.bucket.clone());
             config.prefix = gcs.prefix.clone();
             let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(rtdb_cloud_identity::GcpAdcSource::default_adc(wall)?);
             let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = config.open_retirement(creds, io, root).await?;
-            Ok((opened, Arc::new(retirement)))
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(creds, io, root).await?)) } else { None };
+            Ok((opened, retirement))
         }
     }
 }

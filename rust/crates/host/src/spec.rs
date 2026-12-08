@@ -5,12 +5,15 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::AgentOptions;
 use rtdb_cell::records::HistoryPolicy;
+use rtdb_edge::ingress::IngressOptions;
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::Scale;
+use rtdb_store::register::Cell;
 
 use crate::config::NodeConfiguration;
 
@@ -20,11 +23,23 @@ pub struct ProcessSpec {
 }
 
 /// A process's role and its own sections.
-///
-/// The worker, ingress and control roles still start through `worker::run_worker`, `process::run_ingress` and the
-/// binary's control path; each becomes a variant here as its assembly moves under `assemble`.
 pub enum Role {
     Node(NodeSections),
+    Worker(WorkerSections),
+    Ingress(IngressSections),
+    Control(ControlSections),
+}
+
+impl Role {
+    /// The role's name in diagnostics.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Node(_) => "node",
+            Self::Worker(_) => "worker",
+            Self::Ingress(_) => "ingress",
+            Self::Control(_) => "control",
+        }
+    }
 }
 
 /// A node's sections.
@@ -52,4 +67,40 @@ pub struct NodeSections {
     pub local_compaction: bool,
     pub agent: AgentOptions,
     pub history_policy: HistoryPolicy,
+}
+
+/// A compaction worker's sections.
+pub struct WorkerSections {
+    /// The worker's engine settings (disk cache, peer cache, storage domain settings).
+    pub configuration: NodeConfiguration,
+    /// The worker's execution memory budget.
+    pub memory: Arc<MemoryBudget>,
+    /// Where the worker accepts verified job requests from its pool's nodes.
+    pub listen: SocketAddr,
+    /// The address peers use when the listener binds on all interfaces.
+    pub advertise_host: Option<String>,
+    /// The worker's zone, advertised in its member record and used to scope its peer cache.
+    pub zone: String,
+    /// Where the worker serves its disk cache to its zone; `None` keeps it out of the peer cache.
+    pub peer_cache: Option<SocketAddr>,
+    /// How long the worker's member record stays fresh before expiry.
+    pub member_ttl: Duration,
+}
+
+/// The edge's sections: a stateless layer-4 SNI splice that holds no node certificate.
+pub struct IngressSections {
+    /// The cell the edge routes into.
+    pub cell: Cell,
+    /// The client listeners: pgwire, and Flight SQL when the cell serves it. The edge treats them alike.
+    pub listeners: Vec<SocketAddr>,
+    /// Connection limits, candidate count, route TTL and shutdown grace.
+    pub options: IngressOptions,
+}
+
+/// The control process's sections: the admin API and `route/`.
+pub struct ControlSections {
+    /// Where the control process accepts verified operator and peer connections.
+    pub listen: SocketAddr,
+    /// The address peers use when the listener binds on all interfaces.
+    pub advertise_host: Option<String>,
 }

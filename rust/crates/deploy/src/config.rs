@@ -15,9 +15,10 @@ use rtdb_cell::zone_peers;
 use rtdb_edge::ingress::IngressOptions;
 use rtdb_format::config::Yaml;
 use rtdb_host::config::NodeConfiguration;
-use rtdb_host::spec::{NodeSections, ProcessSpec, Role};
+use rtdb_host::spec::{ControlSections, IngressSections, NodeSections, ProcessSpec, Role, WorkerSections};
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::Scale;
+use rtdb_store::register::Cell;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 
@@ -164,6 +165,16 @@ impl Config {
 
     /// Whether the document runs on one machine's disk.
     pub fn is_local(&self) -> bool { matches!(self.deployment, Deployment::Local(_)) }
+
+    /// The `ProcessSpec` `rtdb_host::assemble::assemble` builds from this configuration document.
+    pub fn spec(&self, wall: SystemTime) -> Result<ProcessSpec> {
+        match &self.process {
+            Process::Node(node) => node.spec(&self.deployment, wall),
+            Process::Worker(worker) => worker.spec(wall),
+            Process::Ingress(ingress) => Ok(ingress.spec()),
+            Process::Control(control) => Ok(control.spec()),
+        }
+    }
 }
 
 impl Process {
@@ -255,6 +266,24 @@ impl WorkerProcess {
     pub fn peer_cache(&self, listening: SocketAddr) -> SocketAddr {
         SocketAddr::new(listening.ip(), self.peer_cache_port.unwrap_or(zone_peers::PEER_CACHE_PORT))
     }
+
+    /// The worker's process spec.
+    pub fn spec(&self, wall: SystemTime) -> Result<ProcessSpec> {
+        let configuration = self.configuration(wall)?;
+        let memory = configuration.execution_memory(self.memory_limit_bytes.unwrap_or(usize::MAX))?;
+        let zone = self.zone.clone().unwrap_or_else(|| "local".to_owned());
+        Ok(ProcessSpec {
+            role: Role::Worker(WorkerSections {
+                configuration,
+                memory,
+                listen: self.listen,
+                advertise_host: self.advertise_host.clone(),
+                zone,
+                peer_cache: Some(self.peer_cache(self.listen)),
+                member_ttl: AgentOptions::default().member_ttl,
+            }),
+        })
+    }
 }
 
 /// A worker's disk cache when the document gives only its path.
@@ -270,6 +299,33 @@ impl IngressProcess {
             shutdown_grace: self.shutdown_grace_secs.map_or(defaults.shutdown_grace, Duration::from_secs),
             node_client_port: self.node_client_port.unwrap_or(defaults.node_client_port),
             ..defaults
+        }
+    }
+
+    /// The edge's process spec.
+    pub fn spec(&self) -> ProcessSpec {
+        let mut listeners = vec![self.listen];
+        if let Some(flight) = self.flight_listen {
+            listeners.push(flight);
+        }
+        ProcessSpec {
+            role: Role::Ingress(IngressSections {
+                cell: Cell::new(&self.cell),
+                listeners,
+                options: self.options(),
+            }),
+        }
+    }
+}
+
+impl ControlProcess {
+    /// The control process's spec.
+    pub fn spec(&self) -> ProcessSpec {
+        ProcessSpec {
+            role: Role::Control(ControlSections {
+                listen: self.listen,
+                advertise_host: self.advertise_host.clone(),
+            }),
         }
     }
 }

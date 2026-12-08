@@ -194,6 +194,26 @@ pub trait Network: Send + Sync {
     ) -> Result<NetStream>;
 }
 
+#[async_trait]
+impl<N: Network + ?Sized> Network for Arc<N> {
+    async fn bind(
+        &self,
+        addr: NetAddress,
+        tls: Option<Arc<ServerConfig>>,
+    ) -> Result<Box<dyn BoundListener>> {
+        (**self).bind(addr, tls).await
+    }
+
+    async fn dial(
+        &self,
+        addr: &NetAddress,
+        server_name: Option<ServerName<'static>>,
+        tls: Option<Arc<ClientConfig>>,
+    ) -> Result<NetStream> {
+        (**self).dial(addr, server_name, tls).await
+    }
+}
+
 pub(crate) fn net_unavailable(code: &'static str, message: impl Into<String>) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, code, message)
 }

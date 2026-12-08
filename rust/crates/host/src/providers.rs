@@ -1,25 +1,49 @@
-//! One process's port handles (Pass O §2, §3.1): the only thing that differs between a production process and a test
-//! one. Production providers are opened from the process's deployment (`rtdb_deploy::providers`); memory providers come
-//! from [`MemoryMedia`](crate::memory::MemoryMedia).
+//! One process's port handles, sealed per role (Pass O §2, §3.1): the only thing that differs between a production
+//! process and a test one. Each variant holds only the ports that role uses; specifically, [`IngressProviders`] holds
+//! no node identity. Production providers are opened from the process's deployment (`rtdb_deploy::providers`); memory
+//! providers come from [`MemoryMedia`](crate::memory::MemoryMedia).
 
 use std::sync::Arc;
 
 use logkeeper_contract::{IdentityVerifier, SegmentKeys};
 use rtdb_effects::Effects;
-use rtdb_identity::{NodeIdentity, Renewal, Standing};
+use rtdb_identity::{NodeIdentity, Renewal, Standing, Trust};
 use rtdb_keys::secret_vault::SecretVault;
-use rtdb_log::keeper::KeeperBoundary;
-use rtdb_store::ObjectStore;
-use rtdb_reclaim::CondemnedSeries;
 use rtdb_keys::{KeyService, service::KeyRetirement};
+use rtdb_log::keeper::KeeperBoundary;
+use rtdb_net::Network;
+use rtdb_observe::IncidentSink;
+use rtdb_reclaim::CondemnedSeries;
+use rtdb_source::SourceKind;
+use rtdb_store::ObjectStore;
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use tokio::sync::watch;
 use tokio_rustls::rustls;
 
+/// One process's port handles, sealed per role.
+pub enum Providers {
+    Node(NodeProviders),
+    Worker(WorkerProviders),
+    Ingress(IngressProviders),
+    Control(ControlProviders),
+}
+
+impl Providers {
+    /// The role these providers were built for, in diagnostics.
+    pub fn role_name(&self) -> &'static str {
+        match self {
+            Self::Node(_) => "node",
+            Self::Worker(_) => "worker",
+            Self::Ingress(_) => "ingress",
+            Self::Control(_) => "control",
+        }
+    }
+}
+
 /// A node's port handles; every field is required.
-pub struct Providers {
+pub struct NodeProviders {
     pub effects: Effects,
     pub identity: NodeIdentity,
     /// How the identity's certificate stays current.
@@ -36,6 +60,69 @@ pub struct Providers {
     pub domain: DomainMedia,
     /// The certificate the node presents to clients for its cell's database names.
     pub client_tls: Arc<rustls::ServerConfig>,
+    /// The network transport port (`TcpNetwork` in production, `MemoryNetwork` in memory media).
+    pub network: Arc<dyn Network>,
+    /// The external source adapters wired into this node's writers.
+    pub sources: Vec<Arc<dyn SourceKind>>,
+    /// The node's observation sinks.
+    pub observers: Observers,
+}
+
+/// A compaction worker's port handles: it holds a shared key service (never a retirement) and no keeper boundary or
+/// client TLS certificate.
+pub struct WorkerProviders {
+    pub effects: Effects,
+    pub identity: NodeIdentity,
+    /// How the identity's certificate stays current.
+    pub certification: Certification,
+    /// The cell's registers store (`member/`).
+    pub registers: Arc<dyn ObjectStore>,
+    /// The pool's storage domain objects and shared key service; workers never dispose.
+    pub storage: StorageMedia,
+    /// The network transport port.
+    pub network: Arc<dyn Network>,
+    /// The worker's observation sinks.
+    pub observers: Observers,
+}
+
+/// The edge's port handles: it holds only the cell CA's trust anchors for membership gossip, never a node identity.
+pub struct IngressProviders {
+    pub effects: Effects,
+    /// The cell CA's trust anchors for membership gossip.
+    pub trust: Trust,
+    /// The cell's registers store (`route/`, `member/`).
+    pub registers: Arc<dyn ObjectStore>,
+    /// The network transport port.
+    pub network: Arc<dyn Network>,
+    /// The edge's observation sinks.
+    pub observers: Observers,
+}
+
+/// The control process's port handles: a control-pool identity and the cell's registers store.
+pub struct ControlProviders {
+    pub effects: Effects,
+    pub identity: NodeIdentity,
+    /// How the identity's certificate stays current.
+    pub certification: Certification,
+    /// The cell's registers store (`route/`, `name/`, `member/`, `due/`, grant roots).
+    pub registers: Arc<dyn ObjectStore>,
+    /// The network transport port.
+    pub network: Arc<dyn Network>,
+    /// The control process's observation sinks.
+    pub observers: Observers,
+}
+
+/// Observation sinks a process wires into its components.
+#[derive(Clone)]
+pub struct Observers {
+    pub incidents: Arc<dyn IncidentSink>,
+}
+
+impl Observers {
+    /// The default production sink, logging every incident through `tracing`.
+    pub fn logged() -> Self {
+        Self { incidents: crate::resources::logged_incidents() }
+    }
 }
 
 /// How a process's certificate stays current.
@@ -60,11 +147,11 @@ impl Certification {
 pub enum OpenedObjects {
     /// One object store holding the domain's objects.
     Store(Arc<dyn rtdb_unit_store::ObjectStore>),
-    /// A provider leaf (S3, Azure, GCS) opened at the domain's root, with the retirement handle
-    /// moved only to pass D's collector (Pass L §3.1, invariant 9).
+    /// A provider leaf (S3, Azure, GCS) opened at the domain's root, with the retirement handle present only for
+    /// roles that dispose (nodes) and absent for roles that never delete (workers; Pass L §3.1, invariant 9).
     Provider {
         opened: rtdb_blob::OpenedProvider,
-        retirement: Arc<rtdb_blob::RetirementHandle>,
+        retirement: Option<Arc<rtdb_blob::RetirementHandle>>,
     },
 }
 

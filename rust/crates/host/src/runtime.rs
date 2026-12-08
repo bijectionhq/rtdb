@@ -9,7 +9,11 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::task::{JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
 
-use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, HealthHandle}};
+use crate::{
+    accept_loop::{AcceptConfig, AcceptLoop, AcceptMetrics, ListenerMode},
+    config::NodeConfiguration,
+    health::{HealthConfig, HealthDriver, HealthHandle},
+};
 
 /// What a node placed by an outside authority needs beyond its configuration.
 #[derive(Default)]
@@ -48,9 +52,58 @@ impl ServerHandle {
 
 type Tls = Arc<tokio_rustls::rustls::ServerConfig>;
 
+enum ListenerAccept {
+    Pgwire {
+        accept: AcceptLoop,
+        handle: rtdb_pgwire::ServerHandle,
+        memory: Arc<MemoryBudget>,
+    },
+    Flight {
+        accept: AcceptLoop,
+        handle: rtdb_flight_sql::ServerHandle,
+    },
+}
+
+impl ListenerAccept {
+    async fn run(self) -> Result<()> {
+        match self {
+            Self::Pgwire { accept, handle, memory } => {
+                accept.run(
+                    move |conn| {
+                        let handle = handle.clone();
+                        async move {
+                            let (stream, peer, encrypted, proof) = conn.into_permitted();
+                            let _ = handle.serve_connection(stream, peer, encrypted, proof);
+                        }
+                    },
+                    move |mut stream, _peer| {
+                        let memory = Arc::clone(&memory);
+                        async move {
+                            let _ = rtdb_pgwire::refuse_over_capacity(&mut stream, &memory).await;
+                        }
+                    },
+                ).await
+            }
+            Self::Flight { accept, handle } => {
+                accept.run(
+                    move |conn| {
+                        let handle = handle.clone();
+                        async move {
+                            let (stream, peer, _encrypted, proof) = conn.into_permitted();
+                            let _ = handle.serve_connection(Box::new(stream), Some(peer), proof);
+                        }
+                    },
+                    |_stream, _peer| async {},
+                ).await
+            }
+        }
+    }
+}
+
 pub struct ServerDriver {
     handle: ServerHandle,
     node: NodeDriver,
+    accept_loops: Vec<ListenerAccept>,
     pgwire: Vec<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver<Node>)>,
     flight: Vec<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     health: Option<(HealthHandle, HealthDriver)>,
@@ -123,6 +176,7 @@ impl ServerDriver {
             Arc::new(|| vec![keyhome::secondary_repair_stuck()]),
         )?);
         let mut addresses = ListenerAddresses::default();
+        let mut accept_loops = Vec::new();
         let mut pgwire = Vec::new();
         if let Some(settings) = &config.server {
             let timezone = config.pgwire_timezone().to_owned();
@@ -133,13 +187,23 @@ impl ServerDriver {
                     Some(tls) => rtdb_pgwire::ListenerTransport::Tls(tls),
                     None => rtdb_pgwire::ListenerTransport::Plain,
                 };
-                let mut configuration = rtdb_pgwire::ServerConfig { address: address(&settings.host, port).await?, maximum_connections: settings.connections,
+                let listener = bind_listener(address(&settings.host, port).await?).await?;
+                let bound = listener.local_addr().map_err(listener_error)?;
+                let mut configuration = rtdb_pgwire::ServerConfig { address: bound, maximum_connections: settings.connections,
                     pending_connections: settings.connections, read_only, transport,
                     gateway_listener: true, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), timezone.clone());
-                let (handle, driver) = rtdb_pgwire::ServerDriver::bind(configuration, node.clone(), auth.clone()).await?;
+                let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, node.clone(), auth.clone())?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?)?);
                 if read_only { addresses.read_only_pgwire = Some(handle.address()); } else { addresses.pgwire = Some(handle.address()); }
+                let accept = AcceptLoop::new(
+                    listener,
+                    ListenerMode::Plain,
+                    AcceptConfig { max_connections: settings.connections, ..AcceptConfig::default() },
+                    Arc::new(AcceptMetrics::default()),
+                    cancellation.child_token(),
+                );
+                accept_loops.push(ListenerAccept::Pgwire { accept, handle: handle.clone(), memory: Arc::clone(node.memory()) });
                 pgwire.push((handle, driver));
             }
         }
@@ -147,7 +211,9 @@ impl ServerDriver {
         if let Some(settings) = &config.flight_sql
             && settings.port >= 0
         {
-            let ordinary = rtdb_flight_sql::FlightConfig { address: address(&settings.host, settings.port).await?,
+            let listener = bind_listener(address(&settings.host, settings.port).await?).await?;
+            let bound = listener.local_addr().map_err(listener_error)?;
+            let ordinary = rtdb_flight_sql::FlightConfig { address: bound,
                 transaction_idle_timeout: settings.transaction_idle_timeout, prepared_statement_idle_timeout: settings.prepared_statement_idle_timeout,
                 session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, page_token_ttl: settings.page_token_ttl,
                 forwarded_peer: flight_peer,
@@ -170,11 +236,31 @@ impl ServerDriver {
                 #[cfg(feature = "multi")]
                 trust_roots: config.trust_roots.clone(),
                 ..Default::default() };
-            let (handle, driver) = match &placed_tls {
-                Some(tls) => rtdb_flight_sql::ServerDriver::bind_loopback_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
-                None => rtdb_flight_sql::ServerDriver::bind(ordinary, node.clone(), auth.clone()).await?,
+            let mode = match &placed_tls {
+                Some(tls) => {
+                    if !bound.ip().is_loopback() {
+                        return Err(Anomaly::incorrect("rtdb.flight-sql/development-tls", "Development Flight TLS requires a loopback address"));
+                    }
+                    let mut tls = tls.as_ref().clone();
+                    tls.alpn_protocols = vec![b"h2".to_vec()];
+                    ListenerMode::Tls {
+                        acceptor: tokio_rustls::TlsAcceptor::from(Arc::new(tls)),
+                        expected_sni: None,
+                        alpn_protocols: vec![b"h2".to_vec()],
+                    }
+                }
+                None => ListenerMode::Plain,
             };
+            let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(ordinary, node.clone(), auth.clone())?;
             addresses.flight_sql = Some(handle.address());
+            let accept = AcceptLoop::new(
+                listener,
+                mode,
+                AcceptConfig::default(),
+                Arc::new(AcceptMetrics::default()),
+                cancellation.child_token(),
+            );
+            accept_loops.push(ListenerAccept::Flight { accept, handle: handle.clone() });
             flight.push((handle, driver));
         }
         let health = match &config.health {
@@ -186,9 +272,9 @@ impl ServerDriver {
             }
             _ => None,
         };
-        Ok::<_, Anomaly>((addresses, pgwire, flight, health))
+        Ok::<_, Anomaly>((addresses, accept_loops, pgwire, flight, health))
         }.await;
-        let (addresses, pgwire, flight, health) = match listeners {
+        let (addresses, accept_loops, pgwire, flight, health) = match listeners {
             Ok(listeners) => listeners,
             Err(error) => {
                 let closed = driver.close_without_run().await;
@@ -201,13 +287,13 @@ impl ServerDriver {
         let handle = ServerHandle { flight: flight.first().map(|(handle, _)| handle.clone()),
             node, auth, metrics, addresses, primary_pgwire, cancellation, disk_cache,
         };
-        Ok((handle.clone(), Self { handle, node: driver, pgwire, flight, health, registrations, tracing, metric_export }))
+        Ok((handle.clone(), Self { handle, node: driver, accept_loops, pgwire, flight, health, registrations, tracing, metric_export }))
     }
 
     /// Releases bound listeners and drains an unstarted node's resources without starting its workers.
     pub async fn close_without_run(self) -> Result<()> {
         self.handle.shutdown();
-        drop(self.pgwire); drop(self.flight); drop(self.health);
+        drop(self.accept_loops); drop(self.pgwire); drop(self.flight); drop(self.health);
         if let Some((handle, _)) = &self.tracing { handle.close(); }
         if let Some((handle, _)) = &self.metric_export { handle.close(); }
         let closed = self.node.close_without_run().await;
@@ -223,6 +309,7 @@ impl ServerDriver {
         let metric_export = self.metric_export.map(|(handle, exporter)| { exporters.spawn(exporter.run()); handle });
         let mut node = tokio::spawn(self.node.run());
         let mut listeners = JoinSet::new();
+        for accept in self.accept_loops { listeners.spawn(accept.run()); }
         let mut pgwire = Vec::new();
         for (handle, driver) in self.pgwire { pgwire.push(handle); listeners.spawn(driver.run()); }
         let mut flight = Vec::new();
@@ -259,6 +346,12 @@ impl ServerDriver {
 struct ShutdownGuard { node: Node, cancellation: CancellationToken }
 impl Drop for ShutdownGuard { fn drop(&mut self) { self.cancellation.cancel(); self.node.shutdown(); } }
 
+async fn bind_listener(address: SocketAddr) -> Result<tokio::net::TcpListener> {
+    tokio::net::TcpListener::bind(address).await.map_err(listener_error)
+}
+fn listener_error(error: std::io::Error) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.server/listener", error.to_string())
+}
 async fn address(host: &str, port: i32) -> Result<SocketAddr> {
     let port = u16::try_from(port).map_err(|_| Anomaly::incorrect("rtdb.server/port", "Listener port is outside the unsigned 16-bit range"))?;
     tokio::net::lookup_host((host, port)).await.map_err(|error| Anomaly::incorrect("rtdb.server/host", error.to_string()))?.next()

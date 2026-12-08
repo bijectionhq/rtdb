@@ -104,6 +104,20 @@ impl rtdb_observe::CatalogMetrics for DiskCacheMetrics {
     async fn sample_step(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { self.rows(true) }
 }
 
+/// The external source adapters compiled into this binary.
+#[cfg(feature = "multi")]
+pub fn default_source_kinds() -> Vec<Arc<dyn rtdb_source::SourceKind>> {
+    // A node built without an adapter holds an empty registry: it refuses every bind as an uninstalled kind and marks
+    // an inherited binding Unrunnable(KindNotInstalled) with one incident (Pass F §1.2, M7).
+    #[allow(unused_mut)]
+    let mut kinds: Vec<Arc<dyn rtdb_source::SourceKind>> = Vec::new();
+    #[cfg(feature = "source-postgres")]
+    kinds.push(Arc::new(rtdb_source_postgres::PostgresSourceKind));
+    #[cfg(feature = "source-kafka")]
+    kinds.push(Arc::new(rtdb_source_kafka::KafkaSourceKind));
+    kinds
+}
+
 /// The external source runtime a Multi node installs, built as an immutable [`rtdb_source::SourceKinds`]
 /// registry over the storage domain's key-home secret vault and the node's configured `egress` policy, raising its
 /// incidents through the node's logged incident sink (Pass F §1.2, §1.4, §3.2, M1, M7).
@@ -113,26 +127,35 @@ pub fn source_kinds(
     effects: &rtdb_effects::Effects,
     egress: rtdb_outbound::EgressPolicy,
 ) -> Arc<dyn rtdb_tx::ingest::SourceRuntime> {
-    // A node built without an adapter holds an empty registry: it refuses every bind as an uninstalled kind and marks
-    // an inherited binding Unrunnable(KindNotInstalled) with one incident (Pass F §1.2, M7).
-    #[allow(unused_mut)]
-    let mut kinds: Vec<Arc<dyn rtdb_source::SourceKind>> = Vec::new();
-    #[cfg(feature = "source-postgres")]
-    kinds.push(Arc::new(rtdb_source_postgres::PostgresSourceKind));
-    #[cfg(feature = "source-kafka")]
-    kinds.push(Arc::new(rtdb_source_kafka::KafkaSourceKind));
+    source_runtime_with(default_source_kinds(), credentials, effects, egress, logged_incidents())
+}
+
+/// Builds a [`rtdb_source::SourceKinds`] runtime from explicit source adapters and incident sink.
+#[cfg(feature = "multi")]
+pub(crate) fn source_runtime_with(
+    kinds: Vec<Arc<dyn rtdb_source::SourceKind>>,
+    credentials: &Arc<dyn rtdb_keys::secret_vault::SecretVault>,
+    effects: &rtdb_effects::Effects,
+    egress: rtdb_outbound::EgressPolicy,
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
+) -> Arc<dyn rtdb_tx::ingest::SourceRuntime> {
     let registry = rtdb_source::SourceKinds::new(
         kinds,
         Arc::clone(effects.monotonic()),
         Arc::clone(effects.wall()),
         Arc::clone(effects.entropy()),
-        Arc::new(LoggedIncidents),
+        incidents,
         Arc::new(rtdb_source::SecretVaultCredentials::new(Arc::clone(credentials))),
         rtdb_outbound::OutboundConnector::new(Arc::new(egress)),
         Arc::new(rtdb_source::MapperRegistry::new(std::iter::empty())),
         rtdb_source::SupervisionPolicy::default(),
     );
     Arc::new(registry)
+}
+
+#[cfg(feature = "multi")]
+pub(crate) fn logged_incidents() -> Arc<dyn rtdb_observe::IncidentSink> {
+    Arc::new(LoggedIncidents)
 }
 
 /// The node's incident sink (Pass G incident port): each incident is logged through `tracing` at error level with its

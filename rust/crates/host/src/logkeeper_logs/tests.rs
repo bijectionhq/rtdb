@@ -88,11 +88,11 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     RegisterStore::new(store.clone()).put_if("hint/cell/a/b/stray", bytes::Bytes::from_static(b"not a hint"), rtdb_store::Condition::Absent).await.unwrap();
 
     let directory = directory_over(Arc::new(LogRegisters::new(RegisterStore::new(store.clone()), rtdb_effects::system::monotonic())));
-    let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms);
+    let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms());
     let (cell, own) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
     let tier = rtdb_log::keeper::LogTier::new(
         keepers.port([1; 32], LogNode(1), cell.clone(), own.clone()), Arc::new(logkeeper::MemoryRegisters::new()), rtdb_log::keeper::Placement::Hints(Arc::clone(&directory)), cell,
-        LIMITS.quiet_ms, logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms)), keepers.identities(),
+        LIMITS.quiet_ms(), logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms())), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(logkeeper_contract::NoRoots),
     ).unwrap();
     assert_eq!(tier.refresh_keepers(&own).await.unwrap(), live.len(),
@@ -110,7 +110,7 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     use logkeeper_testkit::MemoryKeepers;
     let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
-    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
+    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
     let store = Arc::new(MemoryStore::default());
     let me = identity.key().digest();
     let cell = CellId::new("cell").unwrap();
@@ -203,7 +203,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     use logkeeper_testkit::MemoryKeepers;
     let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
-    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
+    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
     let cell = CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new("pool").unwrap());
     let directory = directory_over(Arc::new(logkeeper_testkit::MemoryHints::new()));

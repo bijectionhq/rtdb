@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn metric_points_refuse_when_budget_is_too_small_and_release_on_drop() {
         let tiny = MemoryBudget::new(8);
-        let error = Points::new(&[timer(2)], Destination::CloudWatch, &tiny).unwrap_err();
+        let error = Points::new(&[timer(2)], Destination::CloudWatch, &tiny).err().unwrap();
         assert_eq!(error.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
         assert_eq!(tiny.used_bytes(), 0);
     }

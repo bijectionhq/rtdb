@@ -1,8 +1,8 @@
 use rtdb_budget::kernel::{DatabaseId, KeyName};
-use rtdb_keys::{GenerationState, KeyService};
+use rtdb_keys::GenerationState;
 
 use super::*;
-use crate::deployment::{FileKeyHome, Keepers};
+use crate::deployment::{FileKeyHome, Keepers, Local};
 
 fn local(directory: &Path) -> Deployment {
     let file = |name: &str| directory.join(name);
@@ -32,10 +32,14 @@ async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_direc
     assert_eq!(home.domain().as_str(), "local");
     let scope = PoolAddress::new("cell", "pool").unwrap();
     let media = domain_media(&deployment, &home, &scope, &effects).await.unwrap();
-    assert!(matches!(media.storage.keys, Keys::Retiring(_)), "a process over a storage domain holds the retirement");
+    assert!(matches!(media.storage.keys, Keys::Retiring(_)), "a node over a storage domain holds the retirement");
     assert!(matches!(media.storage.objects, OpenedObjects::Store(_)));
     let generation = KeyName { domain: DatabaseId([3; 32]), generation: 1 };
     media.storage.keys.service().create(generation).await.unwrap();
     assert_eq!(media.storage.keys.service().state(generation).await.unwrap(), GenerationState::Live);
+
+    let worker = worker_storage_media(&deployment, &home, &scope, &effects).await.unwrap();
+    assert!(matches!(worker.keys, Keys::Shared(_)), "a worker holds only a shared key service");
+    assert_eq!(worker.keys.service().state(generation).await.unwrap(), GenerationState::Live);
     assert!(directory.path().join("keys").exists());
 }

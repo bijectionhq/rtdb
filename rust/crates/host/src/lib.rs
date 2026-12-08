@@ -11,7 +11,7 @@
 #![recursion_limit = "256"]
 
 #[cfg(feature = "hosted")]
-pub mod control;
+mod control;
 #[cfg(feature = "hosted")]
 pub mod assemble;
 #[cfg(feature = "hosted")]
@@ -25,7 +25,7 @@ pub mod spec;
 #[cfg(feature = "hosted")]
 pub mod process;
 #[cfg(feature = "hosted")]
-pub mod worker;
+mod worker;
 #[cfg(feature = "hosted")]
 mod logkeeper_logs;
 #[cfg(feature = "hosted")]
@@ -47,4 +47,4 @@ pub mod node_assembly;
 mod resources;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
 #[cfg(feature = "multi")]
-pub use resources::{KeyHomeMedia, source_kinds};
+pub use resources::{KeyHomeMedia, default_source_kinds, source_kinds};

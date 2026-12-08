@@ -10,38 +10,88 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_cell::databases::JobService;
 use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
 use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
-use rtdb_identity::NodeIdentity;
+use rtdb_cell::zone_peers;
+use rtdb_read_tiers::DiskCache;
 use rtdb_store::register::NodeId;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
-use tokio_util::sync::CancellationToken;
 
-pub struct WorkerSettings {
-    pub wall: Arc<dyn rtdb_effects::WallClock>,
-    pub identity: NodeIdentity,
-    pub registers: Registers,
-    pub jobs: Arc<dyn JobService>,
-    pub listener: TcpListener,
-    pub addr: String,
-    pub zone: String,
-    pub member_ttl: Duration,
-    /// The member record's `cache` and `peer_cache`: the worker's disk-cache lifetime and where it serves that cache
-    /// to its zone's peers (`zone_peers`), when it has a disk cache.
-    pub cache: Option<String>,
-    pub peer_cache: Option<String>,
-}
+use crate::driver::{Addresses, HostDriver, Supervision};
+use crate::handle::HostHandle;
+use crate::process::{PeerCache, join, worker_domain_storage};
+use crate::providers::WorkerProviders;
+use crate::spec::WorkerSections;
 
-/// Runs a worker until cancelled, delegating membership presence to [`MembershipAgent`] (Pass C §3.3, I05-37).
-pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToken) -> Result<()> {
-    let WorkerSettings { wall, identity, registers, jobs, listener, addr, zone, member_ttl, cache, peer_cache } = settings;
+/// A worker's disk cache size when the engine settings give only a path.
+const DEFAULT_WORKER_CACHE_BYTES: u64 = 1 << 30;
+
+/// Assembles a compaction worker under one [`HostDriver`], delegating membership presence to [`MembershipAgent`]
+/// (Pass C §3.3, I05-37; Pass O §3.1).
+pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProviders) -> Result<(HostHandle, HostDriver)> {
+    let WorkerSections { configuration, memory, listen, advertise_host, zone, peer_cache: peer_cache_bind, member_ttl } = sections;
+    let WorkerProviders { effects, identity, certification, registers: store, storage, network: _network, observers: _observers } = providers;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
-    let node = NodeId::new(identity.node().to_string());
+    let node_id = identity.node().to_string();
+    let node = NodeId::new(node_id.clone());
+    let registers = Registers::new(Arc::clone(&store));
+    let disk = match &configuration.disk_cache {
+        Some(settings) => Some(DiskCache::open(
+            &settings.path,
+            settings.maximum_bytes.unwrap_or(DEFAULT_WORKER_CACHE_BYTES),
+            Arc::clone(&memory),
+            Arc::clone(effects.monotonic()),
+        )?),
+        None => None,
+    };
+    let domain_storage = match worker_domain_storage(&configuration, storage, &memory, disk.as_ref(), &effects) {
+        Ok(storage) => storage,
+        Err(error) => {
+            if let Some(disk) = disk {
+                disk.close_and_wait().await;
+            }
+            return Err(error);
+        }
+    };
+    let jobs = rtdb_cell::databases::jobs(domain_storage);
+    let listener = match TcpListener::bind(listen).await.map_err(io) {
+        Ok(listener) => listener,
+        Err(error) => {
+            if let Some(disk) = disk {
+                disk.close_and_wait().await;
+            }
+            return Err(error);
+        }
+    };
+    let listening = listener.local_addr().map_err(io)?;
+    let addr = rtdb_cell::peer::advertised(listening, advertise_host.as_deref())?;
+    let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
+    let cancellation = driver.cancellation();
+    let (mut cache, mut peer_cache) = (None, None);
+    if let (Some(settings), Some(opened)) = (&configuration.disk_cache, &disk) {
+        let lifetime = zone_peers::cache_lifetime(&settings.path)?;
+        cache = Some(lifetime.hyphenated().to_string());
+        if let Some(bind) = peer_cache_bind {
+            let peer = PeerCache {
+                wall: Arc::clone(effects.wall()),
+                identity: &identity,
+                registers: registers.clone(),
+                membership: None,
+                zone: zone.clone(),
+                settings: &configuration.peer_cache,
+                cache: Arc::clone(opened),
+                lifetime,
+                memory: &memory,
+                bind,
+                advertise_host: advertise_host.as_deref(),
+            };
+            peer_cache = join(peer, cancellation.clone(), driver.components()).await?;
+        }
+    }
     let agent = Arc::new(MembershipAgent::new(
-        wall,
+        Arc::clone(effects.wall()),
         pool,
         node,
         zone,
@@ -53,12 +103,31 @@ pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToke
             draining: false,
         },
         MembershipConfig::new(member_ttl, Duration::from_secs(5))?,
-        ControlRecords::new(Arc::clone(registers.shared().objects().store())),
+        ControlRecords::new(store),
         Arc::new(StatelessDrain),
     ));
-    let (_, served) = tokio::join!(
-        agent.run(|| false, cancellation.clone()),
-        jobs.serve(listener, identity, cancellation),
-    );
-    served
+    {
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            let _ = agent.run(|| false, cancellation).await;
+            Ok(())
+        });
+    }
+    driver.spawn(async move {
+        jobs.serve(listener, identity, cancellation).await
+    });
+    if let Some(disk) = disk {
+        driver.after_stop_with(Box::pin(async move {
+            disk.close_and_wait().await;
+        }));
+    }
+    driver.hold(certification);
+    driver.ready_with(Box::pin(async move {
+        Ok(Addresses { listen: vec![listening], node: Some(node_id), ..Addresses::default() })
+    }));
+    Ok((HostHandle::new(commands, lifecycle, None), driver))
+}
+
+fn io(error: std::io::Error) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/listener", error.to_string())
 }

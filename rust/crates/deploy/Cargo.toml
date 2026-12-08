@@ -31,6 +31,7 @@ rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-identity.workspace = true
 rtdb-identity-aws.workspace = true
 rtdb-log.workspace = true
+rtdb-net.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-s3.workspace = true
 rtdb-store.workspace = true

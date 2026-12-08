@@ -16,11 +16,10 @@ use rtdb_cell::registers::Registers;
 use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
-use crate::providers::{DomainMedia, OpenedObjects, Keys, Providers, StorageMedia};
-use crate::spec::NodeSections;
+use crate::providers::{DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects, StorageMedia};
+use crate::spec::{IngressSections, NodeSections};
 use crate::logkeeper_logs::LogkeeperLogs;
 use crate::{PlacedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
-use rtdb_unit_store::IoRegion;
 use rtdb_read_tiers::DiskCache;
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, SpillConfig};
@@ -40,7 +39,7 @@ use rtdb_cell_api::lifecycle::PoolLifecycle;
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
-use rtdb_edge::ingress::{Ingress, IngressOptions};
+use rtdb_edge::ingress::Ingress;
 use rtdb_cell::peer::advertised;
 use rtdb_edge::relay::{NodeActs, NodeHandler};
 use rtdb_cell::zone_peers;
@@ -51,17 +50,54 @@ pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 /// The process's `Keys` arm does not match its role (cross-pass X13-p).
 pub const KEY_RETIREMENT_ROLE: &str = "rtdb.host/key-retirement-role";
 
-/// The storage domain over `media`, with `configuration`'s `domainStorage` engine settings. Its databases charge their memory
-/// to a scope of the process's `memory`. With `cache`, the node's or worker's disk cache, its immutable objects are read
-/// from that cache, then from the zone peer the cache consults, then from storage. Each database derives its iids from
-/// its fork family's lineage secret, from the domain's key home; its log records are sealed by Logkeeper's client under
-/// each segment's own key `K_S`.
+/// The storage domain over `media`, with `configuration`'s `domainStorage` engine settings, for a node (which disposes
+/// of its databases' key series and therefore requires `Keys::Retiring`). Its databases charge their memory to a scope
+/// of the process's `memory`. With `cache`, the node's disk cache, its immutable objects are read from that cache, then
+/// from the zone peer the cache consults, then from storage. Each database derives its iids from its fork family's
+/// lineage secret, from the domain's key home; its log records are sealed by Logkeeper's client under each segment's
+/// own key `K_S`.
 pub fn domain_storage(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
 ) -> Result<DomainStorage> {
-    let settings = &configuration.domain_storage;
     let StorageMedia { domain, objects, keys, keyrings } = media;
+    let Keys::Retiring(retirement) = keys else {
+        return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A process over a storage domain disposes of its key series and needs the key retirement"));
+    };
+    let (units, registers, object_retirement, options) = open_domain_parts(configuration, objects, keyrings, memory, cache, effects, true)?;
+    let keys = Arc::clone(retirement.service());
+    DomainStorage::from_units(domain, units, registers, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement, object_retirement))))
+}
+
+/// The storage domain over `media`, for a compaction worker (which never disposes and therefore requires
+/// `Keys::Shared` and no provider retirement handle; Pass O §3.1, X13-p).
+pub(crate) fn worker_domain_storage(
+    configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
+    cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
+) -> Result<DomainStorage> {
+    let StorageMedia { domain, objects, keys, keyrings } = media;
+    let Keys::Shared(keys) = keys else {
+        return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A worker never disposes of key series and takes only a shared key service"));
+    };
+    let (units, registers, _object_retirement, options) = open_domain_parts(configuration, objects, keyrings, memory, cache, effects, false)?;
+    DomainStorage::from_units(domain, units, registers, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::without_retirement())))
+}
+
+fn open_domain_parts(
+    configuration: &NodeConfiguration,
+    objects: OpenedObjects,
+    keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
+    memory: &Arc<MemoryBudget>,
+    cache: Option<&Arc<DiskCache>>,
+    effects: &rtdb_effects::Effects,
+    expects_retirement: bool,
+) -> Result<(
+    rtdb_unit_store::unit_store::UnitStore,
+    Arc<dyn rtdb_store::ObjectStore>,
+    rtdb_unit_store::retirement::ObjectRetirement,
+    DomainOptions,
+)> {
+    let settings = &configuration.domain_storage;
     let plaintext_tier = match &settings.plaintext_cache {
         None => PlaintextTier::Off,
         Some(cache) => PlaintextTier::enabled(
@@ -82,11 +118,21 @@ pub fn domain_storage(
             rtdb_unit_store::retirement::ObjectRetirement::Store,
         ),
         OpenedObjects::Provider { opened, retirement } => {
+            let object_retirement = match (expects_retirement, retirement) {
+                (true, Some(retirement)) => rtdb_unit_store::retirement::ObjectRetirement::Provider(retirement),
+                (false, None) => rtdb_unit_store::retirement::ObjectRetirement::Store,
+                (true, None) => {
+                    return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A node over a cloud provider needs the provider's retirement handle"));
+                }
+                (false, Some(_)) => {
+                    return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A worker never deletes objects and takes no provider retirement handle"));
+                }
+            };
             let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, Arc::clone(&keyrings), plaintext_tier.clone())?;
             (
                 units,
                 Arc::new(rtdb_store::register_space::RegisterSpaceStore::new(spaces.registers)),
-                rtdb_unit_store::retirement::ObjectRetirement::Provider(retirement),
+                object_retirement,
             )
         }
     };
@@ -105,11 +151,7 @@ pub fn domain_storage(
         lineage_secrets,
         erase_inflight: EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
     });
-    let Keys::Retiring(retirement) = keys else {
-        return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A process over a storage domain disposes of its key series and needs the key retirement"));
-    };
-    let keys = Arc::clone(retirement.service());
-    DomainStorage::from_units(domain, units, registers, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement, object_retirement))))
+    Ok((units, registers, object_retirement, options))
 }
 
 struct NodeSettings {
@@ -221,8 +263,11 @@ impl FlightIngress for PoolFlight {
 
 /// Assembles a node: its serving engine, storage domain, agent, client front and peer relay, as components of one
 /// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
-pub(crate) async fn start_node(sections: NodeSections, providers: Providers) -> Result<(HostHandle, HostDriver)> {
-    let Providers { effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, domain, client_tls } = providers;
+pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders) -> Result<(HostHandle, HostDriver)> {
+    let NodeProviders {
+        effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, domain, client_tls,
+        network: _network, sources, observers,
+    } = providers;
     let standing = certification.standing();
     let NodeSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
@@ -240,7 +285,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: Providers) -> 
     ));
     configuration = configuration.with_adapter_heads(Arc::new(rtdb_cell_api::heads::route::HeadsRoute(Arc::clone(&heads))));
     configuration.trust_roots = Some(heads.clone());
-    let sources = crate::source_kinds(&domain.credentials, &effects, configuration.egress.clone());
+    let sources = crate::resources::source_runtime_with(sources, &domain.credentials, &effects, configuration.egress.clone(), observers.incidents);
     let settings = NodeSettings {
         effects, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, sources, agent, history_policy,
@@ -403,63 +448,66 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
 /// How often a starting node reads its member record until it names the node's peer address.
 const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
 
-pub struct IngressSettings {
-    pub wall: Arc<dyn rtdb_effects::WallClock>,
-    pub cell: rtdb_store::register::Cell,
-    pub registers: rtdb_cell::registers::Registers,
-    pub membership_client: MembershipClient,
-    /// The client listeners: pgwire, and Flight SQL when the cell serves it. The edge treats them alike.
-    pub listeners: Vec<TcpListener>,
-    pub options: IngressOptions,
-}
-
-/// Runs the edge until cancelled. It splices client TLS and learns pool membership from authenticated servers.
-pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationToken) -> Result<()> {
-    let wall = settings.wall;
-    let router = CellRouter::new(settings.registers.clone(), settings.cell, settings.options.route_ttl, None, Arc::clone(&wall));
+/// Assembles the edge (ingress) under one [`HostDriver`]: it holds no node certificate, splices client TLS unchanged
+/// by SNI, and learns pool membership from authenticated servers using only the cell CA's trust anchors.
+pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressProviders) -> Result<(HostHandle, HostDriver)> {
+    let IngressSections { cell, listeners: listen_addrs, options } = sections;
+    let IngressProviders { effects, trust, registers: store, network: _network, observers: _observers } = providers;
+    let wall = Arc::clone(effects.wall());
+    let registers = Registers::new(store);
+    let membership_client = MembershipClient::new(cell.as_str(), trust)?;
+    let router = CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall));
     let membership = Arc::clone(router.membership());
-    let ingress = Ingress::new(router, settings.options)?;
-    let mut served = JoinSet::new();
-    for listener in settings.listeners {
-        served.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
+    let ingress = Ingress::new(router, options)?;
+    let mut listeners = Vec::with_capacity(listen_addrs.len());
+    let mut bound = Vec::with_capacity(listen_addrs.len());
+    for addr in listen_addrs {
+        let listener = TcpListener::bind(addr).await.map_err(io)?;
+        bound.push(listener.local_addr().map_err(io)?);
+        listeners.push(listener);
     }
-    let refresh = cancellation.child_token();
-    let membership_task = tokio::spawn(async move {
-        rtdb_cell::membership::run_cell(&membership, &settings.registers, &settings.membership_client, wall.as_ref(), refresh).await;
-    });
-    let mut failure = None;
-    while let Some(result) = served.join_next().await {
-        if let Ok(Err(error)) = result { failure.get_or_insert(error); }
+    let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
+    let cancellation = driver.cancellation();
+    for listener in listeners {
+        driver.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
     }
-    membership_task.abort();
-    let _ = membership_task.await;
-    failure.map_or(Ok(()), Err)
+    {
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            rtdb_cell::membership::run_cell(&membership, &registers, &membership_client, wall.as_ref(), cancellation).await;
+            Ok(())
+        });
+    }
+    driver.ready_with(Box::pin(async move {
+        Ok(Addresses { listen: bound, ..Addresses::default() })
+    }));
+    Ok((HostHandle::new(commands, lifecycle, None), driver))
 }
 
 fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/listener", error.to_string()) }
 
 /// What one process brings to its zone's peer cache.
-pub struct PeerCache<'a> {
-    pub wall: Arc<dyn rtdb_effects::WallClock>,
-    pub identity: &'a NodeIdentity,
-    pub registers: Registers,
-    pub membership: Option<Arc<rtdb_cell::membership::Membership>>,
-    pub zone: String,
-    pub settings: &'a PeerCacheSettings,
-    pub cache: Arc<DiskCache>,
+pub(crate) struct PeerCache<'a> {
+    pub(crate) wall: Arc<dyn rtdb_effects::WallClock>,
+    pub(crate) identity: &'a NodeIdentity,
+    pub(crate) registers: Registers,
+    pub(crate) membership: Option<Arc<rtdb_cell::membership::Membership>>,
+    pub(crate) zone: String,
+    pub(crate) settings: &'a PeerCacheSettings,
+    pub(crate) cache: Arc<DiskCache>,
     /// The cache's lifetime, from [`zone_peers::cache_lifetime`].
-    pub lifetime: Uuid,
-    pub memory: &'a Arc<MemoryBudget>,
+    pub(crate) lifetime: Uuid,
+    pub(crate) memory: &'a Arc<MemoryBudget>,
     /// Where the verified peer-cache listener binds.
-    pub bind: SocketAddr,
-    pub advertise_host: Option<&'a str>,
+    pub(crate) bind: SocketAddr,
+    pub(crate) advertise_host: Option<&'a str>,
 }
 
 /// Joins the zone's peer cache unless `peerCache.enabled` is false: `cache` asks the zone's peers before its provider,
 /// and serves them on `bind` until `cancellation`. Both directions use the job protocol's mTLS with this process's
 /// certificate, admitting only certificates of its own pool, whose zone's members are its roster. Answers the address to advertise as
 /// the member record's `peer_cache`.
-pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
+pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
     if !peer.settings.enabled { return Ok(None); }
     let pool = rtdb_cell::peer::own_pool(&peer.identity.scope())?;
     let admitted = || PeerPolicy::Pool(peer.identity.scope());

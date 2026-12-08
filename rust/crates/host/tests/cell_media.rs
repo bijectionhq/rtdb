@@ -5,6 +5,7 @@ mod support;
 use rtdb_budget::kernel::{DatabaseId, KeyName};
 use rtdb_effects::deterministic::{CallFault, CallRule, FaultPlan, Occurrence, ProcessIdentity, Seed, TraceOutcome};
 use rtdb_keys::KeyService;
+use rtdb_host::providers::Providers;
 use rtdb_store::ObjectStore;
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 use support::CellMedia;
@@ -27,8 +28,8 @@ fn a_planned_key_service_fault_fires_on_the_named_process_only_and_is_traced() {
     let cell = CellMedia::new(Seed(7), refuse_first_key_create("node-1")).unwrap();
     let generation = KeyName { domain: DatabaseId([5; 32]), generation: 1 };
     cell.block_on(async {
-        let one = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap();
-        let two = cell.providers(ProcessIdentity::new("node-2"), "pool-a").await.unwrap();
+        let Providers::Node(one) = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap() else { panic!("expected node") };
+        let Providers::Node(two) = cell.providers(ProcessIdentity::new("node-2"), "pool-a").await.unwrap() else { panic!("expected node") };
         assert_eq!(one.domain.storage.keys.service().create(generation).await.unwrap_err().code, REFUSED);
         two.domain.storage.keys.service().create(generation).await.unwrap();
         one.domain.storage.keys.service().create(generation).await.unwrap();
@@ -48,7 +49,7 @@ fn a_planned_key_service_fault_fires_on_the_named_process_only_and_is_traced() {
 fn a_register_call_of_a_cell_media_process_is_consulted() {
     let cell = CellMedia::new(Seed(11), FaultPlan::empty()).unwrap();
     cell.block_on(async {
-        let providers = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap();
+        let Providers::Node(providers) = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap() else { panic!("expected node") };
         assert!(providers.registers.list(None).await.unwrap().is_empty());
     });
     assert!(cell.trace().iter().any(|entry| entry.domain == "store" && entry.operation == "list"

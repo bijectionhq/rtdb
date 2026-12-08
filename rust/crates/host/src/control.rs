@@ -8,12 +8,15 @@ use rtdb_cell::membership::{
 use rtdb_cell::peer::{self, Dialer};
 use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
-use rtdb_identity::NodeIdentity;
 use rtdb_native_api::grant_roots::GrantRootAdmin;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
-use tokio_util::sync::CancellationToken;
+
+use crate::driver::{Addresses, HostDriver, Supervision};
+use crate::handle::HostHandle;
+use crate::providers::ControlProviders;
+use crate::spec::ControlSections;
 
 struct RootAdmin(Arc<ControlPlane>);
 
@@ -24,49 +27,62 @@ impl GrantRootAdmin for RootAdmin {
     }
 }
 
-/// Runs the operator API under the control pool's identity (Pass C §3.3, I05-36: wiring only).
-pub async fn run_control(
-    identity: NodeIdentity, store: Arc<dyn rtdb_store::ObjectStore>, listener: TcpListener, addr: String, effects: &rtdb_effects::Effects, cancellation: CancellationToken,
-) -> Result<()> {
+/// Assembles the operator API under the control pool's identity behind one [`HostDriver`] (Pass C §3.3, I05-36;
+/// Pass O §3.1: wiring only).
+pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders) -> Result<(HostHandle, HostDriver)> {
+    let ControlSections { listen, advertise_host } = sections;
+    let ControlProviders { effects, identity, certification, registers: store, network: _network, observers: _observers } = providers;
     if !identity.scope().is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));
     }
+    let listener = TcpListener::bind(listen).await.map_err(io)?;
+    let bound = listener.local_addr().map_err(io)?;
+    let addr = peer::advertised(bound, advertise_host.as_deref())?;
     let cell = Cell::new(identity.scope().cell.to_string());
     let peer_wall = Arc::clone(effects.wall());
     let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
     let plane = ControlPlane::new(store.clone(), cell.clone(), dialer, Arc::clone(effects.monotonic()), Arc::clone(&peer_wall));
     let registers = Registers::new(store.clone());
     let membership = Arc::clone(plane.membership());
-    let membership_registers = registers.clone();
     let membership_client = MembershipClient::new(cell.as_str(), identity.trust().clone())?;
-    let member_cancel = cancellation.child_token();
+    let node_id = identity.node().to_string();
     let member_agent = Arc::new(MembershipAgent::new(
         Arc::clone(&peer_wall),
         Pool::new(rtdb_identity::CONTROL_POOL),
-        NodeId::new(identity.node().to_string()),
+        NodeId::new(node_id.clone()),
         "control".into(),
         MemberRole::Control { addr },
         MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5))?,
         ControlRecords::new(store),
         Arc::new(StatelessDrain),
     ));
-    let member = {
-        let cancellation = member_cancel.clone();
-        tokio::spawn(async move {
-            let _ = member_agent.run(|| true, cancellation).await;
-        })
-    };
-    let membership_cancel = cancellation.child_token();
-    let refresh_wall = Arc::clone(&peer_wall);
-    let refresh = tokio::spawn(async move {
-        rtdb_cell::membership::run_cell(&membership, &membership_registers, &membership_client, refresh_wall.as_ref(), membership_cancel).await;
-    });
     let (operator_http2, incoming) = tokio::sync::mpsc::channel(32);
-    let admin = rtdb_cell_api::serve_root_admin(Arc::new(RootAdmin(plane.clone())), incoming, cancellation.clone());
-    let peers = peer::serve(listener, identity, peer_wall, Arc::new(ControlHandler { plane, operator_http2 }), cancellation);
-    let served = tokio::try_join!(peers, admin).map(|((), ())| ());
-    refresh.abort();
-    member_cancel.cancel();
-    let _ = tokio::join!(refresh, member);
-    served
+    let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
+    let cancellation = driver.cancellation();
+    {
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            let _ = member_agent.run(|| true, cancellation).await;
+            Ok(())
+        });
+    }
+    {
+        let refresh_wall = Arc::clone(&peer_wall);
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            rtdb_cell::membership::run_cell(&membership, &registers, &membership_client, refresh_wall.as_ref(), cancellation).await;
+            Ok(())
+        });
+    }
+    driver.spawn(rtdb_cell_api::serve_root_admin(Arc::new(RootAdmin(plane.clone())), incoming, cancellation.clone()));
+    driver.spawn(peer::serve(listener, identity, peer_wall, Arc::new(ControlHandler { plane, operator_http2 }), cancellation));
+    driver.hold(certification);
+    driver.ready_with(Box::pin(async move {
+        Ok(Addresses { peer: Some(bound), node: Some(node_id), ..Addresses::default() })
+    }));
+    Ok((HostHandle::new(commands, lifecycle, None), driver))
+}
+
+fn io(error: std::io::Error) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/listener", error.to_string())
 }

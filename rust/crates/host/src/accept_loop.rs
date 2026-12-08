@@ -89,6 +89,47 @@ impl AsyncWrite for AcceptedStream {
     }
 }
 
+/// Wraps an accepted stream together with its [`AcceptLoop`] connection permit so the permit is
+/// released only when the protocol connection drops the stream.
+pub(crate) struct PermittedStream {
+    stream: AcceptedStream,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl PermittedStream {
+    pub(crate) fn new(stream: AcceptedStream, permit: OwnedSemaphorePermit) -> Self {
+        Self { stream, _permit: permit }
+    }
+}
+
+impl AsyncRead for PermittedStream {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for PermittedStream {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.get_mut().stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
+    }
+}
+
 /// An accepted, permit-bound connection ready for protocol `serve`.
 pub(crate) struct AcceptedConnection {
     pub(crate) stream: AcceptedStream,
@@ -96,6 +137,13 @@ pub(crate) struct AcceptedConnection {
     pub(crate) proof: ConnectionProof,
     pub(crate) alpn: Option<Vec<u8>>,
     pub(crate) _permit: OwnedSemaphorePermit,
+}
+
+impl AcceptedConnection {
+    pub(crate) fn into_permitted(self) -> (PermittedStream, SocketAddr, bool, ConnectionProof) {
+        let encrypted = self.stream.is_tls();
+        (PermittedStream::new(self.stream, self._permit), self.peer, encrypted, self.proof)
+    }
 }
 
 /// Observed counters for one [`AcceptLoop`] instance, including TLS handshake failures (I09-19).

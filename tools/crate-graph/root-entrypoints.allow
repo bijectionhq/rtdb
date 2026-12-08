@@ -75,6 +75,7 @@ rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the borrowed byte s
 
 
 # rtdb-host
+rtdb-host	rust/crates/host/src/assemble.rs	const ROLE_MISMATCH	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/assemble.rs	fn assemble	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/config/bounded.rs	impl EnvironmentValue > fn copy	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedConfiguration > fn allocation_bound	Parses or carries typed host startup configuration.
@@ -136,7 +137,6 @@ rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn node_t
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn pgwire_timezone	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn execution_memory	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/remotes.rs	enum RemoteConfig	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/control.rs	fn run_control	Starts and tears down the operator listener and membership refresh.
 rtdb-host	rust/crates/host/src/driver.rs	enum HostExit	Supervises one hosted process: its driver, lifecycle and addresses.
 rtdb-host	rust/crates/host/src/driver.rs	enum HostStatus	Supervises one hosted process: its driver, lifecycle and addresses.
 rtdb-host	rust/crates/host/src/driver.rs	impl HostDriver > fn run	Supervises one hosted process: its driver, lifecycle and addresses.
@@ -182,7 +182,6 @@ rtdb-host	rust/crates/host/src/host_effects.rs	impl ObservabilityConfig > fn fro
 rtdb-host	rust/crates/host/src/host_effects.rs	struct ObservabilityConfig	Supplies root production effects and parsed host observability config.
 rtdb-host	rust/crates/host/src/lib.rs	mod assemble	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod config	Exposes the shared host assembly and lifecycle API to launchers.
-rtdb-host	rust/crates/host/src/lib.rs	mod control	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod driver	Exposes hosted process supervision and handles.
 rtdb-host	rust/crates/host/src/lib.rs	mod handle	Exposes hosted process supervision and handles.
 rtdb-host	rust/crates/host/src/lib.rs	mod health	Exposes the shared host assembly and lifecycle API to launchers.
@@ -198,8 +197,8 @@ rtdb-host	rust/crates/host/src/lib.rs	mod providers	Assembles a process from its
 rtdb-host	rust/crates/host/src/lib.rs	mod spec	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod tls	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod tracing	Exposes the shared host assembly and lifecycle API to launchers.
-rtdb-host	rust/crates/host/src/lib.rs	mod worker	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::KeyHomeMedia	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/host/src/lib.rs	use resources::default_source_kinds	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::source_kinds	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ListenerAddresses	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::PlacedOptions	Exposes the shared host assembly and lifecycle API to launchers.
@@ -210,10 +209,14 @@ rtdb-host	rust/crates/host/src/logging.rs	impl LogConfig > fn from_environment	I
 rtdb-host	rust/crates/host/src/logging.rs	struct LogConfig	Installs root logging configuration: the process tracing subscriber the launcher configures (pass G).
 rtdb-host	rust/crates/host/src/memory.rs	const MEMORY_CELL	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn client_root	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn control_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn ingress_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn keepers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn limits	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn network	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn new	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn worker_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	struct MemoryMedia	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/metric_export/azure.rs	impl Azure > fn open	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/cloudwatch.rs	impl CloudWatch > fn open	Connects a concrete metrics sink to the host exporter.
@@ -232,20 +235,24 @@ rtdb-host	rust/crates/host/src/node_assembly.rs	fn open_with_memory	Installs the
 rtdb-host	rust/crates/host/src/process.rs	const DRAIN_WITHIN	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	const KEY_RETIREMENT_ROLE	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	fn domain_storage	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	fn join	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	fn run_ingress	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	struct IngressSettings	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	struct PeerCache	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process_runtime.rs	const WORKER_STACK_BYTES	Supplies the worker stack setting.
 rtdb-host	rust/crates/host/src/prometheus.rs	fn render	Renders registered host metrics for the exporter.
 rtdb-host	rust/crates/host/src/providers.rs	enum Certification	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	enum Keys	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	enum OpenedObjects	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	enum Providers	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	impl Certification > fn standing	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	impl Keys > fn service	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	impl Observers > fn logged	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	impl Providers > fn role_name	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	struct ControlProviders	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct DomainMedia	Assembles a process from its role's spec and its providers (Pass O).
-rtdb-host	rust/crates/host/src/providers.rs	struct Providers	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	struct IngressProviders	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	struct NodeProviders	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	struct Observers	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct StorageMedia	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	struct WorkerProviders	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/resources.rs	fn default_source_kinds	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	fn source_kinds	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	struct KeyHomeMedia	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn new	Carries a storage domain's key home media and opens its key services for assembly.
@@ -270,8 +277,12 @@ rtdb-host	rust/crates/host/src/runtime.rs	struct PlacedOptions	Configures or dri
 rtdb-host	rust/crates/host/src/runtime.rs	struct ServerDriver	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct ServerHandle	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/spec.rs	enum Role	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/spec.rs	impl Role > fn name	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/spec.rs	struct ControlSections	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/spec.rs	struct IngressSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct NodeSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct ProcessSpec	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/spec.rs	struct WorkerSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/tls.rs	fn from_pem_identity	Loads or selects TLS material for host listeners.
 rtdb-host	rust/crates/host/src/tls.rs	fn load	Loads or selects TLS material for host listeners.
 rtdb-host	rust/crates/host/src/tls.rs	fn pool_identity	Loads or selects TLS material for host listeners.
@@ -281,8 +292,6 @@ rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExporter > fn open	Installs,
 rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExporter > fn run	Installs, drives or tears down the host tracing exporter.
 rtdb-host	rust/crates/host/src/tracing.rs	struct TraceExportHandle	Installs, drives or tears down the host tracing exporter.
 rtdb-host	rust/crates/host/src/tracing.rs	struct TraceExporter	Installs, drives or tears down the host tracing exporter.
-rtdb-host	rust/crates/host/src/worker.rs	fn run_worker	Configures or starts the Multi compaction worker process.
-rtdb-host	rust/crates/host/src/worker.rs	struct WorkerSettings	Configures or starts the Multi compaction worker process.
 
 # rtdb-simulation
 rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	enum FaultTransition	Selects and records deterministic simulated faults.

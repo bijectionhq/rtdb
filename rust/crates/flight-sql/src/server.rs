@@ -101,6 +101,16 @@ impl ServerDriver {
         let clock = node.clock().clone();
         Self::bind_listener(config, node, authenticator, clock, Some(TlsAcceptor::from(Arc::new(tls))), listener, binding)
     }
+    /// Builds a Flight SQL server driven solely by accepted connections pushed via [`ServerHandle::serve_connection`],
+    /// [`ServerHandle::accept_pool_client`], or [`ServerHandle::accept_pool_relay`] (used when `rtdb-host`'s
+    /// `AcceptLoop` owns the listener).
+    pub fn without_listener(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+        config.validate()?;
+        let clock = node.clock().clone();
+        let address = config.address;
+        Self::with_incoming(config, node, authenticator, clock, address, None, None, Binding::Ordinary)
+    }
+
     pub async fn bind_with_clock(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
         config.validate()?;
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
@@ -146,7 +156,11 @@ impl ServerDriver {
     }
 
     pub async fn run(mut self) -> Result<()> {
-        let listener = self.listener.take().expect("unstarted Flight driver");
+        let service = self.grpc_service();
+        let pooled = tokio_stream::wrappers::ReceiverStream::new(self.pooled.take().expect("unstarted Flight driver")).map(io::Result::Ok);
+        let Some(listener) = self.listener.take() else {
+            return self.run_incoming(pooled, service).await;
+        };
         let cancellation = self.service.0.cancellation.clone();
         let incoming_cancel = cancellation.clone();
         let incoming = TcpListenerStream::new(listener).map(move |result| {
@@ -157,8 +171,6 @@ impl ServerDriver {
                 proof: ConnectionProof::Anonymous, relayed: false,
             }))
         });
-        let service = self.grpc_service();
-        let pooled = tokio_stream::wrappers::ReceiverStream::new(self.pooled.take().expect("unstarted Flight driver")).map(Ok);
         match self.tls.take() {
             Some(tls) => {
                 let incoming = incoming.map(move |connection| {

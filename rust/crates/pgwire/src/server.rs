@@ -147,7 +147,7 @@ pub struct ServerHandle {
     status: watch::Receiver<ServerStatus>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     registry: Weak<CancellationRegistry>,
-    pooled: mpsc::Sender<(TlsStream<TcpStream>, SocketAddr, ConnectionProof)>,
+    pooled: mpsc::Sender<PendingConnection>,
 }
 impl ServerHandle {
     pub fn address(&self) -> SocketAddr { self.address }
@@ -155,11 +155,20 @@ impl ServerHandle {
     pub fn status(&self) -> ServerStatus { self.status.borrow().clone() }
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
     pub fn accept_pool_client(&self, stream: TlsStream<TcpStream>, remote: SocketAddr) -> Result<()> {
+        let _ = stream.get_ref().0.set_nodelay(true);
         let proof = match stream.get_ref().1.peer_certificates().and_then(|chain| chain.first()) {
             Some(cert) => ConnectionProof::from_x509_der(cert.as_ref())?,
             None => ConnectionProof::Anonymous,
         };
-        self.pooled.try_send((stream, remote, proof))
+        self.pooled.try_send((Box::new(stream), remote, true, proof))
+            .map_err(|_| Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.pgwire/pool-capacity", "The pool pgwire listener cannot accept this connection"))
+    }
+    /// Hands an already-accepted connection (from `rtdb-host`'s `AcceptLoop`) to this PostgreSQL server.
+    pub fn serve_connection<S>(&self, stream: S, remote: SocketAddr, encrypted: bool, proof: ConnectionProof) -> Result<()>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        self.pooled.try_send((Box::new(stream), remote, encrypted, proof))
             .map_err(|_| Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.pgwire/pool-capacity", "The pool pgwire listener cannot accept this connection"))
     }
     /// The provider retains only published connection counts and their allocation ownership.
@@ -180,18 +189,28 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
     }
 }
 
-pub struct ServerDriver<N: NativeSessionHost> { listener: TcpListener, pooled: mpsc::Receiver<(TlsStream<TcpStream>, SocketAddr, ConnectionProof)>, config: Arc<ServerConfig>, node: N, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
+pub struct ServerDriver<N: NativeSessionHost> { listener: Option<TcpListener>, pooled: mpsc::Receiver<PendingConnection>, config: Arc<ServerConfig>, node: N, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
 impl<N: NativeSessionHost> ServerDriver<N> {
     pub async fn bind(config: ServerConfig, node: N, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
         let address = listener.local_addr().map_err(network)?;
+        Ok(Self::with_listener(config, address, Some(listener), node, auth))
+    }
+    /// Builds a PostgreSQL server driven solely by accepted connections pushed via [`ServerHandle::serve_connection`]
+    /// or [`ServerHandle::accept_pool_client`] (used when `rtdb-host`'s `AcceptLoop` owns the listener).
+    pub fn without_listener(config: ServerConfig, node: N, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
+        let address = config.address;
+        Ok(Self::with_listener(config, address, None, node, auth))
+    }
+    fn with_listener(config: ServerConfig, address: SocketAddr, listener: Option<TcpListener>, node: N, auth: Arc<Authenticator>) -> (ServerHandle, Self) {
         let shutdown = node.cancellation().child_token();
         let (status, receiver) = watch::channel(ServerStatus::default());
         let (pooled_tx, pooled) = mpsc::channel(config.maximum_connections.saturating_add(config.pending_connections).max(16));
         let registry = Arc::new(CancellationRegistry { slots: Mutex::new(BTreeMap::new()), observer: node.execution_observer() });
         let handle = ServerHandle { address, shutdown: shutdown.clone(), status: receiver, memory: Arc::clone(node.memory()), registry: Arc::downgrade(&registry), pooled: pooled_tx };
-        Ok((handle, Self { listener, pooled, config: Arc::new(config), node, auth, shutdown, status, registry }))
+        (handle, Self { listener, pooled, config: Arc::new(config), node, auth, shutdown, status, registry })
     }
     /// Request shutdown through the handle, then await this future through every connection join.
     pub async fn run(mut self) -> Result<()> {
@@ -199,6 +218,7 @@ impl<N: NativeSessionHost> ServerDriver<N> {
         let draining = CancellationToken::new();
         let mut tasks = JoinSet::new(); let mut inspections = JoinSet::new(); let mut pending: VecDeque<PendingConnection> = VecDeque::new(); let mut next_process = 0i32;
         let mut state = ServerStatus::default(); let mut failure = None;
+        let mut pooled_open = true;
         'accept: loop {
             while tasks.len() < self.config.maximum_connections {
                 let Some((stream, address, encrypted, proof)) = pending.pop_front() else { break; };
@@ -219,15 +239,17 @@ impl<N: NativeSessionHost> ServerDriver<N> {
                     Some(Ok(Some((stream, address)))) => Some((Box::new(stream) as Box<dyn AcceptedIo>, address, false, ConnectionProof::Anonymous)),
                     Some(Ok(None)) | None => None,
                 },
-                pooled = self.pooled.recv() => match pooled {
-                    Some((stream, address, proof)) => {
+                pooled = self.pooled.recv(), if pooled_open => match pooled {
+                    Some((stream, address, encrypted, proof)) => {
                         state.accepted_connections = state.accepted_connections.saturating_add(1);
-                        let _ = stream.get_ref().0.set_nodelay(true);
-                        Some((Box::new(stream) as Box<dyn AcceptedIo>, address, true, proof))
+                        Some((stream, address, encrypted, proof))
                     }
-                    None => None,
+                    None => {
+                        pooled_open = false;
+                        None
+                    }
                 },
-                accepted = self.listener.accept() => match accepted {
+                accepted = async { self.listener.as_ref().expect("listener checked").accept().await }, if self.listener.is_some() => match accepted {
                     Ok((stream, address)) => {
                         state.accepted_connections = state.accepted_connections.saturating_add(1);
                         // An inspecting connection holds a pending place, so inspection

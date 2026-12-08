@@ -160,7 +160,8 @@ mod tests {
             Arc::new(|| vec![keyhome::secondary_repair_stuck()]),
         ).unwrap();
         let rows = registry.metrics().unwrap();
-        let text = render(&rows, &memory).unwrap();
+        let bytes = render(rows.rows(), &memory).unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
         assert!(text.contains(keyhome::SECONDARY_REPAIR_STUCK_TOTAL));
         assert!(text.contains("Repairs of a corrupt secondary key-home copy refused, each awaiting an operator"));
     }

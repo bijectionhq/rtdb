@@ -36,7 +36,7 @@ impl EmbeddedRegion {
             let effects = rtdb_effects::system::effects();
             let now = effects.wall().now().to_system_time().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
             let spec = node.spec(&config.deployment, now)?;
-            let providers = rtdb_deploy::providers::providers(&config.deployment, node.scale()?, effects).await?;
+            let providers = rtdb_deploy::providers::node_providers(&config.deployment, node.scale()?, effects).await?;
             let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
             let driver = tokio::spawn(driver.run());
             match handle.attach(&name).await {
