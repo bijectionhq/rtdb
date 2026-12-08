@@ -425,7 +425,7 @@ pub enum TransactionRecord {
 fn class_of(
     declared: &BTreeMap<TableRef, rtdb_value::id::PlacementClass>, head: &HeadState, table: &TableRef,
 ) -> rtdb_value::id::PlacementClass {
-    declared.get(table).cloned().unwrap_or_else(|| head.snapshot.placement(table).clone())
+    declared.get(table).cloned().unwrap_or_else(|| head.snapshot().placement(table).clone())
 }
 
 /// The place of `id`'s row of `table`, whose placement class is `class` (SHARD-v1 §7): `Home` for a table not placed,
@@ -489,7 +489,7 @@ impl ResolvedTransact {
     /// owner and a receipt anchored at a moved place moves with it. A transaction whose rows and receipt all lie in
     /// `owns` is unchanged.
     pub fn retaining_places(&self, head: &HeadState, owns: impl Fn(Place) -> bool) -> Result<Self> {
-        let keys = head.snapshot.lineage_keys();
+        let keys = head.snapshot().lineage_keys();
         let mut declared: BTreeMap<TableRef, rtdb_value::id::PlacementClass> = BTreeMap::new();
         let mut effects = Vec::with_capacity(self.effects.len());
         for effect in &self.effects {

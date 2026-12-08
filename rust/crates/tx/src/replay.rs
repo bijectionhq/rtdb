@@ -346,7 +346,7 @@ impl Committed {
     /// The serving writer also checks the leases in its epoch before appending.
     pub fn compaction_horizon(&self) -> Timestamp {
         let head = self.transactions.head();
-        [Some(head.catalog.fold().read_floor()), head.meta.oldest_scoped_hold_floor(), head.meta.oldest_pin()]
+        [Some(head.catalog().fold().read_floor()), head.meta.oldest_scoped_hold_floor(), head.meta.oldest_pin()]
             .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
     }
 
@@ -378,7 +378,7 @@ impl Committed {
     /// A state over `head`, with no log record applied yet.
     fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
         let root_publishes = root.clone().map(|root| (None, root));
-        let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
+        let root_catalog = root.as_ref().map(|_| Arc::clone(head.catalog()));
         // A root fixes the stream's offset; over no root, the first frame applied does (SHARD-v1 §11 F2).
         let fixed = root.as_ref().filter(|root| root.root_publish.frontier.0 >= root.root_publish.through.0)
             .map(|root| FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier))
@@ -440,8 +440,8 @@ impl Committed {
                 let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published))?;
                 // As `open` folds the `RootPublish` it opened from.
                 let head = state.transactions.head().clone();
-                let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
-                state.transactions.rebase(HeadState { catalog, ..head })?;
+                let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
+                state.transactions.rebase(head.with_catalog(catalog))?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
                 state.read_multiplexed_if_sharded();
@@ -456,7 +456,7 @@ impl Committed {
                 state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
-                state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
+                state.root_catalog = Some(Arc::clone(state.transactions.head().catalog()));
                 state.require_depth(cold)?;
                 Ok(state)
             }
@@ -632,12 +632,12 @@ impl Committed {
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
-            let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
-            state.transactions.rebase(HeadState { catalog, ..head }).map_err(|error| ReplayError::failed(error, None))?;
+            let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
+            state.transactions.rebase(head.with_catalog(catalog)).map_err(|error| ReplayError::failed(error, None))?;
         }
         if state.root.is_none() && forked.is_some() {
             // The child's first cut writes its pages as a delta over the inherited catalog.
-            state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
+            state.root_catalog = Some(Arc::clone(state.transactions.head().catalog()));
         }
         for Retained { at, entry: (entry, charge, exact), digest } in decoded {
             state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
@@ -661,13 +661,13 @@ impl Committed {
         if shard == ShardId::HOME {
             return Err(ReplayError::failed(invalid("Home's state opens from home's root"), None));
         }
-        let listed = home.catalog.shard_roots().iter().find(|root| root.shard == shard).cloned();
+        let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard).cloned();
         let head = match &listed {
             Some(root) => home.shard_root_head(root).await.map_err(|error| ReplayError::failed(error, None))?,
             None => {
                 let empty = rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs);
-                let catalog = empty.catalog.with_catalog_id(rtdb_fold_persisted::catalog::shard_catalog_id(home.catalog.database_id(), shard));
-                HeadState { catalog: Arc::new(catalog), ..empty }
+                let catalog = empty.catalog().with_catalog_id(rtdb_fold_persisted::catalog::shard_catalog_id(home.catalog().database_id(), shard));
+                empty.with_catalog(Arc::new(catalog))
             }
         };
         let (floor, decoded) = db_log.read_retained(end, |lsn, bytes| {
@@ -798,7 +798,7 @@ impl Committed {
     /// stream leaves the replay aligned, as it always was.
     pub fn read_multiplexed_if_sharded(&mut self) {
         let head = self.transactions.head();
-        if !head.catalog.shard_roots().is_empty() || head.meta.shard_placement().own_streams().next().is_some() {
+        if !head.catalog().shard_roots().is_empty() || head.meta.shard_placement().own_streams().next().is_some() {
             self.read_multiplexed(FoldScope::Home);
         }
     }
@@ -965,10 +965,10 @@ impl Committed {
         }
         if merged {
             let head = self.transactions.head().clone();
-            if head.catalog.shard_roots().iter().any(|root| root.shard == from) {
-                let roots = head.catalog.shard_roots().iter().filter(|root| root.shard != from).cloned().collect();
-                let catalog = head.catalog.with_shard_roots(roots)?;
-                self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
+            if head.catalog().shard_roots().iter().any(|root| root.shard == from) {
+                let roots = head.catalog().shard_roots().iter().filter(|root| root.shard != from).cloned().collect();
+                let catalog = head.catalog().with_shard_roots(roots)?;
+                self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
             }
         } else if own != ShardId::HOME
             && (from == ShardId::HOME || !self.transactions.head().meta.shard_placement().ranges_of(from).is_empty())
@@ -1006,7 +1006,7 @@ impl Committed {
         if !self.opened_before_publish {
             return Ok(false);
         }
-        let catalog = &self.transactions.head().catalog;
+        let catalog = self.transactions.head().catalog();
         Ok(match event {
             CatalogEvent::Removed(names) => !catalog.names_any_life(names)
                 .map_err(|refusal| Anomaly::fault("rtdb/replay-removed", format!("The catalog refused a removal: {:?}", refusal.0)))?,
@@ -1120,12 +1120,12 @@ impl Committed {
         {
             let head = self.transactions.head().clone();
             let published = ObjectRef {
-                name: rtdb_fold_persisted::catalog::root_name(head.catalog.database_id(), root_publish.0.through), digest: root_publish.0.root,
+                name: rtdb_fold_persisted::catalog::root_name(head.catalog().database_id(), root_publish.0.through), digest: root_publish.0.root,
             };
-            let listed = head.catalog.install_listed(published).await?;
-            if listed.shard_roots() != head.catalog.shard_roots() {
-                let catalog = head.catalog.with_shard_roots(listed.shard_roots().to_vec())?;
-                self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
+            let listed = head.catalog().install_listed(published).await?;
+            if listed.shard_roots() != head.catalog().shard_roots() {
+                let catalog = head.catalog().with_shard_roots(listed.shard_roots().to_vec())?;
+                self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
             }
         }
         // A merge's catalog-only re-admission of the giver's files (SHARD-v1 §8 step 3), read ahead of the synchronous
@@ -1138,16 +1138,16 @@ impl Committed {
             let version = self.version_of(lsn, entry)?;
             if !self.rooted(version) {
                 let head = self.transactions.head().clone();
-                let listed = head.catalog.shard_roots().iter().find(|root| root.shard == *from && root.root.digest == *digest).cloned()
+                let listed = head.catalog().shard_roots().iter().find(|root| root.shard == *from && root.root.digest == *digest).cloned()
                     .ok_or_else(|| invalid("An Adopted names a merged shard's root the root of roots does not list"))?;
                 let giver = head.shard_root_head(&listed).await?;
                 let readmitted = head.readmitted(version, &giver).await?;
                 self.transactions.rebase(readmitted)?;
             }
         }
-        if let Some(root_publish) = root_publish.as_ref() && self.transactions.head().catalog.adopts_sketches() {
+        if let Some(root_publish) = root_publish.as_ref() && self.transactions.head().catalog().adopts_sketches() {
             let head = self.transactions.head();
-            let root = ObjectRef { name: rtdb_fold_persisted::catalog::root_name(head.catalog.database_id(), root_publish.0.through), digest: root_publish.0.root };
+            let root = ObjectRef { name: rtdb_fold_persisted::catalog::root_name(head.catalog().database_id(), root_publish.0.through), digest: root_publish.0.root };
             let adopted = head.with_adopted_sketches(root).await?;
             self.transactions.rebase(adopted)?;
         }
@@ -1479,7 +1479,7 @@ impl Committed {
                                 let head = self.transactions.head();
                                 let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref())
                                     .compact_writer_history(root_publish.writer_history_floor)?;
-                                (head.catalog.with_fold_meta(&meta)?, meta.readable_window())
+                                (head.catalog().with_fold_meta(&meta)?, meta.readable_window())
                             }
                         };
                         // An image naming a sketch page the root does not name as it does has no digest, and differs.
@@ -1512,7 +1512,7 @@ impl Committed {
                         image.release_stored_bodies();
                         let image = Arc::new(image);
                         let head = self.transactions.head().clone();
-                        let floor = FoldImage { readable_from: head.catalog.fold().readable_from, ..image.fold().clone() };
+                        let floor = FoldImage { readable_from: head.catalog().fold().readable_from, ..image.fold().clone() };
                         let mut unpinned = floor.clone();
                         unpinned.fold_publish(root_publish.t_through, window, None);
                         if root_publish.reader_lease_floor > unpinned.read_floor() {
@@ -1520,7 +1520,7 @@ impl Committed {
                         }
                         let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, head.meta.oldest_pin());
                         let meta = Arc::new(head.meta.compact_writer_history(root_publish.writer_history_floor)?);
-                        self.transactions.rebase(HeadState { catalog: Arc::new(catalog), meta, ..head })?;
+                        self.transactions.rebase(head.with_catalog(Arc::new(catalog)).with_meta(meta))?;
                         self.root_catalog = Some(image);
                         self.root_publishes = Some(match self.root_publishes.take() {
                             Some((_, current)) => (Some(current), newest),

@@ -123,7 +123,7 @@ pub fn read_keys(
     authority: Option<ScopedTransact<'_>>,
 ) -> Result<BTreeSet<ReadKey>> {
     match request {
-        Request::Write(write) => Ok(state::read_keys_for_write(&head.meta, &head.snapshot, write, authority)),
+        Request::Write(write) => Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority)),
         Request::Source(step) => Ok(state::source_read_keys(head, step, &step.retry()?)),
         Request::Publication(_) => Ok(BTreeSet::new()),
     }
@@ -199,7 +199,7 @@ pub(crate) fn dispatch(
                 .last()
                 .map(|restore| Version(restore.at));
             PublicationView {
-                catalog: &view.head.catalog,
+                catalog: view.head.catalog(),
                 compaction_horizon: context.compaction_horizon,
                 last_restore,
             }

@@ -274,7 +274,7 @@ fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
 /// erase by unit named exactly read as a tombstone over its own valid-time slice.
 fn unmasked(view: &View<'_>, table: &TableRef, events: &[StoredEvent]) -> Vec<StoredEvent> {
-    let erasures = view.head.snapshot.lineage_erasures();
+    let erasures = view.head.snapshot().lineage_erasures();
     let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
     events.iter().filter_map(|event| match &event.operation {
         StoredOperation::Erase => Some(event.clone()),
@@ -397,7 +397,7 @@ fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, sinc
     }
     let latest = Version(head.basis.position());
     let table = def.table.table_ref();
-    let erasures = view.head.snapshot.lineage_erasures();
+    let erasures = view.head.snapshot().lineage_erasures();
     let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
     let mut changes = TableChanges::default();
     for (key, events) in points(view, &table, changed_rows(view, &def.table, predicate, since)?)? {

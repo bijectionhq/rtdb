@@ -37,7 +37,7 @@ impl Candidate<'_> {
     pub(super) fn fold_tallies(&mut self) -> Result<()> {
         let now = self.cut.system_time;
         let mut groups = BTreeMap::<CountedGroup, Steps>::new();
-        let keys = self.view.head.snapshot.lineage_keys().clone();
+        let keys = self.view.head.snapshot().lineage_keys().clone();
         for ((table, id), before) in std::mem::take(&mut self.before) {
             let after = self.history(&table, &id)?;
             let rules = self.meta.table(&table).map(|definition| definition.grouped_constraints.clone()).unwrap_or_default();
@@ -72,7 +72,7 @@ impl Candidate<'_> {
         self.counts.retain(|counted, _| !(counted.table == *table
             && declared.iter().any(|(name, epoch, _)| counted.constraint == *name && counted.epoch == *epoch)));
         let mut groups = BTreeMap::<CountedGroup, Steps>::new();
-        let keys = self.view.head.snapshot.lineage_keys();
+        let keys = self.view.head.snapshot().lineage_keys();
         for (_, history) in self.entities(table)? {
             for (constraint, epoch, rule) in &declared {
                 for (group, steps) in contribution(rule, &history, now)? {

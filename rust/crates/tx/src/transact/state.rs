@@ -213,7 +213,7 @@ impl TransactState {
     /// Folds the effect of a control record, which no transaction carries, into the head's metadata; the cut is unchanged.
     pub fn fold_control(&mut self, effect: FoldMetaEffect) -> Result<()> {
         let meta = self.head.meta.apply(effect)?;
-        self.head = HeadState { meta: Arc::new(meta), ..self.head.clone() };
+        self.head = self.head.clone().with_meta(Arc::new(meta));
         Ok(())
     }
 
@@ -221,7 +221,7 @@ impl TransactState {
         use rtdb_format::log_record::shard::ShardId;
 
         let meta = Arc::new(self.head.meta.apply(effect)?);
-        let head = HeadState { meta, ..self.head.clone() };
+        let head = self.head.clone().with_meta(meta);
         // The retiring giver still supplies its root to the merge.
         self.head = if own == ShardId::HOME || !head.meta.shard_placement().ranges_of(own).is_empty() {
             head.census_for_shard(own)?
@@ -236,7 +236,7 @@ impl TransactState {
     /// ([`rtdb_fold_persisted::meta::FoldMeta::apply_global`]).
     pub fn fold_global(&mut self, effect: FoldMetaEffect, version: u64, time: Timestamp) -> Result<()> {
         let meta = self.head.meta.apply_global(effect, version, time)?;
-        self.head = HeadState { meta: Arc::new(meta), ..self.head.clone() };
+        self.head = self.head.clone().with_meta(Arc::new(meta));
         Ok(())
     }
 
@@ -274,7 +274,7 @@ impl TransactState {
     /// (derives, closure folds) ask for the rest through [`Resolved::NeedReads`]. A scoped
     /// request passes its authority: its receipt lives in the admitted namespace.
     pub fn read_keys(&self, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
-        read_keys(&self.head.meta, &self.head.snapshot, request, authority)
+        read_keys(&self.head.meta, self.head.snapshot(), request, authority)
     }
 
     pub fn resolve(
@@ -351,11 +351,7 @@ impl TransactState {
         }
         check_publication(&tx.receipt, tx, &tx.effects)?;
         let (taints, owed) = taints(&meta, &tx.effects, &write, position)?;
-        self.head = HeadState {
-            snapshot: self.head.snapshot.with_applied(&write)?,
-            catalog: Arc::clone(&self.head.catalog),
-            meta,
-        };
+        self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
         let has_owed = owed.is_some();
         self.taint(taints, owed)?;
         if has_owed {
@@ -372,11 +368,7 @@ impl TransactState {
         let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_namespace)?) };
         let Staged { write, meta } = stage(&self.head, cut, tx.commit_ts, &effects, row, &self.memory, tx.adapter_frame.as_deref())?;
         let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
-        self.head = HeadState {
-            snapshot: self.head.snapshot.with_applied(&write)?,
-            catalog: Arc::clone(&self.head.catalog),
-            meta,
-        };
+        self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
         let has_owed = owed.is_some();
         self.taint(taints, owed)?;
         if has_owed {
@@ -392,7 +384,7 @@ impl TransactState {
         for (at, event) in taints {
             // A root cut while this erase was acknowledged folds its taint already: the cut's `RootPublish` follows it.
             if let CatalogEvent::Erase(taint) = &event
-                && self.head.catalog.last_erase(taint.table()).is_some_and(|erase| erase >= at)
+                && self.head.catalog().last_erase(taint.table()).is_some_and(|erase| erase >= at)
             {
                 continue;
             }
@@ -622,7 +614,7 @@ pub(crate) fn source_read_keys(
             SourceWrite::Put { table, id, doc, .. } => (table, id, Some(doc)),
             SourceWrite::Delete { table, id, .. } => (table, id, None),
         };
-        if let Ok(iid) = head.snapshot.row_iid(table, id, cells) {
+        if let Ok(iid) = head.snapshot().row_iid(table, id, cells) {
             keys.insert(ReadKey::Point { table: table.clone(), iid });
         }
         constrained(&head.meta, table, &mut keys);

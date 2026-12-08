@@ -107,7 +107,7 @@ impl<'a> Candidate<'a> {
 
     /// `table`'s placement class: the one this arm declared, else the head's.
     fn placement(&self, table: &TableRef) -> rtdb_value::id::PlacementClass {
-        self.placements.get(table).cloned().unwrap_or_else(|| self.view.head.snapshot.placement(table).clone())
+        self.placements.get(table).cloned().unwrap_or_else(|| self.view.head.snapshot().placement(table).clone())
     }
 
     /// Keys `id`'s row of a placed `table` at the place of its locality value, which `cells` holds for a put, so that
@@ -122,7 +122,7 @@ impl<'a> Candidate<'a> {
             return Err(Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
                 format!("A delete or erase of {table} by _id alone names no locality value")));
         }
-        let iid = rtdb_fold_persisted::live::row_iid(self.view.head.snapshot.lineage_keys(), table, &class, id, cells)?;
+        let iid = rtdb_fold_persisted::live::row_iid(self.view.head.snapshot().lineage_keys(), table, &class, id, cells)?;
         let write = if cells.is_some() { PlacedWrite::Put } else { PlacedWrite::Other };
         self.view.reads.note_keyed(table, id, iid, write)
     }
@@ -137,7 +137,7 @@ impl<'a> Candidate<'a> {
         if class.column().is_none_or(|column| column == "_id") {
             return self.key_placed(table, id, None).map(|()| None);
         }
-        let keys = self.view.head.snapshot.lineage_keys();
+        let keys = self.view.head.snapshot().lineage_keys();
         let iid = match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
             Some(iid) => iid,
             None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
@@ -154,7 +154,7 @@ impl<'a> Candidate<'a> {
     fn key_placed_erase(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<()> {
         let class = self.placement(table);
         if class.column().is_none_or(|column| column == "_id") { return self.key_placed(table, id, None); }
-        let keys = self.view.head.snapshot.lineage_keys();
+        let keys = self.view.head.snapshot().lineage_keys();
         match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
             Some(iid) => self.view.reads.note_placed(table, id, iid),
             None if self.view.reads.placed_iid(table, id).is_some() => Ok(()),
@@ -198,16 +198,16 @@ impl<'a> Candidate<'a> {
 
     pub(super) fn push_meta(&mut self, effect: FoldMetaEffect) -> Result<()> {
         if let Some(table) = effect.addressed_table() { self.provision(table)?; }
-        let snapshot = &self.view.head.snapshot;
+        let snapshot = self.view.head.snapshot();
         let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
         let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, snapshot.lineage_keys());
-        self.meta = self.meta.apply_above(effect.clone(), self.view.head.catalog.fold().read_floor(), &addresses)?;
+        self.meta = self.meta.apply_above(effect.clone(), self.view.head.catalog().fold().read_floor(), &addresses)?;
         self.effects.push(Effect::Meta(effect));
         Ok(())
     }
 
     fn provision(&mut self, table: &TableRef) -> Result<()> {
-        let snapshot = &self.view.head.snapshot;
+        let snapshot = self.view.head.snapshot();
         let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
         if catalog.entry(table).is_none() {
             self.provisional = Some(catalog.with_entries_for([table.clone()])?);
@@ -216,7 +216,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn addresses(&self) -> rtdb_fold_persisted::history::Addresses<'_> {
-        let snapshot = &self.view.head.snapshot;
+        let snapshot = self.view.head.snapshot();
         rtdb_fold_persisted::history::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.lineage_keys())
     }
 

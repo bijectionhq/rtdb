@@ -151,7 +151,7 @@ impl<'a> Reads<'a> {
     /// `head` is the head `set` was prefetched for, whose database keys every point read.
     pub(crate) fn new(set: &'a ReadSet, head: &HeadState) -> Self {
         Self {
-            set, lineage_keys: head.snapshot.lineage_keys().clone(), catalog: Arc::clone(head.snapshot.shared_table_catalog()),
+            set, lineage_keys: head.snapshot().lineage_keys().clone(), catalog: Arc::clone(head.snapshot().shared_table_catalog()),
             placed: RefCell::default(), misses: RefCell::default(),
         }
     }
@@ -393,7 +393,7 @@ pub(crate) struct Staged {
 pub(crate) fn stage(
     base: &HeadState, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
 ) -> Result<Staged> {
-    let catalog = base.snapshot.table_catalog();
+    let catalog = base.snapshot().table_catalog();
     let addressed: BTreeSet<&TableRef> = effects.iter().filter_map(|effect| match effect {
         Effect::Meta(change) => change.addressed_table(),
         _ => None,
@@ -420,8 +420,8 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
 ) -> Result<Staged> {
     let adapter_batch = adapter_frame.is_some();
-    let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot.lineage_keys());
-    let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
+    let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
+    let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
     let mut meta = before.advance_at(cut, commit_ts)?;
     let mut system = super::system_tables::Changes::default();
@@ -467,7 +467,7 @@ fn stage_over(
                     buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
                 }
                 system.observe(change);
-                meta = meta.apply_above(change.clone(), base.catalog.fold().read_floor(), &addresses)?;
+                meta = meta.apply_above(change.clone(), base.catalog().fold().read_floor(), &addresses)?;
             }
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
@@ -488,8 +488,8 @@ fn stage_over(
             }
             let deleted: Vec<(TableRef, Vec<u8>)> = last_write.into_iter().filter(|(_, ends)| *ends).map(|(row, _)| row).collect();
             let table = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
-            let has_table = base.catalog.tables().any(|existing| *existing == table)
-                || base.snapshot.contains_table(&table);
+            let has_table = base.catalog().tables().any(|existing| *existing == table)
+                || base.snapshot().contains_table(&table);
             if !row_deadlines.is_empty() || (has_table && !deleted.is_empty()) {
                 buffer.declare_table(table.clone(), rtdb_fold_persisted::row_deadlines::ROW_DEADLINE_COLUMNS.map(str::to_owned))?;
                 let valid = Interval::new(cut.system_time, Timestamp::MAX)?;
@@ -520,7 +520,7 @@ fn stage_over(
     if let Some(row) = receipt { row.append(cut, &mut buffer)?; }
     let renewed = renewed_tables(before, effects);
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
-    let keys = base.snapshot.lineage_keys();
+    let keys = base.snapshot().lineage_keys();
     for table in &renewed {
         meta.census_fold_mut().drop_table(census::table_id(keys, table))?;
     }

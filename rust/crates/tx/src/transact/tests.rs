@@ -206,11 +206,11 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let basis = |position| Basis::new(database_id, position);
     for (position, time) in [(5, 10), (9, 20)] {
         let cut = Cut { basis: basis(position), system_time: Timestamp(time) };
-        let write = rtdb_fold_persisted::live::TransactionBuffer::new(head.snapshot.clone(), db_writer::tx_key(cut)?, Arc::clone(&budget))?
+        let write = rtdb_fold_persisted::live::TransactionBuffer::new(head.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget))?
             .stage()?;
         let live = head.live().apply(&write)?;
         let meta = Arc::new(head.meta.advance(cut)?);
-        head = HeadState::from_parts((*head.catalog).clone(), meta, live, head.snapshot.lineage_keys().clone())?;
+        head = HeadState::from_parts((**head.catalog()).clone(), meta, live, head.snapshot().lineage_keys().clone())?;
     }
     let cut = head.cut();
     let future = [10, 12, u64::MAX];
