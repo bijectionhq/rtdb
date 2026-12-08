@@ -87,7 +87,7 @@ entity WriterState {
     }
 
     invariant CommitTimeRespectsCensusAndWitness {
-        -- Assigned commit time is strictly increasing, at least witnessed_hi, and never before any issued census as_of fence.
+        -- Assigned commit time is strictly increasing in emission (equal times across versions are lawful to decode, replay and look up: SHARD-v2 V11), at least witnessed_hi, and never before any issued census as_of fence.
         last_commit_time_micros >= census_read_fence_micros
     }
 }

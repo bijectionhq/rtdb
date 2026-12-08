@@ -64,7 +64,7 @@ impl SubmitFrame {
         let previous = predecessor.time.map(|time| time.0);
         if predecessor_position.checked_add(1) != Some(position)
             || time == Timestamp::MAX
-            || !system_time::advances(previous, time.0)
+            || previous.is_some_and(|last| time.0 < last)
             || !(16..=64).contains(&retry_key.len())
         {
             return Err(invalid_frame());
@@ -91,7 +91,7 @@ impl SubmitFrame {
             Outcome::Refused(refusal) => {
                 let expected =
                     system_time::assign(None, previous, TimeReq::Observed(observed.0));
-                if expected != Ok(time.0) {
+                if expected != Ok(time.0) && previous != Some(time.0) {
                     return Err(invalid_frame());
                 }
                 let refusal = match proto::TimeRefusal::try_from(refusal) {
@@ -232,7 +232,7 @@ mod tests {
         let invalid = [
             proto::SubmitFrame { position: Some(7), ..valid() },
             proto::SubmitFrame { time: Some(i64::MAX), ..valid() },
-            proto::SubmitFrame { time: Some(100), ..valid() },
+            proto::SubmitFrame { time: Some(99), ..valid() },
             proto::SubmitFrame { time: Some(102), ..valid() },
             proto::SubmitFrame { retry_key: Some(vec![3; 15]), ..valid() },
             proto::SubmitFrame { database_id: Some(vec![1; 31]), ..valid() },
@@ -243,6 +243,8 @@ mod tests {
             proto::SubmitFrame { predecessor_time: None, time: Some(100), ..valid() },
         ];
         assert!(SubmitFrame::decode(&valid().encode_to_vec()).is_ok());
+        assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..valid() }.encode_to_vec()).is_ok(), "V11: a tie with the predecessor's time is accepted");
+        assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..applied(Vec::new(), vec![AddResult { mutation_ordinal: 0, effective_delta: 0 }]) }.encode_to_vec()).is_ok(), "V11: an applied frame may tie too");
         assert_eq!(SubmitFrame::decode(&[0xff, 7]).unwrap_err().code, "rtdb.adapter/invalid-submit-frame", "bytes that are no frame");
         for frame in invalid {
             assert_eq!(SubmitFrame::decode(&frame.encode_to_vec()).unwrap_err().code, "rtdb.adapter/invalid-submit-frame");

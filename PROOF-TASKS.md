@@ -2490,3 +2490,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: drop the production-correspondence text naming the deleted files and mark `RTDB.Recovery.Framing` as a model of the retired XTDB framing with no product binding, or retarget it under pass P's `RTDB.History` redistribution (`Framing` is in its list) onto `rtdb-history`'s section decoding.
 - maps-to: `verification/rtdb/TRACE.md` rows naming `format/src/envelope/*` (re-pointed in the same commit), pass P `RTDB.History`.
 - mutation-controls: none survive; the deleted areas' controls (`framing_decoders`: 19, `protobuf_wire_port`: 2, `acceptance_stage`: 8) mutated only deleted code.
+
+## SHARD-v2 V11: system time is non-decreasing in version (v2-time)
+
+- status: todo
+- files: `verification/rtdb/RTDB/Core/History/Time.lean` (`cut_is_time` mounts a strictly increasing `batchTime`), `verification/rtdb/RTDB/Multi/HomeResume.lean` (grant time strictly above `previous`; emission, still true), `verification/rtdb/RTDB/Multi/{StreamMerge,StreamOrder,MultiplexedReplay,GroupCommit}.lean` (version order only; check none assumes time order), `verification/verus/system_time/{laws.rs,area.json}` (`advances` and its control `admit_a_tied_timestamp` describe the emission contract, which is unchanged; `SubmitFrame::decode` no longer calls `advances`), `rust/crates/tx/src/adapter/frame.rs` (`SubmitFrame::decode`), `rust/crates/tx/src/transact/state.rs` (`check_record`), `rust/crates/fold-persisted/src/persisted/batch_times.rs` (`batch_at`).
+- obligation: replace the strict `batchTime` premise of `cut_is_time` by a monotone one, so a time names the last cut at or below it (`cut_at_time x = max {v | t v <= x}`) and two cuts with equal times are told apart by version; state the decoder and replay contract as `previous <= time` (a tie is admitted, a fall is refused) beside `assign`'s unchanged strict emission; check that the stream-order, merge and replay lemmas order by version alone.
+- maps-to: SHARD-v2 §6 law V11, `shells/version-time.json`.
+- mutation-controls: a decoder that refuses a tie (`time.0 <= last`), a lookup that answers the first version at the time, a feed that resumes at the first version above the time.

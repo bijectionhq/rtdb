@@ -334,7 +334,7 @@ impl TransactState {
             || receipt.system_time == Timestamp::MAX
             || tx.commit_ts == Timestamp::MAX
             || tx.commit_ts < self.head.meta.census_fold().moment_time()
-            || (head.basis.position() > 0 && receipt.system_time <= head.system_time)
+            || (head.basis.position() > 0 && receipt.system_time < head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
             || (matches!(&receipt.outcome, Outcome::Refused { .. }) && (!tx.effects.is_empty() || !tx.metadata.is_empty()))
             || receipt.erasure != expected_erasure

@@ -2834,6 +2834,51 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
 
+    def test_system_time_does_not_fall_with_versions_and_may_tie(self):
+        shell = "version-time"
+        self.check_forbidden_replacements(
+            shell, "no replay check requires a record's time to rise strictly above the head's",
+            "receipt.system_time < head.system_time)", ("receipt.system_time <= head.system_time)",),
+        )
+        self.check_rejected_replacements(
+            shell, "a record's system time may tie the head's, never fall below it",
+            "receipt.system_time < head.system_time)",
+            ("receipt.system_time <= head.system_time)", "receipt.system_time > head.system_time)", "false)"),
+        )
+        self.check_rejected_replacements(
+            shell, "a submit frame's time may tie its predecessor's, never fall below it",
+            "previous.is_some_and(|last| time.0 < last)",
+            ("previous.is_some_and(|last| time.0 <= last)", "previous.is_some_and(|last| time.0 > last)", "false"),
+        )
+        self.check_rejected_replacements(
+            shell, "a refused frame's time is the one the clock assigns or its predecessor's tie",
+            "if expected != Ok(time.0) && previous != Some(time.0) {",
+            ("if expected != Ok(time.0) {", "if previous != Some(time.0) {"),
+        )
+        self.check_forbidden_replacements(
+            shell, "no decoder requires a frame's time to advance strictly past its predecessor's",
+            "previous.is_some_and(|last| time.0 < last)", ("!system_time::advances(previous, time.0)",),
+        )
+        self.check_rejected_replacements(
+            shell, "a time resolves to the last position whose batch time is at or below it",
+            "is_none_or(|recorded| recorded <= time)",
+            ("is_none_or(|recorded| recorded < time)", "is_none_or(|recorded| recorded >= time)"),
+        )
+        self.check_rejected_replacements(
+            shell, "a feed window over a version that records its position is a window over positions",
+            "Some(position) => position <= after || position > through,",
+            ("Some(position) => position < after || position > through,", "Some(position) => position <= after || position >= through,",
+             "Some(_) => event.system_from <= after_time || event.system_from > through_time,"),
+        )
+        self.check_rejected_replacements(
+            shell, "the model's V11 refuses a time that falls with its version and no other",
+            "if high_time < low_time {", ("if high_time <= low_time {", "if false {"),
+        )
+        self.check_rejected_replacements(
+            shell, "the model's time lookup answers the last version at or below the time",
+            "at <= time)].last()", ("at < time)].last()", "at <= time)].first()"),
+        )
+
     def test_no_shard_decision_reads_a_wall_clock(self):
         shell = "shard-clock"
         witnessed = "if self.keeper_time().await?.upper() >= expiry {"

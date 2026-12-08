@@ -45,27 +45,8 @@ async fn resident_recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>
     reads.batch_time(position)
 }
 
-/// The time of `head`'s first batch at or above `position`, `Timestamp::MIN` for position 0, or `None` when no batch
-/// through the head is at or above it.
-pub async fn first_batch_time_from(head: &impl ReadBasis, storage: &Arc<BufferPool>, position: u64) -> Result<Option<Timestamp>> {
-    if position == 0 { return Ok(Some(Timestamp::MIN)); }
-    let last = head.cut().basis.position();
-    if position > last { return Ok(None); }
-    let head = &with_batches(head).await?;
-    let below = resident_batch_time(head, storage, position - 1).await?;
-    let at = resident_batch_time(head, storage, position).await?;
-    if at > below { return Ok(Some(at)); }
-    // No batch at `position`: bisect `(position, last]` for the first whose time moves past it.
-    let (mut low, mut high) = (position + 1, last);
-    if low > high || resident_batch_time(head, storage, high).await? <= at { return Ok(None); }
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if resident_batch_time(head, storage, middle).await? > at { high = middle } else { low = middle + 1 }
-    }
-    resident_batch_time(head, storage, low).await.map(Some)
-}
-
-/// The last of `head`'s batches at or before `time`. Batch times rise with position, so this bisects `[0, head]`.
+/// The last of `head`'s batches at or before `time` (SHARD-v2 V11): batch times do not fall with position, and versions
+/// that tie take the later position, so this bisects `[0, head]` for the last position whose time is at or below `time`.
 pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
     let current = head.cut();
     if time >= current.system_time { return Ok(current.basis.position()); }
@@ -82,8 +63,10 @@ pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Ti
     Ok(low)
 }
 
-/// The position of the batch that wrote a version at system time `time`: the first position whose batch time reaches
-/// it. [`batch_at`] answers the last position at `time`, which may be a record after the batch that wrote nothing.
+/// The position of the batch that wrote a version at system time `time`, for a version that records no position (V11).
+/// Every version of a database that ties times records its position, so a position-less version's time is unique and
+/// the first position whose batch time reaches it is its batch. [`batch_at`] answers the last position at `time`, which
+/// may be a record after the batch that wrote nothing.
 pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
     let current = head.cut();
     let head = &with_batches(head).await?;

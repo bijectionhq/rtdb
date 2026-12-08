@@ -161,7 +161,12 @@ pub async fn read_adapter_changes_from_floor(
                 if let StoredOperation::Erase = event.operation {
                     erased_from.observe(event);
                 }
-                if event.system_from <= after_time || event.system_from > through_time { continue; }
+                let recorded = recorded_position(event);
+                let outside = match recorded {
+                    Some(position) => position <= after || position > through,
+                    None => event.system_from <= after_time || event.system_from > through_time,
+                };
+                if outside { continue; }
                 let hidden = |event: &StoredEvent| {
                     erasures.hides(event) || erased_from.covers(event)
                 };
@@ -171,7 +176,7 @@ pub async fn read_adapter_changes_from_floor(
                     StoredOperation::Delete | StoredOperation::Redacted => (None, AdapterChange::Delete),
                     StoredOperation::Erase => (None, AdapterChange::Erase { end: erase_end() }),
                 };
-                changes.push((event, stamped, change));
+                changes.push((event, stamped.or(recorded), change));
             }
             if let Some(t_e) = ledger.filter(|t_e| *t_e > after_time && *t_e <= through_time) {
                 if !events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && event.system_from == t_e) {
@@ -250,6 +255,13 @@ fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent]
 
 fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<u64> {
     super::adapter_read::written(cells).map(Basis::position)
+}
+
+/// The position of the batch that wrote `event`, where it records one. Versions that tie a system time (SHARD-v2 V11)
+/// are told apart by it alone, so a window over positions never drops or repeats a version at a tie.
+fn recorded_position(event: &StoredEvent) -> Option<u64> {
+    rtdb_format::event::written_basis(event).map(Basis::position)
+        .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
 }
 
 async fn batch_time_at(

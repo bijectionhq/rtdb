@@ -75,13 +75,13 @@ pub struct Bugs {
     pub adopt_early: bool,
     /// An idle shard takes a grant before its work arrives (V2).
     pub prefetch_grants: bool,
-    /// The sequencer stamps every grant with its floor, not above its predecessor (V1).
-    pub flat_times: bool,
+    /// The sequencer stamps a grant below its predecessor's time (V11).
+    pub regress_times: bool,
 }
 
 impl Bugs {
     pub const NONE: Self =
-        Self { skip_epoch_check: false, skip_completeness: false, adopt_early: false, prefetch_grants: false, flat_times: false };
+        Self { skip_epoch_check: false, skip_completeness: false, adopt_early: false, prefetch_grants: false, regress_times: false };
 }
 
 /// One run's parameters. A config and a seed name one run.
@@ -96,6 +96,9 @@ pub struct Config {
     /// Splits drawn during the run (none at N = 1).
     pub splits: u32,
     pub bugs: Bugs,
+    /// The sequencer ties: a grant takes its predecessor's time when the floor is not above it, so versions granted in one
+    /// tick share a time, which V11 allows (never at N = 1).
+    pub ties: bool,
     pub max_actions: u64,
     /// Actions drawn after the last submission, before the run heals.
     pub tail: u64,
@@ -104,7 +107,7 @@ pub struct Config {
 impl Config {
     pub fn new(shards: u32, seed: u64) -> Self {
         Self {
-            shards: shards.max(1), seed, shape: Shape::default(), batch: 4, faults: Faults::NONE, splits: 0, bugs: Bugs::NONE,
+            shards: shards.max(1), seed, shape: Shape::default(), batch: 4, faults: Faults::NONE, splits: 0, bugs: Bugs::NONE, ties: false,
             max_actions: 20_000, tail: TAIL,
         }
     }
@@ -119,6 +122,11 @@ impl Config {
 
     pub fn with_bugs(self, bugs: Bugs) -> Self {
         Self { bugs, ..self }
+    }
+
+    /// A run whose sequencer emits ties: equal times at consecutive versions (V11). Inert at N = 1.
+    pub fn with_ties(self) -> Self {
+        Self { ties: self.shards > 1, ..self }
     }
 
     pub fn with_shape(self, shape: Shape) -> Self {
@@ -454,8 +462,14 @@ impl Harness {
         let first = Version(self.next_version().0 + ahead);
         let floor = self.now as i64 * 1_000 + 1;
         let mut times = Vec::with_capacity(count as usize);
-        for _ in 0..count {
-            let time = if self.config.bugs.flat_times { floor } else { (self.home.time + 1).max(floor) };
+        for offset in 0..count {
+            let time = if self.config.bugs.regress_times && (first.0 + offset) % 3 == 0 {
+                self.home.time.saturating_sub(1)
+            } else if self.config.ties {
+                self.home.time.max(floor)
+            } else {
+                (self.home.time + 1).max(floor)
+            };
             self.home.time = time;
             times.push(time);
         }

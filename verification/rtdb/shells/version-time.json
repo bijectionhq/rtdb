@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a record's system time may tie the head's, never fall below it": "\\|\\|\\s*\\(head\\.basis\\.position\\(\\)\\s*>\\s*0\\s*&&\\s*receipt\\.system_time\\s*<\\s*head\\.system_time\\)"
+      },
+      "forbid": {
+        "no replay check requires a record's time to rise strictly above the head's": "receipt\\.system_time\\s*<=\\s*head\\.system_time"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter/frame.rs"
+      ],
+      "require": {
+        "a submit frame's time may tie its predecessor's, never fall below it": "\\|\\|\\s*previous\\.is_some_and\\(\\|last\\|\\s*time\\.0\\s*<\\s*last\\)",
+        "a refused frame's time is the one the clock assigns or its predecessor's tie": "if\\s+expected\\s*!=\\s*Ok\\(time\\.0\\)\\s*&&\\s*previous\\s*!=\\s*Some\\(time\\.0\\)\\s*\\{"
+      },
+      "forbid": {
+        "no decoder requires a frame's time to advance strictly past its predecessor's": "system_time::advances\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/batch_times.rs"
+      ],
+      "require": {
+        "a time resolves to the last position whose batch time is at or below it": "if\\s+resident_recorded_time\\(head,\\s*storage,\\s*middle\\)\\.await\\?\\.is_none_or\\(\\|recorded\\|\\s*recorded\\s*<=\\s*time\\)\\s*\\{\\s*low\\s*=\\s*middle;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "a feed window over a version that records its position is a window over positions": "Some\\(position\\)\\s*=>\\s*position\\s*<=\\s*after\\s*\\|\\|\\s*position\\s*>\\s*through,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/model/laws.rs"
+      ],
+      "require": {
+        "the model's V11 refuses a time that falls with its version and no other": "if\\s+high_time\\s*<\\s*low_time\\s*\\{",
+        "the model's time lookup answers the last version at or below the time": "timed\\[\\.\\.timed\\.partition_point\\(\\|&\\(_,\\s*at\\)\\|\\s*at\\s*<=\\s*time\\)\\]\\.last\\(\\)"
+      }
+    }
+  ]
+}

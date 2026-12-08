@@ -1,10 +1,11 @@
 //! The laws a sharded history keeps (SHARD-v1 §2, §3, §4), checked from the [`History`] alone.
 //!
-//! - **V1** versions are unique, strictly increase along every stream, and `t` strictly increases with `v`.
+//! - **V1** versions are unique and strictly increase along every stream.
 //! - **V2** strict serializability: a transaction acknowledged before another was submitted has the lower version.
 //! - **V3** at its version, each transaction's place is owned by the shard whose stream holds it.
 //! - **V4** an acknowledged transaction is in its stream at the version it was answered with.
 //! - **V5** completeness: a fresh read at `v` sees exactly the history through `v`; nothing at or below `v` lands later.
+//! - **V11** (SHARD-v2 §6) `t` is non-decreasing in `v`, ties are ordered by `v`, and time-to-version answers the last version with `t ≤ x`.
 //! - **V9** no frame is appended under a shard epoch or home epoch that is not current.
 //! - **L-Serial** every live shard's applied state, and every answer, is the serial fold of the log in version order.
 
@@ -45,6 +46,7 @@ pub type Checked = Result<(), Violation>;
 /// Every law, in the order a failure is easiest to read.
 pub fn check(history: &History) -> Checked {
     v1_one_line(history)?;
+    v11_time(history)?;
     v9_epochs(history)?;
     v3_one_owner(history)?;
     v4_commit_point(history)?;
@@ -94,11 +96,10 @@ pub fn placement(log: &[LogRecord]) -> Result<Placement, Violation> {
     Ok(placement)
 }
 
-/// V1: unique versions, strictly increasing along each stream in log order, and strictly increasing times.
+/// V1: unique versions, strictly increasing along each stream in log order.
 pub fn v1_one_line(history: &History) -> Checked {
     let mut seen = BTreeMap::new();
     let mut streams: BTreeMap<ShardId, Version> = BTreeMap::new();
-    let mut timed = Vec::new();
     for record in &history.log {
         let at = version(record)?;
         if let Some(other) = seen.insert(at, record.lsn) {
@@ -113,15 +114,61 @@ pub fn v1_one_line(history: &History) -> Checked {
             }
         }
         streams.insert(stream, at);
-        if let Body::Tx { time, .. } = record.body { timed.push((at, time)); }
+    }
+    Ok(())
+}
+
+/// The transactions' `(version, time)` in version order: V11 orders ties by version.
+fn timed(history: &History) -> Result<Vec<(Version, i64)>, Violation> {
+    let mut timed = Vec::new();
+    for record in &history.log {
+        if let Body::Tx { time, .. } = record.body { timed.push((version(record)?, time)); }
     }
     timed.sort_by_key(|(at, _)| *at);
+    Ok(timed)
+}
+
+/// V11 time-to-version: the last version of `timed` (in version order, times non-decreasing) whose time is at or below
+/// `time`, `None` below the first.
+pub fn version_at_time(timed: &[(Version, i64)], time: i64) -> Option<Version> {
+    timed[..timed.partition_point(|&(_, at)| at <= time)].last().map(|&(at, _)| at)
+}
+
+/// V11 feed resume by time: the versions a feed that last saw `time` delivers next, those above the last version with
+/// `t <= time`.
+pub fn resume_after_time(timed: &[(Version, i64)], time: i64) -> Vec<Version> {
+    timed[timed.partition_point(|&(_, at)| at <= time)..].iter().map(|&(at, _)| at).collect()
+}
+
+/// V11 (SHARD-v2 §6): `t` is non-decreasing in `v`, so equal times at consecutive versions are lawful and ordered by
+/// `v`; a time lookup answers the last version with `t <= x`; and a feed resumed by any time delivers exactly the
+/// versions above that answer, so no version repeats or is skipped across a tie.
+pub fn v11_time(history: &History) -> Checked {
+    let timed = timed(history)?;
     for pair in timed.windows(2) {
         let [(low, low_time), (high, high_time)] = pair else { continue };
-        if high_time <= low_time {
-            return Err(Violation::new("V1", format!(
+        if high_time < low_time {
+            return Err(Violation::new("V11", format!(
                 "version {} has time {} after version {} at time {}", high.0, high_time, low.0, low_time,
             )));
+        }
+    }
+    for &(_, time) in &timed {
+        for probe in [time.saturating_sub(1), time, time.saturating_add(1)] {
+            let expected = timed.iter().filter(|&&(_, at)| at <= probe).map(|&(at, _)| at).max();
+            let found = version_at_time(&timed, probe);
+            if found != expected {
+                return Err(Violation::new("V11", format!(
+                    "time {probe} resolves to version {:?}, not the last version at or below it, {:?}", found.map(|at| at.0), expected.map(|at| at.0),
+                )));
+            }
+            let resumed = resume_after_time(&timed, probe);
+            let above: Vec<Version> = timed.iter().map(|&(at, _)| at).filter(|&at| expected.is_none_or(|last| at > last)).collect();
+            if resumed != above {
+                return Err(Violation::new("V11", format!(
+                    "a feed resumed at time {probe} delivers {} versions, not the {} above {:?}", resumed.len(), above.len(), expected.map(|at| at.0),
+                )));
+            }
         }
     }
     Ok(())

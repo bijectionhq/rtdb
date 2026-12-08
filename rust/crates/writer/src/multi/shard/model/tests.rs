@@ -158,21 +158,70 @@ fn mutation_control_v2_granting_before_arrival_is_caught() {
 }
 
 #[test]
-fn mutation_control_v1_times_that_do_not_rise_with_versions_are_caught() {
-    let bugs = Bugs { flat_times: true, ..Bugs::NONE };
-    assert!(some_seed_breaks(laws::v1_one_line, |seed| Config::new(1, seed).with_bugs(bugs), 8));
-    assert!(some_seed_breaks(laws::v1_one_line, |seed| Config::new(4, seed).with_bugs(bugs), 8));
+fn mutation_control_v11_times_that_fall_with_versions_are_caught() {
+    let bugs = Bugs { regress_times: true, ..Bugs::NONE };
+    assert!(some_seed_breaks(laws::v11_time, |seed| Config::new(1, seed).with_bugs(bugs), 8));
+    assert!(some_seed_breaks(laws::v11_time, |seed| Config::new(4, seed).with_bugs(bugs), 8));
+}
+
+#[test]
+fn v11_a_sequencer_that_ties_breaks_no_law_and_some_run_holds_equal_times_at_consecutive_versions() {
+    let tied = (1..=16).any(|seed| {
+        let run = harness::run(&Config::new(4, seed).with_ties());
+        checked(&run, &format!("ties, N = 4, seed {seed}"));
+        let times: Vec<i64> = run.history.log.iter().filter_map(|record| match record.body {
+            Body::Tx { time, .. } => Some(time),
+            _ => None,
+        }).collect();
+        let mut sorted = times.clone();
+        sorted.sort_unstable();
+        sorted.windows(2).any(|pair| pair[0] == pair[1])
+    });
+    assert!(tied, "the tie mode emits equal times at consecutive versions");
+}
+
+#[test]
+fn v11_ties_at_n1_are_inert() {
+    let plain = harness::run(&Config::new(1, 3));
+    let tied = harness::run(&Config::new(1, 3).with_ties());
+    assert_eq!(plain.plan, tied.plan, "ties draw nothing at N = 1");
+    assert_eq!(plain.history.log.len(), tied.history.log.len());
+}
+
+#[test]
+fn v11_time_lookup_answers_the_last_version_at_or_below_and_a_feed_resumes_above_it() {
+    let timed = [(Version(1), 10), (Version(2), 20), (Version(3), 20), (Version(4), 20), (Version(5), 30)];
+    assert_eq!(laws::version_at_time(&timed, 9), None);
+    assert_eq!(laws::version_at_time(&timed, 10), Some(Version(1)));
+    assert_eq!(laws::version_at_time(&timed, 19), Some(Version(1)));
+    assert_eq!(laws::version_at_time(&timed, 20), Some(Version(4)), "a tie answers its last version, not its first");
+    assert_eq!(laws::version_at_time(&timed, 29), Some(Version(4)));
+    assert_eq!(laws::version_at_time(&timed, 31), Some(Version(5)));
+    assert_eq!(laws::resume_after_time(&timed, 20), vec![Version(5)], "a feed that saw time 20 saw every version tied at it");
+    assert_eq!(laws::resume_after_time(&timed, 19), vec![Version(2), Version(3), Version(4), Version(5)]);
+    assert_eq!(laws::resume_after_time(&timed, 9).len(), 5);
+}
+
+#[test]
+fn v11_accepts_ties_and_refuses_a_fall() {
+    let history = |times: [i64; 3]| History {
+        log: times.iter().enumerate().map(|(index, &time)| frame(index as u64 + 1, index as u64 + 1, 1, time)).collect(),
+        ..History::default()
+    };
+    laws::v11_time(&history([10, 10, 10])).expect("equal times at consecutive versions are lawful");
+    laws::v1_one_line(&history([10, 10, 10])).expect("V1 no longer binds time");
+    assert_eq!(laws::v11_time(&history([10, 11, 10])).unwrap_err().law, "V11", "a time may not fall with its version");
 }
 
 #[test]
 fn a_failing_plan_shrinks_and_still_fails() {
     let shape = Shape { transactions: 6, ..Shape::default() };
-    let config = Config::new(2, 11).with_shape(shape).with_tail(8).with_bugs(Bugs { flat_times: true, ..Bugs::NONE });
+    let config = Config::new(2, 11).with_shape(shape).with_tail(8).with_bugs(Bugs { regress_times: true, ..Bugs::NONE });
     let failing = harness::run(&config);
-    let (violation, reduced) = harness::shrink(&config, &failing).expect("flat times break V1");
-    assert_eq!(violation.law, "V1");
+    let (violation, reduced) = harness::shrink(&config, &failing).expect("falling times break V11");
+    assert_eq!(violation.law, "V11");
     assert!(reduced.len() <= failing.plan.len());
-    assert_eq!(harness::replay(&config, &reduced).check().unwrap_err().law, "V1", "the shrunk plan still breaks V1");
+    assert_eq!(harness::replay(&config, &reduced).check().unwrap_err().law, "V11", "the shrunk plan still breaks V11");
 }
 
 #[test]
