@@ -1782,6 +1782,83 @@ class ShellTests(unittest.TestCase):
             "request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false,",
             ("request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: true,",))
 
+    def test_a_replay_follows_an_adopted_reference_restricted_to_the_moved_places(self):
+        shell = "adopted-replay"
+        law0 = "a replay follows the Adopted reference over its log positions, the giver's frames at or below the Place"
+        law1 = 'a replay of an Adopted skips a frame the opened root or the moving cut already holds'
+        law2 = "a replay of an Adopted restricts each frame to the scope's own shard by the placement map at the fold"
+        law3 = "a merge's Adopted drops the giver's entry from the root of roots and keeps every other"
+        law4 = "a merge re-admits the root the root of roots lists under the giver and the digest, refused otherwise, at the Adopted's version"
+        law5 = 'the Adopted arm folds only on a multiplexed log and only above the opened root'
+        law6 = 'the epoch check is skipped only for a frame the opened root covers'
+        law7 = "a version is rooted iff it is at or below the opened root's frontier"
+        law8 = "the rooted bound is the home root's frontier, else the listed shard root's"
+        law9 = "a shard replay opens with no home root and its listed root's frontier"
+        law10 = 'retaining_places keeps every definition and placement class'
+        law11 = 'retaining_places keeps a Store or erase-scope effect iff Home is owned'
+        law12 = "retaining_places keeps a put iff its row's place is owned"
+        law13 = "retaining_places keeps a delete or erase iff its row's place is owned"
+        law14 = "a Place effect declares its table's class for the effects after it"
+        law15 = "a table's class is the one declared earlier in the transaction, else the head's"
+        law16 = "a home table's row lies at Home, a placed table's at its iid prefix"
+        law17 = "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds"
+        law18 = "apply_tail restricts to the moved places or those the receiver's placement map gives it"
+        law19 = "a shard root's head opens its cut at the root's frontier"
+        law20 = "the merge's re-admission runs only for an unrooted Adopted of a multiplexed scope's own stream"
+        for law, original, replacement in (
+            (law0, 'giver.version(Lsn(at)).filter(|held| *held <= place)',
+             'giver.version(Lsn(at))'),
+            (law1, 'if self.rooted(held) || at.0 <= self.transactions.head().cut().basis.position() {',
+             'if at.0 <= self.transactions.head().cut().basis.position() {'),
+            (law1, 'if self.rooted(held) || at.0 <= self.transactions.head().cut().basis.position() {',
+             'if self.rooted(held) {'),
+            (law2, '|at| placement.owner(at).shard == own',
+             '|_at| true'),
+            (law3, '.filter(|root| root.shard != from)',
+             '.filter(|_root| true)'),
+            (law4, 'root.shard == *from && root.root.digest == *digest',
+             'root.shard == *from'),
+            (law5, 'if self.multiplexed && !self.rooted(frame_version) {\n                    self.fold_adopted(',
+             'if self.multiplexed {\n                    self.fold_adopted('),
+            (law5, 'if self.multiplexed && !self.rooted(frame_version) {\n                    self.fold_adopted(',
+             'if !self.rooted(frame_version) {\n                    self.fold_adopted('),
+            (law6, 'if !self.rooted(coordinates.version(lsn)?) {',
+             'if true {'),
+            (law7, 'self.rooted_through().is_some_and(|through| version.0 <= through)',
+             'self.rooted_through().is_some_and(|through| version.0 < through)'),
+            (law8, '.or(self.shard_frontier.map(|frontier| frontier.0))',
+             ''),
+            (law9, 'state.shard_frontier = listed.as_ref().map(|root| root.frontier);',
+             'state.shard_frontier = None;'),
+            (law10, 'Effect::Meta(_) => true,',
+             'Effect::Meta(_) => owns(Place::Home),'),
+            (law11, 'Effect::CountGroup { .. } | Effect::EraseScope { .. } => owns(Place::Home),',
+             'Effect::CountGroup { .. } | Effect::EraseScope { .. } => true,'),
+            (law12, 'owns(row_place(keys, table, &class(table), &id, Some(cells))?)',
+             'true'),
+            (law13, 'owns(row_place(keys, table, &class(table), id, None)?)',
+             'true'),
+            (law14, 'declared.insert(table.clone(), placement.clone());',
+             'let _ = (table, placement);'),
+            (law15, 'declared.get(table).cloned().unwrap_or_else(|| head.snapshot().placement(table).clone())',
+             'head.snapshot().placement(table).clone()'),
+            (law16, 'if class.is_home() {\n        return Ok(Place::Home);',
+             'if false {\n        return Ok(Place::Home);'),
+            (law17, 'frames.iter().filter(|frame| frame.version > applied)',
+             'frames.iter().filter(|frame| frame.version >= applied)'),
+            (law17, 'log.tail(handoff.giver, frontier, handoff.place)',
+             'log.tail(handoff.giver, Version(0), handoff.place)'),
+            (law18, 'moved.iter().any(|range| range.holds(place)) || placement.owner(place).shard == self.shard',
+             'moved.iter().any(|range| range.holds(place))'),
+            (law19, 'i64::try_from(root.frontier.0)',
+             'i64::try_from(0u64)'),
+            (law20, 'if !self.rooted(version) {\n                let head = self.transactions.head().clone();\n                let listed',
+             'if true {\n                let head = self.transactions.head().clone();\n                let listed'),
+            (law20, '&& let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record\n            && self.folds(entry.coordinates.stream) == Folds::All',
+             '&& let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_park_hand_back_resumes_today_s_writer_as_stream_zero_at_the_last_frame_s_offset(self):
         shell = "multi-replay"
         hand_back = ("a home-scope multiplexed replay hands back the aligned map at the highest version any stream holds, "

@@ -1,0 +1,60 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a replay follows the Adopted reference over its log positions, the giver's frames at or below the Place": "AdoptedTail::Reference\\s*\\{\\s*first,\\s*last\\s*\\}\\s*=>\\s*\\{\\s*if\\s+let\\s+Some\\(giver\\)\\s*=\\s*self\\.streams\\.stream\\(from\\.0\\)\\s*\\{\\s*for\\s+at\\s+in\\s+\\*first\\.\\.=\\*last\\s*\\{\\s*let\\s+Some\\(held\\)\\s*=\\s*giver\\.version\\(Lsn\\(at\\)\\)\\.filter\\(\\|held\\|\\s*\\*held\\s*<=\\s*place\\)\\s*else\\s*\\{\\s*continue\\s*\\};",
+        "a replay of an Adopted skips a frame the opened root or the moving cut already holds": "for\\s+\\(held,\\s*at,\\s*record\\)\\s+in\\s+frames\\s*\\{\\s*if\\s+self\\.rooted\\(held\\)\\s*\\|\\|\\s*at\\.0\\s*<=\\s*self\\.transactions\\.head\\(\\)\\.cut\\(\\)\\.basis\\.position\\(\\)\\s*\\{\\s*continue;\\s*\\}",
+        "a merge's Adopted drops the giver's entry from the root of roots and keeps every other": "let\\s+roots\\s*=\\s*head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.iter\\(\\)\\.filter\\(\\|root\\|\\s*root\\.shard\\s*!=\\s*from\\)\\.cloned\\(\\)\\.collect\\(\\);",
+        "a merge re-admits the root the root of roots lists under the giver and the digest, refused otherwise, at the Adopted's version": "let\\s+listed\\s*=\\s*head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.iter\\(\\)\\.find\\(\\|root\\|\\s*root\\.shard\\s*==\\s*\\*from\\s*&&\\s*root\\.root\\.digest\\s*==\\s*\\*digest\\)\\.cloned\\(\\)\\s*\\.ok_or_else\\(\\|\\|\\s*invalid\\(\"An Adopted names a merged shard's root the root of roots does not list\"\\)\\)\\?;\\s*let\\s+giver\\s*=\\s*head\\.shard_root_head\\(&listed\\)\\.await\\?;\\s*let\\s+readmitted\\s*=\\s*head\\.readmitted\\(version,\\s*&giver\\)\\.await\\?;",
+        "the merge's re-admission runs only for an unrooted Adopted of a multiplexed scope's own stream": "if\\s+self\\.multiplexed\\s*&&\\s*let\\s+Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*from,\\s*root:\\s*Some\\(digest\\),\\s*\\.\\.\\s*\\}\\)\\s*=\\s*&entry\\.record\\s*&&\\s*self\\.folds\\(entry\\.coordinates\\.stream\\)\\s*==\\s*Folds::All\\s*\\{\\s*let\\s+version\\s*=\\s*self\\.version_of\\(lsn,\\s*entry\\)\\?;\\s*if\\s*!self\\.rooted\\(version\\)\\s*\\{",
+        "the Adopted arm folds only on a multiplexed log and only above the opened root": "Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*place,\\s*from,\\s*root,\\s*tail\\s*\\}\\)\\s*=>\\s*\\{\\s*if\\s+self\\.multiplexed\\s*&&\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*self\\.fold_adopted\\(Version\\(\\*place\\),\\s*\\*from,\\s*root\\.is_some\\(\\),\\s*tail\\)\\?;",
+        "the epoch check is skipped only for a frame the opened root covers": "if\\s*!self\\.rooted\\(coordinates\\.version\\(lsn\\)\\?\\)\\s*\\{\\s*check_epochs\\(self\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\),\\s*entry\\.epoch,\\s*lsn,\\s*coordinates\\)\\?;\\s*\\}",
+        "a version is rooted iff it is at or below the opened root's frontier": "fn\\s+rooted\\(&self,\\s*version:\\s*Version\\)\\s*->\\s*bool\\s*\\{\\s*self\\.rooted_through\\(\\)\\.is_some_and\\(\\|through\\|\\s*version\\.0\\s*<=\\s*through\\)\\s*\\}",
+        "the rooted bound is the home root's frontier, else the listed shard root's": "self\\.root\\.as_ref\\(\\)\\.map\\(\\|root\\|\\s*root\\.root_publish\\.frontier\\.0\\)\\.or\\(self\\.shard_frontier\\.map\\(\\|frontier\\|\\s*frontier\\.0\\)\\)",
+        "a shard replay opens with no home root and its listed root's frontier": "let\\s+mut\\s+state\\s*=\\s*Self::over\\(head,\\s*catalogs,\\s*receipt_retention,\\s*floor,\\s*None\\)\\s*\\.map_err\\(\\|error\\|\\s*ReplayError::failed\\(error,\\s*None\\)\\)\\?;\\s*state\\.shard_frontier\\s*=\\s*listed\\.as_ref\\(\\)\\.map\\(\\|root\\|\\s*root\\.frontier\\);\\s*state\\.read_multiplexed\\(FoldScope::Shard\\(shard\\)\\);",
+        "a replay of an Adopted restricts each frame to the scope's own shard by the placement map at the fold": "let\\s+own\\s*=\\s*match\\s+self\\.scope\\s*\\{\\s*FoldScope::Home\\s*=>\\s*ShardId::HOME,\\s*FoldScope::Shard\\(shard\\)\\s*=>\\s*shard,\\s*\\};\\s*let\\s+mut\\s+frames\\s*=\\s*Vec::new\\(\\);[\\s\\S]*?let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places\\(&head,\\s*\\|at\\|\\s*placement\\.owner\\(at\\)\\.shard\\s*==\\s*own\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "retaining_places keeps every definition and placement class": "Effect::Meta\\(_\\)\\s*=>\\s*true,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*true,",
+        "retaining_places keeps a Store or erase-scope effect iff Home is owned": "Effect::CountGroup\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::EraseScope\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*owns\\(Place::Home\\),",
+        "retaining_places keeps a put iff its row's place is owned": "Effect::Put\\s*\\{\\s*table,\\s*cells,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{[^}]*owns\\(row_place\\(keys,\\s*table,\\s*&class\\(table\\),\\s*&id,\\s*Some\\(cells\\)\\)\\?\\)\\s*\\}",
+        "retaining_places keeps a delete or erase iff its row's place is owned": "Effect::Delete\\s*\\{\\s*table,\\s*id,\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Erase\\s*\\{\\s*table,\\s*id\\s*\\}\\s*\\|\\s*Effect::EraseVersions\\s*\\{\\s*table,\\s*id,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*owns\\(row_place\\(keys,\\s*table,\\s*&class\\(table\\),\\s*id,\\s*None\\)\\?\\)\\s*\\}",
+        "a Place effect declares its table's class for the effects after it": "let\\s+keep\\s*=\\s*match\\s+effect\\s*\\{[\\s\\S]*?if\\s+keep\\s*\\{\\s*effects\\.push\\(effect\\.clone\\(\\)\\);\\s*\\}\\s*if\\s+let\\s+Effect::Place\\s*\\{\\s*table,\\s*placement\\s*\\}\\s*=\\s*effect\\s*\\{\\s*declared\\.insert\\(table\\.clone\\(\\),\\s*placement\\.clone\\(\\)\\);",
+        "a table's class is the one declared earlier in the transaction, else the head's": "declared\\.get\\(table\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*head\\.snapshot\\(\\)\\.placement\\(table\\)\\.clone\\(\\)\\)",
+        "a home table's row lies at Home, a placed table's at its iid prefix": "if\\s+class\\.is_home\\(\\)\\s*\\{\\s*return\\s+Ok\\(Place::Home\\);\\s*\\}\\s*let\\s+iid\\s*=\\s*rtdb_fold_persisted::live::row_iid\\(keys,\\s*table,\\s*class,\\s*id,\\s*cells\\)\\?;\\s*let\\s+mut\\s+place\\s*=\\s*\\[0;\\s*4\\];\\s*place\\.copy_from_slice\\(&iid\\.0\\[\\.\\.4\\]\\);\\s*Ok\\(Place::At\\(place\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/topology.rs"
+      ],
+      "require": {
+        "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds": "let\\s+frames\\s*=\\s*log\\.tail\\(handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+applied\\s*=\\s*receiver\\.applied_through\\(\\);\\s*let\\s+unapplied:\\s*Vec<CommittedFrame>\\s*=\\s*frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*applied\\)\\.cloned\\(\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+      ],
+      "require": {
+        "apply_tail restricts to the moved places or those the receiver's placement map gives it": "let\\s+owns\\s*=\\s*\\|place:\\s*Place\\|\\s*moved\\.iter\\(\\)\\.any\\(\\|range\\|\\s*range\\.holds\\(place\\)\\)\\s*\\|\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*self\\.shard;\\s*let\\s+record\\s*=\\s*TransactionRecord::Tx\\(tx\\.retaining_places\\(&head,\\s*owns\\)\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "a shard root's head opens its cut at the root's frontier": "let\\s+tx_id\\s*=\\s*i64::try_from\\(root\\.frontier\\.0\\)\\.map\\(TxId\\)[\\s\\S]{0,200}?let\\s+flushed\\s*=\\s*TransactionKey\\s*\\{\\s*tx_id,"
+      }
+    }
+  ]
+}
