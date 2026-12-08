@@ -47,6 +47,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, coord::Ve
 use tokio::sync::{Notify, oneshot, watch};
 
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
+use super::control::is_control_frame;
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame};
 use super::port::{
     Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, ShardFrame, ShardGrant, ShardPort, SlotAsk,
@@ -450,14 +451,6 @@ pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
         coordinates: FrameCoordinates::default(),
     };
     rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
-}
-
-/// Whether a frame of `record` and `sections` on home's log is one of home's control frames, which the trim ledger
-/// counts and never refuses ([`super::TrimLedger::control_appended`]): a shard record, or one that ships to the shards.
-/// The count at the append ([`Home::count_appended`]) and the trim gate's reading of a batch ([`super::flush::is_control_batch`])
-/// are this one definition.
-pub(super) fn is_control_frame(record: &Record, sections: &rtdb_history::Entry) -> bool {
-    matches!(record, Record::Shard(_)) || ships_to_shards(record, sections)
 }
 
 impl Home {

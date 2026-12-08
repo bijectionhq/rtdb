@@ -1985,9 +1985,6 @@ class ShellTests(unittest.TestCase):
             (": home appends it on the participant's behalf and counts it as its own",
              "if behalf[*index] { ShardId::HOME } else { accepted[*index].0.shard };",
              "if false { ShardId::HOME } else { accepted[*index].0.shard };"),
-            (": one definition of a control frame, a shard record or one that ships to the shards",
-             "-> bool {\n    matches!(record, Record::Shard(_)) || ships_to_shards(record, sections)\n}",
-             "-> bool {\n    matches!(record, Record::Shard(ShardRecord::Settle { .. })) || ships_to_shards(record, sections)\n}"),
             (": the append counts a frame control by that definition",
              "let control = shard == ShardId::HOME && is_control_frame(record, sections);",
              "let control = shard == ShardId::HOME && ships_to_shards(record, sections);"),
@@ -2032,6 +2029,32 @@ class ShellTests(unittest.TestCase):
             ("held == 0 || ", ""),
         ):
             self.check_rejected_replacements("stage-one-trim", law, original, (replacement,))
+
+    def test_a_control_frame_is_classified_by_its_content_never_by_its_shape(self):
+        shell = "home-trim"
+        law = "a control frame is classified by its content, never by its shape"
+        wildcard = law + ": no wildcard arm in the classification"
+        for suffix, original, replacement in (
+            (": every record variant is named, a beacon by its sections and every shard record control",
+             "        Record::Beacon => sections_are_control(record, sections),\n", "        Record::Beacon => true,\n"),
+            (": every record variant is named, a beacon by its sections and every shard record control",
+             "        Record::Beacon => sections_are_control(record, sections),\n", "        Record::Beacon => sections.is_empty(),\n"),
+            (": every record variant is named, a beacon by its sections and every shard record control",
+             "            | ShardRecord::Place { .. } | ShardRecord::Adopted { .. }", "            | ShardRecord::Adopted { .. }"),
+            (": a section family is control, by content, or unnamed and data", "        None => false,\n", "        None => true,\n"),
+            (": a section family is control, by content, or unnamed and data",
+             "Some(SectionClass::ByContent) => ships_to_shards(record, sections),", "Some(SectionClass::ByContent) => false,"),
+            (": a transaction batch is the one family classified by content",
+             "(TxBatch::NAME, SectionClass::ByContent),", "(TxBatch::NAME, SectionClass::Control),"),
+            (": every family the index folds is classified",
+             "assert!(section_class(family).is_some()", "assert!(true || section_class(family).is_some()"),
+        ):
+            self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
+        for original, replacement in (
+            ("            | ShardRecord::VersionLease { .. },\n        ) => true,\n", "            | ShardRecord::VersionLease { .. },\n        ) => true,\n        _ => false,\n"),
+            ("        None => false,\n", "        None => false,\n        _ => true,\n"),
+        ):
+            self.check_forbidden_replacements(shell, wildcard, original, (replacement,))
 
     def test_home_s_data_batches_pass_the_cap_and_the_fit_check(self):
         self.check_forbidden_replacements(
@@ -2141,7 +2164,7 @@ class ShellTests(unittest.TestCase):
             ("home's control frames are the frames the ledger counts as control, and a batch with one data frame is a data batch",
              "batch.shard == ShardId::HOME && batch.frames", "batch.frames"),
             ("home's control frames are the frames the ledger counts as control, and a batch with one data frame is a data batch",
-             "super::home::is_control_frame(&frame.record", "super::home::ships_to_shards(&frame.record"),
+             "super::control::is_control_frame(&frame.record", "super::home::ships_to_shards(&frame.record"),
             ("no shard batch is admitted inside a flush round: every writer is at rest before the round's first root",
              "        self.rest().await?;\n        for shard in due.into_iter()", "        for shard in due.into_iter()"),
             ("no shard batch is admitted inside a flush round: the round's trim follows its roots before any lane resumes",

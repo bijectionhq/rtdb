@@ -25,6 +25,7 @@
 
 mod catalog_flush;
 mod claims;
+mod control;
 mod exact;
 mod flush;
 mod fork;

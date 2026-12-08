@@ -183,6 +183,9 @@ impl IndexHead {
         TableDefinitions::NAME,
         ScopedHoldEdit::NAME,
     ];
+    /// The section families the index folds from a log entry.
+    pub fn families() -> &'static [&'static str] { Self::FAMILIES }
+
     const SNAPSHOTS: &[&str] = &[
         <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT,
         HeadWitness::NAME,

@@ -79,8 +79,7 @@
       ],
       "require": {
         "a participant's ending is a control frame counted at home, never a shard batch admitted to U: home appends it on the participant's behalf and counts it as its own": "let shard = if behalf\\[\\*index\\] \\{ ShardId::HOME \\} else \\{ accepted\\[\\*index\\]\\.0\\.shard \\};",
-        "a participant's ending is a control frame counted at home, never a shard batch admitted to U: the append counts a frame control by that definition": "let control = shard == ShardId::HOME && is_control_frame\\(record, sections\\);",
-        "a participant's ending is a control frame counted at home, never a shard batch admitted to U: one definition of a control frame, a shard record or one that ships to the shards": "pub\\(super\\) fn is_control_frame\\(record: &Record, sections: &rtdb_history::Entry\\) -> bool \\{\\s*matches!\\(record, Record::Shard\\(_\\)\\) \\|\\| ships_to_shards\\(record, sections\\)\\s*\\}"
+        "a participant's ending is a control frame counted at home, never a shard batch admitted to U: the append counts a frame control by that definition": "let control = shard == ShardId::HOME && is_control_frame\\(record, sections\\);"
       }
     },
     {
@@ -114,6 +113,20 @@
       ],
       "require": {
         "the gate stays closed while the log is above 2U: a lane asks the round after a batch that left the gate closed": "if !trim\\.must_flush\\(\\)\\.is_empty\\(\\) \\|\\| trim\\.closed\\(\\) \\{\\s*due\\.notify_one\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/control.rs"
+      ],
+      "require": {
+        "a control frame is classified by its content, never by its shape: every record variant is named, a beacon by its sections and every shard record control": "match record \\{\\s*Record::Beacon => sections_are_control\\(record, sections\\),\\s*Record::Shard\\(\\s*ShardRecord::Slot \\{ \\.\\. \\} \\| ShardRecord::Settle \\{ \\.\\. \\} \\| ShardRecord::Apply \\{ \\.\\. \\} \\| ShardRecord::Void \\{ \\.\\. \\}\\s*\\| ShardRecord::Place \\{ \\.\\. \\} \\| ShardRecord::Adopted \\{ \\.\\. \\} \\| ShardRecord::Prepare \\{ \\.\\. \\} \\| ShardRecord::Stream \\{ \\.\\. \\}\\s*\\| ShardRecord::VersionLease \\{ \\.\\. \\},?\\s*\\) => true,\\s*\\}",
+        "a control frame is classified by its content, never by its shape: a section family is control, by content, or unnamed and data": "Some\\(SectionClass::Control\\) => true,\\s*Some\\(SectionClass::ByContent\\) => ships_to_shards\\(record, sections\\),\\s*None => false,",
+        "a control frame is classified by its content, never by its shape: a transaction batch is the one family classified by content": "\\(TxBatch::NAME, SectionClass::ByContent\\),\\s*\\];",
+        "a control frame is classified by its content, never by its shape: every family the index folds is classified": "for family in rtdb_fold_persisted::history::IndexHead::families\\(\\) \\{\\s*assert!\\(section_class\\(family\\)\\.is_some\\(\\)"
+      },
+      "forbid": {
+        "a control frame is classified by its content, never by its shape: no wildcard arm in the classification": "fn (?:is_control_frame|sections_are_control)\\(\\S[^\\n]*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?(?:^|\\s)_ =>"
       }
     }
   ]

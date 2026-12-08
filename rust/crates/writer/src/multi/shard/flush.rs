@@ -353,10 +353,10 @@ pub const FRAME_OVERHEAD_MAX_BYTES: u64 = rtdb_log::frame_header::FRAME_OVERHEAD
 pub const MAX_FRAMES_PER_BATCH: u64 = MAX_GROUP_FRAMES;
 
 /// Whether `batch` is made of home's control frames alone: its shard is home and every frame is one of the control
-/// frames the ledger counts at their append ([`super::home::is_control_frame`]). A batch with one data frame is a data
+/// frames the ledger counts at their append ([`super::control::is_control_frame`]). A batch with one data frame is a data
 /// batch, checked like any shard's.
 pub(super) fn is_control_batch(batch: &FrameBatch) -> bool {
-    batch.shard == ShardId::HOME && batch.frames.iter().all(|frame| super::home::is_control_frame(&frame.record, &frame.sections))
+    batch.shard == ShardId::HOME && batch.frames.iter().all(|frame| super::control::is_control_frame(&frame.record, &frame.sections))
 }
 
 /// The bytes a batch counts in the ledger: its frames' ([`frame_bytes`]).
