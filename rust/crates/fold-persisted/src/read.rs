@@ -25,7 +25,7 @@ use crate::snapshot::{Snapshot, history_window};
 use crate::live::StagedWrite;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::TimedCut as Cut;
-use crate::meta::{BranchTable, FoldMeta};
+use crate::{history::DbHead, meta::BranchTable};
 use crate::history::UNIT_UNREADABLE;
 use rtdb_fold_core::erasure::{LineageErasures, MissingPage};
 
@@ -43,7 +43,7 @@ pub struct FeedBound {
 #[derive(Clone, Copy)]
 pub struct Suffix<'a> {
     pub writes: &'a [Arc<StagedWrite>],
-    pub meta: &'a Arc<FoldMeta>,
+    pub meta: &'a Arc<DbHead>,
 }
 
 /// One read of a database at a cut, under every filter of the read law.
@@ -167,7 +167,7 @@ impl Read {
         Ok(Self { head: HeadState::new(snapshot, catalog, meta), cut })
     }
 
-    pub fn meta(&self) -> &Arc<FoldMeta> { &self.head.meta }
+    pub fn meta(&self) -> &Arc<DbHead> { &self.head.meta }
 
     /// The tables live at the cut, with their definitions then.
     pub fn definitions(&self) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
@@ -234,7 +234,7 @@ pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
         rtdb_budget::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), store, snapshot.lineage_keys().object_names().clone(),
         crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
     );
-    let root = HeadState::new(snapshot, Arc::new(catalog), Arc::new(FoldMeta::new([0; 16])));
+    let root = HeadState::new(snapshot, Arc::new(catalog), Arc::new(DbHead::genesis([0; 16])));
     read(&root, None, root.cut()).expect("a bare snapshot has no floor to refuse")
 }
 
@@ -253,7 +253,7 @@ mod tests {
 
     fn head() -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        HeadState::empty(DatabaseId([7; 32]), FoldMeta::new([7; 16]), &store,
+        HeadState::empty(DatabaseId([7; 32]), DbHead::genesis([7; 16]), &store,
             PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_keys::memory::lineage_keys())
     }
 
@@ -285,7 +285,7 @@ mod tests {
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         let old = BranchTable { generation: 1, ..BranchTable::default() };
         let altered = BranchTable { generation: 2, ..BranchTable::default() };
-        let meta = FoldMeta::new([7; 16]).advance(timed(1, 100))?
+        let meta = DbHead::genesis([7; 16]).advance(timed(1, 100))?
             .apply(FoldMetaEffect::Define { table: docs(), definition: old.clone() })?
             .advance(timed(2, 300))?
             .apply(FoldMetaEffect::Define { table: docs(), definition: altered.clone() })?;

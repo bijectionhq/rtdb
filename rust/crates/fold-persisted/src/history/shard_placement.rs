@@ -457,8 +457,8 @@ mod tests {
 
     #[test]
     fn fold_metadata_encodes_no_placement_until_a_place_folds_and_round_trips_one() {
-        use crate::meta::{FoldMeta, FoldMetaEffect};
-        let meta = FoldMeta::new([1; 16]);
+        use crate::{history::DbHead, meta::FoldMetaEffect};
+        let meta = DbHead::genesis([1; 16]);
         let mut bytes = Vec::new();
         ciborium::into_writer(&meta, &mut bytes).unwrap();
         let wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
@@ -467,7 +467,7 @@ mod tests {
         let placed = meta.apply(FoldMetaEffect::PlaceShard { places: vec![prefixes(1, Some(9))], shard: 1, epoch: 1, at: 4 }).unwrap();
         bytes.clear();
         ciborium::into_writer(&placed, &mut bytes).unwrap();
-        let decoded: FoldMeta = ciborium::from_reader(bytes.as_slice()).unwrap();
+        let decoded: DbHead = ciborium::from_reader(bytes.as_slice()).unwrap();
         assert_eq!(decoded.shard_placement(), placed.shard_placement());
         assert_eq!(decoded.shard_placement().owner(at(3)), Owner { shard: ShardId(1), epoch: Some(1) });
     }
@@ -498,8 +498,8 @@ mod tests {
 
     #[test]
     fn fold_metadata_without_stage_2_encodes_no_stream_byte_and_round_trips_one() {
-        use crate::meta::{FoldMeta, FoldMetaEffect};
-        let placed = FoldMeta::new([1; 16])
+        use crate::{history::DbHead, meta::FoldMetaEffect};
+        let placed = DbHead::genesis([1; 16])
             .apply(FoldMetaEffect::PlaceShard { places: vec![prefixes(1, Some(9))], shard: 1, epoch: 1, at: 4 }).unwrap();
         let mut bytes = Vec::new();
         ciborium::into_writer(placed.shard_placement(), &mut bytes).unwrap();
@@ -511,7 +511,7 @@ mod tests {
             .apply(lease_effect(1_000, 2_000)).unwrap();
         bytes.clear();
         ciborium::into_writer(&moved, &mut bytes).unwrap();
-        let decoded: FoldMeta = ciborium::from_reader(bytes.as_slice()).unwrap();
+        let decoded: DbHead = ciborium::from_reader(bytes.as_slice()).unwrap();
         assert_eq!(decoded.shard_placement(), moved.shard_placement());
         assert_eq!(decoded.shard_placement().stream_of(ShardId(1)).unwrap().since, 6);
         assert_eq!(decoded.shard_placement().lease(), Some(VersionLease { through_version: 1_000, through_micros: 2_000 }));

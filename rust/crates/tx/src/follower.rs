@@ -162,7 +162,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_fold_persisted::{
         catalog::{NoSuccessors, PageCache, Successors, roots::{FollowedSuccessors, ForkBatchTime}},
-        meta::{FoldMeta, FoldMetaLimits},
+        history::DbHead, meta::FoldMetaLimits,
     };
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::timestamp::Timestamp;
@@ -172,7 +172,7 @@ mod tests {
 
     struct NoneFollowed;
     impl FollowedSuccessors for NoneFollowed {
-        fn of(&self, _: &FoldMeta) -> Arc<dyn Successors> { Arc::new(NoSuccessors) }
+        fn of(&self, _: &DbHead) -> Arc<dyn Successors> { Arc::new(NoSuccessors) }
     }
 
     struct BatchTimes;

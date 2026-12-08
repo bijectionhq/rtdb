@@ -544,7 +544,7 @@ pub fn basis_for_window(basis: TemporalBasis, exclusive_cap: Timestamp) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meta::FoldMeta;
+    use crate::history::DbHead;
     use crate::catalog::PageCache;
     use rtdb_budget::kernel::DatabaseId;
     use rtdb_store::memory::MemoryStore;
@@ -555,7 +555,7 @@ mod tests {
         let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
             DatabaseId([7; 32]),
-            FoldMeta::new([7; 16]),
+            DbHead::genesis([7; 16]),
             &store,
             PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
             Default::default(),

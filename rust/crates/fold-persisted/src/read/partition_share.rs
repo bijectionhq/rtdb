@@ -79,13 +79,13 @@ impl PartitionShare {
 mod tests {
     use rtdb_format::log_record::shard::PlaceRange;
 
-    use crate::meta::FoldMeta;
+    use crate::history::DbHead;
     use crate::history::place_effect;
 
     use super::*;
 
     fn placement() -> ShardPlacement {
-        let meta = FoldMeta::new([1; 16]);
+        let meta = DbHead::genesis([1; 16]);
         let meta = meta.apply(place_effect(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, 1)).unwrap();
         let meta = meta.apply(place_effect(&[PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: Some([0xc0, 0, 0, 0]) }], ShardId(2), 1, 2)).unwrap();
         meta.shard_placement().clone()

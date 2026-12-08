@@ -2,7 +2,7 @@
 //! (SPEC r4 §5.5). A timer never seals: on fire it sends a request into the pool, and the act re-reads what it depends on.
 //!
 //! A pin is inert once a keeper-witnessed lower bound passes its expiry, with nothing folded or written
-//! (`FoldMeta::live_pins`): a parked database's expired pin needs only a `Collect` then, whose
+//! (`DbHead::live_pins`): a parked database's expired pin needs only a `Collect` then, whose
 //! collector fetches its own witness, to let its history go. Nothing wakes the database for it.
 
 use std::time::Duration;

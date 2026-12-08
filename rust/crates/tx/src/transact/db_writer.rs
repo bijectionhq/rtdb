@@ -1,6 +1,6 @@
 //! The resolver's one seam onto the bounded writer (`dev/doc/bounded-writer-cutover.md` §2.5–2.7).
 //!
-//! A decision reads only a prefetched [`ReadSet`] and the writer's bounded [`FoldMeta`], and
+//! A decision reads only a prefetched [`ReadSet`] and the writer's bounded [`DbHead`], and
 //! writes only a [`TransactionBuffer`]. Everything here is synchronous and deterministic: a
 //! read the set does not hold is recorded as a miss, the decision fails with
 //! [`need_reads`], and [`super::TransactState::resolve`] reports the misses as
@@ -11,7 +11,7 @@ use rtdb_fold_persisted::census;
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-pub(crate) use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
+pub(crate) use rtdb_fold_persisted::{history::DbHead, meta::FoldMetaEffect};
 use rtdb_fold_persisted::meta::{CountRange, IndexDefinition};
 use rtdb_fold_persisted::history::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, group_counts_table};
 pub use rtdb_fold_persisted::head::HeadState;
@@ -320,7 +320,7 @@ impl<'a> Reads<'a> {
 }
 
 /// One effect of a resolved transaction, as the record carries it. Replaying the list onto a
-/// [`TransactionBuffer`] and [`FoldMeta`] reproduces the leader's staged write exactly.
+/// [`TransactionBuffer`] and [`DbHead`] reproduces the leader's staged write exactly.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Effect {
     Put { table: TableRef, valid: Interval, cells: StructFields<Value> },
@@ -376,7 +376,7 @@ impl Effect {
 /// The staged write of one record, the metadata after it, and the owner sections of its metadata effects.
 pub(crate) struct Staged {
     pub(crate) write: Arc<StagedWrite>,
-    pub(crate) meta: Arc<FoldMeta>,
+    pub(crate) meta: Arc<DbHead>,
     pub(crate) metadata: super::Metadata,
 }
 
@@ -552,7 +552,7 @@ fn stage_over(
 
 /// The tables `effects` redeclare after their drop, each of which takes a fresh oid, so that what named the dropped
 /// table by its oid, a custody address or an erasure notice, names no table rather than the redeclared one.
-fn renewed_tables(before: &FoldMeta, effects: &[Effect]) -> BTreeSet<TableRef> {
+fn renewed_tables(before: &DbHead, effects: &[Effect]) -> BTreeSet<TableRef> {
     effects.iter().filter_map(|effect| match effect {
         Effect::Meta(FoldMetaEffect::Define { table, definition })
             if !definition.dropped && before.definition(table, before.head().basis).is_some_and(|previous| previous.dropped) =>

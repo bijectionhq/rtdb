@@ -201,7 +201,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let mut head = HeadState::empty(
-        rtdb_budget::kernel::DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store,
+        rtdb_budget::kernel::DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
@@ -267,7 +267,7 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
-        rtdb_budget::kernel::DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store,
+        rtdb_budget::kernel::DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
@@ -309,7 +309,7 @@ fn a_retention_only_record_gates_no_grant_and_is_folded_on_shards() -> Result<()
     let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
-        rtdb_budget::kernel::DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store,
+        rtdb_budget::kernel::DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );

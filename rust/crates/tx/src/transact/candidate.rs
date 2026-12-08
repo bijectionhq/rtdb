@@ -1,7 +1,7 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
 use rtdb_value::coord::TimedCut as Cut;
-use super::db_writer::{Effect, FoldMeta, FoldMetaEffect, PlacedWrite, Reads, Version, visible};
+use super::db_writer::{Effect, DbHead, FoldMetaEffect, PlacedWrite, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
 use super::*;
 
@@ -16,7 +16,7 @@ struct Own {
 
 pub(super) struct Candidate<'a> {
     view: &'a View<'a>,
-    meta: FoldMeta,
+    meta: DbHead,
     cut: Cut,
     effects: Vec<Effect>,
     own: BTreeMap<(TableRef, EntityId), Own>,
@@ -40,7 +40,7 @@ pub(super) struct Candidate<'a> {
 }
 
 impl Rows for Candidate<'_> {
-    fn meta(&self) -> &FoldMeta { &self.meta }
+    fn meta(&self) -> &DbHead { &self.meta }
     fn reads(&self) -> &Reads<'_> { self.view.reads }
     fn head(&self) -> Cut { self.cut }
 

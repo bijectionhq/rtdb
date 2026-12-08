@@ -22,7 +22,7 @@ fn root(shard: ShardId, frontier: Version) -> ShardRoot {
 }
 
 fn empty_state(database: &Database) -> TransactState {
-    let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
+    let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     TransactState::new(head, MemoryBudget::new(1 << 24))
 }
@@ -150,7 +150,7 @@ async fn each_fold_path_stamps_home_s_global_records_at_home_s_versions() {
     let database_id = one.head().cut().basis.database_id();
     let basis = |position| rtdb_value::coord::Cut::new(database_id, position);
 
-    let check = |meta: &FoldMeta, path: &str| {
+    let check = |meta: &DbHead, path: &str| {
         assert_eq!(meta.head().basis, basis(own), "{path}: the shard's own cut stays");
         assert_eq!(meta.defined_at(&table), Some(basis(defined)), "{path}");
         assert_eq!(meta.changed_catalog(), Some(basis(defined)), "{path}");

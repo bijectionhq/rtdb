@@ -14,7 +14,7 @@ use crate::catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, Ta
 use crate::live::LiveIndex;
 use crate::catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
-use crate::meta::{FoldMeta, FoldMetaLimits};
+use crate::{history::DbHead, meta::FoldMetaLimits};
 use crate::history::RestoreRecord;
 
 mod sketches;
@@ -29,7 +29,7 @@ use sketches::PublishedSketches;
 #[derive(Clone, Debug)]
 pub struct HeadState {
     rows: Arc<IndexRows>,
-    pub meta: Arc<FoldMeta>,
+    pub meta: Arc<DbHead>,
 }
 
 /// The rows an installed head reads: the live index over the resident files of its folded catalog, and that catalog.
@@ -61,7 +61,7 @@ pub enum CatalogApplyOutcome {
 
 impl HeadState {
     /// The head reading `snapshot` over `catalog` under `meta`.
-    pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<FoldMeta>) -> Self {
+    pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>) -> Self {
         Self { rows: Arc::new(IndexRows::new(snapshot, catalog)), meta }
     }
 
@@ -85,12 +85,12 @@ impl HeadState {
     }
 
     /// This head under `meta` instead, reading the same snapshot over the same catalog.
-    pub fn with_meta(self, meta: Arc<FoldMeta>) -> Self { Self { meta, ..self } }
+    pub fn with_meta(self, meta: Arc<DbHead>) -> Self { Self { meta, ..self } }
 
     /// The head of a database no flush has published yet: a catalog named under `database id` and an empty live index.
     /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
     pub fn empty(
-        database_id: DatabaseId, meta: FoldMeta, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
+        database_id: DatabaseId, meta: DbHead, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
     ) -> Self {
         let registry = TableCatalog::default().with_entries_for([rtdb_fold_core::temporal::time_map::batches_table()])
             .expect("the batch-time table is a supported name");
@@ -101,7 +101,7 @@ impl HeadState {
 
     /// The head over `catalog` and `live`, whose file view holds every table whose leaves are resident now: those
     /// changed since install and those in the page cache.
-    pub fn from_parts(catalog: BoundedCatalog, meta: Arc<FoldMeta>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
+    pub fn from_parts(catalog: BoundedCatalog, meta: Arc<DbHead>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
         for table in catalog.tables() {
             if catalog.retirement(table).is_some() { continue; }
@@ -119,7 +119,7 @@ impl HeadState {
     /// suffix above the root continues it.
     pub async fn shard_root_head(&self, root: &crate::catalog::ShardRoot) -> Result<Self> {
         let catalog = self.catalog().install_listed(root.root).await?;
-        let meta = catalog.fold_meta::<FoldMeta>()?
+        let meta = catalog.fold_meta::<DbHead>()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "A shard's root records no fold metadata"))?;
         let tx_id = i64::try_from(root.frontier.0).map(TxId)
             .map_err(|_| Anomaly::fault("rtdb.index/head-install", "A shard root's frontier exceeds the transaction id range"))?;
@@ -130,7 +130,7 @@ impl HeadState {
     /// The head of a published image: the catalog installed from `root`, the fold metadata its top page records, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache).await?;
-        let meta = catalog.fold_meta::<FoldMeta>()?
+        let meta = catalog.fold_meta::<DbHead>()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no fold metadata"))?;
         let view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);
@@ -297,7 +297,7 @@ impl HeadState {
     /// below it. A shard that wrote after the cap is restored in place as [`HeadState::restored`] restores a database,
     /// its live index flushed first. One whose head is at or below the cap has no row or file to undo, and keeps them;
     /// its global replica, the definitions and custody groups it took from home's global records, still goes back to
-    /// the cap, as home's does, to home's cut: the replica is stamped at home's versions ([`FoldMeta::restored_global_replica`]).
+    /// the cap, as home's does, to home's cut: the replica is stamped at home's versions ([`DbHead::restored_global_replica`]).
     pub fn restored_shard(&self, restore: RestoreRecord) -> Result<Self> {
         let cut = self.cut();
         if cut.basis.position() == 0 || cut.system_time <= restore.cap {
@@ -675,7 +675,7 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<O
 }
 
 /// The files of `tries` as a scan reads them, each fork ancestor's under the cap `meta` records for it.
-fn scan_tries(tries: &TableTries, meta: &FoldMeta) -> Result<Vec<CatalogTrie>> {
+fn scan_tries(tries: &TableTries, meta: &DbHead) -> Result<Vec<CatalogTrie>> {
     tries.descriptors().iter().zip(tries.firsts()).zip(tries.capped_at())
         .map(|((descriptor, first), capped_at)| {
             Ok(CatalogTrie::published(descriptor)?.with_first(*first).with_fork_cap(meta.lineage().inherited_cap(*capped_at)))
@@ -744,7 +744,7 @@ mod tests {
     fn empty(store: &Arc<dyn ObjectStore>) -> HeadState { empty_with(store, PageCache::new(MemoryBudget::new(1 << 20))) }
 
     fn empty_with(store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> HeadState {
-        HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), store, cache, TrieConfig::default(), rtdb_keys::memory::lineage_keys())
+        HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), store, cache, TrieConfig::default(), rtdb_keys::memory::lineage_keys())
     }
 
     fn flushed_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {

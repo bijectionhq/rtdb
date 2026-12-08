@@ -1013,17 +1013,17 @@ class ShellTests(unittest.TestCase):
         shell = "global-stamp"
         for law, original, replacement in (
             ("a global effect is applied at home's version and time and the shard's cut is put back",
-             "next.index_mut().cut = Cut { basis: Basis::new(self.head.index.cut.basis.database_id(), version), system_time: time };",
-             "next.index_mut().cut = self.head.index.cut;"),
+             "next.index_mut().cut = Cut { basis: Basis::new(self.index.cut.basis.database_id(), version), system_time: time };",
+             "next.index_mut().cut = self.index.cut;"),
             ("a global effect is applied at home's version and time and the shard's cut is put back",
-             "        next.index_mut().cut = self.head.index.cut;\n        next.require_limits()?;", "        next.require_limits()?;"),
+             "        next.index_mut().cut = self.index.cut;\n        next.require_limits()?;", "        next.require_limits()?;"),
             ("a lookup at the head reads unbounded and any other basis reads at itself",
-             "if basis == self.head.index.cut.basis { Basis::new", "if basis >= self.head.index.cut.basis { Basis::new"),
+             "if basis == self.index.cut.basis { Basis::new", "if basis >= self.index.cut.basis { Basis::new"),
             ("the head's table lookup goes through lookup_basis",
-             "self.head.index.definitions.definition(table, self.lookup_basis(self.head.index.cut.basis))",
-             "self.head.index.definitions.definition(table, self.head.index.cut.basis)"),
+             "self.index.definitions.definition(table, self.lookup_basis(self.index.cut.basis))",
+             "self.index.definitions.definition(table, self.index.cut.basis)"),
             ("positional definition and table lookups go through lookup_basis",
-             "self.head.index.definitions.tables(self.lookup_basis(basis))", "self.head.index.definitions.tables(basis)"),
+             "self.index.definitions.tables(self.lookup_basis(basis))", "self.index.definitions.tables(basis)"),
             ("a replica restore takes definitions back to home's cap and changes the catalog at the restore's version",
              "definitions_set_by(&self.tables, cap);\n        if definitions",
              "self.tables.clone();\n        if definitions"),
@@ -1465,7 +1465,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "funded-clock-range", "the lineage erasures keep a head's metadata",
             "Self { rows: Arc::new(IndexRows::new(snapshot, Arc::clone(self.catalog()))), meta: self.meta }",
-            ("Self { rows: Arc::new(IndexRows::new(snapshot, Arc::clone(self.catalog()))), meta: Arc::new(FoldMeta::new([0; 16])) }",),
+            ("Self { rows: Arc::new(IndexRows::new(snapshot, Arc::clone(self.catalog()))), meta: Arc::new(DbHead::genesis([0; 16])) }",),
         )
 
     def test_the_home_grant_is_todays_reservation(self):
@@ -2525,8 +2525,8 @@ class ShellTests(unittest.TestCase):
         law16 = "the replay's restore record is the section's at the frame's version, applied by restored_shard"
         for law, original, replacement in (
             (law0, 'system_time: time };\n        next.apply_effect(effect, Timestamp::MIN, None)?;',
-             'system_time: self.head.index.cut.system_time };\n        next.apply_effect(effect, Timestamp::MIN, None)?;'),
-            (law0, '        next.index_mut().cut = self.head.index.cut;\n        next.require_limits()?;\n        Ok(next)\n    }\n\n    /// Applies one resolved effect',
+             'system_time: self.index.cut.system_time };\n        next.apply_effect(effect, Timestamp::MIN, None)?;'),
+            (law0, '        next.index_mut().cut = self.index.cut;\n        next.require_limits()?;\n        Ok(next)\n    }\n\n    /// Applies one resolved effect',
              '        next.require_limits()?;\n        Ok(next)\n    }\n\n    /// Applies one resolved effect'),
             (law1, 'self.system_time.is_none_or(|set| set <= time)',
              'self.system_time.is_none_or(|set| set < time)'),
@@ -4729,7 +4729,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "inherited-restore", law, composed,
             (composed.replace("self.clone();", "self.clone();\n        next.index_mut().erasure = Default::default();"),
-             composed.replace("self.clone()", "FoldMeta::new(self.head.index.cut.basis.database_id())")),
+             composed.replace("self.clone()", "DbHead::genesis(self.index.cut.basis.database_id())")),
         )
         self.check_rejected_replacements(
             "inherited-restore", law, capped,
@@ -5871,7 +5871,7 @@ class ShellTests(unittest.TestCase):
         shell = "fold-subfolds"
         self.check_rejected_replacements(
             shell, "applying per-family schema admission invokes AdmittedSchemas apply",
-            "next.index_mut().admitted = self.head.index.admitted.apply(admission, inventory)?;",
+            "next.index_mut().admitted = self.index.admitted.apply(admission, inventory)?;",
             ("",),
         )
         self.check_rejected_replacements(
@@ -5907,8 +5907,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "restore leaves the source cursor in place and requires rebinding",
-            "next.head.rest.0 = next.source().rewind(head.basis.database_id(), at)?;",
-            ("next.head.rest.0 = next.source().clone();",),
+            "next.rest.0 = next.source().rewind(head.basis.database_id(), at)?;",
+            ("next.rest.0 = next.source().clone();",),
         )
         self.check_rejected_replacements(
             shell, "restore adds its cap while preserving monotone subfolds",

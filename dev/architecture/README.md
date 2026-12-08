@@ -109,7 +109,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
 `rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
-It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `FoldMeta`.
+It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
 It owns copy-on-write traversal and editing, with separate ports for reading pages and publishing each addressing scheme.
 
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.

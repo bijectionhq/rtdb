@@ -15,7 +15,7 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_fold_persisted::meta::{FoldMetaEffect};
+use rtdb_fold_persisted::meta::FoldMetaEffect;
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_fold_persisted::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;
@@ -544,7 +544,7 @@ fn exact_fork_cut(from: ForkFrom) -> Option<(u64, Timestamp)> {
 }
 
 /// How many forks deep a child of a database whose fold is `meta` is.
-fn child_depth(meta: &rtdb_fold_persisted::meta::FoldMeta) -> Result<u32> {
+fn child_depth(meta: &rtdb_fold_persisted::history::DbHead) -> Result<u32> {
     meta.fork_depth().checked_add(1)
         .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)
 }

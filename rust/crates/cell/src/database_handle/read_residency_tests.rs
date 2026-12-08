@@ -8,7 +8,7 @@ use rtdb_fold_persisted::catalog::{CatalogEvent, PageCache};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
-use rtdb_fold_persisted::meta::FoldMeta;
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::read::AdmittedRead;
 
 use super::read_capture::{CapturedHead, admit_cut};
@@ -25,7 +25,7 @@ fn docs() -> TableRef { TableRef::new("public", "docs") }
 fn other() -> TableRef { TableRef::new("public", "other") }
 fn registry() -> rtdb_fold_persisted::catalog::TableCatalog {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-    HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
+    HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
         rtdb_keys::memory::lineage_keys()).catalog().table_catalog().with_entries_for([docs(), other()]).unwrap()
 }
 
@@ -61,7 +61,7 @@ fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
 async fn installed_head() -> HeadState {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let memory = MemoryBudget::new(1 << 24);
-    let empty = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store,
+    let empty = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
         PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
     let registered = empty.catalog().with_allocations_of(&registry()).unwrap();

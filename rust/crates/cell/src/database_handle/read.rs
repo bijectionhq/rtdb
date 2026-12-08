@@ -1,4 +1,4 @@
-use rtdb_fold_persisted::meta::FoldMeta;
+use rtdb_fold_persisted::history::DbHead;
 use std::sync::Arc;
 
 use super::read_capture::CapturedHead;
@@ -74,7 +74,7 @@ fn follower_unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-unavailable", "An exclusive local Multi follower is required")
 }
 
-fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
+fn require_plain_follower(meta: &DbHead) -> Result<()> {
     if meta.has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
     }

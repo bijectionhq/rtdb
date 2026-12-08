@@ -25,7 +25,7 @@ use crate::catalog::NoSuccessors;
 use crate::root_metadata::RootMetadata;
 use crate::catalog::{TableCatalog, TableMeta};
 
-/// The serialized `FoldMeta`: inline in the top page while it is small, otherwise split over pages the top page names.
+/// The serialized `DbHead`: inline in the top page while it is small, otherwise split over pages the top page names.
 #[derive(Clone, Debug, Default)]
 pub(super) struct MetaImage {
     bytes: Arc<Vec<u8>>,
@@ -161,7 +161,7 @@ impl RootImage {
         } else if self.schema_page.page.is_none() {
             self.rename_schema(schema);
         }
-        // Self-describing, so the fields `FoldMeta` skips while empty decode as their defaults.
+        // Self-describing, so the fields `DbHead` skips while empty decode as their defaults.
         let bytes = cbor(meta)?;
         self.census = self.census.clone().revised(meta.census().rows(), self)?;
         if *self.fold_meta.bytes == bytes { return Ok(()); }

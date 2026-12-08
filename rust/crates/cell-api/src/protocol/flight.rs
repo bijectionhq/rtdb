@@ -289,7 +289,7 @@ pub trait ChangesBackend: Send + Sync + 'static {
 
     /// Poll one authorized snapshot with the selected-feed kernel.
     /// A cursor before a restore's cap pages through the cap and no further; a cursor in `[cap, at)` returns its
-    /// marker and never a page. `rtdb_fold_persisted::meta::FoldMeta::feed_restore` decides which over the snapshot's fold.
+    /// marker and never a page. `rtdb_fold_persisted::history::DbHead::feed_restore` decides which over the snapshot's fold.
     async fn changes(
         &self,
         request: &proto::ChangesRequest,

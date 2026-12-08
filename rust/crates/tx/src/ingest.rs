@@ -8,7 +8,7 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::meta::{FoldMeta};
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_source_state::{
     ApplyStatus, Cursor, FrontierFixed, HaltedReason, Lane, MapperSpec, Mark, Position,
     RefusalCode, SourceBinding, SourceKindId, SourcePhase, UpstreamId,
@@ -136,7 +136,7 @@ pub struct SourceStart {
 
 impl SourceStart {
     /// Captures the running binding and its folded cursor from the same metadata head.
-    pub fn running(meta: &FoldMeta) -> Option<(SourceBinding, Self)> {
+    pub fn running(meta: &DbHead) -> Option<(SourceBinding, Self)> {
         let running = meta.running_source()?;
         let binding = SourceBinding::Owned(running.clone());
         let start = Self {

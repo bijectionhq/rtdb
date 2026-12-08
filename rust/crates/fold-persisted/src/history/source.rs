@@ -15,7 +15,7 @@ use rtdb_value::{
 
 use rtdb_value::coord::TimedCut as Cut;
 
-use crate::meta::FoldMeta;
+use crate::history::DbHead;
 
 /// The external source state folded alongside a database's metadata, backed by Pass F's
 /// [`SourceRegister`].
@@ -48,14 +48,14 @@ fn context(index: &super::IndexHead) -> SourceFoldContext {
     SourceFoldContext { database_id: cut.database.0, record_position: cut.version.0 }
 }
 
-impl FoldMeta {
+impl DbHead {
     pub fn source_binding(&self) -> Option<&SourceBinding> {
         self.source().binding()
     }
 
     /// The source this database runs, if it holds an owned running binding.
     pub fn running_source(&self) -> Option<&OwnedBinding> {
-        self.source().running(self.head.index.cut.basis.database_id())
+        self.source().running(self.index.cut.basis.database_id())
     }
 
     /// Full passive source register for due derivation (`DueInput`) and diagnostics.
@@ -282,8 +282,8 @@ mod tests {
         Frontier::new(kafka_upstream(), BTreeMap::new())
     }
 
-    fn meta() -> FoldMeta {
-        FoldMeta::new(ID)
+    fn meta() -> DbHead {
+        DbHead::genesis(ID)
             .advance(Cut {
                 basis: Basis::new(ID, 1),
                 system_time: Timestamp(1),
@@ -329,7 +329,7 @@ mod tests {
         })?;
         let rewound = read.source().rewind(ID, 2)?;
         let mut stopped = read.clone();
-        stopped.head.rest.0 = rewound;
+        stopped.rest.0 = rewound;
         let rebound = stopped.apply(bind_effect(
             ID,
             Some(partitions(&[(0, 2)])),

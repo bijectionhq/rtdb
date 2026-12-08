@@ -81,7 +81,7 @@ pub async fn exact_suffix(log: &dyn StreamTail, part: &ExactShard, v: Version) -
 /// A `Restored` at or below `v` caps the read as the single-stream read is capped (SHARD-v1 §8 "Restore"): every batch
 /// of the stream in `(position, at)` reads as never written, so its rows are not folded, while its metadata effects
 /// that address no table are, so that the restore takes the definitions and custody back to the cap and keeps every
-/// revocation, as [`FoldMeta::restored`] keeps them. At the record itself the shard restores as its live writer does
+/// revocation, as [`DbHead::restored`] keeps them. At the record itself the shard restores as its live writer does
 /// ([`HeadState::restored_shard`]): a root holding rows above the restored batch is restored in place under the cap,
 /// its live index still empty since every frame after the root was undone, and a shard whose head lies at or below the
 /// restored batch restores only its global replica. Every shard reads one restore list: home's global records.
@@ -89,7 +89,7 @@ pub async fn exact_suffix(log: &dyn StreamTail, part: &ExactShard, v: Version) -
 /// `own` is the shard whose part this is: a cross-shard share writes its transaction's receipt row only where `own` owns
 /// the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
 ///
-/// [`FoldMeta::restored`]: rtdb_fold_persisted::meta::FoldMeta::restored
+/// [`DbHead::restored`]: rtdb_fold_persisted::history::DbHead::restored
 /// [`HeadState::restored_shard`]: rtdb_fold_persisted::head::HeadState::restored_shard
 pub async fn fold_exact(
     state: &mut TransactState, frames: &[CommittedFrame], globals: &[GlobalRecord], v: Version, own: ShardId,

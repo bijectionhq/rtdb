@@ -157,14 +157,14 @@ mod tests {
     use rtdb_value::coord::Cut as Basis;
 
     use super::*;
-    use crate::meta::{FoldMeta, FoldMetaEffect, GroupedCount};
+    use crate::{history::DbHead, meta::{FoldMetaEffect, GroupedCount}};
     use rtdb_value::coord::TimedCut as Cut;
 
     const DATABASE_ID: [u8; 16] = [3; 16];
 
     fn table() -> TableRef { TableRef::new("public", "seats") }
 
-    fn at(meta: &FoldMeta, position: u64) -> FoldMeta {
+    fn at(meta: &DbHead, position: u64) -> DbHead {
         meta.advance(Cut { basis: Basis::new(DATABASE_ID, position), system_time: Timestamp(position as i64) }).unwrap()
     }
 
@@ -173,7 +173,7 @@ mod tests {
         BranchTable { grouped_constraints: BTreeMap::from([("per_room".into(), rule)]), ..BranchTable::default() }
     }
 
-    fn define(meta: &FoldMeta, position: u64, definition: BranchTable) -> FoldMeta {
+    fn define(meta: &DbHead, position: u64, definition: BranchTable) -> DbHead {
         at(meta, position).apply(FoldMetaEffect::Define { table: table(), definition }).unwrap()
     }
 
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn changing_or_dropping_a_grouped_constraint_starts_a_new_counting_epoch() {
-        let meta = define(&FoldMeta::new(DATABASE_ID), 1, definition(2));
+        let meta = define(&DbHead::genesis(DATABASE_ID), 1, definition(2));
         assert_eq!(meta.definitions().group_count_epoch(&table(), "per_room"), Some(1));
         let kept = define(&meta, 2, definition(2));
         assert_eq!(kept.definitions().group_count_epoch(&table(), "per_room"), Some(1));

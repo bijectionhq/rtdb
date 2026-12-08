@@ -2,4 +2,4 @@
 
 Owns installed heads, catalog pages, live and persisted index state, and held snapshots.
 The catalog applies fold-core decisions through admitted storage ports.
-Readers access folded metadata directly through `FoldMeta` and `IndexHead`.
+Readers access folded metadata directly through `IndexHead` and `DbHead`.

@@ -285,7 +285,7 @@ mod tests {
     use super::*;
     use rtdb_budget::kernel::DatabaseId;
     use rtdb_fold_persisted::HeadState;
-    use rtdb_fold_persisted::meta::FoldMeta;
+    use rtdb_fold_persisted::history::DbHead;
     use rtdb_fold_persisted::catalog::PageCache;
     use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::ObjectStore;
@@ -295,7 +295,7 @@ mod tests {
         let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
             DatabaseId([3; 32]),
-            FoldMeta::new([3; 16]),
+            DbHead::genesis([3; 16]),
             &store,
             PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
             Default::default(),

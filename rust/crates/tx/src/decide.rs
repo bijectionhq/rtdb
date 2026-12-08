@@ -219,7 +219,7 @@ mod tests {
     };
     use rtdb_fold_core::erasure::LedgerMark;
     use rtdb_fold_persisted::{
-        meta::FoldMeta,
+        history::DbHead,
         catalog::PageCache,
         persisted::prefetch,
         catalog::Admission,
@@ -262,7 +262,7 @@ mod tests {
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
             DatabaseId([3; 32]),
-            FoldMeta::new([1; 16]),
+            DbHead::genesis([1; 16]),
             &store,
             PageCache::new(Arc::clone(&memory)),
             rtdb_format::trie::TrieConfig::default(),

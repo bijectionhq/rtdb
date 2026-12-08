@@ -120,7 +120,7 @@ fn empty_fold(database: [u8; 16], store: &Arc<dyn rtdb_unit_store::ObjectStore>)
     raw[..16].copy_from_slice(&database);
     HeadState::empty(
         rtdb_budget::kernel::DatabaseId(raw),
-        rtdb_fold_persisted::meta::FoldMeta::new(database),
+        rtdb_fold_persisted::history::DbHead::genesis(database),
         store,
         rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
         Default::default(),
@@ -133,7 +133,7 @@ pub fn single_shard_placement(
     ranges: &[rtdb_format::log_record::shard::PlaceRange],
     shard: ShardId,
 ) -> ShardPlacement {
-    rtdb_fold_persisted::meta::FoldMeta::new([1; 16])
+    rtdb_fold_persisted::history::DbHead::genesis([1; 16])
         .apply(rtdb_fold_persisted::history::place_effect(ranges, shard, 1, 1))
         .unwrap()
         .shard_placement()

@@ -1094,7 +1094,7 @@ mod tests {
 
     use super::*;
     use super::sketch_images::SketchImage;
-    use crate::meta::FoldMeta;
+    use crate::history::DbHead;
     use crate::catalog::TableMeta;
     use rtdb_unit_store::{ObjectStore, ReservedReads};
 
@@ -1343,7 +1343,7 @@ mod tests {
         let budget = MemoryBudget::new(1 << 20);
         let cache = PageCache::new(Arc::clone(&budget));
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
-        let published = empty.step(Version(2), &flush(0, 1, 100)).unwrap().with_fold_meta(&FoldMeta::new([1; 16])).unwrap();
+        let published = empty.step(Version(2), &flush(0, 1, 100)).unwrap().with_fold_meta(&DbHead::genesis([1; 16])).unwrap();
         let root = written(&published, &empty, &store).await;
         let first = BoundedCatalog::install(root, store.clone(), names.clone(), Arc::clone(&cache)).await.unwrap();
         let opened_again = BoundedCatalog::install(root, store.clone(), names.clone(), Arc::clone(&cache)).await.unwrap();
@@ -1403,7 +1403,7 @@ mod tests {
     fn catalog_delta_life_edges_retain_fold_metadata_pages_across_deltas() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)));
-        let catalog = empty.with_fold_meta(&FoldMeta::new([1; 16])).unwrap();
+        let catalog = empty.with_fold_meta(&DbHead::genesis([1; 16])).unwrap();
         let first = catalog.write_delta(&empty, Lsn(1)).unwrap();
         let second = catalog.write_delta(&catalog, Lsn(2)).unwrap();
         let first_edges = first.life_edges().unwrap();
@@ -1897,7 +1897,7 @@ mod tests {
         let keys = rtdb_keys::memory::object_name_key();
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
-        let mut meta = FoldMeta::new([1; 16]);
+        let mut meta = DbHead::genesis([1; 16]);
         let at = Timestamp(1);
         let valid = Interval::new(at, Timestamp::MAX)?;
         let size = RowSize { key_bytes: 8, value_bytes: 13, index_bytes: 0 };
@@ -1914,7 +1914,7 @@ mod tests {
         assert!(first.write_delta(&empty, Lsn(1))?.pages.len() > 256);
         let root = written(&first, &empty, &store).await;
         let reopened = BoundedCatalog::install(root, store.clone(), keys, cache).await?;
-        let mut meta = reopened.fold_meta::<FoldMeta>()?.unwrap();
+        let mut meta = reopened.fold_meta::<DbHead>()?.unwrap();
         assert_eq!(meta.census_aggregate().ungrouped().live_keys, 4096);
 
         meta.census_fold_mut().erase(row_id(4))?;
@@ -1924,7 +1924,7 @@ mod tests {
         assert_eq!(delta.life_edges()?.len(), delta.pages.len());
         let changes = reopened.changes_to(&next).await?;
         assert!(changes.retired_pages.len() < 32);
-        assert_eq!(next.fold_meta::<FoldMeta>()?.unwrap().census_aggregate().ungrouped().live_keys, 4095);
+        assert_eq!(next.fold_meta::<DbHead>()?.unwrap().census_aggregate().ungrouped().live_keys, 4095);
         Ok(())
     }
 
@@ -1973,7 +1973,7 @@ mod tests {
     async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
-        let meta = FoldMeta::new([1; 16]);
+        let meta = DbHead::genesis([1; 16]);
         let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5, external_intake: BTreeMap::from([("pg".into(), (4, 2))]),
             readable_from: Some(4), ..FoldImage::default() };
         let first = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap()
@@ -1985,8 +1985,8 @@ mod tests {
         let root = written(&first, &empty, &store).await;
 
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
-        let encode = |meta: &FoldMeta| { let mut bytes = Vec::new(); ciborium::into_writer(meta, &mut bytes).unwrap(); bytes };
-        assert_eq!(encode(&installed.fold_meta::<FoldMeta>().unwrap().unwrap()), encode(&meta));
+        let encode = |meta: &DbHead| { let mut bytes = Vec::new(); ciborium::into_writer(meta, &mut bytes).unwrap(); bytes };
+        assert_eq!(encode(&installed.fold_meta::<DbHead>().unwrap().unwrap()), encode(&meta));
         assert_eq!(installed.fold(), first.fold());
         assert_eq!(installed.fold_digest().unwrap(), first.fold_digest().unwrap(), "replay to the same image reproduces sigma_cat");
         assert_ne!(first.fold_digest().unwrap(), first.top_digest().unwrap());
@@ -1998,7 +1998,7 @@ mod tests {
     async fn admitted_schemas_are_restored_by_install_and_covered_by_sigma_cat() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
-        let bare = FoldMeta::new([1; 16]);
+        let bare = DbHead::genesis([1; 16]);
         let inventory = crate::catalog::roots::host_inventory();
         let admission = bare.admitted_schemas().admissions(&inventory).unwrap().unwrap();
         let admitted = bare.admit_schemas(admission, &inventory).unwrap();
@@ -2009,7 +2009,7 @@ mod tests {
 
         let root = written(&with, &empty, &store).await;
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
-        assert_eq!(installed.fold_meta::<FoldMeta>().unwrap().unwrap().admitted_schemas(), admitted.admitted_schemas());
+        assert_eq!(installed.fold_meta::<DbHead>().unwrap().unwrap().admitted_schemas(), admitted.admitted_schemas());
         assert_eq!(installed.fold_digest().unwrap(), with.fold_digest().unwrap());
     }
 
@@ -2069,7 +2069,7 @@ mod tests {
             })]),
             ..BranchTable::default()
         };
-        let meta = FoldMeta::new([1; 16])
+        let meta = DbHead::genesis([1; 16])
             .apply(FoldMetaEffect::Define { table: secret.clone(), definition: definition.clone() }).unwrap()
             .apply(FoldMetaEffect::Pin { name: "secret_pin".into(), time: Timestamp(0), expires: Timestamp(1_000), at: None, after: None }).unwrap();
         let catalog = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![secret.clone()], at: Version(1) }).unwrap()
@@ -2089,7 +2089,7 @@ mod tests {
         let installed = BoundedCatalog::install(delta.root().unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.tables().collect::<Vec<_>>(), [&secret], "the top page's oid resolves to the table's name");
         assert_eq!(installed.table_catalog().entry(&secret), catalog.table_catalog().entry(&secret));
-        let restored = installed.fold_meta::<FoldMeta>().unwrap().unwrap();
+        let restored = installed.fold_meta::<DbHead>().unwrap().unwrap();
         assert_eq!(restored.definitions().definition(&secret, restored.head().basis), Some(&definition));
         assert_eq!(restored.pins().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["secret_pin"]);
         assert_eq!(installed.top_digest().unwrap(), catalog.top_digest().unwrap());

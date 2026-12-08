@@ -4,7 +4,7 @@ use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_fold_persisted::{
     census::{self, CensusFold, FilteredBirthCensus},
     live::LiveTable,
-    meta::{FoldMeta},
+    history::DbHead,
 };
 use rtdb_format::event::written_basis;
 use rtdb_keys::lineage::LineageKeys;
@@ -17,11 +17,11 @@ pub(super) struct MaterializedCensus {
 }
 
 impl MaterializedCensus {
-    pub(super) fn new(meta: &FoldMeta, cut: Cut) -> Self {
+    pub(super) fn new(meta: &DbHead, cut: Cut) -> Self {
         Self { cut, fold: CensusFold::empty(meta.census_register().clone()) }
     }
 
-    pub(super) fn add(&mut self, meta: &FoldMeta, keys: &LineageKeys, rows: &LiveTable, memory: &Arc<MemoryBudget>) -> Result<()> {
+    pub(super) fn add(&mut self, meta: &DbHead, keys: &LineageKeys, rows: &LiveTable, memory: &Arc<MemoryBudget>) -> Result<()> {
         let table = rows.table();
         if !census::includes(table) { return Ok(()); }
         let definition = meta.definition_at(table, self.cut.system_time);

@@ -544,7 +544,7 @@ mod tests {
         use rtdb_fold_persisted::HeadState;
         use rtdb_fold_persisted::live::TransactionBuffer;
         use rtdb_fold_persisted::catalog::PageCache;
-        use rtdb_fold_persisted::meta::FoldMeta;
+        use rtdb_fold_persisted::history::DbHead;
         use rtdb_store::memory::MemoryStore;
         use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
 
@@ -552,7 +552,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let head = HeadState::empty(
             DatabaseId([3; 32]),
-            FoldMeta::new([2; 16]),
+            DbHead::genesis([2; 16]),
             &store,
             PageCache::new(Arc::clone(&memory)),
             TrieConfig::default(),
@@ -608,7 +608,7 @@ mod tests {
         use rtdb_fold_persisted::HeadState;
         use rtdb_fold_persisted::live::TransactionBuffer;
         use rtdb_fold_persisted::catalog::PageCache;
-        use rtdb_fold_persisted::meta::FoldMeta;
+        use rtdb_fold_persisted::history::DbHead;
         use rtdb_format::log_record::shard::PlaceRange;
         use rtdb_store::memory::MemoryStore;
         use {rtdb_value::{id::{PlacementClass, TableRef}, timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
@@ -617,7 +617,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let head = HeadState::empty(
             DatabaseId([3; 32]),
-            FoldMeta::new([2; 16]),
+            DbHead::genesis([2; 16]),
             &store,
             PageCache::new(Arc::clone(&memory)),
             TrieConfig::default(),

@@ -18,7 +18,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use super::db_writer::{FoldMeta, FoldMetaEffect};
+use super::db_writer::{DbHead, FoldMetaEffect};
 use super::{BranchTable, CountRange, GroupedCount, IndexDefinition};
 
 const ORDERED_KIND: KindId = KindId::literal("ordered-index");
@@ -43,8 +43,8 @@ impl Changes {
     /// declarations and count-constraint rows it added, changed or removed.
     pub(super) fn write(
         self,
-        before: &FoldMeta,
-        _after: &FoldMeta,
+        before: &DbHead,
+        _after: &DbHead,
         cut: Cut,
         buffer: &mut TransactionBuffer<Snapshot>,
     ) -> Result<()> {
@@ -66,8 +66,8 @@ impl Changes {
 /// The side-index declaration additions/updates (`Some`) and drops (`None`) implied by moving from
 /// `before` to `after` at transaction position `position`.
 pub(super) fn meta_index_declaration_changes(
-    before: &FoldMeta,
-    after: &FoldMeta,
+    before: &DbHead,
+    after: &DbHead,
     position: u64,
 ) -> BTreeMap<(TableRef, String), Option<IndexDeclaration>> {
     let empty = BranchTable::default();

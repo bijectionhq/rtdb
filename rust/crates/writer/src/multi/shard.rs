@@ -85,14 +85,14 @@ pub use topology::{
 pub use writer::{PeerReads, SHARD_TAIL_BELOW_HEAD, ShardRequest, ShardWriter, ShardWriterParts};
 
 use logkeeper_contract::Lsn;
-use rtdb_fold_persisted::meta::FoldMeta;
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_log::frame_header::FrameCoordinates;
 use rtdb_value::{error::Result, coord::Version};
 
 /// Home over a log held in memory, for an in-process database of N shards that never split before: its stream offset
 /// is 0, its log starts at position 1, and its placement map starts from `meta`'s. The N-shard model builds on it.
-pub fn in_memory_home(home_epoch: WriterEpoch, meta: FoldMeta) -> (Arc<Home>, Arc<MemoryHomeLog>) {
+pub fn in_memory_home(home_epoch: WriterEpoch, meta: DbHead) -> (Arc<Home>, Arc<MemoryHomeLog>) {
     let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, FrameCoordinates::default(), home_epoch, Version(0), meta);
     (home, log)
@@ -102,7 +102,7 @@ pub fn in_memory_home(home_epoch: WriterEpoch, meta: FoldMeta) -> (Arc<Home>, Ar
 /// stage 1): under the next home epoch, so every grant and frame of the old home is refused (V9), resuming above the
 /// maximum `(v, t)` the log holds, each stream after its last version, with the placement map its `Place` records leave
 /// over `meta` and the global records of its stream (V6).
-pub fn reseat_in_memory_home(previous: &Home, log: &Arc<MemoryHomeLog>, meta: FoldMeta) -> Result<Arc<Home>> {
+pub fn reseat_in_memory_home(previous: &Home, log: &Arc<MemoryHomeLog>, meta: DbHead) -> Result<Arc<Home>> {
     let (resume, meta) = HomeResume::of_frames(&log.frames(), meta)?;
     let epoch = WriterEpoch(previous.home_epoch().0.max(resume.home_epoch).saturating_add(1));
     Home::resuming(Arc::clone(log) as Arc<dyn HomeLog>, FrameCoordinates::default(), epoch, meta, resume)

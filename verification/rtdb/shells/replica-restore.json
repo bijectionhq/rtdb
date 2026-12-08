@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "apply_global folds at home's version and time and puts the shard's own cut back": "next\\.index_mut\\(\\)\\.cut\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(self\\.head\\.index\\.cut\\.basis\\.database_id\\(\\),\\s*version\\),\\s*system_time:\\s*time\\s*\\};\\s*next\\.apply_effect\\(effect,\\s*Timestamp::MIN,\\s*None\\)\\?;\\s*next\\.index_mut\\(\\)\\.cut\\s*=\\s*self\\.head\\.index\\.cut;",
+        "apply_global folds at home's version and time and puts the shard's own cut back": "next\\.index_mut\\(\\)\\.cut\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(self\\.index\\.cut\\.basis\\.database_id\\(\\),\\s*version\\),\\s*system_time:\\s*time\\s*\\};\\s*next\\.apply_effect\\(effect,\\s*Timestamp::MIN,\\s*None\\)\\?;\\s*next\\.index_mut\\(\\)\\.cut\\s*=\\s*self\\.index\\.cut;",
         "a definition is set by a cap iff it has no time or one at or below the cap": "pub\\(crate\\)\\s*fn\\s*set_by\\(\\&self,\\s*time:\\s*Timestamp\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.system_time\\.is_none_or\\(\\|set\\|\\s*set\\s*<=\\s*time\\)\\s*\\}"
       }
     },

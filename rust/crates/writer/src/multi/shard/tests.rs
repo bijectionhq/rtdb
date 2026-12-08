@@ -4,7 +4,7 @@ use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
 use rtdb_fold_persisted::{
     catalog::{Limits, PageCache, UnpublishedBudget, write_census_snapshot},
-    head::HeadState, meta::FoldMeta, history::PlacedRange,
+    head::HeadState, history::DbHead, history::PlacedRange,
     sections::PersistedCensus,
 };
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
@@ -50,7 +50,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
     let seen = Arc::clone(&upper);
     let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(seen.load(Ordering::SeqCst)))));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
-        FoldMeta::new([1; 16]));
+        DbHead::genesis([1; 16]));
     let database = Database { home, log, store: Arc::new(MemoryStore::default()) };
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let unfloored = Ask { floor: Timestamp::MIN, time: TimeReq::Observed(Timestamp::MIN.0), global: false };
@@ -89,7 +89,7 @@ struct Database {
 
 impl Database {
     fn new() -> Self {
-        let (home, log) = in_memory_home(HOME_EPOCH, FoldMeta::new([1; 16]));
+        let (home, log) = in_memory_home(HOME_EPOCH, DbHead::genesis([1; 16]));
         Self { home, log, store: Arc::new(MemoryStore::default()) }
     }
 
@@ -97,7 +97,7 @@ impl Database {
     fn witnessed(witness: i64) -> Self {
         let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(witness))));
         let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
-            FoldMeta::new([1; 16]));
+            DbHead::genesis([1; 16]));
         Self { home, log, store: Arc::new(MemoryStore::default()) }
     }
 
@@ -136,7 +136,7 @@ impl Database {
     async fn writer_with_clock(
         &self, shard: ShardId, epoch: u64, port: Arc<dyn ShardPort>, claims: Arc<dyn ClaimOpener>, clock_start: Timestamp,
     ) -> ShardWriter {
-        let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &self.store, PageCache::new(MemoryBudget::new(1 << 20)),
+        let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &self.store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 1 << 20, rtdb_effects::system::monotonic()));
         ShardWriter::open(ShardWriterParts {
@@ -776,7 +776,7 @@ async fn home_refuses_at_its_append_a_batch_whose_decision_the_witnessed_lower_b
     let log = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1))
         .with_lower(Arc::new(move || Timestamp(read.load(std::sync::atomic::Ordering::SeqCst)))));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
-        FoldMeta::new([1; 16]));
+        DbHead::genesis([1; 16]));
     home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let batch = |version, admit_before| FrameBatch {
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
@@ -967,7 +967,7 @@ async fn a_reseated_home_resumes_above_the_log_s_maximum_version_and_time_and_sh
     let mut one = database.writer(ShardId(1), 1).await;
     let written = one.transact(&[delete(b"a", ONE)]).await.remove(0).unwrap();
 
-    let reseated = reseat_in_memory_home(&database.home, &database.log, FoldMeta::new([1; 16])).unwrap();
+    let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
     assert_eq!(reseated.home_epoch(), WriterEpoch(HOME_EPOCH.0 + 1), "a reseated home runs under the next home epoch");
     assert_eq!(reseated.route(ONE), database.home.route(ONE), "the placement map its log's Place records leave");
     assert_eq!(reseated.stream_head(ShardId(1)), Some(Version(written.basis.position())));
@@ -995,7 +995,7 @@ fn a_resumed_home_reads_the_time_of_a_copied_adopted_tail() {
     let copied = rtdb_tx::log_entry::copied_frame(Version(1), &Record::Beacon, &restored).unwrap();
     let adopted = Record::Shard(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, tail: AdoptedTail::Copied(vec![copied]) });
     let frames = [(logkeeper_contract::Lsn(1), LoggedFrame::record(rtdb_log::frame_header::FrameCoordinates::default(), adopted))];
-    let (resume, _) = HomeResume::of_frames(&frames, FoldMeta::new([1; 16])).unwrap();
+    let (resume, _) = HomeResume::of_frames(&frames, DbHead::genesis([1; 16])).unwrap();
     assert_eq!(resume.last_time, Some(Timestamp(9_000)), "the copied frame's time bounds the resume");
 }
 
@@ -1005,7 +1005,7 @@ async fn a_home_never_resumes_under_a_home_epoch_below_one_its_log_names() {
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut one = database.writer(ShardId(1), 1).await;
     one.transact(&[delete(b"a", ONE)]).await.remove(0).unwrap();
-    let (resume, meta) = HomeResume::of_frames(&database.log.frames(), FoldMeta::new([1; 16])).unwrap();
+    let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     assert_eq!(resume.home_epoch, HOME_EPOCH.0);
     let log = Arc::clone(&database.log) as Arc<dyn HomeLog>;
     assert!(Home::resuming(Arc::clone(&log), rtdb_log::frame_header::FrameCoordinates::default(), WriterEpoch(HOME_EPOCH.0 - 1), meta.clone(), resume.clone()).is_err());
@@ -1057,7 +1057,7 @@ async fn home_s_own_timed_write_that_may_write_a_global_record_runs_and_ships_wh
         assert!(granted.grants[0].version > at, "witness {witness}: the gate opens once the decision lands");
 
         // A home resumed over the log rebuilds the same global records.
-        let (resume, _) = HomeResume::of_frames(&database.log.frames(), FoldMeta::new([1; 16])).unwrap();
+        let (resume, _) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
         let expected = if settles { vec![placed.through, at] } else { vec![placed.through] };
         assert_eq!(resume.globals.iter().map(|global| global.version).collect::<Vec<_>>(), expected, "witness {witness}");
     }
@@ -1098,7 +1098,7 @@ fn windowed(lower: &Arc<std::sync::atomic::AtomicI64>, upper: i64) -> Database {
     let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(upper)))
         .with_lower(Arc::new(move || Timestamp(seen.load(Ordering::SeqCst)))));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
-        FoldMeta::new([1; 16]));
+        DbHead::genesis([1; 16]));
     Database { home, log, store: Arc::new(MemoryStore::default()) }
 }
 

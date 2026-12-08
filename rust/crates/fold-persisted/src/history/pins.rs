@@ -6,7 +6,7 @@
 //! by a batch's system time, which a writer's clock stamps. Writer, followers and roots fold the same witnesses, so
 //! they drop a pin alike. A database holds at most its quota of pins; one more refuses `Overloaded{pins}`.
 //! A pin past its expiry is also inert with nothing folded: what decides retention or schedules work from pins reads
-//! [`FoldMeta::live_pins`], which also takes a keeper-witnessed lower bound its caller fetched itself, so a collector
+//! [`DbHead::live_pins`], which also takes a keeper-witnessed lower bound its caller fetched itself, so a collector
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
 //! is logged (`HistoryPinReleased`).
 
@@ -14,7 +14,7 @@ use rtdb_value::{error::{Anomaly, PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result}, time
 
 use serde::{Deserialize, Serialize};
 
-use crate::meta::{FoldMeta, MAX_HISTORY_WINDOW};
+use crate::{history::DbHead, meta::MAX_HISTORY_WINDOW};
 
 use super::Retention;
 
@@ -37,28 +37,28 @@ impl HeldPin {
     }
 }
 
-impl FoldMeta {
+impl DbHead {
     /// The pin `name`, while it holds.
     pub fn pin(&self, name: &str) -> Option<HeldPin> {
-        self.head.index.retention.pins.get(name).copied().filter(|pin| pin.holds(self.head.index.witness.0))
+        self.index.retention.pins.get(name).copied().filter(|pin| pin.holds(self.index.witness.0))
     }
 
     /// The lowest time any pin still holds, which the history floor and the compaction horizon stay at or below.
     pub fn oldest_pin(&self) -> Option<Timestamp> {
-        self.head.index.retention.pins.values().filter(|pin| pin.holds(self.head.index.witness.0)).map(|pin| pin.time).min()
+        self.index.retention.pins.values().filter(|pin| pin.holds(self.index.witness.0)).map(|pin| pin.time).min()
     }
 
     /// The pins that still hold, by name.
     pub fn pins(&self) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
-        self.head.index.retention.pins.iter().filter(|(_, pin)| pin.holds(self.head.index.witness.0)).map(|(name, pin)| (name, *pin))
+        self.index.retention.pins.iter().filter(|(_, pin)| pin.holds(self.index.witness.0)).map(|(name, pin)| (name, *pin))
     }
 
     /// The pins that still hold by name, judged against the greater of the folded witnessed lower bound and `witnessed`,
     /// a keeper-witnessed lower bound on now the caller fetched itself (never a node's clock), though nothing folded it.
     /// Every decision on retention reads these.
     pub fn live_pins(&self, witnessed: Option<Timestamp>) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
-        let lo = self.head.index.witness.0.max(witnessed);
-        self.head.index.retention.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
+        let lo = self.index.witness.0.max(witnessed);
+        self.index.retention.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
     }
 }
 
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn a_pin_holds_its_time_until_it_is_released_and_a_repeat_changes_nothing() -> Result<()> {
-        let meta = FoldMeta::new([1; 16]).apply(pin("nightly", 5, 100))?.apply(pin("weekly", 3, 100))?;
+        let meta = DbHead::genesis([1; 16]).apply(pin("nightly", 5, 100))?.apply(pin("weekly", 3, 100))?;
         assert_eq!(meta.oldest_pin(), Some(Timestamp(3)));
         assert_eq!(meta.apply(pin("nightly", 5, 100))?.pin("nightly").map(|held| held.time), Some(Timestamp(5)));
         assert_eq!(meta.apply(pin("nightly", 6, 100)).unwrap_err().code, "rtdb/pin-conflict");
@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn a_pin_beyond_the_window_is_refused_out_of_window() -> Result<()> {
         let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap();
-        let meta = FoldMeta::new([1; 16]);
+        let meta = DbHead::genesis([1; 16]);
         let beyond = meta.apply(pin("long", 0, most + 1)).unwrap_err();
         assert_eq!(beyond.code, PIN_OUT_OF_WINDOW);
         assert_eq!(beyond.context.get("latest-until").and_then(|until| until.as_i64()), Some(most));
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn a_pin_expires_by_the_witnessed_lower_bound_and_never_by_the_folded_batch_time() -> Result<()> {
-        let held = FoldMeta::new([1; 16]).apply(pin("nightly", 0, 10))?;
+        let held = DbHead::genesis([1; 16]).apply(pin("nightly", 0, 10))?;
         let stamped = held.advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(50) })?;
         assert!(stamped.pin("nightly").is_some(), "a writer's batch time past the expiry does not expire the pin");
         assert!(stamped.apply(witnessed(9))?.pin("nightly").is_some());
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn a_pin_name_is_reusable_at_expiry_and_release_removes_elapsed_pins() -> Result<()> {
-        let held = FoldMeta::new([1; 16]).apply(pin("snapshot", 0, 10))?;
+        let held = DbHead::genesis([1; 16]).apply(pin("snapshot", 0, 10))?;
         let expired = held.apply(witnessed(10))?;
         let reused = expired.apply(pin("snapshot", 5, 15))?;
         assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15), at: None, after: None }));
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn a_pin_is_inert_once_a_fetched_witness_passes_its_expiry_with_nothing_folded() -> Result<()> {
-        let meta = FoldMeta::new([1; 16]).apply(pin("nightly", 0, 10))?;
+        let meta = DbHead::genesis([1; 16]).apply(pin("nightly", 0, 10))?;
         assert_eq!(meta.live_pins(None).count(), 1);
         assert_eq!(meta.live_pins(Some(Timestamp(9))).count(), 1);
         assert_eq!(meta.live_pins(Some(Timestamp(10))).count(), 0);
@@ -174,7 +174,7 @@ mod tests {
         let at = |position, after| FoldMetaEffect::Pin {
             name: "feed".into(), time: Timestamp(5), expires: Timestamp(100), at: Some(position), after: Some(after),
         };
-        let meta = FoldMeta::new([1; 16]).apply(at(7, 3))?.apply(at(9, 3))?;
+        let meta = DbHead::genesis([1; 16]).apply(at(7, 3))?.apply(at(9, 3))?;
         assert_eq!(meta.pin("feed").and_then(|held| held.at), Some(7));
         assert_eq!(meta.apply(at(9, 4)).unwrap_err().code, PIN_CONFLICT, "a hold from another cursor at the same time conflicts");
         assert_eq!(meta.apply(pin("feed", 6, 100)).unwrap_err().category(), rtdb_value::error::AnomalyCategory::Incorrect);
@@ -185,7 +185,7 @@ mod tests {
     fn the_pin_quota_refuses_overloaded_pins() -> Result<()> {
         assert_eq!(FoldMetaLimits::default().pins, 64);
         let limits = FoldMetaLimits { pins: 1, ..FoldMetaLimits::default() };
-        let meta = FoldMeta::new([1; 16]).with_limits(limits).apply(pin("first", 1, 100))?;
+        let meta = DbHead::genesis([1; 16]).with_limits(limits).apply(pin("first", 1, 100))?;
         let error = meta.apply(pin("second", 2, 100)).unwrap_err();
         assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Pins));
         assert!(meta.apply(pin("first", 1, 100)).is_ok(), "a repeat of a held pin is not a new one");

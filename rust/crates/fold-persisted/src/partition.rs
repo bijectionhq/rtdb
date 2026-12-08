@@ -16,7 +16,7 @@ use crate::snapshot::{Snapshot, CatalogPublication};
 use crate::catalog::BoundedCatalog;
 use crate::catalog::{CatalogTrie, TrieCatalog, TrieState};
 use crate::live::{FrozenLive, LiveIndex, StagedWrite};
-use crate::meta::FoldMeta;
+use crate::history::DbHead;
 use crate::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 
@@ -39,7 +39,7 @@ pub struct PartitionValue {
 #[derive(Clone, Debug)]
 struct Root {
     catalog: Arc<BoundedCatalog>,
-    meta: Arc<FoldMeta>,
+    meta: Arc<DbHead>,
     erased: Arc<LineageErasures>,
 }
 
@@ -317,7 +317,7 @@ impl PartitionState {
         *value = Arc::new(next);
     }
     /// Installs the catalog root and fold metadata a writer decides against, with the scan views derived from them.
-    pub fn install_head(&self, catalog: Arc<BoundedCatalog>, meta: Arc<FoldMeta>, trie_catalog: Arc<TrieCatalog>) {
+    pub fn install_head(&self, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>, trie_catalog: Arc<TrieCatalog>) {
         let mut value = self.value.write();
         let mut next = value.as_ref().clone();
         next.table_catalog = Arc::clone(catalog.table_catalog());
@@ -382,7 +382,7 @@ mod tests {
             rtdb_budget::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), store.clone(),
             rtdb_keys::memory::lineage_keys().object_names().clone(), crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
-        let meta = FoldMeta::new([7; 16])
+        let meta = DbHead::genesis([7; 16])
             .advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
         state.install_head(Arc::new(catalog), Arc::new(meta), Arc::clone(state.value().trie_catalog()));
         let read = state.read(state.snapshot()).unwrap();

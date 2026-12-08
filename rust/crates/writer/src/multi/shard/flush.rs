@@ -756,10 +756,10 @@ mod tests {
 
     #[tokio::test]
     async fn the_gate_begins_a_trim_without_advancing_the_ledger_and_commits_it_after_the_drop() {
-        use rtdb_fold_persisted::meta::FoldMeta;
+        use rtdb_fold_persisted::history::DbHead;
         use super::super::in_memory_home;
 
-        let (home, _log) = in_memory_home(WriterEpoch(7), FoldMeta::new([1; 16]));
+        let (home, _log) = in_memory_home(WriterEpoch(7), DbHead::genesis([1; 16]));
         let gate = TrimGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, TrimLedger::new(100, Lsn(1)));
         {
             let mut ledger = gate.lock();
@@ -886,10 +886,10 @@ mod tests {
     #[tokio::test]
     async fn past_two_u_the_laggard_and_home_reach_home_and_another_shard_does_not() {
         use rtdb_format::log_record::{Record, shard::PlaceRange};
-        use rtdb_fold_persisted::meta::FoldMeta;
+        use rtdb_fold_persisted::history::DbHead;
         use super::super::{ShardFrame, in_memory_home};
 
-        let (home, _log) = in_memory_home(WriterEpoch(7), FoldMeta::new([1; 16]));
+        let (home, _log) = in_memory_home(WriterEpoch(7), DbHead::genesis([1; 16]));
         home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ONE, 1).await.unwrap();
         home.place(vec![PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: Some([0xc0, 0, 0, 0]) }], TWO, 1).await.unwrap();
         let gate = TrimGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, TrimLedger::new(100, Lsn(1)));

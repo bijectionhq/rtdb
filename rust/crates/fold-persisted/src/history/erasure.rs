@@ -5,7 +5,7 @@ use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_budget::kernel::Era
 
 use rtdb_value::coord::TimedCut as Cut;
 
-use crate::meta::{FoldMeta, Map};
+use crate::{history::DbHead, meta::Map};
 
 /// The most open erases the fold keeps apart; past it, a new erase lowers the newest one's deadline instead, which is
 /// earlier for every erase it then stands for.
@@ -22,12 +22,12 @@ pub(crate) struct Erasure {
     pub(crate) applied_lineage_erases: Map<[u8; 16], u64>,
 }
 
-impl FoldMeta {
+impl DbHead {
     /// Records an erase committed at the head: its deadline is the head's system time plus [`LEGAL_ERASURE_BOUND`].
     /// Erases whose deadline the head has passed are dropped first, oldest first.
     pub fn record_erase(&self) -> Result<Self> {
         let mut next = self.clone();
-        next.index_mut().erasure.record(self.head.index.cut);
+        next.index_mut().erasure.record(self.index.cut);
         Ok(next)
     }
 
@@ -102,14 +102,14 @@ mod tests {
 
     const INC: [u8; 16] = [3; 16];
 
-    fn erase(meta: &FoldMeta, position: u64, micros: i64) -> FoldMeta {
+    fn erase(meta: &DbHead, position: u64, micros: i64) -> DbHead {
         meta.advance(Cut { basis: Basis::new(INC, position), system_time: Timestamp(micros) }).unwrap().record_erase().unwrap()
     }
 
     #[test]
     fn an_erase_is_due_its_system_time_plus_the_bound_until_the_head_passes_it() {
         let bound = i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap();
-        let first = erase(&FoldMeta::new(INC), 5, 100);
+        let first = erase(&DbHead::genesis(INC), 5, 100);
         assert_eq!(first.erasure().erase_by(5), EraseBy::Due(Timestamp(100 + bound)));
         assert_eq!(first.erasure().erase_by(4), EraseBy::Unknown, "an erase before the fold's own history");
         assert_eq!(first.erasure().earliest_erase_by(6), Some(Timestamp(100 + bound)));
@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn work_opened_below_an_erase_learns_its_admission_time_until_the_erase_closes() {
         let bound = i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap();
-        let first = erase(&FoldMeta::new(INC), 5, 100);
+        let first = erase(&DbHead::genesis(INC), 5, 100);
         assert_eq!(first.erasure().erases_above(4), vec![(5, Timestamp(100))]);
         assert_eq!(first.erasure().erases_above(5), Vec::new(), "work opened at the erase holds it");
         let second = erase(&first, 9, 100 + bound + 1);

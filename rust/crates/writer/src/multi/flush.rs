@@ -16,7 +16,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::Limits;
 use rtdb_fold_persisted::live::FrozenLive;
 use rtdb_fold_persisted::catalog::{Decision, PublicationRequest};
-use rtdb_fold_persisted::meta::FoldMeta;
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
@@ -49,7 +49,7 @@ pub(super) const DROP_ATTEMPTS: usize = 4;
 /// What a root covers: a flush cut's `FlushCut`, with the fold metadata frozen there, or the head as it stands.
 #[derive(Clone)]
 pub(super) enum RootCut {
-    Flush { through: Version, meta: Arc<FoldMeta> },
+    Flush { through: Version, meta: Arc<DbHead> },
     Head,
 }
 
@@ -809,7 +809,7 @@ impl FlushRead<'_> {
         self.database.state().compaction_horizon()
     }
 
-    fn reader_lease_floor(&self, meta: &FoldMeta) -> Timestamp {
+    fn reader_lease_floor(&self, meta: &DbHead) -> Timestamp {
         let head = self.database.state().transactions.head();
         let mut history = head.catalog().fold().clone();
         history.fold_publish(meta.head().system_time, meta.readable_window(), None);

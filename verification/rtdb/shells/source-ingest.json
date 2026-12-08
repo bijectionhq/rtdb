@@ -33,7 +33,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "restoring rewinds the existing source binding": "next\\.head\\.rest\\.0\\s+=\\s+next\\.source\\(\\)\\.rewind\\(head\\.basis\\.database_id\\(\\),\\s+at\\)\\?;"
+        "restoring rewinds the existing source binding": "next\\.rest\\.0\\s+=\\s+next\\.source\\(\\)\\.rewind\\(head\\.basis\\.database_id\\(\\),\\s+at\\)\\?;"
       }
     },
     {

@@ -112,7 +112,7 @@ async fn a_new_home_resumes_above_the_lease_and_the_beacon_closes_it() {
     one.transact(&[delete(b"a", ONE)]).await[0].as_ref().unwrap();
     let (through, until) = database.home.version_lease().unwrap();
 
-    let reseated = reseat_in_memory_home(&database.home, &database.log, FoldMeta::new([1; 16])).unwrap();
+    let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
     let epoch = reseated.home_epoch();
     assert!(!reseated.completeness(ShardId(1), through).await.unwrap(), "the old lease may hide a frame still to land");
     port.follow(Arc::clone(&reseated));

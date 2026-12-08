@@ -39,7 +39,7 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sy
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
-use rtdb_fold_persisted::meta::FoldMeta;
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement, place_effect};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
@@ -85,7 +85,7 @@ struct HomeState {
     /// The highest keeper-witnessed commit timestamp granted or observed across shards.
     commit_ts: Timestamp,
     /// The fold metadata home keeps of its own global records: the placement map.
-    meta: FoldMeta,
+    meta: DbHead,
     /// The highest version appended to home's log, of any stream.
     appended: Version,
     /// The highest version of a frame appended to home's log, of any stream, that is more than a marker `Beacon`: a
@@ -327,7 +327,7 @@ impl HomeResume {
 
     /// Where a home over `frames`, every frame of its log at its log position, resumes, and the placement map their
     /// `Place` records leave over `meta`, applied in version order.
-    pub fn of_frames(frames: &[(Lsn, LoggedFrame)], meta: FoldMeta) -> Result<(Self, FoldMeta)> {
+    pub fn of_frames(frames: &[(Lsn, LoggedFrame)], meta: DbHead) -> Result<(Self, DbHead)> {
         let mut resume = Self::after(Version(0), None);
         let mut home_frames = Vec::new();
         let mut cross = Vec::new();
@@ -405,7 +405,7 @@ impl HomeResume {
 }
 
 /// `meta` with the schema admission `sections` carry folded in, as a replay folds it; `meta` itself where they carry none.
-fn admit_lazy_schemas(meta: FoldMeta, sections: &rtdb_history::Entry) -> Result<FoldMeta> {
+fn admit_lazy_schemas(meta: DbHead, sections: &rtdb_history::Entry) -> Result<DbHead> {
     match sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? {
         Some(admission) => meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::host_inventory()),
         None => Ok(meta),
@@ -457,7 +457,7 @@ impl Home {
     /// Home over `log` under the writer epoch `home_epoch`, after the version `last` its log already holds, with the
     /// fold metadata `meta` of its head (its placement map) and its stream map `stream`: a home whose log holds no frame
     /// of another stream and no transaction above `last`.
-    pub fn new(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, last: Version, meta: FoldMeta) -> Arc<Self> {
+    pub fn new(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, last: Version, meta: DbHead) -> Arc<Self> {
         Self::open(log, stream, home_epoch, meta, HomeResume::after(last, None))
     }
 
@@ -466,7 +466,7 @@ impl Home {
     /// global records to every shard that has not applied them. `home_epoch` must be at least every home epoch the log
     /// names, and above them for a home that takes over from another, so that every grant and frame of the old home is
     /// refused (V9); [`HomeResume::home_epoch`] is the highest the log names.
-    pub fn resuming(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: FoldMeta, resume: HomeResume) -> Result<Arc<Self>> {
+    pub fn resuming(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Result<Arc<Self>> {
         if home_epoch.0 < resume.home_epoch {
             return Err(Anomaly::fault("rtdb/transaction-order", format!(
                 "Home resumes under home epoch {}, below the home epoch {} its log names", home_epoch.0, resume.home_epoch,
@@ -475,7 +475,7 @@ impl Home {
         Ok(Self::open(log, stream, home_epoch, meta, resume))
     }
 
-    fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: FoldMeta, resume: HomeResume) -> Arc<Self> {
+    fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
         let HomeResume { last, last_time, last_commit_ts, streams, globals, slots, .. } = resume;
         // V7: a home over a log that holds a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease
@@ -1059,7 +1059,7 @@ impl Home {
     }
 
     /// Whether `(shard, epoch)` and `home_epoch` are current (V9) under the placement map of `meta`.
-    fn current(state: &HomeState, meta: &FoldMeta, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> bool {
+    fn current(state: &HomeState, meta: &DbHead, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> bool {
         let home = state.sequencer.home_epoch();
         home_epoch == home && if shard == ShardId::HOME {
             epoch == home.0
@@ -1174,7 +1174,7 @@ impl Home {
                 .collect();
             // The placement map as the group's own `Place` records leave it, which later batches of the group are
             // checked against, so a fenced epoch's frame queued after its fence is refused.
-            let mut group_meta: Option<FoldMeta> = None;
+            let mut group_meta: Option<DbHead> = None;
             for Queued { batch, reply, on_behalf } in queued {
                 if batch.shard == ShardId::HOME
                     && let Some(first) = batch.frames.first()
@@ -1398,7 +1398,7 @@ impl Home {
 
     /// Stage 2: home's log holds no frame of a shard's stream above the `Stream` record that moved it to its own
     /// database (SHARD-v1 §9); its writer appends those there ([`super::OwnLogPort`]).
-    fn in_home_log(meta: &FoldMeta, batch: &FrameBatch) -> Result<()> {
+    fn in_home_log(meta: &DbHead, batch: &FrameBatch) -> Result<()> {
         match meta.shard_placement().stream_of(batch.shard) {
             Some(own) if batch.frames.iter().any(|frame| frame.version.0 > own.since) => {
                 Err(stale("The shard's stream lives in its own database above this version"))
@@ -1410,7 +1410,7 @@ impl Home {
     /// V9 and V1: a batch is appended only while its epochs are current under `meta`, every frame holds a version its
     /// shard was granted and has not written, in version order, and above the last version appended for its stream.
     /// Another stream's versions do not bound it.
-    fn admit_batch(state: &HomeState, meta: &FoldMeta, batch: &FrameBatch) -> Result<()> {
+    fn admit_batch(state: &HomeState, meta: &DbHead, batch: &FrameBatch) -> Result<()> {
         if !Self::current(state, meta, batch.shard, batch.epoch, batch.home_epoch) {
             return Err(stale("The frame's shard epoch or home epoch is no longer current"));
         }
@@ -1876,7 +1876,7 @@ mod marker_tests {
 
     use logkeeper_contract::Lsn;
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_fold_persisted::meta::FoldMeta;
+    use rtdb_fold_persisted::history::DbHead;
     use rtdb_log::frame_header::FrameCoordinates;
     use rtdb_value::coord::{Version, WriterEpoch};
 
@@ -1890,7 +1890,7 @@ mod marker_tests {
     #[test]
     fn home_keeps_a_fenced_shards_last_marker_after_more_than_the_window_of_newer_markers() {
         let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
-        let home = Home::new(log as Arc<dyn HomeLog>, FrameCoordinates::default(), WriterEpoch(7), Version(0), FoldMeta::new([1; 16]));
+        let home = Home::new(log as Arc<dyn HomeLog>, FrameCoordinates::default(), WriterEpoch(7), Version(0), DbHead::genesis([1; 16]));
         let fenced = Version(5);
         let newer = u64::try_from(MARKERS_KEPT).unwrap() + 10;
         {

@@ -7,7 +7,7 @@ use futures::StreamExt;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
+use rtdb_fold_persisted::{history::DbHead, meta::FoldMetaEffect};
 use rtdb_fold_persisted::history::{KeptFork, Restore};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 use logkeeper_contract::Lsn;
@@ -337,7 +337,7 @@ pub struct Committed {
 pub struct PendingCut {
     pub at: u64,
     pub hi: TransactionKey,
-    pub meta: Arc<FoldMeta>,
+    pub meta: Arc<DbHead>,
     /// The cutting writer's committed seal over the tip: what any later writer builds the root's checkpoint from.
     pub seal: logkeeper_contract::BatchSeal,
 }
@@ -432,7 +432,7 @@ impl Committed {
         match cold {
             ColdRoot::Empty { window, lost, census, .. } => {
                 let mut head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
-                let mut meta = FoldMeta::clone(&head.meta).with_census_register(census.clone());
+                let mut meta = DbHead::clone(&head.meta).with_census_register(census.clone());
                 if let Some(lost) = lost {
                     meta = meta.succeeding_loss(*lost.as_bytes());
                 }
@@ -458,7 +458,7 @@ impl Committed {
             ColdRoot::Fork(fork) => {
                 let mut head = rtdb_fold_persisted::catalog::roots::open_fork_birth(database, fork, catalogs).await?;
                 if let rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
-                    head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
+                    head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
                 let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None)?;
                 state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
@@ -1481,7 +1481,7 @@ impl Committed {
                         // from it reads.
                         let (mut image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
                             (Some(root), _) if self.names_newest_root()? => {
-                                let meta = root.fold_meta::<FoldMeta>()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
+                                let meta = root.fold_meta::<DbHead>()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
                                 ((**root).clone(), meta.readable_window())
                             }
                             (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
@@ -1693,7 +1693,7 @@ mod schema_admission_tests {
         let unknown = SchemaAdmitted::from_single("rtdb.test.UnknownFamily", SchemaId([0xaa; 32]));
         let section = Framed::encode(&unknown).unwrap().into_untyped();
         let decoded: SchemaAdmitted = section.decode().unwrap();
-        let meta = rtdb_fold_persisted::meta::FoldMeta::new([1; 16]);
+        let meta = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
         assert_eq!(meta.admit_schemas(decoded, &inventory).unwrap_err().code, rtdb_format::BEHIND_SCHEMA);
     }
 }
@@ -1711,7 +1711,7 @@ mod stage_2_tests {
             ShardRecord::Stream { shard: ShardId(1), database },
             ShardRecord::VersionLease { through_version: 90, through_micros: 7 },
         ];
-        let mut meta = FoldMeta::new([1; 16]);
+        let mut meta = DbHead::genesis([1; 16]);
         for (offset, record) in records.iter().enumerate() {
             assert!(stage_2(record));
             meta = meta.apply(stage_2_effect(record, Version(4 + offset as u64)).unwrap()).unwrap();
@@ -1770,13 +1770,13 @@ mod stream_index_tests {
     #[test]
     fn a_shard_s_frame_on_home_s_log_names_its_current_epoch_and_home_s() {
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_fold_persisted::meta::FoldMeta;
+        use rtdb_fold_persisted::history::DbHead;
         use rtdb_fold_persisted::history::place_effect;
         use rtdb_log::frame_header::FrameStream;
-        let place = |meta: &FoldMeta, epoch, at| meta.apply(place_effect(
+        let place = |meta: &DbHead, epoch, at| meta.apply(place_effect(
             &[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), epoch, at,
         )).unwrap();
-        let meta = place(&FoldMeta::new([1; 16]), 1, 1);
+        let meta = place(&DbHead::genesis([1; 16]), 1, 1);
         let frame = |epoch, home_epoch| FrameCoordinates {
             stream: FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch, home_epoch }, offset: -1, ordinal: 0,
         };

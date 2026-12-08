@@ -221,7 +221,7 @@ impl IndexHead {
     pub fn catalog(&self) -> &CatalogHead { &self.catalog }
 
     /// The basis a positional lookup at `basis` reads at: at the head, everything folded; below it, what was set at or
-    /// below `basis` ([`crate::meta::FoldMeta`]'s lookup, which the switch retires).
+    /// below `basis` ([`crate::history::DbHead`]'s lookup, which the switch retires).
     fn lookup_basis(&self, basis: Cut) -> Cut {
         if basis == self.cut.basis { Cut::new(basis.database_id(), u64::MAX) } else { basis }
     }
@@ -361,7 +361,7 @@ impl IndexHead {
         Ok(())
     }
 
-    /// Home's restore folded into the index registers as [`crate::meta::FoldMeta::restored`] folds it: the lineage
+    /// Home's restore folded into the index registers as [`crate::history::DbHead::restored`] folds it: the lineage
     /// records it and caps what it undid, and the definitions go back to those set by its cap.
     fn restore(&mut self, record: Restored, previous: TimedCut) -> Result<()> {
         let Restored { cap, position, at, root, kept, scope_change, previous_marker } = record;
@@ -846,7 +846,7 @@ mod tests {
         }).unwrap();
         let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
 
-        let installed = crate::meta::FoldMeta::new([1; 16])
+        let installed = DbHead::genesis([1; 16])
             .advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap()
             .restored(RestoreRecord {
                 position: 3, cap: Timestamp(300), at: 10, through: 9, root: [9; 32],
@@ -977,7 +977,7 @@ mod tests {
             scope_change: None, previous_marker: None,
         }).unwrap();
         let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
-        let installed = crate::meta::FoldMeta::new([1; 16])
+        let installed = DbHead::genesis([1; 16])
             .apply(crate::meta::FoldMetaEffect::SetHistoryWindow { micros: 60_000_000 }).unwrap()
             .advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap()
             .restored(RestoreRecord {

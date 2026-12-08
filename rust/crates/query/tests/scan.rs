@@ -717,7 +717,7 @@ async fn persist(state: &PartitionState, store: &Arc<MemoryStore>) -> TrieKey {
 }
 async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, blooms: bool) -> TrieKey {
     use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
-    use rtdb_fold_persisted::meta::FoldMeta;
+    use rtdb_fold_persisted::history::DbHead;
     use rtdb_budget::kernel::DatabaseId;
 
     let frozen = state.freeze().unwrap();
@@ -754,7 +754,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, b
     );
     state.install_head(
         Arc::new(catalog),
-        Arc::new(FoldMeta::new([1; 16])),
+        Arc::new(DbHead::genesis([1; 16])),
         Arc::clone(state.value().trie_catalog()),
     );
     state.absorb(hi).unwrap();

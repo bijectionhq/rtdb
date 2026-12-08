@@ -6,7 +6,7 @@ use crate::catalog::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
 use crate::live::LiveIndex;
 use rtdb_value::coord::TimedCut as Cut;
-use crate::meta::{FoldMeta};
+use crate::history::DbHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
@@ -48,7 +48,7 @@ impl Catalogs {
 /// The successors a database's head follows, as of its fold metadata: those scoped to it and to its ancestors.
 /// The erasure band records successors; a head only reads through them.
 pub trait FollowedSuccessors: Send + Sync {
-    fn of(&self, meta: &FoldMeta) -> Arc<dyn Successors>;
+    fn of(&self, meta: &DbHead) -> Arc<dyn Successors>;
 }
 
 /// Resolves a requested fork time against the opened parent's retained batches.
@@ -69,7 +69,7 @@ pub struct ForkPin {
 
 /// The head of a database no flush has published yet.
 pub fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
-    catalogs.following(HeadState::empty(database_id(database), FoldMeta::new(*database.as_bytes()).with_limits(catalogs.fold_meta_limits),
+    catalogs.following(HeadState::empty(database_id(database), DbHead::genesis(*database.as_bytes()).with_limits(catalogs.fold_meta_limits),
         &catalogs.store, Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone()))
 }
 
@@ -183,7 +183,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 
 /// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest, and
 /// re-incarnated so the child's cuts name new pages under its own database id while unchanged pages keep the parent's.
-/// The child's fold metadata is `FoldMeta::fork_child` of the parent's at the pinned root, as of the parent's last batch
+/// The child's fold metadata is `DbHead::fork_child` of the parent's at the pinned root, as of the parent's last batch
 /// at or before `pin.cap` when the fork is capped, with the parent cut as its lineage.
 /// A cap below the root's history floor is refused `basis-retired`: the root's files no longer hold every version there.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
@@ -198,7 +198,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
     if catalog.top_digest().map_err(|error| refused(&error))? != pin.root {
         return Err(refused(&"the parent's root does not match the digest the fork pinned"));
     }
-    let parent_meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
+    let parent_meta = catalog.fold_meta::<DbHead>()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
     parent_meta.admitted_schemas().require_readable_by(&host_inventory())?;
     let cut = match (pin.exact, pin.cap) {
         (Some((position, time)), _) => {
@@ -214,7 +214,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(parent), through: Version(pin.at) }, evidence: pin.root };
-    let mut meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
+    let mut meta = DbHead::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
     meta.census_fold_mut().start_moments(birth_time);
@@ -233,7 +233,7 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
     let mut catalog = BoundedCatalog::install(
         fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
     ).await?;
-    let mut meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused("the fork root records no fold metadata"))?;
+    let mut meta = catalog.fold_meta::<DbHead>()?.ok_or_else(|| refused("the fork root records no fold metadata"))?;
     meta.admitted_schemas().require_readable_by(&host_inventory())?;
     let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(fork.parent), through: Version(fork.at) }, evidence: fork.root };
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
@@ -278,7 +278,7 @@ const BATCH_LOOKUP_POOL_BYTES: usize = 16 << 20;
 
 /// The parent's cut a fork capped at `time` reads its root as of: the last batch at or before `time`.
 async fn capped_cut(
-    catalog: &BoundedCatalog, parent_meta: &FoldMeta, parent: [u8; 16], at: u64, time: Timestamp, catalogs: &Catalogs,
+    catalog: &BoundedCatalog, parent_meta: &DbHead, parent: [u8; 16], at: u64, time: Timestamp, catalogs: &Catalogs,
 ) -> Result<Cut> {
     if time < catalog.fold().read_floor() {
         return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's cap is below the parent's history floor"));
@@ -380,24 +380,24 @@ mod tests {
     struct NoneFollowed;
 
     impl FollowedSuccessors for NoneFollowed {
-        fn of(&self, _: &FoldMeta) -> Arc<dyn crate::catalog::Successors> { Arc::new(crate::catalog::NoSuccessors) }
+        fn of(&self, _: &DbHead) -> Arc<dyn crate::catalog::Successors> { Arc::new(crate::catalog::NoSuccessors) }
     }
 
     fn table() -> TableRef { TableRef::new("public", "docs") }
 
-    fn parent_meta() -> FoldMeta {
+    fn parent_meta() -> DbHead {
         let cut = |position, time| Cut { basis: Basis::new(*PARENT.as_bytes(), position), system_time: Timestamp(time) };
         let define = |generation| FoldMetaEffect::Define { table: table(), definition: BranchTable { generation, ..BranchTable::default() } };
         let inventory = host_inventory();
         let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
-        FoldMeta::new(*PARENT.as_bytes()).admit_schemas(admission, &inventory).unwrap().advance(cut(1, 100)).unwrap()
+        DbHead::genesis(*PARENT.as_bytes()).admit_schemas(admission, &inventory).unwrap().advance(cut(1, 100)).unwrap()
             .apply(define(1)).unwrap()
             .advance(cut(2, 200)).unwrap()
             .apply(define(2)).unwrap()
     }
 
     /// The parent's root at its fold's head, as a flush publishes it.
-    async fn pinned(catalogs: &Catalogs, meta: &FoldMeta) -> ForkPin {
+    async fn pinned(catalogs: &Catalogs, meta: &DbHead) -> ForkPin {
         let at = meta.head().basis.position();
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
         let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, rtdb_value::coord::Lsn(at), &catalogs.store).await.unwrap();

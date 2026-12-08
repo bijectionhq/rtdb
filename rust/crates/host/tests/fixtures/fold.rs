@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, CatalogEvent, PageCache, TableCatalog},
     history::{Restore, ShardPlacement, place_effect},
     live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer},
-    meta::{FoldMeta, Visibility},
+    history::DbHead, meta::Visibility,
     read::{DatabaseCapture, Read},
 };
 use rtdb_format::{
@@ -48,7 +48,7 @@ fn empty_fold(database: [u8; 16], store: &Arc<dyn ObjectStore>) -> HeadState {
     let mut raw = [0u8; 32];
     raw[..16].copy_from_slice(&database);
     HeadState::empty(
-        DatabaseId(raw), FoldMeta::new(database), store, PageCache::new(MemoryBudget::new(1 << 20)), Default::default(),
+        DatabaseId(raw), DbHead::genesis(database), store, PageCache::new(MemoryBudget::new(1 << 20)), Default::default(),
         rtdb_keys::memory::lineage_keys(),
     )
 }
@@ -68,7 +68,7 @@ pub fn empty_capture(database: [u8; 16]) -> DatabaseCapture {
 
 /// The placement in which shard `shard` owns `ranges` and home the rest, as one placement record at version 1 sets it.
 pub fn placement(ranges: &[PlaceRange], shard: ShardId) -> ShardPlacement {
-    FoldMeta::new([1; 16]).apply(place_effect(ranges, shard, 1, 1)).unwrap().shard_placement().clone()
+    DbHead::genesis([1; 16]).apply(place_effect(ranges, shard, 1, 1)).unwrap().shard_placement().clone()
 }
 
 /// An in-memory database of committed writes with no store behind it, for statement tests that need rows.
@@ -138,7 +138,7 @@ impl FlushedDocs {
             catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();
         }
         store.delete(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
-        let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();
+        let meta = DbHead::genesis([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();
         let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(6)), TrieConfig::default()), rtdb_keys::memory::lineage_keys()).unwrap();
         Self { head, storage: Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic())).into() }
     }

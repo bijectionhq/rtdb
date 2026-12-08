@@ -231,7 +231,7 @@ impl rtdb_effects::WallClock for ClosureWall {
 struct NoneFollowed;
 
 impl rtdb_fold_persisted::catalog::roots::FollowedSuccessors for NoneFollowed {
-    fn of(&self, _: &rtdb_fold_persisted::meta::FoldMeta) -> Arc<dyn rtdb_fold_persisted::catalog::Successors> {
+    fn of(&self, _: &rtdb_fold_persisted::history::DbHead) -> Arc<dyn rtdb_fold_persisted::catalog::Successors> {
         Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)
     }
 }

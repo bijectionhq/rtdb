@@ -113,8 +113,8 @@ impl ForkHistory<'_> {
 }
 
 impl Forks<'_> {
-    /// The pin `name` while it is live by this database's folded witness ([`rtdb_fold_persisted::meta::FoldMeta::live_pins`]).
-    fn live_pin(&self, meta: &rtdb_fold_persisted::meta::FoldMeta, name: &str) -> Option<HeldPin> {
+    /// The pin `name` while it is live by this database's folded witness ([`rtdb_fold_persisted::history::DbHead::live_pins`]).
+    fn live_pin(&self, meta: &rtdb_fold_persisted::history::DbHead, name: &str) -> Option<HeldPin> {
         meta.live_pins(None).find_map(|(held, pin)| (held == name).then_some(pin))
     }
 }

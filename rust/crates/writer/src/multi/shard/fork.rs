@@ -3,7 +3,7 @@
 //! - A fork at `c` is taken from roots: every shard first flushes to a frontier at or above `c`, as IDEAL already
 //!   requires of home's root (`through ≥ c`). The child is born at N = 1: its Logkeeper basis is `RootBasis::Fork` on
 //!   home's checkpoint (today's `ForkOrigin`), its fold metadata carries no placement
-//!   (`FoldMeta::fork_child`), and its catalog lists each parent shard's root, read under the child's cap like every
+//!   (`DbHead::fork_child`), and its catalog lists each parent shard's root, read under the child's cap like every
 //!   file it inherits. It inherits no shard log record, so Logkeeper's single-parent fork and `masking_base` stay as
 //!   they are.
 //! - A restore is home's global `Restored` record (V6), which every shard applies before any later version.

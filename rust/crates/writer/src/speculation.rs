@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{
     live::StagedWrite,
-    meta::{FoldMeta, FoldMetaEffect},
+    history::DbHead, meta::FoldMetaEffect,
     persisted::{ReadKey, ReadSet},
 };
 use rtdb_keys::claims::ClaimVerifier;
@@ -62,7 +62,7 @@ struct InFlight {
     key: TxKey,
     tx: ResolvedTransact,
     write: Arc<StagedWrite>,
-    meta: Arc<FoldMeta>,
+    meta: Arc<DbHead>,
     cut: Cut,
 }
 
@@ -72,7 +72,7 @@ pub(crate) struct SpeculativeHead {
     /// The staged writes of every unacknowledged decision, by the position each publishes at.
     staged: VecDeque<(u64, Arc<StagedWrite>)>,
     /// The metadata once every staged write publishes.
-    meta: Arc<FoldMeta>,
+    meta: Arc<DbHead>,
     /// The cut of the last decision.
     cut: Cut,
     in_flight: VecDeque<InFlight>,
@@ -116,7 +116,7 @@ impl SpeculativeHead {
 
     /// The metadata the next decision resolves over: the last staged decision's while writes are in flight,
     /// or the durable head's while nothing is staged.
-    pub(crate) fn meta(&self) -> &FoldMeta {
+    pub(crate) fn meta(&self) -> &DbHead {
         if self.staged.is_empty() { &self.durable.head().meta } else { &self.meta }
     }
 
@@ -133,7 +133,7 @@ impl SpeculativeHead {
         self.update_staged_meta(|meta| meta.apply_global(effect.clone(), version, time).map(Arc::new))
     }
 
-    fn update_staged_meta(&mut self, update: impl Fn(&Arc<FoldMeta>) -> Result<Arc<FoldMeta>>) -> Result<()> {
+    fn update_staged_meta(&mut self, update: impl Fn(&Arc<DbHead>) -> Result<Arc<DbHead>>) -> Result<()> {
         self.meta = update(&self.meta)?;
         for in_flight in &mut self.in_flight {
             in_flight.meta = update(&in_flight.meta)?;
@@ -216,7 +216,7 @@ impl SpeculativeHead {
         Ok(rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head())
     }
 
-    fn push_staged(&mut self, position: u64, write: Arc<StagedWrite>, meta: Arc<FoldMeta>, cut: Cut) {
+    fn push_staged(&mut self, position: u64, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) {
         self.staged.push_back((position, write));
         self.meta = meta;
         self.cut = cut;
@@ -429,7 +429,7 @@ mod tests {
     fn speculative(store: &Arc<dyn ObjectStore>) -> SpeculativeHead {
         let head = HeadState::empty(
             DatabaseId([3; 32]),
-            FoldMeta::new([1; 16]),
+            DbHead::genesis([1; 16]),
             store,
             PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_format::trie::TrieConfig::default(),

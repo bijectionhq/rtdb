@@ -4,18 +4,18 @@ use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::k
 
 use rtdb_value::coord::TimedCut as Cut;
 
-use crate::{census::{CensusHostRegister, LiveRows}, meta::{CensusRegisterAt, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map}};
+use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{CensusRegisterAt, Defined, FoldMetaLimits, ForkCap, Map}};
 
 use super::{Definitions, Head, IndexHead, Lineage, Retention};
 
-impl FoldMeta {
+impl DbHead {
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
     pub(crate) fn rebase_fork_birth(&self, database: [u8; 16]) -> Self {
         let rebase = |basis: Basis| Basis::new(database, basis.position());
         let mut next = self.clone();
         let index = next.index_mut();
-        index.cut.basis = rebase(self.head.index.cut.basis);
-        index.definitions.tables = self.head.index.definitions.tables.iter().map(|(table, history)| {
+        index.cut.basis = rebase(self.index.cut.basis);
+        index.definitions.tables = self.index.definitions.tables.iter().map(|(table, history)| {
             let history = history.iter().map(|defined| {
                 let mut defined = defined.clone();
                 defined.basis = rebase(defined.basis);
@@ -41,7 +41,7 @@ impl FoldMeta {
     /// cut's position so the child applies every notice the parent wrote after the cut, including those inside the root.
     /// The child also inherits the parent's fork caps and adds its own when the cut is below the root.
     pub fn fork_child(
-        parent: &FoldMeta, parent_id: [u8; 16], child: [u8; 16], at: u64, cut: Option<Cut>, edge: ForkEdge,
+        parent: &DbHead, parent_id: [u8; 16], child: [u8; 16], at: u64, cut: Option<Cut>, edge: ForkEdge,
         limits: FoldMetaLimits,
     ) -> Result<Self> {
         let Head {
@@ -55,7 +55,7 @@ impl FoldMeta {
                 },
                 _, // (2) the shard placement: the child is born at one shard (SHARD-v1 §8)
             ),
-        } = &parent.head;
+        } = parent;
         let IndexHead {
             cut: head, // (2), but its system time is the child's cut's
             witness: _, // (2): the child's own log witnesses its own now
@@ -125,8 +125,8 @@ impl FoldMeta {
             LiveRows::new(crate::census::CensusFold::empty(active_register.clone()))
         };
         let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
-        let fresh = FoldMeta::new(child).with_edge(edge).with_ancestors(parent_id, at, parent).with_limits(limits);
-        let Head { index: fresh, rest: (_, fresh_census, fresh_placement) } = fresh.head;
+        let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, at, parent).with_limits(limits);
+        let Head { index: fresh, rest: (_, fresh_census, fresh_placement) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
         let index = IndexHead {
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
@@ -141,7 +141,7 @@ impl FoldMeta {
             CensusHostRegister { history: Arc::new(census_registers), ..fresh_census },
             fresh_placement,
         );
-        let meta = FoldMeta { head: Head { index: Arc::new(index), rest } };
+        let meta = Head { index: Arc::new(index), rest };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
     }
 }
@@ -171,11 +171,11 @@ mod tests {
         ForkEdge { predecessor: KernelCut { database_id: DatabaseId([1; 32]), through: Version(at) }, evidence: [7; 32] }
     }
 
-    fn parent() -> Result<FoldMeta> {
+    fn parent() -> Result<DbHead> {
         let table = TableRef::new("public", "docs");
         let inventory = crate::catalog::roots::host_inventory();
         let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory)?.unwrap();
-        FoldMeta::new(PARENT).advance(timed(1, 100))?
+        DbHead::genesis(PARENT).advance(timed(1, 100))?
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation: 1, ..BranchTable::default() } })?
             .advance(timed(2, 200))?
             .apply(FoldMetaEffect::Define { table, definition: BranchTable { generation: 2, ..BranchTable::default() } })?
@@ -212,7 +212,7 @@ mod tests {
             from_start: false,
         })?;
         assert!(parent.running_source().is_some());
-        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
         assert_eq!(child.source().cursor(), Some(&cursor));
         assert!(matches!(child.source().binding(), Some(SourceBinding::Inherited { owner, .. }) if *owner == PARENT));
         assert!(child.running_source().is_none(), "the parent owns the binding");
@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn a_fork_child_carries_the_parents_definitions_floors_and_window_and_starts_its_own_writer_epoch_fresh() -> Result<()> {
         let parent = parent()?;
-        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
         let table = TableRef::new("public", "docs");
 
         assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) });
@@ -256,7 +256,7 @@ mod tests {
     fn materialization_closes_the_active_edge_and_a_later_fork_starts_from_depth_one() -> Result<()> {
         let mut meta = parent()?;
         for depth in 1..=12 {
-            meta = FoldMeta::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+            meta = DbHead::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
             assert_eq!(meta.lineage().fork_depth(), depth);
         }
         let partial = meta.apply(FoldMetaEffect::ForkMaterialized { at: 2 })?;
@@ -265,14 +265,14 @@ mod tests {
         assert_eq!(rerooted.lineage().fork_depth(), 0);
         assert_eq!(rerooted.lineage().edge(), None);
         assert_eq!(rerooted.lineage().birth_edge(), Some(lineage(3)));
-        let fork = FoldMeta::fork_child(&rerooted, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        let fork = DbHead::fork_child(&rerooted, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
         assert_eq!(fork.lineage().fork_depth(), 1);
         Ok(())
     }
 
     #[test]
     fn a_pinned_root_whose_fold_runs_past_the_pin_is_refused() -> Result<()> {
-        let refused = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 2, None, lineage(2), FoldMetaLimits::default()).unwrap_err();
+        let refused = DbHead::fork_child(&parent()?, PARENT, CHILD, 2, None, lineage(2), FoldMetaLimits::default()).unwrap_err();
         assert_eq!(refused.code, "rtdb/fork-past-pin");
         Ok(())
     }
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn a_fork_at_a_cut_below_its_root_takes_definitions_as_of_the_cut_and_caps_what_it_inherits() -> Result<()> {
         let parent = parent()?;
-        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?;
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?;
         let table = TableRef::new("public", "docs");
 
         assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) }, "the child continues from the root");
@@ -300,7 +300,7 @@ mod tests {
 
     #[test]
     fn a_fork_at_the_roots_own_head_caps_nothing() -> Result<()> {
-        let child = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(3, 300)), lineage(3), FoldMetaLimits::default())?;
+        let child = DbHead::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(3, 300)), lineage(3), FoldMetaLimits::default())?;
         assert_eq!(child.lineage().fork_caps(), []);
         Ok(())
     }
@@ -310,7 +310,7 @@ mod tests {
     fn a_cut_above_the_root_or_of_another_database_id_is_refused() -> Result<()> {
         let parent = parent()?;
         for cut in [timed(4, 300), Cut { basis: Basis::new(CHILD, 1), system_time: Timestamp(100) }, timed(2, 301)] {
-            let refused = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(cut), lineage(3), FoldMetaLimits::default()).unwrap_err();
+            let refused = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(cut), lineage(3), FoldMetaLimits::default()).unwrap_err();
             assert_eq!(refused.code, "rtdb/fork-past-root");
         }
         Ok(())
@@ -322,18 +322,18 @@ mod tests {
 
         let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }])?;
         let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }])?;
-        let parent = FoldMeta::new(PARENT)
+        let parent = DbHead::genesis(PARENT)
             .with_census_register(r1.clone())
             .advance(timed(1, 100))?
             .with_edited_census(2, Timestamp::MIN, crate::census::CensusFold::empty(r2.clone()))
             .advance(timed(3, 300))?;
 
-        let at_head = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        let at_head = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
         assert_eq!(at_head.census_register(), &r2);
         assert_eq!(at_head.census_register_at(1), &r1);
         assert_eq!(at_head.census_register_at(2), &r2);
 
-        let before_edit = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 100)), lineage(3), FoldMetaLimits::default())?;
+        let before_edit = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 100)), lineage(3), FoldMetaLimits::default())?;
         assert_eq!(before_edit.census_register(), &r1);
         assert_eq!(before_edit.census_register().digest(), r1.digest());
         assert_eq!(before_edit.census_register_at(1), &r1);
@@ -343,11 +343,11 @@ mod tests {
     #[test]
     fn a_grandchild_of_a_capped_child_keeps_the_childs_cap_beside_its_own() -> Result<()> {
         const GRANDCHILD: [u8; 16] = [3; 16];
-        let child = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?
+        let child = DbHead::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?
             .advance(Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) })?
             .advance(Cut { basis: Basis::new(CHILD, 5), system_time: Timestamp(500) })?;
         let cut = Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) };
-        let grandchild = FoldMeta::fork_child(&child, CHILD, GRANDCHILD, 5, Some(cut), lineage(5), FoldMetaLimits::default())?;
+        let grandchild = DbHead::fork_child(&child, CHILD, GRANDCHILD, 5, Some(cut), lineage(5), FoldMetaLimits::default())?;
         assert_eq!(grandchild.lineage().fork_caps(), [
             ForkCap { at: 3, position: 1, system_time: Timestamp(150) }, ForkCap { at: 5, position: 4, system_time: Timestamp(400) },
         ]);

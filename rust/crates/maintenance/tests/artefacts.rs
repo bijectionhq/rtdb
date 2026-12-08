@@ -7,7 +7,7 @@ use rtdb_fold_persisted::{
     PartitionState, PartitionValue,
     derived::{BuiltDerived, DerivedBuilder, DerivedPublisher, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
     catalog::{CatalogTrie, TrieCatalog, TrieState},
-    meta::FoldMeta,
+    history::DbHead,
     catalog::{BoundedCatalog, PageCache},
     catalog::{Decision, TableCatalog},
 };
@@ -34,7 +34,7 @@ fn headed(value: PartitionValue) -> Arc<PartitionState> {
     let catalog = BoundedCatalog::empty(DatabaseId([0; 32]), value.table_catalog().as_ref().clone(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
     let trie_catalog = Arc::clone(value.trie_catalog());
     let state = Arc::new(PartitionState::new(value));
-    state.install_head(Arc::new(catalog), Arc::new(FoldMeta::new([0; 16])), trie_catalog);
+    state.install_head(Arc::new(catalog), Arc::new(DbHead::genesis([0; 16])), trie_catalog);
     state
 }
 

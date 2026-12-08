@@ -26,7 +26,7 @@ pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use rtdb_value::coord::TimedCut as Cut;
-pub(crate) use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
+pub(crate) use rtdb_fold_persisted::{history::DbHead, meta::FoldMetaEffect};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 pub mod peer;
 pub(crate) mod frame;

@@ -46,7 +46,7 @@ impl ShardFlush for NoFlush {
 /// The parts of a writer for `shard` under `epoch` over an empty head: the state at the newest root of a shard that
 /// never flushed, whose version frontier is 0.
 fn parts(database: &Database, shard: ShardId, epoch: u64) -> ShardWriterParts {
-    let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
+    let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     ShardWriterParts {
         shard, epoch, home_epoch: HOME_EPOCH,
@@ -416,7 +416,7 @@ async fn a_restore_raises_home_time_above_cap_across_live_grants_and_resume() {
         restored(&database, cap, &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();
     assert_eq!(one.head().meta.census_fold().time(), Timestamp(cap));
 
-    let (resume, _) = HomeResume::of_frames(&database.log.frames(), FoldMeta::new([1; 16])).unwrap();
+    let (resume, _) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     assert_eq!(resume.last_time, Some(Timestamp(cap)));
 
     let after = ok(two.transact(&[delete(b"b", TWO)]).await);
@@ -439,9 +439,9 @@ async fn a_resumed_home_grants_above_a_merged_shard_s_last_time() {
     assert!(home.head().cut().system_time >= last, "home's cut time covers the adopted frames the merge folded");
 
     // Asleep: only home's log remains. Its `Adopted` is the last frame, and the shard's frames lie below it.
-    let (resume, _) = HomeResume::of_frames(&database.log.frames(), FoldMeta::new([1; 16])).unwrap();
+    let (resume, _) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     assert!(resume.last_time.is_some_and(|time| time >= last), "the resume reads the merged shard's last time");
-    let reseated = reseat_in_memory_home(&database.home, &database.log, FoldMeta::new([1; 16])).unwrap();
+    let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
     let epoch = reseated.home_epoch();
     let mut first = ask(ShardId::HOME, epoch.0, epoch);
     first.asks[0].floor = Timestamp(1);

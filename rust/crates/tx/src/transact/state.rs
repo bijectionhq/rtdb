@@ -7,7 +7,7 @@ use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_value::coord::TimedCut as Cut;
 
 use super::db_writer::{
-    Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,
+    Effect, DbHead, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,
     Version, head_cut, point, stage, visible, whole_table,
 };
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
@@ -29,7 +29,7 @@ pub struct PreparedAppend {
     pub(super) position: u64,
     pub(super) record: TransactionRecord,
     /// The metadata once the record publishes.
-    pub(super) meta: Arc<FoldMeta>,
+    pub(super) meta: Arc<DbHead>,
     /// The owner sections of the record's metadata effects, as its staged write built them.
     pub(super) metadata: super::Metadata,
     pub(super) cut: Cut,
@@ -41,8 +41,8 @@ impl PreparedAppend {
     /// The entry the record appends: its metadata sections as its staged write built them, then its batch.
     pub fn entry(&self) -> Result<rtdb_history::Entry> { self.record.entry(&self.metadata) }
     pub fn into_record(self) -> TransactionRecord { self.record }
-    pub fn meta(&self) -> &Arc<FoldMeta> { &self.meta }
-    pub fn update_meta(&mut self, update: impl FnOnce(&Arc<FoldMeta>) -> Result<Arc<FoldMeta>>) -> Result<()> {
+    pub fn meta(&self) -> &Arc<DbHead> { &self.meta }
+    pub fn update_meta(&mut self, update: impl FnOnce(&Arc<DbHead>) -> Result<Arc<DbHead>>) -> Result<()> {
         self.meta = update(&self.meta)?;
         Ok(())
     }
@@ -76,7 +76,7 @@ pub(crate) struct View<'a> {
 }
 
 impl View<'_> {
-    pub(crate) fn meta(&self) -> &FoldMeta { &self.head.meta }
+    pub(crate) fn meta(&self) -> &DbHead { &self.head.meta }
 
     pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<StoredReceipt>> {
         self.receipt_at(Place::Home, namespace, key)
@@ -115,14 +115,14 @@ pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
 
 /// The cut a claim's basis names (SHARD-v1 §13 A4). A session claim's basis is home's head, which need be no version of
 /// the deciding shard's own stream and may lie above its head. A basis of this database that an in-place restore undid
-/// is refused first ([`FoldMeta::check_not_undone`]): every shard records home's restores, so it is refused on every
+/// is refused first ([`DbHead::check_not_undone`]): every shard records home's restores, so it is refused on every
 /// shard as on home. Where the decision at `v` read every other shard complete through `v − 1` ([`Reads::across`]), a
 /// basis of this database at or below `v − 1` is an applied cut of the database, and its time is the newest batch at or
 /// below it on every shard, each read complete through it (V1, V5): the cut freshness is checked against. A basis at or
 /// above `v` is refused. Without reads across shards, at N = 1 and on a shard writer without peers, the basis is
 /// [`exact`]'s, as before. Home's global records fold on every shard stamped at home's versions, so the metadata a claim
 /// compares with the basis is home's on every shard (V6).
-pub(crate) fn claim_cut(meta: &FoldMeta, reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
+pub(crate) fn claim_cut(meta: &DbHead, reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
     if basis.database_id() == head.basis.database_id() {
         meta.check_not_undone(basis.position())?;
     }
@@ -143,7 +143,7 @@ pub(crate) fn claim_cut(meta: &FoldMeta, reads: &Reads<'_>, head: Cut, basis: Ba
 /// Reads of rows by the rules every guard and constraint uses: before a decision, at [`View`];
 /// during one, at [`Candidate`] with its own writes on top.
 pub(crate) trait Rows {
-    fn meta(&self) -> &FoldMeta;
+    fn meta(&self) -> &DbHead;
     fn reads(&self) -> &Reads<'_>;
     fn head(&self) -> Cut;
     /// Every version of one entity, newest first, in the table's current generation.
@@ -167,7 +167,7 @@ pub(crate) trait Rows {
 }
 
 /// Drops the versions a table drop superseded: they predate the table's current generation.
-pub(crate) fn current_generation(meta: &FoldMeta, table: &TableRef, history: Vec<Version>) -> Vec<Version> {
+pub(crate) fn current_generation(meta: &DbHead, table: &TableRef, history: Vec<Version>) -> Vec<Version> {
     let generation = meta.table(table).map_or(0, |definition| definition.generation);
     if generation == 0 { return history; }
     history.into_iter()
@@ -176,7 +176,7 @@ pub(crate) fn current_generation(meta: &FoldMeta, table: &TableRef, history: Vec
 }
 
 impl Rows for View<'_> {
-    fn meta(&self) -> &FoldMeta { &self.head.meta }
+    fn meta(&self) -> &DbHead { &self.head.meta }
     fn reads(&self) -> &Reads<'_> { self.reads }
     fn head(&self) -> Cut { self.cut }
 
@@ -235,7 +235,7 @@ impl TransactState {
 
     /// Folds the metadata effect of home's global record at `version` on a shard other than home (SHARD-v1 V6), stamped
     /// at home's cut, `version` and `time`, the system time home's record took
-    /// ([`rtdb_fold_persisted::meta::FoldMeta::apply_global`]).
+    /// ([`rtdb_fold_persisted::history::DbHead::apply_global`]).
     pub fn fold_global(&mut self, effect: FoldMetaEffect, version: u64, time: Timestamp) -> Result<()> {
         let meta = self.head.meta.apply_global(effect, version, time)?;
         let index_changes = super::system_tables::meta_index_declaration_changes(&self.head.meta, &meta, version);
@@ -338,11 +338,11 @@ impl TransactState {
 
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
     /// reusing the write the decision staged instead of staging it again.
-    pub fn adopt_staged(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<FoldMeta>, cut: Cut) -> Result<Receipt> {
+    pub fn adopt_staged(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         self.adopt(tx, write, meta, cut)
     }
 
-    pub(super) fn adopt(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<FoldMeta>, cut: Cut) -> Result<Receipt> {
+    pub(super) fn adopt(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
         self.check_record(position, tx)?;
         if cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
@@ -400,7 +400,7 @@ impl TransactState {
 /// revocation does not destroy. `after` is the fold metadata the record leaves and `write` the rows it stages, whose
 /// erase events name the subjects with the ordinals the fold orders them by.
 fn taints(
-    after: &FoldMeta, effects: &[Effect], write: &StagedWrite, position: u64,
+    after: &DbHead, effects: &[Effect], write: &StagedWrite, position: u64,
 ) -> Result<(Vec<(rtdb_value::coord::Version, CatalogEvent)>, Option<OwedNotice>)> {
     let at = rtdb_value::coord::Version(position);
     let erased = write.erases()?;
@@ -499,7 +499,7 @@ pub(crate) fn prepare(
 }
 
 pub fn read_keys_for_write(
-    meta: &FoldMeta,
+    meta: &DbHead,
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
     request: &Transact,
     authority: Option<ScopedTransact<'_>>,
@@ -512,7 +512,7 @@ pub fn read_keys_for_write(
 /// A written row of a placed table is read at the place its locality value gives it (SHARD-v1 §7); one whose locality
 /// value the request does not name is left to the decision, which refuses it or asks for the read it keyed.
 pub(super) fn read_keys(
-    meta: &FoldMeta, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &Transact, authority: Option<ScopedTransact<'_>>,
+    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &Transact, authority: Option<ScopedTransact<'_>>,
 ) -> BTreeSet<ReadKey> {
     let lineage_keys = snapshot.lineage_keys();
     let point = |table: &TableRef, id: &EntityId| point(lineage_keys, table, id);
@@ -599,7 +599,7 @@ pub(crate) fn source_read_keys(
 }
 
 /// A range constraint is a count; a grouped one is the fold's own count, read from the metadata.
-fn constrained(meta: &FoldMeta, table: &TableRef, keys: &mut BTreeSet<ReadKey>) {
+fn constrained(meta: &DbHead, table: &TableRef, keys: &mut BTreeSet<ReadKey>) {
     let Some(definition) = meta.table(table) else { return; };
     for range in definition.constraints.values() {
         if let (Some(at), Some(index)) = (range.valid_at, count_index(meta, range)) {
@@ -608,6 +608,6 @@ fn constrained(meta: &FoldMeta, table: &TableRef, keys: &mut BTreeSet<ReadKey>) 
     }
 }
 
-fn count_index<'m>(meta: &'m FoldMeta, range: &CountRange) -> Option<&'m IndexDefinition> {
+fn count_index<'m>(meta: &'m DbHead, range: &CountRange) -> Option<&'m IndexDefinition> {
     meta.table(&range.table)?.indexes.get(&range.index)
 }

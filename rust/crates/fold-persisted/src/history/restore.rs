@@ -19,7 +19,7 @@ use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use rtdb_value::coord::Cut as Basis;
 
-use crate::meta::{Defined, FoldMeta, ForkCap, Map};
+use crate::{history::DbHead, meta::{Defined, ForkCap, Map}};
 
 use super::{Definitions, Lineage};
 
@@ -84,14 +84,14 @@ impl<K> Restore<K> {
     }
 }
 
-impl FoldMeta {
+impl DbHead {
     /// This fold restored by `restore`, whose record lies above its head.
     /// Each register folds the restore on its own: the lineage records it and caps what it undid
     /// ([`Lineage::restore`]), the definitions go back to those set by its time ([`Definitions::restore`]) and the
     /// source rewinds. Every other register (retention, admitted schemas, erasure, placement and census) is monotone or
     /// erasure state and keeps its value, so a revocation, a transfer or a condemned key after the restore stays in force.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
-        let head = self.head.index.cut;
+        let head = self.index.cut;
         let (cap, at) = (restore.cap, restore.at);
         if at <= head.basis.position() || restore.position > head.basis.position() || cap >= head.system_time {
             return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
@@ -101,22 +101,22 @@ impl FoldMeta {
         index.lineage.restore(restore)?;
         index.definitions.restore(cap, head.basis);
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
-        next.head.rest.0 = next.source().rewind(head.basis.database_id(), at)?;
+        next.rest.0 = next.source().rewind(head.basis.database_id(), at)?;
         Ok(next)
     }
 
     /// This fold's global replica restored by home's `restore` (SHARD-v1 §8 "Restore", V6): the definitions go back to
-    /// what they were at the restore's cut, exactly as [`FoldMeta::restored`] takes them back, and everything else
+    /// what they were at the restore's cut, exactly as [`DbHead::restored`] takes them back, and everything else
     /// stays. It is the restore of a shard whose own head is at or below the cap: the shard has no row or file to undo,
     /// yet it applied home's global records after the cap, each stamped at home's version and time
-    /// ([`FoldMeta::apply_global`]), so the cut is home's, `(restore.position, restore.cap)`, and a catalog it changes
+    /// ([`DbHead::apply_global`]), so the cut is home's, `(restore.position, restore.cap)`, and a catalog it changes
     /// is changed at the restore's own version. The restore is recorded among the lineage's restores, as every shard and
     /// home record it ([`Lineage::record_restore`]), with no cap and no pin: a version in its undone interval
-    /// `(position, at)` reads as undone here as on home ([`FoldMeta::check_not_undone`]), and the shard's next restore
+    /// `(position, at)` reads as undone here as on home ([`DbHead::check_not_undone`]), and the shard's next restore
     /// names it as its predecessor.
     pub fn restored_global_replica(&self, restore: RestoreRecord) -> Self {
         let mut restored = self.clone();
-        let changed = rtdb_value::coord::Cut::new(self.head.index.cut.basis.database_id(), restore.at);
+        let changed = rtdb_value::coord::Cut::new(self.index.cut.basis.database_id(), restore.at);
         let index = restored.index_mut();
         index.definitions.restore_replica(restore.cap, changed);
         index.lineage.record_restore(restore);
@@ -274,23 +274,23 @@ impl Lineage {
 }
 
 
-impl FoldMeta {
+impl DbHead {
     pub fn undone_restore(&self, position: u64) -> Option<RestoreMark> {
-        self.head.index.lineage.undone_restore(position)
+        self.index.lineage.undone_restore(position)
     }
 
     pub fn last_restore_marker(&self) -> Option<u64> {
-        self.head.index.lineage.last_restore_marker()
+        self.index.lineage.last_restore_marker()
     }
 
     pub fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 {
-        self.head.index.lineage.surviving_position_at(position, time)
+        self.index.lineage.surviving_position_at(position, time)
     }
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
-        if let Some(mark) = self.head.index.lineage.undone_restore(position) {
+        if let Some(mark) = self.index.lineage.undone_restore(position) {
             let cap_time = (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0);
-            return Err(Anomaly::cut_undone(self.head.index.cut.basis.database_id(), mark.at, mark.position, cap_time));
+            return Err(Anomaly::cut_undone(self.index.cut.basis.database_id(), mark.at, mark.position, cap_time));
         }
         Ok(())
     }
@@ -302,8 +302,8 @@ mod tests {
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_value::coord::Cut as Basis;
 
-    fn at(position: u64, time: i64) -> FoldMeta {
-        FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) }).unwrap()
+    fn at(position: u64, time: i64) -> DbHead {
+        DbHead::genesis([1; 16]).advance(Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) }).unwrap()
     }
 
     fn restore<K>(cap: i64) -> Restore<K> {
@@ -327,7 +327,7 @@ mod tests {
         let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }])?;
         let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }])?;
         let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }])?;
-        let meta = FoldMeta::new([1; 16])
+        let meta = DbHead::genesis([1; 16])
             .with_census_register(r1.clone())
             .advance(Cut { basis: Basis::new([1; 16], 2), system_time: Timestamp(200) })?
             .with_edited_census(3, Timestamp::MIN, crate::census::CensusFold::empty(r2.clone()))
@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(kept.lineage().fork_pins.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
             "folding the restore pins the undone head for the kept fork in the same record");
         assert_eq!((kept.lineage().restores()[0].kept, kept.lineage().kept_name(&[7; 16])), (Some([7; 16]), Some("orders-before")));
-        assert_eq!(FoldMeta::new([1; 16]).with_named(kept.named()).lineage().kept_name(&[7; 16]), Some("orders-before"), "the kept fork's name is named state");
+        assert_eq!(DbHead::genesis([1; 16]).with_named(kept.named()).lineage().kept_name(&[7; 16]), Some("orders-before"), "the kept fork's name is named state");
         let mut encoded = Vec::new();
         ciborium::into_writer(&kept, &mut encoded).unwrap();
         assert!(!encoded.windows(13).any(|window| window == b"orders-before"), "the fold metadata holds no kept fork's name");
@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn a_cursor_below_the_floor_learns_the_newest_restore_at_or_below_it_even_once_the_fold_dropped_it() -> Result<()> {
-        let mut meta = FoldMeta::new([1; 16]);
+        let mut meta = DbHead::genesis([1; 16]);
         assert_eq!(meta.lineage().restore_coverage(u64::MAX), RestoreCoverage::None, "a fold that never restored confirms none");
         let mark = |i: u64| RestoreMark { position: 10 * i + 3, cap: Timestamp(1_000 * i as i64 + 300), at: 10 * i + 10 };
         for i in 0..=MAX_RESTORES as u64 {
@@ -463,7 +463,7 @@ mod tests {
         assert_eq!(meta.lineage().restore_coverage(u64::MAX), RestoreCoverage::Last(mark(MAX_RESTORES as u64)));
         let mut encoded = Vec::new();
         ciborium::into_writer(&meta, &mut encoded).unwrap();
-        let decoded: FoldMeta = ciborium::from_reader(encoded.as_slice()).unwrap();
+        let decoded: DbHead = ciborium::from_reader(encoded.as_slice()).unwrap();
         assert_eq!(decoded.lineage().restore_coverage(10), RestoreCoverage::Last(mark(0)), "a root carries the dropped restore");
         Ok(())
     }

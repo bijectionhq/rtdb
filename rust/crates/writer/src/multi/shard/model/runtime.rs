@@ -37,7 +37,7 @@ use rtdb_format::event::StoredOperation;
 use rtdb_format::log_record::Record;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::meta::FoldMeta;
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::catalog::PageCache;
 use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
@@ -487,7 +487,7 @@ struct Runtime {
 
 impl Runtime {
     async fn start(config: Config) -> Result<Self> {
-        let (home, log) = in_memory_home(HOME_EPOCH, FoldMeta::new(META));
+        let (home, log) = in_memory_home(HOME_EPOCH, DbHead::genesis(META));
         let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 22, rtdb_effects::system::monotonic()));
         let writes = workload(config.shape, &mut Rng::of(config.seed, component::WORKLOAD));
@@ -829,7 +829,7 @@ impl Runtime {
     /// maximum `(v, t)` with the placement map its `Place` records leave and its global records
     /// ([`reseat_in_memory_home`]), and every writer reopened under the new home epoch.
     async fn reseat_home(&mut self) -> Result<()> {
-        self.home = reseat_in_memory_home(&self.home, &self.log, FoldMeta::new(META))?;
+        self.home = reseat_in_memory_home(&self.home, &self.log, DbHead::genesis(META))?;
         let epoch = self.home.home_epoch();
         self.history.seals.push((HomeLog::next(self.log.as_ref()), epoch.0));
         self.zombies.clear();
@@ -1061,7 +1061,7 @@ impl Runtime {
 /// An empty head of the test database: the state of a writer that has applied nothing.
 fn empty_head(store: &Arc<dyn ObjectStore>) -> HeadState {
     HeadState::empty(
-        DatabaseId([3; 32]), FoldMeta::new(META), store, PageCache::new(MemoryBudget::new(1 << 20)),
+        DatabaseId([3; 32]), DbHead::genesis(META), store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
     )
 }

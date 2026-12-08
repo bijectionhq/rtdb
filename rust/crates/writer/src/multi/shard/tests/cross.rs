@@ -134,7 +134,7 @@ async fn a_fenced_coordinator_s_unsettled_slot_is_voided_on_every_participant() 
 async fn a_reseated_home_voids_the_slots_its_log_holds_no_settle_for() {
     let (database, grant) = opened().await;
     database.home.slot_durable(grant.version).await.unwrap();
-    let reseated = reseat_in_memory_home(&database.home, &database.log, FoldMeta::new([1; 16])).unwrap();
+    let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
     let epoch = reseated.home_epoch();
     assert_eq!(reseated.slot_end(grant.version).await.unwrap(), SlotEnd::Voided);
     let granted = reseated.grant(ask(ShardId::HOME, epoch.0, epoch)).await.unwrap();
@@ -173,7 +173,7 @@ impl HomeLog for LosesEnding {
 async fn lost_ending(lands: bool) -> (Database, ShardGrant) {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
     let log = Arc::new(LosesEnding { inner: Arc::clone(&inner), lands, armed: std::sync::atomic::AtomicBool::new(true) });
-    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), FoldMeta::new([1; 16]));
+    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database { home, log: inner, store: Arc::new(rtdb_store::memory::MemoryStore::default()) };
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     let ask = SlotAsk {

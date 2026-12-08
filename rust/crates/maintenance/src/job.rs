@@ -3,7 +3,7 @@ use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, TableTries};
-use rtdb_fold_persisted::meta::FoldMeta;
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_store::ExpectedObject;
 use rtdb_budget::kernel::{Edge, Name};
 use rtdb_format::trie::{FileClass, FileMeta};
@@ -31,7 +31,7 @@ pub struct CompactionInput {
 }
 
 impl CompactionInput {
-    fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, (admitted, capped_at): (Version, Version), fold: Option<&FoldMeta>) -> Result<Self> {
+    fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, (admitted, capped_at): (Version, Version), fold: Option<&DbHead>) -> Result<Self> {
         let metadata = descriptor.metadata.as_ref()
             .ok_or_else(|| crate::invalid("A compaction input must name its metadata object"))?;
         let metadata_name: ObjectName = metadata.name.clone()
@@ -176,7 +176,7 @@ pub enum CapRewrite { Indexed, Unindexed }
 /// For a publication that rewrites one file a fork ancestor's cap covers in `catalog`, under `meta`, whether that file's
 /// table declares an accelerated index at the head of `meta`. A re-seal, which copies its file under the same trie key,
 /// is not one.
-pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &PublishRecord) -> Result<Option<CapRewrite>> {
+pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &DbHead, record: &PublishRecord) -> Result<Option<CapRewrite>> {
     let publication = record.publication();
     let ([input], None, None) = (publication.inputs.as_slice(), publication.tail, publication.absorbs_erase) else { return Ok(None) };
     let table = catalog.published_table(record).map_err(|refusal|
@@ -207,7 +207,7 @@ pub async fn available_jobs_erasing(
     let base = catalog.at();
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
-    let meta = catalog.fold_meta::<FoldMeta>()?;
+    let meta = catalog.fold_meta::<DbHead>()?;
     let ancestors = meta.as_ref().map(|meta| meta.ancestors()).unwrap_or(&[]);
     let mut jobs = Vec::new();
     let mut indexed = BTreeSet::new();
@@ -236,7 +236,7 @@ pub async fn inherited_files_remain(catalog: &BoundedCatalog) -> Result<bool> {
 /// Whether any current file is still a fork ancestor's read under a cap at or below `at`: until none is, the fork
 /// has not materialized its capped image.
 pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bool> {
-    let Some(fold) = catalog.fold_meta::<FoldMeta>()? else { return Ok(false) };
+    let Some(fold) = catalog.fold_meta::<DbHead>()? else { return Ok(false) };
     if !fold.fork_caps().iter().any(|cap| cap.at <= at) { return Ok(false); }
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
@@ -256,7 +256,7 @@ pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bo
 /// the fork's capped image materializes.
 fn table_jobs(
     tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
-    horizon: Option<Timestamp>, fold: Option<&FoldMeta>,
+    horizon: Option<Timestamp>, fold: Option<&DbHead>,
 ) -> Result<Vec<CompactionJob>> {
     let tainted: BTreeSet<ObjectName> = tries.files().iter().zip(tries.tainted())
         .filter(|(_, tainted)| *tainted).map(|(meta, _)| meta.object.name).collect();
@@ -287,7 +287,7 @@ pub const FORK_CAP_REWRITES_PER_PLAN: usize = 16;
 /// Pure planner for fork-cap materialization: the capped files above level 0 not already in `taken`, each rewritten
 /// alone under its cap at its own level and partition under the next epoch of its trie key.
 pub fn plan_fork_cap_jobs(
-    tries: &TableTries, base: Version, taken: &BTreeSet<ObjectName>, masked: bool, fold: Option<&FoldMeta>,
+    tries: &TableTries, base: Version, taken: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>,
 ) -> Result<Vec<CompactionJob>> {
     let Some(fold) = fold.filter(|fold| fold.fork_edge().is_some() || !fold.fork_caps().is_empty()) else { return Ok(Vec::new()) };
     tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at())).zip(tries.tainted())
@@ -313,7 +313,7 @@ fn oldest_tainted(tries: &TableTries) -> Option<Version> {
 }
 
 /// Pure planner for ordinary compaction merges (L0->L1 roll-up and 4-way level splits).
-pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fold: Option<&FoldMeta>) -> Result<Vec<CompactionJob>> {
+pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fold: Option<&DbHead>) -> Result<Vec<CompactionJob>> {
     let table = tries.table();
     let mut files = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at())).zip(tries.tainted())
         .filter(|(_, tainted)| masked || !*tainted)
@@ -403,7 +403,7 @@ pub(crate) mod tests {
         let (ordered, plain) = (TableRef::new("public", "ordered"), TableRef::new("public", "plain"));
         let index = IndexDefinition { name: "by_v".into(), column: "v".into(), additional_columns: Vec::new() };
         let definition = BranchTable { indexes: BTreeMap::from([(index.name.clone(), index)]), ..BranchTable::default() };
-        let meta = FoldMeta::new([1; 16]).apply(FoldMetaEffect::Define { table: ordered.clone(), definition }).unwrap()
+        let meta = DbHead::genesis([1; 16]).apply(FoldMetaEffect::Define { table: ordered.clone(), definition }).unwrap()
             .apply(FoldMetaEffect::Define { table: plain.clone(), definition: BranchTable::default() }).unwrap();
         assert!(meta.declares_accelerators(&ordered) && !meta.declares_accelerators(&plain));
         let rewrite = job("ordered", vec![input(1, FileClass::Current, Some(Timestamp(5)))], None, None);
