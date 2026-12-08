@@ -23,13 +23,13 @@
 //!
 //! ```text
 //! git -C <rtdb> worktree add --detach /tmp/rtdb-n1-baseline 1a6f6bab45
-//! git -C /tmp/rtdb-n1-baseline apply <this tree>/rust/crates/writer/differential/baseline-1a6f6bab45.patch
-//! git -C /tmp/rtdb-n1-baseline apply <this tree>/rust/crates/writer/differential/baseline-ports-490599fcea-9199ae8352.patch
+//! git -C /tmp/rtdb-n1-baseline apply <this tree>/dev/differential/shard-n1/baseline-1a6f6bab45.patch
+//! git -C /tmp/rtdb-n1-baseline apply <this tree>/dev/differential/shard-n1/baseline-ports-490599fcea-9199ae8352.patch
 //! git clone <logkeeper> /tmp/lk-n1-baseline && git -C /tmp/lk-n1-baseline checkout 827288c9
-//! git -C /tmp/lk-n1-baseline apply <this tree>/rust/crates/writer/differential/logkeeper-827288c9.patch
+//! git -C /tmp/lk-n1-baseline apply <this tree>/dev/differential/shard-n1/logkeeper-827288c9.patch
 //! # add a [patch."https://github.com/bijectionhq/logkeeper.git"] section pointing every logkeeper crate at /tmp/lk-n1-baseline
 //! mkdir -p /tmp/rtdb-n1-baseline/rust/crates/testkit/tests
-//! cp rust/crates/writer/differential/capture_n1.rs /tmp/rtdb-n1-baseline/rust/crates/testkit/tests/capture_n1.rs
+//! cp dev/differential/shard-n1/capture_n1.rs /tmp/rtdb-n1-baseline/rust/crates/testkit/tests/capture_n1.rs
 //! cd /tmp/rtdb-n1-baseline/rust
 //! RTDB_N1_FIXTURES=<this tree>/rust/crates/writer/tests/fixtures/shard-n1 \
 //!     cargo test -p rtdb-testkit --test capture_n1 -- --ignored --nocapture
