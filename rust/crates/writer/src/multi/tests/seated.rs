@@ -3015,8 +3015,10 @@ async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
     let (_, one_frame) = retained_home_bytes(&writer, 2).await;
     let one_frame = one_frame.max(1);
     let rollover = SEGMENT_ROLLOVER_RECORDS * one_frame;
-    // Home's control frames are counted and never refused, so the bound is 2U plus a round's control allowance.
-    let control = crate::multi::shard::CONTROL_FRAMES_PER_ROUND * one_frame;
+    // Home's control frames are counted and never refused, so the bound is 2U plus a round's control allowance: the
+    // round's control frames and one group in flight.
+    let control_frames = crate::multi::shard::CONTROL_FRAMES_PER_ROUND + crate::multi::shard::MAX_GROUP_FRAMES;
+    let control = control_frames * one_frame;
 
     for key in 10..70u8 {
         // Home's frames are never refused at the gate; a refusal of any other kind is not under test here.
@@ -3024,7 +3026,7 @@ async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
         writer.shard_enforce_trim().await.unwrap();
         let above = writer.sharded().unwrap().trim().ledger().above();
         assert!(above <= 2 * u + control + one_frame, "round {key}: {above} bytes above the trim point");
-        assert!(writer.sharded().unwrap().trim().ledger().control_frames() <= crate::multi::shard::CONTROL_FRAMES_PER_ROUND,
+        assert!(writer.sharded().unwrap().trim().ledger().control_frames() <= control_frames,
             "round {key}: control frames per round stay within the bound");
         let (retained, _) = retained_home_bytes(&writer, 2).await;
         assert!(retained <= 2 * u + control + rollover + one_frame, "round {key}: home's segments retain {retained} bytes");

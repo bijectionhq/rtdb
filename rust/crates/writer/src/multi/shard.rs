@@ -65,7 +65,7 @@ pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams};
 pub use catalog_flush::CatalogFlush;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
 pub use exact::{ExactShard, SHARD_EXACT_ROOT_MISSING, exact_suffix, fold_exact, plan_exact};
-pub use flush::{CONTROL_FRAMES_PER_ROUND, ShardFlush, TrimGate, TrimLedger};
+pub use flush::{CONTROL_FRAMES_PER_ROUND, MAX_GROUP_FRAMES, ShardFlush, TrimGate, TrimLedger};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
 pub use read::{
     FreshRead, GrantRequested, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads,

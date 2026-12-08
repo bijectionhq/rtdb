@@ -707,6 +707,9 @@ impl Home {
         if count == 0 {
             return Err(Anomaly::fault("rtdb/transaction-order", "Home appends no empty group"));
         }
+        if count as u64 > super::flush::MAX_GROUP_FRAMES {
+            return Err(Anomaly::fault("rtdb/transaction-order", "Home's exclusive group holds more frames than a group may"));
+        }
         let (versions, first) = loop {
             let mut idle = std::pin::pin!(self.idle.notified());
             idle.as_mut().enable();
@@ -936,6 +939,9 @@ impl Home {
     fn count_appended(&self, frames: impl IntoIterator<Item = (ShardId, u64, u64, bool)>) {
         let Some(ledger) = self.ledger.lock().unwrap_or_else(|error| error.into_inner()).clone() else { return };
         let mut ledger = ledger.lock().unwrap_or_else(|error| error.into_inner());
+        let frames: Vec<_> = frames.into_iter().collect();
+        debug_assert!(frames.iter().filter(|(.., control)| *control).count() as u64 <= super::flush::MAX_GROUP_FRAMES,
+            "a group's control frames are within the group cap");
         for (shard, lsn, bytes, control) in frames {
             let lsn = rtdb_value::coord::Lsn(lsn);
             if control { ledger.control_appended(shard, lsn, bytes) } else { ledger.appended(shard, lsn, bytes) }
@@ -1335,7 +1341,7 @@ impl Home {
 }
 
 /// The most frames one group appends, as today's group commit holds at most `CAPACITY` transactions.
-const GROUP_FRAMES: usize = 64;
+pub(super) const GROUP_FRAMES: usize = 64;
 
 /// The next group of `queue`, in arrival order: batches up to [`GROUP_FRAMES`] frames, the first always, and a batch
 /// whose terms ask it ([`AppendTerms::alone`]) on its own, so its frames end an append no other batch shares. Every

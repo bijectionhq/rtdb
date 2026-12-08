@@ -1764,6 +1764,18 @@ class ShellTests(unittest.TestCase):
              "if control { ledger.control_appended(shard, lsn, bytes) } else", "if false { ledger.control_appended(shard, lsn, bytes) } else"),
         ):
             self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
+        for suffix, original, replacement in (
+            (": a group exceeding MAX_GROUP_FRAMES is refused",
+             "if count as u64 > super::flush::MAX_GROUP_FRAMES {", "if false {"),
+            (": a group's control frames are within the group cap",
+             "debug_assert!(frames.iter().filter(|(.., control)| *control).count() as u64 <= super::flush::MAX_GROUP_FRAMES,",
+             "debug_assert!(frames.iter().filter(|(.., control)| *control).count() as u64 <= u64::MAX,"),
+            (": MAX_GROUP_FRAMES is the group commit size",
+             "pub const MAX_GROUP_FRAMES: u64 = super::home::GROUP_FRAMES as u64;", "pub const MAX_GROUP_FRAMES: u64 = u64::MAX;"),
+            (": the counting point asserts the round and one group",
+             "debug_assert!(self.control <= CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES,", "debug_assert!(self.control <= u64::MAX,"),
+        ):
+            self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
         self.check_rejected_replacements(
             shell, "every frame on home's shared log is counted by the trim ledger: a group's frames, its global records, markers and endings on a participant's behalf included",
             "let control = shard == ShardId::HOME && (matches!(record, Record::Shard(_)) || ships_to_shards(record, sections));",

@@ -128,6 +128,8 @@ impl TrimLedger {
     pub fn control_appended(&mut self, shard: ShardId, lsn: Lsn, bytes: u64) {
         self.appended(shard, lsn, bytes);
         self.control = self.control.saturating_add(1);
+        debug_assert!(self.control <= CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES,
+            "a round holds {} control frames, past the round's bound and one group", self.control);
     }
 
     /// The control frames home appended since the last round ended.
@@ -168,6 +170,12 @@ pub struct TrimGate {
 /// the flush ends the round ([`TrimGate::trim`]), so a round holds this many plus what lands before the flush runs. Sixteen covers a round's root group over a
 /// handful of tables with the few records and endings that accompany it.
 pub const CONTROL_FRAMES_PER_ROUND: u64 = 16;
+
+/// The most frames one group of home's log holds: today's group commit size, which `take_group` cuts a group to and
+/// which home's exclusive root group is refused above. Control frames land in groups, and a group in flight when a
+/// round reaches [`CONTROL_FRAMES_PER_ROUND`] still lands, so a round holds at most
+/// `CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES` control frames before the flush the round asked ends it.
+pub const MAX_GROUP_FRAMES: u64 = super::home::GROUP_FRAMES as u64;
 
 /// The bytes a frame of `record` and `sections` counts in the ledger: the larger of its two encodings.
 pub(super) fn frame_bytes(record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry) -> u64 {
