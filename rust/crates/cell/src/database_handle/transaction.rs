@@ -68,9 +68,9 @@ impl From<GuardedWrite> for OrderedTransaction {
 }
 
 impl OrderedTransaction {
-    pub fn from_native(mut request: rtdb_tx::transaction_api::request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
+    pub fn from_native(mut request: rtdb_tx::transaction_api::request::ClientWrite, memory: Arc<MemoryReservation>) -> Result<Self> {
         let anchor = request.anchor.take();
-        let transaction = native_transaction(request, memory)?;
+        let transaction = native_transaction(request, memory);
         Ok(Self(transaction, anchor))
     }
 
@@ -168,9 +168,9 @@ fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
     use rtdb_value::id::{EntityId, Place};
 
     let memory = MemoryBudget::new(1 << 20);
-    let request = |anchor| wire::Transact {
+    let request = |anchor| wire::ClientWrite {
         key: vec![1; 16], require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![],
-        ops: vec![], otherwise: vec![], anchor,
+        then: wire::Branch::default(), otherwise: wire::Branch::default(), anchor,
     };
     let keys = rtdb_keys::memory::lineage_keys();
     let anchor = wire::Anchor { group: String::new(), locality: EntityId::String("acme".into()) };

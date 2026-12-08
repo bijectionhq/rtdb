@@ -6,7 +6,7 @@ use {
     rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_tx::transact::{ValidTime, ValidTimeBound},
     rtdb_keys::claims::Claim,
-    rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, Op, Row, Transact, Version, When, Window}},
+    rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Branch, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, ClientWrite, Row, RowWrite, Version, When, Window}},
     rtdb_format::derived::KindId,
 };
 use tonic::Status;
@@ -26,12 +26,12 @@ pub fn request(
     request: proto::TransactRequest,
     memory: &Arc<MemoryBudget>,
     validate_spec: IndexSpecValidator<'_>,
-) -> Result<Transact, Status> {
+) -> Result<ClientWrite, Status> {
     check_key(&request.key)?;
     let mut require = request.require;
     require.sort_unstable();
     require.dedup();
-    Ok(Transact {
+    Ok(ClientWrite {
         key: request.key,
         require,
         window: request
@@ -51,16 +51,8 @@ pub fn request(
             .into_iter()
             .map(|guard| decode_guard(guard, memory))
             .collect::<Result<_, _>>()?,
-        ops: request
-            .ops
-            .into_iter()
-            .map(|op| decode_op(op, memory, validate_spec))
-            .collect::<Result<_, _>>()?,
-        otherwise: request
-            .otherwise
-            .into_iter()
-            .map(|op| decode_op(op, memory, validate_spec))
-            .collect::<Result<_, _>>()?,
+        then: decode_branch(request.ops, memory, validate_spec)?,
+        otherwise: decode_branch(request.otherwise, memory, validate_spec)?,
         // An absent anchor keeps the receipt at Home (SHARD-v1 §11 F8).
         anchor: request.anchor.map(|anchor| decode_anchor(anchor, memory)).transpose()?,
     })
@@ -124,43 +116,53 @@ fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard
     )
 }
 
-fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<Op, Status> {
+/// A branch's operations in the client's order, each declaration refused when the branch wrote rows of its table first
+/// ([`Branch::declare`]).
+fn decode_branch(ops: Vec<proto::Op>, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<Branch, Status> {
+    let mut branch = Branch::default();
+    for op in ops {
+        decode_op(op, &mut branch, memory, validate_spec)?;
+    }
+    Ok(branch)
+}
+
+fn decode_op(op: proto::Op, branch: &mut Branch, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<(), Status> {
     use proto::op::Op as WireOp;
-    Ok(
-        match op.op.ok_or_else(|| error::incorrect("Missing operation"))? {
-            WireOp::Put(put) => Op::Put {
-                table: table(&put.table)?,
-                rows: put
-                    .rows
-                    .into_iter()
-                    .map(|row| decode_row(row, memory))
-                    .collect::<Result<_, _>>()?,
-                if_absent: put.if_absent,
-            },
-            WireOp::Delete(delete) => Op::Delete {
-                table: table(&delete.table)?,
-                ids: delete
-                    .ids
-                    .into_iter()
-                    .map(|id| entity(Some(id), memory))
-                    .collect::<Result<_, _>>()?,
-                valid: delete.valid.map(interval).transpose()?,
-            },
-            WireOp::Erase(erase) => Op::Erase {
-                table: table(&erase.table)?,
-                ids: erase
-                    .ids
-                    .into_iter()
-                    .map(|id| entity(Some(id), memory))
-                    .collect::<Result<_, _>>()?,
-            },
-            WireOp::Declare(declare) => {
-                let table = table(&declare.table)?;
-                let change = declaration(&table, declare.change, memory, validate_spec)?;
-                Op::Declare { table, change }
-            }
+    let row = match op.op.ok_or_else(|| error::incorrect("Missing operation"))? {
+        WireOp::Put(put) => RowWrite::Put {
+            table: table(&put.table)?,
+            rows: put
+                .rows
+                .into_iter()
+                .map(|row| decode_row(row, memory))
+                .collect::<Result<_, _>>()?,
+            if_absent: put.if_absent,
         },
-    )
+        WireOp::Delete(delete) => RowWrite::Delete {
+            table: table(&delete.table)?,
+            ids: delete
+                .ids
+                .into_iter()
+                .map(|id| entity(Some(id), memory))
+                .collect::<Result<_, _>>()?,
+            valid: delete.valid.map(interval).transpose()?,
+        },
+        WireOp::Erase(erase) => RowWrite::Erase {
+            table: table(&erase.table)?,
+            ids: erase
+                .ids
+                .into_iter()
+                .map(|id| entity(Some(id), memory))
+                .collect::<Result<_, _>>()?,
+        },
+        WireOp::Declare(declare) => {
+            let table = table(&declare.table)?;
+            let change = declaration(&table, declare.change, memory, validate_spec)?;
+            return branch.declare(table, change).map_err(error::anomaly);
+        }
+    };
+    branch.write(row);
+    Ok(())
 }
 
 fn declaration(

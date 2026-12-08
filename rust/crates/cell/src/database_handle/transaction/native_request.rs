@@ -1,50 +1,41 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_fold_persisted::meta;
 use rtdb_tx::transact as tx;
-use rtdb_tx::transaction_api::{DEFINITION_AFTER_ROWS, request as wire};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_tx::transaction_api::request as wire;
 
-/// The guarded write a native request names. Each branch applies its declarations before its rows (Pass E §3.2), so a
-/// branch that declares a table after writing a row of it is refused [`DEFINITION_AFTER_ROWS`].
-pub fn native_transaction(request: wire::Transact, memory: Arc<MemoryReservation>) -> Result<tx::GuardedWrite> {
-    Ok(tx::GuardedWrite {
+/// The guarded write a native request names: each branch's declarations become its catalog effects and its row writes
+/// its row effects, in the client's order (a [`wire::Branch`] already refused a declaration after rows of its table).
+pub fn native_transaction(request: wire::ClientWrite, memory: Arc<MemoryReservation>) -> tx::GuardedWrite {
+    tx::GuardedWrite {
         key: request.key,
         require: request.require,
         window: tx::Window { not_before: request.window.not_before, before: request.window.before, not_after: request.window.not_after },
         requires: request.requires.into_iter().map(guard).collect(),
         guards: request.guards.into_iter().map(guard).collect(),
-        then: effects(request.ops)?,
-        otherwise: effects(request.otherwise)?,
+        then: effects(request.then),
+        otherwise: effects(request.otherwise),
         adapter: None,
         request_digest: None,
         request_memory: Some(memory), anchor: Default::default(),
-    })
+    }
 }
 
-fn effects(ops: Vec<wire::Op>) -> Result<tx::Effects> {
-    let mut effects = tx::Effects::default();
-    let mut written = BTreeSet::new();
-    for op in ops {
-        let effect = match op {
-            wire::Op::Declare { table, change } => {
-                if written.contains(&table) {
-                    return Err(Anomaly::incorrect(DEFINITION_AFTER_ROWS, format!("Table {table} is declared after rows it was written")));
-                }
-                effects.catalog.push(tx::CatalogEffect::Declare { table, change: declaration(change) });
-                continue;
-            }
-            wire::Op::Put { table, rows, if_absent } => tx::RowEffect::Put {
+fn effects(branch: wire::Branch) -> tx::Effects {
+    let (declarations, rows) = branch.into_parts();
+    tx::Effects {
+        catalog: declarations.into_iter()
+            .map(|wire::Declare { table, change }| tx::CatalogEffect::Declare { table, change: declaration(change) })
+            .collect(),
+        rows: rows.into_iter().map(|write| match write {
+            wire::RowWrite::Put { table, rows, if_absent } => tx::RowEffect::Put {
                 table, rows: rows.into_iter().map(row).collect(), if_absent,
             },
-            wire::Op::Delete { table, ids, valid } => tx::RowEffect::Delete { table, ids, valid },
-            wire::Op::Erase { table, ids } => tx::RowEffect::Erase { table, ids, permit_digest: None },
-        };
-        written.insert(effect.table().clone());
-        effects.rows.push(effect);
+            wire::RowWrite::Delete { table, ids, valid } => tx::RowEffect::Delete { table, ids, valid },
+            wire::RowWrite::Erase { table, ids } => tx::RowEffect::Erase { table, ids, permit_digest: None },
+        }).collect(),
     }
-    Ok(effects)
 }
 
 fn guard(guard: wire::Guard) -> tx::Guard {
@@ -120,17 +111,19 @@ fn native_request_preserves_erase_and_alternate_operations() {
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let reservation = memory.reserve(64).unwrap();
     let table = rtdb_value::id::TableRef::parse("events").unwrap();
-    let request = wire::Transact {
+    let mut request = wire::ClientWrite {
         key: vec![1; 16],
         require: vec!["physical-erasure".into()],
         window: wire::Window::default(),
         requires: vec![],
         guards: vec![],
-        ops: vec![wire::Op::Erase { table: table.clone(), ids: vec![rtdb_value::id::EntityId::Integer(9)] }],
-        otherwise: vec![wire::Op::Declare { table: table.clone(), change: wire::Declaration::Erasable }],
+        then: Default::default(),
+        otherwise: Default::default(),
         anchor: None,
     };
-    let transaction = native_transaction(request, reservation.clone()).unwrap();
+    request.then.write(wire::RowWrite::Erase { table: table.clone(), ids: vec![rtdb_value::id::EntityId::Integer(9)] });
+    request.otherwise.declare(table.clone(), wire::Declaration::Erasable).unwrap();
+    let transaction = native_transaction(request, reservation.clone());
     assert!(matches!(&transaction.then.rows[..], [tx::RowEffect::Erase { table: target, ids, permit_digest: None }]
         if *target == table && ids.as_slice() == [rtdb_value::id::EntityId::Integer(9)]));
     assert!(transaction.then.catalog.is_empty());
@@ -151,26 +144,22 @@ fn native_request_preserves_erase_and_alternate_operations() {
 
 #[cfg(test)]
 #[test]
-fn a_native_branch_takes_its_declarations_first_and_refuses_one_after_rows_of_its_table() {
+fn a_native_branch_lowers_its_declarations_to_catalog_effects_before_its_rows() {
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let events = rtdb_value::id::TableRef::parse("events").unwrap();
     let other = rtdb_value::id::TableRef::parse("other").unwrap();
-    let put = |table: &rtdb_value::id::TableRef| wire::Op::Put {
-        table: table.clone(),
+    let mut then = wire::Branch::default();
+    then.write(wire::RowWrite::Put {
+        table: events.clone(),
         rows: vec![wire::Row { id: rtdb_value::id::EntityId::Integer(1), valid: None, cells: Default::default() }],
         if_absent: false,
+    });
+    then.declare(other.clone(), wire::Declaration::Erasable).unwrap();
+    let request = wire::ClientWrite {
+        key: vec![1; 16], require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![], then,
+        otherwise: Default::default(), anchor: None,
     };
-    let declare = |table: &rtdb_value::id::TableRef| wire::Op::Declare { table: table.clone(), change: wire::Declaration::Erasable };
-    let request = |ops| wire::Transact {
-        key: vec![1; 16], require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![], ops,
-        otherwise: vec![], anchor: None,
-    };
-
-    let ordered = native_transaction(request(vec![put(&events), declare(&other), declare(&events)]), memory.reserve(64).unwrap())
-        .unwrap_err();
-    assert_eq!(ordered.code, DEFINITION_AFTER_ROWS);
-
-    let transaction = native_transaction(request(vec![put(&events), declare(&other)]), memory.reserve(64).unwrap()).unwrap();
+    let transaction = native_transaction(request, memory.reserve(64).unwrap());
     assert!(matches!(&transaction.then.catalog[..], [tx::CatalogEffect::Declare { table, .. }] if *table == other));
     assert!(matches!(&transaction.then.rows[..], [tx::RowEffect::Put { table, .. }] if *table == events));
 }

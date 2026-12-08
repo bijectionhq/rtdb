@@ -16,7 +16,7 @@ pub enum TransactionWriter<'a> {
 pub struct NativeWrite(OrderedTransaction);
 
 impl NativeWrite {
-    pub fn from_request(request: request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
+    pub fn from_request(request: request::ClientWrite, memory: Arc<MemoryReservation>) -> Result<Self> {
         OrderedTransaction::from_native(request, memory).map(Self)
     }
 }

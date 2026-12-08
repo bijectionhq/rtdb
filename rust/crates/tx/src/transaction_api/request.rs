@@ -2,18 +2,21 @@ use std::collections::BTreeMap;
 
 use {
     rtdb_value::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    crate::transact::ValidTime,
+    rtdb_value::error::{Anomaly, Result},
+    crate::{transact::ValidTime, transaction_api::DEFINITION_AFTER_ROWS},
     rtdb_keys::claims::Claim,
 };
 
-pub struct Transact {
+/// A native guarded write as a client states it: guards, then the `then` [`Branch`] when they hold and the `otherwise`
+/// [`Branch`] when they do not.
+pub struct ClientWrite {
     pub key: Vec<u8>,
     pub require: Vec<String>,
     pub window: Window,
     pub requires: Vec<Guard>,
     pub guards: Vec<Guard>,
-    pub ops: Vec<Op>,
-    pub otherwise: Vec<Op>,
+    pub then: Branch,
+    pub otherwise: Branch,
     /// The locality value the request anchors its receipt at (SHARD-v1 §3, §11 F8); `None` anchors it at `Home`.
     pub anchor: Option<Anchor>,
 }
@@ -61,11 +64,50 @@ pub struct CountRange {
     pub n: u64,
 }
 
-pub enum Op {
+/// One branch of a [`ClientWrite`]: its declarations, which apply first (pass E §2), then its row writes, each in the
+/// order the client stated them. A branch is built in the client's order through [`Branch::declare`] and
+/// [`Branch::write`], so it never holds a declaration of a table the client wrote rows of before declaring it.
+#[derive(Default)]
+pub struct Branch {
+    declarations: Vec<Declare>,
+    rows: Vec<RowWrite>,
+}
+
+impl Branch {
+    /// Appends a declaration, refused [`DEFINITION_AFTER_ROWS`] when this branch already writes rows of its table:
+    /// declarations apply before rows, so applying it would reorder the client's branch.
+    pub fn declare(&mut self, table: TableRef, change: Declaration) -> Result<()> {
+        if self.rows.iter().any(|row| row.table() == &table) {
+            return Err(Anomaly::incorrect(DEFINITION_AFTER_ROWS, format!("Table {table} is declared after rows it was written")));
+        }
+        self.declarations.push(Declare { table, change });
+        Ok(())
+    }
+
+    /// Appends a row write.
+    pub fn write(&mut self, row: RowWrite) { self.rows.push(row); }
+
+    pub fn is_empty(&self) -> bool { self.declarations.is_empty() && self.rows.is_empty() }
+
+    /// The branch's declarations, then its row writes.
+    pub fn into_parts(self) -> (Vec<Declare>, Vec<RowWrite>) { (self.declarations, self.rows) }
+}
+
+pub struct Declare {
+    pub table: TableRef,
+    pub change: Declaration,
+}
+
+pub enum RowWrite {
     Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
     Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
     Erase { table: TableRef, ids: Vec<EntityId> },
-    Declare { table: TableRef, change: Declaration },
+}
+
+impl RowWrite {
+    pub fn table(&self) -> &TableRef {
+        match self { Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } => table }
+    }
 }
 
 #[derive(Debug)]
@@ -112,3 +154,27 @@ pub struct GroupedCount {
     pub valid_at: Option<Timestamp>,
     pub n: u64,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put(table: &TableRef) -> RowWrite {
+        RowWrite::Put { table: table.clone(), rows: vec![Row { id: EntityId::Integer(1), valid: None, cells: StructFields::default() }], if_absent: false }
+    }
+
+    #[test]
+    fn a_branch_refuses_a_declaration_after_rows_of_its_table_and_keeps_one_of_another() {
+        let events = TableRef::new("public", "events");
+        let other = TableRef::new("public", "other");
+        let mut branch = Branch::default();
+        branch.declare(events.clone(), Declaration::Erasable).unwrap();
+        branch.write(put(&events));
+        branch.declare(other.clone(), Declaration::Erasable).unwrap();
+        assert_eq!(branch.declare(events.clone(), Declaration::Drop).unwrap_err().code, DEFINITION_AFTER_ROWS);
+        let (declarations, rows) = branch.into_parts();
+        assert_eq!(declarations.iter().map(|declare| declare.table.clone()).collect::<Vec<_>>(), [events.clone(), other]);
+        assert!(matches!(&rows[..], [RowWrite::Put { table, .. }] if *table == events));
+    }
+}
+
