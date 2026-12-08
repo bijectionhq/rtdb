@@ -322,7 +322,7 @@ impl<'a> Reads<'a> {
 /// One effect of a resolved transaction on its rows, as the record carries it. Replaying the list onto a
 /// [`TransactionBuffer`] and [`DbHead`], after the record's [`super::Metadata`], reproduces the leader's staged write
 /// exactly.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     Put { table: TableRef, valid: Interval, cells: StructFields<Value> },
     Delete { table: TableRef, id: EntityId, valid: Interval },

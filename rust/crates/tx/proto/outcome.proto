@@ -1,0 +1,434 @@
+syntax = "proto3";
+
+package rtdb.tx;
+
+// The tx outcome/retry family (Pass B §3.3, I04-05), owned by rtdb-tx: a transaction's record as its entry's
+// `rtdb.fold.TxBatch` section embeds it and a cross-shard share carries it, and its receipt as the receipts table
+// stores it.
+// The family has no version number: the TxBatch section's schema identity is derived over this file's descriptor, so a
+// change here is a new schema that a leader admits through `SchemaAdmitted` before it writes it.
+
+message Empty {}
+
+message TableRef {
+  optional string schema = 1;
+  optional string table = 2;
+}
+
+message EntityId {
+  oneof kind {
+    string string = 1;
+    string keyword = 2;
+    sint64 integer = 3;
+    bytes uuid = 4;
+    bytes binary = 5;
+  }
+}
+
+// A half-open valid-time interval in microseconds.
+message ValidInterval {
+  optional sint64 lower = 1;
+  optional sint64 upper = 2;
+}
+
+// A basis: a database and a version of its history.
+message Cut {
+  optional bytes database = 1;
+  optional uint64 version = 2;
+}
+
+enum TimeUnit {
+  TIME_UNIT_UNSPECIFIED = 0;
+  TIME_UNIT_SECOND = 1;
+  TIME_UNIT_MILLISECOND = 2;
+  TIME_UNIT_MICROSECOND = 3;
+  TIME_UNIT_NANOSECOND = 4;
+}
+
+enum DateUnit {
+  DATE_UNIT_UNSPECIFIED = 0;
+  DATE_UNIT_DAY = 1;
+  DATE_UNIT_MILLISECOND = 2;
+}
+
+message DecimalValue {
+  // Signed two's-complement coefficient, most significant byte first.
+  optional bytes unscaled = 1;
+  optional sint32 precision = 2;
+  optional sint32 scale = 3;
+  optional uint32 bit_width = 4;
+}
+
+message DateValue {
+  optional sint64 epoch_day = 1;
+  optional DateUnit unit = 2;
+}
+
+message TimeValue {
+  optional sint64 value = 1;
+  optional TimeUnit unit = 2;
+  optional uint32 bit_width = 3;
+}
+
+message TimestampValue {
+  optional sint64 value = 1;
+  optional TimeUnit unit = 2;
+  optional string timezone = 3;
+}
+
+message DurationValue {
+  optional sint64 value = 1;
+  optional TimeUnit unit = 2;
+}
+
+message IntervalDayTime {
+  optional sint32 days = 1;
+  optional sint32 milliseconds = 2;
+}
+
+message IntervalMonthDayNano {
+  optional sint32 months = 1;
+  optional sint32 days = 2;
+  optional sint64 nanoseconds = 3;
+}
+
+message TimestampTzRange {
+  optional sint64 lower = 1;
+  optional sint64 upper = 2;
+}
+
+message Values {
+  repeated Value values = 1;
+}
+
+message MapEntry {
+  optional Value key = 1;
+  optional Value value = 2;
+}
+
+message MapValue {
+  repeated MapEntry entries = 1;
+  optional bool sorted = 2;
+}
+
+message Field {
+  optional string name = 1;
+  optional Value value = 2;
+}
+
+// A struct's fields, in their order.
+message Fields {
+  repeated Field fields = 1;
+}
+
+// One value, its variant and payload exactly: a float keeps its bits.
+message Value {
+  oneof kind {
+    Empty undefined = 1;
+    Empty null = 2;
+    bool bool = 3;
+    sint32 i8 = 4;
+    sint32 i16 = 5;
+    sint32 i32 = 6;
+    sint64 i64 = 7;
+    uint32 u8 = 8;
+    uint32 u16 = 9;
+    uint32 u32 = 10;
+    uint64 u64 = 11;
+    uint32 f16 = 12;
+    fixed32 f32 = 13;
+    fixed64 f64 = 14;
+    string utf8 = 15;
+    bytes binary = 16;
+    bytes fixed_size_binary = 17;
+    DecimalValue decimal = 18;
+    DateValue date = 19;
+    sint32 date_day = 20;
+    sint64 date_milli = 21;
+    TimeValue time = 22;
+    TimestampValue timestamp = 23;
+    DurationValue duration = 24;
+    sint32 interval_year_month = 25;
+    IntervalDayTime interval_day_time = 26;
+    IntervalMonthDayNano interval_month_day_nano = 27;
+    IntervalMonthDayNano interval_month_day_micro = 28;
+    string keyword = 29;
+    bytes uuid = 30;
+    string uri = 31;
+    sint32 oid = 32;
+    sint32 reg_class = 33;
+    sint32 reg_proc = 34;
+    Values list = 35;
+    Values set = 36;
+    MapValue map = 37;
+    Values fixed_size_list = 38;
+    TimestampTzRange timestamp_tz_range = 39;
+    Fields struct = 40;
+  }
+}
+
+// A table's placement class (SHARD-v1 §7).
+message PlacementClass {
+  oneof kind {
+    Empty home = 1;
+    string place_by = 2;
+    PlacementGroup group = 3;
+  }
+}
+
+message PlacementGroup {
+  optional string name = 1;
+  optional string column = 2;
+}
+
+// Where an erase sits in its database's event order.
+message EraseMark {
+  optional sint64 time = 1;
+  optional uint64 ordinal = 2;
+}
+
+// One constraint's group in one counting epoch.
+message CountedGroup {
+  optional TableRef table = 1;
+  optional string constraint = 2;
+  optional uint64 epoch = 3;
+  optional bytes group = 4;
+}
+
+message CountStep {
+  optional sint64 time = 1;
+  optional sint64 step = 2;
+}
+
+message CensusSlice {
+  optional ValidInterval valid = 1;
+  optional uint64 bytes = 2;
+}
+
+message CensusRow {
+  optional bytes iid = 1;
+  repeated CensusSlice slices = 2;
+}
+
+// One effect of a resolved transaction on its rows.
+message Effect {
+  message Put {
+    optional TableRef table = 1;
+    optional ValidInterval valid = 2;
+    optional Fields cells = 3;
+  }
+  message Delete {
+    optional TableRef table = 1;
+    optional EntityId id = 2;
+    optional ValidInterval valid = 3;
+  }
+  message Erase {
+    optional TableRef table = 1;
+    optional EntityId id = 2;
+  }
+  message CountGroup {
+    optional CountedGroup group = 1;
+    repeated CountStep count = 2;
+  }
+  message EraseIid {
+    optional TableRef table = 1;
+    optional bytes iid = 2;
+  }
+  message EraseVersions {
+    optional TableRef table = 1;
+    optional EntityId id = 2;
+    optional bytes iid = 3;
+    repeated EraseMark versions = 4;
+  }
+  message Place {
+    optional TableRef table = 1;
+    optional PlacementClass placement = 2;
+  }
+  message DeletePlaced {
+    optional TableRef table = 1;
+    optional EntityId id = 2;
+    optional bytes iid = 3;
+    optional ValidInterval valid = 4;
+  }
+  message CensusIndex {
+    optional TableRef table = 1;
+    repeated CensusRow rows = 2;
+  }
+  oneof kind {
+    Put put = 1;
+    Delete delete = 2;
+    Erase erase = 3;
+    CountGroup count_group = 4;
+    EraseIid erase_iid = 5;
+    EraseVersions erase_versions = 6;
+    Place place = 7;
+    DeletePlaced delete_placed = 8;
+    CensusIndex census_index = 9;
+  }
+}
+
+// A transaction's outcome: its `then` branch applied, its `otherwise` branch applied with the guards that failed, or
+// refused with the anomaly's JSON form (the form `rtdb.error` anomalies persist in).
+message Outcome {
+  message Otherwise {
+    repeated uint64 failed = 1;
+  }
+  oneof kind {
+    Empty then = 1;
+    Otherwise otherwise = 2;
+    bytes refused = 3;
+  }
+}
+
+enum Branch {
+  BRANCH_UNSPECIFIED = 0;
+  BRANCH_PRIMARY = 1;
+  BRANCH_ALTERNATIVE = 2;
+}
+
+enum WindowSide {
+  WINDOW_SIDE_UNSPECIFIED = 0;
+  WINDOW_SIDE_EARLY = 1;
+  WINDOW_SIDE_LATE = 2;
+}
+
+message AddResult {
+  optional uint32 mutation_ordinal = 1;
+  optional sint64 effective_delta = 2;
+}
+
+message RowDeadlineAddress {
+  optional TableRef table = 1;
+  optional bytes key = 2;
+  optional string role = 3;
+}
+
+message ArmedDeadline {
+  optional sint64 at_micros = 1;
+  optional bytes event_id = 2;
+}
+
+message RowDeadlineEdited {
+  optional uint32 mutation_ordinal = 1;
+  optional RowDeadlineAddress address = 2;
+  optional ArmedDeadline armed = 3;
+}
+
+// Why an adapter submission was refused.
+message AdapterRefusal {
+  message GuardVersion {
+    optional uint64 guard = 1;
+    optional uint64 version = 2;
+  }
+  oneof kind {
+    WindowSide outside_window = 1;
+    sint64 not_after_predecessor = 2;
+    Empty leads_too_far = 3;
+    Empty clock_exhausted = 4;
+    GuardVersion basis_retired = 5;
+    GuardVersion basis_after_predecessor = 6;
+    uint64 assert_failed = 7;
+    uint64 counter_bound = 8;
+    uint64 counter_type = 9;
+    uint64 row_deadline = 10;
+    Empty unknown_table = 11;
+    uint64 invalid_mutation = 12;
+    uint64 incompatible_definition = 13;
+    uint64 retry_unverifiable = 14;
+    Empty key_conflict = 15;
+    Empty key_expired = 16;
+    Empty invalid_key = 17;
+    Empty evidence_unavailable = 18;
+  }
+}
+
+// What a receipt says of an adapter submission beyond its cut: only a recorded outcome is stored.
+message AdapterEvidence {
+  message Applied {
+    optional Branch branch = 1;
+    optional bytes batch_digest = 2;
+    repeated AddResult adds = 3;
+    repeated RowDeadlineEdited row_deadlines = 4;
+    repeated bytes erasures = 5;
+  }
+  oneof kind {
+    Applied applied = 1;
+    AdapterRefusal refused = 2;
+  }
+}
+
+// A transaction's receipt. A record carries no adapter evidence: it restores it from the submit frame it carries.
+message Receipt {
+  optional bytes key = 1;
+  optional Cut basis = 2;
+  optional sint64 system_time = 3;
+  optional Outcome outcome = 4;
+  optional bool replayed = 5;
+  optional sint64 erasure = 6;
+  optional sint64 not_after = 7;
+  optional AdapterEvidence adapter = 8;
+}
+
+// A receipt as its row of the receipts table stores it: its fingerprint absent once the body is redacted.
+message StoredReceipt {
+  optional Receipt receipt = 1;
+  optional bytes fingerprint = 2;
+  optional bytes receipt_namespace = 3;
+}
+
+// Another owner's section, framed: its family, its schema identity and its bytes.
+message OwnerSection {
+  optional string family = 1;
+  optional bytes schema = 2;
+  optional bytes body = 3;
+}
+
+message HoldRetain {
+  optional bytes id = 1;
+  optional bytes owner = 2;
+  optional Cut basis = 3;
+  optional sint64 valid_at = 4;
+  optional sint64 expires_at = 5;
+  optional TableRef table = 6;
+  optional EntityId row = 7;
+  optional Cut publication_written = 8;
+}
+
+message HoldRelease {
+  optional bytes id = 1;
+  optional bytes owner = 2;
+}
+
+// The scoped hold a transaction takes or releases, observed at `observed_at` under the history floor `floor`.
+message HoldStep {
+  optional sint64 observed_at = 1;
+  optional sint64 floor = 2;
+  oneof command {
+    HoldRetain retain = 3;
+    HoldRelease release = 4;
+  }
+}
+
+// What a transaction changes beyond its rows, carried whole only where a record travels without its entry (a
+// cross-shard share): its definitions as the owner's `rtdb.fold.TableDefinitions` section, whose history floor a record
+// does not carry and records as the least timestamp, its scoped hold, and its source step as rtdb-source-state's
+// `SourceSection`.
+message TransactionMetadata {
+  optional OwnerSection definitions = 1;
+  optional HoldStep hold = 2;
+  optional OwnerSection source = 3;
+}
+
+// A resolved transaction: its canonical request's fingerprint, receipt, metadata and effects, the ordered admission
+// that bound it, its canonical request and, for an adapter submission, the submit frame its outcome is restored from.
+message TransactionRecord {
+  optional bytes fingerprint = 1;
+  optional Receipt receipt = 2;
+  optional TransactionMetadata metadata = 3;
+  repeated Effect effects = 4;
+  optional bytes receipt_namespace = 5;
+  optional sint64 admitted_at = 6;
+  optional sint64 commit_ts = 7;
+  optional bytes request = 8;
+  optional bytes adapter_frame = 9;
+}

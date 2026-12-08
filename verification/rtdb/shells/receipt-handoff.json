@@ -5,10 +5,25 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "the receipt flag is not serialized, so every record a log holds decodes it clear": "#\\[serde\\(skip\\)\\]\\s*receipt_elsewhere:\\s*bool,\\s*(?:///[^\\n]*\\n\\s*)*#\\[serde\\(skip\\)\\]\\s*appended:\\s*Option<MetadataSections>,\\s*\\}",
         "retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor, keeping an earlier mark": "let\\s+receipt_elsewhere\\s*=\\s*self\\.receipt_elsewhere\\s*\\|\\|\\s*!owns\\(self\\.anchor\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)*Ok\\(Self\\s*\\{\\s*effects,\\s*receipt_elsewhere,\\s*appended:\\s*None,\\s*\\.\\.self\\.clone\\(\\)\\s*\\}\\)",
         "a transaction's anchor is its request's, else Home": "pub\\s+fn\\s+anchor\\(&self\\)\\s*->\\s*Place\\s*\\{\\s*self\\.request\\.as_ref\\(\\)\\.map_or\\(Place::Home,\\s*CanonicalRequest::anchor\\)\\s*\\}",
         "a later mark never clears an earlier one": "pub\\s+fn\\s+with_receipt_elsewhere\\(mut\\s+self,\\s*elsewhere:\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*self\\.receipt_elsewhere\\s*=\\s*self\\.receipt_elsewhere\\s*\\|\\|\\s*elsewhere;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/outcome.rs"
+      ],
+      "require": {
+        "the receipt flag is not encoded, so every record a log holds decodes it clear": "request:\\s*Some\\(CanonicalRequest\\(required\\(message\\.request,\\s*\"a record's canonical request\"\\)\\?\\)\\),\\s*adapter_frame:\\s*message\\.adapter_frame,\\s*receipt_elsewhere:\\s*false,\\s*appended:\\s*None,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/proto/outcome.proto"
+      ],
+      "forbid": {
+        "a record message that carries the receipt flag": "receipt_elsewhere"
       }
     },
     {

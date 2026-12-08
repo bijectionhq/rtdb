@@ -1,0 +1,389 @@
+//! The tx outcome/retry family's protobuf schema (Pass B §3.3, I04-05): the messages `proto/outcome.proto` generates,
+//! and the codecs of the shared values they carry.
+//!
+//! A decoder refuses bytes that leave out a field its value needs, or that hold a value its type does not admit, with
+//! [`INVALID`]: a family is schema-first, so nothing it reads is defaulted.
+
+use rtdb_value::{
+    calendar::{CalendarDate, CivilDate, DateUnit},
+    coord::{Cut, DatabaseId, Version},
+    decimal_text::DecimalValue,
+    error::{Anomaly, Result},
+    id::{EntityId, Iid, Keyword, PlacementClass, TableRef},
+    list_value::ListValue,
+    logical::TimeUnit,
+    ordered::StructFields,
+    time::Interval,
+    timestamp::Timestamp,
+    value::Value,
+};
+
+pub(crate) mod proto {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.tx.rs"));
+}
+
+/// The code a record of the family that does not decode, or that holds a value its type does not admit, is refused
+/// with.
+pub const INVALID: &str = "rtdb.tx/invalid-family-record";
+
+pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
+    Anomaly::fault(INVALID, message.into())
+}
+
+/// `field`'s value, refusing its absence.
+pub(crate) fn required<T>(field: Option<T>, name: &str) -> Result<T> {
+    field.ok_or_else(|| invalid(format!("A tx outcome record leaves out {name}")))
+}
+
+/// `bytes` as an array of exactly `N` bytes.
+pub(crate) fn array<const N: usize>(bytes: Vec<u8>, name: &str) -> Result<[u8; N]> {
+    <[u8; N]>::try_from(bytes).map_err(|_| invalid(format!("A tx outcome record's {name} is not {N} bytes")))
+}
+
+/// A count or ordinal carried as a `uint64`, as the `usize` it indexes with.
+pub(crate) fn index(value: u64, name: &str) -> Result<usize> {
+    usize::try_from(value).map_err(|_| invalid(format!("A tx outcome record's {name} exceeds this platform's range")))
+}
+
+pub(crate) fn decode<M: prost::Message + Default>(bytes: &[u8]) -> Result<M> {
+    M::decode(bytes).map_err(|error| invalid(error.to_string()))
+}
+
+pub(crate) fn table_ref(table: &TableRef) -> proto::TableRef {
+    proto::TableRef { schema: Some(table.schema.clone()), table: Some(table.table.clone()) }
+}
+
+pub(crate) fn table_of(table: Option<proto::TableRef>) -> Result<TableRef> {
+    let table = required(table, "a table")?;
+    Ok(TableRef::new(required(table.schema, "a table's schema")?, required(table.table, "a table's name")?))
+}
+
+pub(crate) fn entity_id(id: &EntityId) -> proto::EntityId {
+    use proto::entity_id::Kind;
+    proto::EntityId {
+        kind: Some(match id {
+            EntityId::String(value) => Kind::String(value.clone()),
+            EntityId::Keyword(value) => Kind::Keyword(value.as_str().to_owned()),
+            EntityId::Integer(value) => Kind::Integer(*value),
+            EntityId::Uuid(value) => Kind::Uuid(value.to_vec()),
+            EntityId::Binary(value) => Kind::Binary(value.clone()),
+        }),
+    }
+}
+
+pub(crate) fn entity_id_of(id: Option<proto::EntityId>) -> Result<EntityId> {
+    use proto::entity_id::Kind;
+    Ok(match required(required(id, "an entity id")?.kind, "an entity id's kind")? {
+        Kind::String(value) => EntityId::String(value),
+        Kind::Keyword(value) => EntityId::Keyword(keyword(value)?),
+        Kind::Integer(value) => EntityId::Integer(value),
+        Kind::Uuid(value) => EntityId::Uuid(array(value, "uuid id")?),
+        Kind::Binary(value) => EntityId::Binary(value),
+    })
+}
+
+fn keyword(name: String) -> Result<Keyword> {
+    Keyword::parse(name).map_err(|error| invalid(error.message.unwrap_or_default()))
+}
+
+pub(crate) fn iid_of(iid: Option<Vec<u8>>) -> Result<Iid> {
+    Ok(Iid(array(required(iid, "an iid")?, "iid")?))
+}
+
+pub(crate) fn interval(valid: Interval) -> proto::ValidInterval {
+    proto::ValidInterval { lower: Some(valid.lower().0), upper: Some(valid.upper().0) }
+}
+
+pub(crate) fn interval_of(valid: Option<proto::ValidInterval>) -> Result<Interval> {
+    let valid = required(valid, "a valid-time interval")?;
+    Interval::new(Timestamp(required(valid.lower, "an interval's lower bound")?), Timestamp(required(valid.upper, "an interval's upper bound")?))
+        .map_err(|error| invalid(error.message.unwrap_or_default()))
+}
+
+pub(crate) fn cut(basis: Cut) -> proto::Cut {
+    proto::Cut { database: Some(basis.database.0.to_vec()), version: Some(basis.version.0) }
+}
+
+pub(crate) fn cut_of(basis: Option<proto::Cut>) -> Result<Cut> {
+    let basis = required(basis, "a basis")?;
+    Ok(Cut {
+        database: DatabaseId(array(required(basis.database, "a basis's database")?, "basis database")?),
+        version: Version(required(basis.version, "a basis's version")?),
+    })
+}
+
+pub(crate) fn placement(class: &PlacementClass) -> proto::PlacementClass {
+    use proto::placement_class::Kind;
+    proto::PlacementClass {
+        kind: Some(match class {
+            PlacementClass::Home => Kind::Home(proto::Empty {}),
+            PlacementClass::PlaceBy { column } => Kind::PlaceBy(column.clone()),
+            PlacementClass::Group { name, column } => Kind::Group(proto::PlacementGroup { name: Some(name.clone()), column: Some(column.clone()) }),
+        }),
+    }
+}
+
+pub(crate) fn placement_of(class: Option<proto::PlacementClass>) -> Result<PlacementClass> {
+    use proto::placement_class::Kind;
+    Ok(match required(required(class, "a placement class")?.kind, "a placement class's kind")? {
+        Kind::Home(_) => PlacementClass::Home,
+        Kind::PlaceBy(column) => PlacementClass::PlaceBy { column },
+        Kind::Group(group) => PlacementClass::Group {
+            name: required(group.name, "a locality group's name")?, column: required(group.column, "a locality group's column")?,
+        },
+    })
+}
+
+fn time_unit(unit: TimeUnit) -> i32 {
+    (match unit {
+        TimeUnit::Second => proto::TimeUnit::Second,
+        TimeUnit::Millisecond => proto::TimeUnit::Millisecond,
+        TimeUnit::Microsecond => proto::TimeUnit::Microsecond,
+        TimeUnit::Nanosecond => proto::TimeUnit::Nanosecond,
+    }) as i32
+}
+
+fn time_unit_of(unit: Option<i32>) -> Result<TimeUnit> {
+    match proto::TimeUnit::try_from(required(unit, "a time unit")?) {
+        Ok(proto::TimeUnit::Second) => Ok(TimeUnit::Second),
+        Ok(proto::TimeUnit::Millisecond) => Ok(TimeUnit::Millisecond),
+        Ok(proto::TimeUnit::Microsecond) => Ok(TimeUnit::Microsecond),
+        Ok(proto::TimeUnit::Nanosecond) => Ok(TimeUnit::Nanosecond),
+        Ok(proto::TimeUnit::Unspecified) | Err(_) => Err(invalid("A tx outcome record names no time unit")),
+    }
+}
+
+fn narrow<S, T: TryFrom<S>>(value: S, name: &str) -> Result<T> {
+    T::try_from(value).map_err(|_| invalid(format!("A tx outcome record's {name} is out of its type's range")))
+}
+
+pub(crate) fn fields(cells: &StructFields<Value>) -> proto::Fields {
+    proto::Fields {
+        fields: cells.iter().map(|(name, value)| proto::Field { name: Some(name.clone()), value: Some(value_of(value)) }).collect(),
+    }
+}
+
+pub(crate) fn fields_of(cells: Option<proto::Fields>) -> Result<StructFields<Value>> {
+    let cells = required(cells, "a struct's fields")?;
+    let count = cells.fields.len();
+    let decoded: StructFields<Value> = cells.fields.into_iter()
+        .map(|field| Ok((required(field.name, "a field's name")?, value(field.value)?)))
+        .collect::<Result<_>>()?;
+    if decoded.len() != count {
+        return Err(invalid("A tx outcome record names one struct field twice"));
+    }
+    Ok(decoded)
+}
+
+fn values(values: impl IntoIterator<Item = impl std::ops::Deref<Target = Value>>) -> proto::Values {
+    proto::Values { values: values.into_iter().map(|value| value_of(&*value)).collect() }
+}
+
+fn values_of(values: Option<proto::Values>) -> Result<Vec<Value>> {
+    required(values, "a list's values")?.values.into_iter().map(|item| value(Some(item))).collect()
+}
+
+/// `value` as the family carries it: its variant and payload exactly, a float as its bits.
+pub(crate) fn value_of(value: &Value) -> proto::Value {
+    use proto::value::Kind;
+    let kind = match value {
+        Value::Undefined => Kind::Undefined(proto::Empty {}),
+        Value::Null => Kind::Null(proto::Empty {}),
+        Value::Bool(value) => Kind::Bool(*value),
+        Value::I8(value) => Kind::I8(i32::from(*value)),
+        Value::I16(value) => Kind::I16(i32::from(*value)),
+        Value::I32(value) => Kind::I32(*value),
+        Value::I64(value) => Kind::I64(*value),
+        Value::U8(value) => Kind::U8(u32::from(*value)),
+        Value::U16(value) => Kind::U16(u32::from(*value)),
+        Value::U32(value) => Kind::U32(*value),
+        Value::U64(value) => Kind::U64(*value),
+        Value::F16(bits) => Kind::F16(u32::from(*bits)),
+        Value::F32(value) => Kind::F32(value.to_bits()),
+        Value::F64(value) => Kind::F64(value.to_bits()),
+        Value::Utf8(value) => Kind::Utf8(value.clone()),
+        Value::Binary(value) => Kind::Binary(value.clone()),
+        Value::FixedSizeBinary(value) => Kind::FixedSizeBinary(value.clone()),
+        Value::Decimal(decimal) => Kind::Decimal(proto::DecimalValue {
+            unscaled: Some(decimal.unscaled.clone()), precision: Some(decimal.precision), scale: Some(decimal.scale),
+            bit_width: Some(u32::from(decimal.bit_width)),
+        }),
+        Value::Date(date) => Kind::Date(proto::DateValue {
+            epoch_day: Some(date.date().epoch_day()),
+            unit: Some((match date.unit() { DateUnit::Day => proto::DateUnit::Day, DateUnit::Millisecond => proto::DateUnit::Millisecond }) as i32),
+        }),
+        Value::DateDay(value) => Kind::DateDay(*value),
+        Value::DateMilli(value) => Kind::DateMilli(*value),
+        Value::Time { value, unit, bit_width } => Kind::Time(proto::TimeValue {
+            value: Some(*value), unit: Some(time_unit(*unit)), bit_width: Some(u32::from(*bit_width)),
+        }),
+        Value::Timestamp { value, unit, timezone } => Kind::Timestamp(proto::TimestampValue {
+            value: Some(*value), unit: Some(time_unit(*unit)), timezone: timezone.clone(),
+        }),
+        Value::Duration { value, unit } => Kind::Duration(proto::DurationValue { value: Some(*value), unit: Some(time_unit(*unit)) }),
+        Value::IntervalYearMonth(months) => Kind::IntervalYearMonth(*months),
+        Value::IntervalDayTime { days, milliseconds } => Kind::IntervalDayTime(proto::IntervalDayTime {
+            days: Some(*days), milliseconds: Some(*milliseconds),
+        }),
+        Value::IntervalMonthDayNano { months, days, nanoseconds } => Kind::IntervalMonthDayNano(proto::IntervalMonthDayNano {
+            months: Some(*months), days: Some(*days), nanoseconds: Some(*nanoseconds),
+        }),
+        Value::IntervalMonthDayMicro { months, days, nanoseconds } => Kind::IntervalMonthDayMicro(proto::IntervalMonthDayNano {
+            months: Some(*months), days: Some(*days), nanoseconds: Some(*nanoseconds),
+        }),
+        Value::Keyword(keyword) => Kind::Keyword(keyword.as_str().to_owned()),
+        Value::Uuid(value) => Kind::Uuid(value.to_vec()),
+        Value::Uri(value) => Kind::Uri(value.clone()),
+        Value::Oid(value) => Kind::Oid(*value),
+        Value::RegClass(value) => Kind::RegClass(*value),
+        Value::RegProc(value) => Kind::RegProc(*value),
+        Value::List(list) => Kind::List(values(list.iter())),
+        Value::Set(set) => Kind::Set(values(set.iter())),
+        Value::Map { entries, sorted } => Kind::Map(proto::MapValue {
+            entries: entries.iter().map(|(key, value)| proto::MapEntry { key: Some(value_of(key)), value: Some(value_of(value)) }).collect(),
+            sorted: Some(*sorted),
+        }),
+        Value::FixedSizeList(list) => Kind::FixedSizeList(values(list.iter())),
+        Value::TimestampTzRange { lower, upper } => Kind::TimestampTzRange(proto::TimestampTzRange { lower: Some(*lower), upper: Some(*upper) }),
+        Value::Struct(cells) => Kind::Struct(fields(cells)),
+    };
+    proto::Value { kind: Some(kind) }
+}
+
+/// The value [`value_of`] carried.
+pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
+    use proto::value::Kind;
+    Ok(match required(required(value, "a value")?.kind, "a value's kind")? {
+        Kind::Undefined(_) => Value::Undefined,
+        Kind::Null(_) => Value::Null,
+        Kind::Bool(value) => Value::Bool(value),
+        Kind::I8(value) => Value::I8(narrow(value, "i8")?),
+        Kind::I16(value) => Value::I16(narrow(value, "i16")?),
+        Kind::I32(value) => Value::I32(value),
+        Kind::I64(value) => Value::I64(value),
+        Kind::U8(value) => Value::U8(narrow(value, "u8")?),
+        Kind::U16(value) => Value::U16(narrow(value, "u16")?),
+        Kind::U32(value) => Value::U32(value),
+        Kind::U64(value) => Value::U64(value),
+        Kind::F16(bits) => Value::F16(narrow(bits, "f16")?),
+        Kind::F32(bits) => Value::F32(f32::from_bits(bits)),
+        Kind::F64(bits) => Value::F64(f64::from_bits(bits)),
+        Kind::Utf8(value) => Value::Utf8(value),
+        Kind::Binary(value) => Value::Binary(value),
+        Kind::FixedSizeBinary(value) => Value::FixedSizeBinary(value),
+        Kind::Decimal(decimal) => Value::Decimal(DecimalValue {
+            unscaled: required(decimal.unscaled, "a decimal's coefficient")?,
+            precision: required(decimal.precision, "a decimal's precision")?,
+            scale: required(decimal.scale, "a decimal's scale")?,
+            bit_width: narrow(required(decimal.bit_width, "a decimal's bit width")?, "decimal bit width")?,
+        }),
+        Kind::Date(date) => {
+            let unit = match proto::DateUnit::try_from(required(date.unit, "a date's unit")?) {
+                Ok(proto::DateUnit::Day) => DateUnit::Day,
+                Ok(proto::DateUnit::Millisecond) => DateUnit::Millisecond,
+                Ok(proto::DateUnit::Unspecified) | Err(_) => return Err(invalid("A tx outcome record names no date unit")),
+            };
+            let day = CivilDate::from_epoch_day(required(date.epoch_day, "a date's epoch day")?)
+                .map_err(|error| invalid(error.message.unwrap_or_default()))?;
+            Value::Date(CalendarDate::new(day, unit))
+        }
+        Kind::DateDay(value) => Value::DateDay(value),
+        Kind::DateMilli(value) => Value::DateMilli(value),
+        Kind::Time(time) => Value::Time {
+            value: required(time.value, "a time's value")?, unit: time_unit_of(time.unit)?,
+            bit_width: narrow(required(time.bit_width, "a time's bit width")?, "time bit width")?,
+        },
+        Kind::Timestamp(timestamp) => Value::Timestamp {
+            value: required(timestamp.value, "a timestamp's value")?, unit: time_unit_of(timestamp.unit)?, timezone: timestamp.timezone,
+        },
+        Kind::Duration(duration) => Value::Duration {
+            value: required(duration.value, "a duration's value")?, unit: time_unit_of(duration.unit)?,
+        },
+        Kind::IntervalYearMonth(months) => Value::IntervalYearMonth(months),
+        Kind::IntervalDayTime(interval) => Value::IntervalDayTime {
+            days: required(interval.days, "an interval's days")?, milliseconds: required(interval.milliseconds, "an interval's milliseconds")?,
+        },
+        Kind::IntervalMonthDayNano(interval) => Value::IntervalMonthDayNano {
+            months: required(interval.months, "an interval's months")?, days: required(interval.days, "an interval's days")?,
+            nanoseconds: required(interval.nanoseconds, "an interval's nanoseconds")?,
+        },
+        Kind::IntervalMonthDayMicro(interval) => Value::IntervalMonthDayMicro {
+            months: required(interval.months, "an interval's months")?, days: required(interval.days, "an interval's days")?,
+            nanoseconds: required(interval.nanoseconds, "an interval's nanoseconds")?,
+        },
+        Kind::Keyword(name) => Value::Keyword(keyword(name)?),
+        Kind::Uuid(value) => Value::Uuid(array(value, "uuid")?),
+        Kind::Uri(value) => Value::Uri(value),
+        Kind::Oid(value) => Value::Oid(value),
+        Kind::RegClass(value) => Value::RegClass(value),
+        Kind::RegProc(value) => Value::RegProc(value),
+        Kind::List(list) => Value::List(ListValue::from(values_of(Some(list))?)),
+        Kind::Set(set) => Value::Set(values_of(Some(set))?),
+        Kind::Map(map) => Value::Map {
+            entries: map.entries.into_iter()
+                .map(|entry| Ok((value(entry.key)?, value(entry.value)?)))
+                .collect::<Result<_>>()?,
+            sorted: required(map.sorted, "whether a map is sorted")?,
+        },
+        Kind::FixedSizeList(list) => Value::FixedSizeList(ListValue::from(values_of(Some(list))?)),
+        Kind::TimestampTzRange(range) => Value::TimestampTzRange {
+            lower: required(range.lower, "a range's lower bound")?, upper: required(range.upper, "a range's upper bound")?,
+        },
+        Kind::Struct(cells) => Value::Struct(fields_of(Some(cells))?),
+    })
+}
+
+pub(crate) fn timestamp_of(time: Option<i64>, name: &str) -> Result<Timestamp> {
+    Ok(Timestamp(required(time, name)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_value_variant_round_trips_with_its_payload_exactly() {
+        let date = CalendarDate::new(CivilDate::from_epoch_day(19_000).unwrap(), DateUnit::Millisecond);
+        let cells = StructFields::from([("b".to_owned(), Value::I64(2)), ("a".to_owned(), Value::Null)]);
+        let all = vec![
+            Value::Undefined, Value::Null, Value::Bool(true), Value::I8(-8), Value::I16(-16), Value::I32(-32), Value::I64(i64::MIN),
+            Value::U8(8), Value::U16(16), Value::U32(32), Value::U64(u64::MAX), Value::F16(0x3c00),
+            Value::F32(f32::from_bits(0x7fc0_0001)), Value::F64(-0.0), Value::Utf8("text".into()), Value::Binary(vec![1, 2]),
+            Value::FixedSizeBinary(vec![3; 4]),
+            Value::Decimal(DecimalValue { unscaled: vec![0xff, 0x01], precision: 10, scale: 2, bit_width: 128 }),
+            Value::Date(date), Value::DateDay(-3), Value::DateMilli(86_400_000),
+            Value::Time { value: 5, unit: TimeUnit::Nanosecond, bit_width: 64 },
+            Value::Timestamp { value: 7, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) },
+            Value::Timestamp { value: 7, unit: TimeUnit::Second, timezone: None },
+            Value::Duration { value: -9, unit: TimeUnit::Millisecond }, Value::IntervalYearMonth(13),
+            Value::IntervalDayTime { days: 1, milliseconds: 2 },
+            Value::IntervalMonthDayNano { months: 1, days: 2, nanoseconds: 3 },
+            Value::IntervalMonthDayMicro { months: 4, days: 5, nanoseconds: 6000 },
+            Value::Keyword(Keyword::parse("status").unwrap()), Value::Uuid([9; 16]), Value::Uri("urn:x".into()),
+            Value::Oid(1), Value::RegClass(2), Value::RegProc(3),
+            Value::List(ListValue::from(vec![Value::I64(1), Value::Null])), Value::Set(vec![Value::Utf8("s".into())]),
+            Value::Map { entries: vec![(Value::Utf8("k".into()), Value::I32(1))], sorted: true },
+            Value::FixedSizeList(ListValue::from(vec![Value::F32(1.5), Value::F32(-0.0)])),
+            Value::TimestampTzRange { lower: 1, upper: 2 }, Value::Struct(cells.clone()),
+        ];
+        for item in all {
+            let decoded = value(Some(value_of(&item))).unwrap();
+            assert_eq!(format!("{decoded:?}"), format!("{item:?}"));
+        }
+        let decoded = fields_of(Some(fields(&cells))).unwrap();
+        assert_eq!(decoded.keys().collect::<Vec<_>>(), ["b", "a"], "a struct keeps its field order");
+    }
+
+    #[test]
+    fn a_value_out_of_its_type_s_range_or_without_its_kind_is_refused() {
+        use proto::value::Kind;
+        assert_eq!(value(Some(proto::Value { kind: Some(Kind::I8(300)) })).unwrap_err().code, INVALID);
+        assert_eq!(value(Some(proto::Value { kind: None })).unwrap_err().code, INVALID);
+        assert_eq!(value(Some(proto::Value { kind: Some(Kind::Uuid(vec![1; 15])) })).unwrap_err().code, INVALID);
+        let twice = proto::Fields { fields: vec![
+            proto::Field { name: Some("a".into()), value: Some(value_of(&Value::Null)) },
+            proto::Field { name: Some("a".into()), value: Some(value_of(&Value::Null)) },
+        ] };
+        assert_eq!(fields_of(Some(twice)).unwrap_err().code, INVALID);
+    }
+}

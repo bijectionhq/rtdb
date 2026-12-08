@@ -894,7 +894,7 @@ mod tests {
         );
 
         // TB-6: a TxBatch section on an untimed entry is refused, while a timed entry advances system time.
-        let tx = Entry::single(&TxBatch { payload: vec![1, 2, 3], objects: Vec::new() }).unwrap();
+        let tx = Entry::single(&TxBatch { payload: Vec::new(), objects: Vec::new() }).unwrap();
         assert_eq!(restored.fold(Cut::new([1; 16], 2), None, None, &tx, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
         let committed = restored.fold(Cut::new([1; 16], 2), Some(Timestamp(25)), None, &tx, &inventory).unwrap();
         assert_eq!(committed.index().cut(), TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(25) });

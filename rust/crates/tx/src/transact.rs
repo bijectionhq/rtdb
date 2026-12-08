@@ -16,8 +16,7 @@ use sha2::{Digest, Sha256};
 mod adapter_resolve;
 pub use adapter_resolve::{ADAPTER_CLOCK_REFUSED, ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention};
 mod candidate;
-mod codec;
-use codec::record_receipt;
+mod outcome;
 pub(crate) mod decide;
 pub mod encoding;
 mod entry;
@@ -467,7 +466,9 @@ pub struct ScopedTransact<'a> {
     pub labels: &'a LabelScope,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+/// A transaction as its log carries it: its entry's `TxBatch` section embeds it, a cross-shard share carries it whole,
+/// both as the tx outcome/retry family's `rtdb.tx.TransactionRecord` message ([`TransactionRecord::encode`]).
+#[derive(Debug)]
 pub enum TransactionRecord {
     Tx(ResolvedTransact),
 }
@@ -494,10 +495,10 @@ fn row_place(
     Ok(Place::At(place))
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct ResolvedTransact {
     fingerprint: [u8; 32],
-    #[serde(with = "record_receipt")]
+    /// Its receipt, whose adapter evidence its record does not carry: the submit frame it carries restores it.
     receipt: Receipt,
     /// What it changes beyond its rows, which the head folds ahead of its effects (Pass B §3.4). A record its entry
     /// carries holds none in its batch: the entry carries it as its owners' sections.
@@ -508,16 +509,13 @@ pub struct ResolvedTransact {
     commit_ts: Timestamp,
     request: Option<CanonicalRequest>,
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
-    #[serde(skip)]
     adapter_frame: Option<Vec<u8>>,
     /// Whether its receipt row lies at a place the applying shard does not own, so applying it writes no receipt row
     /// (SHARD-v1 §9 step 2): set only by [`ResolvedTransact::retaining_places`]; false in every record a log holds.
-    #[serde(skip)]
     receipt_elsewhere: bool,
     /// The metadata sections of the entry this record was read from, which staging it again must build alike (Pass B
     /// §3.4): set only by [`TransactionRecord::from_entry`]; absent from a record decided here or carried whole by a
     /// cross-shard share.
-    #[serde(skip)]
     appended: Option<MetadataSections>,
 }
 

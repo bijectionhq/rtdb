@@ -270,7 +270,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
 /// `retaining_places` marks a share's receipt elsewhere exactly when the applying shard does not own the transaction's
 /// anchor, and never otherwise: on every effect path it keeps (a placement declaration, a row erase, an erase scope, a
 /// census index over a home table) the flag is false while the anchor is owned, whatever else the share drops; a mark the
-/// transaction already carried survives; and the flag is not serialized, so a decoded record holds it clear.
+/// transaction already carried survives; and the flag is not encoded, so a decoded record holds it clear.
 #[test]
 fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_owned() -> Result<()> {
     let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
@@ -283,7 +283,7 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     let table = TableRef::new("public", "docs");
     let tx = |effects: Vec<Effect>| ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: None, adapter_frame: None, receipt_elsewhere: false, appended: None,
+        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, appended: None,
     };
     let paths = [
         Effect::Place { table: table.clone(), placement: rtdb_value::id::PlacementClass::default() },
@@ -302,10 +302,10 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
         let marked = whole.clone().with_receipt_elsewhere(true);
         assert!(marked.retaining_places(&head, |_| true)?.receipt_elsewhere(), "an earlier mark survives: {effect:?}");
     }
-    // The flag is not serialized: a decoded record holds it clear.
+    // The flag is not encoded: a decoded record holds it clear.
     let marked = tx(Vec::new()).with_receipt_elsewhere(true);
     assert!(marked.receipt_elsewhere());
-    let decoded: ResolvedTransact = super::encoding::decode(&super::encoding::encode(&marked).unwrap()).unwrap();
+    let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(marked).encode()?)?;
     assert!(!decoded.receipt_elsewhere());
     Ok(())
 }

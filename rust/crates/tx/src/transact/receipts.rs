@@ -8,8 +8,7 @@ use rtdb_unit_store::cache::BufferPool;
 use super::db_writer::{ReceiptRow, Reads};
 use super::*;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct ReceiptFingerprint(Option<[u8; 32]>);
 
 impl ReceiptFingerprint {
@@ -35,15 +34,13 @@ impl PartialEq<[u8; 32]> for ReceiptFingerprint {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// A receipt as its row of `rtdb$receipts` stores it: its body is the tx outcome family's `rtdb.tx.StoredReceipt`.
+#[derive(Clone, Debug)]
 pub(crate) struct StoredReceipt {
     pub(crate) receipt: Receipt,
     pub(super) fingerprint: ReceiptFingerprint,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) receipt_namespace: Option<[u8; 32]>,
     /// The place its row is anchored at, which the row's `_id` carries rather than its body (SHARD-v1 §11 F8).
-    #[serde(skip)]
     pub(super) anchor: Place,
 }
 
@@ -55,15 +52,25 @@ impl StoredReceipt {
         }
     }
 
-    /// The row's cell is self-describing CBOR, so absent optional fields are skipped.
+    /// The row's body: its receipt, adapter evidence included, its fingerprint unless redacted, and its namespace.
     pub(super) fn encode(&self) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        ciborium::into_writer(self, &mut bytes).map_err(|error| Anomaly::fault("rtdb/receipt-encoding", error.to_string()))?;
-        Ok(bytes)
+        use prost::Message;
+        Ok(crate::family::proto::StoredReceipt {
+            receipt: Some(super::outcome::receipt(&self.receipt)?),
+            fingerprint: self.fingerprint.0.map(|digest| digest.to_vec()),
+            receipt_namespace: self.receipt_namespace.map(|namespace| namespace.to_vec()),
+        }.encode_to_vec())
     }
 
+    /// The receipt a row's body holds. Its anchor is its row's `_id`'s, never its body's, so it decodes at `Home`.
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
-        ciborium::from_reader(bytes).map_err(|error| Anomaly::fault("rtdb/receipt-decoding", error.to_string()))
+        let stored: crate::family::proto::StoredReceipt = crate::family::decode(bytes)?;
+        Ok(Self {
+            receipt: super::outcome::receipt_of(stored.receipt)?,
+            fingerprint: ReceiptFingerprint(stored.fingerprint.map(|digest| crate::family::array(digest, "receipt fingerprint")).transpose()?),
+            receipt_namespace: stored.receipt_namespace.map(|namespace| crate::family::array(namespace, "receipt namespace")).transpose()?,
+            anchor: Place::Home,
+        })
     }
 
     /// The receipt's row under `namespace`, at the anchor place its request named.

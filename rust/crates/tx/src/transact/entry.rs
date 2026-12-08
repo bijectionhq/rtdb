@@ -10,23 +10,23 @@
 //! sections ([`TransactionRecord::from_entry`]); a replay stages the record again and refuses an entry whose sections
 //! differ from the ones its staging builds.
 
-use rtdb_format::schema::Framed;
+use rtdb_format::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
     history::{Addresses, DbHead, ScopedHoldEdit, TableDefinitions},
-    scoped_hold::ScopedHoldCommand,
+    scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::TxBatch,
 };
 use rtdb_history::{Entry, Section};
 use rtdb_source_state::register::SourceSection;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
-use serde::{Deserialize, Serialize};
 
 use super::{BranchTable, ResolvedTransact, TransactionRecord, invalid_record};
+use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, proto, required, table_of, table_ref, timestamp_of};
 
 /// What one transaction changes beyond its rows (Pass B §3.4): the definitions it sets, in its own order, then the
 /// scoped hold it takes or releases, then its source step. The head folds it ahead of the transaction's rows, so a
 /// definition takes effect at the transaction's start.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Metadata {
     defines: Vec<(TableRef, BranchTable)>,
     hold: Option<HoldStep>,
@@ -35,7 +35,7 @@ pub struct Metadata {
 
 /// The scoped hold a transaction takes or releases: `floor` is the history floor when it was decided, which bounds
 /// from below the system time its basis reads.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 struct HoldStep {
     command: ScopedHoldCommand,
     observed_at: Timestamp,
@@ -122,6 +122,105 @@ impl Metadata {
             source: self.source.clone(),
         })
     }
+}
+
+impl Metadata {
+    /// Its message in the tx outcome family, for a record that travels without its entry (a cross-shard share), or
+    /// `None` when it changes nothing. Its definitions and source step are their owners' sections; a record does not
+    /// carry the history floor its definitions were decided over, so their section records the least timestamp.
+    pub(super) fn message(&self) -> Result<Option<proto::TransactionMetadata>> {
+        if self.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(proto::TransactionMetadata {
+            definitions: (!self.defines.is_empty())
+                .then(|| owner_section(&TableDefinitions { floor: Timestamp::MIN, defines: self.defines.clone() }))
+                .transpose()?,
+            hold: self.hold.as_ref().map(HoldStep::message),
+            source: self.source.as_ref().map(owner_section).transpose()?,
+        }))
+    }
+
+    /// The metadata [`Metadata::message`] carried, refusing a message that changes nothing (a record that changes
+    /// nothing carries none) and definitions recorded over a history floor.
+    pub(super) fn of_message(message: proto::TransactionMetadata) -> Result<Self> {
+        let defines = match message.definitions {
+            Some(section) => {
+                let TableDefinitions { floor, defines } = owner_section_of(section)?;
+                if floor != Timestamp::MIN {
+                    return Err(family::invalid("A record's definitions carry no history floor"));
+                }
+                defines
+            }
+            None => Vec::new(),
+        };
+        let metadata = Self {
+            defines,
+            hold: message.hold.map(HoldStep::of_message).transpose()?,
+            source: message.source.map(owner_section_of).transpose()?,
+        };
+        if metadata.is_empty() {
+            return Err(family::invalid("A record's metadata message changes nothing"));
+        }
+        Ok(metadata)
+    }
+}
+
+impl HoldStep {
+    fn message(&self) -> proto::HoldStep {
+        let command = match &self.command {
+            ScopedHoldCommand::Retain(hold) => proto::hold_step::Command::Retain(proto::HoldRetain {
+                id: Some(hold.id.to_vec()), owner: Some(hold.owner.to_vec()), basis: Some(cut(hold.basis)),
+                valid_at: Some(hold.valid_at.0), expires_at: Some(hold.expires_at.0),
+                table: Some(table_ref(&hold.publication.table)), row: Some(entity_id(&hold.publication.id)),
+                publication_written: Some(cut(hold.publication_written)),
+            }),
+            ScopedHoldCommand::Release { id, owner } => proto::hold_step::Command::Release(proto::HoldRelease {
+                id: Some(id.to_vec()), owner: Some(owner.to_vec()),
+            }),
+        };
+        proto::HoldStep { observed_at: Some(self.observed_at.0), floor: Some(self.floor.0), command: Some(command) }
+    }
+
+    fn of_message(step: proto::HoldStep) -> Result<Self> {
+        let command = match required(step.command, "a scoped hold's command")? {
+            proto::hold_step::Command::Retain(hold) => ScopedHoldCommand::Retain(HoldRequest {
+                id: array(required(hold.id, "a hold's id")?, "hold id")?,
+                owner: array(required(hold.owner, "a hold's owner")?, "hold owner")?,
+                basis: cut_of(hold.basis)?,
+                valid_at: timestamp_of(hold.valid_at, "a hold's valid time")?,
+                expires_at: timestamp_of(hold.expires_at, "a hold's expiry")?,
+                publication: PublicationRow { table: table_of(hold.table)?, id: entity_id_of(hold.row)? },
+                publication_written: cut_of(hold.publication_written)?,
+            }),
+            proto::hold_step::Command::Release(release) => ScopedHoldCommand::Release {
+                id: array(required(release.id, "a released hold's id")?, "hold id")?,
+                owner: array(required(release.owner, "a released hold's owner")?, "hold owner")?,
+            },
+        };
+        Ok(Self {
+            command,
+            observed_at: timestamp_of(step.observed_at, "a hold's observation time")?,
+            floor: timestamp_of(step.floor, "a hold's history floor")?,
+        })
+    }
+}
+
+/// `value` as its owner frames it: its family, its schema identity and its bytes.
+fn owner_section<S: Schema>(value: &S) -> Result<proto::OwnerSection> {
+    let framed = Framed::encode(value)?.into_untyped();
+    Ok(proto::OwnerSection {
+        family: Some(framed.family().to_owned()), schema: Some(framed.schema().0.to_vec()), body: Some(framed.bytes().to_vec()),
+    })
+}
+
+/// The value [`owner_section`] framed, read by its owner, which refuses a schema it cannot read.
+fn owner_section_of<S: Schema>(section: proto::OwnerSection) -> Result<S> {
+    Framed::from_parts(
+        required(section.family, "an owner section's family")?,
+        SchemaId(array(required(section.schema, "an owner section's schema")?, "schema id")?),
+        required(section.body, "an owner section's bytes")?,
+    ).decode()
 }
 
 /// The owner sections of one transaction's [`Metadata`], in the order the head folds them, as the staged write that

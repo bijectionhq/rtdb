@@ -72,6 +72,17 @@ impl GroupCount {
 
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
+    /// Its steps, ascending by time, none zero.
+    pub fn steps(&self) -> &[(Timestamp, i64)] { &self.0 }
+
+    /// The count of `steps`, refusing steps out of ascending time order or a zero step.
+    pub fn from_steps(steps: Vec<(Timestamp, i64)>) -> Result<Self> {
+        if !steps.windows(2).all(|pair| pair[0].0 < pair[1].0) || steps.iter().any(|(_, step)| *step == 0) {
+            return Err(Anomaly::fault("rtdb/group-count-row", "A group count's steps are out of order or zero"));
+        }
+        Ok(Self(steps))
+    }
+
     /// This count with `steps` added, the steps below `floor` merged into one at the start of time.
     pub fn merged(&self, steps: &[(Timestamp, i64)], floor: Timestamp) -> Result<Self> {
         let mut merged = std::collections::BTreeMap::<Timestamp, i64>::new();
@@ -113,8 +124,7 @@ impl GroupCount {
             let (time, step) = pair.split_at(8);
             (Timestamp(i64::from_be_bytes(time.try_into().expect("eight bytes"))), i64::from_be_bytes(step.try_into().expect("eight bytes")))
         }).collect::<Vec<_>>();
-        if !steps.windows(2).all(|pair| pair[0].0 < pair[1].0) || steps.iter().any(|(_, step)| *step == 0) { return Err(invalid()); }
-        Ok(Self(steps))
+        Self::from_steps(steps).map_err(|_| invalid())
     }
 }
 

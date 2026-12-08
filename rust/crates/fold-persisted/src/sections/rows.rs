@@ -8,7 +8,8 @@ use crate::{
     schemas::{TX_BATCH_ID, TX_BATCH_NAME},
 };
 
-/// One resolved transaction batch and its referenced object keys.
+/// One resolved transaction batch: its transaction record's bytes, which rtdb-tx encodes and decodes (the tx
+/// outcome/retry family's `rtdb.tx.TransactionRecord`), and its referenced object keys.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TxBatch {
     pub payload: Vec<u8>,
@@ -21,7 +22,7 @@ impl Schema for TxBatch {
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TxBatch {
-            payload: Some(self.payload.clone()),
+            record: Some(outcome::TransactionRecord(self.payload.clone())),
             objects: self.objects.iter().map(ToString::to_string).collect(),
         }.encode_to_vec())
     }
@@ -35,9 +36,66 @@ impl TryFrom<proto::TxBatch> for TxBatch {
     type Error = Anomaly;
 
     fn try_from(tx: proto::TxBatch) -> Result<Self> {
-        let payload = tx.payload.ok_or_else(|| invalid("A transaction batch section requires its payload"))?;
+        let payload = tx.record.ok_or_else(|| invalid("A transaction batch section requires its record"))?.0;
         let objects = tx.objects.iter().map(|key| key.parse()).collect::<Result<_>>()?;
         Ok(Self { payload, objects })
+    }
+}
+
+/// The `rtdb.tx` package as this crate sees it: rtdb-tx owns its messages, so a batch's record is the bytes its fields
+/// were written as.
+pub(crate) mod outcome {
+    use prost::{
+        DecodeError, Message,
+        bytes::{Buf, BufMut},
+        encoding::{self, DecodeContext, WireType},
+    };
+
+    /// A transaction record's fields, as rtdb-tx encoded them, kept field for field: a batch re-encodes exactly the
+    /// fields it decoded, in their order, and refuses a field its wire type cannot frame.
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct TransactionRecord(pub Vec<u8>);
+
+    impl Message for TransactionRecord {
+        fn encode_raw(&self, buf: &mut impl BufMut) {
+            buf.put_slice(&self.0);
+        }
+
+        fn merge_field(&mut self, tag: u32, wire_type: WireType, buf: &mut impl Buf, ctx: DecodeContext) -> Result<(), DecodeError> {
+            match wire_type {
+                WireType::Varint => {
+                    let mut value = 0u64;
+                    encoding::uint64::merge(wire_type, &mut value, buf, ctx)?;
+                    encoding::uint64::encode(tag, &value, &mut self.0);
+                }
+                WireType::SixtyFourBit => {
+                    let mut value = 0u64;
+                    encoding::fixed64::merge(wire_type, &mut value, buf, ctx)?;
+                    encoding::fixed64::encode(tag, &value, &mut self.0);
+                }
+                WireType::ThirtyTwoBit => {
+                    let mut value = 0u32;
+                    encoding::fixed32::merge(wire_type, &mut value, buf, ctx)?;
+                    encoding::fixed32::encode(tag, &value, &mut self.0);
+                }
+                WireType::LengthDelimited => {
+                    let mut value = Vec::new();
+                    encoding::bytes::merge(wire_type, &mut value, buf, ctx)?;
+                    encoding::bytes::encode(tag, &value, &mut self.0);
+                }
+                // A transaction record holds no group, so a group's wire type is refused as the length it is not.
+                WireType::StartGroup | WireType::EndGroup => encoding::check_wire_type(WireType::LengthDelimited, wire_type)?,
+            }
+            Ok(())
+        }
+
+        fn encoded_len(&self) -> usize {
+            self.0.len()
+        }
+
+        fn clear(&mut self) {
+            self.0.clear();
+        }
     }
 }
 
@@ -52,9 +110,11 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
-    fn tx_batch_section_round_trips_and_refuses_absent_payload_or_malformed_object() {
+    fn tx_batch_section_round_trips_and_refuses_absent_record_or_malformed_object() {
+        // An embedded record: field 1 (bytes) `[7]`, field 6 (varint) 30.
+        let record = vec![0x0a, 0x01, 0x07, 0x30, 0x1e];
         let batch = TxBatch {
-            payload: vec![2, 4, 8],
+            payload: record.clone(),
             objects: vec![ObjectId {
                 database: Uuid::from_u128(7),
                 kind: ObjectKind::File,
@@ -64,10 +124,22 @@ mod tests {
             }],
         };
         assert_eq!(TxBatch::try_decode(&batch.encode().unwrap()).unwrap(), batch);
-        assert!(TxBatch::try_decode(&proto::TxBatch { payload: None, objects: vec![] }.encode_to_vec()).is_err());
+        assert!(TxBatch::try_decode(&proto::TxBatch { record: None, objects: vec![] }.encode_to_vec()).is_err());
         assert!(TxBatch::try_decode(&proto::TxBatch {
-            payload: Some(vec![1]),
+            record: Some(outcome::TransactionRecord(record)),
             objects: vec!["not-an-object-id".into()],
         }.encode_to_vec()).is_err());
+    }
+
+    #[test]
+    fn a_batch_keeps_its_record_s_fields_as_written_and_refuses_one_that_does_not_frame() {
+        // Fields of every wire type the record's messages use: a varint, a fixed64, a fixed32 and a length-delimited one.
+        let record = vec![0x08, 0x96, 0x01, 0x11, 1, 2, 3, 4, 5, 6, 7, 8, 0x1d, 9, 9, 9, 9, 0x22, 0x02, 0xaa, 0xbb];
+        let batch = TxBatch { payload: record.clone(), objects: Vec::new() };
+        assert_eq!(TxBatch::try_decode(&batch.encode().unwrap()).unwrap().payload, record);
+        // A record whose field claims more bytes than it holds, or a group, is refused.
+        for malformed in [vec![0x22, 0x05, 0xaa], vec![0x0b]] {
+            assert!(TxBatch::try_decode(&TxBatch { payload: malformed, objects: Vec::new() }.encode().unwrap()).is_err());
+        }
     }
 }

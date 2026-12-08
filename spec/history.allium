@@ -212,6 +212,9 @@ rule TransactionEntryLeadsWithItsMetadata {
     -- A replay takes the metadata back from the sections, stages the record under the carried floor, and refuses the entry when its staging builds other sections.
     -- A source step's binding names no owner: its owner is the database whose log holds it, and a step that names another database is refused when it is decided.
     -- A cross-shard share carries its transaction's whole record, its metadata included.
+    -- A record is the tx outcome/retry family's protobuf message, owned by the tx subsystem, with no version byte: the batch section embeds it and its schema identity is derived over the record's descriptor, so a change to the record is a new schema the leader admits before it writes one.
+    -- A record carries its canonical request, which binds its receipt's key and admission time, and no adapter evidence of its own: an adapter submission's evidence is restored from the submit frame the record carries.
+    -- A receipt row's body is the same family's stored receipt: the receipt with its adapter evidence, its fingerprint unless redacted, and its namespace.
     when: TransactionEntryFolded(fold, frame)
     requires: frame.version.value > fold.head.version.value
 

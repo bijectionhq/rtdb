@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 
 pub mod decide;
+pub mod family;
 pub mod ledger;
 pub mod scheduled_operation;
 pub mod resolution;

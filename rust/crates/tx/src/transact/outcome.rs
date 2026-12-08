@@ -1,0 +1,500 @@
+//! A transaction's record and receipt as the tx outcome/retry family's protobuf messages (Pass B §3.3, I04-05).
+//!
+//! A record's bytes are its `rtdb.tx.TransactionRecord` message, which its entry's `TxBatch` section embeds and a
+//! cross-shard share carries whole; a receipt row's body is its `rtdb.tx.StoredReceipt` message. Neither carries a
+//! version byte: the family's schema identity is the `TxBatch` section's derived `SchemaId`, which a leader admits
+//! through `SchemaAdmitted` before it writes the family.
+
+use prost::Message;
+use rtdb_value::{coord::Version as LogVersion, id::Iid};
+
+use crate::{
+    adapter_request::{AddResult, Branch, Evidence, Key, Refusal, RowDeadlineAddress, RowDeadlineEdited, WindowSide},
+    family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of,
+        placement, placement_of, proto, required, table_of, table_ref, timestamp_of},
+};
+
+use super::*;
+
+impl TransactionRecord {
+    /// The record's `rtdb.tx.TransactionRecord` message. An admitted transaction needs its canonical request, and its
+    /// receipt carries no adapter evidence: the submit frame the record carries restores it.
+    pub fn encode(&self) -> Result<Bytes> {
+        let Self::Tx(tx) = self;
+        let Some(request) = &tx.request else {
+            return Err(Anomaly::fault("rtdb/transaction-encoding", "An admitted transaction needs its canonical request"));
+        };
+        let message = proto::TransactionRecord {
+            fingerprint: Some(tx.fingerprint.to_vec()),
+            receipt: Some(receipt(&Receipt { adapter: None, ..tx.receipt.clone() })?),
+            metadata: tx.metadata.message()?,
+            effects: tx.effects.iter().map(effect).collect(),
+            receipt_namespace: tx.receipt_namespace.map(|namespace| namespace.to_vec()),
+            admitted_at: Some(tx.admitted_at.0),
+            commit_ts: Some(tx.commit_ts.0),
+            request: Some(request.as_bytes().to_vec()),
+            adapter_frame: tx.adapter_frame.clone(),
+        };
+        Ok(Bytes::from(message.encode_to_vec()))
+    }
+
+    /// The record [`TransactionRecord::encode`] encoded, its adapter evidence restored from the submit frame it carries,
+    /// refusing one whose canonical request does not bind its receipt's key and admission time.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let message: proto::TransactionRecord = family::decode(bytes)?;
+        let mut receipt = receipt_of(message.receipt)?;
+        if receipt.adapter.is_some() {
+            return Err(invalid_record());
+        }
+        if let Some(frame) = &message.adapter_frame {
+            let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(crate::adapter_request::batch_digest(frame));
+            receipt.adapter = Some(evidence);
+        }
+        let tx = ResolvedTransact {
+            fingerprint: array(required(message.fingerprint, "a record's fingerprint")?, "fingerprint")?,
+            receipt,
+            metadata: message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default(),
+            effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
+            receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
+            admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
+            commit_ts: timestamp_of(message.commit_ts, "a record's commit time")?,
+            request: Some(CanonicalRequest(required(message.request, "a record's canonical request")?)),
+            adapter_frame: message.adapter_frame,
+            receipt_elsewhere: false,
+            appended: None,
+        };
+        tx.validate_admission()?;
+        Ok(Self::Tx(tx))
+    }
+}
+
+impl ResolvedTransact {
+    pub(super) fn validate_admission(&self) -> Result<()> {
+        if self.receipt_namespace == Some(crate::request::receipt_namespace()) {
+            return super::decide::source::validate_admission(self);
+        }
+        // The leading fields of `GuardedWrite`, in its declaration order.
+        #[derive(Deserialize)]
+        struct AdmissionFields {
+            key: Vec<u8>,
+            _require: Vec<String>,
+        }
+
+        if let Some(request) = &self.request {
+            let fields: AdmissionFields =
+                encoding::decode_prefix(request.payload()).map_err(|_| invalid_record())?;
+            let time_matches = match &self.adapter_frame {
+                Some(bytes) => {
+                    let frame = crate::adapter::SubmitFrame::decode(bytes)?;
+                    frame.observed() == self.admitted_at && frame.head().time == Some(self.receipt.system_time)
+                }
+                None => self.admitted_at <= self.receipt.system_time,
+            };
+            if fields.key != self.receipt.key || !time_matches {
+                return Err(invalid_record());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `receipt` as the family carries it, its adapter evidence included where it has some.
+pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
+    Ok(proto::Receipt {
+        key: Some(receipt.key.clone()),
+        basis: Some(cut(receipt.basis)),
+        system_time: Some(receipt.system_time.0),
+        outcome: Some(outcome(&receipt.outcome)?),
+        replayed: Some(receipt.replayed),
+        erasure: receipt.erasure.map(|time| time.0),
+        not_after: receipt.not_after.map(|time| time.0),
+        adapter: receipt.adapter.as_ref().map(evidence).transpose()?,
+    })
+}
+
+/// The receipt [`receipt`] carried.
+pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
+    let receipt = required(receipt, "a receipt")?;
+    Ok(Receipt {
+        key: required(receipt.key, "a receipt's key")?,
+        basis: cut_of(receipt.basis)?,
+        system_time: timestamp_of(receipt.system_time, "a receipt's system time")?,
+        outcome: outcome_of(receipt.outcome)?,
+        replayed: required(receipt.replayed, "whether a receipt was replayed")?,
+        erasure: receipt.erasure.map(Timestamp),
+        adapter: receipt.adapter.map(evidence_of).transpose()?,
+        not_after: receipt.not_after.map(Timestamp),
+    })
+}
+
+fn outcome(outcome: &Outcome) -> Result<proto::Outcome> {
+    use proto::outcome::Kind;
+    let kind = match outcome {
+        Outcome::Then => Kind::Then(proto::Empty {}),
+        Outcome::Otherwise { failed } => Kind::Otherwise(proto::outcome::Otherwise {
+            failed: failed.iter().map(|&guard| guard as u64).collect(),
+        }),
+        Outcome::Refused { error } => Kind::Refused(serde_json::to_vec(error)
+            .map_err(|error| Anomaly::fault("rtdb/transaction-encoding", error.to_string()))?),
+    };
+    Ok(proto::Outcome { kind: Some(kind) })
+}
+
+fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
+    use proto::outcome::Kind;
+    Ok(match required(required(outcome, "an outcome")?.kind, "an outcome's kind")? {
+        Kind::Then(_) => Outcome::Then,
+        Kind::Otherwise(otherwise) => Outcome::Otherwise {
+            failed: otherwise.failed.into_iter().map(|guard| index(guard, "failed guard")).collect::<Result<_>>()?,
+        },
+        Kind::Refused(error) => Outcome::Refused {
+            error: serde_json::from_slice(&error).map_err(|error| family::invalid(error.to_string()))?,
+        },
+    })
+}
+
+fn branch(branch: Branch) -> i32 {
+    (match branch {
+        Branch::Primary => proto::Branch::Primary,
+        Branch::Alternative => proto::Branch::Alternative,
+    }) as i32
+}
+
+fn branch_of(branch: Option<i32>) -> Result<Branch> {
+    match proto::Branch::try_from(required(branch, "an applied branch")?) {
+        Ok(proto::Branch::Primary) => Ok(Branch::Primary),
+        Ok(proto::Branch::Alternative) => Ok(Branch::Alternative),
+        Ok(proto::Branch::Unspecified) | Err(_) => Err(family::invalid("A tx outcome record names no branch")),
+    }
+}
+
+/// Recorded adapter evidence. A validation and an unrecorded refusal answer at the head and are never stored, and a
+/// regressed history is never recorded: each is refused.
+fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
+    use proto::adapter_evidence::Kind;
+    let kind = match evidence {
+        Evidence::Applied { branch: applied, batch_digest, adds, row_deadlines, erasures } => Kind::Applied(proto::adapter_evidence::Applied {
+            branch: Some(branch(*applied)),
+            batch_digest: Some(batch_digest.to_vec()),
+            adds: adds.iter().map(|add| proto::AddResult {
+                mutation_ordinal: Some(add.mutation_ordinal), effective_delta: Some(add.effective_delta),
+            }).collect(),
+            row_deadlines: row_deadlines.iter().map(row_deadline).collect(),
+            erasures: erasures.iter().map(|id| id.to_vec()).collect(),
+        }),
+        Evidence::Refused(refusal) => Kind::Refused(adapter_refusal(refusal)?),
+        Evidence::Validated { .. } | Evidence::Unrecorded(_) => {
+            return Err(Anomaly::fault("rtdb/transaction-encoding", "Only a recorded adapter outcome is stored"));
+        }
+    };
+    Ok(proto::AdapterEvidence { kind: Some(kind) })
+}
+
+fn evidence_of(evidence: proto::AdapterEvidence) -> Result<Evidence> {
+    use proto::adapter_evidence::Kind;
+    Ok(match required(evidence.kind, "adapter evidence's kind")? {
+        Kind::Applied(applied) => Evidence::Applied {
+            branch: branch_of(applied.branch)?,
+            batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
+            adds: applied.adds.into_iter().map(|add| Ok(AddResult {
+                mutation_ordinal: required(add.mutation_ordinal, "an add's mutation ordinal")?,
+                effective_delta: required(add.effective_delta, "an add's effective delta")?,
+            })).collect::<Result<_>>()?,
+            row_deadlines: applied.row_deadlines.into_iter().map(row_deadline_of).collect::<Result<_>>()?,
+            erasures: applied.erasures.into_iter().map(|id| array(id, "erasure id")).collect::<Result<_>>()?,
+        },
+        Kind::Refused(refusal) => Evidence::Refused(adapter_refusal_of(refusal)?),
+    })
+}
+
+fn row_deadline(edited: &RowDeadlineEdited) -> proto::RowDeadlineEdited {
+    proto::RowDeadlineEdited {
+        mutation_ordinal: Some(edited.mutation_ordinal),
+        address: Some(proto::RowDeadlineAddress {
+            table: Some(table_ref(&edited.address.key.table)),
+            key: Some(edited.address.key.bytes.to_vec()),
+            role: Some(edited.address.role.clone()),
+        }),
+        armed: edited.armed.map(|armed| proto::ArmedDeadline {
+            at_micros: Some(armed.at_micros), event_id: Some(armed.event_id.as_bytes().to_vec()),
+        }),
+    }
+}
+
+fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDeadlineEdited> {
+    let address = required(edited.address, "a row deadline's address")?;
+    Ok(RowDeadlineEdited {
+        mutation_ordinal: required(edited.mutation_ordinal, "a row deadline's mutation ordinal")?,
+        address: RowDeadlineAddress {
+            key: Key { table: table_of(address.table)?, bytes: Bytes::from(required(address.key, "a row deadline's row key")?) },
+            role: required(address.role, "a row deadline's role")?,
+        },
+        armed: edited.armed.map(|armed| Ok::<_, Anomaly>(rtdb_log::deadline::row::Armed {
+            at_micros: required(armed.at_micros, "an armed deadline's instant")?,
+            event_id: uuid::Uuid::from_bytes(array(required(armed.event_id, "an armed deadline's event id")?, "event id")?),
+        })).transpose()?,
+    })
+}
+
+fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
+    use proto::adapter_refusal::{GuardVersion, Kind};
+    let guard_version = |guard: usize, version: LogVersion| GuardVersion { guard: Some(guard as u64), version: Some(version.0) };
+    let kind = match *refusal {
+        Refusal::OutsideWindow(side) => Kind::OutsideWindow((match side {
+            WindowSide::Early => proto::WindowSide::Early,
+            WindowSide::Late => proto::WindowSide::Late,
+        }) as i32),
+        Refusal::NotAfterPredecessor { predecessor } => Kind::NotAfterPredecessor(predecessor.0),
+        Refusal::LeadsTooFar => Kind::LeadsTooFar(proto::Empty {}),
+        Refusal::ClockExhausted => Kind::ClockExhausted(proto::Empty {}),
+        Refusal::BasisRetired { guard, floor } => Kind::BasisRetired(guard_version(guard, floor)),
+        Refusal::BasisAfterPredecessor { guard, predecessor } => Kind::BasisAfterPredecessor(guard_version(guard, predecessor)),
+        Refusal::AssertFailed { guard } => Kind::AssertFailed(guard as u64),
+        Refusal::CounterBound { mutation } => Kind::CounterBound(mutation as u64),
+        Refusal::CounterType { mutation } => Kind::CounterType(mutation as u64),
+        Refusal::RowDeadline { mutation } => Kind::RowDeadline(mutation as u64),
+        Refusal::UnknownTable => Kind::UnknownTable(proto::Empty {}),
+        Refusal::InvalidMutation { mutation } => Kind::InvalidMutation(mutation as u64),
+        Refusal::IncompatibleDefinition { mutation } => Kind::IncompatibleDefinition(mutation as u64),
+        Refusal::RetryUnverifiable { position } => Kind::RetryUnverifiable(position.0),
+        Refusal::KeyConflict => Kind::KeyConflict(proto::Empty {}),
+        Refusal::KeyExpired => Kind::KeyExpired(proto::Empty {}),
+        Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
+        Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
+        Refusal::HistoryRegressed { .. } => {
+            return Err(Anomaly::fault("rtdb/transaction-encoding", "A regressed history is answered, never recorded"));
+        }
+    };
+    Ok(proto::AdapterRefusal { kind: Some(kind) })
+}
+
+fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
+    use proto::adapter_refusal::Kind;
+    let guard = |version: proto::adapter_refusal::GuardVersion| -> Result<(usize, LogVersion)> {
+        Ok((index(required(version.guard, "a refused guard")?, "refused guard")?, LogVersion(required(version.version, "a refused guard's version")?)))
+    };
+    Ok(match required(refusal.kind, "a refusal's kind")? {
+        Kind::OutsideWindow(side) => Refusal::OutsideWindow(match proto::WindowSide::try_from(side) {
+            Ok(proto::WindowSide::Early) => WindowSide::Early,
+            Ok(proto::WindowSide::Late) => WindowSide::Late,
+            Ok(proto::WindowSide::Unspecified) | Err(_) => return Err(family::invalid("A tx outcome record names no window side")),
+        }),
+        Kind::NotAfterPredecessor(predecessor) => Refusal::NotAfterPredecessor { predecessor: Timestamp(predecessor) },
+        Kind::LeadsTooFar(_) => Refusal::LeadsTooFar,
+        Kind::ClockExhausted(_) => Refusal::ClockExhausted,
+        Kind::BasisRetired(version) => { let (guard, floor) = guard(version)?; Refusal::BasisRetired { guard, floor } }
+        Kind::BasisAfterPredecessor(version) => {
+            let (guard, predecessor) = guard(version)?;
+            Refusal::BasisAfterPredecessor { guard, predecessor }
+        }
+        Kind::AssertFailed(guard) => Refusal::AssertFailed { guard: index(guard, "failed assertion")? },
+        Kind::CounterBound(mutation) => Refusal::CounterBound { mutation: index(mutation, "refused mutation")? },
+        Kind::CounterType(mutation) => Refusal::CounterType { mutation: index(mutation, "refused mutation")? },
+        Kind::RowDeadline(mutation) => Refusal::RowDeadline { mutation: index(mutation, "refused mutation")? },
+        Kind::UnknownTable(_) => Refusal::UnknownTable,
+        Kind::InvalidMutation(mutation) => Refusal::InvalidMutation { mutation: index(mutation, "refused mutation")? },
+        Kind::IncompatibleDefinition(mutation) => Refusal::IncompatibleDefinition { mutation: index(mutation, "refused mutation")? },
+        Kind::RetryUnverifiable(position) => Refusal::RetryUnverifiable { position: LogVersion(position) },
+        Kind::KeyConflict(_) => Refusal::KeyConflict,
+        Kind::KeyExpired(_) => Refusal::KeyExpired,
+        Kind::InvalidKey(_) => Refusal::InvalidKey,
+        Kind::EvidenceUnavailable(_) => Refusal::EvidenceUnavailable,
+    })
+}
+
+fn iid(iid: &Iid) -> Option<Vec<u8>> { Some(iid.0.to_vec()) }
+
+/// `effect` as the family carries it.
+pub(super) fn effect(effect: &Effect) -> proto::Effect {
+    use proto::effect::{self as message, Kind};
+    let kind = match effect {
+        Effect::Put { table, valid, cells } => Kind::Put(message::Put {
+            table: Some(table_ref(table)), valid: Some(interval(*valid)), cells: Some(fields(cells)),
+        }),
+        Effect::Delete { table, id, valid } => Kind::Delete(message::Delete {
+            table: Some(table_ref(table)), id: Some(entity_id(id)), valid: Some(interval(*valid)),
+        }),
+        Effect::Erase { table, id } => Kind::Erase(message::Erase { table: Some(table_ref(table)), id: Some(entity_id(id)) }),
+        Effect::CountGroup { group, count } => Kind::CountGroup(message::CountGroup {
+            group: Some(proto::CountedGroup {
+                table: Some(table_ref(&group.table)), constraint: Some(group.constraint.clone()), epoch: Some(group.epoch),
+                group: Some(group.group.to_vec()),
+            }),
+            count: count.steps().iter().map(|(time, step)| proto::CountStep { time: Some(time.0), step: Some(*step) }).collect(),
+        }),
+        Effect::EraseIid { table, iid: erased } => Kind::EraseIid(message::EraseIid { table: Some(table_ref(table)), iid: iid(erased) }),
+        Effect::EraseVersions { table, id, iid: erased, versions } => Kind::EraseVersions(message::EraseVersions {
+            table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(erased),
+            versions: versions.iter().map(|mark| proto::EraseMark { time: Some(mark.time.0), ordinal: Some(mark.ordinal) }).collect(),
+        }),
+        Effect::Place { table, placement: class } => Kind::Place(message::Place { table: Some(table_ref(table)), placement: Some(placement(class)) }),
+        Effect::DeletePlaced { table, id, iid: placed, valid } => Kind::DeletePlaced(message::DeletePlaced {
+            table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(placed), valid: Some(interval(*valid)),
+        }),
+        Effect::CensusIndex { table, rows } => Kind::CensusIndex(message::CensusIndex {
+            table: Some(table_ref(table)),
+            rows: rows.iter().map(|(row, slices)| proto::CensusRow {
+                iid: iid(row),
+                slices: slices.iter().map(|(valid, bytes)| proto::CensusSlice { valid: Some(interval(*valid)), bytes: Some(*bytes) }).collect(),
+            }).collect(),
+        }),
+    };
+    proto::Effect { kind: Some(kind) }
+}
+
+/// The effect [`effect`] carried.
+pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
+    use proto::effect::Kind;
+    Ok(match required(effect.kind, "an effect's kind")? {
+        Kind::Put(put) => Effect::Put { table: table_of(put.table)?, valid: interval_of(put.valid)?, cells: fields_of(put.cells)? },
+        Kind::Delete(delete) => Effect::Delete { table: table_of(delete.table)?, id: entity_id_of(delete.id)?, valid: interval_of(delete.valid)? },
+        Kind::Erase(erase) => Effect::Erase { table: table_of(erase.table)?, id: entity_id_of(erase.id)? },
+        Kind::CountGroup(count) => {
+            let group = required(count.group, "a counted group")?;
+            Effect::CountGroup {
+                group: rtdb_fold_persisted::history::CountedGroup {
+                    table: table_of(group.table)?,
+                    constraint: required(group.constraint, "a counted group's constraint")?,
+                    epoch: required(group.epoch, "a counted group's epoch")?,
+                    group: array(required(group.group, "a counted group's key")?, "counted group key")?,
+                },
+                count: rtdb_fold_persisted::history::GroupCount::from_steps(count.count.into_iter()
+                    .map(|step| Ok((timestamp_of(step.time, "a count step's time")?, required(step.step, "a count step")?)))
+                    .collect::<Result<_>>()?)
+                    .map_err(|error| family::invalid(error.message.unwrap_or_default()))?,
+            }
+        }
+        Kind::EraseIid(erase) => Effect::EraseIid { table: table_of(erase.table)?, iid: iid_of(erase.iid)? },
+        Kind::EraseVersions(erase) => Effect::EraseVersions {
+            table: table_of(erase.table)?, id: entity_id_of(erase.id)?, iid: iid_of(erase.iid)?,
+            versions: erase.versions.into_iter().map(|mark| Ok(rtdb_fold_core::erasure::EraseMark {
+                time: timestamp_of(mark.time, "an erased version's time")?, ordinal: required(mark.ordinal, "an erased version's ordinal")?,
+            })).collect::<Result<_>>()?,
+        },
+        Kind::Place(place) => Effect::Place { table: table_of(place.table)?, placement: placement_of(place.placement)? },
+        Kind::DeletePlaced(delete) => Effect::DeletePlaced {
+            table: table_of(delete.table)?, id: entity_id_of(delete.id)?, iid: iid_of(delete.iid)?, valid: interval_of(delete.valid)?,
+        },
+        Kind::CensusIndex(census) => Effect::CensusIndex {
+            table: table_of(census.table)?,
+            rows: census.rows.into_iter().map(|row| Ok((
+                iid_of(row.iid)?,
+                row.slices.into_iter()
+                    .map(|slice| Ok((interval_of(slice.valid)?, required(slice.bytes, "a census slice's bytes")?)))
+                    .collect::<Result<_>>()?,
+            ))).collect::<Result<_>>()?,
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_value::id::PlacementClass;
+
+    use super::*;
+
+    fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
+        let request = GuardedWrite {
+            key: b"key".to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
+            anchor: Place::Home,
+        }.canonical_request().unwrap();
+        ResolvedTransact {
+            fingerprint: [9; 32],
+            receipt: Receipt {
+                key: b"key".to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30),
+                outcome: Outcome::Otherwise { failed: vec![0, 2] }, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
+                not_after: Some(Timestamp(50)),
+            },
+            metadata, effects, receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), commit_ts: Timestamp(30),
+            request: Some(request), adapter_frame: None, receipt_elsewhere: false, appended: None,
+        }
+    }
+
+    fn every_effect() -> Vec<Effect> {
+        let table = TableRef::new("public", "docs");
+        let valid = Interval::new(Timestamp(1), Timestamp(9)).unwrap();
+        vec![
+            Effect::Put { table: table.clone(), valid, cells: StructFields::from([("_id".to_owned(), Value::I64(1)), ("n".to_owned(), Value::Utf8("x".into()))]) },
+            Effect::Delete { table: table.clone(), id: EntityId::String("a".into()), valid },
+            Effect::Erase { table: table.clone(), id: EntityId::Uuid([4; 16]) },
+            Effect::CountGroup {
+                group: rtdb_fold_persisted::history::CountedGroup { table: table.clone(), constraint: "c".into(), epoch: 2, group: [5; 32] },
+                count: rtdb_fold_persisted::history::GroupCount::from_steps(vec![(Timestamp::MIN, 2), (Timestamp(7), -1)]).unwrap(),
+            },
+            Effect::EraseIid { table: table.clone(), iid: Iid([6; 16]) },
+            Effect::EraseVersions {
+                table: table.clone(), id: EntityId::Integer(-3), iid: Iid([7; 16]),
+                versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(4), ordinal: 1 }],
+            },
+            Effect::Place { table: table.clone(), placement: PlacementClass::Group { name: "g".into(), column: "tenant".into() } },
+            Effect::DeletePlaced { table: table.clone(), id: EntityId::Binary(vec![1]), iid: Iid([8; 16]), valid: Interval::ALL },
+            Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(valid, 24)])] },
+        ]
+    }
+
+    #[test]
+    fn a_record_round_trips_every_effect_its_receipt_and_its_admission() {
+        let tx = record(every_effect(), Metadata::default());
+        let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(tx.clone()).encode().unwrap()).unwrap();
+        assert_eq!(decoded.effects(), tx.effects());
+        assert_eq!(decoded.receipt(), tx.receipt());
+        assert_eq!(decoded.admission(), tx.admission());
+        assert_eq!(decoded.commit_ts(), tx.commit_ts());
+        assert_eq!(decoded.receipt_namespace(), tx.receipt_namespace());
+        assert_eq!(decoded.canonical_request(), tx.canonical_request());
+        assert!(decoded.metadata().is_empty());
+    }
+
+    #[test]
+    fn a_record_carried_whole_keeps_its_definitions_and_source_step() {
+        let mut metadata = Metadata::default();
+        metadata.define(TableRef::new("public", "docs"), BranchTable { erasable: true, ..BranchTable::default() });
+        metadata.step_source(rtdb_source_state::register::SourceSection::Unbind).unwrap();
+        let tx = record(Vec::new(), metadata.clone());
+        let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(tx).encode().unwrap()).unwrap();
+        assert_eq!(decoded.metadata(), &metadata);
+    }
+
+    #[test]
+    fn a_record_without_its_request_or_binding_another_key_is_refused() {
+        let unrequested = ResolvedTransact { request: None, ..record(Vec::new(), Metadata::default()) };
+        assert_eq!(TransactionRecord::Tx(unrequested).encode().unwrap_err().code, "rtdb/transaction-encoding");
+
+        let mut rekeyed = record(Vec::new(), Metadata::default());
+        rekeyed.receipt.key = b"other".to_vec();
+        let bytes = TransactionRecord::Tx(rekeyed).encode().unwrap();
+        assert_eq!(TransactionRecord::decode(&bytes).unwrap_err().code, "rtdb/invalid-resolved-transaction");
+
+        let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap()).unwrap();
+        message.request = None;
+        assert_eq!(TransactionRecord::decode(&message.encode_to_vec()).unwrap_err().code, family::INVALID);
+    }
+
+    #[test]
+    fn a_record_whose_receipt_carries_adapter_evidence_is_refused() {
+        let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap()).unwrap();
+        let evidence = Evidence::Refused(Refusal::KeyConflict);
+        message.receipt.as_mut().unwrap().adapter = Some(super::evidence(&evidence).unwrap());
+        assert_eq!(TransactionRecord::decode(&message.encode_to_vec()).unwrap_err().code, "rtdb/invalid-resolved-transaction");
+    }
+
+    #[test]
+    fn a_receipt_round_trips_its_recorded_adapter_evidence_and_refuses_an_unrecorded_answer() {
+        let applied = Evidence::Applied {
+            branch: Branch::Alternative, batch_digest: [3; 32],
+            adds: vec![AddResult { mutation_ordinal: 1, effective_delta: -4 }],
+            row_deadlines: vec![RowDeadlineEdited {
+                mutation_ordinal: 2,
+                address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"row") }, role: "expiry".into() },
+                armed: Some(rtdb_log::deadline::row::Armed { at_micros: 9, event_id: uuid::Uuid::from_u128(5) }),
+            }],
+            erasures: vec![[1; 16]],
+        };
+        for adapter in [applied, Evidence::Refused(Refusal::BasisRetired { guard: 1, floor: LogVersion(4) })] {
+            let stored = Receipt { adapter: Some(adapter), ..record(Vec::new(), Metadata::default()).receipt };
+            assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);
+        }
+        assert!(evidence(&Evidence::Unrecorded(Refusal::KeyConflict)).is_err(), "an unrecorded refusal is never stored");
+    }
+}

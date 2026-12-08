@@ -2,8 +2,13 @@ syntax = "proto3";
 
 package rtdb.fold;
 
-// One resolved transaction batch and its referenced object keys.
+import "outcome.proto";
+
+// One resolved transaction batch: its transaction record, rtdb-tx's tx outcome/retry family (`proto/outcome.proto` of
+// that crate), which this section's schema identity covers, and its referenced object keys.
 message TxBatch {
-  optional bytes payload = 1;
+  reserved 1;
+  reserved "payload";
+  optional rtdb.tx.TransactionRecord record = 3;
   repeated string objects = 2;
 }

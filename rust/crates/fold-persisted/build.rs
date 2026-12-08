@@ -8,6 +8,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut config = prost_build::Config::new();
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     println!("cargo:rerun-if-changed=proto");
+    // A transaction batch embeds rtdb-tx's transaction record (the tx outcome/retry family), so its schema identity is
+    // derived over that crate's descriptor too; rtdb-tx compiles the record's Rust type, and this crate carries its
+    // bytes as they were written.
+    println!("cargo:rerun-if-changed=../tx/proto");
+    config.extern_path(".rtdb.tx", "crate::sections::rows::outcome");
     let families = [
         ("HISTORY_PIN", "retention.proto", "HistoryPin"),
         ("HISTORY_PIN_RELEASED", "retention.proto", "HistoryPinReleased"),
@@ -38,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
     let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "marker.proto", "placement.proto", "edits.proto"]
         .map(|file| PathBuf::from("proto").join(file));
-    let descriptors = config.load_fds(&paths, &["proto"])?;
+    let descriptors = config.load_fds(&paths, &["proto", "../tx/proto"])?;
     let mut schemas = String::new();
     for (symbol, path, message) in families {
         let mut files = BTreeMap::new();
@@ -52,6 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         writeln!(schemas, "pub const {symbol}_ID: rtdb_format::schema::SchemaId = rtdb_format::schema::SchemaId({id:?});")?;
     }
     fs::write(PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?).join("schemas.rs"), schemas)?;
+    // The extern `rtdb.tx` package generates nothing here.
     config.compile_fds(descriptors)?;
     Ok(())
 }

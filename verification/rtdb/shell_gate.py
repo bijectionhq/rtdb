@@ -2387,8 +2387,9 @@ class ShellTests(unittest.TestCase):
              "let receipt_elsewhere = self.receipt_elsewhere || owns(self.anchor());"),
             (retain, "let receipt_elsewhere = self.receipt_elsewhere || !owns(self.anchor());",
              "let receipt_elsewhere = !owns(self.anchor());"),
-            ("the receipt flag is not serialized, so every record a log holds decodes it clear",
-             "    #[serde(skip)]\n    receipt_elsewhere: bool,\n", "    receipt_elsewhere: bool,\n"),
+            ("the receipt flag is not encoded, so every record a log holds decodes it clear",
+             "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: false,",
+             "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: message.metadata.is_some(),"),
             ("publish stages the receipt row only where the receipt is not elsewhere",
              "let row = if tx.receipt_elsewhere() { None }", "let row = if false { None }"),
             ("a later mark never clears an earlier one",
@@ -2399,6 +2400,10 @@ class ShellTests(unittest.TestCase):
              "|place: Place| placement.owner(place).shard == own", "|_: Place| true"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "a record message that carries the receipt flag",
+            "  optional bytes adapter_frame = 9;\n",
+            ("  optional bytes adapter_frame = 9;\n  optional bool receipt_elsewhere = 10;\n",))
         self.check_forbidden_replacements(
             shell, "a constructor that sets the receipt flag",
             "request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false,",
