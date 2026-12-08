@@ -1530,6 +1530,36 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_handoff_moves_each_receipt_with_its_anchor_place(self):
+        shell = "receipt-handoff"
+        retain = ("retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor, "
+                  "keeping an earlier mark")
+        for law, original, replacement in (
+            (retain, "let receipt_elsewhere = self.receipt_elsewhere || !owns(self.anchor());",
+             "let receipt_elsewhere = self.receipt_elsewhere;"),
+            (retain, "let receipt_elsewhere = self.receipt_elsewhere || !owns(self.anchor());",
+             "let receipt_elsewhere = self.receipt_elsewhere || owns(self.anchor());"),
+            (retain, "let receipt_elsewhere = self.receipt_elsewhere || !owns(self.anchor());",
+             "let receipt_elsewhere = !owns(self.anchor());"),
+            ("the receipt flag is not serialized, so every record a log holds decodes it clear",
+             "    #[serde(skip)]\n    receipt_elsewhere: bool,\n", "    receipt_elsewhere: bool,\n"),
+            ("publish stages the receipt row only where the receipt is not elsewhere",
+             "let row = if tx.receipt_elsewhere() { None }", "let row = if false { None }"),
+            ("the pending-erasure receipt is held only where the receipt row is written",
+             "(tx.receipt_namespace.is_none() && !tx.receipt_elsewhere())", "tx.receipt_namespace.is_none()"),
+            ("a later mark never clears an earlier one",
+             "self.receipt_elsewhere = self.receipt_elsewhere || elsewhere;", "self.receipt_elsewhere = elsewhere;"),
+            ("a replay of an Adopted tail restricts each transaction to the places its shard owns by the placement at the fold",
+             "self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;", "self.transactions.apply(at.0, TransactionRecord::Tx(tx))?;"),
+            ("a live receiver restricts each adopted transaction to the places it owns by the placement at the fold",
+             "|place: Place| placement.owner(place).shard == own", "|_: Place| true"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "a constructor that sets the receipt flag",
+            "request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false,",
+            ("request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: true,",))
+
     def test_the_park_hand_back_resumes_today_s_writer_as_stream_zero_at_the_last_frame_s_offset(self):
         shell = "multi-replay"
         hand_back = ("a home-scope multiplexed replay hands back the aligned map at the highest version any stream holds, "

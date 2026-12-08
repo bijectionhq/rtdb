@@ -1,0 +1,48 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "the receipt flag is not serialized, so every record a log holds decodes it clear": "#\\[serde\\(skip\\)\\]\\s*receipt_elsewhere:\\s*bool,\\s*\\}",
+        "retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor, keeping an earlier mark": "let\\s+receipt_elsewhere\\s*=\\s*self\\.receipt_elsewhere\\s*\\|\\|\\s*!owns\\(self\\.anchor\\(\\)\\);\\s*Ok\\(Self\\s*\\{\\s*effects,\\s*receipt_elsewhere,\\s*\\.\\.self\\.clone\\(\\)\\s*\\}\\)",
+        "a transaction's anchor is its request's, else Home": "pub\\s+fn\\s+anchor\\(&self\\)\\s*->\\s*Place\\s*\\{\\s*self\\.request\\.as_ref\\(\\)\\.map_or\\(Place::Home,\\s*CanonicalRequest::anchor\\)\\s*\\}",
+        "a later mark never clears an earlier one": "pub\\s+fn\\s+with_receipt_elsewhere\\(mut\\s+self,\\s*elsewhere:\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*self\\.receipt_elsewhere\\s*=\\s*self\\.receipt_elsewhere\\s*\\|\\|\\s*elsewhere;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "publish stages the receipt row only where the receipt is not elsewhere": "let\\s+row\\s*=\\s*if\\s+tx\\.receipt_elsewhere\\(\\)\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{\\s*Some\\(stored\\.row\\(tx\\.receipt_namespace\\)\\?\\)\\s*\\};",
+        "the pending-erasure receipt is held only where the receipt row is written": "self\\.owed_erasure_key\\s*=\\s*\\(tx\\.receipt_namespace\\.is_none\\(\\)\\s*&&\\s*!tx\\.receipt_elsewhere\\(\\)\\)\\s*\\.then\\(\\|\\|\\s*receipt\\.key\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a replay of an Adopted tail restricts each transaction to the places its shard owns by the placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places\\(&head,\\s*\\|at\\|\\s*placement\\.owner\\(at\\)\\.shard\\s*==\\s*own\\)\\?;\\s*self\\.transactions\\.apply\\(at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+      ],
+      "require": {
+        "a live receiver restricts each adopted transaction to the places it owns by the placement at the fold": "let\\s+own\\s*=\\s*self\\.shard;\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places\\(&head,\\s*\\|place:\\s*Place\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*own\\)\\?;\\s*self\\.pipeline\\.durable_mut\\(\\)\\.apply\\(at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/**/*.rs"
+      ],
+      "forbid": {
+        "a constructor that sets the receipt flag": "receipt_elsewhere:\\s*true"
+      }
+    }
+  ]
+}
