@@ -24,6 +24,9 @@ Production correspondence (`shells/window-pending.json`):
 - `rust/crates/writer/src/multi/writer.rs`: `WriteView::{retry_receipt, write_witness}`, `Writes::{decide_one,
   decide_group}`: every seated write is witnessed, its `now` is the witness's `lo` and its grant the same witness's
   time; a group decides each request through the same step (`stepAll`).
+- `rust/crates/writer/src/multi/shard/{writer,writer/cross}.rs`: `ShardWriter::{decide_granted, decide_cross}` decide
+  at `ShardGrant::witnessed_lo`, which `Home::{grant_for, grant_slot_for}` take from `HomeLog::commit_window`
+  (`rust/crates/writer/src/multi/shard/{home,home_log}.rs`; `grantLo`).
 
 Deadline judged at ordering (Pass E item 6, `DeadlineJudgedAtOrdering`, RTDB e91b742fc2): a write with a deadline
 `before` is judged on its assigned time `t = assign(predecessor, hi)` (`decide_request`'s `decision_time`, the later of
@@ -407,6 +410,48 @@ theorem a_refused_write_is_past_its_deadline (s : State Key Body) (r : Request K
     · exact ⟨b, rfl, late⟩
     · simp [decidedReceipt, hw, Window.expired, hb, late] at refused
 
+/-! ## A shard writer's bound (Pass E-window at N > 1, SHARD-v1 §5)
+
+A shard writer decides a write with a `not_before` at its grant's `ShardGrant::witnessed_lo` (`decide_granted`,
+`decide_cross`), which home fills from `HomeLog::commit_window`: on its seated log (`SegmentHomeLog`) the lower bound of a
+fresh keeper round (`KeeperTime::bounded`) raised to the newest lower bound an earlier append witnessed, and on a log
+without a keeper round its newest witnessed lower bound capped by the commit time. Each is a lower bound on the time at
+which it was read, and time does not go back, so the grant's bound is a lower bound on the time of the decision. -/
+
+/-- `SegmentHomeLog::commit_window`'s lower bound: `fresh.lower().max(self.witnessed_lower())`. -/
+def grantLo (fresh : Witness) (carried : Int) : Int :=
+  if fresh.lo ≤ carried then carried else fresh.lo
+
+/-- The grant's bound never falls below the fresh round's nor an earlier append's, and is at most any time `now` both
+were lower bounds on. -/
+theorem a_grant_s_bound_is_a_lower_bound_on_now (fresh : Witness) (carried now : Int) (hfresh : fresh.lo ≤ now)
+    (hcarried : carried ≤ now) :
+    fresh.lo ≤ grantLo fresh carried ∧ carried ≤ grantLo fresh carried ∧ grantLo fresh carried ≤ now := by
+  refine ⟨?_, ?_, ?_⟩ <;> unfold grantLo <;> split <;> omega
+
+/-- A shard writer's committed write is never before `not_before`: decided at the grant's bound, `not_before` is at most
+that bound, hence at most the time of the decision. -/
+theorem a_shard_write_commits_only_once_now_reaches_not_before (s : State Key Body) (r : Request Key Body)
+    (fresh : Witness) (carried now hi : Int) (receipt : Receipt Body)
+    (h : decideRequest s r { lo := grantLo fresh carried, hi := hi } = .decided receipt)
+    (committed : receipt.committed = true) (n : Int) (hn : r.window.notBefore = some n) (hfresh : fresh.lo ≤ now)
+    (hcarried : carried ≤ now) : n ≤ grantLo fresh carried ∧ n ≤ now := by
+  have bound : n ≤ grantLo fresh carried :=
+    a_commit_requires_the_lower_bound_at_not_before s r { lo := grantLo fresh carried, hi := hi } receipt h committed n hn
+  have below := (a_grant_s_bound_is_a_lower_bound_on_now fresh carried now hfresh hcarried).2.2
+  exact ⟨bound, by omega⟩
+
+/-- Below `not_before`, the shard writer's answer is window-pending and stages nothing. -/
+theorem a_shard_write_below_not_before_is_window_pending (s : State Key Body) (r : Request Key Body) (fresh : Witness)
+    (carried hi n : Int) (hs : s.staged r.key = none) (hd : s.durable r.key = none) (hw : r.window.empty = false)
+    (hn : r.window.notBefore = some n) (lower : grantLo fresh carried < n) :
+    step s r { lo := grantLo fresh carried, hi := hi } =
+      (.notYet (n - grantLo fresh carried), s) := by
+  have pending :=
+    (a_lower_bound_before_not_before_is_window_pending s r { lo := grantLo fresh carried, hi := hi } n hs hd hw hn
+      lower).1
+  exact a_window_pending_answer_stages_nothing s r _ _ pending
+
 /-! ## Controls
 
 Each control is the decision with one guard ablated; the theorem exhibits the law it breaks. -/
@@ -521,6 +566,26 @@ theorem an_unreceipted_refusal_takes_a_second_record :
   constructor <;>
     simp [stepRefusingUnreceipted, step, acknowledge, stageDecided, update, decideRequest, emptyState, timed,
       pendingWindow, checkNotBefore, Window.empty, Window.expired, decidedReceipt, assign]
+
+/-- Mutation: home's grant carries its round's commit time (`commit_ts`, the upper bound) as the bound. With the fresh
+round `[0, 8]` and `not_before = 5`, the write commits although the keepers witnessed no time at or past 5. -/
+theorem a_grant_carrying_commit_ts_commits_before_not_before :
+    decideRequest emptyState early { lo := ({ lo := 0, hi := 8 } : Witness).hi, hi := 8 } =
+        .decided { body := 7, time := 8, committed := true } ∧
+      decideRequest emptyState early { lo := grantLo { lo := 0, hi := 8 } 0, hi := 8 } = .notYet 5 := by
+  constructor <;>
+    simp [decideRequest, grantLo, emptyState, early, pendingWindow, checkNotBefore, Window.empty, Window.expired,
+      decidedReceipt, assign]
+
+/-- Mutation: the bound taken from no fresh round (`self.witnessed_lower()` alone). With an earlier witness at 0 and a
+fresh round `[6, 8]`, the write stays window-pending although the keepers witnessed 6 ≥ `not_before`. -/
+theorem a_stale_bound_keeps_a_due_write_pending :
+    decideRequest emptyState early { lo := 0, hi := 8 } = .notYet 5 ∧
+      decideRequest emptyState early { lo := grantLo { lo := 6, hi := 8 } 0, hi := 8 } =
+        .decided { body := 7, time := 8, committed := true } := by
+  constructor <;>
+    simp [decideRequest, grantLo, emptyState, early, pendingWindow, checkNotBefore, Window.empty, Window.expired,
+      decidedReceipt, assign]
 
 end Controls
 

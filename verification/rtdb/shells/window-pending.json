@@ -84,6 +84,24 @@
       "require": {
         "a staged write publishes in one record with no terminal slot": "Ok\\(Planned::Append\\(write\\)\\)\\s+=>\\s+staged\\.push_back\\(Staged\\s+\\{\\s+work,\\s+write,\\s+\\}\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home's grant carries its fresh keeper round's lower bound as witnessed_lo and the round's commit time as commit_ts": "pub\\(crate\\)\\s*async\\s*fn\\s*grant_for\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*\\(witnessed_lo,\\s*witnessed\\)\\s*=\\s*self\\.log\\.commit_window\\(fallback\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*commit_ts\\s*=\\s*witnessed\\.max\\(state\\.commit_ts\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?commit_ts,\\s*witnessed_lo,\\s*shard:\\s*grant\\.shard,\\s*epoch:\\s*grant\\.epoch,\\s*home_epoch:\\s*grant\\.home_epoch,",
+        "home's slot grant carries its fresh keeper round's lower bound as witnessed_lo and the round's commit time as commit_ts": "pub\\(crate\\)\\s*async\\s*fn\\s*grant_slot_for\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*\\(witnessed_lo,\\s*witnessed\\)\\s*=\\s*self\\.log\\.commit_window\\(ask\\.ask\\.floor\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*commit_ts\\s*=\\s*witnessed\\.max\\(state\\.commit_ts\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?commit_ts,\\s*witnessed_lo,\\s*shard:\\s*grant\\.shard,\\s*epoch:\\s*grant\\.epoch,\\s*home_epoch,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home_log.rs"
+      ],
+      "require": {
+        "a log without a keeper round gives its newest witnessed lower bound, never above the commit time": "async\\s*fn\\s*commit_window\\(&self,\\s*fallback:\\s*Timestamp\\)\\s*->\\s*Result<\\(Timestamp,\\s*Timestamp\\)>\\s*\\{\\s*let\\s*upper\\s*=\\s*self\\.commit_time\\(fallback\\)\\.await\\?;\\s*Ok\\(\\(self\\.witnessed_lower\\(\\)\\.min\\(upper\\),\\s*upper\\)\\)\\s*\\}",
+        "home's seated log takes the bound from a fresh keeper round, never below an earlier append's witness, and its commit time from the same round": "async\\s*fn\\s*commit_time\\(&self,\\s*fallback:\\s*Timestamp\\)\\s*->\\s*Result<Timestamp>\\s*\\{\\s*Ok\\(self\\.commit_window\\(fallback\\)\\.await\\?\\.1\\)\\s*\\}\\s*async\\s*fn\\s*commit_window\\(&self,\\s*_fallback:\\s*Timestamp\\)\\s*->\\s*Result<\\(Timestamp,\\s*Timestamp\\)>\\s*\\{\\s*let\\s*seat\\s*=\\s*self\\.db_log\\.seat\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*let\\s*fresh\\s*=\\s*rtdb_log::KeeperTime::new\\(&seat\\.log\\)\\.bounded\\(\\)\\.await\\?;\\s*let\\s*fence\\s*=\\s*self\\.census_fence\\(\\)\\.await\\?\\.unwrap_or\\(Timestamp::MIN\\);\\s*(?://[^\\n]*\\s*)*Ok\\(\\(fresh\\.lower\\(\\)\\.max\\(self\\.witnessed_lower\\(\\)\\),\\s*fresh\\.upper\\(\\)\\.max\\(fence\\)\\)\\)\\s*\\}"
+      }
     }
   ]
 }

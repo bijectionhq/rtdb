@@ -2293,6 +2293,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_grants_a_shard_the_lower_bound_of_a_fresh_keeper_round(self):
+        shell = "window-pending"
+        grant = "home's grant carries its fresh keeper round's lower bound as witnessed_lo and the round's commit time as commit_ts"
+        slot = "home's slot grant carries its fresh keeper round's lower bound as witnessed_lo and the round's commit time as commit_ts"
+        fallback = "a log without a keeper round gives its newest witnessed lower bound, never above the commit time"
+        seated = "home's seated log takes the bound from a fresh keeper round, never below an earlier append's witness, and its commit time from the same round"
+        for law, original, replacement in (
+            (grant, "commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,",
+             "commit_ts, witnessed_lo: commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,"),
+            (grant, "let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;",
+             "let (witnessed, witnessed_lo) = self.log.commit_window(fallback).await?;"),
+            (slot, "commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,",
+             "commit_ts, witnessed_lo: commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch,"),
+            (slot, "let (witnessed_lo, witnessed) = self.log.commit_window(ask.ask.floor).await?;",
+             "let (witnessed, witnessed_lo) = self.log.commit_window(ask.ask.floor).await?;"),
+            (fallback, "Ok((self.witnessed_lower().min(upper), upper))", "Ok((upper, upper))"),
+            (seated, "Ok((fresh.lower().max(self.witnessed_lower()), fresh.upper().max(fence)))",
+             "Ok((self.witnessed_lower(), fresh.upper().max(fence)))"),
+            (seated, "Ok((fresh.lower().max(self.witnessed_lower()), fresh.upper().max(fence)))",
+             "Ok((fresh.upper().max(fence), fresh.upper().max(fence)))"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
         for law, original, replacement in (
