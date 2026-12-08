@@ -241,7 +241,7 @@ impl IndexReader for VectorReader {
                 return Err(cancelled());
             }
             let Some(root) = &receipt.root else { continue };
-            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone(), ivf::DECODED_PAGE_KIND);
+            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone());
             let loaded = match ivf::load(&pages, root, dimensions, partition.memory).await {
                 Ok(loaded) => loaded,
                 Err(error) => return declined(Decline::of_read_error(&object, error)?),

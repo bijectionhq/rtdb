@@ -384,7 +384,7 @@ impl IndexReader for SpatialReader {
                 return Err(cancelled());
             }
             let Some(root) = &receipt.root else { continue };
-            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone(), postings::DECODED_PAGE_KIND);
+            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone());
             for range in &ranges {
                 let found = match postings::scan(&pages, root, *range, partition.memory).await {
                     Ok(found) => found,

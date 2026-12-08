@@ -18,7 +18,7 @@ use rtdb_columnar::object_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, Head, JoinFilterHeaders, JoinFilterObservation,
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, ReaderScope, RowVisibility,
-    SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanPage, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
+    SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
     file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
     observation::visit_arrow_buffers, page_temporal, summarize_headers};
 
@@ -157,7 +157,7 @@ fn summary_bytes(count: usize) -> Result<usize> {
 /// A loaded page's rows.
 /// `Absent` is a file page whose key is lost and which the read law explains: it holds no row.
 enum ActiveRows { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File(Arc<IndexBatch>), Absent }
-struct LoadedPage { rows: ActiveRows, deferred: bool, _reservation: Arc<MemoryReservation>, _charge: Option<Arc<MemoryReservation>> }
+struct LoadedPage { rows: ActiveRows, deferred: bool, _reservation: Arc<MemoryReservation> }
 impl ActiveRows {
     fn len(&self) -> usize { match self { Self::Live { rows, .. } => rows.located.len(), Self::File(batch) => batch.len(), Self::Absent => 0 } }
     fn is_empty(&self) -> bool { self.len() == 0 }
@@ -601,14 +601,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return Ok(None);
         }
         let PageSource::File { file, .. } = self.pages.entries[selected[0]].source else { return Ok(None) };
-        let source = &self.read.source;
         let data = &mut self.files.entries[file];
         let columns = scan_put_columns(&self.read.scan, self.visibility.label_column());
         let mut candidates = [0; SCAN_BATCH_PAGES];
         let mut count = 0;
         for &index in selected.iter().take(SCAN_BATCH_PAGES) {
             let PageSource::File { file: candidate, page, .. } = self.pages.entries[index].source else { break };
-            if candidate != file || self.loaded.contains_key(&index) || source.cached_page(data.view_key(), page).is_some() {
+            if candidate != file || self.loaded.contains_key(&index) {
                 break;
             }
             candidates[count] = page;
@@ -624,12 +623,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return Ok(None);
         }
         let PageSource::File { file, page, .. } = self.pages.entries[index].source else { return Ok(None); };
-        let source = &self.read.source;
         let data = &self.files.entries[file];
         let columns = scan_put_columns(&self.read.scan, self.visibility.label_column());
         let memory = self.read.evaluator.memory();
-        let is_loaded = |index, page| self.loaded.contains_key(&index)
-            || source.cached_page(data.view_key(), page).is_some();
+        let is_loaded = |index, _page| self.loaded.contains_key(&index);
         let tasks = &mut self.tasks;
         let mut candidates = (0..=SCAN_LOOK_AHEAD_TASKS).map_while(|offset| {
             if offset == 0 { return (!is_loaded(index, page) && tasks.is_some()).then_some(page); }
@@ -662,7 +659,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 };
                 rtdb_fold_persisted::read::explain_missing_page_remasked(&self.read.snapshot, &self.read.scan.table.name.table, &missing).await?;
                 let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
-                self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, deferred: false, _reservation: reservation, _charge: None });
+                self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, deferred: false, _reservation: reservation });
                 Ok(())
             }
             loaded => loaded,
@@ -673,28 +670,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         self.read.evaluator.check_cancelled()?;
         if self.loaded.contains_key(&index) { return Ok(()); }
         let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
-        let source = &self.read.source;
         let page = &self.pages.entries[index];
-        let mut charge = None;
-        let mut cached = false;
         let mut deferred = false;
-        let mut admitted: Option<(Arc<IndexBatch>, usize)> = None;
-        let hit = match &page.source {
+        let rows = match &page.source {
+            PageSource::Live { table, rows } => ActiveRows::Live { table: Arc::clone(table), rows: Arc::clone(rows) },
             PageSource::File { file, page: page_index, .. } => {
-                let data = &self.files.entries[*file];
-                source.cached_page(data.view_key(), *page_index)
-            }
-            PageSource::Live { .. } => None,
-        };
-        let rows = match (&page.source, hit) {
-            (PageSource::Live { table, rows }, _) => ActiveRows::Live { table: Arc::clone(table), rows: Arc::clone(rows) },
-            (PageSource::File { file, .. }, Some(held)) => {
-                self.files.entries[*file].record_cached_read();
-                charge = Some(self.read.evaluator.memory().reserve(held.bound)?);
-                cached = true;
-                ActiveRows::File(Arc::clone(&held.batch))
-            }
-            (PageSource::File { file, page: page_index, .. }, None) => {
                 let context = &self.read.evaluator;
                 let scan = &self.read.scan;
                 let columns = scan_put_columns(scan, self.visibility.label_column());
@@ -704,10 +684,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 }).await?;
                 let batch = decoded.rows;
                 deferred = decoded.deferred;
-                if !deferred && let Some(charged) = &decoded.reservation {
-                    admitted = Some((Arc::clone(&batch), charged.bytes()));
-                }
-                charge = decoded.reservation;
                 if self.observation.observes_projection() {
                     let mut delta = ScanCounts::default();
                     delta.record_decoded(batch.arrow());
@@ -722,12 +698,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return Err(invalid("owned-entity-key", "Data page has the wrong physical entity-key layout"));
         }
         // A live page is a slice of this process's own trie, ordered as it was built; a file page is checked when first decoded.
-        if let ActiveRows::File(batch) = &rows && !cached { check_page_order(batch, page.lower, page.upper)?; }
-        if let (Some((batch, bound)), PageSource::File { file, page: page_index, .. }) = (admitted, &page.source) {
-            let data = &self.files.entries[*file];
-            source.cache_page(data.view_key(), *page_index, Arc::new(ScanPage { batch, bound }));
-        }
-        self.loaded.insert(index,LoadedPage { rows, deferred, _reservation: reservation,_charge: charge });
+        if let ActiveRows::File(batch) = &rows { check_page_order(batch, page.lower, page.upper)?; }
+        self.loaded.insert(index,LoadedPage { rows, deferred, _reservation: reservation });
         Ok(())
     }
     pub async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {

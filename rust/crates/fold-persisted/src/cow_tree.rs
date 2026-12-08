@@ -13,7 +13,6 @@ use rtdb_format::cow_page::{
     COW_TREE_ERROR, DecodedPage, Edge, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, digest, encode,
 };
-use rtdb_read_tiers::cache::{Cached, DecodedPageKey};
 use rtdb_unit_store::cache::BufferPool;
 use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
@@ -555,24 +554,16 @@ impl AllocatedPageStore for PackedPageStore {
     }
 }
 
-struct ResidentCowPage {
-    bytes: Bytes,
-    _charge: Option<Arc<MemoryReservation>>,
-}
-
-impl Cached for ResidentCowPage {}
-
-/// Reads packed single-object `CowTree` pages through the node's unified residency ([`BufferPool`])
-/// under [`DecodedPageKey`] (Pass K §2, §3 Q3, K-26).
+/// Reads packed single-object `CowTree` pages through the node's [`BufferPool`], each page a range of the object
+/// charged to the pool for as long as the read lasts (Pass K §2, K-26).
 pub struct ResidencyPageReader {
     residency: Arc<BufferPool>,
     object: ObjectKey,
-    kind: u16,
 }
 
 impl ResidencyPageReader {
-    pub fn new(residency: Arc<BufferPool>, object: ObjectKey, kind: u16) -> Self {
-        Self { residency, object, kind }
+    pub fn new(residency: Arc<BufferPool>, object: ObjectKey) -> Self {
+        Self { residency, object }
     }
 }
 
@@ -581,20 +572,9 @@ impl PageReader for ResidencyPageReader {
     async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
         let offset = page.address.sequence;
         let length = u32::try_from(page.length).map_err(|_| invalid("Cow page length exceeds u32"))?;
-        let key = DecodedPageKey {
-            kind: self.kind,
-            object: self.object.clone(),
-            offset,
-            length,
-        };
-        let loaded: Arc<ResidentCowPage> = self.residency.get_or_load_page(key, || async {
-            let range = offset..offset.saturating_add(u64::from(length));
-            let lease = self.residency.get_range(&self.object, range).await.map_err(Anomaly::from)?;
-            let bytes = Bytes::copy_from_slice(lease.as_slice());
-            let charge = self.residency.admit(bytes.len());
-            Ok::<_, Anomaly>(Arc::new(ResidentCowPage { bytes, _charge: charge }))
-        }).await?;
-        Ok(loaded.bytes.clone())
+        let range = offset..offset.saturating_add(u64::from(length));
+        let lease = self.residency.get_range(&self.object, range).await.map_err(Anomaly::from)?;
+        Ok(Bytes::copy_from_slice(lease.as_slice()))
     }
 }
 
@@ -617,7 +597,7 @@ mod packed_residency_tests {
         let object = ObjectKey::new("~objects/tables/docs/artefacts/l01-rc-b00/ordered-index/d1/00000000000000000000000000000001.16").unwrap();
         store.put_unit(&UnitName::new(object.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await.unwrap();
         let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
-        let reader = ResidencyPageReader::new(Arc::clone(&residency), object, 11);
+        let reader = ResidencyPageReader::new(Arc::clone(&residency), object);
 
         let rows = scan(&reader, &root, 5u32.to_be_bytes().to_vec()..12u32.to_be_bytes().to_vec(), &memory).await.unwrap();
         assert_eq!(rows.len(), 7);

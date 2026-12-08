@@ -27,8 +27,6 @@ use sha2::{Digest, Sha256};
 
 /// The single persisted spatial format.
 pub const FORMAT_VERSION: u32 = 5;
-/// Decoded-page residency kind discriminator for spatial `CowTree` pages.
-pub const DECODED_PAGE_KIND: u16 = 19;
 
 const RECEIPT_MAGIC: &[u8; 8] = b"RTDBSPT5";
 const TRAILER_MAGIC: &[u8; 8] = b"RTDBSPTX";

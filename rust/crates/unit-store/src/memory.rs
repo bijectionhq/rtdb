@@ -70,10 +70,7 @@ impl ObjectStore for MemoryStore {
     }
 }
 
-impl ReservedReads for MemoryStore {
-    // The map hands readers owned bytes before the atomic removal.
-    fn permits_shared_read_cache(&self) -> bool { true }
-}
+impl ReservedReads for MemoryStore {}
 
 #[cfg(test)]
 mod tests {
@@ -90,7 +87,6 @@ mod tests {
         assert_eq!(stored.sha256, rtdb_store::sha256(&bytes));
         assert_eq!(stored.length, bytes.len() as u64);
         assert_eq!(store.read_object(name.key(), ObjectRead::Whole).await.unwrap(), bytes);
-        assert!(store.permits_shared_read_cache());
     }
 
     #[tokio::test]

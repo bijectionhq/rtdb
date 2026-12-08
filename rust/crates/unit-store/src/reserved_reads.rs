@@ -17,8 +17,6 @@ pub trait ReservedReads: ObjectStore {
     async fn prefetch_sealed(&self, _key: &ObjectKey, _expected: &ExpectedObject) -> Result<()> { Ok(()) }
     /// Drops any copy of the object held on this node, leaving the remote object untouched.
     async fn forget(&self, _key: &ObjectKey) -> Result<()> { Ok(()) }
-    /// Whether returned bytes may be reused across reads without returning to this owner.
-    fn permits_shared_read_cache(&self) -> bool { false }
     fn authenticated_scan_alignment(&self, _key: &ObjectKey) -> Option<u64> { None }
     /// Whether this node keeps the scan ranges it reads of `key`, so that reading one again needs no provider request.
     /// A reader of such an object can read it in windows rather than spilling it to a file of its own.

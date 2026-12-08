@@ -1547,7 +1547,6 @@ impl ObjectStore for TieredObjectStore {
 #[async_trait]
 impl ReservedReads for TieredObjectStore {
     fn keeps_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
-    fn permits_shared_read_cache(&self) -> bool { true }
 
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: crate::ReadReservation) -> Result<crate::RetainedBytes> {
         reservation.check_range(&range)?;
@@ -2000,7 +1999,6 @@ mod tests {
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
         let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20, rtdb_effects::system::monotonic());
         assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
-        assert!(!pool.holds(&unit) && pool.admit(1).is_none(), "the pool keeps neither the bytes nor a decoded view");
 
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
         clock.advance(keyhome::L_KEY);

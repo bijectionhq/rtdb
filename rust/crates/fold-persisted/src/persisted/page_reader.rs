@@ -10,18 +10,13 @@ use rtdb_format::{batch::EventBatch, ipc::{PageDecoder, PageProjection, inspect_
 use rtdb_columnar::object_keys::TableSlug;
 use rtdb_store::FrameRange;
 use rtdb_blob::key::ObjectKey;
-use rtdb_read_tiers::cache::{Cached, ViewKey};
+use rtdb_read_tiers::cache::ViewKey;
 use rtdb_unit_store::ReadPriority;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 
 /// Index-supplied buffer-pool view keys (Pass L §2, I01-50).
 pub const VIEW_FILE: ViewKey = ViewKey::new(1, 0);
-pub const VIEW_LAYOUT: ViewKey = ViewKey::new(2, 0);
-pub const VIEW_POINT_INDEX: ViewKey = ViewKey::new(3, 0);
 pub const VIEW_RUN_METADATA: ViewKey = ViewKey::new(4, 0);
-pub const fn view_page(page: usize) -> ViewKey {
-    ViewKey::new(5, page as u64)
-}
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
 use crate::catalog::CatalogTrie;
@@ -90,23 +85,11 @@ impl PageReader {
     fn with_page_directory(
         mut self, metadata: &MetadataFile, required: bool, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        if let Some(layout) = self.storage.view::<CachedLayout>(self.view_key(), VIEW_LAYOUT)
-            && layout.directory.is_some()
-        {
-            self.check_directory_length(layout.file_size)?;
-            let opening = memory.reserve(layout._reservation.bytes())?;
-            self.opened = Some(OpenedLayout { layout, _opening: opening });
-            return Ok(self);
-        }
         let mut query_charge = None;
-        let mut shared = false;
         let Some((directory, decoder)) = metadata.page_directory(|bound| {
             let opening = memory.reserve(bound)?;
-            let reservation = self.storage.admit(bound);
-            shared = reservation.is_some();
-            let reservation = reservation.unwrap_or_else(|| Arc::clone(&opening));
-            query_charge = Some(opening);
-            Ok(reservation)
+            query_charge = Some(Arc::clone(&opening));
+            Ok(opening)
         })? else {
             if required { return Err(invalid("page-directory", "Published trie lacks its page directory")); }
             return Ok(self);
@@ -122,7 +105,6 @@ impl PageReader {
             decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(directory.reservation()),
             _dictionaries: Vec::new(), directory: Some(Arc::new(directory)),
         });
-        if shared { self.storage.insert_view(self.view_key(), VIEW_LAYOUT, Arc::clone(&layout)); }
         self.opened = Some(OpenedLayout {
             layout, _opening: query_charge.expect("the directory reserves its layout"),
         });
@@ -180,14 +162,6 @@ impl PageReader {
         Ok(self.opened.as_ref().expect("the data file is open"))
     }
 
-    pub fn open_cached_layout(&mut self, memory: &Arc<MemoryBudget>) -> bool {
-        if self.opened.is_some() { return true; }
-        let Some(layout) = self.storage.view::<CachedLayout>(self.view_key(), VIEW_LAYOUT) else { return false; };
-        let Some(opening) = memory.try_reserve(layout._reservation.bytes()) else { return false; };
-        self.opened = Some(OpenedLayout { layout, _opening: opening });
-        true
-    }
-
     pub async fn page_rows(&mut self, page: usize, memory: &Arc<MemoryBudget>) -> Result<usize> {
         self.open(memory).await?;
         let opened = self.opened.as_ref().expect("the data file is open");
@@ -222,7 +196,7 @@ impl PageReader {
 
     pub async fn decode_scan_page(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: impl FnOnce() -> Vec<String>,
-    ) -> Result<(Arc<IndexBatch>, Option<Arc<MemoryReservation>>)> {
+    ) -> Result<Arc<IndexBatch>> {
         self.storage.record_batch_requested();
         self.open(memory).await?;
         let opened = self.opened.as_ref().expect("the data file is open");
@@ -231,7 +205,7 @@ impl PageReader {
         if wire.is_none() && let Some(projection) = reader.narrow_put_projection(&selected)
             && let Some((batch, charged)) = self.project_scan_ranges(page, projection, memory).await?
         {
-            return Ok((IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)?, None));
+            return IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory);
         }
         let wire = match wire {
             Some(wire) => {
@@ -241,11 +215,6 @@ impl PageReader {
             None => self.read_page(page, ReadPriority::Scan, memory).await?,
         };
         let bound = opened.layout.page_decode_bound(page, &wire, true)?;
-        let wire = match self.decode_admitted_page(page, wire, bound, memory)? {
-            Ok((batch, charged)) => return Ok((batch, Some(charged))),
-            Err(wire) => wire,
-        };
-
         let projected = match reader.narrow_put_projection(&selected) {
             Some(projection) => decode_projected_page(reader, page, &wire, projection, memory)?,
             None => None,
@@ -256,7 +225,7 @@ impl PageReader {
             let charged = memory.reserve(bound)?;
             (reader.decode_page(page, page_buffer(wire))?, charged)
         };
-        Ok((IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)?, None))
+        IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)
     }
 
     pub async fn project_scan_ranges(
@@ -319,23 +288,6 @@ impl PageReader {
             })
     }
 
-    /// Decodes the whole page against the pool's budget where both the pool and the query can hold it, and otherwise returns its bytes.
-    pub fn decode_admitted_page(
-        &self, page: usize, wire: CacheLease, bound: usize, memory: &Arc<MemoryBudget>,
-    ) -> Result<std::result::Result<(Arc<IndexBatch>, Arc<MemoryReservation>), CacheLease>> {
-        let reader = &self.opened.as_ref().expect("the data file is open").layout.decoder;
-        let Some(reservation) = self.storage.admit(bound) else { return Ok(Err(wire)) };
-        let range = reader.page_metadata_range(page)?;
-        let end = usize::try_from(range.end - range.start).map_err(|error| invalid("page-metadata", error))?;
-        let metadata = wire.as_slice().get(..end).ok_or_else(|| invalid("page-metadata", "Arrow page header exceeds its block"))?;
-        let rows = reader.page_rows(page, metadata)?;
-        let Some(headers) = self.storage.admit(IndexBatch::header_bytes(rows)?) else { return Ok(Err(wire)) };
-        let Ok(charged) = memory.reserve(bound) else { return Ok(Err(wire)) };
-        let batch = reader.decode_page(page, page_buffer(wire))?;
-        let batch = IndexBatch::from_funded_with_headers(FundedBatch::admit_transport(batch, reservation, None)?, headers)?;
-        Ok(Ok((batch, charged)))
-    }
-
     pub async fn decode_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
         self.storage.record_batch_requested();
         self.open(memory).await?;
@@ -367,10 +319,6 @@ impl PageReader {
     }
 
     async fn open_layout(&self, memory: &Arc<MemoryBudget>) -> Result<(Arc<CachedLayout>, Arc<MemoryReservation>)> {
-        if let Some(cached) = self.storage.view::<CachedLayout>(self.view_key(), VIEW_LAYOUT) {
-            let opening = memory.reserve(cached._reservation.bytes())?;
-            return Ok((cached, opening));
-        }
         let file_size = match self.published_size {
             Some(size) => size,
             None => self.storage.scan_length(&self.key).await?,
@@ -391,14 +339,6 @@ impl PageReader {
             let bound = decoder.dictionary_bound(index, bytes.as_slice())?;
             dictionaries.push(memory.reserve(bound)?);
             decoder.load_dictionary(index, page_buffer(bytes))?;
-        }
-        // Dictionary buffers are charged to this query. Cache only directories that do not retain those buffers.
-        if dictionaries.is_empty() && let Some(reservation) = self.storage.admit(bound) {
-            let layout = Arc::new(CachedLayout {
-                decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: reservation, _dictionaries: dictionaries, directory: None,
-            });
-            self.storage.insert_view(self.view_key(), VIEW_LAYOUT, Arc::clone(&layout));
-            return Ok((layout, opening));
         }
         let layout = Arc::new(CachedLayout {
             decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(&opening), _dictionaries: dictionaries, directory: None,
@@ -502,20 +442,12 @@ pub async fn read_point_directory(
     let Some((index, length)) = trie.and_then(|trie| trie.run_index.zip(trie.metadata_file_size)) else { return Ok(None); };
     index.validate_length(length)?;
     let publication = metadata_publication(storage, key, trie)?;
-    let view_key = publication.as_ref().map_or(key, |publication| &publication.view_key);
-    let view = VIEW_POINT_INDEX;
-    if let Some(cached) = storage.view::<CachedPointIndex>(view_key, view) {
-        let charge = memory.reserve(cached.0.reservation().bytes())?;
-        return Ok(Some((Arc::clone(&cached.0), charge)));
-    }
     let bound = PointDirectory::allocation_bound(index.prefix_length as usize)?;
     let charge = memory.reserve(bound)?;
     let bytes = storage.scan_known_range(key, length, publication.as_ref().map(|file| &file.version), 0..u64::from(index.prefix_length),
         ReadPriority::Interactive, memory).await?;
     index.verify_prefix(bytes.as_slice(), length)?;
-    let shared = storage.admit(bound);
-    let point = Arc::new(PointDirectory::decode(bytes.as_slice(), shared.clone().unwrap_or_else(|| Arc::clone(&charge)))?);
-    if shared.is_some() { storage.insert_view(view_key, view, Arc::new(CachedPointIndex(Arc::clone(&point)))); }
+    let point = Arc::new(PointDirectory::decode(bytes.as_slice(), Arc::clone(&charge))?);
     Ok(Some((point, charge)))
 }
 
@@ -526,13 +458,6 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
     let publication = metadata_publication(storage, &key, trie)?;
     let view_key = publication.as_ref().map_or(&key, |publication| &publication.view_key);
     let view = index.map_or(VIEW_FILE, |_| VIEW_RUN_METADATA);
-    if let Some(cached) = storage.view::<CachedMetadata>(view_key, view) {
-        let point = cached.point.as_ref().map(|point| -> Result<_> {
-            Ok(OpenedPointDirectory { directory: Arc::clone(point), reservation: memory.reserve(point.reservation().bytes())? })
-        }).transpose()?;
-        return Ok(OpenedTrieMetadata { file: Arc::clone(&cached.metadata), point,
-            _reservation: memory.reserve(cached.bound)?, key: view_key.clone(), view });
-    }
     let (lease, cache_owned) = match (length, &publication, index) {
         (Some(length), version, _) => (
             storage.scan_known_range(&key, length, version.as_ref().map(|file| &file.version), 0..length, priority, memory).await?, false),
@@ -543,17 +468,9 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
         },
     };
     let mut cursor = Cursor::new(lease);
-    let (metadata, point, reservation, shareable) = if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
-        let mut is_shared = false;
-        let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(length), memory, |bound| {
-            let charge = storage.admit(bound);
-            is_shared = charge.is_some();
-            charge
-        })?;
-        if is_shared && let (Some(_), Some(point)) = (index, &opened.point) {
-            storage.insert_view(view_key, VIEW_POINT_INDEX, Arc::new(CachedPointIndex(Arc::clone(&point.directory))));
-        }
-        (opened.file, opened.point, opened.reservation, is_shared)
+    let (metadata, point, reservation) = if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
+        let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(length), memory, |_| None)?;
+        (opened.file, opened.point, opened.reservation)
     } else {
         let layout = inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes))?;
         let reservation = memory.reserve(layout.full_allocation_bound()?)?;
@@ -562,16 +479,9 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
         } else {
             rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
         };
-        (MetadataFile::read_file(file)?, None, reservation, true)
+        (MetadataFile::read_file(file)?, None, reservation)
     };
     let metadata = Arc::new(metadata);
-    if shareable && let Some(retained) = storage.admit(metadata.stored_bytes())
-        && storage.insert_view(view_key, view, Arc::new(CachedMetadata {
-            metadata: Arc::clone(&metadata), point: point.as_ref().map(|point| Arc::clone(&point.directory)), bound: reservation.bytes(), _reservation: retained,
-        }))
-        && cache_owned {
-        storage.evict(&key);
-    }
     Ok(OpenedTrieMetadata { file: metadata, point, _reservation: reservation, key: view_key.clone(), view })
 }
 
@@ -901,21 +811,6 @@ pub fn page_buffer(bytes: CacheLease) -> Buffer {
     else { Buffer::from(Bytes::from_owner(bytes)) }
 }
 
-/// Decoded trie metadata, shared by every scan of a storage: a trie file never changes once written, and a point
-/// lookup otherwise spends most of its time decoding the same files again. A query still admits the decoded size of
-/// every file it reads. Bounded by file count and decoded size.
-/// A decoded trie metadata file, and the bound a query admits for it, as it would to decode it.
-struct CachedPointIndex(Arc<PointDirectory>);
-impl Cached for CachedPointIndex {}
-
-struct CachedMetadata {
-    metadata: Arc<MetadataFile>,
-    point: Option<Arc<PointDirectory>>,
-    bound: usize,
-    _reservation: Arc<MemoryReservation>,
-}
-impl Cached for CachedMetadata { fn in_use(&self) -> bool { Arc::strong_count(&self.metadata) > 1 } }
-
 pub struct CachedLayout {
     pub decoder: Arc<PageDecoder>,
     pub file_size: u64,
@@ -961,4 +856,3 @@ impl CachedLayout {
     }
 }
 
-impl Cached for CachedLayout {}

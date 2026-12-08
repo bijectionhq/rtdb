@@ -30,8 +30,6 @@ use crate::key::{Atom, AtomRef, KeyCodec, Scalar};
 /// The single persisted ordered-index format: per-owner unresolved key-sorted packed `CowTree`.
 pub const ORDERED_FORMAT_VERSION: u32 = 16;
 
-/// Decoded-page residency kind discriminator for Format 16 ordered-index `CowTree` pages in the node's residency.
-pub const DECODED_PAGE_KIND: u16 = 16;
 
 const TRAILER_MAGIC: &[u8; 8] = b"RTDBORDX";
 const RECEIPT_MAGIC: &[u8; 8] = b"RTDBOR16";

@@ -28,7 +28,7 @@ use rtdb_value::{
 use crate::{
     key::{Atom, KeyCodec},
     section::{
-        DECODED_PAGE_KIND, OrderedReceipt, build_packed_ordered_section, extract_event_atoms,
+        OrderedReceipt, build_packed_ordered_section, extract_event_atoms,
         scan_ordered_section,
     },
 };
@@ -408,7 +408,7 @@ impl IndexReader for OrderedReader {
             let Some(root) = &receipt.root else {
                 continue;
             };
-            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone(), DECODED_PAGE_KIND);
+            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone());
             let entries = match scan_ordered_section(
                 &pages,
                 root,

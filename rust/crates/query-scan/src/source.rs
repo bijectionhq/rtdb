@@ -8,7 +8,6 @@ use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Scan;
 use crate::IidScope;
-use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{BusyKind, Kind, Result}, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_columnar::object_keys::{TableSlug, TrieKey}};
 
 use crate::OpenedRange;
@@ -46,37 +45,12 @@ pub type PointVisitor<'a> = dyn FnMut(PointEvent, Option<&[u8]>) -> Result<bool>
 
 #[async_trait::async_trait]
 pub trait ScanSource: Send + Sync {
-    fn cached_page(&self, key: &ObjectKey, page: usize) -> Option<Arc<ScanPage>>;
-    fn cache_page(&self, key: &ObjectKey, page: usize, rows: Arc<ScanPage>) -> bool;
     async fn point_events(&self, read: PointRead<'_>, visit: &mut PointVisitor<'_>) -> Result<Option<usize>>;
     async fn point_rows(&self, read: PointRowRead<'_>, loaded: &mut Vec<((TrieKey, u32), Arc<IndexBatch>)>) -> Result<()>;
     async fn open_range(
         &self, slug: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
         admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
     ) -> Result<OpenedRange>;
-}
-
-pub struct ScanPage {
-    pub batch: Arc<IndexBatch>,
-    pub bound: usize,
-}
-
-impl ScanPage {
-    pub fn point_ordinals(&self, iid: Iid) -> Result<std::ops::Range<usize>> {
-        let start = self.seek(0, |header| header.iid < iid)?;
-        let end = self.seek(start, |header| header.iid == iid)?;
-        Ok(start..end)
-    }
-
-    fn seek(&self, mut low: usize, before: impl Fn(EventHeader) -> bool) -> Result<usize> {
-        let mut high = self.batch.len();
-        while low < high {
-            let middle = (low + high) / 2;
-            if before(self.batch.header(middle)?) { low = middle + 1; }
-            else { high = middle; }
-        }
-        Ok(low)
-    }
 }
 
 pub async fn visit_buffered_pages<'a, T: 'a>(

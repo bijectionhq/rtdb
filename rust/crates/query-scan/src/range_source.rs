@@ -37,7 +37,6 @@ pub struct RangePageRead<'a> {
 
 pub struct DecodedRangePage {
     pub rows: Arc<IndexBatch>,
-    pub reservation: Option<Arc<MemoryReservation>>,
     pub deferred: bool,
 }
 
@@ -49,8 +48,6 @@ pub struct RangeReadBatch {
 #[async_trait::async_trait]
 pub trait RangeFile: Send + Sync {
     fn key(&self) -> &rtdb_blob::key::ObjectKey;
-    fn view_key(&self) -> &rtdb_blob::key::ObjectKey;
-    fn record_cached_read(&self);
     fn can_read_projected(&self, page: usize) -> bool;
 
     async fn read_grouped(

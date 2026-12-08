@@ -102,8 +102,7 @@ impl PointRead<'_> {
             basis: self.gatherer,
             read: self.database,
         };
-        let pages = (iids.len() == 1 && !self.gatherer.storage.shares_reads())
-            .then(|| PointPages::new(scan));
+        let pages = (iids.len() == 1).then(|| PointPages::new(scan));
         let resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
         let Some(mut rows) = resolved else {
             if let Some(pages) = &pages { pages.clear(); }

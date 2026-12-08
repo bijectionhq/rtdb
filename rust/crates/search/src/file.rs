@@ -33,8 +33,6 @@ use crate::{bm25::stored_length, scorer::RankScorer};
 /// The single persisted search format: per-owner packed `CowTree` with corpus-independent summaries.
 pub const FORMAT_VERSION: i32 = 17;
 
-/// Decoded-page residency kind discriminator for Format 17 search `CowTree` pages in [`BufferPool`].
-pub const DECODED_PAGE_KIND: u16 = 17;
 
 const TRAILER_MAGIC: &[u8; 8] = b"RTDBSRCH";
 const RECEIPT_MAGIC: &[u8; 8] = b"RTDBSR17";
@@ -398,7 +396,7 @@ pub async fn read_term_postings(
     term: &str,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(TermLeafHeader, Vec<Posting>)>> {
-    let reader = ResidencyPageReader::new(Arc::clone(residency), object, DECODED_PAGE_KIND);
+    let reader = ResidencyPageReader::new(Arc::clone(residency), object);
     let key = term_key(column_idx, term);
     let upper = term_key_upper(column_idx, term);
     let rows = cow_tree::scan(&reader, root, key.clone()..upper, memory).await?;
@@ -417,7 +415,7 @@ pub async fn read_term_header(
     term: &str,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<TermLeafHeader>> {
-    let reader = ResidencyPageReader::new(Arc::clone(residency), object, DECODED_PAGE_KIND);
+    let reader = ResidencyPageReader::new(Arc::clone(residency), object);
     let key = term_key(column_idx, term);
     let upper = term_key_upper(column_idx, term);
     let rows = cow_tree::scan(&reader, root, key.clone()..upper, memory).await?;

@@ -33,8 +33,6 @@ use sha2::{Digest, Sha256};
 
 /// The single persisted vector format.
 pub const FORMAT_VERSION: u32 = 3;
-/// Decoded-page residency kind discriminator for vector `CowTree` pages.
-pub const DECODED_PAGE_KIND: u16 = 18;
 
 const RECEIPT_MAGIC: &[u8; 8] = b"RTDBVEC3";
 const TRAILER_MAGIC: &[u8; 8] = b"RTDBVECX";

@@ -25,7 +25,7 @@ pub use plugin::{
     OrderedSpecCodec, ordered_index_plugin,
 };
 pub use section::{
-    DECODED_PAGE_KIND, ORDERED_FORMAT_VERSION, OrderedReceipt, OrderedSectionEntry,
+    ORDERED_FORMAT_VERSION, OrderedReceipt, OrderedSectionEntry,
     build_packed_ordered_section, lower_bound_entry, scan_ordered_section,
 };
 

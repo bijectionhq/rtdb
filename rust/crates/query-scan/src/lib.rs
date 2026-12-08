@@ -14,7 +14,7 @@ pub use page_metadata::{PageTest, may_satisfy_not_null, page_temporal, summarize
 pub use projection::{gather, gather_with_funded_columns, history_column, resolved_text};
 
 mod source;
-pub use source::{POINT_READ_AHEAD_WORKSPACE, PointEvent, PointPages, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
+pub use source::{POINT_READ_AHEAD_WORKSPACE, PointEvent, PointPages, PointRead, PointRowRead, PointVisitor, ScanSource, check_page_order, visit_buffered_pages};
 
 pub use fragment::{FragmentDepth, FragmentDispatch, FragmentOrigin, FragmentReply, ScanFragment, ScanFragmenter, TriePrefix, evaluate_fragment_batches};
 

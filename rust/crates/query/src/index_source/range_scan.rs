@@ -15,8 +15,6 @@ pub(super) struct PrimaryRangeFile(pub(super) PageReader);
 #[async_trait::async_trait]
 impl RangeFile for PrimaryRangeFile {
     fn key(&self) -> &ObjectKey { self.0.key() }
-    fn view_key(&self) -> &ObjectKey { self.0.view_key() }
-    fn record_cached_read(&self) { self.0.storage().record_batch_requested(); }
     fn can_read_projected(&self, page: usize) -> bool { self.0.projectable_alignment(page).is_some() }
 
     async fn read_grouped(
@@ -100,11 +98,11 @@ impl RangeFile for PrimaryRangeFile {
                 {
                     self.0.storage().record_batch_requested();
                     let rows = IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)?;
-                    return Ok(DecodedRangePage { rows, reservation: None, deferred: true });
+                    return Ok(DecodedRangePage { rows, deferred: true });
                 }
             }
         }
-        let (rows, reservation) = self.0.decode_scan_page(page, memory, wire, || columns).await?;
-        Ok(DecodedRangePage { rows, reservation, deferred: false })
+        let rows = self.0.decode_scan_page(page, memory, wire, || columns).await?;
+        Ok(DecodedRangePage { rows, deferred: false })
     }
 }
