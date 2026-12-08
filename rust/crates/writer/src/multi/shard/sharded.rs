@@ -879,6 +879,7 @@ impl WriterCore {
         let mut root = self.sharded_or_refuse()?.flush_all().await?;
         root = self.cut_overtaken_roots(root).await?;
         self.shards_rooted().await;
+        self.trim_home().await;
         Ok(Some(logkeeper_contract::Lsn(root.through.0 + 1)))
     }
 
@@ -893,8 +894,43 @@ impl WriterCore {
         if let Some(root) = self.sharded_or_refuse()?.enforce_flush().await? {
             self.cut_overtaken_roots(root).await?;
             self.shards_rooted().await;
+            self.trim_home().await;
         }
         Ok(())
+    }
+
+    /// Trims home's own log below its newest root, as every shard's own log is trimmed below its root and as N = 1's
+    /// flush drops the segments its root covers (SHARD-v2 §2): home's log holds no other stream, so nothing holds the
+    /// drop back. A trim that fails drops nothing and fails nothing: the next flush round tries again.
+    async fn trim_home(&mut self) {
+        let result = match self.authority() {
+            Ok(epoch) => match self.publish_home_checkpoint(epoch).await {
+                Ok(()) => self.flush_writer().drop_covered_segments(epoch).await,
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            tracing::warn!(code = %error.code, database = %self.options.database,
+                "Home's log was not trimmed below its root; the next flush round tries again");
+        }
+    }
+
+    /// Writes the root object of home's newest `RootPublish` on the log's checkpoint at its root group's committed batch
+    /// end, the `RootPublish`'s own position ([`FlushRead::put_root_object_at`]), unless a root object's checkpoint
+    /// already covers it. Home's shard-path flush appends its root group whole, so the checkpoint is taken once the
+    /// group is durable; a drop of home's log needs the checkpoint to cover what it drops (`newest_checkpoint`), and
+    /// without it drops nothing.
+    async fn publish_home_checkpoint(&mut self, epoch: super::super::AppendAuthority) -> Result<()> {
+        self.refresh().await?;
+        let Some((_, newest)) = self.state().root_publishes.clone() else { return Ok(()) };
+        let covered = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.store.as_ref(), self.options.database).await?
+            .is_some_and(|checkpoint| checkpoint.through >= newest.at);
+        if covered {
+            return Ok(());
+        }
+        let depth = self.state().transactions.head().meta.fork_depth();
+        self.flush_read().put_root_object_at(epoch, newest.root_publish.clone(), depth, newest.at).await
     }
 
     /// Re-reads the ledgers once the roots are written, as today's root does after its root object is written: where
