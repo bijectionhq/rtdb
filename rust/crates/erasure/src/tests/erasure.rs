@@ -10,7 +10,7 @@ use crate::passes::erasure::{audit::{EraseAudit, ErasureAudit}, plan::ErasePlan}
 
 use super::*;
 
-rtdb_testkit::erased_family_fixture!();
+super::cases::erased_family_fixture!();
 
 /// A child's erase of a row only a file it inherits holds: the file is tainted in the child's catalog, the child
 /// rewrites it as a file of its own without the row, and the parent's copy stays as it was.
@@ -1387,7 +1387,7 @@ async fn retained_end(
     use logkeeper_contract::{Next, Lsn};
     use rtdb_store::{register::{Cell as CellName, Db, Pool}, directory::{Registers, log_ended::LogEnded, registers::terminal::{ScopedTerminalRecord, TerminalCut, TerminalDecision, TerminalRecord}}};
 
-    let scope = rtdb_testkit::log_cell::LogCell::scope();
+    let scope = super::log_cell::LogCell::scope();
     let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone());
     let log = pool.database(db);
     let parked = log.head().await.unwrap();

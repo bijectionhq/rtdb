@@ -1,3 +1,5 @@
+//! The same workload read live from a writer and from a fresh reader after each flush.
+
 use rtdb_store::ObjectStore as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -6,9 +8,7 @@ use std::time::Duration;
 
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_keys::memory::LocalKeyService;
-use rtdb_testkit::log_cell::LogCell;
 use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
-use rtdb_erasure::ByReachability;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::HeadState;
 use rtdb_fold_persisted::persisted::visit_full_trie_events;
@@ -18,6 +18,9 @@ use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
 use {rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_budget::memory::MemoryBudget};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+use super::{log_cell::LogCell, test_support::TestCollection};
+use crate::ByReachability;
 
 /// One write of the workload, applied the same way by both routes.
 enum Write { Put(i64, &'static str), Delete(i64) }
@@ -84,10 +87,10 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
     };
-    let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_erasure::CondemnedSeries>();
+    let (keys, retirement) = LocalKeyService::default().with_retirement::<crate::CondemnedSeries>();
     let storage = DomainStorage::new(
         StorageDomain::new("test").unwrap(), store.clone(), keys, rtdb_keys::memory::boot_clock_keyrings(), options,
-        Arc::new(rtdb_testkit::DomainCollection(ByReachability::new(retirement))),
+        Arc::new(TestCollection(ByReachability::new(retirement))),
     ).unwrap();
     let buffers = storage.buffers();
     let logs = LogCell::new(storage.clone(), store.clone());

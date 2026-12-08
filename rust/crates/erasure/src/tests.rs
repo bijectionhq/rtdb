@@ -9,10 +9,13 @@ use uuid::Uuid;
 
 use crate::{Collector, Reclamation};
 
+mod cases;
+mod log_cell;
 mod test_support;
 pub(crate) use test_support::erasure_storage;
 use test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING};
 
-rtdb_testkit::writer_case_helpers!();
+cases::writer_case_helpers!();
 
+mod differential;
 mod erasure;

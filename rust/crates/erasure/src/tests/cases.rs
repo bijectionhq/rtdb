@@ -1,4 +1,5 @@
-#[macro_export]
+//! The erasure unit tests' writer case helpers and erased-family fixture, defined in the test module's scope.
+
 macro_rules! writer_case_helpers {
     () => {
         pub(super) const NINTH: Uuid = Uuid::from_u128(0x823456789abcdef0123456789abcdef0);
@@ -172,7 +173,6 @@ macro_rules! writer_case_helpers {
     };
 }
 
-#[macro_export]
 macro_rules! erased_family_fixture {
     () => {
         /// A parent with rows 1 and 2, forked at its root into `CHILD`, which writes its own version of row 1 before the
@@ -199,7 +199,6 @@ macro_rules! erased_family_fixture {
     };
 }
 
-#[macro_export]
 macro_rules! replay_source_fixture {
     () => {
         fn kafka_upstream() -> rtdb_source_state::UpstreamId {
@@ -375,3 +374,5 @@ macro_rules! replay_source_fixture {
         }
     };
 }
+
+pub(crate) use {writer_case_helpers, erased_family_fixture};
