@@ -145,7 +145,7 @@ impl UnitHeader {
             Some(plaintext_digest) => {
                 let salt_key = unit_salt_key(keyring, seal, object)?;
                 let layout_digest = layout_digest(layout);
-                rtdb_seal::derive_unit_salt(&salt_key, object.as_str(), plaintext_digest, &layout_digest)
+                rtdb_seal::derive_unit_salt(&salt_key, object.as_str().as_bytes(), plaintext_digest, &layout_digest)
             }
             None => {
                 let mut salt = [0; 16];

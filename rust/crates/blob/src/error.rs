@@ -82,6 +82,8 @@ pub enum Error {
     UntaggedUpload { key: String },
     #[error("page {page} of {key} gained a successor since the erase that would replace it read it")]
     SuccessorMoved { key: String, page: u32 },
+    #[error("storage operation unsupported: {0}")]
+    Unsupported(String),
     #[error("{upload}; multipart abort also failed: {abort}")]
     MultipartAbort { #[source] upload: Box<Error>, abort: Box<Error> },
 }
@@ -119,6 +121,7 @@ impl From<Error> for rtdb_value::error::Anomaly {
             Error::Io { path, source } if source.kind() == std::io::ErrorKind::PermissionDenied => (Category::Forbidden, "rtdb.storage/permission-denied", serde_json::json!({"path": path})),
             Error::Io { path, .. } => (Category::Unavailable, "rtdb.storage/io", serde_json::json!({"path": path})),
             Error::Closed(_) => (Category::Unavailable, "rtdb.storage/closed", serde_json::json!({})),
+            Error::Unsupported(_) => (Category::Unsupported, "rtdb.storage/unsupported", serde_json::json!({})),
             Error::ProbeRefused { provider, reason } => (Category::Unsupported, "rtdb.storage/probe-refused", serde_json::json!({"provider": provider, "reason": reason})),
             Error::ForeignUploadToken { token_namespace, store_namespace } => (Category::Incorrect, "rtdb.storage/foreign-upload-token", serde_json::json!({"token-namespace": token_namespace, "store-namespace": store_namespace})),
             Error::MemoryLimit { requested, limit, retained } => (Category::Busy, "rtdb.storage/memory-limit", serde_json::json!({"requested": requested, "limit": limit, "retained": retained})),

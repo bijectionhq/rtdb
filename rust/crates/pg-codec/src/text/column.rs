@@ -494,6 +494,10 @@ fn scalar_column<'a, P>(
     Ok((field, column))
 }
 
+fn null_column(name: &str, count: usize) -> Result<(Field, ArrayRef)> {
+    Ok((rtdb_columnar::to_field(name, &LogicalType::Null)?, Arc::new(NullArray::new(count))))
+}
+
 fn ranges<'a>(
     name: &str, count: usize, mut cell: impl FnMut(usize) -> Result<Option<&'a str>>,
 ) -> Result<(Field, ArrayRef)> {

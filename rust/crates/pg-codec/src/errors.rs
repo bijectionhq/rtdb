@@ -1,14 +1,14 @@
 use rtdb_value::error::{
-    Anomaly, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind,
+    Anomaly, Code, FaultKind, IncorrectKind, Kind, LimitKind,
 };
 
 pub const INVALID_VALUE: Code = Code::new(
     "rtdb.pg-codec/invalid-value",
-    Kind::Incorrect(IncorrectKind::InvalidArgument),
+    Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const VALUE_SIZE: Code = Code::new(
     "rtdb.pg-codec/value-size",
-    Kind::Incorrect(IncorrectKind::InvalidArgument),
+    Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const INTEGER_OUT_OF_RANGE: Code = Code::new(
     "rtdb.pg-codec/integer-out-of-range",
@@ -24,27 +24,27 @@ pub const TEMPORAL_OVERFLOW: Code = Code::new(
 );
 pub const DATE_OUT_OF_RANGE: Code = Code::new(
     "rtdb.pg-codec/date-out-of-range",
-    Kind::Incorrect(IncorrectKind::InvalidArgument),
+    Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const JSON_ENCODE: Code = Code::new(
     "rtdb.pg-codec/json-encode",
-    Kind::Incorrect(IncorrectKind::InvalidArgument),
+    Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const INCOMPATIBLE_VALUE: Code = Code::new(
     "rtdb.pg-codec/incompatible-value",
-    Kind::Incorrect(IncorrectKind::InvalidArgument),
+    Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const UNSUPPORTED_JSONB_VERSION: Code = Code::new(
     "rtdb.pg-codec/unsupported-jsonb-version",
-    Kind::Incorrect(IncorrectKind::InvalidArgument),
+    Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const UNSUPPORTED_BINARY_TYPE: Code = Code::new(
     "rtdb.pg-codec/unsupported-binary-type",
-    Kind::Unsupported(UnsupportedKind::Feature),
+    Kind::Unsupported,
 );
 pub const UNSUPPORTED_VALUE_OPERATION: Code = Code::new(
     "rtdb.pg-codec/unsupported-value-operation",
-    Kind::Unsupported(UnsupportedKind::Feature),
+    Kind::Unsupported,
 );
 pub const UNSUPPORTED_NUMERIC_WIDTH: Code = Code::new(
     "rtdb.pg-codec/unsupported-numeric-width",
@@ -52,7 +52,7 @@ pub const UNSUPPORTED_NUMERIC_WIDTH: Code = Code::new(
 );
 pub const LIST_OFFSET_OVERFLOW: Code = Code::new(
     "rtdb.pg-codec/list-offset-overflow",
-    Kind::Incorrect(IncorrectKind::ProgramLimitExceeded),
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
 );
 
 pub(crate) fn invalid(error: impl std::fmt::Display) -> Anomaly {

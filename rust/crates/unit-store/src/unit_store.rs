@@ -440,7 +440,7 @@ impl UnitStore {
         self.keys.lease(key, seal).await
     }
 
-    async fn open(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
+    async fn open_sealed(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
         Ok(self.open_leased(key, sealed).await?.plaintext)
     }
 
@@ -475,7 +475,7 @@ impl UnitStore {
     pub async fn header_of_source(&self, source: UnitSource<'_>) -> Result<UnitHeader> {
         let base = source.base();
         if !sealed_family(base)? { return Err(Error::Task(format!("{base} is not a unit"))); }
-        Self::header(ByteSource::Direct(&self.inner), base).await
+        Self::header(ByteSource::Direct(&self.inner, &self.read_ctx), base).await
     }
 
     /// The stored unit `key`'s header, read at the provider: its seal, its pages and the plaintext each covers.
@@ -499,7 +499,7 @@ impl UnitStore {
             let ctx = self.read_ctx.current();
             let sealed = self.inner.read_object(&key, ObjectRead::Fresh, &ctx).await?;
             let seal = UnitHeader::parse(&key, &sealed)?.seal;
-            self.open(&key, &sealed).await?;
+            self.open_sealed(&key, &sealed).await?;
             match rings.entry(seal.ring()).or_default().entry(seal.object) {
                 std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(key.to_string()); }
                 std::collections::btree_map::Entry::Occupied(slot) if slot.get() == key.as_str() => {}
@@ -640,7 +640,7 @@ impl UnitStore {
         let ctx = self.read_ctx.current();
         let sealed = self.inner.read_object(key, ObjectRead::Fresh, &ctx).await?;
         let header = UnitHeader::parse(key, &sealed)?;
-        if &self.open(key, &sealed).await?[..] != plaintext {
+        if &self.open_sealed(key, &sealed).await?[..] != plaintext {
             return Err(Error::ConflictingObject(key.to_string()));
         }
         Ok(StoredUnit { sha256: sha256(&sealed), length: header.length, sealed: Some(SealedPages { seal: header.seal, pages: header.page_count() }) })
@@ -738,7 +738,7 @@ impl UnitStore {
         let ctx = self.read_ctx.current();
         let bytes = self.inner.read_object(key, ObjectRead::Fresh, &ctx).await?;
         if !sealed { return Ok(bytes); }
-        self.open(key, &bytes).await
+        self.open_sealed(key, &bytes).await
     }
 
     async fn read_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
@@ -1021,8 +1021,8 @@ impl UnitInner {
         match self {
             Self::Legacy(store) => crate::with_read_context(store, ctx).read_object(key, read).await,
             Self::Provider(provider) => {
-                let range = match read {
-                    ObjectRead::Range(r) => Some(r),
+                let range = match &read {
+                    ObjectRead::Range(r) => Some(r.clone()),
                     _ => None,
                 };
                 let bytes = match KeyFamily::of(key)?.space() {
@@ -1069,7 +1069,7 @@ impl UnitInner {
                     ObjectRead::Sealed(expected) if sha256(&bytes) != expected.sha256 => {
                         Err(digest_mismatch(key))
                     }
-                    ObjectRead::FreshExact(length) if bytes.len() as u64 != length => {
+                    ObjectRead::FreshExact(length) if bytes.len() != length => {
                         Err(Error::CorruptUnit {
                             key: key.to_string(),
                             reason: format!("expected {length} bytes, got {}", bytes.len()),
@@ -1272,7 +1272,7 @@ struct UnitInnerBlob(UnitInner);
 impl rtdb_blob::BlobStore for UnitInnerBlob {
     fn namespace(&self) -> &rtdb_blob::NamespaceId {
         static NS: std::sync::OnceLock<rtdb_blob::NamespaceId> = std::sync::OnceLock::new();
-        NS.get_or_init(|| rtdb_blob::NamespaceId::new("unit-store-read-tiers"))
+        NS.get_or_init(|| rtdb_blob::NamespaceId::from_probe("unit-store-read-tiers"))
     }
 
     async fn create(&self, _key: &ObjectKey, _bytes: Bytes) -> Result<rtdb_blob::CreateOutcome> {
@@ -1343,7 +1343,7 @@ struct ObjectStoreBlob(Arc<dyn ObjectStore>);
 impl rtdb_blob::BlobStore for ObjectStoreBlob {
     fn namespace(&self) -> &rtdb_blob::NamespaceId {
         static NS: std::sync::OnceLock<rtdb_blob::NamespaceId> = std::sync::OnceLock::new();
-        NS.get_or_init(|| rtdb_blob::NamespaceId::new("unit-store-adapter"))
+        NS.get_or_init(|| rtdb_blob::NamespaceId::from_probe("unit-store-adapter"))
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<rtdb_blob::CreateOutcome> {
