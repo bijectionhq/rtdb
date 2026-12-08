@@ -7,7 +7,7 @@ use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
-use rtdb_auth::{ChainBearer, Right};
+use rtdb_auth::Right;
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallTime;
 use rtdb_effects::WallClock;
@@ -31,7 +31,8 @@ pub(crate) struct Inner {
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
     #[cfg(feature = "multi")]
     pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<rtdb_session::node_runtime::Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff>>>,
-    pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+    /// Capability-chain admission; absent when the listener has no trust roots.
+    pub chains: Option<rtdb_session::admission::chain::ChainAdmission>,
     binding: Binding,
     pub cancellation: CancellationToken,
     pub sessions: Registry<String, FlightClientSession>,
@@ -209,17 +210,12 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
         capability_chain: &'a [u8],
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_value::error::Result<Arc<rtdb_auth::Principal>>> + Send + 'a>> {
         Box::pin(async move {
-            let roots = self.service.0.trust_roots.as_deref()
+            let chains = self.service.0.chains.as_ref()
                 .ok_or_else(rtdb_trust::trust_roots::unavailable)?;
-            let bearer = match self.call.session.caller.principal.account() {
-                Some(account) => ChainBearer::Account(account.clone()),
-                None => ChainBearer::KeyOnly,
-            };
-            self.service.0.auth.subscription_principal(
+            chains.subscription(
                 capability_chain,
                 self.origin.proof,
-                bearer,
-                roots,
+                &self.call.session.caller.principal,
                 WallTime::from_micros(self.service.0.node.now().0),
             ).await
         })
@@ -290,7 +286,7 @@ impl Service {
         Ok(Self(Arc::new(Inner {
             #[cfg(feature = "multi")]
             watch_memory,
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), node, transport, forwarded_peer, #[cfg(feature = "multi")] adapter, trust_roots, binding, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), chains: trust_roots.map(|roots| rtdb_session::admission::chain::ChainAdmission::new(Arc::clone(&auth), roots)), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), node, transport, forwarded_peer, #[cfg(feature = "multi")] adapter, binding, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -460,7 +456,7 @@ impl Service {
                         transport.map_or(ConnectionProof::Anonymous, |transport| transport.proof),
                         &credentials,
                         peer.as_deref(),
-                        self.0.trust_roots.as_deref(),
+                        self.0.chains.as_ref(),
                         WallTime::from_micros(self.0.node.now().0),
                     )
                 ).await.ok_or_else(cancelled)??,

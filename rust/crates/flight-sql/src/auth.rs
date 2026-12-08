@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
 use rtdb_auth::{
-    AccountIdentity, Authenticator, CAPABILITY_CHAIN_HEADER, ChainBearer,
-    MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal, TrustRootLookup,
+    AccountIdentity, Authenticator, CAPABILITY_CHAIN_HEADER,
+    MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal,
 };
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallTime;
@@ -11,6 +11,7 @@ use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
 use uuid::Uuid;
 use zeroize::Zeroizing;
+use rtdb_session::admission::chain::{ChainAdmission, ChainLogin};
 use rtdb_session::connection::{Caller, CallerOwner};
 use crate::sessions::FlightSessionKeyring;
 
@@ -81,50 +82,26 @@ impl Authentication {
         Self { authenticator, keyring: FlightSessionKeyring::default() }
     }
 
-    #[cfg(feature = "multi")]
-    pub async fn subscription_principal(
-        &self,
-        raw: &[u8],
-        proof: ConnectionProof,
-        bearer: ChainBearer,
-        roots: &dyn TrustRootLookup,
-        now: WallTime,
-    ) -> rtdb_value::error::Result<Arc<Principal>> {
-        self.authenticator.admit_capability_chain_with_lookup(raw, proof, bearer, roots, now).await
-    }
-
     pub async fn authenticate_capability_chain(
         &self,
         raw: &[u8],
         proof: ConnectionProof,
         credentials: &Credentials<'_>,
         peer: Option<&str>,
-        roots: Option<&dyn TrustRootLookup>,
+        chains: Option<&ChainAdmission>,
         now: WallTime,
     ) -> Result<Arc<Caller<Principal>>, Status> {
-        let Some(roots) = roots else {
+        let Some(chains) = chains else {
             return Err(unauthenticated("capability chains require configured trust roots"));
         };
-        let bearer = match credentials {
-            Credentials::None => ChainBearer::KeyOnly,
+        let login = match credentials {
+            Credentials::None => ChainLogin::KeyOnly,
             Credentials::Bearer(_) => return Err(unauthenticated("unknown session")),
-            Credentials::Basic { user, secret, .. } => {
-                match self.authenticator.resolve_password(user, secret, peer).await.map_err(auth_error)? {
-                    MethodOutcome::Proved(account) => ChainBearer::Account(account),
-                    MethodOutcome::Named(_) | MethodOutcome::NoRule => ChainBearer::KeyOnly,
-                }
-            }
-            Credentials::Client { id, secret, .. } => {
-                match self.authenticator.resolve_client_credentials(id, secret, peer).await.map_err(auth_error)? {
-                    MethodOutcome::Proved(account) => ChainBearer::Account(account),
-                    MethodOutcome::Named(_) | MethodOutcome::NoRule => ChainBearer::KeyOnly,
-                }
-            }
+            Credentials::Basic { user, secret, .. } => ChainLogin::Password { user, secret, peer },
+            Credentials::Client { id, secret, .. } => ChainLogin::ClientCredentials { id, secret, peer },
         };
-        let principal = self.authenticator
-            .admit_capability_chain_with_lookup(raw, proof, bearer, roots, now)
-            .await
-            .map_err(auth_error)?;
+        let bearer = chains.bearer(login).await.map_err(auth_error)?;
+        let principal = chains.admit(raw, proof, bearer, now).await.map_err(auth_error)?;
         Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(Uuid::new_v4()), principal, mac: None }))
     }
     fn trust(&self, user: Option<&str>, peer: Option<&str>) -> Result<Arc<Principal>, Status> {
