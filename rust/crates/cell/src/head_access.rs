@@ -23,6 +23,10 @@ mod logical_census;
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
 pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, HeldSuspension};
 pub use row_deadlines::{PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingRowSelection};
+pub use rtdb_fold_persisted::{
+    census::GroupTotals,
+    row_deadlines::{FiredPosition, FiredRow},
+};
 
 pub struct HeadAccess {
     registers: Registers,

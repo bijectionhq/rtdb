@@ -7,7 +7,7 @@ mod port;
 mod staged;
 
 pub use kinds::DerivedKinds;
-pub use port::{BuiltDerived, DerivedBuilder, DerivedStager, OwnerEvents, StagedObject};
+pub use port::{BuiltDerived, CancelCheck, CancelFlag, DerivedBuilder, DerivedStager, OwnerEvents, StagedObject};
 pub use staged::StagedDerived;
 mod publication;
 

@@ -1460,9 +1460,9 @@ async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
     cell.set_keeper_interval(3_000, 3_001);
 
     cell.keyrings.lineages().revoke_custody(keyhome::LineageId(DATABASE.into_bytes()), DATABASE.into_bytes(), [1; 16]).await.unwrap();
-    assert_eq!(collector.retained_disposal_until(ended).await, Some(until));
+    assert_eq!(collector.retained_disposal_until_for_test(ended).await, Some(until));
     cell.storage.families().destroy(DATABASE).await.unwrap();
-    assert_eq!(collector.retained_disposal_until(ended).await, None);
+    assert_eq!(collector.retained_disposal_until_for_test(ended).await, None);
     collector.dispose(ended).await.unwrap();
 }
 

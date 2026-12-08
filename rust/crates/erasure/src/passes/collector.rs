@@ -42,7 +42,7 @@ impl Collector {
     /// `kernel_step::retention_hold_step`), the same call `disposal_verdict` makes on the evidence `drive_disposal`
     /// passes it: this executor only gathers the tombstone, destroy and keeper-witness evidence and never compares
     /// times itself.
-    pub(crate) async fn retained_disposal_until(&self, ended: LogEnded) -> Option<Timestamp> {
+    pub(super) async fn retained_disposal_until(&self, ended: LogEnded) -> Option<Timestamp> {
         let ending = Self::checked_ending(ended).ok()?;
         let tombstone_present = matches!(self.storage.disposed(ended.db()).await, Ok(true));
         let (lineage_destroyed, witness) = self.hold_evidence(ended, tombstone_present).await;
@@ -171,5 +171,10 @@ impl Collector {
         };
         if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(self.storage.incidents()); }
         late
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn retained_disposal_until_for_test(&self, ended: LogEnded) -> Option<Timestamp> {
+        self.retained_disposal_until(ended).await
     }
 }

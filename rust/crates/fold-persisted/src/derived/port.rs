@@ -1,13 +1,53 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use async_trait::async_trait;
 use rtdb_budget::{kernel::Digest, memory::MemoryBudget};
 use rtdb_columnar::{FundedBatch, object_keys::ArtefactOwner};
 use rtdb_format::derived::{IndexDeclaration, ReadPattern};
 use rtdb_value::{error::Result, id::TableRef};
-use tokio_util::sync::CancellationToken;
 
 use super::KindDescriptor;
+
+/// Pure synchronous cancellation check passed to passive derived builders without binding them to a runtime.
+pub trait CancelCheck: Send + Sync {
+    fn is_cancelled(&self) -> bool;
+}
+
+/// Pure atomic cancellation flag for callers and tests without a Tokio `CancellationToken`.
+#[derive(Clone, Debug, Default)]
+pub struct CancelFlag(Arc<AtomicBool>);
+
+impl CancelFlag {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+impl CancelCheck for CancelFlag {
+    fn is_cancelled(&self) -> bool {
+        Self::is_cancelled(self)
+    }
+}
+
+impl CancelCheck for tokio_util::sync::CancellationToken {
+    fn is_cancelled(&self) -> bool {
+        tokio_util::sync::CancellationToken::is_cancelled(self)
+    }
+}
 
 /// One derived object staged on local storage by the host stager before publication.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +92,6 @@ pub trait DerivedBuilder: Send + Sync {
         declaration: Option<&IndexDeclaration>,
         owner: &OwnerEvents,
         stager: &dyn DerivedStager,
-        cancellation: &CancellationToken,
+        cancellation: &dyn CancelCheck,
     ) -> Result<BuiltDerived>;
 }

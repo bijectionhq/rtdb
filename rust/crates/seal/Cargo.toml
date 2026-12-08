@@ -14,7 +14,7 @@ rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-value.workspace = true
 subtle.workspace = true
-zeroize = "1"
+zeroize.workspace = true
 
 [lints]
 workspace = true

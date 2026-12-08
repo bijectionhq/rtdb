@@ -24,19 +24,16 @@ minicbor = { version = "=2.3.1", features = ["alloc"] }
 prost.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-auth.workspace = true
-rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
-rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-log.workspace = true
 rtdb-native-api.workspace = true
 rtdb-session.workspace = true
 rtdb-source-state.workspace = true
-rtdb-store.workspace = true
 rtdb-trust.workspace = true
 rtdb-tx.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
@@ -57,15 +54,19 @@ keyhome.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
 parking_lot.workspace = true
+rtdb-blob.workspace = true
 rtdb-erasure.workspace = true
 rtdb-fold-core.workspace = true
+rtdb-fold-persisted.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
+rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-writer.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]
 workspace = true

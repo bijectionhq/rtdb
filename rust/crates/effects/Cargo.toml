@@ -6,10 +6,16 @@ rust-version.workspace = true
 license = "MPL-2.0 AND LicenseRef-FSL-1.1-Apache-2.0"
 publish.workspace = true
 
+[features]
+deterministic = ["tokio/test-util"]
+
 [dependencies]
 libc = "0.2"
 ring = "0.17"
 rtdb-value.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

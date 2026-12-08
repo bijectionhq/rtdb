@@ -19,7 +19,7 @@ rtdb-plan.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 
 [dev-dependencies]
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]
 workspace = true

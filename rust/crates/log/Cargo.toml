@@ -32,6 +32,7 @@ zstd.workspace = true
 [dev-dependencies]
 logkeeper-net = { workspace = true, features = ["tls"] }
 tokio = { workspace = true, features = ["test-util"] }
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]
 workspace = true

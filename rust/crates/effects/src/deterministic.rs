@@ -1,14 +1,17 @@
 use std::{
     collections::HashMap,
     fmt,
-    future::Future,
     sync::{Arc, Mutex},
     time::Duration,
 };
+#[cfg(any(test, feature = "deterministic"))]
+use std::future::Future;
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{Effects, Entropy, Monotonic, Pause, Tick, WallClock, WallTime};
+use crate::{Monotonic, WallTime};
+#[cfg(any(test, feature = "deterministic"))]
+use crate::{Effects, Entropy, Pause, Tick, WallClock};
 
 /// Default wall epoch for deterministic runs (2023-11-14T22:13:20Z).
 pub const DEFAULT_EPOCH: WallTime = WallTime::from_micros(1_700_000_000_000_000);
@@ -262,6 +265,7 @@ struct SchedulerState {
 }
 
 impl SchedulerState {
+    #[cfg(any(test, feature = "deterministic"))]
     fn new(plan: FaultPlan) -> Self {
         Self {
             plan,
@@ -474,6 +478,7 @@ pub mod replay {
     }
 }
 
+#[cfg(any(test, feature = "deterministic"))]
 /// Passive virtual time source deriving every reading from the paused runtime owned by [`DeterministicEffects`].
 /// Has neither a setter nor a public constructor.
 struct VirtualTime {
@@ -481,6 +486,7 @@ struct VirtualTime {
     epoch: WallTime,
 }
 
+#[cfg(any(test, feature = "deterministic"))]
 impl Monotonic for VirtualTime {
     fn now(&self) -> Tick {
         Tick::from_tokio(tokio::time::Instant::now())
@@ -499,6 +505,7 @@ impl Monotonic for VirtualTime {
     }
 }
 
+#[cfg(any(test, feature = "deterministic"))]
 impl WallClock for VirtualTime {
     fn now(&self) -> WallTime {
         let elapsed = tokio::time::Instant::now().saturating_duration_since(self.origin);
@@ -506,11 +513,13 @@ impl WallClock for VirtualTime {
     }
 }
 
+#[cfg(any(test, feature = "deterministic"))]
 /// Passive deterministic PRNG (SplitMix64) seeded from [`Seed`].
 struct SeededEntropy {
     state: Mutex<u64>,
 }
 
+#[cfg(any(test, feature = "deterministic"))]
 impl SeededEntropy {
     fn new(seed: Seed) -> Self {
         Self {
@@ -531,6 +540,7 @@ impl SeededEntropy {
     }
 }
 
+#[cfg(any(test, feature = "deterministic"))]
 impl Entropy for SeededEntropy {
     fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
         let mut chunks = dest.chunks_exact_mut(8);
@@ -550,6 +560,7 @@ impl Entropy for SeededEntropy {
     }
 }
 
+#[cfg(any(test, feature = "deterministic"))]
 /// Active Object owning the sole paused single-threaded Tokio runtime, the [`FaultPlan`],
 /// per-site occurrence counts, and the replay trace, and handing out a coherent virtual [`Effects`].
 /// Virtual time advances only through that runtime's auto-advance while futures sleep on [`Monotonic::sleep_until`].
@@ -562,6 +573,7 @@ pub struct DeterministicEffects {
     effects: Effects,
 }
 
+#[cfg(any(test, feature = "deterministic"))]
 impl DeterministicEffects {
     pub fn new(seed: Seed, faults: FaultPlan) -> Result<Self> {
         Self::with_epoch(seed, DEFAULT_EPOCH, faults)

@@ -164,7 +164,7 @@ struct DatabaseSecret {
 }
 
 impl LineageSecret for DatabaseSecret {
-    fn lineage_secret(&self) -> Pin<Box<dyn Future<Output = Result<[u8; 32]>> + Send + '_>> {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<[u8; 32]>> + Send + '_>> {
         Box::pin(self.families.secret(self.database))
     }
 }

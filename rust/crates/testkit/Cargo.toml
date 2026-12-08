@@ -12,7 +12,7 @@ publish = false
 rtdb-blob.workspace = true
 rtdb-history.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-resolve.workspace = true
 rtdb-source-state.workspace = true

@@ -210,7 +210,7 @@ impl BoundHeads {
     }
 }
 
-fn census_totals(group: rtdb_fold_persisted::census::GroupTotals) -> proto::CensusTotals {
+fn census_totals(group: rtdb_cell::head_access::GroupTotals) -> proto::CensusTotals {
     proto::CensusTotals {
         live_keys: group.totals.live_keys,
         logical_key_bytes: group.totals.logical_key_bytes,

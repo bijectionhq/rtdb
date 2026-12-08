@@ -23,5 +23,8 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 serde.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+rtdb-effects = { workspace = true, features = ["deterministic"] }
+
 [lints]
 workspace = true

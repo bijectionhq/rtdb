@@ -23,7 +23,10 @@ tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 x509-parser = "0.18"
-zeroize = "1"
+zeroize.workspace = true
+
+[dev-dependencies]
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]
 workspace = true

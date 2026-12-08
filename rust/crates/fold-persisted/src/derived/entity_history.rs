@@ -5,9 +5,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::FundedBatch;
 use rtdb_format::{batch::EventBatch, derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern}, entity_history::{HistoryRoot, HistoryWriter}};
 use rtdb_value::error::Result;
-use tokio_util::sync::CancellationToken;
 
-use super::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
+use super::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     id: KindId::literal("entity-history"),
@@ -45,7 +44,7 @@ impl DerivedBuilder for EntityHistoryBuilder {
         _declaration: Option<&IndexDeclaration>,
         owner: &OwnerEvents,
         stager: &dyn DerivedStager,
-        cancellation: &CancellationToken,
+        cancellation: &dyn CancelCheck,
     ) -> Result<BuiltDerived> {
         let mut writer = HistoryWriter::new(Vec::new(), owner.owner_digest, &owner.memory)?;
         for (page, batch) in &owner.pages {

@@ -10,7 +10,10 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::FundedBatch;
-use rtdb_fold_persisted::cow_tree::{self, Edit, PackedPageStore, ResidencyPageReader, Summary};
+use rtdb_fold_persisted::{
+    cow_tree::{self, Edit, PackedPageStore, ResidencyPageReader, Summary},
+    derived::CancelCheck,
+};
 use rtdb_format::{
     batch::EventBatch,
     cow_page::{RootRef, Row},
@@ -24,7 +27,6 @@ use rtdb_value::{
     time::{EventOp, TemporalBounds},
 };
 use sha2::{Digest, Sha256};
-use tokio_util::sync::CancellationToken;
 
 use crate::{bm25::stored_length, scorer::RankScorer};
 
@@ -309,7 +311,7 @@ pub async fn build_packed_search_tree(
     analyzer: Analyzer,
     pages: &[(u32, FundedBatch)],
     memory: &Arc<MemoryBudget>,
-    cancellation: &CancellationToken,
+    cancellation: &dyn CancelCheck,
 ) -> Result<(Vec<u8>, SearchReceipt)> {
     let mut inverted: BTreeMap<(u16, String), Vec<Posting>> = BTreeMap::new();
     for (_page_no, owned) in pages {
@@ -513,7 +515,7 @@ mod tests {
             Analyzer::Simple,
             &[(0, batch)],
             &memory,
-            &CancellationToken::new(),
+            &rtdb_fold_persisted::derived::CancelFlag::new(),
         )
         .await
         .unwrap();

@@ -394,7 +394,7 @@ mod tests {
         fn descriptor(&self) -> KindDescriptor {
             KindDescriptor { id: self.0.clone(), format: FormatGeneration::new(1).unwrap(), owner: OwnerPolicy::Trie }
         }
-        async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, _: &dyn DerivedStager, _: &CancellationToken) -> Result<BuiltDerived> {
+        async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, _: &dyn DerivedStager, _: &dyn rtdb_fold_persisted::derived::CancelCheck) -> Result<BuiltDerived> {
             unreachable!()
         }
     }

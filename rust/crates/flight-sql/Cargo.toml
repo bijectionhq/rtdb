@@ -52,11 +52,12 @@ tonic = "=0.14.5"
 tokio-stream = { version = "=0.1.19", features = ["net"] }
 async-stream = "=0.3.6"
 hmac = "=0.12.1"
-zeroize = "=1.9.1"
+zeroize.workspace = true
 
 [dev-dependencies]
 rtdb-unit-store.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]
 workspace = true

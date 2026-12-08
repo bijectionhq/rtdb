@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["rust/crates/*"]
-exclude = ["rust/vendor/apache-avro", "rust/vendor/arrow-data", "rust/vendor/arrow-ipc", "rust/vendor/validation-json", "rust/vendor/validation-referencing", "rust/vendor/validation-jsonschema", "rust/vendor/rustls", "rust/vendor/openssl-src"]
+exclude = ["rust/vendor/apache-avro", "rust/vendor/arrow-data", "rust/vendor/arrow-ipc", "rust/vendor/rustls", "rust/vendor/openssl-src"]
 
 [patch.crates-io]
 arrow-data = { path = "rust/vendor/arrow-data" }
@@ -38,7 +38,6 @@ rtdb-geometry = { path = "rust/crates/geometry" }
 rtdb-history = { path = "rust/crates/history" }
 rtdb-seal = { path = "rust/crates/seal" }
 rtdb-source = { path = "rust/crates/source" }
-rtdb-source-import = { path = "rust/crates/source-import" }
 rtdb-source-kafka = { path = "rust/crates/source-kafka" }
 rtdb-source-postgres = { path = "rust/crates/source-postgres" }
 rtdb-source-state = { path = "rust/crates/source-state" }
@@ -79,19 +78,15 @@ rtdb-pg-codec = { path = "rust/crates/pg-codec" }
 rtdb-record-decode = { path = "rust/crates/record-decode" }
 rtdb-pgwire = { path = "rust/crates/pgwire" }
 rtdb-xtdb-wire = { path = "rust/crates/xtdb-wire" }
-rtdb-xtdb-import = { path = "rust/crates/xtdb-import" }
-rtdb-acceptance = { path = "rust/crates/acceptance" }
 rtdb-host = { path = "rust/crates/host" }
 rtdb-cloud-identity = { path = "rust/crates/cloud-identity" }
 rtdb-metrics = { path = "rust/crates/metrics" }
 rtdb-native-api = { path = "rust/crates/native-api" }
 rtdb-flight-sql = { path = "rust/crates/flight-sql" }
-rtdb-ffi = { path = "rust/crates/ffi" }
 rtdb-tls = { path = "rust/crates/tls" }
 rtdb-trust = { path = "rust/crates/trust" }
 logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
 logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
-logkeeper-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
 logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
 logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
 logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
@@ -126,7 +121,6 @@ num-bigint = "0.4.8"
 num-rational = "0.4.2"
 num-traits = "0.2.19"
 regex = "1"
-regex-syntax = "=0.8.11"
 unicode-normalization = { version = "=0.1.26", default-features = false }
 unicode-segmentation = "=1.12.0"
 rust-stemmers = "=1.2.0"
@@ -153,11 +147,10 @@ tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "signal"] }
 tokio-util = { version = "0.7", features = ["rt"] }
-aws-types = "=1.7.0"
-aws-sdk-dynamodb = "=1.132.0"
 aws-sdk-s3 = { version = "=1.155.0", default-features = false, features = ["default-https-client", "http-1x", "rt-tokio", "rustls"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 url = "2"
+zeroize = "=1.9.1"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

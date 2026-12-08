@@ -37,10 +37,9 @@ impl DerivedKinds {
 mod tests {
     use async_trait::async_trait;
     use rtdb_format::derived::{FormatGeneration, IndexDeclaration};
-    use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::derived::{BuiltDerived, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
+    use crate::derived::{BuiltDerived, CancelCheck, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
 
     struct Plugin(KindId);
 
@@ -50,7 +49,7 @@ mod tests {
             KindDescriptor { id: self.0.clone(), format: FormatGeneration::new(1).unwrap(), owner: OwnerPolicy::Trie }
         }
 
-        async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, _: &dyn DerivedStager, _: &CancellationToken)
+        async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, _: &dyn DerivedStager, _: &dyn CancelCheck)
             -> Result<BuiltDerived> {
             unreachable!("registry assembly builds nothing")
         }

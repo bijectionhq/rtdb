@@ -6,7 +6,7 @@ use std::{
 use async_trait::async_trait;
 use rtdb_fold_persisted::{
     cow_tree::ResidencyPageReader,
-    derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
+    derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
 };
 use rtdb_format::{
     SystemColumn,
@@ -25,7 +25,6 @@ use rtdb_value::{
     time::EventOp,
     value::Value,
 };
-use tokio_util::sync::CancellationToken;
 
 use crate::{
     key::{Atom, KeyCodec},
@@ -548,7 +547,7 @@ impl DerivedBuilder for OrderedDerivedBuilder {
         declaration: Option<&IndexDeclaration>,
         owner: &OwnerEvents,
         stager: &dyn DerivedStager,
-        cancellation: &CancellationToken,
+        cancellation: &dyn CancelCheck,
     ) -> Result<BuiltDerived> {
         let declaration = declaration.ok_or_else(|| {
             Anomaly::incorrect(

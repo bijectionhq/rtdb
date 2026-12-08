@@ -163,7 +163,7 @@ mod tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use logkeeper_contract::{CellId, Head, HeadVersion, LogWriter, Lsn, Next, NodeId, NoRoots, PoolId, Record, Scope, Sealed, Versioned};
+    use logkeeper_contract::{CellId, Head, HeadVersion, Lsn, Next, NodeId, NoRoots, PoolId, Record, Scope, Sealed, Versioned, Writer as LogWriter};
     use logkeeper_testkit::MemoryLog;
     use rtdb_log::{CellLimits, DatabaseLog, PoolLog};
     use rtdb_store::memory::MemoryStore;

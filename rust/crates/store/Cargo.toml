@@ -24,5 +24,8 @@ bytes.workspace = true
 ring = "0.17"
 sha2.workspace = true
 
+[dev-dependencies]
+rtdb-effects = { workspace = true, features = ["deterministic"] }
+
 [lints]
 workspace = true

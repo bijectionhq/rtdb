@@ -26,7 +26,7 @@ arrow-schema.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
-rtdb-effects.workspace = true
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-observe.workspace = true
 sha2.workspace = true
 rtdb-pg-codec.workspace = true

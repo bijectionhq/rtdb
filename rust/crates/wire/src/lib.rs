@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
 //! Compiled protobuf wire messages for every RTDB protocol (`rtdb.error.v1`, `rtdb.session.v1`,
-//! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.data.v1`, `rtdb.cell.v1`) and the
-//! single canonical `rtdb.error.v1.Error` <-> `Anomaly` codec.
+//! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.history` birth)
+//! and the single canonical `rtdb.error.v1.Error` <-> `Anomaly` codec.
 
 pub mod error {
     pub mod v1 {
@@ -107,6 +107,10 @@ pub mod cell {
             }
         }
     }
+}
+
+pub mod birth {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.history.rs"));
 }
 
 pub mod error_codec;

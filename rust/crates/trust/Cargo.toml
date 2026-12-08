@@ -20,5 +20,8 @@ tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 
+[dev-dependencies]
+rtdb-effects = { workspace = true, features = ["deterministic"] }
+
 [lints]
 workspace = true

@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
+use rtdb_fold_persisted::derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
 use rtdb_format::{
     derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
     event::PutText,
@@ -17,7 +17,6 @@ use rtdb_value::{
     order::{Direction, OrderBound, OrderKey, TotalF64},
     value::Value,
 };
-use tokio_util::sync::CancellationToken;
 
 use crate::{bm25::Statistics, scorer::Scorer};
 
@@ -840,7 +839,7 @@ impl DerivedBuilder for SearchDerivedBuilder {
         declaration: Option<&IndexDeclaration>,
         owner: &OwnerEvents,
         stager: &dyn DerivedStager,
-        cancellation: &CancellationToken,
+        cancellation: &dyn CancelCheck,
     ) -> Result<BuiltDerived> {
         let declaration = declaration.ok_or_else(|| {
             Anomaly::incorrect("rtdb.search/missing-declaration", "Search builder requires an index declaration")

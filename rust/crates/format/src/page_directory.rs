@@ -1,7 +1,7 @@
 use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use page_sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN as DIGEST_LEN, frame_digest}};
 

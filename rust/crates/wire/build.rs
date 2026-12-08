@@ -30,5 +30,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     core_config.type_name_domain(["."], "type.googleapis.com");
     core_config.compile_protos(&core_protos, &include)?;
 
+    let birth_proto = "../history/proto/birth.proto";
+    println!("cargo:rerun-if-changed={birth_proto}");
+    let mut birth_config = prost_build::Config::new();
+    birth_config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
+    birth_config.compile_protos(&[birth_proto], &["../history/proto"])?;
+
     Ok(())
 }

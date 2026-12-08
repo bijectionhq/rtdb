@@ -84,8 +84,8 @@ USES = {
     'edge': 'cell identity',
     'auth': 'trust',
     'session': 'auth blob cell keys log tx',
-    'cell-api': 'blob fold-persisted native-api trust log store tx',
-    'data-api': 'blob cell-api fold-persisted native-api trust log store tx',
+    'cell-api': 'native-api trust log tx',
+    'data-api': 'cell-api native-api tx',
     'flight-sql': 'blob native-api trust keys log tx',
     'native-api': 'blob trust keys log plan tx',
     'deploy': 'cloud-identity host',
@@ -168,10 +168,45 @@ def inversions(packages):
             if not permits(src, dep['name'], dep['kind'] or 'normal')}
 
 
-def forbidden_edges(packages):
-    return {(dep['kind'] or 'normal', src, dep['name'])
-            for src, package in packages.items()
-            for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN}
+def forbidden_edges(packages, meta=None):
+    found = {(dep['kind'] or 'normal', src, dep['name'])
+             for src, package in packages.items()
+             for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN}
+    if not meta or not meta.get('resolve'):
+        return found
+    workspace_ids = set(meta.get('workspace_members', ()))
+    by_id = {pkg['id']: pkg for pkg in meta.get('packages', ())}
+    nodes = {node['id']: node for node in meta['resolve'].get('nodes', ())}
+    for src, package in packages.items():
+        forbidden_external = {dst for s, dst in FORBIDDEN if s == src and dst not in MAP}
+        if not forbidden_external:
+            continue
+        node = nodes.get(package.get('id'))
+        if not node:
+            continue
+        dep_kinds = {}
+        for dep in package['dependencies']:
+            dep_kinds.setdefault(dep['name'], set()).add(dep['kind'] or 'normal')
+        for edge in node.get('deps', ()):
+            dep_id = edge['pkg']
+            if dep_id in workspace_ids or dep_id not in by_id:
+                continue
+            dep_name = by_id[dep_id]['name']
+            kinds = {dk.get('kind') or 'normal' for dk in edge.get('dep_kinds', ())} or dep_kinds.get(dep_name) or {'normal'}
+            seen = {dep_id}
+            queue = [dep_id]
+            while queue:
+                cur = queue.pop(0)
+                cur_name = by_id[cur]['name']
+                if cur_name in forbidden_external:
+                    for kind in kinds:
+                        found.add((kind, src, cur_name))
+                for child in nodes.get(cur, {}).get('deps', ()):
+                    cid = child['pkg']
+                    if cid not in seen and cid not in workspace_ids and cid in by_id:
+                        seen.add(cid)
+                        queue.append(cid)
+    return found
 
 
 PATH_ATTR = re.compile(r'#\s*\[\s*(?:path\s*=|cfg_attr\s*\()')
@@ -330,9 +365,15 @@ def check_doc(target, allowed):
 
 
 def check_main(meta):
+    if not meta.get('resolve'):
+        resolved = subprocess.check_output(
+            ['cargo', 'metadata', '--offline', '--format-version', '1'],
+            cwd=REPO, text=True,
+        )
+        meta = json.loads(resolved)
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
-    found = inversions(packages) | forbidden_edges(packages) | path_inversions(packages, REPO)
+    found = inversions(packages) | forbidden_edges(packages, meta) | path_inversions(packages, REPO)
     problems = check(packages, found, allowed) + check_doc(TARGET.read_text(), allowed)
     for problem in problems:
         print('crate-graph:', problem)
@@ -359,8 +400,8 @@ def report(out):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--check']:
-        meta = subprocess.check_output(['cargo', 'metadata', '--no-deps', '--offline', '--format-version', '1'],
+    if not sys.argv[1:] or sys.argv[1:] == ['--check']:
+        meta = subprocess.check_output(['cargo', 'metadata', '--offline', '--format-version', '1'],
                                        cwd=REPO, text=True)
         sys.exit(check_main(json.loads(meta)))
     if sys.argv[1:] == ['--self-test']:

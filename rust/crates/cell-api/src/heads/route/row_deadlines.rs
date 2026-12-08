@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, PendingRowSelection, SealedChangesError};
-use rtdb_fold_persisted::row_deadlines::{FiredPosition, FiredRow};
+use rtdb_cell::head_access::{FiredPosition, FiredRow};
 use rtdb_session::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};

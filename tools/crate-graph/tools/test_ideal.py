@@ -191,11 +191,42 @@ class Architecture(unittest.TestCase):
 
     def test_unrelated_external_and_permitted_edges_are_not_forbidden(self):
         packages = {name: {'dependencies': []} for name in ideal.MAP}
-        packages['rtdb-ordered-index'] = {'dependencies': [dict(name='tokio-util', kind=None),
+        packages['rtdb-ordered-index'] = {'dependencies': [dict(name='bytes', kind=None),
                                                            dict(name='rtdb-fold-persisted', kind=None)]}
         packages['rtdb-query'] = {'dependencies': [dict(name='rtdb-store', kind=None), dict(name='tokio', kind=None)]}
         packages['rtdb-source'] = {'dependencies': [dict(name='rtdb-query', kind='dev')]}
         self.assertEqual(ideal.forbidden_edges(packages), set())
+
+    def test_transitive_external_forbidden_edge_is_caught(self):
+        packages = {name: {'id': f'ws:{name}', 'dependencies': []} for name in ideal.MAP}
+        packages['rtdb-ordered-index'] = {
+            'id': 'ws:rtdb-ordered-index',
+            'dependencies': [dict(name='tokio-util', kind=None)],
+        }
+        meta = {
+            'workspace_members': [pkg['id'] for pkg in packages.values()],
+            'packages': list(packages.values()) + [
+                {'id': 'ext:tokio-util', 'name': 'tokio-util', 'dependencies': []},
+                {'id': 'ext:tokio', 'name': 'tokio', 'dependencies': []},
+            ],
+            'resolve': {
+                'nodes': [
+                    {
+                        'id': 'ws:rtdb-ordered-index',
+                        'deps': [{'pkg': 'ext:tokio-util', 'dep_kinds': [{'kind': None}]}],
+                    },
+                    {
+                        'id': 'ext:tokio-util',
+                        'deps': [{'pkg': 'ext:tokio', 'dep_kinds': [{'kind': None}]}],
+                    },
+                    {'id': 'ext:tokio', 'deps': []},
+                ],
+            },
+        }
+        self.assertEqual(
+            ideal.forbidden_edges(packages, meta),
+            {('normal', 'rtdb-ordered-index', 'tokio')},
+        )
 
     def test_literal_path_cannot_mount_another_package_in_any_configuration(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -4538,7 +4538,6 @@ dependencies = [
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
- "sha2 0.11.1",
  "stacker",
  "tokio",
  "uuid",
@@ -4570,18 +4569,13 @@ dependencies = [
  "prost",
  "rtdb-adapter-api",
  "rtdb-auth",
- "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell",
  "rtdb-cell-api",
  "rtdb-effects",
- "rtdb-fold-persisted",
- "rtdb-format",
  "rtdb-log",
  "rtdb-native-api",
  "rtdb-session",
- "rtdb-store",
- "rtdb-trust",
  "rtdb-tx",
  "rtdb-value",
  "rtdb-wire",
@@ -4903,7 +4897,6 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2 0.10.9",
- "sha2 0.11.1",
  "tempfile",
  "tokio",
  "uuid",
@@ -5364,7 +5357,6 @@ dependencies = [
  "rtdb-value",
  "serde_json",
  "sha2 0.10.9",
- "tokio-util",
  "tracing",
 ]
 
@@ -5948,7 +5940,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -6256,7 +6247,6 @@ dependencies = [
  "rtdb-value",
  "sha2 0.10.9",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]

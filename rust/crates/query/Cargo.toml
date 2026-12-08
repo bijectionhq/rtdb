@@ -51,6 +51,7 @@ rtdb-unit-store.workspace = true
 tokio.workspace = true
 tempfile.workspace = true
 bytes.workspace = true
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]
 workspace = true

@@ -26,6 +26,7 @@ tokio = { workspace = true, features = ["fs", "sync"] }
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]
 workspace = true

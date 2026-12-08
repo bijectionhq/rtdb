@@ -1,4 +1,4 @@
-use page_sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256};
 
 pub const FRAME_DIGEST_LEN: usize = 32;
 

@@ -10,7 +10,10 @@ use std::{ops::Range, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{EntityIdRef, FundedBatch};
-use rtdb_fold_persisted::cow_tree::{self, Edit, NoSummary, PackedPageStore, PageReader};
+use rtdb_fold_persisted::{
+    cow_tree::{self, Edit, NoSummary, PackedPageStore, PageReader},
+    derived::CancelCheck,
+};
 use rtdb_format::{
     batch::EventBatch,
     cow_page::{RootRef, Row},
@@ -21,7 +24,6 @@ use rtdb_value::{
     id::{Iid, TableRef},
     time::{EventOp, TemporalBounds},
 };
-use tokio_util::sync::CancellationToken;
 
 use crate::key::{Atom, AtomRef, KeyCodec, Scalar};
 
@@ -134,7 +136,7 @@ pub async fn build_packed_ordered_section(
     spec: &[u8],
     pages: &[(u32, FundedBatch)],
     memory: &Arc<MemoryBudget>,
-    cancellation: &CancellationToken,
+    cancellation: &dyn CancelCheck,
 ) -> Result<(Vec<u8>, OrderedReceipt)> {
     let mut keys: Vec<Vec<u8>> = Vec::new();
     for (_page_no, owned) in pages {
@@ -293,7 +295,7 @@ mod tests {
             &spec,
             &[(0, batch)],
             &memory,
-            &CancellationToken::new(),
+            &rtdb_fold_persisted::derived::CancelFlag::new(),
         ))
         .unwrap();
 

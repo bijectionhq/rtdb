@@ -27,7 +27,7 @@ subtle = "2.6.1"
 tokio.workspace = true
 tokio-util.workspace = true
 url.workspace = true
-zeroize = "=1.9.1"
+zeroize.workspace = true
 
 [lints]
 workspace = true

@@ -1,12 +1,11 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
+use rtdb_fold_persisted::derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
 use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ScalarId};
 use rtdb_query::{Decline, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value};
-use tokio_util::sync::CancellationToken;
 
 pub const SPATIAL_KIND: KindId = KindId::literal("spatial");
 pub const SPATIAL_FORMAT: FormatGeneration = FormatGeneration::new(4).unwrap();
@@ -193,7 +192,7 @@ impl DerivedBuilder for SpatialDerivedBuilder {
         declaration: Option<&IndexDeclaration>,
         owner: &OwnerEvents,
         stager: &dyn DerivedStager,
-        cancellation: &CancellationToken,
+        cancellation: &dyn CancelCheck,
     ) -> Result<BuiltDerived> {
         let declaration = declaration.ok_or_else(|| {
             Anomaly::incorrect("rtdb.spatial/missing-declaration", "Spatial builder requires an index declaration")

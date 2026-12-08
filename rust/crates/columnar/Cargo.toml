@@ -6,7 +6,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-page-sha2 = { package = "sha2", version = "0.11" }
 rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-array.workspace = true
@@ -18,11 +17,11 @@ arrow-select.workspace = true
 async-trait.workspace = true
 half.workspace = true
 serde.workspace = true
+sha2.workspace = true
 stacker.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-sha2.workspace = true
 tokio.workspace = true
 
 [lints]

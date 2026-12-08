@@ -18,18 +18,12 @@ hyper-util = { version = "=0.1.18", features = ["tokio"] }
 prost.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-auth.workspace = true
-rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell.workspace = true
 rtdb-cell-api.workspace = true
 rtdb-effects.workspace = true
-rtdb-fold-persisted.workspace = true
-rtdb-format.workspace = true
-rtdb-log.workspace = true
 rtdb-native-api.workspace = true
 rtdb-session.workspace = true
-rtdb-store.workspace = true
-rtdb-trust.workspace = true
 rtdb-tx.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire.workspace = true
@@ -43,6 +37,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-log.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

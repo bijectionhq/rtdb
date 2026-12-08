@@ -30,6 +30,7 @@ tracing.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]
 workspace = true

@@ -87,15 +87,10 @@ The default is 100,000, and zero or negative values disable filters for nonempty
 A value that is not a signed 64-bit integer keeps the default, as XTDB's `parse-long` does.
 YAML, EDN, ingest, and packaged server startup use the same captured environment value.
 A PostgreSQL session whose client names no zone starts in the node's declared `defaultTz` (defaulting to `UTC`); host `TZ` and `/etc/localtime` are never read.
-`defaultLocalErasure` and `defaultKafkaErasure` enroll fresh Default primaries for physical erasure; both default to `false`.
-Without the YAML key, each reads `RTDB_DEFAULT_LOCAL_ERASURE` or `RTDB_DEFAULT_KAFKA_ERASURE`, where exactly `1` enables it, `0` or empty disables it, and any other value is a configuration error.
-`defaultLocalErasure` applies only with `defaultV1Serving`; `defaultKafkaErasure` fails startup without native Kafka, `defaultV1Serving`, the classic key vault and the checkpoint directory.
 Multi application logs build automatic checkpoints off the commit path and store the transaction state in CBOR.
-`RTDB_CLASSIC_KEY_VAULT` and `RTDB_V1_CHECKPOINT_KEY_VAULT` are read with the rest of the startup environment into the node configuration's `key_vaults`; backend construction performs no lookup of its own.
-Token keys and checkpoint generations live in the `domainStorage` key service: a node with a `domainStorage` section opens its `BucketKeyService` at startup, and `RTDB_V1_CHECKPOINT_KEY_VAULT` refuses without one.
+Token keys and checkpoint generations live in the `domainStorage` key service: a node with a `domainStorage` section opens its `BucketKeyService` at startup.
 Without `domainStorage`, only an in-memory database issues tokens, under a volatile key service.
 `RTDB_APPLE_SYNC` selects the durable-write policy on Apple platforms for every `rtdb` command: absent, empty or `full` keeps `F_FULLFSYNC`, `fsync` selects plain `fsync`, and any other value fails startup.
-Classic Local publishes catalog roots at flush cuts and recovers from the newest published root and its retained replica log tail.
 Paired local logs hold exclusive writer locks and keep the claimed term through idle periods.
 The `database-execution` allocator metric reports reservations charged to each database's execution scope under the shared node ceiling.
 After preparing replay for a database, the benchmark build logs that scope's reserved bytes and the node's execution total.
@@ -106,8 +101,6 @@ The per-cut staging trace brackets worker dispatch, the tail after the final wor
 Worker launch can overlap workers' measured work.
 The staging trace uses the L0 start as a shared origin for catalog preparation, job enumeration, dispatch submission, and every worker's spawn call, return, entry, and first table.
 When the trace marks `worker_pool` true, the worker's call and return timestamps bracket enqueueing the job.
-`RTDB_BENCH_PAGE_DIRECTORY=legacy` selects streaming page-directory capture with the older SHA-256 backend, and `reader` selects streaming capture with the current backend.
-The default `slice` mode hashes the finalized IPC buffer in place.
 One process owns a storage root's segments at a time, so offline repair and restore commands run against a stopped node.
 The binary validates it from startup configuration and threads it explicitly into local stores, logs, vaults and logs; library code performs no process-global lookup, and direct constructors default to `F_FULLFSYNC`.
 `query.spillLimitBytes`, or `RTDB_QUERY_SPILL_LIMIT_BYTES` when the YAML sets none, caps the bytes one query's spill files may hold at once; zero is a limit like any other and refuses the first spilled byte.

@@ -659,7 +659,7 @@ mod tests {
     #[async_trait]
     impl DerivedBuilder for DummyBuilder {
         fn descriptor(&self) -> KindDescriptor { self.0.clone() }
-        async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, stager: &dyn DerivedStager, _: &CancellationToken) -> Result<BuiltDerived> {
+        async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, stager: &dyn DerivedStager, _: &dyn rtdb_fold_persisted::derived::CancelCheck) -> Result<BuiltDerived> {
             let object = stager.stage_bytes(b"ok")?;
             Ok(BuiltDerived { object, read: ReadPattern::Whole, receipt: vec![1] })
         }

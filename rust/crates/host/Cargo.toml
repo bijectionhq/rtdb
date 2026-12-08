@@ -10,7 +10,7 @@ publish.workspace = true
 [features]
 default = []
 hosted = ["multi", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-net", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto"]
-multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-reclaim", "dep:rtdb-cell-api", "dep:rtdb-data-api", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "dep:rtdb-outbound", "dep:rtdb-source", "serde_json/arbitrary_precision"]
+multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-reclaim", "dep:rtdb-cell-api", "dep:rtdb-data-api", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "dep:rtdb-outbound", "dep:rtdb-source"]
 kafka-connect = ["source-kafka"]
 source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka", "dep:rtdb-outbound"]
 # Serialization audit: profile heap allocations into RTDB_DHAT_DIR.
@@ -95,7 +95,7 @@ serde_json.workspace = true
 serde_yaml.workspace = true
 url.workspace = true
 tokio-rustls = "=0.26.6"
-zeroize = "1.8"
+zeroize.workspace = true
 futures.workspace = true
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls"] }
 fs2.workspace = true
@@ -144,6 +144,7 @@ rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_r
 sha2.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }
 tokio-postgres = "0.7"
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 tonic = "=0.14.5"
 tower = { version = "=0.5.3", features = ["util"] }
 
