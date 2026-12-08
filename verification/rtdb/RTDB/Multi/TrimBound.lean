@@ -46,13 +46,14 @@ The model above (`Gate`, `Step`, `Run`) is RT-B's, of the ledger before the trim
 from the roots' candidate trim point, lets home's data batches pass unchecked and forbids admission inside a round. Its
 run bound rested on three premises the code did not establish. The second part (`LGate`, `LStep`, `LRun`) models the
 gate as it stands after e7816550d9, 1e1455a412, 58eb0287a0, 6d8fe3b63b, 7bfe4abf2e, ca26efdc35 and 2c39f0f50e, and
-discharges them:
+discharges them (and 54b6c07121, the round-wide exemption):
 - (1) at most two unfit or home batches: home's data batches are admitted as any shard's, capped and fit-checked
   (`home_s_data_batch_passes_the_cap_and_the_fit`), and only a batch whose every frame the count counts as control skips
   the gate (`a_batch_skips_the_gate_only_if_every_frame_counts_as_control`,
   `a_batch_with_a_data_frame_passes_through_the_gate`); a fitting batch or one over an empty log brings the gate to at
-  most `max(2U, max_batch_bytes)`, and a shard lands at most one unchecked batch per round
-  (`a_shard_lands_at_most_one_unchecked_batch_per_round`);
+  most `max(2U, max_batch_bytes)`, and a round lands at most one unchecked batch, whatever its shard and however the
+  laggard changes within it (`a_round_lands_at_most_one_unchecked_batch_whatever_its_shard`; the exemption is one flag
+  for the whole gate, 54b6c07121);
 - (2) opening within `2U`: the gate is latched closed exactly while the log above the committed trim point is at or
   above `2U` (`the_gate_is_closed_exactly_while_the_log_is_at_or_above_2u`, `closed_iff_at_or_above_2u`), only a
   successful drop reopens it (`only_a_successful_drop_reopens_the_gate`), a closed gate admits no bytes but the
@@ -72,8 +73,7 @@ Premises of the second part: the laggard is any value after a step that moves a 
 `laggard()`); the control count of a round is the one `control_appended` debug-asserts; the round opens with its writers
 at rest (`enforce_trim` rests them before its roots and resumes them after `trim_home_log`); the classification is one
 predicate (`shard::control::is_control_frame`, by content, ca26efdc35), read by both `is_control_batch` and
-`count_appended`; and the round's unchecked batches are one shard's (see the question under the task: the laggard may
-change within a round). Arithmetic is on naturals: the code's saturating operations are taken not to saturate.
+`count_appended`. Arithmetic is on naturals: the code's saturating operations are taken not to saturate.
 
 Production correspondence (`shells/trim-bound.json`, with `shells/stage-one-trim.json`, `shells/home-trim.json`,
 `shells/trim-admission.json`): `rust/crates/writer/src/multi/shard/flush.rs` `TrimLedger::{admit, admit_batch,
@@ -84,8 +84,10 @@ control_allowance_bytes, trim}`, `TrimGate::{submit, trim}`, `Reservation`, `bat
 `TrimLedger::{enter, admit, exempt, admission, reserve_batch, end_round, commit_trim, closed, above, committed_trim}`,
 `TrimGate::{submit, begin_trim, commit_trim}`, `is_control_batch` (`flush.rs`); `shard::control::is_control_frame`;
 `Home::count_appended`; `Sharded::{trim_pending, must_flush, root_in_own_log, flush_shard, trim_own}`,
-`trim_home_log` (`sharded.rs`). Shell rules: `shells/stage-one-trim.json` (`the laggard lands at most one unchecked batch
-per round`, `the laggard's exemption comes back when the round ends`, `home's data batches pass the cap and the fit
+`trim_home_log` (`sharded.rs`). Shell rules: `shells/stage-one-trim.json` (`a round lands at most one unchecked batch,
+whatever its shard` in its four parts, whose per-shard mutant is
+`LiveControls.keying_the_exemption_per_shard_lands_a_second_unchecked_batch_in_the_round`, and the unit test
+`a_round_lands_one_unchecked_batch_even_when_the_laggard_changes_mid_round`, `home's data batches pass the cap and the fit
 check`, `the gate stays closed while the log is above 2U`, `the ledger's trim point advances only after a successful
 drop`, `the log above the trim point is every frame the log still holds`), `shells/home-trim.json` (the closed gate's
 trim round, home's commit after its drop, one definition of a control frame), `shells/own-wake.json` (`an own log's trim
@@ -615,14 +617,15 @@ e7816550d9 (the laggard's one unchecked batch per round), 1e1455a412 (home's dat
 the frames, is any value a step that moves a root or a frame leaves (an over-approximation). -/
 
 /-- `TrimLedger` after the fixes: `above()` (the bytes of the frames at or above the committed trim point `floor`,
-`committed_trim`), `reserved_bytes`, the latch `closed`, the shards whose round exemption is `spent`, the `laggard`, the
+`committed_trim`), `reserved_bytes`, the latch `closed`, whether the round's one exemption is `spent` (one flag for the
+whole gate, 54b6c07121), the `laggard`, the
 round's `control` frames, and `logFloor`, the point home's log was last dropped below. -/
 structure LGate where
   u : Nat
   above : Nat
   reserved : Nat
   closed : Bool
-  spent : List Nat
+  spent : Bool
   laggard : Option Nat
   floor : Nat
   logFloor : Nat
@@ -631,8 +634,8 @@ structure LGate where
 /-- What the gate holds: the log above the committed trim point and every reservation. -/
 def lheld (G : LGate) : Nat := G.above + G.reserved
 
-/-- `TrimLedger::exempt`: the laggard, while it has not spent the round's exemption. -/
-def lexempt (G : LGate) (s : Nat) : Bool := decide (G.laggard = some s) && decide (s ∉ G.spent)
+/-- `TrimLedger::exempt`: the laggard, while the round's one exemption is unspent, whichever shard spent it. -/
+def lexempt (G : LGate) (s : Nat) : Bool := decide (G.laggard = some s) && !G.spent
 
 /-- `TrimLedger::admission` for a batch of shard `s` (home's data batches included, 1e1455a412): `none` refused, `some e`
 admitted, `e` whether only the exemption admits it. The cap, then `admit` (open, or exempt), then the fit or an empty
@@ -659,9 +662,9 @@ inductive LLabel where
   | trimmed (p : Nat)
   deriving DecidableEq
 
-def spentAfter (e : Bool) (s : Nat) (spent : List Nat) : List Nat :=
+def spentAfter (e : Bool) (spent : Bool) : Bool :=
   match e with
-  | true => s :: spent
+  | true => true
   | false => spent
 
 def reserveLabel (e : Bool) (s b : Nat) : LLabel :=
@@ -670,17 +673,18 @@ def reserveLabel (e : Bool) (s b : Nat) : LLabel :=
   | false => .fitted
 
 /-- One code path of `TrimLedger`/`TrimGate`/`Sharded`:
-- `reserve`: `reserve_batch` (a batch only the exemption admits spends it);
+- `reserve`: `reserve_batch` (a batch only the exemption admits spends the round's one exemption, whatever its shard);
 - `land`: a data frame or batch counted (`appended`, `appended_batch`), converting its reservation, through `enter`;
 - `release`: a reservation dropped (`Reservation::drop`, `unreserve`);
 - `control`: a control frame counted (`control_appended`, through `enter`), never refused;
 - `root`: a root recorded (`rooted`, `rooted_at`): it moves the laggard and nothing the gate holds;
-- `endRound`: `begin_trim`'s `end_round` (the exemptions and the control count start again);
+- `endRound`: `begin_trim`'s `end_round` (the exemption and the control count start again; nothing else restores the
+  exemption, a failed `enforce_trim` included);
 - `dropped`: the drop of home's log below the candidate `p` succeeded, then `commit_trim(p)` forgets the frames below it;
 - `dropFailed`: the drop failed, and nothing is committed. -/
 inductive LStep (ovh mgf : Nat) : LGate → LGate → LLabel → Prop
   | reserve (G : LGate) (s b frames : Nat) (e : Bool) (adm : ladmission ovh mgf G s b frames = some e) :
-      LStep ovh mgf G { G with reserved := G.reserved + b, spent := spentAfter e s G.spent } (reserveLabel e s b)
+      LStep ovh mgf G { G with reserved := G.reserved + b, spent := spentAfter e G.spent } (reserveLabel e s b)
   | land (G : LGate) (b : Nat) (lag : Option Nat) (converts : b ≤ G.reserved) :
       LStep ovh mgf G { G with above := G.above + b, reserved := G.reserved - b,
         closed := closeAt G.u (G.above + b) G.closed, laggard := lag } .quiet
@@ -689,7 +693,7 @@ inductive LStep (ovh mgf : Nat) : LGate → LGate → LLabel → Prop
       LStep ovh mgf G { G with above := G.above + b, closed := closeAt G.u (G.above + b) G.closed, laggard := lag,
         control := G.control + 1 } (.control b)
   | root (G : LGate) (lag : Option Nat) : LStep ovh mgf G { G with laggard := lag } .quiet
-  | endRound (G : LGate) : LStep ovh mgf G { G with spent := [], control := 0 } .roundEnd
+  | endRound (G : LGate) : LStep ovh mgf G { G with spent := false, control := 0 } .roundEnd
   | dropped (G : LGate) (p kept : Nat) (lag : Option Nat) (forgets : kept ≤ G.above) :
       LStep ovh mgf G { G with above := kept, floor := max G.floor p, logFloor := max G.logFloor p,
         closed := reopenAt G.u kept G.closed, laggard := lag } (.trimmed p)
@@ -741,14 +745,14 @@ unless it is the laggard's one unchecked batch of the round. -/
 theorem home_s_data_batch_passes_the_cap_and_the_fit {ovh mgf : Nat} {G : LGate} {b frames : Nat} {e : Bool}
     (adm : ladmission ovh mgf G 0 b frames = some e) :
     frames ≤ mgf ∧ b ≤ batchCap G.u ovh frames ∧
-      (lheld G = 0 ∨ lheld G + b ≤ 2 * G.u ∨ (e = true ∧ G.laggard = some 0 ∧ 0 ∉ G.spent)) := by
+      (lheld G = 0 ∨ lheld G + b ≤ 2 * G.u ∨ (e = true ∧ G.laggard = some 0 ∧ G.spent = false)) := by
   obtain ⟨hfr, hcap, -, kinds⟩ := ladmission_cases adm
   refine ⟨hfr, hcap, ?_⟩
   rcases kinds with ⟨_, f⟩ | ⟨he, ex⟩
   · rcases f with f | f
     · exact Or.inl f
     · exact Or.inr (Or.inl f)
-  · have ex' : G.laggard = some 0 ∧ 0 ∉ G.spent := by simpa [lexempt] using ex
+  · have ex' : G.laggard = some 0 ∧ G.spent = false := by simpa [lexempt] using ex
     exact Or.inr (Or.inr ⟨he, ex'⟩)
 
 /-- `is_control_batch`: home's batch whose every frame is a control frame (`home::is_control_frame`, `isControl`)
@@ -816,7 +820,7 @@ theorem reopenAt_low {u kept a : Nat} {c : Bool} (le : kept ≤ a) (lo : c = fal
     exact h'
 
 /-- A new ledger (`TrimLedger::new`) holds the latch. -/
-theorem a_new_ledger_holds_the_latch (u : Nat) (pos : 0 < u) : LInv ⟨u, 0, 0, false, [], none, 0, 0, 0⟩ := by
+theorem a_new_ledger_holds_the_latch (u : Nat) (pos : 0 < u) : LInv ⟨u, 0, 0, false, false, none, 0, 0, 0⟩ := by
   refine ⟨fun h => by cases h, fun _ => ?_, rfl⟩
   show 0 < 2 * u
   omega
@@ -955,23 +959,23 @@ theorem a_root_frees_nothing (G : LGate) (lag : Option Nat) :
 /-- (3) A round whose flush, publish or drop failed (its end, then no commit) leaves the ledger's bytes, trim point and
 latch as they were. -/
 theorem a_failed_round_leaves_the_ledger_as_it_was (G : LGate) :
-    lheld { G with spent := [], control := 0 } = lheld G ∧ ({ G with spent := [], control := 0 } : LGate).floor = G.floor ∧
-      ({ G with spent := [], control := 0 } : LGate).closed = G.closed :=
+    lheld { G with spent := false, control := 0 } = lheld G ∧ ({ G with spent := false, control := 0 } : LGate).floor = G.floor ∧
+      ({ G with spent := false, control := 0 } : LGate).closed = G.closed :=
   ⟨rfl, rfl, rfl⟩
 
-/-! ### (1a) One unchecked batch per shard and round -/
+/-! ### (1a) One unchecked batch per round, whatever its shard -/
 
-def uncheckedOf (s : Nat) : LLabel → Nat
-  | .unchecked t _ => if t = s then 1 else 0
+def uncheckedOf : LLabel → Nat
+  | .unchecked _ _ => 1
   | _ => 0
 
-def uncheckedCount (s : Nat) : List LLabel → Nat
+def uncheckedCount : List LLabel → Nat
   | [] => 0
-  | l :: ls => uncheckedOf s l + uncheckedCount s ls
+  | l :: ls => uncheckedOf l + uncheckedCount ls
 
-theorem step_spends {ovh mgf : Nat} {G G' : LGate} {l : LLabel} (s : Nat) (st : LStep ovh mgf G G' l)
+theorem step_spends {ovh mgf : Nat} {G G' : LGate} {l : LLabel} (st : LStep ovh mgf G G' l)
     (notEnd : l ≠ .roundEnd) :
-    (s ∈ G.spent → s ∈ G'.spent) ∧ (uncheckedOf s l = 1 → s ∉ G.spent ∧ s ∈ G'.spent) ∧ uncheckedOf s l ≤ 1 := by
+    (G.spent = true → G'.spent = true) ∧ (uncheckedOf l = 1 → G.spent = false ∧ G'.spent = true) ∧ uncheckedOf l ≤ 1 := by
   cases st with
   | reserve G t b frames e adm =>
     cases e with
@@ -984,24 +988,9 @@ theorem step_spends {ovh mgf : Nat} {G G' : LGate} {l : LLabel} (s : Nat) (st : 
         rcases (ladmission_cases adm).2.2.2 with ⟨h, _⟩ | ⟨_, h⟩
         · cases h
         · exact h
-      have ex' : G.laggard = some t ∧ t ∉ G.spent := by simpa [lexempt] using ex
-      refine ⟨fun h => ?_, fun h => ?_, ?_⟩
-      · show s ∈ t :: G.spent
-        exact List.mem_cons_of_mem _ h
-      · have ts : t = s := by
-          by_cases same : t = s
-          · exact same
-          · simp [reserveLabel, uncheckedOf, same] at h
-        rw [← ts]
-        refine ⟨ex'.2, ?_⟩
-        show t ∈ t :: G.spent
-        exact List.mem_cons_self
-      · show uncheckedOf s (LLabel.unchecked t b) ≤ 1
-        by_cases same : t = s
-        · simp [uncheckedOf, same]
-        · simp [uncheckedOf, same]
-  | land G b lag converts =>
-    exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
+      have ex' : G.laggard = some t ∧ G.spent = false := by simpa [lexempt] using ex
+      exact ⟨fun _ => rfl, fun _ => ⟨ex'.2, rfl⟩, by simp [reserveLabel, uncheckedOf]⟩
+  | land G b lag converts => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
   | release G b => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
   | control G b lag => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
   | root G lag => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
@@ -1009,29 +998,33 @@ theorem step_spends {ovh mgf : Nat} {G G' : LGate} {l : LLabel} (s : Nat) (st : 
   | dropped G p kept lag forgets => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
   | dropFailed G => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
 
-/-- (1a, e7816550d9) Within a round (no `end_round`), a shard lands at most one batch the fit check would refuse, and
-none once it has spent its exemption, whatever its flush's latency. -/
-theorem a_shard_lands_at_most_one_unchecked_batch_per_round {ovh mgf : Nat} {G G' : LGate} {ls : List LLabel}
-    (s : Nat) (r : LRun ovh mgf G G' ls) :
-    (∀ l ∈ ls, l ≠ .roundEnd) → uncheckedCount s ls ≤ (if s ∈ G.spent then 0 else 1) := by
+/-- (1a, e7816550d9 and 54b6c07121) Within a round (no `end_round`), the gate lands at most one batch the fit check would
+refuse, whatever its shard and however the laggard changes (a root raised by a failed `enforce_trim` included), and none
+once the round's exemption is spent. -/
+theorem a_round_lands_at_most_one_unchecked_batch_whatever_its_shard {ovh mgf : Nat} {G G' : LGate}
+    {ls : List LLabel} (r : LRun ovh mgf G G' ls) :
+    (∀ l ∈ ls, l ≠ .roundEnd) → uncheckedCount ls ≤ (if G.spent = true then 0 else 1) := by
   induction r with
   | idle G => exact fun _ => Nat.zero_le _
   | step G G₁ G₂ l ls st r ih =>
     intro noEnd
     have rest := ih (fun k hk => noEnd k (List.mem_cons_of_mem _ hk))
-    obtain ⟨keep, once, atMost⟩ := step_spends s st (noEnd l List.mem_cons_self)
-    show uncheckedOf s l + uncheckedCount s ls ≤ (if s ∈ G.spent then 0 else 1)
-    by_cases hs : s ∈ G.spent
+    obtain ⟨keep, once, atMost⟩ := step_spends st (noEnd l List.mem_cons_self)
+    show uncheckedOf l + uncheckedCount ls ≤ (if G.spent = true then 0 else 1)
+    by_cases hs : G.spent = true
     · rw [if_pos hs]
       rw [if_pos (keep hs)] at rest
-      have notOne : uncheckedOf s l ≠ 1 := fun h => (once h).1 hs
+      have notOne : uncheckedOf l ≠ 1 := fun h => by
+        have unspent := (once h).1
+        rw [hs] at unspent
+        cases unspent
       omega
     · rw [if_neg hs]
-      by_cases one : uncheckedOf s l = 1
+      by_cases one : uncheckedOf l = 1
       · rw [if_pos (once one).2] at rest
         omega
-      · have r1 : uncheckedCount s ls ≤ 1 := by
-          by_cases h1 : s ∈ G₁.spent
+      · have r1 : uncheckedCount ls ≤ 1 := by
+          by_cases h1 : G₁.spent = true
           · rw [if_pos h1] at rest
             omega
           · rw [if_neg h1] at rest
@@ -1143,42 +1136,41 @@ def ctlCount : List LLabel → Nat
   | [] => 0
   | l :: ls => ctlOf l + ctlCount ls
 
-theorem lbytes_within (cf mb s : Nat) : ∀ (ls : List LLabel),
-    (∀ l ∈ ls, ∀ b, l = .control b → b ≤ cf) → (∀ l ∈ ls, ∀ t b, l = .unchecked t b → t = s ∧ b ≤ mb) →
-      lbytes ls ≤ ctlCount ls * cf + uncheckedCount s ls * mb
+theorem lbytes_within (cf mb : Nat) : ∀ (ls : List LLabel),
+    (∀ l ∈ ls, ∀ b, l = .control b → b ≤ cf) → (∀ l ∈ ls, ∀ t b, l = .unchecked t b → b ≤ mb) →
+      lbytes ls ≤ ctlCount ls * cf + uncheckedCount ls * mb
   | [], _, _ => Nat.zero_le _
   | l :: ls, hc, hu => by
-    have rest := lbytes_within cf mb s ls (fun k hk => hc k (List.mem_cons_of_mem _ hk))
+    have rest := lbytes_within cf mb ls (fun k hk => hc k (List.mem_cons_of_mem _ hk))
       (fun k hk => hu k (List.mem_cons_of_mem _ hk))
-    have headBound : l.bytes ≤ ctlOf l * cf + uncheckedOf s l * mb := by
+    have headBound : l.bytes ≤ ctlOf l * cf + uncheckedOf l * mb := by
       cases l with
       | quiet => simp [LLabel.bytes]
       | fitted => simp [LLabel.bytes]
       | unchecked t b =>
-        obtain ⟨ts, hb⟩ := hu _ List.mem_cons_self t b rfl
-        simp [LLabel.bytes, ctlOf, uncheckedOf, ts, hb]
+        have hb := hu _ List.mem_cons_self t b rfl
+        simp [LLabel.bytes, ctlOf, uncheckedOf, hb]
       | control b =>
         have hb := hc _ List.mem_cons_self b rfl
         simp [LLabel.bytes, ctlOf, uncheckedOf, hb]
       | roundEnd => simp [LLabel.bytes]
       | trimmed p => simp [LLabel.bytes]
-    show l.bytes + lbytes ls ≤ (ctlOf l + ctlCount ls) * cf + (uncheckedOf s l + uncheckedCount s ls) * mb
+    show l.bytes + lbytes ls ≤ (ctlOf l + ctlCount ls) * cf + (uncheckedOf l + uncheckedCount ls) * mb
     rw [Nat.add_mul, Nat.add_mul]
     omega
 
 /-- The full bound, the three run premises discharged: a round (no `end_round` inside it) that opens with the gate open
 (by the latch, the log above the committed trim point is then under `2U`, 58eb0287a0) and its writers at rest (no
 reservation), whose control frames number at most `CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES` each within
-`CONTROL_FRAME_BYTES_MAX`, and whose unchecked batches are one shard's (the laggard's, see the question under the task),
-ends with the log above the committed trim point within `2U + control_allowance_bytes + 2 × max_batch_bytes`: one batch
-for a fitting batch or one over an empty log, and the laggard's one unchecked batch (e7816550d9). Home's data batches
+`CONTROL_FRAME_BYTES_MAX`, ends with the log above the committed trim point within `2U + control_allowance_bytes + 2 × max_batch_bytes`: one batch
+for a fitting batch or one over an empty log, and the round's one unchecked batch, whatever its shard (e7816550d9,
+54b6c07121). Home's data batches
 are batches like any shard's (1e1455a412), and an admission inside the round reads the committed trim point
 (6d8fe3b63b). -/
-theorem the_log_above_the_committed_trim_point_stays_within_the_full_bound {ovh mgf cpr largest s : Nat}
+theorem the_log_above_the_committed_trim_point_stays_within_the_full_bound {ovh mgf cpr largest : Nat}
     {G G' : LGate} {ls : List LLabel} (r : LRun ovh mgf G G' ls) (inv : LInv G) (opens : G.closed = false)
     (atRest : G.reserved = 0) (noEnd : ∀ l ∈ ls, l ≠ .roundEnd) (controls : ctlCount ls ≤ cpr + mgf)
-    (controlSize : ∀ l ∈ ls, ∀ b, l = .control b → b ≤ largest)
-    (oneLaggard : ∀ l ∈ ls, ∀ t b, l = .unchecked t b → t = s) :
+    (controlSize : ∀ l ∈ ls, ∀ b, l = .control b → b ≤ largest) :
     G'.above ≤ lheld G' ∧
       lheld G' ≤ 2 * G.u + controlAllowance cpr mgf largest (maxBatch G.u ovh mgf) + 2 * maxBatch G.u ovh mgf := by
   have below : lheld G ≤ 2 * G.u + maxBatch G.u ovh mgf := by
@@ -1189,14 +1181,14 @@ theorem the_log_above_the_committed_trim_point_stays_within_the_full_bound {ovh 
     show max (2 * G.u) (maxBatch G.u ovh mgf) ≤ 2 * G.u + maxBatch G.u ovh mgf
     exact Nat.max_le.mpr ⟨Nat.le_add_right _ _, Nat.le_add_left _ _⟩
   obtain ⟨u', h', labs⟩ := a_live_run_grows_only_by_its_unchecked_batches_and_control_frames r _ hM below
-  have within := lbytes_within (controlFrameBytesMax largest (maxBatch G.u ovh mgf)) (maxBatch G.u ovh mgf) s ls
+  have within := lbytes_within (controlFrameBytesMax largest (maxBatch G.u ovh mgf)) (maxBatch G.u ovh mgf) ls
     (fun l hl b e => Nat.le_trans (controlSize l hl b e) (Nat.le_max_left _ _))
-    (fun l hl t b e => ⟨oneLaggard l hl t b e, labs l hl t b e⟩)
-  have once := a_shard_lands_at_most_one_unchecked_batch_per_round s r noEnd
-  have once' : uncheckedCount s ls ≤ 1 := Nat.le_trans once (by split <;> omega)
+    (fun l hl t b e => labs l hl t b e)
+  have once := a_round_lands_at_most_one_unchecked_batch_whatever_its_shard r noEnd
+  have once' : uncheckedCount ls ≤ 1 := Nat.le_trans once (by split <;> omega)
   have c1 : ctlCount ls * controlFrameBytesMax largest (maxBatch G.u ovh mgf) ≤
       (cpr + mgf) * controlFrameBytesMax largest (maxBatch G.u ovh mgf) := Nat.mul_le_mul controls (Nat.le_refl _)
-  have c2 : uncheckedCount s ls * maxBatch G.u ovh mgf ≤ 1 * maxBatch G.u ovh mgf :=
+  have c2 : uncheckedCount ls * maxBatch G.u ovh mgf ≤ 1 * maxBatch G.u ovh mgf :=
     Nat.mul_le_mul once' (Nat.le_refl _)
   refine ⟨Nat.le_add_right _ _, ?_⟩
   show lheld G' ≤ 2 * G.u + (cpr + mgf) * controlFrameBytesMax largest (maxBatch G.u ovh mgf) +
@@ -1277,7 +1269,7 @@ theorem a_closed_own_gate_asks_its_shard_s_flush (gateDue : Bool) {G : LGate} (c
 namespace LiveControls
 
 /-- `U` = 10, 19 above the committed trim point, shard 1 the laggard having spent its exemption. -/
-def spentLaggard : LGate := ⟨10, 19, 0, false, [1], some 1, 0, 0, 0⟩
+def spentLaggard : LGate := ⟨10, 19, 0, false, true, some 1, 0, 0, 0⟩
 
 /-- Mutation (before e7816550d9; "the exemption without its spent test"): the laggard is exempt on every batch. -/
 def lexemptUnspent (G : LGate) (s : Nat) : Bool := decide (G.laggard = some s)
@@ -1293,12 +1285,32 @@ theorem an_exemption_never_spent_lands_a_second_unchecked_batch :
     ladmissionUnspent 1 2 spentLaggard 1 5 1 = some true ∧ ladmission 1 2 spentLaggard 1 5 1 = none := by
   decide
 
+/-- Mutation (before 54b6c07121; the shell's "key the exemption per shard"): the exemption is spent per shard, `spentBy`
+the shards that spent it. Shard 1 spent the round's exemption, a failed `enforce_trim` raised its root, and shard 2 is
+the laggard now: keyed per shard, shard 2 lands a second unchecked batch in the round; gate-wide, it is refused. -/
+def lexemptPerShard (spentBy : List Nat) (G : LGate) (s : Nat) : Bool :=
+  decide (G.laggard = some s) && decide (s ∉ spentBy)
+
+def ladmissionPerShard (spentBy : List Nat) (ovh mgf : Nat) (G : LGate) (s b frames : Nat) : Option Bool :=
+  if mgf < frames ∨ batchCap G.u ovh frames < b then none
+  else if G.closed = true ∧ lexemptPerShard spentBy G s = false then none
+  else if lheld G = 0 ∨ lheld G + b ≤ 2 * G.u then some false
+  else if lexemptPerShard spentBy G s = true then some true
+  else none
+
+/-- `U` = 10, 19 above the committed trim point, the round's exemption spent by shard 1, shard 2 the laggard now. -/
+def laggardMoved : LGate := ⟨10, 19, 0, false, true, some 2, 0, 0, 0⟩
+
+theorem keying_the_exemption_per_shard_lands_a_second_unchecked_batch_in_the_round :
+    ladmissionPerShard [1] 1 2 laggardMoved 2 5 1 = some true ∧ ladmission 1 2 laggardMoved 2 5 1 = none := by
+  decide
+
 /-- Mutation (before 1e1455a412): home's data batches skip the cap and the fit. -/
 def ladmissionHomeFree (ovh mgf : Nat) (G : LGate) (s b frames : Nat) : Option Bool :=
   if s = 0 then some false else ladmission ovh mgf G s b frames
 
 /-- `U` = 10, 19 above the trim point, shard 1 the laggard; home's batch of 40 bytes in two frames. -/
-def openNearFull : LGate := ⟨10, 19, 0, false, [], some 1, 0, 0, 0⟩
+def openNearFull : LGate := ⟨10, 19, 0, false, false, some 1, 0, 0, 0⟩
 
 theorem a_home_batch_skipping_the_cap_and_the_fit_passes_2u :
     ladmissionHomeFree 1 2 openNearFull 0 40 2 = some false ∧ ladmission 1 2 openNearFull 0 40 2 = none ∧
@@ -1306,7 +1318,7 @@ theorem a_home_batch_skipping_the_cap_and_the_fit_passes_2u :
   decide
 
 /-- `U` = 10, 25 above the committed trim point, the gate closed, shard 1 the laggard. -/
-def overFull : LGate := ⟨10, 25, 0, true, [], some 1, 0, 0, 0⟩
+def overFull : LGate := ⟨10, 25, 0, true, false, some 1, 0, 0, 0⟩
 
 /-- Mutation (before 58eb0287a0 and 6d8fe3b63b; "the gate reads the derived log size", "reopens on a root"): the gate
 reads the log above the roots' candidate trim point (5 bytes) and is open, though 25 bytes lie above the committed
@@ -1330,7 +1342,7 @@ theorem a_closed_gate_asking_no_round_never_reopens :
 /-- Mutation (before 6d8fe3b63b; "advance before the drop"): the round's begin commits the candidate, and the drop then
 fails: the ledger's trim point passes the log's, the gate reopens, and the frames the log still holds are forgotten. -/
 def beginCommits (G : LGate) (p kept : Nat) : LGate :=
-  { G with spent := [], control := 0, above := kept, floor := max G.floor p, closed := reopenAt G.u kept G.closed }
+  { G with spent := false, control := 0, above := kept, floor := max G.floor p, closed := reopenAt G.u kept G.closed }
 
 theorem committing_before_the_drop_hides_frames_the_log_still_holds :
     (beginCommits overFull 8 5).floor = 8 ∧ (beginCommits overFull 8 5).logFloor = 0 ∧
