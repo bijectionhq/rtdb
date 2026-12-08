@@ -12,6 +12,8 @@ use rtdb_cell::records::LEDGER_CLASS;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_cell::lifecycle_directory::{Caller, CellLifecycle, Pool, serve::request_fingerprint};
+use rtdb_effects::WallClock;
+use rtdb_trust::{access::AccessVerb, trust_roots::AdmittedCapability};
 
 use crate::protocol::{LifecycleBackend, Outcome as Reply, SuspensionRead, anomaly_refusal};
 use crate::protocol::proto::{self, Empty};
@@ -154,99 +156,138 @@ impl Request {
     }
 }
 
+/// What admitted a lifecycle caller.
+enum LifecycleAuthority {
+    /// A named account: every verb, as the pool's grants decide.
+    Account,
+    /// A chain under the pool's assignment root with pool coverage: Recover admits Create, Fork and Restore, and Shape
+    /// admits Fork and the terminal seal that splits a range. Every other verb is refused.
+    Assigned { capability: AdmittedCapability, wall: Arc<dyn WallClock> },
+}
+
+impl LifecycleAuthority {
+    fn admit(&self, verb: Verb) -> Reply<()> {
+        let Self::Assigned { capability, wall } = self else { return Ok(()) };
+        let needed = match verb {
+            Verb::Create => AccessVerb::Create,
+            Verb::Fork | Verb::DiscardFork | Verb::Attach => AccessVerb::Fork,
+            Verb::Restore => AccessVerb::Restore,
+            Verb::SealTerminal => AccessVerb::Split,
+            Verb::Drop | Verb::BindSource | Verb::UnbindSource | Verb::Suspend | Verb::ReadSuspension | Verb::Resume
+            | Verb::DeleteDeployment => return Err(Reason::Forbidden(Empty {})),
+        };
+        match capability.admits_lifecycle(needed, wall.now()) {
+            Ok(true) => Ok(()),
+            Ok(false) | Err(_) => Err(Reason::Forbidden(Empty {})),
+        }
+    }
+}
+
+/// The principal an assigned chain's lifecycle requests and retry keys are recorded under: its subject key.
+fn assigned_principal(capability: &AdmittedCapability) -> String {
+    let key: String = capability.subject_key().iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("assigned:{key}")
+}
+
 struct BoundLifecycle {
     api: Arc<LifecycleApi>,
     caller: Caller,
     principal: String,
+    authority: LifecycleAuthority,
 }
 
 impl BoundLifecycle {
-    fn new(api: Arc<LifecycleApi>, caller: Caller, principal: String) -> Self {
-        Self { api, caller, principal }
+    fn new(api: Arc<LifecycleApi>, caller: Caller, principal: String, authority: LifecycleAuthority) -> Self {
+        Self { api, caller, principal, authority }
+    }
+
+    async fn run(&self, request: Request) -> Reply<Done> {
+        self.authority.admit(request.verb())?;
+        self.api.dispatch(&self.caller, &self.principal, request).await
     }
 }
 
 #[async_trait::async_trait]
 impl LifecycleBackend for BoundLifecycle {
     async fn create(&self, request: proto::CreateRequest) -> Reply<proto::Created> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::Create(request)).await? {
+        match self.run(Request::Create(request)).await? {
             Done::Created(created) => Ok(created),
             _ => Err(unavailable()),
         }
     }
 
     async fn drop_database(&self, request: proto::DropRequest) -> Reply<proto::Dropped> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::Drop(request)).await? {
+        match self.run(Request::Drop(request)).await? {
             Done::Dropped(dropped) => Ok(dropped),
             _ => Err(unavailable()),
         }
     }
 
     async fn fork(&self, request: proto::ForkRequest) -> Reply<proto::Forked> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::Fork(request)).await? {
+        match self.run(Request::Fork(request)).await? {
             Done::Forked(forked) => Ok(forked),
             _ => Err(unavailable()),
         }
     }
 
     async fn discard_fork(&self, request: proto::ForkRequest) -> Reply<proto::ForkDiscarded> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::DiscardFork(request)).await? {
+        match self.run(Request::DiscardFork(request)).await? {
             Done::ForkDiscarded(discarded) => Ok(discarded),
             _ => Err(unavailable()),
         }
     }
 
     async fn attach(&self, request: proto::AttachRequest) -> Reply<proto::Created> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::Attach(request)).await? {
+        match self.run(Request::Attach(request)).await? {
             Done::Created(created) => Ok(created),
             _ => Err(unavailable()),
         }
     }
 
     async fn restore(&self, request: proto::RestoreRequest) -> Reply<proto::RestoreDone> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::Restore(request)).await? {
+        match self.run(Request::Restore(request)).await? {
             Done::Restored(done) => Ok(done),
             _ => Err(unavailable()),
         }
     }
 
     async fn bind_source(&self, request: proto::BindSourceRequest) -> Reply<proto::SourceBound> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::BindSource(request)).await? {
+        match self.run(Request::BindSource(request)).await? {
             Done::SourceBound(bound) => Ok(bound),
             _ => Err(unavailable()),
         }
     }
 
     async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Reply<proto::SourceUnbound> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::UnbindSource(request)).await? {
+        match self.run(Request::UnbindSource(request)).await? {
             Done::SourceUnbound(unbound) => Ok(unbound),
             _ => Err(unavailable()),
         }
     }
 
     async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::SealTerminal(request)).await? {
+        match self.run(Request::SealTerminal(request)).await? {
             Done::TerminalSealed(sealed) => Ok(sealed),
             _ => Err(unavailable()),
         }
     }
 
     async fn suspend(&self, request: proto::SuspendRequest) -> Reply<proto::SuspensionReceipt> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::Suspend(request)).await? {
+        match self.run(Request::Suspend(request)).await? {
             Done::Suspended(receipt) => Ok(receipt),
             _ => Err(unavailable()),
         }
     }
 
     async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Reply<SuspensionRead> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::ReadSuspension(request)).await? {
+        match self.run(Request::ReadSuspension(request)).await? {
             Done::SuspensionRead(read) => Ok(read),
             _ => Err(unavailable()),
         }
     }
 
     async fn resume(&self, request: proto::ResumeRequest) -> Reply<proto::ResumptionReceipt> {
-        match self.api.dispatch(&self.caller, &self.principal, Request::Resume(request)).await? {
+        match self.run(Request::Resume(request)).await? {
             Done::Resumed(receipt) => Ok(receipt),
             _ => Err(unavailable()),
         }
@@ -257,11 +298,12 @@ impl LifecycleBackend for BoundLifecycle {
 pub struct PoolLifecycle {
     api: Arc<LifecycleApi>,
     pool: Pool,
+    wall: Arc<dyn WallClock>,
 }
 
 impl PoolLifecycle {
-    pub fn new(cell: Arc<CellLifecycle>, pool: Pool) -> Self {
-        Self { api: LifecycleApi::new(cell), pool }
+    pub fn new(cell: Arc<CellLifecycle>, pool: Pool, wall: Arc<dyn WallClock>) -> Self {
+        Self { api: LifecycleApi::new(cell), pool, wall }
     }
 }
 
@@ -273,9 +315,18 @@ impl std::fmt::Debug for PoolLifecycle {
 
 impl crate::AdapterLifecycleRoute for PoolLifecycle {
     fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
-        let user = principal.user_id().filter(|user| !user.is_empty())?;
         let caller = Caller::Pool(self.pool.clone());
-        Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, user.to_owned())))
+        // An assigned chain admits only the lifecycle verbs its access does, whoever bears it.
+        if let Some(capability) = principal.capability().filter(|capability| capability.access().is_some()) {
+            if capability.pool().as_str() != self.pool.as_str() {
+                return None;
+            }
+            let name = assigned_principal(capability);
+            let authority = LifecycleAuthority::Assigned { capability: capability.clone(), wall: Arc::clone(&self.wall) };
+            return Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, name, authority)));
+        }
+        let user = principal.user_id().filter(|user| !user.is_empty())?;
+        Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, user.to_owned(), LifecycleAuthority::Account)))
     }
 }
 

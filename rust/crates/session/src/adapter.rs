@@ -38,6 +38,9 @@ pub trait Adapter: AdapterReader {
 pub trait AdapterAttachment: Send + Sync + 'static {
     fn database_id(&self) -> [u8; 16];
     fn adapter(&self) -> &dyn Adapter;
+    /// The database's immutable birth feed key, when this attachment knows it.
+    /// A capability whose coverage is feed-key ranges admits the database only when the ranges contain it.
+    fn feed_key(&self) -> Option<&[u8]>;
 }
 
 /// A catalog attachment that serves adapter erases and feed holds.

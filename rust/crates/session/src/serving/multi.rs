@@ -732,6 +732,7 @@ impl AdapterReader for Attachment {
 impl crate::AdapterAttachment for Attachment {
     fn database_id(&self) -> [u8; 16] { self.database_id }
     fn adapter(&self) -> &dyn Adapter { self }
+    fn feed_key(&self) -> Option<&[u8]> { self.capability_scope.as_ref().map(|(_, key)| key.as_slice()) }
 }
 
 #[async_trait]

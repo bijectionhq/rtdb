@@ -345,10 +345,9 @@ impl PoolWatch {
         Box::pin(async move {
             let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
             let target_ranges = key_ranges(&ranges)?;
-            let target = database.map_or(AccessTarget::Feed(&target_ranges), |db| AccessTarget::Database {
+            let target = database.map_or(AccessTarget::Feed(&target_ranges), |db| AccessTarget::FeedOf {
                 id: *db.as_bytes(),
                 birth_key: &ranges[0].start,
-                labels: &LabelCoverage::All,
             });
             let capability = self.admit(node, principal, &request.pool, target)?;
             let feed = node
@@ -431,11 +430,7 @@ impl PoolWatch {
         }
         let now = self.wall.now();
         let db_id = change.db.db.0.to_be_bytes();
-        let target = AccessTarget::Database {
-            id: db_id,
-            birth_key: &change.feed_key,
-            labels: &LabelCoverage::All,
-        };
+        let target = AccessTarget::FeedOf { id: db_id, birth_key: &change.feed_key };
         if !capability
             .rights_on(target, now)
             .map_err(|error| refusal(&error))?

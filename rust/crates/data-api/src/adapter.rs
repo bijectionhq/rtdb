@@ -946,9 +946,15 @@ impl AdapterCall<()> {
                     "The capability does not grant the required right",
                 ));
             }
-            if let Coverage::Database { id, .. } = capability.coverage()
-                && *id != database.database_id()
-            {
+            // A feed-key interval binds to the database the request names: its birth feed key must lie inside it.
+            let covered = match capability.coverage() {
+                Coverage::Pool => true,
+                Coverage::Database { id, .. } => *id == database.database_id(),
+                Coverage::KeyRanges { ranges } => {
+                    database.feed_key().is_some_and(|key| ranges.iter().any(|range| range.contains(key)))
+                }
+            };
+            if !covered {
                 return Err(Anomaly::new(
                     rtdb_value::error::AnomalyCategory::Forbidden,
                     "rtdb.auth/capability",
@@ -1747,6 +1753,7 @@ mod tests {
     impl AdapterAttachment for Scoped {
         fn database_id(&self) -> [u8; 16] { [9; 16] }
         fn adapter(&self) -> &dyn Adapter { self }
+        fn feed_key(&self) -> Option<&[u8]> { Some(&[9; 16]) }
     }
 
     async fn call<A>(database: A) -> AdapterCall<A> {

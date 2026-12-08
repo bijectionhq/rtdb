@@ -92,6 +92,10 @@ impl crate::AdapterAttachment for Database {
     fn adapter(&self) -> &dyn crate::Adapter {
         self.serving()
     }
+
+    fn feed_key(&self) -> Option<&[u8]> {
+        crate::AdapterAttachment::feed_key(self.serving())
+    }
 }
 
 impl crate::AdapterLifecycleAttachment for Database {

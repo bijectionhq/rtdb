@@ -362,6 +362,14 @@ impl Residency {
         Ok(db_id)
     }
 
+    /// The birth feed key of `db_id`, which a feed-key capability must cover to reach it.
+    pub async fn adapter_feed_key(&self, db_id: DatabaseId) -> Result<Vec<u8>> {
+        let db = Db(db_id.uuid());
+        let named = self.cell.registers().control_records().named(self.cell.cell(), db).await?
+            .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
+        Ok(rtdb_log::feed_key::at_birth(&named.value.feed_key, db_id.uuid()))
+    }
+
     pub async fn adapter_reader(&self, db_id: DatabaseId) -> Result<DatabaseHandle> {
         self.cell.open_adapter_reader(self.databases.as_ref(), db_id).await
     }

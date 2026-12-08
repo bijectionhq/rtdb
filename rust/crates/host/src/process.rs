@@ -249,7 +249,11 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
     async fn reader(&self, name: &str, principal: &rtdb_auth::Principal) -> Result<Arc<dyn rtdb_session::AdapterAttachment>> {
         let agent = self.agent()?;
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
-        Ok(Arc::new(rtdb_session::serving::Attachment::new(agent.residency().adapter_reader(db_id).await?, Arc::clone(&self.memory))))
+        let feed_key = agent.residency().adapter_feed_key(db_id).await?;
+        Ok(Arc::new(
+            rtdb_session::serving::Attachment::new(agent.residency().adapter_reader(db_id).await?, Arc::clone(&self.memory))
+                .with_capability_scope(self.pool.clone(), feed_key),
+        ))
     }
 
     async fn writer(
@@ -355,7 +359,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         },
         Arc::clone(effects.wall()),
     ));
-    let lifecycle = Arc::new(PoolLifecycle::new(Arc::clone(&cell_lifecycle), pool.clone()));
+    let lifecycle = Arc::new(PoolLifecycle::new(Arc::clone(&cell_lifecycle), pool.clone(), Arc::clone(effects.wall())));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     settings.configuration = settings.configuration.with_adapter_handoff(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
         &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
