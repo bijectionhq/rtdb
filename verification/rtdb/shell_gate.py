@@ -2373,7 +2373,9 @@ class ShellTests(unittest.TestCase):
             ("submit deduplicates genesis only for covering seals",
              ".filter(|sealed| sealed.kind() == proto::SealKind::Covering)", ""),
             ("a fresh erase faults rather than replying without evidence",
-             "if fresh && seal == EraseSeal::Unavailable {", "if false {"),
+             "if !receipt.replayed && seal.is_none() {", "if false {"),
+            ("an erase retries from its kept seal and returns the winning bytes",
+             "if at < self.database.state().log_floor", "if false"),
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
              "self.keep_parked_exact(db, head.version.0, seal).await?;", ""),
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
@@ -2942,9 +2944,6 @@ class ShellTests(unittest.TestCase):
             ("the writer decides submitted erasure requests through apply_erasure",
              "database.writes().apply_erasure(&request).await",
              "database.writes().apply_erasure(other).await"),
-            ("the adapter erasure runs outside the writer actor over its WriterHandle",
-             "AdapterErase { target: writer, site }.erase_rows(request).await",
-             "AdapterErase { target: other, site }.erase_rows(request).await"),
         ):
             self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
 
@@ -3218,10 +3217,19 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_adapter_retry_cannot_ignore_a_recorded_frame(self):
-        frame = "if self.recorded_frame(key).await?.is_some() { return Ok(false); }"
+        law = "a recorded retry denies a frame and needs a clear scan from its stored attempt"
+        expired = "judge_step::ReceiptStep::KeyExpired => return Err(Refusal::KeyExpired),"
         self.check_rejected_replacements(
-            "adapter-erase", "a recorded retry denies a frame and needs a clear scan from its stored attempt",
-            frame, ("",),
+            "adapter-erase", law, expired, ("judge_step::ReceiptStep::KeyExpired => {}",),
+        )
+        redacted = "judge_step::ReceiptState::Redacted { position: position.0 }"
+        self.check_rejected_replacements(
+            "adapter-erase", law, redacted, ("judge_step::ReceiptState::Absent",),
+        )
+        self.check_rejected_replacements(
+            "adapter-erase", "the receipt-missing path checks the retry and records the attempt before transacting",
+            "retry_key: submit.retry_key.clone(),\n            fingerprint,\n            outcome,",
+            ("retry_key: Vec::new(),\n            fingerprint,\n            outcome,",),
         )
 
     def test_fold_meta_witness_expires_pins_at_the_new_bound(self):
@@ -3754,10 +3762,6 @@ class ShellTests(unittest.TestCase):
             ("return Ok(ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::new() }); //",),
         )
         self.check_rejected_replacements(
-            shell, "an empty predicate skips the transaction only without a child",
-            "if scope_only && !self.has_fork_child().await? {", ("if scope_only {",),
-        )
-        self.check_rejected_replacements(
             shell, "typed endpoints must have the same variant",
             "if end.is_some_and(|end| std::mem::discriminant(start) != std::mem::discriminant(end)) {",
             ("if false {",),
@@ -3785,10 +3789,6 @@ class ShellTests(unittest.TestCase):
             shell, "delivery judges the recorded deadline on a fresh keeper lower bound",
             "let deadline = missed.deadline(|position| Ok(bounds[&position]))?;",
             ("let deadline = Timestamp(i64::MAX);",),
-        )
-        self.check_rejected_replacements(
-            shell, "the receipt returns the bound from its ledger entry", "inflight: entry.inflight()?.duration(),",
-            ("inflight: self.site.erase_inflight.duration(),",),
         )
         self.check_rejected_replacements(
             shell, "an IID masked only through an earlier admission still misses the next one",

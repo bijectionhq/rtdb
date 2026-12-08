@@ -1177,8 +1177,8 @@ message EraseStatusRequest {
 }
 
 // One place an erased value's bytes can sit. Store surfaces are the copies
-// RTDB and Bijection operate; outside surfaces lie beyond them and are only
-// ever forwarded.
+// the store and its operator manage; outside surfaces lie beyond them and are
+// only ever forwarded.
 enum PurgeSurface {
   PURGE_SURFACE_UNSPECIFIED = 0;
   // Table and index files at every level, historical ones included.

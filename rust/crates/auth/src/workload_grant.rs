@@ -1,7 +1,7 @@
 //! The managed provisioning grant an OIDC issuer serves as the UserInfo claim [`WORKLOAD_GRANT_CLAIM`].
 //!
 //! A version [`WORKLOAD_GRANT_VERSION`] grant names one audience, database, pool, writer epoch, operation set and
-//! exclusive expiry, and the typed tables (`schema.name`) its holder may read and write.
+//! exclusive expiry, and the typed tables (`schema.name`) its principal may read and write.
 //! The principal it admits is served only by the typed data surface: a read or a change poll of a read table and a
 //! submission whose writes, definitions and drops name only write tables.
 //! Any other version, a field this module does not name, or fields that disagree are refused.

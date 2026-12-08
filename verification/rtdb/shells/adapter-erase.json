@@ -2,12 +2,11 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/adapter_erase.rs"
+        "rust/crates/tx/src/adapter.rs"
       ],
       "require": {
-        "the adapter erasure runs outside the writer actor over its WriterHandle": "pub\\s+async\\s+fn\\s+erase_rows\\(writer:\\s*&WriterHandle,\\s*request:\\s*EraseRows\\)\\s*->\\s*Result<ErasedRows>\\s*\\{\\s*let\\s+site\\s*=\\s*writer\\.erase_site\\(\\)\\.await\\?;\\s*AdapterErase\\s*\\{\\s*target:\\s*writer,\\s*site\\s*\\}\\.erase_rows\\(request\\)\\.await\\s*\\}",
-        "a recorded retry denies a frame and needs a clear scan from its stored attempt": "async fn never_committed\\(&mut self, key: &\\[u8\\]\\) -> Result<bool> \\{\\s*if self\\.recorded_frame\\(key\\)\\.await\\?\\.is_some\\(\\) \\{ return Ok\\(false\\); \\}\\s*let Some\\(from\\) = super::erase_progress::attempt\\(self\\.site\\.store\\.as_ref\\(\\), &self\\.site\\.domain, self\\.site\\.database, key\\)\\.await\\?\\s*else \\{ return Ok\\(true\\) \\};\\s*Ok\\(self\\.target\\.committed_since\\(key, from\\)\\.await\\? == Some\\(false\\)\\)",
-        "the receipt-missing path checks the retry and records the attempt before transacting": "None => \\{\\s*if !self\\.never_committed\\(&key\\)\\.await\\? \\{[^}]*KEY_EXPIRED[^}]*\\}\\s*self\\.record_attempt\\(&key\\)\\.await\\?;(?s:.*?)self\\.target\\.submit_erasure\\(erasure\\)"
+        "a recorded retry denies a frame and needs a clear scan from its stored attempt": "let\\s+receipt_state\\s*=\\s*match\\s+view\\.receipt\\(&principal,\\s*&submit\\.retry_key\\)\\?\\s*\\{\\s*None\\s*=>\\s*judge_step::ReceiptState::Absent,\\s*Some\\(RetainedReceipt::Redacted\\s*\\{\\s*position\\s*\\}\\)\\s*=>\\s*\\{\\s*judge_step::ReceiptState::Redacted\\s*\\{\\s*position:\\s*position\\.0\\s*\\}\\s*\\}\\s*Some\\(RetainedReceipt::Expired\\)\\s*=>\\s*judge_step::ReceiptState::Expired,\\s*Some\\(RetainedReceipt::Comparable\\s*\\{\\s*fingerprint:\\s*original,\\s*recorded,\\s*\\}\\)\\s*=>\\s*judge_step::ReceiptState::Comparable\\s*\\{\\s*fingerprint_matches:\\s*original\\s*==\\s*fingerprint\\(submit\\)\\?,\\s*recorded,\\s*\\},\\s*\\};\\s*match\\s+judge_step::decide_receipt\\(receipt_state\\)\\s*\\{\\s*judge_step::ReceiptStep::Proceed\\s*=>\\s*\\{\\}\\s*judge_step::ReceiptStep::Replay\\(recorded\\)\\s*=>\\s*return\\s+Ok\\(Resolution::Replay\\(recorded\\)\\),\\s*judge_step::ReceiptStep::RetryUnverifiable\\s*\\{\\s*position\\s*\\}\\s*=>\\s*\\{\\s*return\\s+Err\\(Refusal::RetryUnverifiable\\s*\\{\\s*position:\\s*Version\\(position\\),\\s*\\}\\);\\s*\\}\\s*judge_step::ReceiptStep::KeyExpired\\s*=>\\s*return\\s+Err\\(Refusal::KeyExpired\\),\\s*judge_step::ReceiptStep::KeyConflict\\s*=>\\s*return\\s+Err\\(Refusal::KeyConflict\\),\\s*\\}",
+        "the receipt-missing path checks the retry and records the attempt before transacting": "(?s)match\\s+judge_step::decide_receipt\\(receipt_state\\)\\s*\\{.*?\\}\\s*let\\s+position\\s*=\\s*judge_step::next_position\\(.*?let\\s+time\\s*=\\s*assign_time\\(previous\\)\\?;.*?let\\s+outcome\\s*=\\s*materialize\\(.*?Ok\\(Resolution::Append\\(PreparedBatch\\s*\\{.*?retry_key:\\s*submit\\.retry_key\\.clone\\(\\),\\s*fingerprint,\\s*outcome,"
       }
     },
     {
@@ -28,14 +27,6 @@
       "require": {
         "the adapter routes erasure under the selected writer lock": "async\\s+fn\\s+adapter_submit\\([^)]*\\)\\s*->\\s*Result<\\(rtdb_tx::adapter_request::AdapterReceipt,\\s*Option<rtdb_log::writer_seal::WriterSeal>\\)>\\s*\\{\\s*self\\.serve\\(async\\s*\\{\\s*cancellation\\.run_until_cancelled\\(self\\.handle\\.adapter_submit\\(epoch,\\s*principal,\\s*submit,\\s*seal,\\s*grant_expiry\\)\\)",
         "the adapter answers erase status under the selected writer lock": "async\\s+fn\\s+erase_status\\(&self,\\s*position:\\s*u64,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<rtdb_cell::ErasureState>\\s*\\{\\s*self\\.serve\\(async\\s*\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/database_handle/adapter.rs"
-      ],
-      "require": {
-        "the cell runs adapter erasure outside the actor over its writer handle": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*super::adapter_erase::erase_rows\\(&self\\.writes, request\\)\\.await"
       }
     },
     {

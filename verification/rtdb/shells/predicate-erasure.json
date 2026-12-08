@@ -59,16 +59,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/adapter_erase.rs"
-      ],
-      "require": {
-        "an empty predicate skips the transaction only without a child": "if\\s+scope_only\\s+\\&\\&\\s+!self\\.has_fork_child\\(\\)\\.await\\?\\s+\\{",
-        "the scope-only transaction uses the scope effect": "_\\s+if\\s+scope_only\\s+=>\\s+ErasureRequest::scope\\(key\\.clone\\(\\),\\s+table,\\s+Some\\(permit_digest\\),\\s+true\\),",
-        "the receipt returns the bound from its ledger entry": "scope:\\s+entry\\.scope\\(\\),\\s+inflight:\\s+entry\\.inflight\\(\\)\\?\\.duration\\(\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/multi/erase_predicate.rs"
       ],
       "require": {

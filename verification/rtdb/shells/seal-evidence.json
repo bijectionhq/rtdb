@@ -111,19 +111,12 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/erase_progress.rs"
+        "rust/crates/writer/src/multi/adapter_submit.rs",
+        "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "an erase seal is create only and preserves a racing winner": "put_unit\\(sealing,\\s+seal_key\\(domain,\\s+issuer,\\s+key\\)\\?,\\s+seal\\)\\.await\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\|\\s+Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/database_handle/adapter_erase.rs"
-      ],
-      "require": {
-        "a fresh erase faults rather than replying without evidence": "if\\s+fresh\\s+\\&\\&\\s+seal\\s+==\\s+EraseSeal::Unavailable\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb\\.adapter/erase\\-unsealed\",",
-        "an erase retries from its kept seal and returns the winning bytes": "if\\s+let\\s+Some\\(kept\\)\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+rtdb_log::writer_seal::WriterSeal::decode\\(\\&kept\\)\\.map\\(EraseSeal::Exact\\)[\\s\\S]*?self\\.target\\.exact_seal\\(position\\)\\.await\\?[\\s\\S]*?super::erase_progress::record_seal\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+key,\\s+bytes::Bytes::from\\(bytes\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+kept\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?"
+        "a fresh erase faults rather than replying without evidence": "pub\\(super\\)\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*Result<Option<WriterSeal>>\\s*\\{\\s*if\\s+!matches!\\(receipt\\.adapter,\\s*Some\\(adapter::Evidence::Applied\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+seal\\s*=\\s*self\\.original_cut_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*if\\s+!receipt\\.replayed\\s*&&\\s*seal\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::fault\\(\\\"rtdb\\.adapter/submit-unsealed\\\",",
+        "an erase retries from its kept seal and returns the winning bytes": "pub\\(super\\)\\s+async\\s+fn\\s+original_cut_seal\\(&self,\\s*position:\\s*u64\\)\\s*->\\s*Result<Option<WriterSeal>>\\s*\\{\\s*let\\s+at\\s*=\\s*self\\.cut_lsn\\(position\\)\\?;\\s*if\\s+at\\s*<\\s*self\\.database\\.state\\(\\)\\.log_floor\\s*&&\\s*let\\s+Some\\(\\(_,\\s*seal\\)\\)\\s*=\\s*self\\.kept_cut\\(at\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(seal\\)\\);\\s*\\}\\s*if\\s+let\\s+Some\\(\\(log,\\s*segment\\)\\)\\s*=\\s*self\\.cut_segment\\(at\\)\\.await\\?\\s*&&\\s*let\\s+Some\\(seal\\)\\s*=\\s*Self::original_batch_seal\\(log,\\s*&segment,\\s*at\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(WriterSeal\\s*\\{\\s*genesis:\\s*segment\\.genesis,\\s*seal:\\s*Some\\(seal\\)\\s*\\}\\)\\);\\s*\\}\\s*Ok\\(self\\.kept_cut\\(at\\)\\.await\\?\\.map\\(\\|\\(_,\\s*seal\\)\\|\\s*seal\\)\\)"
       }
     },
     {
