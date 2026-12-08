@@ -2962,43 +2962,76 @@ async fn a_trim_flush_under_u_reads_no_ledger_and_appends_nothing() {
     assert!(published > before);
 }
 
+/// The bytes home's log still holds, and the largest frame among them: every frame of every stream a fresh read of the
+/// seated log returns, each counted as the trim gate counts it (the larger of its record's and its sections' encodings).
+async fn retained_home_bytes(writer: &crate::multi::WriterCore, shards: u32) -> (u64, u64) {
+    use crate::multi::shard::{HomeLog as _, SegmentHomeLog};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::coord::Version;
+
+    let crate::multi::Role::Writer(epoch) = writer.role() else { panic!("a woken database writes") };
+    let log = SegmentHomeLog::new(writer.db_log.clone(), epoch, writer.state().head).unwrap();
+    let (mut total, mut largest) = (0, 0);
+    for shard in (0..shards).map(ShardId) {
+        for frame in log.stream_end(shard, Version(0)).await.unwrap() {
+            let record = frame.record.encode().map_or(0, |bytes| bytes.len() as u64);
+            let sections = frame.sections.encode().map_or(0, |bytes| bytes.len() as u64);
+            total += record.max(sections);
+            largest = largest.max(record.max(sections));
+        }
+    }
+    (total, largest)
+}
+
 /// SHARD-v1 §8 "Trim, stage 1" at N = 2: shard 1 writes once and goes idle, holding the trim point back, while home
 /// writes steadily. After each flush round the log above the trim point stays within `2U` (and one frame, since home's
 /// own frames are never refused); the gate flushes the laggard once the log reaches `2U`, and once it has flushed, the
-/// bound still holds over more rounds.
+/// bound still holds over more rounds. The bytes home's segments actually retain stay within `2U` and one segment's
+/// rollover as well, since a drop takes whole segments.
 #[tokio::test]
 async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_value::id::Place;
 
-    const U: u64 = 2_000;
-    const ONE_FRAME: u64 = 1_000;
+    /// The unpublished-bytes budget `U` the database is configured with.
+    const TRIM_BUDGET: u64 = 2_000;
+    /// Records one segment of the test log holds before it rolls: drops happen in whole segments of this many records.
+    const SEGMENT_ROLLOVER_RECORDS: u64 = 8;
     let cell = Cell::new();
     let log = Mem::new();
+    log.world().set_max_segment_records(SEGMENT_ROLLOVER_RECORDS);
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.options.limits.unpublished_bytes = U;
+    writer.options.limits.unpublished_bytes = TRIM_BUDGET;
+    let u = writer.options.limits.unpublished_bytes;
     writer.start_shards().await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
     writer.shard_transact(&placed_put(1, 1, "the laggard's only write", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    let (_, one_frame) = retained_home_bytes(&writer, 2).await;
+    let one_frame = one_frame.max(1);
+    let rollover = SEGMENT_ROLLOVER_RECORDS * one_frame;
 
     for key in 10..70u8 {
         // Home's frames are never refused at the gate; a refusal of any other kind is not under test here.
         let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
         writer.shard_enforce_trim().await.unwrap();
         let above = writer.sharded().unwrap().trim().ledger().above();
-        assert!(above <= 2 * U + ONE_FRAME, "round {key}: {above} bytes above the trim point");
+        assert!(above <= 2 * u + one_frame, "round {key}: {above} bytes above the trim point");
+        let (retained, _) = retained_home_bytes(&writer, 2).await;
+        assert!(retained <= 2 * u + rollover + one_frame, "round {key}: home's segments retain {retained} bytes");
     }
 
     writer.shard_flush().await.unwrap();
     let flushed = writer.sharded().unwrap().trim().ledger();
-    assert!(flushed.above() <= ONE_FRAME, "after the laggard flushed, the next trim leaves almost nothing above the trim point: {}", flushed.above());
+    assert!(flushed.above() <= one_frame, "after the laggard flushed, the next trim leaves almost nothing above the trim point: {}", flushed.above());
     for key in 70..130u8 {
         let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
         writer.shard_enforce_trim().await.unwrap();
         let above = writer.sharded().unwrap().trim().ledger().above();
-        assert!(above <= 2 * U + ONE_FRAME, "round {key}: {above} bytes above the trim point after the laggard flushed");
+        assert!(above <= 2 * u + one_frame, "round {key}: {above} bytes above the trim point after the laggard flushed");
+        let (retained, _) = retained_home_bytes(&writer, 2).await;
+        assert!(retained <= 2 * u + rollover + one_frame, "round {key}: home's segments retain {retained} bytes after the laggard flushed");
     }
 }
 
