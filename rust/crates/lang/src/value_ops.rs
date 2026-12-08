@@ -42,7 +42,7 @@ use crate::{
 
 fn overflow() -> Anomaly {
     Anomaly::incorrect(
-        "xtdb.expression/overflow-error",
+        "rtdb.lang/overflow-error",
         "Arithmetic or size overflow",
     )
 }
@@ -84,7 +84,7 @@ pub fn timestamp_micros(value: &Value, timezone: &str) -> Result<Timestamp> {
         }
         Value::Utf8(text) => parse_timestamp(text, timezone),
         _ => Err(Anomaly::incorrect(
-            "xtdb.expression/function-type-mismatch",
+            "rtdb.lang/function-type-mismatch",
             "Expected a date, timestamp, or temporal string",
         )),
     }
@@ -114,7 +114,7 @@ pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
         }
         Value::Utf8(text) => parse_query_clock(text, timezone),
         _ => Err(Anomaly::incorrect(
-            "xtdb.expression/function-type-mismatch",
+            "rtdb.lang/function-type-mismatch",
             "Expected a date, timestamp, or temporal string",
         )),
     }
@@ -663,7 +663,7 @@ pub fn is_true(value: &Value) -> Result<bool> {
         Value::Bool(value) => Ok(*value),
         Value::Null | Value::Undefined => Ok(false),
         _ => Err(Anomaly::incorrect(
-            "xtdb.expression/function-type-mismatch",
+            "rtdb.lang/function-type-mismatch",
             "Boolean predicate requires a boolean value",
         )),
     }
@@ -675,7 +675,7 @@ pub fn scalar_call(name: &str, args: &[Value], ctx: &EvalContext<'_>) -> Result<
     let lower = name.to_ascii_lowercase().replace('-', "_");
     let Some(Resolved::Scalar(id)) = catalog.resolve(&lower) else {
         return Err(Anomaly::incorrect(
-            "xtdb/unknown-function",
+            "rtdb.lang/unknown-function",
             format!("Unknown scalar function '{name}'"),
         ));
     };

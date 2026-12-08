@@ -38,7 +38,7 @@ impl ExpressionScope<'_> {
             Self::TablePeriod => {
                 let column = names.last().ok_or_else(|| error("Missing column reference"))?.normalized();
                 Err(Anomaly::incorrect(
-                    "xtdb.sql/no-column-refs-allowed",
+                    "rtdb.sql/no-column-refs-allowed",
                     format!("No column reference allowed in table period specification: {column}"),
                 ))
             }

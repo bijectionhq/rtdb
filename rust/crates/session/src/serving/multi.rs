@@ -709,7 +709,7 @@ impl AdapterReader for Attachment {
                 if self.current_head().await?.cut().basis.position() > observed { return Ok(()); }
                 applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }
-        }).await.unwrap_or_else(|| Err(Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled")))
+        }).await.unwrap_or_else(|| Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb.session/operation-cancelled", "Operation was cancelled")))
     }
 }
 

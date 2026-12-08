@@ -34,7 +34,7 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
     if row >= array.len() { return Err(Anomaly::incorrect("rtdb/row-index", "Cell index exceeds array length")); }
     if field.data_type() != array.data_type() { return Err(layout()); }
     let base = CELL_BYTES;
-    if field.data_type() == &DataType::Null && !field.is_nullable() && copy.is_none() { return Err(Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read")); }
+    if field.data_type() == &DataType::Null && !field.is_nullable() && copy.is_none() { return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read")); }
     if let DataType::RunEndEncoded(ends, values) = field.data_type() {
         let child = match ends.data_type() {
             DataType::Int16 => { let runs = cast::<RunArray<Int16Type>>(array)?; estimate_cell_bytes(values, runs.values().as_ref(), runs.get_physical_index(row), copy)? },

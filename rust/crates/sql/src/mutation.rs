@@ -97,7 +97,7 @@ pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareO
     match prepared.statement {
         Statement::Dml(dml) => lower_dml(dml),
         Statement::Ddl(ddl) => Ok(lower_ddl(ddl)),
-        _ => Err(Anomaly::incorrect("xtdb.query/invalid-sql-tx-op", "Invalid SQL query sent as transaction operation")),
+        _ => Err(Anomaly::incorrect("rtdb.sql/invalid-sql-tx-op", "Invalid SQL query sent as transaction operation")),
     }
 }
 
@@ -278,4 +278,4 @@ fn select(input: Arc<Relation>, names: &[&str]) -> Result<Arc<Relation>> {
 fn allocator(input: &Relation) -> Result<Binder> {
     Binder::after(input.schema())
 }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("xtdb/sql-error", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.sql/sql-error", message) }

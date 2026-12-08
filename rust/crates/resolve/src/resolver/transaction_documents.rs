@@ -160,7 +160,7 @@ fn validate_document_columns(table: &TableRef, columns: &[String], verb: &str, p
     let forbidden: Vec<_> = columns.iter().map(String::as_str)
         .filter(|name| name.starts_with('_') && !permitted.contains(name)).collect();
     if forbidden.is_empty() { return Ok(()); }
-    Err(Anomaly::incorrect("xtdb/forbidden-columns", format!("Cannot {verb} documents with columns: [{}]", forbidden.join(", ")))
+    Err(Anomaly::incorrect("rtdb.resolve/forbidden-columns", format!("Cannot {verb} documents with columns: [{}]", forbidden.join(", ")))
         .with_context("table", table_ref_context(table))
         .with_context("forbidden-cols", serde_json::json!(forbidden)))
 }

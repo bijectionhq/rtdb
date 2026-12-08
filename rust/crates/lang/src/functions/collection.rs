@@ -20,7 +20,7 @@ fn is_null(v: &Value) -> bool {
 }
 
 fn col_err(msg: &str) -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
+    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
 }
 
 fn eval_nth(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -112,7 +112,7 @@ fn eval_trim_array(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(view) = arr.list_view() else { return Err(col_err("TRIM_ARRAY requires array operand")); };
     let Some(n) = integer(count) else { return Err(col_err("TRIM_ARRAY count must be integer")); };
     if n < 0 || (n as usize) > view.len() {
-        return Err(Anomaly::incorrect("xtdb.expression/array-element-error", "TRIM_ARRAY count out of range"));
+        return Err(Anomaly::incorrect("rtdb.lang/array-element-error", "TRIM_ARRAY count out of range"));
     }
     let keep = view.len() - (n as usize);
     let items: Vec<Value> = view.iter().take(keep).map(|v| v.into_owned()).collect();
@@ -276,7 +276,7 @@ pub fn defs() -> Vec<FunctionDef> {
                         other => other,
                     };
                     if !matches!(idx_inner, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)) {
-                        return Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "NTH index must be a signed integer"));
+                        return Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "NTH index must be a signed integer"));
                     }
                     let src_inner = match &args[0] {
                         LogicalType::Maybe(inner) => inner.as_ref(),
@@ -284,7 +284,7 @@ pub fn defs() -> Vec<FunctionDef> {
                     };
                     match src_inner {
                         LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(_), .. } => {
-                            Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "NTH does not accept fixed-size lists"))
+                            Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "NTH does not accept fixed-size lists"))
                         }
                         LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {
                             Ok(element.as_ref().clone().maybe())

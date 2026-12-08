@@ -23,11 +23,11 @@ fn is_null(v: &Value) -> bool {
 }
 
 fn time_err(msg: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
+    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
 }
 
 fn overflow() -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
+    Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
         .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
 }
 
@@ -146,7 +146,7 @@ fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         "timezone" => i64::from(offset_secs.unwrap_or(0)),
         "timezone_hour" => i64::from(offset_secs.unwrap_or(0) / 3600),
         "timezone_minute" => i64::from((offset_secs.unwrap_or(0) % 3600) / 60),
-        other => return Err(Anomaly::incorrect("xtdb.expression/invalid-field", format!("Unsupported EXTRACT field: {other}"))),
+        other => return Err(Anomaly::incorrect("rtdb.lang/invalid-field", format!("Unsupported EXTRACT field: {other}"))),
     };
     Ok(Value::I64(out))
 }
@@ -190,7 +190,7 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
             let us_nanos = (local.nano_of_day() / 1_000) * 1_000;
             CivilDateTime::new(local.date(), us_nanos)?
         }
-        other => return Err(Anomaly::incorrect("xtdb.expression/invalid-field", format!("Unsupported DATE_TRUNC precision: {other}"))),
+        other => return Err(Anomaly::incorrect("rtdb.lang/invalid-field", format!("Unsupported DATE_TRUNC precision: {other}"))),
     };
 
     match source {
@@ -238,7 +238,7 @@ fn eval_date_bin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         _ => return Err(time_err("DATE_BIN stride must be a fixed duration/interval without months")),
     };
     if stride_us <= 0 {
-        return Err(Anomaly::incorrect("xtdb.expression/invalid-argument", "DATE_BIN stride must be positive"));
+        return Err(Anomaly::incorrect("rtdb.lang/invalid-argument", "DATE_BIN stride must be positive"));
     }
     let Value::Timestamp { value, unit, timezone } = source else {
         return Err(time_err("DATE_BIN source must be a timestamp"));
@@ -584,7 +584,7 @@ pub fn range_bin_element_type() -> LogicalType {
 /// Validates and parses a timezone string for `DATE_TRUNC`.
 pub fn truncation_zone(timezone: &str) -> Result<rtdb_value::zone::ZoneId> {
     rtdb_value::zone::ZoneId::parse(timezone).map_err(|mut error| {
-        error.code = "xtdb.expression/invalid-timezone".into();
+        error.code = "rtdb.lang/invalid-timezone".into();
         error.with_context("timezone", timezone.into())
     })
 }

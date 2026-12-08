@@ -1517,7 +1517,7 @@ pub fn decode_arguments(bytes: impl Into<Buffer>, memory: &Arc<MemoryBudget>) ->
     let schema = Arc::clone(stream.schema());
     for (index, field) in schema.fields().iter().enumerate() {
         if !field.name().is_empty() && field.name() != &format!("${}", index + 1) && field.name() != &format!("?_{}", index) {
-            return Err(Anomaly::incorrect("xtdb/invalid-param-names", "SQL argument fields must follow positional order"));
+            return Err(Anomaly::incorrect("rtdb.tx/invalid-param-names", "SQL argument fields must follow positional order"));
         }
     }
     let mut pages = stream.pages().iter();
@@ -1594,7 +1594,7 @@ fn check_writable_table(operation: &Operation) -> Result<()> {
     };
     parse_table(&table_name(table))?;
     if is_reserved_write_schema(&table.schema) {
-        return Err(Anomaly::incorrect("xtdb/forbidden-table", format!("Cannot write to table: {table}"))
+        return Err(Anomaly::incorrect("rtdb.tx/forbidden-table", format!("Cannot write to table: {table}"))
             .with_context("schema", table.schema.clone().into()).with_context("table", table.table.clone().into()));
     }
     Ok(())
@@ -2755,7 +2755,7 @@ mod tests {
         let masked = FundedBatch::admit_raw(batch(Some(NullBuffer::from(vec![false]))), &memory).unwrap();
 
         let error = ArrowDocuments::from_batch(&visible, &memory).unwrap_err();
-        assert_eq!(error.code, "xtdb/zero-leg-read");
+        assert_eq!(error.code, "rtdb.columnar/zero-leg-read");
         let documents = ArrowDocuments::from_batch(&masked, &memory).unwrap().unwrap();
         assert_eq!(documents.array().column(0).data_type(), &DataType::Null);
     }
@@ -2774,7 +2774,7 @@ mod tests {
         let message = SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
 
         let error = SourceTransaction::decode(&message, &memory).err().unwrap();
-        assert_eq!(error.code, "xtdb/zero-leg-read");
+        assert_eq!(error.code, "rtdb.columnar/zero-leg-read");
     }
 
     #[test]
@@ -3518,7 +3518,7 @@ mod tests {
         assert!(roundtrip(&source).operations.is_empty());
         let source = SourceTransaction::new(vec![TxOp::EraseDocs { table: TableRef::new("xt", "txs"), ids }], SubmitOptions::default(), &memory).unwrap();
         let error = source.encode().unwrap_err();
-        assert_eq!(error.code, "xtdb/forbidden-table");
+        assert_eq!(error.code, "rtdb.tx/forbidden-table");
         assert_eq!(error.message.as_deref(), Some("Cannot write to table: xt.txs"));
         assert_eq!(error.context["schema"], "xt");
         assert_eq!(error.context["table"], "txs");

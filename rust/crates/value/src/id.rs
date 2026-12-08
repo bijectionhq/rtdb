@@ -11,7 +11,7 @@ impl Iid {
 
     pub fn from_slice(bytes: &[u8]) -> Result<Self> {
         let bytes: [u8; 16] = bytes.try_into().map_err(|_| {
-            Anomaly::incorrect("xtdb/invalid-iid", "An IID contains exactly 16 bytes")
+            Anomaly::incorrect("rtdb.value/invalid-iid", "An IID contains exactly 16 bytes")
                 .with_context("length", bytes.len().into())
         })?;
         Ok(Self(bytes))
@@ -22,7 +22,7 @@ impl Iid {
     /// Returns the unsigned two-bit bucket at a trie depth in `0..64`.
     pub fn bucket(&self, depth: usize) -> Result<u8> {
         if depth >= 64 {
-            return Err(Anomaly::incorrect("xtdb/invalid-trie-depth", "IID trie depth exceeds 63"));
+            return Err(Anomaly::incorrect("rtdb.value/invalid-trie-depth", "IID trie depth exceeds 63"));
         }
         Ok((self.0[depth / 4] >> (6 - (depth % 4) * 2)) & 3)
     }
@@ -140,12 +140,12 @@ impl FromStr for Iid {
     type Err = Anomaly;
     fn from_str(value: &str) -> Result<Self> {
         if value.len() != 32 || !value.is_ascii() {
-            return Err(Anomaly::incorrect("xtdb/invalid-iid", "An IID is 32 hexadecimal digits"));
+            return Err(Anomaly::incorrect("rtdb.value/invalid-iid", "An IID is 32 hexadecimal digits"));
         }
         let mut bytes = [0; 16];
         for (idx, byte) in bytes.iter_mut().enumerate() {
             *byte = u8::from_str_radix(&value[idx * 2..idx * 2 + 2], 16)
-                .map_err(|_| Anomaly::incorrect("xtdb/invalid-iid", "Invalid hexadecimal IID"))?;
+                .map_err(|_| Anomaly::incorrect("rtdb.value/invalid-iid", "Invalid hexadecimal IID"))?;
         }
         Ok(Self(bytes))
     }
@@ -196,7 +196,7 @@ impl Keyword {
         let value = value.as_ref();
         let name = value.strip_prefix(':').unwrap_or(value);
         if name.is_empty() || name.starts_with(':') || name.chars().any(char::is_whitespace) {
-            return Err(Anomaly::incorrect("xtdb/invalid-keyword", "Invalid keyword spelling"));
+            return Err(Anomaly::incorrect("rtdb.value/invalid-keyword", "Invalid keyword spelling"));
         }
         Ok(Self(name.to_owned()))
     }
@@ -375,7 +375,7 @@ impl TableRef {
     }
 
     fn invalid(value: &str) -> Anomaly {
-        Anomaly::incorrect("xtdb.table/invalid-table-ref", format!("Invalid table reference: '{value}'"))
+        Anomaly::incorrect("rtdb.value/invalid-table-ref", format!("Invalid table reference: '{value}'"))
             .with_context("table-ref", value.into())
     }
 

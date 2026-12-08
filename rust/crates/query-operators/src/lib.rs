@@ -31,7 +31,7 @@ pub mod theta;
 pub mod join_spill;
 
 pub fn cardinality_violation() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect("xtdb.single-join/cardinality-violation", "cardinality violation")
+    rtdb_value::error::Anomaly::incorrect("rtdb.query-operators/cardinality-violation", "cardinality violation")
 }
 
 pub mod grouped;

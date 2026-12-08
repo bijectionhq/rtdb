@@ -55,7 +55,7 @@ async fn window_order_payload_failure_precedes_partition_type_admission() {
     for batch_rows in [1,1024] {
         let context = context(batch_rows);
         let result = query("SELECT ROW_NUMBER() OVER(PARTITION BY x ORDER BY 1/0) FROM (VALUES ($1)) t(x)",vec![V::Set(vec![V::I64(1)])],Arc::clone(&context)).await;
-        assert_eq!(result.unwrap_err().code,"xtdb.expression/division-by-zero");
+        assert_eq!(result.unwrap_err().code,"rtdb.lang/division-by-zero");
         assert_eq!(context.spill_bytes(),0);assert_eq!(context.memory.used_bytes(),0);
     }
 }
@@ -71,7 +71,7 @@ fn window_order_effects_complete_before_partition_type_admission() {
         let context = context_on(rtdb_query::QueryHost::of_effects(&effects), 1);
         let start = effects.monotonic().now();
         let result = query("SELECT ROW_NUMBER() OVER(PARTITION BY x ORDER BY PG_SLEEP(60.0)) FROM (VALUES ($1)) t(x)",vec![V::Set(vec![V::I64(1)])],Arc::clone(&context)).await;
-        assert_eq!(result.unwrap_err().code,"xtdb.expression/set-equality");
+        assert_eq!(result.unwrap_err().code,"rtdb.lang/set-equality");
         assert!(effects.monotonic().now() > start);
         assert_eq!(context.spill_bytes(),0);assert_eq!(context.memory.used_bytes(),0);
     });

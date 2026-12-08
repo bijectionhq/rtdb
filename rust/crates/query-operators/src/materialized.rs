@@ -95,7 +95,7 @@ impl BufferedReplay {
 fn materialized_size() -> Anomaly { invalid("materialized-size", "Materialized pages exceed addressable memory") }
 
 fn cancelled() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query cancelled")
+    Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query cancelled")
 }
 
 #[derive(Clone)]

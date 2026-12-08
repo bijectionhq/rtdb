@@ -168,7 +168,7 @@ fn invalid_bound() -> Anomaly {
 
 fn missing_log_bounds() -> Anomaly {
     Anomaly::incorrect(
-        "xtdb/missing-log-bounds",
+        "rtdb.plan/missing-log-bounds",
         "Queries on log tables require msg_id bounds (e.g. WHERE msg_id = N or WHERE msg_id BETWEEN x AND y)",
     )
 }
@@ -242,10 +242,10 @@ mod tests {
     #[test]
     fn log_bounds_refuse_missing_or_half_bounded_predicates_at_bind_time() {
         let col = Expr::column(ColumnId(0), LogicalType::Scalar(ScalarType::I64));
-        assert_eq!(LogBoundSpec::bind(&log_scan(vec![])).unwrap_err().code, "xtdb/missing-log-bounds");
+        assert_eq!(LogBoundSpec::bind(&log_scan(vec![])).unwrap_err().code, "rtdb.plan/missing-log-bounds");
         assert_eq!(
             LogBoundSpec::bind(&log_scan(vec![Expr::binary(BinaryOp::Gt, col.clone(), Expr::Literal(Value::I64(10)))])).unwrap_err().code,
-            "xtdb/missing-log-bounds"
+            "rtdb.plan/missing-log-bounds"
         );
         let spec = LogBoundSpec::bind(&log_scan(vec![
             Expr::binary(BinaryOp::Gt, col.clone(), Expr::Literal(Value::I64(10))),

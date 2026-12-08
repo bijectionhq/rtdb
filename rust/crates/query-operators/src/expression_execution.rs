@@ -226,7 +226,7 @@ impl ExpressionExecution {
                 .collect()),
             Value::Set(items) => Ok(items),
             _ => Err(Anomaly::incorrect(
-                "xtdb.expression/function-type-mismatch",
+                "rtdb.lang/function-type-mismatch",
                 "UNNEST requires a list or set value",
             )),
         }
@@ -248,7 +248,7 @@ impl ExpressionExecution {
                 Ok(())
             }
             _ => Err(Anomaly::incorrect(
-                "xtdb.expression/function-type-mismatch",
+                "rtdb.lang/function-type-mismatch",
                 "Numeric list constructor requires a list result",
             )),
         }
@@ -369,7 +369,7 @@ pub fn outer_bindings_size() -> Anomaly {
 pub(crate) fn cancelled() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Interrupted,
-        "xtdb/query-cancelled",
+        "rtdb.query-operators/query-cancelled",
         "Query execution was cancelled",
     )
 }

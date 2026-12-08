@@ -496,7 +496,7 @@ fn normalize_bind_host(host: String) -> String {
 }
 fn decode_port(fields: &mut YamlFields, key: &str, default: i32) -> Result<i32> {
     let port = fields.integer(key)?.unwrap_or(default);
-    if !(-1..=65535).contains(&port) { return Err(Anomaly::incorrect("xtdb.error/illegal-arg", format!("Port value out of range: {port}")).with_context("key", key.into())); }
+    if !(-1..=65535).contains(&port) { return Err(Anomaly::incorrect("rtdb.host/illegal-arg", format!("Port value out of range: {port}")).with_context("key", key.into())); }
     Ok(port)
 }
 fn positive(value: i64, key: &str) -> Result<usize> { usize::try_from(value).ok().filter(|value| *value > 0).ok_or_else(|| invalid(format!("{key} must be positive"))) }
@@ -543,4 +543,4 @@ fn duration_nanos(value: &str) -> Result<i128> {
     Ok(nanos)
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("xtdb/invalid-node-config", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.host/invalid-node-config", message) }

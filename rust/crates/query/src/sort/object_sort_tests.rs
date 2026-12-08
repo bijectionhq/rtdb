@@ -507,7 +507,7 @@ use rtdb_value::value::Value;
             let execution = budgeted(1 << 28, 1, 64);
             let order = SortExpr { expr: key.expression(), descending: false, nulls_first: false };
             let error = sorted_lazily(&execution, &key, &keys, order, u64::MAX, Some(10_000)).await.unwrap_err();
-            assert_eq!(error.code, "xtdb/query-cancelled");
+            assert_eq!(error.code, "rtdb.query-operators/query-cancelled");
             assert!(execution.context.spill_peak_bytes() > 0);
             assert_eq!(execution.context.spill_bytes(), 0);
         }
@@ -524,7 +524,7 @@ use rtdb_value::value::Value;
         let full = sorted(&execution, key.clone(), &keys, order.clone(), u64::MAX).await.unwrap_err();
         let limited = sorted(&execution, key, &keys, order, 5).await.unwrap_err();
         assert_eq!(limited.code, full.code);
-        assert_eq!(limited.code, "xtdb.expression/cannot-compare-mdn-interval-with-months");
+        assert_eq!(limited.code, "rtdb.lang/cannot-compare-mdn-interval-with-months");
     }
 }
 

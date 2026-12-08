@@ -33,7 +33,7 @@ pub(crate) fn predicate(name: &str, left: Expr, right: Expr) -> Result<Expr> {
 }
 
 pub(crate) fn overlaps(periods: Vec<Expr>) -> Result<Expr> {
-    if periods.len() < 2 { return Err(Anomaly::incorrect("xtdb/invalid-function-arity", "OVERLAPS requires at least two periods")); }
+    if periods.len() < 2 { return Err(Anomaly::incorrect("rtdb.lang/invalid-function-arity", "OVERLAPS requires at least two periods")); }
     let lower = periods.iter().map(lower).collect::<Result<Vec<_>>>()?;
     let upper = periods.iter().map(upper).collect::<Result<Vec<_>>>()?;
     Ok(Expr::binary(B::Lt, Expr::call(F::Greatest, lower)?, Expr::call(F::Least, upper)?))

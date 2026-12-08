@@ -205,4 +205,4 @@ impl DatabaseFactory {
     }
 }
 
-fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/database-closed", "Database is closed") }
+fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.session/database-closed", "Database is closed") }

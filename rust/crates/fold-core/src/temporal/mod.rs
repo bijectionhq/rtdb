@@ -36,7 +36,7 @@ struct PolygonParts { valid_times: Vec<Timestamp>, system_time_ceilings: Vec<Tim
 impl Polygon {
     pub fn new(valid_times: Vec<Timestamp>, system_time_ceilings: Vec<Timestamp>) -> Result<Self> {
         if valid_times.len() != system_time_ceilings.len() + 1 && !(valid_times.is_empty() && system_time_ceilings.is_empty()) {
-            return Err(Anomaly::incorrect("xtdb/invalid-polygon", "A polygon needs one more valid-time bound than system-time ceilings"));
+            return Err(Anomaly::incorrect("rtdb.fold-core/invalid-polygon", "A polygon needs one more valid-time bound than system-time ceilings"));
         }
         Ok(Self { valid_times, system_time_ceilings })
     }
@@ -191,7 +191,7 @@ impl<C> CalculatorState<C> {
                 header.system_from <= entity.last_system_from
             };
             if header.iid < entity.iid || (same_entity && !ordered) {
-                return Err(Anomaly::incorrect("xtdb/unsorted-events", "Temporal resolution requires IID ascending and system-time descending")
+                return Err(Anomaly::incorrect("rtdb.fold-core/unsorted-events", "Temporal resolution requires IID ascending and system-time descending")
                     .with_context("iid", header.iid.to_string().into()));
             }
             erased = same_entity && entity.erased;
@@ -326,7 +326,7 @@ impl Resolver {
 
     /// Visits the pre-event ranges of each eligible event, including an event with an empty valid-time interval.
     /// Consumes IIDs in ascending order and events in descending temporal order.
-    /// Out-of-order input returns `xtdb/unsorted-events` before advancing the ordering position.
+    /// Out-of-order input returns `rtdb.fold-core/unsorted-events` before advancing the ordering position.
     /// A put or delete at or above the system-time upper bound returns `None`, as does any event for the same IID after an erase.
     /// These skipped events still advance the stream's ordering position.
     /// Ceiling admission errors leave the event unconsumed, and visitor errors are returned after consuming it.
@@ -499,7 +499,7 @@ impl HistoryResolver {
 
     /// Reserves inline row storage on `memory` before cloning the source for each emitted fragment.
     /// The returned rows retain the reservation.
-    /// Out-of-order input returns `xtdb/unsorted-events`.
+    /// Out-of-order input returns `rtdb.fold-core/unsorted-events`.
     /// A ceiling admission error leaves the event unconsumed.
     /// The calculator has consumed the event if result admission fails.
     pub fn resolve_in<R: Clone>(&mut self, header: &EventHeader, source: R, memory: &Arc<MemoryBudget>) -> Result<ResolvedRows<R>> {

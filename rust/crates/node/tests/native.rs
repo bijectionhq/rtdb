@@ -179,7 +179,7 @@ async fn native_query_admits_syntax_after_the_reached_read_basis() {
 
     let source = format!("SELECT '{}'; SELECT @", "é".repeat(64));
     let expected = rtdb_sql::parse_in(&source, memory).unwrap_err();
-    assert_eq!(expected.code, "xtdb/sql-error");
+    assert_eq!(expected.code, "rtdb.sql/sql-error");
 
     let pressure = memory.reserve(memory.limit_bytes() - baseline - context_bytes).unwrap();
     let Err(error) = session.query_sql(&source, Vec::new()).await else { panic!("syntax reservation must be refused"); };
@@ -193,7 +193,7 @@ async fn native_query_admits_syntax_after_the_reached_read_basis() {
 
     session.state().cancellation().cancel();
     let Err(error) = session.query_sql(&source, Vec::new()).await else { panic!("cancelled session must be rejected"); };
-    assert_eq!(error.code, "xtdb/connection-cancelled");
+    assert_eq!(error.code, "rtdb.session/connection-cancelled");
     assert_eq!(memory.used_bytes(), baseline);
     drop(session);
     placed.stop().await;
@@ -302,7 +302,7 @@ async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
     let invalid = parse("SET TIME ZONE 'Mars/Olympus'");
     let Err(error) = session.execute_control_with(&invalid, &[], &token, options).await else { panic!("unknown zone accepted"); };
     assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
-    assert_eq!(error.code, "xtdb/invalid-timezone");
+    assert_eq!(error.code, "rtdb.value/invalid-timezone");
     assert_eq!(error.message.as_deref(), Some("Unknown time-zone ID: Mars/Olympus"));
     assert_eq!(session.state().effective_timezone(), "America/New_York");
     session.execute_control_with(&parse("ROLLBACK"), &[], &token, options).await.unwrap();
@@ -360,7 +360,7 @@ async fn sql_snapshot_tokens_are_xtdb_time_bases_read_at_the_redeeming_clock() {
         Ok(cursor) => rows_result(cursor).await.unwrap_err(),
         Err(error) => error,
     };
-    assert_eq!((invalid.category(), invalid.code.as_str()), (rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.basis/invalid-basis"));
+    assert_eq!((invalid.category(), invalid.code.as_str()), (rtdb_value::error::AnomalyCategory::Incorrect, "rtdb.value/invalid-basis"));
     reader.state_mut().begin_with(TransactionSettings {
         access: Some(AccessSettings::ReadOnly(ReadOnlySettings { snapshot_token: OptionUpdate::Set(token), ..Default::default() })),
         ..Default::default()
@@ -974,7 +974,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
         has_await_floor: false,
         snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
     let error = node.query_context("xtdb", &basis_at(1_577_836_800_000_000), placed::principal().as_ref(), &cancellation).await.err().unwrap();
-    assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb/unindexed-tx", Some("system-time (2020-01-01T00:00:00Z) is after the latest completed tx (nil)")));
+    assert_eq!((error.code.as_str(), error.message.as_deref()), ("rtdb.session/unindexed-tx", Some("system-time (2020-01-01T00:00:00Z) is after the latest completed tx (nil)")));
     assert_eq!(serde_json::Value::Object(error.context.clone().into_iter().collect()), serde_json::json!({
         "latest-completed-tx": null,
         "system-time": "2020-01-01T00:00:00Z",
@@ -985,7 +985,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
     let error = node.query_context("xtdb", &basis_at(1_609_459_200_000_000), placed::principal().as_ref(), &cancellation).await.err().unwrap();
     let latest_time = rtdb_value::instant_text::Instant::from(latest.system_time).to_iso_string().unwrap();
     let expected = format!("system-time (2021-01-01T00:00:00Z) is after the latest completed tx (#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{latest_time}\"}})", latest.tx_id.0);
-    assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb/unindexed-tx", Some(expected.as_str())));
+    assert_eq!((error.code.as_str(), error.message.as_deref()), ("rtdb.session/unindexed-tx", Some(expected.as_str())));
     placed.stop().await;
 }
 
@@ -1020,7 +1020,7 @@ async fn set_clock_time_selects_read_validity_and_refuses_writes_until_cleared()
     assert_eq!(rtdb_lang::timestamp_micros(&result[0][1], "UTC").unwrap(), fixed);
     assert!(session.execute_control(&parse("BEGIN READ WRITE"), &[], &token).await.is_err());
     let refused = session.state_mut().execute_tx(vec![put(node, 2, 20).into()], AutonomousTxOptions::default()).await.unwrap_err();
-    assert_eq!(refused.code, "xtdb/read-only-tx");
+    assert_eq!(refused.code, "rtdb.session/read-only-tx");
 
     session.execute_control(&parse("SET CLOCK_TIME = DEFAULT"), &[], &token).await.unwrap();
     assert!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await.is_empty());
@@ -1198,12 +1198,12 @@ async fn a_put_error_names_its_table_and_a_patch_error_does_not() {
     let TxOp::PutDocs { table, documents, .. } = put(node, 1, 10) else { unreachable!() };
     let inverted = TxOp::PutDocs { table: table.clone(), documents, valid_from: Some(rtdb_value::timestamp::Timestamp(2_000)), valid_to: Some(rtdb_value::timestamp::Timestamp(1_000)) };
     let error = session.state_mut().execute_tx(vec![inverted.into()], AutonomousTxOptions::default()).await.unwrap_err();
-    assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
+    assert_eq!(error.code, "rtdb.query-operators/invalid-valid-times");
     assert_eq!(error.context["table"], serde_json::json!({ "schema-name": table.schema, "table-name": table.table }));
     let TxOp::PutDocs { table, documents, .. } = put(node, 1, 10) else { unreachable!() };
     let patch = TxOp::PatchDocs { table, documents, valid_from: Some(rtdb_value::timestamp::Timestamp(2_000)), valid_to: Some(rtdb_value::timestamp::Timestamp(1_000)) };
     let error = session.state_mut().execute_tx(vec![patch.into()], AutonomousTxOptions::default()).await.unwrap_err();
-    assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
+    assert_eq!(error.code, "rtdb.query-operators/invalid-valid-times");
     assert!(!error.context.contains_key("table"), "the reference's patch path adds no table: {:?}", error.context);
     drop(session); placed.stop().await;
 }

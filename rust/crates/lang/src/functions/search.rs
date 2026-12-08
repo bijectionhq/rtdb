@@ -16,7 +16,7 @@ fn is_null(v: &Value) -> bool {
 }
 
 fn search_err(msg: &str) -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
+    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
 }
 
 fn vector_component(view: rtdb_value::list_value::ListView<'_>, index: usize) -> Result<f64> {

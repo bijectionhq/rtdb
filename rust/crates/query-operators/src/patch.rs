@@ -73,7 +73,7 @@ impl PatchLayout {
         let to = bound(to, false, &execution, &scope)?;
         if from > to {
             scope.reserve(4096)?;
-            return Err(Anomaly::incorrect("xtdb.indexer/invalid-valid-times", "Invalid valid times")
+            return Err(Anomaly::incorrect("rtdb.query-operators/invalid-valid-times", "Invalid valid times")
                 .with_context("valid-from", serde_json::Value::String(Instant::from(from).to_iso_string()?))
                 .with_context("valid-to", serde_json::Value::String(Instant::from(to).to_iso_string()?)));
         }

@@ -443,7 +443,7 @@ async fn cancelling_one_execution_preserves_its_sibling_and_retained_output_buff
     first.cancel();
     drop(batch);
     assert!(context.memory.used_bytes() > 0);
-    assert_eq!(first.next_batch().await.unwrap_err().code, "xtdb/query-cancelled");
+    assert_eq!(first.next_batch().await.unwrap_err().code, "rtdb.query-operators/query-cancelled");
     assert!(sibling.next_batch().await.unwrap().is_some());
     drop(first);
     drop(sibling);
@@ -951,7 +951,7 @@ async fn single_join_preserves_probe_rows_and_checks_cardinality_in_memory_and_o
             let plan = Arc::new(Relation::new(schema, RelationNode::Join { left, right, kind: JoinKind::Single, condition: Some(condition) }).unwrap());
             let result = collect(plan, Arc::clone(&context)).await;
             if build[0] == build[1] {
-                assert_eq!(result.unwrap_err().code, "xtdb.single-join/cardinality-violation");
+                assert_eq!(result.unwrap_err().code, "rtdb.query-operators/cardinality-violation");
             } else {
                 let mut rows = result.unwrap();
                 rows.sort_by_key(|row| match row[0] { Value::I64(value) => value, _ => panic!("Expected probe key") });
@@ -970,7 +970,7 @@ async fn scalar_apply_rejects_multiple_rows_and_pull_many_distinguishes_empty_do
     let dependent = numbers(1, "v", &[1, 2]);
     let output = field(2, "answer", scalar(ScalarType::I64).maybe());
     let plan = Arc::new(Relation::new(Schema::new(vec![output.clone()]).unwrap(), RelationNode::Apply { input: Arc::clone(&input), dependent, arguments: vec![], kind: ApplyKind::Scalar, output: Some(output) }).unwrap());
-    assert_eq!(collect(plan, query_context(QueryOptions::default())).await.unwrap_err().code, "xtdb.single-join/cardinality-violation");
+    assert_eq!(collect(plan, query_context(QueryOptions::default())).await.unwrap_err().code, "rtdb.query-operators/cardinality-violation");
     for (dependent, expected) in [(Arc::new(Relation::empty(Schema::default())), Value::Null), (Arc::new(Relation::unit()), Value::list(vec![Value::Struct(StructFields::new())]))] {
         let output = field(2, "answer", LogicalType::list(LogicalType::Struct(StructFields::new())).maybe());
         let plan = Arc::new(Relation::new(Schema::new(vec![output.clone()]).unwrap(), RelationNode::Apply { input: Arc::clone(&input), dependent, arguments: vec![], kind: ApplyKind::PullMany, output: Some(output) }).unwrap());
@@ -1100,7 +1100,7 @@ async fn extension_materializes_a_full_input_page_before_limit_can_consume_a_row
     let limited = Arc::new(extended.limit(None, Some(Expr::Literal(Value::I64(1)))).unwrap());
     let mut cursor = PreparedQuery::new(limited).unwrap().execute(Arc::clone(&context), vec![]).await.unwrap();
     let error = match cursor.next_batch().await { Err(error) => error, Ok(_) => panic!("extension published a partial input page") };
-    assert_eq!(error.code, "xtdb.expression/division-by-zero");
+    assert_eq!(error.code, "rtdb.lang/division-by-zero");
     drop(cursor);
     assert_eq!(context.memory.used_bytes(), baseline);
 }

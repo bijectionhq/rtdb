@@ -33,12 +33,12 @@ fn constructs_outside_the_reference_grammar_report_syntax_errors() {
         "EXPLAIN VERBOSE SELECT 1",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
     let memory = MemoryBudget::new(64 << 20);
     let error = prepare_in("SELECT TRIM(a, 'x') FROM docs", &Fixture, &PrepareOptions::default(), &memory).unwrap_err();
-    assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"));
+    assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
     assert_eq!(memory.used_bytes(), 0);
 }
 
@@ -47,7 +47,7 @@ fn batch_syntax_error_reports_correct_span() {
     let sql = "SELECT 1;\n  SELECT CAST(a AS BLOB) FROM docs";
     let statements = parse(sql).unwrap();
     let error = statements.into_iter().nth(1).unwrap().bind(&Fixture, &PrepareOptions::default()).unwrap_err();
-    assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"));
+    assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn constructs_outside_the_reference_grammar_are_incorrect_sql_errors() {
         "CREATE VIEW v AS SELECT 1",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
 }
@@ -78,11 +78,11 @@ fn constructs_outside_the_reference_grammar_are_incorrect_sql_errors() {
 #[test]
 fn reference_visitor_rejections_stay_unsupported() {
     for (sql, code, message) in [
-        ("SELECT ROW_NUMBER() OVER w FROM docs WINDOW w AS (ORDER BY a)", "xtdb/sql-unsupported", "TODO: Window names currently not supported!"),
-        ("SELECT ROW_NUMBER() OVER (ORDER BY a ROWS UNBOUNDED PRECEDING) FROM docs", "xtdb/sql-unsupported", "TODO: Window frames currently not supported!"),
-        ("SELECT ROW_NUMBER() OVER (ORDER BY a), ROW_NUMBER() OVER (ORDER BY _id) FROM docs", "xtdb/sql-unsupported", "TODO: only one window function supported at the moment!"),
-        ("SELECT LEAD(a, 1, 0) OVER (ORDER BY a) FROM docs", "xtdb.sql/lead-lag-default-expr", "LEAD/LAG default expressions are not currently supported"),
-        ("WITH RECURSIVE q AS (SELECT 1 AS x) SELECT * FROM q", "xtdb.sql/recursive-ctes", "Recursive CTEs are not supported yet"),
+        ("SELECT ROW_NUMBER() OVER w FROM docs WINDOW w AS (ORDER BY a)", "rtdb.sql/sql-unsupported", "TODO: Window names currently not supported!"),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY a ROWS UNBOUNDED PRECEDING) FROM docs", "rtdb.sql/sql-unsupported", "TODO: Window frames currently not supported!"),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY a), ROW_NUMBER() OVER (ORDER BY _id) FROM docs", "rtdb.sql/sql-unsupported", "TODO: only one window function supported at the moment!"),
+        ("SELECT LEAD(a, 1, 0) OVER (ORDER BY a) FROM docs", "rtdb.sql/lead-lag-default-expr", "LEAD/LAG default expressions are not currently supported"),
+        ("WITH RECURSIVE q AS (SELECT 1 AS x) SELECT * FROM q", "rtdb.sql/recursive-ctes", "Recursive CTEs are not supported yet"),
     ] {
         assert_eq!(rejection(sql), Anomaly::unsupported(code, message), "{sql}");
     }
@@ -113,9 +113,9 @@ fn generic_preparation_keeps_control_options_and_parameter_types() {
 #[test]
 fn quoted_identifiers_after_a_date_keyword_and_out_of_range_integers_are_sql_errors() {
     let date = rejection(r#"INSERT INTO docs (_id, a) VALUES (1, DATE "2020-01-01")"#);
-    assert_eq!((date.category(), date.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"));
+    assert_eq!((date.category(), date.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
     let integer = rejection("INSERT INTO docs (_id, a) VALUES (1, 9223372036854775808)");
-    assert_eq!((integer.category(), integer.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"));
+    assert_eq!((integer.category(), integer.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
     assert!(integer.message.as_deref().unwrap().contains("Cannot parse integer: 9223372036854775808"), "{integer:?}");
 }
 
@@ -123,7 +123,7 @@ fn quoted_identifiers_after_a_date_keyword_and_out_of_range_integers_are_sql_err
 fn reserved_words_name_tables_only_when_quoted() {
     for sql in ["SELECT FROM WHERE", "SELECT * FROM where", "SELECT * FROM docs, order", "INSERT INTO order (_id) VALUES (1)", "DELETE FROM where", "UPDATE where SET a = 1"] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
     for sql in [r#"SELECT * FROM "where""#, r#"INSERT INTO "order" (_id) VALUES (1)"#, "SELECT * FROM time", "SELECT * FROM public.docs"] {
@@ -135,7 +135,7 @@ fn reserved_words_name_tables_only_when_quoted() {
 fn hex_quote_literals_are_outside_the_reference_grammar() {
     for sql in ["SELECT X'00'", "INSERT INTO docs (_id, a) VALUES (1, x'DEADBEEF')", "SELECT X'0'"] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
     prepare("SELECT X('00')", &Fixture, &PrepareOptions::default()).unwrap();
@@ -145,7 +145,7 @@ fn hex_quote_literals_are_outside_the_reference_grammar() {
 fn an_integer_grouping_element_is_a_constant_expression_not_an_output_position() {
     prepare("SELECT COUNT(*) FROM docs GROUP BY 1", &Fixture, &PrepareOptions::default()).unwrap();
     let error = rejection("SELECT a, COUNT(*) FROM docs GROUP BY 1");
-    assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"));
+    assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn joins_without_specification_and_global_joins_are_grammar_rejections() {
         "SELECT * FROM docs GLOBAL CROSS JOIN docs AS d2",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
     prepare("SELECT * FROM docs CROSS JOIN docs AS d2", &Fixture, &PrepareOptions::default()).unwrap();
@@ -178,7 +178,7 @@ fn clickhouse_query_modifiers_cte_without_as_and_bare_from_values_are_rejected()
         "SELECT * FROM VALUES (1, 2) AS t(x, y)",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
     }
     prepare("SELECT * FROM (VALUES (1, 2)) AS t(x, y)", &Fixture, &PrepareOptions::default()).unwrap();
 }
@@ -198,7 +198,7 @@ fn non_grammar_query_bodies_and_table_factors_are_rejected() {
         "SELECT * FROM UNNEST([1]) AS u(x INT)",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
     prepare("RECORDS {a: 1}", &Fixture, &PrepareOptions::default()).unwrap();
@@ -239,7 +239,7 @@ fn non_grammar_dml_ddl_and_transaction_forms_are_rejected() {
         "START TRANSACTION READ ONLY, READ WRITE",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
     }
 }
 
@@ -255,7 +255,7 @@ fn mutation_columns_require_unqualified_identifiers() {
         "UPDATE docs SET docs.a = 1",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
     let options = PrepareOptions::default();
@@ -285,7 +285,7 @@ fn join_and_projection_names_use_their_identifier_grammar() {
         "UPDATE docs AS d(a) SET a = 1",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
     let sql = "SELECT \"where\" AS \"label\" FROM (VALUES (1)) AS l(\"where\") JOIN (VALUES (1)) AS r(\"where\") USING (\"where\")";
@@ -301,7 +301,7 @@ fn malformed_window_arguments_are_grammar_errors() {
     {
         let sql = format!("SELECT {window} FROM docs");
         let error = rejection(&sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
 }
@@ -315,7 +315,7 @@ fn setting_before_explain_and_setting_from_without_to_are_rejected() {
         "SETTING DEFAULT SYSTEM_TIME FROM TIMESTAMP '2020-01-01T00:00:00Z' SELECT * FROM docs",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
     }
     prepare("EXPLAIN SETTING DEFAULT VALID_TIME ALL SELECT * FROM docs", &Fixture, &PrepareOptions::default()).unwrap();
 }
@@ -324,11 +324,11 @@ fn setting_before_explain_and_setting_from_without_to_are_rejected() {
 fn query_settings_validate_operator_syntax_without_evaluating_the_expression() {
     for expression in ["1 <=> 2", "1 DIV 2", "'x' LIKE ANY ('x')", "TRIM('xy', 'y')", "ARRAY[1,2][1:2]"] {
         let sql = format!("SETTING SNAPSHOT_TIME = ({expression}) SELECT 1");
-        assert_eq!(rejection(&sql).code, "xtdb/sql-error", "{sql}");
+        assert_eq!(rejection(&sql).code, "rtdb.sql/sql-error", "{sql}");
     }
-    assert_eq!(rejection("SETTING DEFAULT VALID_TIME AS OF (1 <=> 2) SELECT 1").code, "xtdb/sql-error");
+    assert_eq!(rejection("SETTING DEFAULT VALID_TIME AS OF (1 <=> 2) SELECT 1").code, "rtdb.sql/sql-error");
     let position = rejection("SETTING SNAPSHOT_TIME = POSITION('x' IN 'xy' USING octets) SELECT 1");
-    assert_eq!(position.code, "xtdb.error/illegal-arg");
+    assert_eq!(position.code, "rtdb.sql/illegal-arg");
     assert_eq!(position.message.as_deref(), Some("No matching clause: octets"));
     let prepared = prepare("SETTING SNAPSHOT_TIME = ($2 + 1) SELECT 1", &Fixture, &PrepareOptions::default()).unwrap();
     assert_eq!(prepared.settings.snapshot_time, Some(SettingValue::Unevaluated { parameter_count: 2 }));
@@ -350,7 +350,7 @@ fn non_grammar_string_numeric_and_typed_literals_are_rejected() {
         "SELECT TIME WITH TIME ZONE '12:00:00Z'",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
     }
     for sql in [
         "SELECT DATE '2020-01-01'",
@@ -386,7 +386,7 @@ fn non_grammar_cast_data_types_are_rejected() {
         "SELECT CAST([1] AS ARRAY(INT))",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
     for sql in [
@@ -411,7 +411,7 @@ fn non_grammar_function_and_aggregate_forms_are_rejected() {
         "SELECT SUBSTRING('abc' FOR 2)",
     ] {
         let error = rejection(sql);
-        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb/sql-error"), "{sql}");
+        assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
     prepare("SELECT CHAR_LENGTH('abc' USING OCTETS)", &Fixture, &PrepareOptions::default()).unwrap();

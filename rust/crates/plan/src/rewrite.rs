@@ -73,4 +73,4 @@ impl Ids {
     }
 }
 
-fn exhausted() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::incorrect("xtdb/query-too-large", "Column identifier space is exhausted") }
+fn exhausted() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::incorrect("rtdb.plan/query-too-large", "Column identifier space is exhausted") }

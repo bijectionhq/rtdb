@@ -127,7 +127,7 @@ fn ignored_returning_expressions_still_require_sql_syntax() {
     ] {
         let sql = format!("INSERT INTO docs (_id) VALUES (1) RETURNING {suffix}");
         let error = parse(&sql).unwrap_err();
-        assert_eq!(error.code, "xtdb/sql-error", "{sql}");
+        assert_eq!(error.code, "rtdb.sql/sql-error", "{sql}");
         assert!(prepare_static(&sql, &Fixture, &PrepareOptions::default()).is_err(), "{sql}");
     }
 

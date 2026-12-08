@@ -65,7 +65,7 @@ fn sql_null_catalogue_calls_discard_payloads_but_keep_control_and_union_demands(
             "COL_DESCRIPTION(CASE WHEN TRUE THEN 1 / 0 ELSE NULL END,1)",
             "PG_INDEXAM_HAS_PROPERTY(CASE WHEN TRUE THEN 1 / 0 ELSE NULL END,'anything')",
         ] {
-            assert_eq!(query(&format!("SELECT {expression}")).await.unwrap_err().code, "xtdb.expression/division-by-zero", "{expression}");
+            assert_eq!(query(&format!("SELECT {expression}")).await.unwrap_err().code, "rtdb.lang/division-by-zero", "{expression}");
         }
     });
 }

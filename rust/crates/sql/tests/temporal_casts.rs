@@ -33,14 +33,14 @@ async fn temporal_precision_survives_sql_binding_and_arrow_execution() {
         ("SELECT CAST('1970-01-01T00:00:00Z' AS TIME WITH TIME ZONE)",V::Timestamp { value: 0, unit: U::Microsecond, timezone: Some("America/New_York".into()) }),
         ("XTQL $$(-> (rel [{}] []) (return {:v (cast-tstz \"1970-01-01Z\")}))$$",V::Timestamp { value: 0,unit: U::Microsecond,timezone: Some("America/New_York".into()) }),
     ] { assert_eq!(query(source,"America/New_York").await.unwrap(),(expected.logical_type(),expected)); }
-    assert_eq!(query("SELECT CAST('01:02:03' AS TIME(10))","UTC").await.unwrap_err().code,"xtdb.expression/invalid-fractional-precision");
+    assert_eq!(query("SELECT CAST('01:02:03' AS TIME(10))","UTC").await.unwrap_err().code,"rtdb.lang/invalid-fractional-precision");
     assert_eq!(query("SELECT CAST(NULL AS TIME(10))","UTC").await.unwrap(),(LogicalType::Null,V::Null));
 }
 
 #[tokio::test]
 async fn a_date_has_no_time_cast() {
     let error = query("SELECT CAST(DATE '2020-01-05' AS TIME) AS ts", "UTC").await.unwrap_err();
-    assert_eq!(error.code, "xtdb.expression/cast-error");
+    assert_eq!(error.code, "rtdb.lang/cast-error");
     assert!(error.message.as_deref().unwrap().starts_with("Unsupported cast: "), "{error:?}");
 }
 
@@ -52,14 +52,14 @@ async fn explicit_date_casts_and_implicit_timestamp_and_date_comparisons_report_
         "SELECT DATE '2020-01-01' >= 'not-a-date'",
     ] {
         let error = query(sql, "UTC").await.unwrap_err();
-        assert_eq!(error.code, "xtdb.expression/invalid-temporal-string", "{sql}");
+        assert_eq!(error.code, "rtdb.lang/invalid-temporal-string", "{sql}");
         assert_eq!(error.context["s"], "not-a-date", "{sql}");
         assert_eq!(error.context["date-type"], "date", "{sql}");
         errors.push(error);
     }
     assert_eq!(errors[0], errors[1]);
     let timestamp = query("SELECT TIMESTAMP '2020-01-01T00:00Z' >= 'not-a-timestamp'", "UTC").await.unwrap_err();
-    assert_eq!(timestamp.code, "xtdb/invalid-date-time");
+    assert_eq!(timestamp.code, "rtdb.sql/invalid-date-time");
     assert_eq!(timestamp.context["timestamp"], "not-a-timestamp");
 }
 
@@ -75,7 +75,7 @@ async fn malformed_timestamp_casts_report_the_accepted_prefix() {
     ] {
         for target in ["TIMESTAMP", "TIMESTAMPTZ"] {
             let error = query(&format!("SELECT CAST('{input}' AS {target})"), "UTC").await.unwrap_err();
-            assert_eq!(error.code, "xtdb/invalid-date-time");
+            assert_eq!(error.code, "rtdb.sql/invalid-date-time");
             assert_eq!(error.message.as_deref(), Some(format!(
                 "invalid timestamp: Text '{display}' could not be parsed, unparsed text found at index {index}",
             ).as_str()));
@@ -119,8 +119,8 @@ async fn interval_sql_qualifiers_keep_source_dependent_output_types() {
         ("SELECT CAST(3 AS INTERVAL DAY)",V::IntervalMonthDayMicro { months: 0, days: 3, nanoseconds: 0 }),
         ("SELECT CAST(CAST('PT36H10M10.111111S' AS DURATION(6)) AS INTERVAL DAY TO SECOND(4))",V::IntervalMonthDayMicro { months: 0, days: 1, nanoseconds: 43_810_111_100_000 }),
     ] { assert_eq!(query(source,"UTC").await.unwrap(),(expected.logical_type(),expected)); }
-    assert_eq!(query("SELECT CAST(3 AS INTERVAL DAY TO SECOND)","UTC").await.unwrap_err().code,"xtdb.expression/attempting-to-cast-int-to-multi-field-interval");
-    assert_eq!(query("SELECT CAST('1970-01-01T00:00:00' AS TIMESTAMPTZ)","UTC").await.unwrap_err().code,"xtdb.expression/invalid-temporal-string");
+    assert_eq!(query("SELECT CAST(3 AS INTERVAL DAY TO SECOND)","UTC").await.unwrap_err().code,"rtdb.lang/attempting-to-cast-int-to-multi-field-interval");
+    assert_eq!(query("SELECT CAST('1970-01-01T00:00:00' AS TIMESTAMPTZ)","UTC").await.unwrap_err().code,"rtdb.lang/invalid-temporal-string");
     assert_eq!(query("SELECT CAST('1970-01-01Z' AS TIMESTAMPTZ)","Europe/Paris").await.unwrap().0,LogicalType::Scalar(ScalarType::Timestamp { unit: U::Microsecond, timezone: Some("Europe/Paris".into()) }));
 }
 
@@ -134,7 +134,7 @@ async fn interval_overflow_uses_the_same_diagnostic_for_arithmetic_and_casts() {
         "SELECT CAST('PT3000000H' AS INTERVAL)",
     ] {
         let error = query(sql, "UTC").await.unwrap_err();
-        assert_eq!(error.code, "xtdb.expression/overflow-error", "{sql}");
+        assert_eq!(error.code, "rtdb.lang/overflow-error", "{sql}");
         assert_eq!(error.message.as_deref(), Some("data exception - overflow error"), "{sql}");
     }
 }
@@ -148,7 +148,7 @@ async fn interval_casts_validate_the_bound_qualifier() {
     ] {
         let sql = format!("SELECT CAST('11:10' AS INTERVAL {start} TO {end})");
         let error = query(&sql, "UTC").await.unwrap_err();
-        assert_eq!(error.code, "xtdb.expression/invalid-interval-units", "{sql}");
+        assert_eq!(error.code, "rtdb.lang/invalid-interval-units", "{sql}");
         assert_eq!(error.message.as_deref(), Some(message), "{sql}");
         assert_eq!(error.context["start-unit"], start);
         assert_eq!(error.context["end-unit"], end);

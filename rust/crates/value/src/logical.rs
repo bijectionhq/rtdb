@@ -34,7 +34,7 @@ impl TimeUnit {
 }
 
 fn tick_overflow() -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
+    Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -185,7 +185,7 @@ impl LogicalType {
     pub fn run_end_encoded(self, width: RunEndWidth) -> Result<Self> {
         let value = match self { Self::RunEndEncoded { value, .. } => *value, value => value };
         if matches!(value, Self::Nothing | Self::Null) {
-            return Err(Anomaly::unsupported("xtdb/unsupported-run-end-type", "Null and bottom have no run-end encoding"));
+            return Err(Anomaly::unsupported("rtdb.value/unsupported-run-end-type", "Null and bottom have no run-end encoding"));
         }
         Ok(Self::RunEndEncoded { width, value: Box::new(value) })
     }
@@ -250,29 +250,29 @@ impl LogicalType {
     pub fn validate(&self) -> Result<()> {
         match self {
             Self::Maybe(value) if !matches!(value.as_ref(), Self::Scalar(_) | Self::List { .. } | Self::Struct(_)) => {
-                return Err(Anomaly::incorrect("xtdb/invalid-type", "Maybe requires a non-null monomorphic value type"));
+                return Err(Anomaly::incorrect("rtdb.value/invalid-type", "Maybe requires a non-null monomorphic value type"));
             }
             Self::Maybe(value) => value.validate()?,
             Self::Union(legs) => {
                 if legs.iter().filter(|leg| **leg != Self::Null).count() < 2 {
-                    return Err(Anomaly::incorrect("xtdb/invalid-type", "A union requires at least two non-null legs"));
+                    return Err(Anomaly::incorrect("rtdb.value/invalid-type", "A union requires at least two non-null legs"));
                 }
                 for leg in legs {
                     if !matches!(leg, Self::Null | Self::Scalar(_) | Self::List { .. } | Self::Struct(_)) || leg.unencoded() != *leg {
-                        return Err(Anomaly::incorrect("xtdb/invalid-type", "Union legs must be plain monomorphic types"));
+                        return Err(Anomaly::incorrect("rtdb.value/invalid-type", "Union legs must be plain monomorphic types"));
                     }
                     leg.validate()?;
                 }
             }
             Self::RunEndEncoded { value, .. } => {
                 if matches!(value.as_ref(), Self::Nothing | Self::Null | Self::RunEndEncoded { .. }) {
-                    return Err(Anomaly::incorrect("xtdb/invalid-type", "Invalid run-end value type"));
+                    return Err(Anomaly::incorrect("rtdb.value/invalid-type", "Invalid run-end value type"));
                 }
                 value.validate()?;
             }
             Self::List { kind, element } => {
                 if matches!(kind, ListKind::FixedSizeList(size) if *size < 0) {
-                    return Err(Anomaly::incorrect("xtdb/invalid-type", "Negative fixed-size list width"));
+                    return Err(Anomaly::incorrect("rtdb.value/invalid-type", "Negative fixed-size list width"));
                 }
                 element.validate()?;
             }
@@ -338,6 +338,6 @@ impl ScalarType {
             Self::Time { unit, bit_width } => *bit_width != if *unit >= TimeUnit::Microsecond { 64 } else { 32 },
             _ => false,
         };
-        if invalid { Err(Anomaly::incorrect("xtdb/invalid-type", format!("Invalid scalar type {self:?}"))) } else { Ok(()) }
+        if invalid { Err(Anomaly::incorrect("rtdb.value/invalid-type", format!("Invalid scalar type {self:?}"))) } else { Ok(()) }
     }
 }

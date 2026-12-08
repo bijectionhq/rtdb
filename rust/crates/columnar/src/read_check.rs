@@ -92,7 +92,7 @@ fn stored_alias(logical: &LogicalType, field: &Field, array: &dyn Array, row: us
 // uses the child's stored representation as well as whether it is present.
 fn present_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<(bool, bool)> {
     if logical == &LogicalType::Nothing {
-        return Err(Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
+        return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
     }
     match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
@@ -398,7 +398,7 @@ impl ReadPlan {
     fn check(&self, field: &Field, array: &dyn Array, row: usize, memory: Option<&Arc<MemoryBudget>>) -> Result<ReadKind> {
         use ReadKind::*;
         match self {
-            Self::Bottom => return Err(Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read")),
+            Self::Bottom => return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read")),
             Self::Union(children) => {
                 let union = array.as_union();
                 let id = union.type_id(row);
@@ -427,7 +427,7 @@ impl ReadPlan {
         if array.is_null(row) { return Ok(Absent); }
         Ok(match self {
             Self::Null { bottom: true } if memory.is_some() => {
-                return Err(Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
+                return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
             }
             Self::Null { .. } => Absent,
             Self::Plain(kind) => *kind,
@@ -488,7 +488,7 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
     match field.data_type() {
         DataType::Null => {
             if !field.is_nullable() && !under_struct {
-                return Err(Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
+                return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
             }
         }
         _ if array.is_null(row) => {}
@@ -690,7 +690,7 @@ mod tests {
 
         assert!(!reader.is_present(&array, 0).unwrap());
         assert!(reader.is_present(&array, 1).unwrap());
-        assert_eq!(validate_readable_cell(&field, &array, &logical, 0, &memory).unwrap_err().code, "xtdb/zero-leg-read");
+        assert_eq!(validate_readable_cell(&field, &array, &logical, 0, &memory).unwrap_err().code, "rtdb.columnar/zero-leg-read");
         validate_readable_cell(&field, &array, &logical, 1, &memory).unwrap();
     }
 

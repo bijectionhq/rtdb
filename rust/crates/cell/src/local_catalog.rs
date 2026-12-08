@@ -104,7 +104,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     pub fn database(&self, name: &str) -> Result<Arc<A>> {
         match self.value.read().get(name) {
             Some(database) => Ok(Arc::clone(database)),
-            None => Err(Anomaly::incorrect("xtdb/unknown-db", format!("Unknown database: {name}")).with_context("db-name", name.into())),
+            None => Err(Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {name}")).with_context("db-name", name.into())),
         }
     }
     pub fn open_databases(&self) -> OpenDatabases<A> { self.open_database_map().as_ref().clone() }
@@ -167,7 +167,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     pub fn insert_open(&self, database: Arc<A>) -> Result<()> {
         let mut value = self.value.write();
         if value.contains_key(database.name()) {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "xtdb/db-exists", "Database already exists").with_context("db-name", database.name().into()));
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.cell/db-exists", "Database already exists").with_context("db-name", database.name().into()));
         }
         Arc::make_mut(&mut value).insert(database.name().to_owned(), database);
         Ok(())
@@ -189,7 +189,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     }
 }
 
-fn no_database(name: &str) -> Anomaly { Anomaly::new(AnomalyCategory::NotFound, "xtdb/no-such-db", "Database does not exist").with_context("db-name", name.into()) }
+fn no_database(name: &str) -> Anomaly { Anomaly::new(AnomalyCategory::NotFound, "rtdb.cell/no-such-db", "Database does not exist").with_context("db-name", name.into()) }
 
 
 #[cfg(test)]

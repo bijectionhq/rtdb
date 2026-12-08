@@ -180,7 +180,7 @@ async fn duration_literal_overflow_occurs_only_when_query_output_demands_value()
     let error: serde_json::Value = serde_json::from_slice(
         frames[1].1.split(|byte| *byte == 0).find_map(|field| field.strip_prefix(b"D")).unwrap(),
     ).unwrap();
-    assert_eq!(error["code"], "xtdb.expression/overflow-error");
+    assert_eq!(error["code"], "rtdb.lang/overflow-error");
 
     let frames = client.query("SELECT DURATION 'PT9223372037S' WHERE FALSE").await;
     assert_eq!(tags(&frames), b"TCZ");
@@ -214,7 +214,7 @@ async fn sql_parse_failures_return_anomaly_details_and_an_idle_connection() {
         let detail = fields.next().unwrap().strip_prefix(b"D").unwrap();
         let detail: serde_json::Value = serde_json::from_slice(detail).unwrap();
         assert_eq!(detail["category"], "incorrect");
-        assert_eq!(detail["code"], "xtdb/sql-error");
+        assert_eq!(detail["code"], "rtdb.sql/sql-error");
         assert_eq!(detail["message"], message);
         assert!(detail.get("cause").is_none());
         assert!(fields.all(|field| field.is_empty()));
@@ -288,7 +288,7 @@ async fn first_simple_query_report_preserves_an_open_transaction_and_json_ld_det
     assert_eq!(detail["@type"], "xt:incorrect");
     assert_eq!(detail["@value"]["xtdb.error/message"], message);
     let data = &detail["@value"]["xtdb.error/data"];
-    assert_eq!(data["xtdb.error/code"], serde_json::json!({"@type":"xt:keyword","@value":"xtdb/sql-error"}));
+    assert_eq!(data["xtdb.error/code"], serde_json::json!({"@type":"xt:keyword","@value":"rtdb.sql/sql-error"}));
     assert_eq!(data["sql"], sql);
 
     let resumed = client.query("SELECT 42 AS answer").await;
@@ -315,7 +315,7 @@ async fn min_max_incomparable_default_json_pgwire() {
     assert!(message.contains("#xt/type"));
     let detail: serde_json::Value = serde_json::from_slice(fields[&b'D']).unwrap();
     assert_eq!(detail["category"], "incorrect");
-    assert_eq!(detail["code"], "xtdb.group-by/incomparable-min-max-types");
+    assert_eq!(detail["code"], "rtdb.query-operators/incomparable-min-max-types");
     assert_eq!(detail["message"], message);
     assert!(detail["data"]["from-type"].as_str().unwrap().contains("#xt/type"));
     assert_eq!(rows(&client.query("SELECT 42 AS answer").await), vec![vec![Some(b"42".to_vec())]]);
@@ -343,7 +343,7 @@ async fn min_max_incomparable_json_ld_pgwire() {
     assert_eq!(detail["@type"], "xt:incorrect");
     assert_eq!(detail["@value"]["xtdb.error/message"], message);
     let data = &detail["@value"]["xtdb.error/data"];
-    assert_eq!(data["xtdb.error/code"], serde_json::json!({"@type":"xt:keyword","@value":"xtdb.group-by/incomparable-min-max-types"}));
+    assert_eq!(data["xtdb.error/code"], serde_json::json!({"@type":"xt:keyword","@value":"rtdb.query-operators/incomparable-min-max-types"}));
     let from_type = &data["from-type"];
     assert_eq!(from_type["@type"], "xt:type");
     assert_eq!(from_type["@value"]["@type"], "xt:set");
@@ -588,7 +588,7 @@ async fn copy_limit_aborts_both_protocol_modes_and_drains_the_queued_copy_tail()
         assert_eq!(tag, b'E');
         let (state, _, detail) = error_fields(&body);
         assert_eq!(state, "XX000");
-        assert_eq!(detail["code"], "xtdb.pgwire/copy-limit");
+        assert_eq!(detail["code"], "rtdb.pgwire/copy-limit");
         if !extended {
             assert_eq!(client.receive().await, (b'Z', b"I".to_vec()));
         }
@@ -826,7 +826,7 @@ async fn bind_reports_a_result_format_count_mismatch_and_leaves_the_statement_av
     let (state, message, detail) = error_fields(&frames[1].1);
     assert_eq!(state, "08P01");
     assert_eq!(message, "invalid result-format for query");
-    assert_eq!(detail["code"], "xtdb.pgwire/invalid-result-format");
+    assert_eq!(detail["code"], "rtdb.pgwire/invalid-result-format");
     assert_eq!(detail["data"], serde_json::json!({"result-format": ["text", "binary"], "type-count": 1}));
     assert_eq!(frames[2].1, b"I");
 
@@ -966,7 +966,7 @@ async fn control_bind_distinguishes_an_omitted_oid_from_oid_zero() {
         let (state, message, detail) = error_fields(&frames[frames.len() - 2].1);
         assert_eq!(state, "XX000", "{sql}");
         assert!(message.is_empty(), "{sql}");
-        assert_eq!(detail["code"], "xtdb.error/unknown", "{sql}");
+        assert_eq!(detail["code"], "rtdb.pgwire/unknown", "{sql}");
         assert_eq!(frames.last().unwrap().1, b"I", "{sql}");
 
         client.parse("control", sql, &[0]).await;
@@ -1149,7 +1149,7 @@ async fn simple_batch_lexical_failure_precedes_session_effects_and_recovers() {
     let fields = frames[0].1.split(|&byte| byte == 0).filter_map(|field| field.split_first()).collect::<std::collections::BTreeMap<_, _>>();
     assert_eq!(std::str::from_utf8(fields[&b'M']).unwrap(), "Invalid character in SQL source");
     let detail: serde_json::Value = serde_json::from_slice(fields[&b'D']).unwrap();
-    assert_eq!(detail["code"], "xtdb/sql-error");
+    assert_eq!(detail["code"], "rtdb.sql/sql-error");
     let unchanged = client.query("SHOW application_name").await;
     assert_eq!(tags(&unchanged), b"TDCZ");
     assert_eq!(rows(&unchanged), vec![vec![Some(b"before".to_vec())]]);
@@ -1390,7 +1390,7 @@ async fn later_keyword_text_in_a_simple_batch_reaches_ordinary_table_binding() {
     let fields = frames[3].1.split(|&byte| byte == 0).filter_map(|field| field.split_first()).collect::<std::collections::BTreeMap<_, _>>();
     assert_eq!(fields[&b'M'], b"Unknown function: pg_get_keywords");
     let detail: serde_json::Value = serde_json::from_slice(fields[&b'D']).unwrap();
-    assert_eq!(detail["code"], "xtdb/sql-error");
+    assert_eq!(detail["code"], "rtdb.sql/sql-error");
     assert_eq!(frames[4].1, b"I");
     drop(client); running.stop().await;
 }
@@ -1438,7 +1438,7 @@ async fn simple_batch_grammar_errors_preserve_transactions_and_reached_errors_fa
     let (state, message, detail) = error_fields(&idle[0].1);
     assert_eq!(state, "08P01");
     assert_eq!(message, initial_statement_mismatch(2, 0));
-    assert_eq!(detail, serde_json::json!({"category": "incorrect", "code": "xtdb/sql-error", "message": message, "data": {"sql": source}}));
+    assert_eq!(detail, serde_json::json!({"category": "incorrect", "code": "rtdb.sql/sql-error", "message": message, "data": {"sql": source}}));
 
     let begun = client.query("BEGIN").await;
     assert_eq!(tags(&begun), b"CZ");
@@ -1457,7 +1457,7 @@ async fn simple_batch_grammar_errors_preserve_transactions_and_reached_errors_fa
         let detail = body.split(|byte| *byte == 0).find_map(|field| field.strip_prefix(b"D")).unwrap();
         serde_json::from_slice::<serde_json::Value>(detail).unwrap()
     };
-    for (sql, code) in [("XTQL $$[$$", "xtql/edn-reader"), ("SELECT $0", "xtdb/sql-error")] {
+    for (sql, code) in [("XTQL $$[$$", "xtql/edn-reader"), ("SELECT $0", "rtdb.sql/sql-error")] {
         assert_eq!(client.query("BEGIN").await.last().unwrap().1, b"T");
         let failed = client.query(sql).await;
         assert_eq!(tags(&failed), b"EZ");
@@ -1466,7 +1466,7 @@ async fn simple_batch_grammar_errors_preserve_transactions_and_reached_errors_fa
         let context = client.query("SELECT 42").await;
         assert_eq!(tags(&context), b"EZ");
         assert_eq!(context[1].1, b"E");
-        assert_eq!(error_detail(&context[0].1)["code"], "xtdb/tx-failed");
+        assert_eq!(error_detail(&context[0].1)["code"], "rtdb.session/tx-failed");
         assert_eq!(client.query("ROLLBACK").await.last().unwrap().1, b"I");
     }
     drop(client);
@@ -1514,7 +1514,7 @@ async fn simple_batch_reports_the_first_statement_grammar_error_after_lexing() {
         let (state, message, detail) = error_fields(&frames[0].1);
         assert_eq!(state, "08P01");
         assert_eq!(message, expected);
-        assert_eq!(detail, serde_json::json!({"category": "incorrect", "code": "xtdb/sql-error", "message": expected, "data": {"sql": source}}));
+        assert_eq!(detail, serde_json::json!({"category": "incorrect", "code": "rtdb.sql/sql-error", "message": expected, "data": {"sql": source}}));
     }
     drop(client);
     running.stop().await;
@@ -1550,7 +1550,7 @@ async fn locale_dependent_keyword_responses_bypass_only_matching_range_grammar()
         assert_eq!(failed[1].1, b"I");
         let detail = failed[0].1.split(|byte| *byte == 0).find_map(|field| field.strip_prefix(b"D")).unwrap();
         let anomaly: serde_json::Value = serde_json::from_slice(detail).unwrap();
-        assert_eq!(anomaly["code"], "xtdb/sql-error");
+        assert_eq!(anomaly["code"], "rtdb.sql/sql-error");
         assert!(anomaly["message"].as_str().unwrap().contains(message));
         let offset = if suffix == "SELECT @" { source.find('@').unwrap() } else { source.len() - suffix.len() };
         assert_eq!(anomaly["data"]["position"], serde_json::json!(offset + 1));
@@ -1567,8 +1567,8 @@ async fn extended_client_probes_keep_emulation_and_sql_prepare_children_use_ordi
     let keywords = "SELECT string_agg(word, ',') FROM pg_catalog.pg_get_keywords()";
     let namespace = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
     let cases = [
-        (keywords, b"1TZ".as_slice(), ["col1"].as_slice(), "xtdb/sql-error", "Unknown function: pg_get_keywords"),
-        (namespace, b"1tTZ".as_slice(), ["oid", "nspname", "nspowner", "nspacl", "description"].as_slice(), "xtdb/sql-error", "Duplicate column projection: oid"),
+        (keywords, b"1TZ".as_slice(), ["col1"].as_slice(), "rtdb.sql/sql-error", "Unknown function: pg_get_keywords"),
+        (namespace, b"1tTZ".as_slice(), ["oid", "nspname", "nspowner", "nspacl", "description"].as_slice(), "rtdb.sql/sql-error", "Duplicate column projection: oid"),
     ];
     let assert_prepare_error = |frames: &[(u8, Vec<u8>)], expected_tags: &[u8], code: &str, message: &str| {
         assert_eq!(tags(frames), expected_tags);
@@ -1639,7 +1639,7 @@ async fn simple_query_reports_initial_mismatch_and_unwanted_token_with_the_recei
         assert_eq!(frames[1].1, b"I");
         assert!(frames[0].1.split(|&byte| byte == 0).any(|field| field == b"C08P01"));
         let detail = prepare_error_detail(&frames[0]);
-        assert_eq!(detail["code"], "xtdb/sql-error");
+        assert_eq!(detail["code"], "rtdb.sql/sql-error");
         assert_eq!(detail["data"], serde_json::json!({"sql": sql}));
         let prefix = format!("Errors parsing SQL statement:\n  - {message} expecting ");
         assert!(detail["message"].as_str().unwrap().starts_with(&prefix));
@@ -1671,7 +1671,7 @@ async fn extended_control_errors_preserve_coordinates_and_the_registered_stateme
         assert_eq!(tags(&rejected), b"EZ");
         assert_eq!(rejected[1].1, b"I");
         let detail = prepare_error_detail(&rejected[0]);
-        assert_eq!(detail["code"], "xtdb/sql-error");
+        assert_eq!(detail["code"], "rtdb.sql/sql-error");
         assert_eq!(detail["message"], message);
         assert_eq!(detail["data"]["position"], serde_json::json!(start + 1));
         assert_eq!(detail["data"]["span"], serde_json::json!({"start": start, "end": end}));
@@ -1748,7 +1748,7 @@ async fn invalid_set_time_zone_reports_the_reference_state_in_both_protocol_mode
     let (state, message, detail) = error_fields(&simple[0].1);
     assert_eq!(state, "XX000");
     assert_eq!(message, "Unknown time-zone ID: Mars/Olympus");
-    assert_eq!(detail["code"], "xtdb/invalid-timezone");
+    assert_eq!(detail["code"], "rtdb.value/invalid-timezone");
     assert_eq!(simple[1].1, b"I");
 
     client.parse("bad_zone", sql, &[]).await;
@@ -1785,7 +1785,7 @@ async fn extended_prepare_rejects_nested_grammar_before_acknowledgment_and_keeps
         assert_eq!(tags(&rejected), b"EZ");
         assert_eq!(rejected[1].1, if in_transaction { b"E" } else { b"I" });
         let error = prepare_error_detail(&rejected[0]);
-        assert_eq!(error["code"], "xtdb/sql-error");
+        assert_eq!(error["code"], "rtdb.sql/sql-error");
         assert!(error["message"].as_str().unwrap().contains("SELEC"));
         assert_eq!(error["data"]["position"], serde_json::json!(start + 1));
         assert_eq!(error["data"]["span"], serde_json::json!({"start": start, "end": start + 5}));
@@ -2018,7 +2018,7 @@ async fn extended_parse_reports_the_reference_multi_statement_grammar_error() {
         assert_eq!(tags(&frames), b"EZ");
         let (_, message, detail) = error_fields(&frames[0].1);
         assert_eq!(message, expected);
-        assert_eq!(detail["code"], "xtdb/sql-error");
+        assert_eq!(detail["code"], "rtdb.sql/sql-error");
         assert_eq!(detail["category"], "incorrect");
         assert_eq!(detail["data"]["sql"], source);
     }

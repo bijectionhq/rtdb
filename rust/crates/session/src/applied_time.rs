@@ -21,7 +21,7 @@ where
             applied.mark_seen();
             if applied_time().await? >= time { return Ok(()); }
             if monotonic.now().into_tokio() >= deadline {
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, "xtdb/await-tx-timeout", "Timed out awaiting indexed progress"));
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.session/await-tx-timeout", "Timed out awaiting indexed progress"));
             }
             applied.changed(deadline).await?;
         }

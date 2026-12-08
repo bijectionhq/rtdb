@@ -82,7 +82,7 @@ impl BoundParameters {
     pub fn bind(slots: &[ParameterSlot], values: Vec<Value>) -> Result<Self> {
         if values.len() < slots.len() {
             return Err(Anomaly::incorrect(
-                "xtdb/missing-parameter",
+                "rtdb.plan/missing-parameter",
                 format!("Expected at least {} parameter(s), got {}", slots.len(), values.len()),
             ));
         }
@@ -112,7 +112,7 @@ impl BoundParameters {
     pub fn get(&self, index: ParameterIndex) -> Result<&Value> {
         self.values.get(index.0).ok_or_else(|| {
             Anomaly::incorrect(
-                "xtdb/missing-parameter",
+                "rtdb.plan/missing-parameter",
                 format!("Parameter ${} is not bound", index.0 + 1),
             )
         })

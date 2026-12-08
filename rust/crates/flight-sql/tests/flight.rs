@@ -290,7 +290,7 @@ async fn a_query_ticket_one_nanosecond_ahead_of_the_indexed_head_is_refused() {
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
     let metadata = error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
     let anomaly: serde_json::Value = serde_json::from_slice(&metadata).unwrap();
-    assert_eq!(anomaly["code"], "xtdb/unindexed-tx");
+    assert_eq!(anomaly["code"], "rtdb.session/unindexed-tx");
     assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 1);
     running.stop().await;
 }
@@ -936,7 +936,7 @@ fn assert_initial_sql_diagnostic(error: &Status, diagnostic: &str) {
     let wire = error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
     let detail: serde_json::Value = serde_json::from_slice(&wire).unwrap();
     assert_eq!(detail["category"], "incorrect");
-    assert_eq!(detail["code"], "xtdb/sql-error");
+    assert_eq!(detail["code"], "rtdb.sql/sql-error");
     assert_eq!(detail["message"], error.message());
     assert!(detail.get("cause").is_none());
     assert!(detail.get("data").is_none());
@@ -1019,7 +1019,7 @@ async fn get_schema_reports_a_later_statement_under_the_direct_grammar() {
     assert_eq!(error.message(), "Errors parsing SQL statement:\n  - line 1:10 mismatched input 'SELEC' expecting <EOF>");
     let wire = error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
     let detail: serde_json::Value = serde_json::from_slice(&wire).unwrap();
-    assert_eq!(detail, serde_json::json!({"category": "incorrect", "code": "xtdb/sql-error", "message": error.message()}));
+    assert_eq!(detail, serde_json::json!({"category": "incorrect", "code": "rtdb.sql/sql-error", "message": error.message()}));
     running.stop().await;
 }
 
@@ -1052,7 +1052,7 @@ async fn commented_controls_set_and_report_the_flight_session_timezone() {
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
     let wire = error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
     let detail: serde_json::Value = serde_json::from_slice(&wire).unwrap();
-    assert_eq!(detail["code"], "xtdb/sql-error");
+    assert_eq!(detail["code"], "rtdb.sql/sql-error");
     assert_eq!(timezone(&client.query(show).await), "UTC");
     running.stop().await;
 }
@@ -1117,7 +1117,7 @@ async fn update_routes_return_the_adbc_not_an_update_anomaly_for_queries() {
         assert_eq!((error.code(), error.message()), (tonic::Code::InvalidArgument, "not an update"));
         let metadata = error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
         let anomaly: serde_json::Value = serde_json::from_slice(&metadata).unwrap();
-        assert_eq!(anomaly["code"], "xtdb.adbc/not-an-update");
+        assert_eq!(anomaly["code"], "rtdb.ffi/not-an-update");
     }
     running.stop().await;
 }
@@ -1316,7 +1316,7 @@ async fn prepared_get_schema_returns_empty_for_updates_and_rejects_tx_control_sq
         assert!(error.message().contains("BeginTransaction"), "prepare {sql}: {}", error.message());
         let wire = error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
         let detail: serde_json::Value = serde_json::from_slice(&wire).unwrap();
-        assert_eq!(detail["code"], "xtdb.adbc/tx-control-as-sql", "prepare {sql}");
+        assert_eq!(detail["code"], "rtdb.ffi/tx-control-as-sql", "prepare {sql}");
 
         let adhoc = client.request(FlightDescriptor::new_cmd(
             CommandStatementQuery { query: sql.into(), transaction_id: None }.as_any().encode_to_vec(),

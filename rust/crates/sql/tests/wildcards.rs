@@ -99,7 +99,7 @@ async fn nested_queries_and_correlated_wildcards_use_original_identifier_spans()
 
 #[tokio::test]
 async fn rename_resolution_precedes_unqualified_exclusion_but_qualified_selection_must_survive() {
-    assert_eq!(query("SELECT * EXCLUDE x RENAME x AS z FROM (VALUES (1)) l(x) CROSS JOIN (VALUES (2)) r(x)").await.unwrap_err().code, "xtdb/ambiguous-column");
+    assert_eq!(query("SELECT * EXCLUDE x RENAME x AS z FROM (VALUES (1)) l(x) CROSS JOIN (VALUES (2)) r(x)").await.unwrap_err().code, "rtdb.plan/ambiguous-column");
     assert!(query("SELECT t.* EXCLUDE x RENAME missing AS z FROM (VALUES (1)) t(x)").await.unwrap_err().message.as_deref().is_some_and(|message| message.contains("Table not found")));
     assert!(query("SELECT t.* FROM (VALUES (1)) other(x)").await.unwrap_err().message.as_deref().is_some_and(|message| message.contains("Table not found")));
 }

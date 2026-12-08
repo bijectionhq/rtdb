@@ -290,8 +290,8 @@ impl WindowFunction {
         match self {
             Self::RowNumber => Ok(LogicalType::Scalar(ScalarType::I64)),
             Self::Lead { column, offset } | Self::Lag { column, offset } => {
-                if *offset > i64::MAX as u64 { return Err(Anomaly::incorrect("xtdb/window-offset", "Window offset exceeds signed 64 bits")); }
-                input.get(*column).map(|field| field.data_type.clone().maybe()).ok_or_else(|| Anomaly::incorrect("xtdb/window-column", "Window input column is absent"))
+                if *offset > i64::MAX as u64 { return Err(Anomaly::incorrect("rtdb.plan/window-offset", "Window offset exceeds signed 64 bits")); }
+                input.get(*column).map(|field| field.data_type.clone().maybe()).ok_or_else(|| Anomaly::incorrect("rtdb.plan/window-column", "Window input column is absent"))
             }
         }
     }
@@ -554,7 +554,7 @@ impl Relation {
                     Expr::Literal(Value::I32(value)) => *value >= 0,Expr::Literal(Value::I64(value)) => *value >= 0,
                     _ => false,
                 };
-                if !valid { return Err(Anomaly::incorrect("xtdb/invalid-row-count","LIMIT and OFFSET require a non-negative integer literal or parameter")); }
+                if !valid { return Err(Anomaly::incorrect("rtdb.plan/invalid-row-count","LIMIT and OFFSET require a non-negative integer literal or parameter")); }
             }
         }
         let inputs: BTreeSet<ColumnId> = if matches!(self.node, RelationNode::Scan(_)) { self.schema.ids() } else { self.children().iter().flat_map(|child| child.schema.ids()).collect() };

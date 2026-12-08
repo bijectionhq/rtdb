@@ -9,11 +9,11 @@ pub trait CalendarValue {
 
 impl CalendarValue for CalendarDate {
     fn object_value(self) -> Result<Value> {
-        physical_value(self).ok_or_else(|| Anomaly::incorrect("xtdb/date-out-of-range", format!("Date {} is outside the range of its Arrow date type", self.date())))
+        physical_value(self).ok_or_else(|| Anomaly::incorrect("rtdb.value/date-out-of-range", format!("Date {} is outside the range of its Arrow date type", self.date())))
     }
 
     fn expression_value(self) -> Result<Value> {
-        physical_value(self).ok_or_else(|| Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error"))
+        physical_value(self).ok_or_else(|| Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error"))
     }
 }
 

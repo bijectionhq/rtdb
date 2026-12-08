@@ -106,19 +106,19 @@ pub(crate) fn bind_window(
             let offset = arguments.get(1).map(|argument| offset(argument)).transpose()?.unwrap_or(1);
             if arguments.len() == 3 {
                 return Err(Anomaly::unsupported(
-                    "xtdb.sql/lead-lag-default-expr",
+                    "rtdb.sql/lead-lag-default-expr",
                     "LEAD/LAG default expressions are not currently supported",
                 ));
             }
             if null_treatment.is_some() {
                 return Err(Anomaly::unsupported(
-                    "xtdb.sql/lead-lag-ignore-nulls",
+                    "rtdb.sql/lead-lag-ignore-nulls",
                     "LEAD/LAG IGNORE NULLS is not currently supported",
                 ));
             }
             let Expr::Column { id: column, .. } = expressions.expr(arguments[0], schema, replacements)? else {
                 return Err(Anomaly::unsupported(
-                    "xtdb.sql/lead-lag-expr",
+                    "rtdb.sql/lead-lag-expr",
                     "LEAD/LAG currently only supports column references, not arbitrary expressions",
                 ));
             };

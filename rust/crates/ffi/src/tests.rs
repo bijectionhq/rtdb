@@ -165,7 +165,7 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
     let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
         std::slice::from_raw_parts(slice.data, slice.length)
     }).unwrap();
-    assert_eq!(decoded.code, "xtdb/assert-failed");
+    assert_eq!(decoded.code, "rtdb.resolve/assert-failed");
     ok(unsafe { (abi().release)(result.diagnostic, &mut error) }, error);
 }
 
@@ -212,7 +212,7 @@ fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_met
     let missing = FFI_ArrowSchema::try_from(&Schema::empty()).unwrap();
     let mut out = FFI_ArrowSchema::empty();
     let status = unsafe { (abi().statement_schema_with_parameters)(statement, operation, &missing, &mut out, &mut error) };
-    incorrect(status, error, "xtdb/parameter-count-mismatch");
+    incorrect(status, error, "rtdb.session/parameter-count-mismatch");
     assert!(missing.release.is_some());
     assert!(out.release.is_none());
 
@@ -290,7 +290,7 @@ process:
     };
     for properties in [r#"{"xtdb.vector.null-checks":"false"}"#, r#"{"java.util.Arrays.useLegacyMergeSort":true}"#] {
         let diagnostic = attach(node.as_bytes(), properties.as_ptr(), properties.len());
-        assert_eq!(diagnostic.error.code, "xtdb/invalid-node-config");
+        assert_eq!(diagnostic.error.code, "rtdb.host/invalid-node-config");
         assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("system propert")));
     }
     let diagnostic = attach(node.as_bytes(), std::ptr::null(), 4097);
@@ -476,7 +476,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
     assert_eq!(rtdb_columnar::read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), rtdb_value::value::Value::Utf8("inspectable".into()));
     for sql in ["SELECT 1", "SHOW TIME ZONE", "SHOW SNAPSHOT_TOKEN"] {
         let statement = native.statement(sql);
-        assert_eq!(handles::statement(statement).unwrap().query(&token).err().unwrap().code, "xtdb/tx-failed");
+        assert_eq!(handles::statement(statement).unwrap().query(&token).err().unwrap().code, "rtdb.session/tx-failed");
     }
     let error = {
         let session_handle = Arc::clone(&session);
@@ -485,7 +485,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
             session_handle.state.lock().await.execute_control_with(&rtdb_plan::ControlStatement::Show { name: "application_name".into() }, &[], &token, rtdb_session::connection::ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: false }).await.map(|_| ())
         })
     }.unwrap_err();
-    assert_eq!(error.code, "xtdb/tx-failed");
+    assert_eq!(error.code, "rtdb.session/tx-failed");
     assert_eq!(session.state.blocking_lock().state().status(), rtdb_session::connection::TransactionStatus::Failed);
 }
 
@@ -1100,15 +1100,15 @@ fn adbc_set_query_rejection_has_no_side_effect_and_show_schema_requires_prepare(
     let token = handles::cancellation(operation, &session).unwrap();
     let set = native.statement("SET application_name = 'changed'");
     let set = handles::statement(set).unwrap();
-    assert!(matches!(set.query(&token), Err(error) if error.code == "xtdb/not-a-query"));
+    assert!(matches!(set.query(&token), Err(error) if error.code == "rtdb.ffi/not-a-query"));
     assert_eq!(session.state.blocking_lock().state().parameter("application_name"), None);
     assert!(set.schema(true, &token).unwrap().schema.fields().is_empty());
     let show = native.statement("SHOW application_name");
     let show = handles::statement(show).unwrap();
-    assert!(matches!(show.schema(false, &token), Err(error) if error.code == "xtdb.adbc/not-prepared"));
+    assert!(matches!(show.schema(false, &token), Err(error) if error.code == "rtdb.ffi/not-prepared"));
     show.prepare(&token).unwrap();
     assert_eq!(show.schema(false, &token).unwrap().schema.fields()[0].name(), "application_name");
-    assert!(matches!(show.update(&token), Err(error) if error.code == "xtdb.adbc/not-an-update"));
+    assert!(matches!(show.update(&token), Err(error) if error.code == "rtdb.ffi/not-an-update"));
 }
 
 #[test]
@@ -1127,9 +1127,9 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
     ok(unsafe { (abi().statement_bind)(statement, &mut array, &mut schema, &mut error) }, error);
 
     for (sql, code) in [
-        ("SELECT 1; SELECT 'unterminated", "xtdb/sql-error"),
-        ("SHOW TIME ZONE; SELECT 1", "xtdb/sql-error"),
-        ("DISCARD ALL", "xtdb/not-a-query"),
+        ("SELECT 1; SELECT 'unterminated", "rtdb.sql/sql-error"),
+        ("SHOW TIME ZONE; SELECT 1", "rtdb.sql/sql-error"),
+        ("DISCARD ALL", "rtdb.ffi/not-a-query"),
     ] {
         let status = unsafe { (abi().statement_set_sql)(statement, sql.as_ptr(), sql.len(), &mut error) };
         incorrect(status, error, code);
@@ -1138,9 +1138,9 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
         let mut rejected = u64::MAX;
         let status = unsafe { (abi().statement_new)(native.session, sql.as_ptr(), sql.len(), 0, &mut rejected, &mut error) };
         assert_eq!(rejected, 0);
-        incorrect(status, error, "xtdb.adbc/tx-control-as-sql");
+        incorrect(status, error, "rtdb.ffi/tx-control-as-sql");
         let status = unsafe { (abi().statement_set_sql)(statement, sql.as_ptr(), sql.len(), &mut error) };
-        incorrect(status, error, "xtdb.adbc/tx-control-as-sql");
+        incorrect(status, error, "rtdb.ffi/tx-control-as-sql");
     }
 
     let mut parameters = FFI_ArrowSchema::empty();
@@ -1155,7 +1155,7 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
     ] {
         native.set_sql(statement, sql);
         let status = unsafe { (abi().statement_prepare)(statement, operation, &mut error) };
-        let anomaly = incorrect_anomaly(status, error, "xtdb/sql-error");
+        let anomaly = incorrect_anomaly(status, error, "rtdb.sql/sql-error");
         let message = anomaly.message.as_deref().unwrap();
         assert!(message.starts_with(&format!("Errors parsing SQL statement:\n  - {report}")), "{message}");
         assert!(anomaly.context.is_empty());
@@ -1164,7 +1164,7 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
     native.set_sql(statement, "SELECT CAST(42 AS BIGINT) AS value");
     let mut schema = FFI_ArrowSchema::empty();
     let status = unsafe { (abi().statement_schema)(statement, operation, 0, &mut schema, &mut error) };
-    incorrect(status, error, "xtdb.adbc/not-prepared");
+    incorrect(status, error, "rtdb.ffi/not-prepared");
     for _ in 0..2 {
         ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
         assert_eq!(native.query_value(statement, operation), rtdb_value::value::Value::I64(42));
@@ -1194,7 +1194,7 @@ fn adbc_set_and_show_round_trip_after_the_caller_releases_the_sql() {
     drop(sql);
     let mut schema = FFI_ArrowSchema::empty();
     let status = unsafe { (abi().statement_schema)(statement, operation, 0, &mut schema, &mut error) };
-    incorrect(status, error, "xtdb.adbc/not-prepared");
+    incorrect(status, error, "rtdb.ffi/not-prepared");
     ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
     ok(unsafe { (abi().statement_schema)(statement, operation, 0, &mut schema, &mut error) }, error);
     let schema = Schema::try_from(&schema).unwrap();

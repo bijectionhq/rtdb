@@ -202,13 +202,13 @@ impl Provider {
         let response = self.userinfo(&token).await?;
         if response.status != 200 {
             return Err(forbidden(
-                "xtdb.authn/failed",
+                "rtdb.auth/failed",
                 format!("Failed to obtain user info from {}", self.userinfo_endpoint),
             )
             .with_context("status", response.status.into()));
         }
         if !self.audience_matches(&response.body) {
-            return Err(forbidden("xtdb.authn/failed", "OIDC userinfo audience does not match configuration"));
+            return Err(forbidden("rtdb.auth/failed", "OIDC userinfo audience does not match configuration"));
         }
         let user = string(&response.body, "sub")?;
         let account = AccountIdentity::Oidc { issuer: self.issuer.clone(), sub: OidcSub::new(user)? };
@@ -246,7 +246,7 @@ impl Provider {
         ]))
         .await?;
         if response.status != 200 {
-            return Err(forbidden("xtdb.authn/failed", format!("Password authentication failed for user: {user}"))
+            return Err(forbidden("rtdb.auth/failed", format!("Password authentication failed for user: {user}"))
                 .with_context("status", response.status.into()));
         }
         let token = Token::parse(&response.body, self.wall_timestamp(), None, &self.memory)?;
@@ -272,7 +272,7 @@ impl Provider {
         .await?;
         if response.status != 200 {
             return Err(forbidden(
-                "xtdb.authn/failed",
+                "rtdb.auth/failed",
                 format!("Client credentials authentication failed for client: {id}"),
             )
             .with_context("status", response.status.into()));
@@ -298,7 +298,7 @@ impl Provider {
     pub async fn device(self: &Arc<Self>) -> Result<DeviceAuthorization> {
         let endpoint = self.device_endpoint.as_ref().ok_or_else(|| {
             Anomaly::unsupported(
-                "xtdb.authn/device-auth-unsupported",
+                "rtdb.auth/device-auth-unsupported",
                 "OIDC provider does not support device authorization flow - missing device_authorization_endpoint",
             )
         })?;
@@ -306,7 +306,7 @@ impl Provider {
         body.insert("scope".into(), Secret::new("openid"));
         let response = self.http.request(HttpRequest::Form { url: endpoint.clone(), fields: body }).await?;
         if response.status != 200 {
-            return Err(forbidden("xtdb.authn/failed", format!("Failed to obtain device info from {endpoint}"))
+            return Err(forbidden("rtdb.auth/failed", format!("Failed to obtain device info from {endpoint}"))
                 .with_context("status", response.status.into()));
         }
         let interval = response.body.get("interval").and_then(Value::as_u64)
@@ -350,7 +350,7 @@ impl DeviceAuthorization {
             .run_until_cancelled(async {
                 loop {
                     if self.provider.wall_timestamp() > self.expires_at {
-                        return Err(forbidden("xtdb.authn/failed", "Device authorization has expired"));
+                        return Err(forbidden("rtdb.auth/failed", "Device authorization has expired"));
                     }
                     let response = self.provider.token(fields([
                         ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
@@ -372,7 +372,7 @@ impl DeviceAuthorization {
                         }
                         status => {
                             return Err(forbidden(
-                                "xtdb.authn/failed",
+                                "rtdb.auth/failed",
                                 format!("Device authentication failed with status {status}"),
                             )
                             .with_context("status", status.into()));
@@ -406,11 +406,11 @@ fn expires_at(body: &Value, now: Timestamp) -> Result<Option<Timestamp>> {
 }
 
 fn discovery_failed(message: impl Into<String>) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "xtdb.authn/oidc-discovery", message)
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.auth/oidc-discovery", message)
 }
 
 fn refresh_failed(status: Option<u16>) -> Anomaly {
-    let error = forbidden("xtdb.authn/refresh-failed", "Failed to refresh OIDC session");
+    let error = forbidden("rtdb.auth/refresh-failed", "Failed to refresh OIDC session");
     match status {
         Some(status) => error.with_context("status", status.into()),
         None => error,
@@ -418,5 +418,5 @@ fn refresh_failed(status: Option<u16>) -> Anomaly {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("xtdb.authn/invalid-response", message)
+    Anomaly::incorrect("rtdb.auth/invalid-response", message)
 }

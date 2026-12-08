@@ -165,7 +165,7 @@ async fn extract_keeps_observed_nulls_and_reports_reached_calendar_errors() {
         if ticks.is_none() {
             assert_eq!(result.unwrap().unwrap().columns[0].value(0).unwrap(), Value::Null);
         } else {
-            assert_eq!(result.err().unwrap().code, "xtdb/invalid-timezone");
+            assert_eq!(result.err().unwrap().code, "rtdb.value/invalid-timezone");
         }
     }
 }
@@ -229,7 +229,7 @@ async fn date_trunc_interval_field_error_requires_a_non_null_cell() {
     let mut nulls = cursor(execution("UTC"), schema.clone(), batch(None), vec![trunc.clone()]);
     assert_eq!(nulls.next_batch().await.unwrap().unwrap().columns[0].value(1).unwrap(), Value::Null);
     let mut reached = cursor(execution("UTC"), schema, batch(Some(-13)), vec![trunc]);
-    assert_eq!(reached.next_batch().await.err().unwrap().code, "xtdb.expression/extract-not-supported");
+    assert_eq!(reached.next_batch().await.err().unwrap().code, "rtdb.lang/extract-not-supported");
     assert_eq!(reached.scalar_fallbacks, Some(1));
 }
 
@@ -265,7 +265,7 @@ async fn date_trunc_reports_the_first_reached_error_after_nulls() {
     let ts = field(0, TimeUnit::Second, Some("+05:30"));
     let schema = Schema::new(vec![ts.clone()]).unwrap();
     let trunc = call("date_trunc", vec![Expr::Literal(Value::Utf8("DAY".into())), ts.expression()]);
-    for (values, code) in [([i64::MAX, i64::MIN], "xtdb.expression/overflow-error"), ([i64::MIN, i64::MAX], "xtdb/invalid-date")] {
+    for (values, code) in [([i64::MAX, i64::MIN], "rtdb.lang/overflow-error"), ([i64::MIN, i64::MAX], "rtdb.value/invalid-date")] {
         let array = TimestampSecondArray::from(vec![None, Some(values[0]), Some(values[1])]).with_timezone("+05:30");
         let batch = dataset(vec![arrow(array, &ts)], 3);
         let mut cursor = cursor(execution("UTC"), schema.clone(), batch, vec![trunc.clone()]);
@@ -296,7 +296,7 @@ async fn date_trunc_date32_rejects_a_week_start_outside_arrow() {
     let trunc = call("date_trunc", vec![Expr::Literal(Value::Utf8("WEEK".into())), date.expression()]);
     let mut cursor = cursor(execution("UTC"), schema, batch, vec![trunc]);
     let error = cursor.next_batch().await.err().expect("Week start underflows Date32");
-    assert_eq!(error.code, "xtdb.expression/overflow-error");
+    assert_eq!(error.code, "rtdb.lang/overflow-error");
     assert_eq!(cursor.scalar_fallbacks, Some(0));
 }
 
@@ -318,7 +318,7 @@ async fn date_trunc_resolves_a_stored_zone_only_for_reached_whole_second_fields(
 
     let mut reached = cursor(execution("UTC"), schema, batch(Some(1234)), vec![trunc("SECOND")]);
     let error = reached.next_batch().await.err().expect("A reached SECOND truncation resolves the zone");
-    assert_eq!(error.code, "xtdb/invalid-timezone");
+    assert_eq!(error.code, "rtdb.value/invalid-timezone");
     assert_eq!(reached.scalar_fallbacks, Some(1));
 }
 
@@ -465,8 +465,8 @@ async fn date_bin_validates_a_reached_calendar_stride_after_subtraction() {
     let origin = Expr::Literal(timestamp(-1, TimeUnit::Microsecond, None));
     let bin = call("date_bin", vec![stride, ts.expression(), origin]);
     for (first, second, expected) in [
-        (i64::MAX, 0, "xtdb.expression/overflow-error"),
-        (0, i64::MAX, "xtdb.expression/cannot-cast-mdn-interval-with-months"),
+        (i64::MAX, 0, "rtdb.lang/overflow-error"),
+        (0, i64::MAX, "rtdb.lang/cannot-cast-mdn-interval-with-months"),
     ] {
         let values = [None, Some(first), Some(second)];
         let batch = dataset(vec![arrow(TimestampMicrosecondArray::from(values.to_vec()), &ts)], values.len());
@@ -629,8 +629,8 @@ async fn calendar_projection_date_bin_reports_the_first_reached_error() {
     let stride = Expr::Literal(Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 0 });
     let origin = Expr::Literal(timestamp(-1, TimeUnit::Microsecond, Some("UTC")));
     let bin = call("date_bin", vec![stride, ts.expression(), origin]);
-    for (values, code) in [([i64::MAX, 0], "xtdb.expression/overflow-error"),
-        ([0, i64::MAX], "xtdb.expression/division-by-zero")]
+    for (values, code) in [([i64::MAX, 0], "rtdb.lang/overflow-error"),
+        ([0, i64::MAX], "rtdb.lang/division-by-zero")]
     {
         let batch = dataset(vec![arrow(TimestampMicrosecondArray::from(vec![None, Some(values[0]), Some(values[1])])
             .with_timezone("UTC"), &ts)], 3);

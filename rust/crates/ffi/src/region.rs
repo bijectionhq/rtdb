@@ -136,12 +136,12 @@ fn node_config(config: &str, memory_bytes: usize) -> Result<(Config, NodeProcess
 
 fn validate_empty_properties(properties: &str) -> Result<()> {
     if properties.len() > 4096 {
-        return Err(Anomaly::incorrect("xtdb/invalid-node-config", "Native system properties exceed 4096 bytes"));
+        return Err(Anomaly::incorrect("rtdb.host/invalid-node-config", "Native system properties exceed 4096 bytes"));
     }
     let parsed: std::collections::BTreeMap<String, String> = serde_json::from_str(properties)
-        .map_err(|_| Anomaly::incorrect("xtdb/invalid-node-config", "Native system properties must be a JSON object of string values"))?;
+        .map_err(|_| Anomaly::incorrect("rtdb.host/invalid-node-config", "Native system properties must be a JSON object of string values"))?;
     if !parsed.is_empty() {
-        return Err(Anomaly::incorrect("xtdb/invalid-node-config", "Unsupported native system property"));
+        return Err(Anomaly::incorrect("rtdb.host/invalid-node-config", "Unsupported native system property"));
     }
     Ok(())
 }

@@ -393,7 +393,7 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
             TemporalFilter::Default => (None, None),
             TemporalFilter::All => (Some(Timestamp::MIN), Some(Timestamp::MAX)),
             TemporalFilter::FromTo { from, to } => (patch_bound_value(from, Timestamp::MIN, &context)?, patch_bound_value(to, Timestamp::MAX, &context)?),
-            _ => return Err(Anomaly::incorrect("xtdb/sql-error", "Static PATCH requires ALL or FROM/TO valid time")),
+            _ => return Err(Anomaly::incorrect("rtdb.sql/sql-error", "Static PATCH requires ALL or FROM/TO valid time")),
         };
         materialize(&plan.input, input, &context, &mut |mut document| {
             let bounds = if matches!(&plan.kind, StaticMutationKind::Patch(_)) { temporal } else {

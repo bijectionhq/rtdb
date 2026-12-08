@@ -72,7 +72,7 @@ impl Service {
         if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             if matches!(control.statement().kind(), ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback) {
                 return Err(status(Anomaly::incorrect(
-                    "xtdb.adbc/tx-control-as-sql",
+                    "rtdb.ffi/tx-control-as-sql",
                     "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics",
                 )));
             }
@@ -341,7 +341,7 @@ async fn execute_prepared_update(native: &mut NativeSession<NativeSessionService
     Ok(())
 }
 
-fn not_an_update() -> Status { status(Anomaly::incorrect("xtdb.adbc/not-an-update", "not an update")) }
+fn not_an_update() -> Status { status(Anomaly::incorrect("rtdb.ffi/not-an-update", "not an update")) }
 
 fn options(native: &NativeSession<NativeSessionService<Node>>) -> StatementOptions {
     let path = native.state().parameter("search_path").unwrap_or("public");

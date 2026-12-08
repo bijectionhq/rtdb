@@ -27,7 +27,7 @@ impl AggregateTypes {
             EmissionMode::Execution => expression.argument.as_ref().map_or(T::Nothing, rtdb_plan::Expr::data_type),
         };
         let promoted = || T::least_upper_bound(std::slice::from_ref(&declared_input))
-            .ok_or_else(|| rtdb_value::error::Anomaly::incorrect("xtdb.group-by/incomparable-aggregate-types", format!("Cannot compute {:?} over {declared_input:?}", expression.function)));
+            .ok_or_else(|| rtdb_value::error::Anomaly::incorrect("rtdb.query-operators/incomparable-aggregate-types", format!("Cannot compute {:?} over {declared_input:?}", expression.function)));
         let output = match expression.function {
             A::Count | A::CountStar => T::Scalar(S::I64),
             A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample => T::Scalar(S::F64).maybe(),
@@ -50,13 +50,13 @@ impl AggregateTypes {
                 None => {
                     let form = declared_input.type_form()?;
                     let data = rtdb_format::diagnostics::vector_type_data(&form)?;
-                    return Err(rtdb_value::error::Anomaly::incorrect("xtdb.group-by/incomparable-min-max-types", format!("Incomparable types in min/max aggregate: #xt/type {form}"))
+                    return Err(rtdb_value::error::Anomaly::incorrect("rtdb.query-operators/incomparable-min-max-types", format!("Incomparable types in min/max aggregate: #xt/type {form}"))
                         .with_context("from-type", data));
                 }
                 Some(ty @ (T::Nothing | T::Null | T::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 | S::F16 | S::F32 | S::F64 | S::Decimal { .. }
                     | S::Duration(_) | S::DateDay | S::DateMilli | S::Timestamp { .. } | S::Time { .. } | S::Utf8 | S::Binary | S::Keyword | S::Uri))) => ty.maybe(),
                 Some(ty) => {
-                    let code = "xtdb.group-by/unsupported-min-max-type";
+                    let code = "rtdb.query-operators/unsupported-min-max-type";
                     let Ok(form) = ty.type_form() else {
                         return Err(rtdb_value::error::Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {ty:?}")));
                     };
@@ -178,7 +178,7 @@ impl ScalarAccumulator {
         let sum = match self.accumulator {
             ScalarState::Empty => coefficient,
             ScalarState::Decimal128(sum) => i128::from_ne_bytes(sum).checked_add(coefficient).ok_or_else(|| {
-                rtdb_value::error::Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
+                rtdb_value::error::Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
             })?,
             _ => return Err(sum_state()),
         };
@@ -616,7 +616,7 @@ pub fn vector_double(value: &Value) -> Result<f64> {
 pub fn sum_state() -> rtdb_value::error::Anomaly { invalid("aggregate-state","SUM cell does not match its admitted vector factory") }
 
 pub fn duration_null(index: usize) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::fault("xtdb.error/unknown", format!("null at index {index}"))
+    rtdb_value::error::Anomaly::fault("rtdb.query-operators/unknown", format!("null at index {index}"))
 }
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {

@@ -295,7 +295,7 @@ async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
     assert!(reader.next().is_none());
 
     fragment.scan.predicates = vec![predicate(BinaryOp::GtEq)];
-    assert_eq!(evaluate_fragment(context, &fragment).await.unwrap_err().code, "xtdb.expression/division-by-zero");
+    assert_eq!(evaluate_fragment(context, &fragment).await.unwrap_err().code, "rtdb.lang/division-by-zero");
 }
 
 #[tokio::test]
@@ -480,7 +480,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
     tokio::time::timeout(Duration::from_secs(5), reading).await.unwrap().unwrap();
     cancellation.cancel();
     let error = tokio::time::timeout(Duration::from_secs(5), request).await.unwrap().unwrap().unwrap_err();
-    assert_eq!(error.code, "xtdb/query-cancelled");
+    assert_eq!(error.code, "rtdb.query-operators/query-cancelled");
     assert!(lifetime.upgrade().is_some(), "the admitted provider read must retain the fragment snapshot");
     resume.send(()).unwrap();
     tokio::time::timeout(Duration::from_secs(5), io.close_and_wait()).await.unwrap();
@@ -499,7 +499,7 @@ async fn live_unsigned_cells_open_signed_while_native_metadata_rejects_unsigned_
     let live = state.value().snapshot();
     let error = rtdb_format::columns::type_to_proto(&physical).unwrap_err();
     assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Unsupported);
-    assert_eq!(error.code, "xtdb/col-meta-unsigned-int");
+    assert_eq!(error.code, "rtdb.format/col-meta-unsigned-int");
     assert_eq!(error.message.as_deref(), Some("unsigned ints"));
     {
         let context = query_context(live, Arc::clone(&store), false);

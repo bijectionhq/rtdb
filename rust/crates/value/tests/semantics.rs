@@ -123,7 +123,7 @@ fn temporal_intervals_are_half_open_and_epoch_parts_use_floor_division() {
     assert!(Interval::from_micros(20, 10).is_err());
     assert_eq!(Timestamp(-1).epoch_parts(), (-1, 999_999_000));
     assert_eq!(Timestamp::from_epoch_parts(-1, 999_999_000).unwrap(), Timestamp(-1));
-    assert_eq!(Timestamp::from_epoch_parts(i64::MIN, 0).unwrap_err().code, "xtdb/time-overflow");
+    assert_eq!(Timestamp::from_epoch_parts(i64::MIN, 0).unwrap_err().code, "rtdb.value/time-overflow");
     assert!(Interval::at(Timestamp::MAX).is_err());
 }
 
@@ -132,7 +132,7 @@ fn table_ref_parser_preserves_the_reference_name_contract() {
     assert_eq!(TableRef::parse("docs").unwrap(), TableRef::new("public", "docs"));
     assert_eq!(TableRef::parse("sales.docs").unwrap().schema_and_table(), "sales/docs");
     for invalid in ["", ".docs", "public.", "public.docs.extra", "public/docs"] {
-        assert_eq!(TableRef::parse(invalid).unwrap_err().code, "xtdb.table/invalid-table-ref");
+        assert_eq!(TableRef::parse(invalid).unwrap_err().code, "rtdb.value/invalid-table-ref");
     }
 }
 

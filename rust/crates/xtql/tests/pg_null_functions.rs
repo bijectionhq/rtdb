@@ -55,7 +55,7 @@ fn xtql_null_catalogue_calls_discard_payloads_but_keep_control_and_union_demands
             "(col-description (if true (/ 1 0) nil) 1)",
             "(pg-indexam-has-property (if true (/ 1 0) nil) \"anything\")",
         ] {
-            assert_eq!(project(source, Some(&effects)).await.unwrap_err().code, "xtdb.expression/division-by-zero", "{source}");
+            assert_eq!(project(source, Some(&effects)).await.unwrap_err().code, "rtdb.lang/division-by-zero", "{source}");
         }
     });
 }

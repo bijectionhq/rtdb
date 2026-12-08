@@ -104,7 +104,7 @@ impl TxBasis {
                 None => { merged.databases.insert(name.clone(), positions.clone()); }
                 Some(existing) => {
                     if existing.len() != positions.len() {
-                        return Err(Anomaly::incorrect("xtdb.basis/invalid-basis", "Partition counts differ")
+                        return Err(Anomaly::incorrect("rtdb.value/invalid-basis", "Partition counts differ")
                             .with_context("database", name.clone().into()));
                     }
                     for (left, right) in existing.iter_mut().zip(positions) { *left = (*left).max(*right); }

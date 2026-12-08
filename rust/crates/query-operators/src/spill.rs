@@ -318,7 +318,7 @@ pub struct SpillReader {
 const REPLAY_CHUNK_BYTES: usize = 64 << 10;
 
 fn cancelled() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled")
+    rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query execution was cancelled")
 }
 
 fn check_cancelled(cancellation: &[CancellationToken; 2]) -> Result<()> {

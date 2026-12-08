@@ -15,7 +15,7 @@ use super::{
 };
 
 fn assert_failed(message: String) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "xtdb/assert-failed", message).with_kind(Kind::Conflict(ConflictKind::OptimisticConflict))
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb.resolve/assert-failed", message).with_kind(Kind::Conflict(ConflictKind::OptimisticConflict))
 }
 
 mod sql_argument_table;
@@ -146,11 +146,11 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 if columns.iter().collect::<std::collections::BTreeSet<_>>().len() != columns.len()
                     || columns.iter().any(|column| matches!(column.as_str(), "_iid" | "_valid_from" | "_valid_to" | "_valid_time" | "_system_from" | "_system_to" | "_system_time" | "_recency"))
                 {
-                    return Err(Anomaly::incorrect("xtdb/invalid-index-columns", "An ordered index requires distinct stored columns"));
+                    return Err(Anomaly::incorrect("rtdb.resolve/invalid-index-columns", "An ordered index requires distinct stored columns"));
                 }
                 if self.reads.index_exists(&self.writes, self.decision_time, "ordered_indexes", &name).await? {
                     if if_not_exists { return Ok(()); }
-                    return Err(Anomaly::incorrect("xtdb/index-already-exists", format!("Index {name} already exists")));
+                    return Err(Anomaly::incorrect("rtdb.resolve/index-already-exists", format!("Index {name} already exists")));
                 }
                 let document = StructFields::from([
                     ("_id".into(), Value::Utf8(name)),
@@ -164,7 +164,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             Mutation::DropOrderedIndex { name } => {
                 check_ordered_index_name(&name)?;
                 if !self.reads.index_exists(&self.writes, self.decision_time, "ordered_indexes", &name).await? {
-                    return Err(Anomaly::incorrect("xtdb/index-not-found", format!("Index {name} does not exist")));
+                    return Err(Anomaly::incorrect("rtdb.resolve/index-not-found", format!("Index {name} does not exist")));
                 }
                 return self.writes.buffer.delete(TableRef::new("xt", "ordered_indexes"), &rtdb_value::id::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
             }
@@ -179,7 +179,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 }
                 if self.reads.index_exists(&self.writes, self.decision_time, "vector_indexes", &name).await? {
                     if if_not_exists { return Ok(()); }
-                    return Err(Anomaly::incorrect("xtdb/index-already-exists", format!("Index {name} already exists")));
+                    return Err(Anomaly::incorrect("rtdb.resolve/index-already-exists", format!("Index {name} already exists")));
                 }
                 let document = StructFields::from([
                     ("_id".into(), Value::Utf8(name)),
@@ -197,12 +197,12 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             Mutation::DropVectorIndex { name } => {
                 check_search_index_name(&name)?;
                 if !self.reads.index_exists(&self.writes, self.decision_time, "vector_indexes", &name).await? {
-                    return Err(Anomaly::incorrect("xtdb/index-not-found", format!("Index {name} does not exist")));
+                    return Err(Anomaly::incorrect("rtdb.resolve/index-not-found", format!("Index {name} does not exist")));
                 }
                 return self.writes.buffer.delete(TableRef::new("xt", "vector_indexes"), &rtdb_value::id::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
             }
             Mutation::GrantRole { user, role, revoke } => {
-                if self.reads.context.database != "xtdb" { return Err(Anomaly::incorrect("xtdb/role-membership-non-primary", "Role membership can only be managed on the primary 'xtdb' database.").with_context("db", self.reads.context.database.clone().into())); }
+                if self.reads.context.database != "xtdb" { return Err(Anomaly::incorrect("rtdb.resolve/role-membership-non-primary", "Role membership can only be managed on the primary 'xtdb' database.").with_context("db", self.reads.context.database.clone().into())); }
                 self.reads.context.authorization.check_role_membership(&self.reads.context.database, self.reads.options.user.as_deref())?;
                 use sha2::{Digest, Sha256};
                 let length = i32::try_from(user.len()).map_err(|_| overflow())?;
@@ -367,9 +367,9 @@ async fn execute_prepared(
 
 fn check_argument_count(input: &rtdb_plan::Relation, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
     let count = input.parameter_count();
-    if arguments.is_none() && count != 0 { return Err(Anomaly::incorrect("xtdb.indexer/missing-sql-args", "Arguments list was expected but not provided").with_context("param-count", count.into())); }
+    if arguments.is_none() && count != 0 { return Err(Anomaly::incorrect("rtdb.resolve/missing-sql-args", "Arguments list was expected but not provided").with_context("param-count", count.into())); }
     let width = arguments.map_or(0, BoundArgumentRow::width);
-    if width != count { return Err(Anomaly::incorrect("xtdb.indexer/incorrect-sql-arg-count", format!("Parameter error: {width} provided, {count} expected")).with_context("param-count", count.into()).with_context("arg-count", width.into())); }
+    if width != count { return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", format!("Parameter error: {width} provided, {count} expected")).with_context("param-count", count.into()).with_context("arg-count", width.into())); }
     Ok(())
 }
 async fn run_prepared(
@@ -404,7 +404,7 @@ async fn run_prepared(
 
 fn check_ordered_index_name(name: &str) -> Result<()> {
     if name.is_empty() {
-        return Err(Anomaly::incorrect("xtdb/invalid-index-name", "An ordered index name cannot be empty"));
+        return Err(Anomaly::incorrect("rtdb.resolve/invalid-index-name", "An ordered index name cannot be empty"));
     }
     Ok(())
 }

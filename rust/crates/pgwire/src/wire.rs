@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format};
 use rtdb_pg_codec::PgType;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use crate::error::{cancelled, network, protocol};
 
@@ -152,12 +152,12 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         let mut fields = vec![(b'S', severity), (b'V', severity), (b'C', crate::error::frame_state(error)), (b'M', error.message.as_deref().unwrap_or(""))];
         if let Some(detail) = &detail { fields.push((b'D', detail)); }
         if let Some(hint) = &hint { fields.push((b'H', hint)); }
-        if matches!(error.code.as_str(), rtdb_value::error::NOT_HELD | "xtdb/ingestion-stopped" | "rtdb.storage/closed")
+        if matches!(error.code.as_str(), rtdb_value::error::NOT_HELD | "rtdb.pgwire/ingestion-stopped" | "rtdb.storage/closed")
             || (self.gateway && error.code == rtdb_value::error::REPLICA_BEHIND)
         {
             fields.push((ANOMALY_CODE_FIELD, &error.code));
         }
-        if matches!(error.code.as_str(), "xtdb/prepared-query-out-of-date" | "prepared-query-out-of-date") { fields.push((b'R', "RevalidateCachedQuery")); }
+        if matches!(error.kind, Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)) { fields.push((b'R', "RevalidateCachedQuery")); }
         self.fields(b'E', &fields).await
     }
     pub async fn notice(&mut self, message: &str) -> Result<()> { self.fields(b'N', &[(b'S', "NOTICE"), (b'V', "NOTICE"), (b'C', "00000"), (b'M', message)]).await }
@@ -195,9 +195,9 @@ mod tests {
             token.cancel();
             std::future::pending::<Result<()>>().await
         }).await.unwrap_err();
-        assert_eq!(error.code, "xtdb.pgwire/connection-error");
+        assert_eq!(error.code, "rtdb.pgwire/connection-error");
         let error = while_sending::<()>(&token, async { panic!("already cancelled") }).await.unwrap_err();
-        assert_eq!(error.code, "xtdb.pgwire/query-cancelled");
+        assert_eq!(error.code, "rtdb.pgwire/query-cancelled");
     }
 
     #[tokio::test]
@@ -225,8 +225,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_out_of_date_prepared_query_is_marked_for_revalidation_by_its_kind() {
+        let fields = |error: Anomaly| async move {
+            let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20));
+            writer.error(&error, PgType::Json, false).await.unwrap();
+            let bytes = writer.into_inner();
+            bytes[5..].split(|byte| *byte == 0).map(<[u8]>::to_vec).collect::<Vec<_>>()
+        };
+        let revalidate = b"RRevalidateCachedQuery".to_vec();
+        let stale = Anomaly::from_code(crate::signature::PREPARED_QUERY_OUT_OF_DATE, "schema changed");
+        assert!(fields(stale).await.contains(&revalidate));
+        let same_code_other_kind = Anomaly::incorrect(crate::signature::PREPARED_QUERY_OUT_OF_DATE.name, "not stale");
+        assert!(!fields(same_code_other_kind).await.contains(&revalidate), "the code text selects nothing");
+    }
+
+    #[tokio::test]
     async fn placement_error_codes_are_independent_of_the_detail_format() {
-        for code in [rtdb_value::error::NOT_HELD, rtdb_value::error::REPLICA_BEHIND, "xtdb/ingestion-stopped", "rtdb.storage/closed"] {
+        for code in [rtdb_value::error::NOT_HELD, rtdb_value::error::REPLICA_BEHIND, "rtdb.pgwire/ingestion-stopped", "rtdb.storage/closed"] {
             let error = Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, code, "writer stopped");
             for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
                 let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20)).through_gateway(true);

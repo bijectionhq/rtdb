@@ -858,7 +858,7 @@ async fn a_limit_can_consume_a_left_unnest_fallback_without_reading_later_input_
     assert_eq!(run_in_order(&correlated).await.unwrap(), expected);
     assert_eq!(run_in_order(&rewritten).await.unwrap(), expected);
     let (correlated, rewritten) = both_ways(&relation);
-    let error = Err("xtdb.expression/division-by-zero".to_owned());
+    let error = Err("rtdb.lang/division-by-zero".to_owned());
     assert_eq!(run_in_order(&correlated).await, error);
     assert_eq!(run_in_order(&rewritten).await, error);
 }
@@ -902,7 +902,7 @@ async fn left_unnest_keeps_fallible_or_volatile_on_expressions_on_apply() {
     for (predicate, expected) in [
         (Expr::binary(BinaryOp::And, Expr::Literal(Value::Bool(false)), compare.clone()),
             Ok(vec!["[Null, Null]".to_owned(); 5])),
-        (compare, Err("xtdb.expression/division-by-zero".to_owned())),
+        (compare, Err("rtdb.lang/division-by-zero".to_owned())),
     ] {
         let relation = left_filtered_tags(&input, predicate, Vec::new());
         let fields = [41, 42].map(|id| relation.schema().get(ColumnId(id)).unwrap().clone());
@@ -915,7 +915,7 @@ async fn left_unnest_keeps_fallible_or_volatile_on_expressions_on_apply() {
     let relation = left_filtered_tags(&input, Expr::Literal(Value::Bool(false)), vec![(1, divide)]);
     let (correlated, rewritten) = both_ways(&relation);
     assert_eq!(applies(rewritten.relation()), 1);
-    let error = Err("xtdb.expression/division-by-zero".to_owned());
+    let error = Err("rtdb.lang/division-by-zero".to_owned());
     assert_eq!(run_in_order(&correlated).await, error);
     assert_eq!(run_in_order(&rewritten).await, error);
 }
@@ -945,7 +945,7 @@ async fn left_unnest_fallback_keeps_matched_nulls_and_errors_on_the_next_reached
         "[I64(2), Null, Null]", "[I64(3), Null, Null]",
     ]);
     let prepared = PreparedQuery::new(relation).unwrap();
-    assert_eq!(run_in_order(&prepared).await, Err("xtdb.expression/division-by-zero".to_owned()));
+    assert_eq!(run_in_order(&prepared).await, Err("rtdb.lang/division-by-zero".to_owned()));
 }
 
 #[tokio::test]
@@ -957,7 +957,7 @@ async fn a_left_unnest_opens_a_fallible_list_before_a_false_filter() {
     let relation = apply(&input, select(table, Expr::Literal(Value::Bool(false))), by_customer(), ApplyKind::Left, None);
     let (correlated, rewritten) = both_ways(&relation);
     assert_eq!(applies(rewritten.relation()), 1);
-    let error = Err("xtdb.expression/division-by-zero".to_owned());
+    let error = Err("rtdb.lang/division-by-zero".to_owned());
     assert_eq!(run_in_order(&correlated).await, error);
     assert_eq!(run_in_order(&rewritten).await, error);
 }
@@ -974,7 +974,7 @@ async fn left_unnest_keeps_errors_in_unused_outer_projections() {
     let relation = keep(relation, &[dependent]);
     let (correlated, rewritten) = both_ways(&relation);
     assert_eq!(applies(rewritten.relation()), 1);
-    let error = Err("xtdb.expression/division-by-zero".to_owned());
+    let error = Err("rtdb.lang/division-by-zero".to_owned());
     assert_eq!(run_in_order(&correlated).await, error);
     assert_eq!(run_in_order(&rewritten).await, error);
 }
@@ -1103,7 +1103,7 @@ async fn left_unnest_batches_dense_unions_and_keeps_fallible_mixed_ordering_on_a
     assert_eq!(run_in_order(&correlated).await.unwrap(), ["[I64(1), I64(2)]"]);
     assert_eq!(run_in_order(&rewritten).await.unwrap(), ["[I64(1), I64(2)]"]);
     let (correlated, rewritten) = both_ways(&fallible);
-    let error = Err("xtdb.expression/function-type-mismatch".to_owned());
+    let error = Err("rtdb.lang/function-type-mismatch".to_owned());
     assert_eq!(run_in_order(&correlated).await, error);
     assert_eq!(run_in_order(&rewritten).await, error);
 }

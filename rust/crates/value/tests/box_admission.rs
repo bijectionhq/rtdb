@@ -11,7 +11,7 @@ fn box_date_admission_checks_days_and_retains_millisecond_calendar_days() {
     let before = millis.clone();
     millis.admit_box_date().unwrap();
     assert_eq!(millis,before);
-    assert_eq!(millis.admit_expression_dates().unwrap_err().code, "xtdb.expression/overflow-error");
+    assert_eq!(millis.admit_expression_dates().unwrap_err().code, "rtdb.lang/overflow-error");
 }
 
 #[test]

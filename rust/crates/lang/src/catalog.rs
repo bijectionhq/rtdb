@@ -415,7 +415,7 @@ impl ResultRule {
                     Ok(LogicalType::Null)
                 } else {
                     least_upper_bound(args).ok_or_else(|| {
-                        Anomaly::incorrect("xtdb.expression/function-type-mismatch", "Incompatible argument types")
+                        Anomaly::incorrect("rtdb.lang/function-type-mismatch", "Incompatible argument types")
                     })
                 }
             }
@@ -630,7 +630,7 @@ impl FunctionCatalog {
     /// via `PerLeg` dispatch (Pass I §3.2, M4, M12a).
     pub fn select_scalar(&self, id: ScalarId, arg_types: &[LogicalType]) -> Result<Selected> {
         let def = self.scalars.get(&id).ok_or_else(|| {
-            Anomaly::incorrect("xtdb/unknown-function", format!("Unknown function {:?}", id))
+            Anomaly::incorrect("rtdb.lang/unknown-function", format!("Unknown function {:?}", id))
         })?;
         let has_union = arg_types.iter().any(|t| matches!(t, LogicalType::Union(_)));
 
@@ -735,9 +735,9 @@ fn find_compute_overload<'a>(
             let arity_mismatch = def.id != ScalarId::LikeRegex
                 && overloads.iter().all(|ov| !ov.params.matches_arity(args.len()));
             let code = if arity_mismatch {
-                "xtdb/invalid-function-arity"
+                "rtdb.lang/invalid-function-arity"
             } else {
-                "xtdb.expression/function-type-mismatch"
+                "rtdb.lang/function-type-mismatch"
             };
             Anomaly::incorrect(
                 code,
@@ -762,7 +762,7 @@ fn find_effect_overload<'a>(
         .find(|(_, ov)| ov.signature.params.matches(args))
         .ok_or_else(|| {
             Anomaly::incorrect(
-                "xtdb.expression/function-type-mismatch",
+                "rtdb.lang/function-type-mismatch",
                 format!(
                     "No matching effect overload for {} with {} argument(s): {:?}",
                     def.names.canonical().unwrap_or("<effect>"),

@@ -30,7 +30,7 @@ async fn nth_uses_signed_integer_indexes_and_constant_null_nonlists() {
     assert_eq!(project("(nth nil 1.0)").await.unwrap().1,Value::Null);
     assert_eq!(project("(character-length (nth 7 0))").await.unwrap().1,Value::Null);
     for source in ["(nth [4 5] 1.0)","(nth 7 1.0)","(nth [4 5] true)","(nth [4 5] \"1\")"] {
-        assert_eq!(project(source).await.unwrap_err().code,"xtdb.expression/function-type-mismatch","{source}");
+        assert_eq!(project(source).await.unwrap_err().code,"rtdb.lang/function-type-mismatch","{source}");
     }
 }
 

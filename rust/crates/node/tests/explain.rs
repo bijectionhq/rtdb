@@ -39,7 +39,7 @@ async fn explain_description_and_open_check_aggregate_factory_types() {
     let context = context();
     let invalid = PreparedSql::prepare("EXPLAIN SELECT MIN(v) FROM (VALUES (1), ('a')) AS t(v)", &context, Default::default()).unwrap();
     let error = invalid.result_schema(&context, &[]).err().unwrap();
-    assert_eq!(error.code, "xtdb.group-by/incomparable-min-max-types");
+    assert_eq!(error.code, "rtdb.query-operators/incomparable-min-max-types");
     assert_eq!(invalid.open_query(Arc::clone(&context), vec![]).await.err().unwrap(), error);
 
     let valid = PreparedSql::prepare("EXPLAIN SELECT MIN(v) FROM (VALUES (1)) AS t(v)", &context, Default::default()).unwrap();

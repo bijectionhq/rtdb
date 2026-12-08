@@ -12,7 +12,7 @@ fn regex_search_requires_three_utf8_legs_unless_the_selected_tuple_is_null() {
     assert_eq!(like_regex_sig(&[text.clone(),text.clone(),text.clone()]).unwrap(),L::Scalar(S::Bool));
     assert_eq!(like_regex_sig(&[text.clone().maybe(),text.clone(),text.clone()]).unwrap(),L::Scalar(S::Bool).maybe());
     for types in [vec![],vec![text.clone(),text.clone()],vec![text.clone();4],vec![text.clone(),text.clone(),L::Scalar(S::I64)],vec![text.clone().maybe(),L::Scalar(S::I64),text.clone()]] {
-        assert_eq!(like_regex_sig(&types).unwrap_err().code,"xtdb.expression/function-type-mismatch");
+        assert_eq!(like_regex_sig(&types).unwrap_err().code,"rtdb.lang/function-type-mismatch");
     }
     for types in [vec![L::Null,text.clone(),text.clone()],vec![text.clone(),L::Null,text.clone()],vec![text.clone(),text.clone(),L::Null]] {
         assert_eq!(like_regex_sig(&types).unwrap(),L::Null);

@@ -23,7 +23,7 @@ fn is_null(v: &Value) -> bool {
 }
 
 fn type_err(msg: &str) -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
+    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
 }
 
 fn parse_analyzer(value: Option<&Value>) -> Result<Analyzer> {

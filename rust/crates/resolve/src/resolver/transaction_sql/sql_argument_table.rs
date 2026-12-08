@@ -309,7 +309,7 @@ mod tests {
 
     #[test]
     fn only_a_row_error_runs_the_statement_again_row_by_row() {
-        assert!(raised_by_a_row(&Anomaly::incorrect("xtdb.expression/division-by-zero", "division by zero")));
+        assert!(raised_by_a_row(&Anomaly::incorrect("rtdb.lang/division-by-zero", "division by zero")));
         assert!(!raised_by_a_row(&Anomaly::new(AnomalyCategory::Unsupported, "rtdb.test/unsupported", "unsupported")));
         let exhausted = Anomaly::incorrect("rtdb/memory-budget-exceeded", "no room")
             .with_kind(Kind::Busy(BusyKind::ResourceExhausted));

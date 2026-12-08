@@ -191,7 +191,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
         drop(receiver);
         let reader_result = reader_task
             .await
-            .map_err(|error| Anomaly::fault("xtdb.pgwire/reader-task", error.to_string()))?;
+            .map_err(|error| Anomaly::fault("rtdb.pgwire/reader-task", error.to_string()))?;
         drop(registration);
         outcome.and(reader_result)
     }
@@ -446,14 +446,14 @@ pub(crate) fn display_parameter(key: &str) -> &str {
 
 fn client_credentials(value: &str) -> Result<(&str, &str)> {
     if value.trim().is_empty() {
-        return Err(Anomaly::incorrect("xtdb.authn/malformed-client-credentials", "Client credentials were empty"));
+        return Err(Anomaly::incorrect("rtdb.auth/malformed-client-credentials", "Client credentials were empty"));
     }
     let (id, secret) = value
         .split_once(':')
         .filter(|(_, secret)| !secret.is_empty() && !secret.contains(':'))
         .ok_or_else(|| {
             Anomaly::incorrect(
-                "xtdb.authn/malformed-client-credentials",
+                "rtdb.auth/malformed-client-credentials",
                 "Client credentials must be provided in the format 'client-id:client-secret'",
             )
         })?;

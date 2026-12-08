@@ -33,7 +33,7 @@ impl Interval {
 
     pub fn new(lower: Timestamp, upper: Timestamp) -> Result<Self> {
         if lower > upper {
-            return Err(Anomaly::incorrect("xtdb/invalid-temporal-range", "Temporal range must have lower <= upper"));
+            return Err(Anomaly::incorrect("rtdb.value/invalid-temporal-range", "Temporal range must have lower <= upper"));
         }
         Ok(Self { lower, upper })
     }

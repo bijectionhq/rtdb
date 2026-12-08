@@ -461,7 +461,7 @@ pub(crate) fn parse_error_to_anomaly(error: ParseError, _source: &str) -> Anomal
                 ) => msg.to_owned(),
                 _ => format!("Errors parsing SQL statement:\n  - {err}"),
             };
-            Anomaly::incorrect("xtdb/sql-error", message)
+            Anomaly::incorrect("rtdb.sql/sql-error", message)
                 .with_context("position", serde_json::json!(span.start + 1))
                 .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))
         }
@@ -469,7 +469,7 @@ pub(crate) fn parse_error_to_anomaly(error: ParseError, _source: &str) -> Anomal
 }
 
 pub(crate) fn sql_error(message: impl Into<String>, _source: &str, span: Span) -> Anomaly {
-    Anomaly::incorrect("xtdb/sql-error", message)
+    Anomaly::incorrect("rtdb.sql/sql-error", message)
         .with_context("position", serde_json::json!(span.start + 1))
         .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))
 }

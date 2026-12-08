@@ -389,7 +389,7 @@ impl CatalogSnapshot {
         Ok(rtdb_observe::CatalogRows::new(self.tables(database)?, reservation))
     }
     pub fn database(&self, name: &str) -> Result<&DatabaseSnapshot> {
-        self.databases.get(name).ok_or_else(|| Anomaly::incorrect("xtdb/unknown-db", format!("Unknown database: {name}")))
+        self.databases.get(name).ok_or_else(|| Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {name}")))
     }
     pub(crate) fn admits_range_event_positions(&self, name: &QualifiedTable) -> bool {
         matches!(&self.restricted_table,
@@ -1012,7 +1012,7 @@ impl rtdb_query_operators::keys::KeyWork for QueryContext {
     }
 }
 
-pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled") }
+pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query execution was cancelled") }
 
 #[derive(Clone)]
 pub(crate) struct Execution {
@@ -1254,7 +1254,7 @@ mod apply_argument_tests {
         let arguments = ApplyArguments::new(schema, vec![(0, divide), (1, missing)]);
 
         let error = arguments.bind(&execution, Arc::clone(&page), 0).await.err().unwrap();
-        assert_eq!(error.code, "xtdb.expression/division-by-zero");
+        assert_eq!(error.code, "rtdb.lang/division-by-zero");
         assert!(arguments.types.get().is_none());
         let error = arguments.bind(&execution, page, 1).await.err().unwrap();
         assert_eq!(error.code, "rtdb.eval/missing-column");

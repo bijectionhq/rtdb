@@ -100,7 +100,7 @@ pub struct ZoneId { kind: ZoneKind }
 
 impl ZoneId {
     /// Parses Java `ZoneId.of` names without the optional short-ID alias map.
-    /// Unknown names and invalid offset spellings return `xtdb/invalid-timezone`; a region name, when the zone database cannot be loaded, `xtdb/tzdb-unavailable`.
+    /// Unknown names and invalid offset spellings return `rtdb.value/invalid-timezone`; a region name, when the zone database cannot be loaded, `rtdb/tzdb-unavailable`.
     pub fn parse(name: &str) -> Result<Self> {
         for (text, prefix) in [("UTC", Prefix::Utc), ("GMT", Prefix::Gmt), ("UT", Prefix::Ut)] {
             if let Some(suffix) = name.strip_prefix(text) {
@@ -152,7 +152,7 @@ impl ZoneId {
     }
 
     /// Returns the standard offset at a Java Instant epoch second, excluding daylight saving.
-    /// Region inputs outside Java Instant's range return `xtdb/time-overflow`; fixed offsets accept every signed64 second.
+    /// Region inputs outside Java Instant's range return `rtdb.value/time-overflow`; fixed offsets accept every signed64 second.
     pub fn standard_offset_at(self, epoch_second: i64) -> Result<FixedOffset> {
         match self.kind {
             ZoneKind::Fixed { offset,.. } => Ok(offset),
@@ -226,7 +226,7 @@ impl fmt::Display for ZoneId {
 }
 
 /// Iterates the zone database's region identifiers, including its retained aliases, in lexical order.
-/// - Errors: `xtdb/tzdb-unavailable` when the zone database cannot be loaded.
+/// - Errors: `rtdb/tzdb-unavailable` when the zone database cannot be loaded.
 pub fn timezone_names() -> Result<impl ExactSizeIterator<Item = &'static str>> { Ok(database()?.zones.iter().map(|zone| zone.name.as_str())) }
 
 /// The version of the bundled time-zone rules.

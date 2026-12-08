@@ -120,13 +120,13 @@ async fn execute_effect(
                 other => {
                     let Some(secs) = number(other) else {
                         return Err(Anomaly::incorrect(
-                            "xtdb.expression/function-type-mismatch",
+                            "rtdb.lang/function-type-mismatch",
                             "sleep expects a numeric or duration argument",
                         ));
                     };
                     if !secs.is_finite() || secs < 0.0 {
                         return Err(Anomaly::incorrect(
-                            "xtdb.expression/invalid-sleep-duration",
+                            "rtdb.lang/invalid-sleep-duration",
                             "sleep duration must be a finite non-negative number",
                         ));
                     }
@@ -149,7 +149,7 @@ async fn execute_effect(
                 if completed.is_none() {
                     return Err(Anomaly::new(
                         AnomalyCategory::Interrupted,
-                        "xtdb/query-cancelled",
+                        "rtdb.query-operators/query-cancelled",
                         "Query cancelled during sleep",
                     ));
                 }

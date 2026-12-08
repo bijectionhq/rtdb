@@ -266,7 +266,7 @@ fn oidc_accepts_optional_audience_and_refuses_workload_grants() {
 #[test]
 fn startup_rejects_remote_alias_collisions_and_unknown_fields() {
     let config = "logClusters:\n  shared: !AzureBlob {connectionString: secret}\nremotes:\n  shared: !S3 {accessKey: access, secretKey: secret}";
-    assert_eq!(decode(config).unwrap_err().code, "xtdb/duplicate-remote-alias");
+    assert_eq!(decode(config).unwrap_err().code, "rtdb.host/duplicate-remote-alias");
     assert!(decode("indexer: {logLmit: 5}").is_err());
     assert!(decode("server: {port: 65536}").is_err());
     assert!(decode("memoryCache: {maxSizeRatio: 1.1}").is_err());
@@ -322,7 +322,7 @@ fn retired_optimistic_conflict_limit_is_rejected() {
 #[test]
 fn a_malformed_auth_rule_remote_address_stops_the_configuration_loading() {
     let error = decode("authn: !UserList\n  users: {}\n  rules:\n    - method: TRUST\n      remoteAddress: 10.0.0.0/33\n").unwrap_err();
-    assert_eq!(error.code, "xtdb.authn/invalid-remote-address");
+    assert_eq!(error.code, "rtdb.auth/invalid-remote-address");
 }
 
 #[test]
@@ -356,7 +356,7 @@ fn compactor_config_refuses_automatic_in_yaml() {
         let yaml = format!("compactor: {{threads: 2, automatic: {value}}}");
         for decode in decoders {
             let error = decode(&yaml).unwrap_err();
-            assert_eq!(error.code, "xtdb/invalid-node-config");
+            assert_eq!(error.code, "rtdb.host/invalid-node-config");
             assert!(error.to_string().contains("compactor.automatic"), "{error}");
         }
     }
@@ -435,7 +435,7 @@ fn search_settings_reject_removed_write_format_key() {
 fn an_out_of_range_listener_port_is_the_reference_illegal_argument() {
     for (yaml, port) in [("server: {port: 99999}", 99999), ("flightSql: {port: -2}", -2), ("healthz: {port: 65536}", 65536)] {
         let error = decode(yaml).unwrap_err();
-        assert_eq!((error.code.as_str(), error.message), ("xtdb.error/illegal-arg", Some(format!("Port value out of range: {port}"))), "{yaml}");
+        assert_eq!((error.code.as_str(), error.message), ("rtdb.host/illegal-arg", Some(format!("Port value out of range: {port}"))), "{yaml}");
     }
     assert!(decode("server: {port: -1}").is_ok());
 }
@@ -457,7 +457,7 @@ fn default_erasure_reads_yaml_then_its_historical_environment_variables() {
     assert!(!overridden.local);
     for value in ["true", "yes", " 1", "2"] {
         let environment = |name: &str| (name == "RTDB_DEFAULT_LOCAL_ERASURE").then(|| value.to_owned());
-        assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap_err().code, "xtdb/invalid-node-config", "{value}");
+        assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap_err().code, "rtdb.host/invalid-node-config", "{value}");
     }
     assert!(decode("defaultKafkaErasure: 1").is_err());
 }

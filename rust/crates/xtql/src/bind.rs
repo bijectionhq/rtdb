@@ -26,7 +26,7 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
     let query = crate::ast::parse_query_in(&edn, memory)?;
     let mut next_parameter = options.parameter_types.len();
     for index in options.named_parameters.values().map(|(index, _)| index).chain(options.parameter_indices.iter().flatten()) {
-        next_parameter = next_parameter.max(index.checked_add(1).ok_or_else(|| error("xtdb/query-too-large", "Parameter identifier space is exhausted"))?);
+        next_parameter = next_parameter.max(index.checked_add(1).ok_or_else(|| error("rtdb.plan/query-too-large", "Parameter identifier space is exhausted"))?);
     }
     let mut binder = Binder::default();
     let mut compiler = Compiler { catalog, binder: &mut binder, next_parameter: &mut next_parameter, timezone: &options.default_timezone, symbols: Symbols::Xtql };
@@ -42,7 +42,7 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
             let index = options.parameter_indices.as_ref().map_or(position, |indices| indices[position]);
             let data_type = options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Null);
             parameters.lexical.insert(name.clone(), compiler.binder.parameter(index, data_type));
-            *compiler.next_parameter = (*compiler.next_parameter).max(index.checked_add(1).ok_or_else(|| error("xtdb/query-too-large", "Parameter identifier space is exhausted"))?);
+            *compiler.next_parameter = (*compiler.next_parameter).max(index.checked_add(1).ok_or_else(|| error("rtdb.plan/query-too-large", "Parameter identifier space is exhausted"))?);
         }
         body.as_ref()
     } else { &query };
@@ -56,7 +56,7 @@ pub fn compile_query_in(query: &Query, catalog: &dyn Catalog, binder: &mut Binde
     let body = if let Query::Function { parameters: names, body } = query {
         if names.len() != arguments.len() { return Err(error("xtql/fn-arity-error", format!("XTQL fn expects {} argument(s), got {}", names.len(), arguments.len()))); }
         for (name, (index, data_type)) in names.iter().zip(arguments) {
-            *next_parameter = (*next_parameter).max(index.checked_add(1).ok_or_else(|| error("xtdb/query-too-large", "Parameter identifier space is exhausted"))?);
+            *next_parameter = (*next_parameter).max(index.checked_add(1).ok_or_else(|| error("rtdb.plan/query-too-large", "Parameter identifier space is exhausted"))?);
             parameters.lexical.insert(name.clone(), binder.parameter(*index, data_type.clone()));
         }
         body.as_ref()
@@ -84,7 +84,7 @@ impl Symbols {
     fn out_of_scope(self, name: &str) -> Anomaly {
         match self {
             Self::Xtql => error("xtql/invalid-expression", format!("Not all variables in expression are in scope: {name}")),
-            Self::Relational => error("xtdb.expression/unknown-symbol", format!("Unknown symbol: '{name}'")).with_context("symbol", name.into()),
+            Self::Relational => error("rtdb.lang/unknown-symbol", format!("Unknown symbol: '{name}'")).with_context("symbol", name.into()),
         }
     }
 
@@ -117,7 +117,7 @@ impl Bound {
 impl Compiler<'_, '_> {
     fn parameter_index(&mut self) -> Result<usize> {
         let index = *self.next_parameter;
-        *self.next_parameter = index.checked_add(1).ok_or_else(|| error("xtdb/query-too-large", "Parameter identifier space is exhausted"))?;
+        *self.next_parameter = index.checked_add(1).ok_or_else(|| error("rtdb.plan/query-too-large", "Parameter identifier space is exhausted"))?;
         Ok(index)
     }
 
@@ -162,7 +162,7 @@ impl Compiler<'_, '_> {
 
     fn from(&mut self, from: &From, parameters: &Parameters) -> Result<Bound> {
         let database = from.database.clone().unwrap_or_else(|| self.catalog.default_database().into());
-        if !self.catalog.databases().contains(&database) { return Err(error("xtdb/unknown-db", format!("Unknown database: {database}"))); }
+        if !self.catalog.databases().contains(&database) { return Err(error("rtdb.cell/unknown-db", format!("Unknown database: {database}"))); }
         let name = QualifiedTable { database, table: from.table.clone() };
         let table = self.catalog.table(&name)?.unwrap_or(TableBinding::new(name, None, StructFields::new()));
         let star_names: BTreeSet<_> = table.columns.keys().cloned().collect();

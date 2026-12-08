@@ -428,10 +428,10 @@ pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[
         }
         [database, schema, table] => {
             if catalog.transaction_scoped() && database != default_database { return Err(table_not_found(format!("A transaction resolves tables only within its own database ('{default_database}')"))); }
-            if !catalog.databases().contains(database) { return Err(Anomaly::incorrect("xtdb/unknown-db", format!("Unknown database: {database}"))); }
+            if !catalog.databases().contains(database) { return Err(Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {database}"))); }
             vec![QualifiedTable { database: database.clone(), table: TableRef::new(schema, table) }]
         }
-        _ => return Err(Anomaly::incorrect("xtdb/sql-error", "Table names have one, two, or three components")),
+        _ => return Err(Anomaly::incorrect("rtdb.sql/sql-error", "Table names have one, two, or three components")),
     };
     let mut seen = BTreeSet::new();
     candidates.retain(|candidate| seen.insert(candidate.clone()));
@@ -444,7 +444,7 @@ pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[
     }
     match matches.len() {
         1 => return matches.pop().ok_or_else(|| Anomaly::fault("rtdb.plan/name-resolution", "Resolved table disappeared")),
-        2.. => return Err(Anomaly::incorrect("xtdb/ambiguous-table", format!("Ambiguous table reference: {}", normalized.join(".")))),
+        2.. => return Err(Anomaly::incorrect("rtdb.plan/ambiguous-table", format!("Ambiguous table reference: {}", normalized.join(".")))),
         _ => {}
     }
     let suffix = if catalog.transaction_scoped() { format!(" - a transaction resolves tables only within its own database ('{default_database}'), reading a two-part name as schema.table") } else { String::new() };
@@ -452,7 +452,7 @@ pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[
 }
 
 pub fn table_not_found(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("xtdb/table-not-found", message).with_kind(Kind::NotFound(NotFoundKind::Table))
+    Anomaly::incorrect("rtdb.plan/table-not-found", message).with_kind(Kind::NotFound(NotFoundKind::Table))
 }
 
 /// Identifier components are normalized before construction.
@@ -564,8 +564,8 @@ impl Unresolved {
     pub fn into_anomaly(self, name: &[Identifier]) -> Anomaly {
         let parts = name.iter().map(Identifier::normalized).collect::<Vec<_>>().join(".");
         match self {
-            Self::Missing => Anomaly::incorrect("xtdb/column-not-found", format!("Column not found: {parts}")),
-            Self::Ambiguous => Anomaly::incorrect("xtdb/ambiguous-column", format!("Ambiguous column: {parts}")),
+            Self::Missing => Anomaly::incorrect("rtdb.plan/column-not-found", format!("Column not found: {parts}")),
+            Self::Ambiguous => Anomaly::incorrect("rtdb.plan/ambiguous-column", format!("Ambiguous column: {parts}")),
         }
     }
 }
@@ -578,12 +578,12 @@ pub struct Binder { next_column: u32, parameter_types: BTreeMap<usize, LogicalTy
 
 impl Binder {
     pub fn after(schema: &Schema) -> Result<Self> {
-        let next_column = schema.fields().iter().map(|field| field.id.0).max().map(|id| id.checked_add(1).ok_or_else(|| Anomaly::incorrect("xtdb/query-too-large", "Column identifier space is exhausted"))).transpose()?.unwrap_or(0);
+        let next_column = schema.fields().iter().map(|field| field.id.0).max().map(|id| id.checked_add(1).ok_or_else(|| Anomaly::incorrect("rtdb.plan/query-too-large", "Column identifier space is exhausted"))).transpose()?.unwrap_or(0);
         Ok(Self { next_column, parameter_types: BTreeMap::new() })
     }
     pub fn field(&mut self, name: impl Into<String>, qualifier: Option<String>, data_type: LogicalType) -> Result<Field> {
         let id = ColumnId(self.next_column);
-        self.next_column = self.next_column.checked_add(1).ok_or_else(|| Anomaly::incorrect("xtdb/query-too-large", "Column identifier space is exhausted"))?;
+        self.next_column = self.next_column.checked_add(1).ok_or_else(|| Anomaly::incorrect("rtdb.plan/query-too-large", "Column identifier space is exhausted"))?;
         Ok(Field { id, name: name.into(), qualifier: qualifier.map(ColumnQualifier::Alias), qualified_only: false, unnamed: false, data_type })
     }
     pub fn parameter(&mut self, index: usize, data_type: LogicalType) -> Expr {

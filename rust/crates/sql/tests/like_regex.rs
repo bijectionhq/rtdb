@@ -47,13 +47,13 @@ async fn regex_predicates_lower_flags_negation_and_common_value_operands() {
 
 #[tokio::test]
 async fn regex_sql_demand_preserves_control_selection_and_literal_flags() {
-    assert_eq!(query("SELECT CAST(1 / 0 AS TEXT) LIKE_REGEX '['",vec![]).await.unwrap_err().code,"xtdb.expression/illegal-argument-exception");
+    assert_eq!(query("SELECT CAST(1 / 0 AS TEXT) LIKE_REGEX '['",vec![]).await.unwrap_err().code,"rtdb.lang/illegal-argument-exception");
     for expression in ["NULL LIKE_REGEX '['","CAST(1 / 0 AS TEXT) LIKE_REGEX '[' FLAG NULL"] {
         assert_eq!(query(&format!("SELECT {expression}"),vec![]).await.unwrap(),[vec![V::Null]]);
     }
     assert_eq!(query("SELECT 'A' LIKE_REGEX 'a' FLAG CAST(1 / 0 AS TEXT)",vec![]).await.unwrap(),[vec![V::Bool(false)]]);
-    assert_eq!(query("SELECT 'A' LIKE_REGEX '[' FLAG CASE WHEN 1 / 0 = 0 THEN 'i' ELSE '' END",vec![]).await.unwrap_err().code,"xtdb.expression/division-by-zero");
-    assert_eq!(query("SELECT 'A' LIKE_REGEX 'a' FLAG CASE WHEN TRUE THEN CAST(1 / 0 AS TEXT) ELSE NULL END",vec![]).await.unwrap_err().code,"xtdb.expression/division-by-zero");
+    assert_eq!(query("SELECT 'A' LIKE_REGEX '[' FLAG CASE WHEN 1 / 0 = 0 THEN 'i' ELSE '' END",vec![]).await.unwrap_err().code,"rtdb.lang/division-by-zero");
+    assert_eq!(query("SELECT 'A' LIKE_REGEX 'a' FLAG CASE WHEN TRUE THEN CAST(1 / 0 AS TEXT) ELSE NULL END",vec![]).await.unwrap_err().code,"rtdb.lang/division-by-zero");
     for source in ["SELECT LIKE_REGEX('a','a','')","SELECT 'a' LIKE_REGEX 'a' FLAG 1","SELECT 1 ~ 'a'"] { assert!(query(source,vec![]).await.is_err(),"{source}"); }
 }
 

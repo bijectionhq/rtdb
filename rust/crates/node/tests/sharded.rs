@@ -387,7 +387,7 @@ async fn session_dml_spanning_shards(shards: u32) {
         // A write on home and the last shard whose ASSERT reads the second shard's row: it fails, and nothing lands.
         let spanning = sql(&format!("INSERT INTO orders (_id, customer, note) VALUES (900, {first}, 'asserted'), (901, {last}, 'asserted')"));
         let aborted = session.state_mut().execute_tx(vec![spanning.clone(), sql("ASSERT (SELECT COUNT(*) FROM orders WHERE _id = 2) = 0")], options()).await;
-        assert_eq!(refusal(aborted), "xtdb/assert-failed");
+        assert_eq!(refusal(aborted), "rtdb.resolve/assert-failed");
         let none = rows(session.query_sql("SELECT COUNT(*) FROM orders WHERE _id >= 900", vec![]).await.unwrap()).await;
         assert_eq!(none, [vec![Value::I64(0)]], "an aborted write spanning shards lands on none");
         let asserted = session.state_mut().execute_tx(vec![spanning, sql("ASSERT (SELECT COUNT(*) FROM orders WHERE _id = 2) = 1")], options()).await.unwrap();
@@ -522,7 +522,7 @@ async fn cross_shard_moves(shards: u32) {
             sql(&format!("UPDATE orders SET customer = {first} WHERE _id = 1")),
             sql("ASSERT (SELECT COUNT(*) FROM orders WHERE _id = 2) = 0"),
         ], options()).await;
-        assert_eq!(refusal(aborted), "xtdb/assert-failed");
+        assert_eq!(refusal(aborted), "rtdb.resolve/assert-failed");
         assert_eq!(row_of(&mut session, 1).await, [vec![Value::I64(last), Value::Utf8("one".into())]], "an aborted move moves nothing");
 
         // A move of every row, from every shard, to home's place.

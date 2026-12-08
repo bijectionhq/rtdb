@@ -11,9 +11,9 @@ fn object_writers_reject_out_of_range_dates_in_both_units() {
             let logical = wide.logical_type();
             assert!(copy_array(&logical, std::slice::from_ref(&wide)).is_err());
             assert!(hash_value(&wide, 0).is_err());
-            assert_eq!(build_array(&logical, std::slice::from_ref(&wide)).unwrap_err().code, "xtdb/date-out-of-range");
+            assert_eq!(build_array(&logical, std::slice::from_ref(&wide)).unwrap_err().code, "rtdb.value/date-out-of-range");
             let mut admitted = wide;
-            assert_eq!(admit_execution_value(&mut admitted).unwrap_err().code, "xtdb/date-out-of-range");
+            assert_eq!(admit_execution_value(&mut admitted).unwrap_err().code, "rtdb.value/date-out-of-range");
         }
     }
 }

@@ -216,7 +216,7 @@ async fn computed_parameter_projection_uses_arrow_arithmetic_and_preserves_neste
     assert!(actual.as_record_batch().column(1).as_list::<i32>().is_valid(0));
     let error = query.try_open_parameter_projection(context, &bound(i64::MAX), &types).await
         .err().unwrap();
-    assert_eq!(error.code, "xtdb.expression/overflow-error");
+    assert_eq!(error.code, "rtdb.lang/overflow-error");
 }
 
 #[tokio::test]
@@ -252,7 +252,7 @@ async fn prepared_vector_projection_reads_arrow_operands_for_division_comparison
     assert_eq!(output.as_record_batch().column(2).as_string::<i32>().value(0), "STRASSE");
     let error = query.try_open_parameter_projection(context, &bound(0), &types).await
         .err().unwrap();
-    assert_eq!(error.code, "xtdb.expression/division-by-zero");
+    assert_eq!(error.code, "rtdb.lang/division-by-zero");
 }
 
 #[tokio::test]
@@ -389,7 +389,7 @@ async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
 
     let bound = bind(Some(i64::MAX), Some(at));
     let overflow = statement.try_open_parameter_projection(context, &bound, &types).await.err().expect("first Arrow timestamp overflows");
-    assert_eq!(overflow.code, "xtdb.expression/overflow-error");
+    assert_eq!(overflow.code, "rtdb.lang/overflow-error");
 }
 
 #[tokio::test]
@@ -482,9 +482,9 @@ fn write(state: &PartitionState, tx: i64, value: Value, memory: &Arc<MemoryBudge
 async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
     let context = context(None, &MemoryBudget::new(1 << 26));
     for (values, category, code) in [
-        ("(12), ('twelve')", rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.group-by/incomparable-min-max-types"),
-        ("(true)", rtdb_value::error::AnomalyCategory::Unsupported, "xtdb.group-by/unsupported-min-max-type"),
-        ("(ARRAY[12])", rtdb_value::error::AnomalyCategory::Unsupported, "xtdb.group-by/unsupported-min-max-type"),
+        ("(12), ('twelve')", rtdb_value::error::AnomalyCategory::Incorrect, "rtdb.query-operators/incomparable-min-max-types"),
+        ("(true)", rtdb_value::error::AnomalyCategory::Unsupported, "rtdb.query-operators/unsupported-min-max-type"),
+        ("(ARRAY[12])", rtdb_value::error::AnomalyCategory::Unsupported, "rtdb.query-operators/unsupported-min-max-type"),
     ] {
         let sql = format!("SELECT MIN(v) AS m FROM (VALUES {values}) AS t(v) WHERE FALSE");
         let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default()).unwrap();
@@ -531,7 +531,7 @@ async fn aggregate_factory_errors_precede_sql_setting_values() {
     let sql = "SETTING CLOCK_TIME=? SELECT MIN(v) FROM (VALUES (1), ('a')) AS t(v)";
     let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
     let description_error = statement.result_schema(&context, &[LogicalType::Scalar(ScalarType::Utf8)]).err().unwrap();
-    assert_eq!(description_error.code, "xtdb.group-by/incomparable-min-max-types");
+    assert_eq!(description_error.code, "rtdb.query-operators/incomparable-min-max-types");
     let opening_error = statement.open_query(context, vec![Value::Utf8("bad".into())]).await.err().unwrap();
     assert_eq!(opening_error, description_error);
 }
@@ -550,7 +550,7 @@ async fn values_rows_are_evaluated_when_the_table_opens() {
         let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
         assert!(statement.result_schema(&context, &[]).is_ok(), "{sql}");
         let error = statement.open_query(Arc::clone(&context), vec![]).await.err().unwrap();
-        assert_eq!(error.code, "xtdb.expression/division-by-zero", "{sql}");
+        assert_eq!(error.code, "rtdb.lang/division-by-zero", "{sql}");
     }
     assert_eq!(context.memory.used_bytes(), 0);
     let projection = PreparedSql::prepare("SELECT 1 / 0 FROM (VALUES (1)) AS t(v) LIMIT 0", &context, PrepareOptions::default()).unwrap();
@@ -578,7 +578,7 @@ async fn values_cte_opening_depends_on_inline_or_materialized_lifetime() {
     ] {
         let used = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
         let error = used.open_query(Arc::clone(&context), vec![]).await.err().unwrap_or_else(|| panic!("opened {sql}"));
-        assert_eq!(error.code, "xtdb.expression/division-by-zero", "{sql}");
+        assert_eq!(error.code, "rtdb.lang/division-by-zero", "{sql}");
     }
     assert_eq!(context.memory.used_bytes(), 0);
 }
@@ -587,10 +587,10 @@ async fn values_cte_opening_depends_on_inline_or_materialized_lifetime() {
 async fn sorted_and_unsorted_limits_open_their_inputs_before_resolving_bounds() {
     let context = context(None, &MemoryBudget::new(1 << 26));
     for (sql, code) in [
-        ("VALUES (1 / 0) LIMIT $1", "xtdb.expression/division-by-zero"),
-        ("SELECT v FROM (VALUES (1 / 0)) t(v) ORDER BY v LIMIT $1", "xtdb.expression/division-by-zero"),
-        ("SELECT 1 / 0 LIMIT $1", "xtdb/expected-number"),
-        ("SELECT v FROM (VALUES (1)) t(v) ORDER BY v LIMIT $1", "xtdb/expected-number"),
+        ("VALUES (1 / 0) LIMIT $1", "rtdb.lang/division-by-zero"),
+        ("SELECT v FROM (VALUES (1 / 0)) t(v) ORDER BY v LIMIT $1", "rtdb.lang/division-by-zero"),
+        ("SELECT 1 / 0 LIMIT $1", "rtdb.query/expected-number"),
+        ("SELECT v FROM (VALUES (1)) t(v) ORDER BY v LIMIT $1", "rtdb.query/expected-number"),
     ] {
         let before = context.memory.used_bytes();
         let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
@@ -608,7 +608,7 @@ async fn lateral_values_open_with_the_dependent_arguments_during_pull() {
     let sql = "SELECT t.v, w.b FROM (VALUES (1), (0)) AS t(v), LATERAL (VALUES (1/t.v)) AS w(b) LIMIT 1";
     let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(context, vec![]).await.unwrap();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.lang/division-by-zero");
 }
 
 #[tokio::test]
@@ -680,7 +680,7 @@ async fn prepared_query_refuses_a_snapshot_token_without_its_owner() {
 fn prepared_settings_validate_typed_snapshot_time_literals() {
     let context = context(None, &MemoryBudget::new(1 << 24));
     let error = PreparedSql::prepare("SETTING SNAPSHOT_TIME=TIMESTAMP 'bad' SELECT 1", &context, PrepareOptions::default()).err().unwrap();
-    assert_eq!(error.code, "xtdb/sql-error");
+    assert_eq!(error.code, "rtdb.sql/sql-error");
 }
 
 #[tokio::test]
@@ -881,7 +881,7 @@ fn programmatic_preparation_reports_the_direct_grammar_listener_text() {
         ("SELECT 1 +", "line 1:9 extraneous input '+' expecting {<EOF>, ';'}"),
     ] {
         let error = PreparedSql::prepare(source, &context, PrepareOptions::default()).err().unwrap();
-        assert_eq!(error, Anomaly::incorrect("xtdb/sql-error", format!("Errors parsing SQL statement:\n  - {report}")), "{source}");
+        assert_eq!(error, Anomaly::incorrect("rtdb.sql/sql-error", format!("Errors parsing SQL statement:\n  - {report}")), "{source}");
         assert_eq!(memory.used_bytes(), 0);
     }
 }
@@ -898,12 +898,12 @@ fn programmatic_preparation_admits_syntax_after_source_and_cancellation() {
     assert_eq!(short.used_bytes(), 0);
 
     short_context.cancellation.cancel();
-    assert_eq!(prepare(&short_context).err().unwrap().code, "xtdb/query-cancelled");
+    assert_eq!(prepare(&short_context).err().unwrap().code, "rtdb.query-operators/query-cancelled");
     assert_eq!(short.used_bytes(), 0);
 
     let roomy = MemoryBudget::new(64 << 20);
     let expected = rtdb_sql::parse_in(&source, &roomy).unwrap_err();
-    assert_eq!(expected.code, "xtdb/sql-error");
+    assert_eq!(expected.code, "rtdb.sql/sql-error");
     assert_eq!(prepare(&context(None, &roomy)).err().unwrap(), expected);
     assert_eq!(roomy.used_bytes(), 0);
 }
@@ -946,10 +946,10 @@ fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() 
     let short = MemoryBudget::new(0);
     let reached = rebound_context(&short);
     assert_eq!(dml.result_schema(&reached, &[]).err().unwrap().code, "rtdb.node/statement-kind");
-    assert_eq!(statement.result_schema(&reached, &[LogicalType::Null]).err().unwrap().code, "xtdb/parameter-count-mismatch");
+    assert_eq!(statement.result_schema(&reached, &[LogicalType::Null]).err().unwrap().code, "rtdb.session/parameter-count-mismatch");
     assert_eq!(statement.result_schema(&reached, &[]).err().unwrap().code, "rtdb/memory-budget-exceeded");
     reached.cancellation.cancel();
-    assert_eq!(statement.result_schema(&reached, &[]).err().unwrap().code, "xtdb/query-cancelled");
+    assert_eq!(statement.result_schema(&reached, &[]).err().unwrap().code, "rtdb.query-operators/query-cancelled");
     assert_eq!(short.peak_bytes(), 0);
     assert_eq!(short.used_bytes(), 0);
 
@@ -993,14 +993,14 @@ fn programmatic_and_postgres_preparation_keep_their_syntax_and_cancellation_orde
         else { panic!("typed source error"); };
     assert_eq!(programmatic.code, "rtdb/memory-budget-exceeded");
     assert_eq!(postgres, rtdb_sql::parse_in(malformed, &memory).unwrap_err());
-    assert_eq!(postgres.code, "xtdb/sql-error");
+    assert_eq!(postgres.code, "rtdb.sql/sql-error");
 
     context.cancellation.cancel();
     let Err(programmatic) = PreparedSql::prepare(malformed, &context, PrepareOptions::default())
         else { panic!("programmatic cancellation"); };
     let Err(postgres_after_cancel) = PreparedSql::prepare_typed(malformed, &context, Vec::new(), &[], true)
         else { panic!("typed source error after cancellation"); };
-    assert_eq!(programmatic.code, "xtdb/query-cancelled");
+    assert_eq!(programmatic.code, "rtdb.query-operators/query-cancelled");
     assert_eq!(postgres_after_cancel, postgres);
 
     let Err(query) = PreparedSql::prepare_typed("SELECT 1", &context, Vec::new(), &[], true)
@@ -1009,7 +1009,7 @@ fn programmatic_and_postgres_preparation_keep_their_syntax_and_cancellation_orde
         else { panic!("typed DML cancellation"); };
     assert_eq!(query.code, "rtdb/memory-budget-exceeded");
     assert!(query.message.as_deref().unwrap().starts_with("Cannot reserve 1024 bytes"));
-    assert_eq!(dml.code, "xtdb/query-cancelled");
+    assert_eq!(dml.code, "rtdb.query-operators/query-cancelled");
     assert_eq!(memory.used_bytes(), 0);
     assert_eq!(memory.peak_bytes(), 0);
 }
@@ -1118,7 +1118,7 @@ fn postgres_validates_the_complete_syntax_input_before_retaining_dml_source() {
     let context = context(None, &memory);
     let multiple = "INSERT INTO docs (_id) VALUES ($1); SELECT 8";
     let unresolved = "INSERT INTO docs (_id) VALUES ($1); XTQL $$[$$";
-    for (source, code) in [(multiple, "xtdb/sql-error"), (unresolved, "xtql/edn-reader")] {
+    for (source, code) in [(multiple, "rtdb.sql/sql-error"), (unresolved, "xtql/edn-reader")] {
         let syntax = rtdb_sql::parse_syntax_in(source, &memory).unwrap();
         let hint = [Some(LogicalType::Scalar(ScalarType::I32))];
         let Err(consuming) = PreparedSql::prepare_typed_syntax(syntax, &context, Vec::new(), &hint, true)
@@ -1149,9 +1149,9 @@ fn statements_outside_the_reference_grammar_are_sql_errors_while_session_control
     let context = context(None, &memory);
     for sql in ["CREATE VIEW v AS SELECT 1", "DROP TABLE foo", "CREATE UNIQUE INDEX i ON foo (a)", "TRUNCATE foo", "ALTER TABLE foo ADD COLUMN x INT"] {
         let error = PreparedSql::prepare(sql, &context, PrepareOptions::default()).err().unwrap();
-        assert_eq!((error.code.as_str(), error.category()), ("xtdb/sql-error", rtdb_value::error::AnomalyCategory::Incorrect), "{sql}");
+        assert_eq!((error.code.as_str(), error.category()), ("rtdb.sql/sql-error", rtdb_value::error::AnomalyCategory::Incorrect), "{sql}");
         let error = PreparedSql::prepare_typed(sql, &context, vec!["public".into()], &[], true).err().unwrap();
-        assert_eq!(error.code, "xtdb/sql-error", "{sql}");
+        assert_eq!(error.code, "rtdb.sql/sql-error", "{sql}");
     }
     for sql in ["BEGIN", "COMMIT", "SET TIME ZONE 'UTC'", "SHOW timezone"] {
         let error = PreparedSql::prepare(sql, &context, PrepareOptions::default()).err().unwrap();
@@ -1179,7 +1179,7 @@ async fn records_query_unions_record_keys_and_leaves_missing_keys_null() {
         assert_eq!(rows, [vec![Value::I64(1), Value::I64(1)], vec![Value::Null, Value::F64(2.0)]], "{sql}");
     }
     let error = PreparedSql::prepare("RECORDS ?", &context, PrepareOptions::default()).err().unwrap();
-    assert_eq!(error, Anomaly::incorrect("xtdb.sql/records-param-outside-DML", "RECORDS ? not supported outside of DML"));
+    assert_eq!(error, Anomaly::incorrect("rtdb.sql/records-param-outside-DML", "RECORDS ? not supported outside of DML"));
 }
 
 #[tokio::test]
@@ -1196,7 +1196,7 @@ async fn a_top_k_over_unorderable_keys_rejects_them_only_when_it_has_rows() {
         Err(error) => error,
         Ok(mut cursor) => loop { match cursor.next_batch().await { Err(error) => break error, Ok(Some(_)) => continue, Ok(None) => panic!("sorted unorderable keys") } },
     };
-    assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb.expression/function-type-mismatch", Some("compare is not applicable to these vector types")));
+    assert_eq!((error.code.as_str(), error.message.as_deref()), ("rtdb.lang/function-type-mismatch", Some("compare is not applicable to these vector types")));
 }
 
 #[tokio::test]
@@ -1253,7 +1253,7 @@ async fn a_join_on_two_set_columns_raises_set_equality() {
             Ok(mut cursor) => loop { match cursor.next_batch().await { Err(error) => break error, Ok(Some(_)) => continue, Ok(None) => panic!("joined sets") } },
         },
     };
-    assert_eq!(error.code, "xtdb.expression/set-equality");
+    assert_eq!(error.code, "rtdb.lang/set-equality");
 }
 
 #[tokio::test]

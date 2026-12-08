@@ -42,7 +42,7 @@ async fn sql_replacement_syntax_retains_literal_tail_and_null_only_admission() {
         assert_eq!(query(source,arguments).await.unwrap(),[vec![expected]],"{source}");
     }
     for source in ["SELECT REGEXP_REPLACE('a','a','x',0)","SELECT REGEXP_REPLACE('a','a','x',1,0,'i')"] {
-        assert_eq!(query(source,vec![]).await.unwrap_err().code,"xtdb.expression/unsupported");
+        assert_eq!(query(source,vec![]).await.unwrap_err().code,"rtdb.lang/unsupported");
     }
     for source in ["SELECT REGEXP_REPLACE('a',LOWER('A'),'x')","SELECT REGEXP_REPLACE('a','a','x',NULL)","SELECT REGEXP_REPLACE('a','a','x',1+1)","SELECT REGEXP_REPLACE(NULL,'a','x',9223372036854775808)"] {
         assert!(prepare(source,&context().catalog,&PrepareOptions::default()).is_err(),"{source}");
@@ -56,8 +56,8 @@ async fn sql_replacement_patterns_prepare_before_rows_and_unselected_payloads() 
         "SELECT REGEXP_REPLACE(CAST(1/0 AS TEXT),'[','x')",
         "SELECT CARDINALITY(ARRAY[REGEXP_REPLACE('a','[','x')])",
         "SELECT CASE WHEN v IS NULL THEN 'kept' ELSE REGEXP_REPLACE(v,'[','x') END FROM (VALUES (NULL),('a')) AS t(v)",
-    ] { assert_eq!(query(source,vec![]).await.unwrap_err().code,"xtdb.expression/illegal-argument-exception","{source}"); }
-    assert_eq!(query("SELECT REGEXP_REPLACE('a','a','x',1),REGEXP_REPLACE('b','[','x') AS other",vec![]).await.unwrap_err().code,"xtdb.expression/unsupported");
+    ] { assert_eq!(query(source,vec![]).await.unwrap_err().code,"rtdb.lang/illegal-argument-exception","{source}"); }
+    assert_eq!(query("SELECT REGEXP_REPLACE('a','a','x',1),REGEXP_REPLACE('b','[','x') AS other",vec![]).await.unwrap_err().code,"rtdb.lang/unsupported");
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

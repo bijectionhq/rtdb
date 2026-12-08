@@ -51,7 +51,7 @@ pub fn hexadecimal_digit(character: char) -> Option<u8> {
 /// Normalizes Java decimal digits and validates the coefficient, exponent, and final scale.
 /// - ASCII input allocates nothing; other input allocates at most `text.len()` bytes before validation.
 ///   The caller must include that scratch/retained allocation in its input reservation.
-/// - Invalid syntax or a final scale outside signed 32 bits returns `xtdb/invalid-decimal`.
+/// - Invalid syntax or a final scale outside signed 32 bits returns `rtdb.value/invalid-decimal`.
 pub fn decimal_spelling(text: &str) -> Result<DecimalSpelling<'_>> {
     let ascii = if text.is_ascii() { Cow::Borrowed(text) } else {
         let mut normalized = String::with_capacity(text.len());
@@ -69,7 +69,7 @@ pub fn decimal_spelling(text: &str) -> Result<DecimalSpelling<'_>> {
 /// Unicode normalization has the same allocation contract as `decimal_spelling`.
 pub fn decimal_text_scale(text: &str) -> Result<i32> { Ok(decimal_spelling(text)?.scale()) }
 
-fn invalid() -> Anomaly { Anomaly::incorrect("xtdb/invalid-decimal", "Invalid decimal text or scale") }
+fn invalid() -> Anomaly { Anomaly::incorrect("rtdb.value/invalid-decimal", "Invalid decimal text or scale") }
 
 fn ascii_scale(text: &str) -> Result<i32> {
     let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
@@ -93,7 +93,7 @@ fn ascii_scale(text: &str) -> Result<i32> {
 /// BMP decimal digits are normalized; supplementary-plane digits and non-ASCII signs are rejected.
 /// Normalization and coefficient allocation are proportional to input bytes and must be reserved by the caller.
 pub fn parse_decimal(text: &str) -> Result<bigdecimal::BigDecimal> {
-    let invalid = || Anomaly::incorrect("xtdb/invalid-decimal", "Invalid decimal text or scale");
+    let invalid = || Anomaly::incorrect("rtdb.value/invalid-decimal", "Invalid decimal text or scale");
     let spelling = decimal_spelling(text)?;
     let value = spelling.ascii().parse::<bigdecimal::BigDecimal>().map_err(|_| invalid())?;
     Ok(value)
@@ -157,7 +157,7 @@ impl DecimalValue {
     pub fn new(unscaled: Vec<u8>, precision: i32, scale: i32, bit_width: u16) -> Result<Self> {
         ScalarType::Decimal { precision, scale, bit_width }.validate()?;
         if unscaled.len() != usize::from(bit_width / 8) {
-            return Err(Anomaly::incorrect("xtdb/invalid-decimal", "Decimal coefficient width does not match its type"));
+            return Err(Anomaly::incorrect("rtdb.value/invalid-decimal", "Decimal coefficient width does not match its type"));
         }
         Ok(Self { unscaled, precision, scale, bit_width })
     }

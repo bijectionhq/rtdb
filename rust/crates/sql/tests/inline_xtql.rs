@@ -145,7 +145,7 @@ fn surrounding_sql_syntax_precedes_inline_xtql_reader_errors() {
     let memory = MemoryBudget::new(0);
     for source in ["XTQL ($$($$, 1)", "XTQL $$($$; SELEC 8"] {
         let error = parse_syntax_in(source, &memory).unwrap_err();
-        assert_eq!(error.code, "xtdb/sql-error", "{source}");
+        assert_eq!(error.code, "rtdb.sql/sql-error", "{source}");
     }
 
     let source = "XTQL $$($$; SELECT 7";
@@ -167,7 +167,7 @@ async fn anonymous_and_numbered_grouping_expressions_use_the_same_assigned_slot(
 fn numbered_parameter_values_are_checked_after_sql_grammar() {
     let memory = MemoryBudget::new(0);
     let error = parse_syntax_in("SELECT $0; SELEC 7", &memory).unwrap_err();
-    assert_eq!(error.code, "xtdb/sql-error");
+    assert_eq!(error.code, "rtdb.sql/sql-error");
     assert!(error.message.as_deref().unwrap().contains("SELEC"));
     for parameter in ["$0", "$99999999999999999999999999"] {
         let source = format!("SELECT {parameter}");
@@ -191,13 +191,13 @@ fn inline_xtql_insert_source_uses_native_mutation_planning() {
 fn explicit_inline_xtql_checks_its_sql_arguments_and_closing_parenthesis_before_reading_edn() {
     let sql = "XTQL ($$[$$, 1)";
     let error = parse(sql).unwrap_err();
-    assert_eq!(error.code, "xtdb/sql-error");
+    assert_eq!(error.code, "rtdb.sql/sql-error");
     assert_eq!(error.message.as_deref(), Some("XTQL arguments must be SQL parameters"));
     assert_eq!(error.context["position"], serde_json::json!(sql.find('1').unwrap() + 1));
     assert!(!error.context.contains_key("offset"));
 
     let error = parse("XTQL ($$[$$, ?").unwrap_err();
-    assert_eq!(error.code, "xtdb/sql-error");
+    assert_eq!(error.code, "rtdb.sql/sql-error");
     assert_eq!(error.message.as_deref(), Some("Expected closing parenthesis after XTQL parameters"));
     assert_eq!(error.context["position"], serde_json::json!(1));
     assert!(!error.context.contains_key("offset"));
@@ -219,7 +219,7 @@ fn explicit_inline_xtql_admits_body_metadata_after_valid_sql_arguments() {
     let denied = MemoryBudget::new(0);
 
     let error = rtdb_sql::parse_in(&invalid, &denied).unwrap_err();
-    assert_eq!(error.code, "xtdb/sql-error");
+    assert_eq!(error.code, "rtdb.sql/sql-error");
     assert_eq!(error.message.as_deref(), Some("XTQL arguments must be SQL parameters"));
     assert_eq!(error.context["position"], serde_json::json!(invalid.find('1').unwrap() + 1));
     assert_eq!(rtdb_sql::prepare_in(&invalid, &context.catalog, &options, &denied).unwrap_err(), error);

@@ -548,7 +548,7 @@ impl<'a> OutputColumn<'a> {
 }
 
 fn timestamp(value: &Value, fallback: Timestamp) -> Result<Timestamp> {
-    match value { Value::Null | Value::Undefined => Ok(fallback), Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some(_) } => Ok(Timestamp(*value)), _ => Err(Anomaly::fault("xtdb/invalid-timestamp-col-type", "Invalid timestamp col type")) }
+    match value { Value::Null | Value::Undefined => Ok(fallback), Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some(_) } => Ok(Timestamp(*value)), _ => Err(Anomaly::fault("rtdb.resolve/invalid-timestamp-col-type", "Invalid timestamp col type")) }
 }
 
 #[cfg(test)]

@@ -109,7 +109,7 @@ async fn cancellation_drops_probe_filters_and_build_spool() {
         assert!(context.memory.used_bytes() > 0);
         assert_eq!(context.spill_peak_bytes() > 0, join_build_rows == 0);
         context.cancellation.cancel();
-        assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb/query-cancelled");
+        assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.query-operators/query-cancelled");
         drop(cursor); drop(prepared);
         assert_eq!(context.memory.used_bytes(), 0); assert_eq!(context.spill_bytes(), 0);
     }

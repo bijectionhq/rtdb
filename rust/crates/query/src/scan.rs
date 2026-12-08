@@ -2151,7 +2151,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let runtime = rtdb_query_operators::EmittedRelation::derive(relation, execution.parameters.types(), &memory).unwrap();
         let row = semantic_pages(Arc::clone(&runtime), execution.clone()).await.err().unwrap();
         let columnar = crate::operators::build_columns(runtime, execution).await.err().unwrap();
-        assert_ne!(row.code, "xtdb/expected-number");
+        assert_ne!(row.code, "rtdb.query/expected-number");
         assert_eq!(columnar.code, row.code);
     }
 
@@ -2174,7 +2174,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let mut row = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
         let mut columnar = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
         let error = row.next_page().await.err().unwrap();
-        assert_eq!(error.code, "xtdb.expression/division-by-zero");
+        assert_eq!(error.code, "rtdb.lang/division-by-zero");
         assert_eq!(columnar.next_batch().await.err().unwrap().code, error.code);
     }
 

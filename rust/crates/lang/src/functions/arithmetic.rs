@@ -16,16 +16,16 @@ use crate::kernel::Kernel;
 use crate::volatility::Volatility;
 
 fn overflow() -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
+    Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
         .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
 }
 
 fn div_zero() -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/division-by-zero", "data exception - division by zero")
+    Anomaly::incorrect("rtdb.lang/division-by-zero", "data exception - division by zero")
 }
 
 fn type_mismatch(msg: &str) -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
+    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
 }
 
 fn is_null(v: &Value) -> bool {

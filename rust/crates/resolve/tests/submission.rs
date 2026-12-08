@@ -26,7 +26,7 @@ fn submitted_sql_admits_temporary_syntax_before_lexing() {
 
     let roomy = MemoryBudget::new(1 << 20);
     let expected = rtdb_sql::parse_in(malformed, &calibration).unwrap_err();
-    assert_eq!(expected.code, "xtdb/sql-error");
+    assert_eq!(expected.code, "rtdb.sql/sql-error");
     assert_eq!(submit(malformed, &roomy).err().unwrap(), expected);
     assert_eq!(roomy.used_bytes(), 0);
 

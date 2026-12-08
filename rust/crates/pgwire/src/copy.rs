@@ -205,7 +205,7 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
 fn copy_output_size() -> Anomaly { protocol("COPY TO batch is too large") }
 
 fn arrow_output_error(error: arrow_schema::ArrowError) -> Anomaly {
-    Anomaly::incorrect("xtdb.pgwire/copy-output", error.to_string())
+    Anomaly::incorrect("rtdb.pgwire/copy-output", error.to_string())
 }
 
 type ArrowCopyReader = Box<dyn Iterator<Item = Result<RecordBatch>> + Send>;
@@ -314,7 +314,7 @@ impl CopyInput {
 
     fn checked_length(&self, size: usize) -> Result<u64> {
         self.length.checked_add(size as u64).filter(|length| *length <= self.limit)
-            .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "xtdb.pgwire/copy-limit", "COPY input exceeds its disk limit"))
+            .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.pgwire/copy-limit", "COPY input exceeds its disk limit"))
     }
 
     fn append_bytes(&mut self, bytes: &[u8], length: u64) -> Result<()> {
@@ -333,7 +333,7 @@ impl CopyInput {
     }
     pub async fn finish<N: NativeSessionHost>(mut self, session: &mut NativeSession<N::Backend>, node: &N, cancellation: &CancellationToken) -> Result<u64> {
         if let CopyStorage::Spool(file) = &mut self.storage { file.flush().map_err(io_error)?; }
-        if session.state().is_read_only() { return Err(Anomaly::incorrect("xtdb/copy-in-read-only-tx", "COPY is not allowed in a READ ONLY transaction")); }
+        if session.state().is_read_only() { return Err(Anomaly::incorrect("rtdb.pgwire/copy-in-read-only-tx", "COPY is not allowed in a READ ONLY transaction")); }
         match self.format {
             CopyFormat::TransitJson | CopyFormat::TransitMsgpack => {
                 let size = usize::try_from(self.length).map_err(io_error)?;
@@ -555,7 +555,7 @@ fn message_allocation(
     Ok(Some((bound, next, dictionary)))
 }
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| protocol("COPY allocation overflow")) }
-fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("xtdb.pgwire/copy-input", error.to_string()) }
+fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.pgwire/copy-input", error.to_string()) }
 
 #[cfg(test)]
 mod tests {
@@ -589,10 +589,10 @@ mod tests {
             let memory = MemoryBudget::new(1 << 20);
             let mut copy = CopyInput::new(rtdb_value::id::TableRef::new("public", "docs"), format, &memory, 3, true).unwrap();
             assert!(spool_bytes(&mut copy).is_none());
-            assert_eq!(append(&mut copy, b"abcd").unwrap_err().code, "xtdb.pgwire/copy-limit");
+            assert_eq!(append(&mut copy, b"abcd").unwrap_err().code, "rtdb.pgwire/copy-limit");
             assert!(spool_bytes(&mut copy).is_none());
             append(&mut copy, b"abc").unwrap();
-            assert_eq!(append(&mut copy, b"d").unwrap_err().code, "xtdb.pgwire/copy-limit");
+            assert_eq!(append(&mut copy, b"d").unwrap_err().code, "rtdb.pgwire/copy-limit");
             assert_eq!(spool_bytes(&mut copy).as_deref(), (format == CopyFormat::TransitJson).then_some(b"abc".as_slice()));
             assert_eq!(copy.length, 3); drop(copy); assert_eq!(memory.used_bytes(), 0);
         }
@@ -696,7 +696,7 @@ mod tests {
             for chunk in input.chunks(11) { append(&mut copy, chunk).unwrap(); }
             assert_eq!(matches!(&copy.storage, CopyStorage::Retained(stream) if stream.as_ref() == input.as_slice()), retains_bytes);
             assert_eq!(memory.used_bytes(), scratch);
-            assert_eq!(append(&mut copy, &[0]).unwrap_err().code, "xtdb.pgwire/copy-limit");
+            assert_eq!(append(&mut copy, &[0]).unwrap_err().code, "rtdb.pgwire/copy-limit");
             assert_eq!(spool_bytes(&mut copy).as_deref(), (!retains_bytes).then_some(input.as_slice()));
             let mut reader = copy.arrow_reader(&memory, autocommit).unwrap();
             assert_eq!(*decode_bound.get_or_insert(reader._decoder.bytes()), reader._decoder.bytes());
@@ -716,7 +716,7 @@ mod tests {
             let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, limit, autocommit).unwrap();
             let baseline = memory.used_bytes();
             append(&mut copy, &prefix).unwrap();
-            assert_eq!(append(&mut copy, b"abc").unwrap_err().code, "xtdb.pgwire/copy-limit");
+            assert_eq!(append(&mut copy, b"abc").unwrap_err().code, "rtdb.pgwire/copy-limit");
             assert!(spool_bytes(&mut copy).is_none());
             append(&mut copy, b"a").unwrap();
             append(&mut copy, b"b").unwrap();

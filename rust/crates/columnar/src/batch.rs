@@ -1012,7 +1012,7 @@ fn admit_cell_read<'a>(field: &'a ArrowField, array: &dyn Array, logical: Option
         }
     };
     if logical == &LogicalType::Nothing {
-        return Err(rtdb_value::error::Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
+        return Err(rtdb_value::error::Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
     }
     CellReadCheck::admit(field, array, logical, row, memory)
 }

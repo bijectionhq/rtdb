@@ -16,7 +16,7 @@ fn is_null(v: &Value) -> bool {
 }
 
 fn bit_err(msg: &str) -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/function-type-mismatch", msg)
+    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
 }
 
 fn binary_bit(args: &[Value], op: fn(i64, i64) -> i64) -> Result<Value> {

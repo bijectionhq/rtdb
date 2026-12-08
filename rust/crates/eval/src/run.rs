@@ -157,7 +157,7 @@ impl<'a> ProgramRun<'a> {
                 Value::Null | Value::Undefined => out.push(None),
                 _ => {
                     return Err(Anomaly::incorrect(
-                        "xtdb.expression/function-type-mismatch",
+                        "rtdb.lang/function-type-mismatch",
                         "Predicate must evaluate to a boolean",
                     ));
                 }
@@ -397,7 +397,7 @@ impl<'a> ProgramRun<'a> {
                     }
                     let Some(idx) = integer(idx_val) else {
                         return Err(Anomaly::incorrect(
-                            "xtdb.expression/function-type-mismatch",
+                            "rtdb.lang/function-type-mismatch",
                             "Subscript index must be an integer",
                         ));
                     };
@@ -488,7 +488,7 @@ impl<'a> ProgramRun<'a> {
                                 }
                                 _ => {
                                     return Err(Anomaly::incorrect(
-                                        "xtdb.expression/function-type-mismatch",
+                                        "rtdb.lang/function-type-mismatch",
                                         "LIKE requires text operand",
                                     ));
                                 }
@@ -504,7 +504,7 @@ impl<'a> ProgramRun<'a> {
                             }
                             let (Value::Utf8(text), Value::Utf8(pat)) = (v, p) else {
                                 return Err(Anomaly::incorrect(
-                                    "xtdb.expression/function-type-mismatch",
+                                    "rtdb.lang/function-type-mismatch",
                                     "LIKE requires text operands",
                                 ));
                             };
@@ -718,7 +718,7 @@ impl<'a> ProgramRun<'a> {
                         Value::Bool(true) | Value::Null | Value::Undefined => need_right.push(pos),
                         _ => {
                             return Err(Anomaly::incorrect(
-                                "xtdb.expression/function-type-mismatch",
+                                "rtdb.lang/function-type-mismatch",
                                 "AND requires boolean operands",
                             ));
                         }
@@ -734,7 +734,7 @@ impl<'a> ProgramRun<'a> {
                             (_, Value::Bool(true) | Value::Null | Value::Undefined) => Value::Null,
                             _ => {
                                 return Err(Anomaly::incorrect(
-                                    "xtdb.expression/function-type-mismatch",
+                                    "rtdb.lang/function-type-mismatch",
                                     "AND requires boolean operands",
                                 ));
                             }
@@ -754,7 +754,7 @@ impl<'a> ProgramRun<'a> {
                         Value::Bool(false) | Value::Null | Value::Undefined => need_right.push(pos),
                         _ => {
                             return Err(Anomaly::incorrect(
-                                "xtdb.expression/function-type-mismatch",
+                                "rtdb.lang/function-type-mismatch",
                                 "OR requires boolean operands",
                             ));
                         }
@@ -770,7 +770,7 @@ impl<'a> ProgramRun<'a> {
                             (_, Value::Bool(false) | Value::Null | Value::Undefined) => Value::Null,
                             _ => {
                                 return Err(Anomaly::incorrect(
-                                    "xtdb.expression/function-type-mismatch",
+                                    "rtdb.lang/function-type-mismatch",
                                     "OR requires boolean operands",
                                 ));
                             }
@@ -914,7 +914,7 @@ fn eval_unary(
             Value::Null | Value::Undefined => Ok(Value::Null),
             Value::Bool(b) => Ok(Value::Bool(!b)),
             _ => Err(Anomaly::incorrect(
-                "xtdb.expression/function-type-mismatch",
+                "rtdb.lang/function-type-mismatch",
                 "NOT requires a boolean operand",
             )),
         },

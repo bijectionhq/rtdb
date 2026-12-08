@@ -574,5 +574,5 @@ fn temporal_basis_rejects_repeated_same_time_ordinals() {
             panic!("the repeated coordinate cannot emit a row")
         })
         .unwrap_err();
-    assert_eq!(error.code, "xtdb/unsorted-events");
+    assert_eq!(error.code, "rtdb.fold-core/unsorted-events");
 }

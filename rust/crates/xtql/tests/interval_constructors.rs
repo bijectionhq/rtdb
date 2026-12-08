@@ -25,8 +25,8 @@ fn xtql_interval_constructor_calls_preserve_literal_metadata_and_unused_payloads
     assert_eq!(project("(single_field_interval \"1.000000001\" \"SECOND\" 2 0)").unwrap(),V::IntervalMonthDayMicro { months: 0,days: 0,nanoseconds: 1_000_000_001 });
     assert_eq!(project("(multi-field-interval \"1 2:3:4.123456789\" \"DAY\" 2 \"SECOND\" 9)").unwrap(),V::IntervalMonthDayNano { months: 0,days: 1,nanoseconds: 7_384_123_456_789 });
     assert_eq!(project("(single-field-interval (/ 1 0) \"DAY\" 2 nil)").unwrap(),V::Null);
-    assert_eq!(project("(single-field-interval 3 \"DAY\" 0 6)").unwrap_err().code,"xtdb.expression/invalid-interval-precision");
-    assert_eq!(project("(single-field-interval 3 \"SECOND\" 2 (+ 1 1))").unwrap_err().code,"xtdb.expression/non-literal-interval-metadata");
+    assert_eq!(project("(single-field-interval 3 \"DAY\" 0 6)").unwrap_err().code,"rtdb.lang/invalid-interval-precision");
+    assert_eq!(project("(single-field-interval 3 \"SECOND\" 2 (+ 1 1))").unwrap_err().code,"rtdb.lang/non-literal-interval-metadata");
 }
 
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

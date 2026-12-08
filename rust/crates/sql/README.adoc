@@ -20,7 +20,7 @@ Text expressions bind POSITION with CHARACTERS or OCTETS units, OVERLAY with an 
 Both unit forms propagate null.
 The parser retains the operand's original parameter slots and locations.
 Binding visits the operand first and then requires uppercase `CHARACTERS` or `OCTETS`.
-Other spellings of these keywords report `xtdb.error/illegal-arg` during binding.
+Other spellings of these keywords report `rtdb.sql/illegal-arg` during binding.
 `tests/strings.rs` retains the six planning observations from `xtdb.sql.expr-test/test-character-length-expr` and `test-char-length-alias`, and adds execution and error source cases.
 `tests/generic_admission.rs` retains prepared parameter cases.
 
@@ -105,7 +105,7 @@ Plain `EXPLAIN` stops after operator emission.
 PERCENTILE_CONT and PERCENTILE_DISC accept a numeric literal or parameter fraction, one WITHIN GROUP ordering expression, and FILTER.
 Null input is excluded; explicit NULLS FIRST or NULLS LAST produces the pinned `NullOrderingIgnored` warning and does not change the result.
 Continuous results are nullable doubles; discrete results retain the nullable input type.
-Both functions reject fractions outside `[0, 1]` up front with `xtdb.operator.group-by/percentile-fraction-out-of-range` before reading input rows, matching upstream XTDB.
+Both functions reject fractions outside `[0, 1]` up front with `rtdb.query-operators/percentile-fraction-out-of-range` before reading input rows, matching upstream XTDB.
 `tests/percentiles.rs` maps `test-ordered-set-aggregates`, `test-aggregate-filter`, and pgwire's `error-propagation`, and adds parameter, type, rank, and syntax assertions.
 These are source regressions; none has executed in Phase 1.
 
@@ -124,7 +124,7 @@ The pinned select-list grammar permits empty lists and omitted items after comma
 `tests/returning.rs` maps `ignore-returning-keys-3668`, with static-expansion and transaction-result sources in the transaction crate and shared preparation coverage in the node crate.
 These sources have not been compiled or executed.
 The separate PostgreSQL DML parameter-description path still needs qualification: pinned pgwire retains the client-supplied OID count, while the native shared preparation uses the parsed effective count.
-`WITH RECURSIVE` retains the pinned planner's Unsupported anomaly `xtdb.sql/recursive-ctes`, including when the body does not refer to itself.
+`WITH RECURSIVE` retains the pinned planner's Unsupported anomaly `rtdb.sql/recursive-ctes`, including when the body does not refer to itself.
 Prepared-statement commands, COPY, and database lifecycle commands use the separate shared control parser described below.
 Table names, table aliases and their column lists, INSERT column lists, UPDATE assignment targets, and JOIN USING columns apply XTDB's reserved-word rules.
 Non-reserved keywords can appear unquoted in these positions, and double quotes delimit a reserved word or a case-sensitive name.
@@ -157,13 +157,13 @@ An empty table declared in the catalog still supplies its schema without requiri
 
 == Rejected constructs
 
-A construct sqlparser admits but the pinned `Sql.g4` has no production for is a parse error, as it is for the reference listener: Incorrect, `xtdb/sql-error`, with a message beginning `Errors parsing SQL statement:`.
+A construct sqlparser admits but the pinned `Sql.g4` has no production for is a parse error, as it is for the reference listener: Incorrect, `rtdb.sql/sql-error`, with a message beginning `Errors parsing SQL statement:`.
 The binder raises it through `grammar_rejected`, and binding then reparses the statement under the ported `directSqlStatement` grammar; where that recognizer reports the input, its listener text replaces the binder's description.
 Text before the statement is blanked rather than dropped, so line and column count from the start of the batch.
 A grammar rejection is reported alone rather than folded into accumulated planning diagnostics, since the reference parses before it plans.
 
 Constructs the grammar admits keep the pinned visitor's outcome.
-Its `err/unsupported` codes are reproduced exactly; window names, window frames, a second window function and CTE column aliases, which the visitor rejects with a raw JVM exception or assertion, are Unsupported `xtdb/sql-unsupported` with the visitor's message.
+Its `err/unsupported` codes are reproduced exactly; window names, window frames, a second window function and CTE column aliases, which the visitor rejects with a raw JVM exception or assertion, are Unsupported `rtdb.sql/sql-unsupported` with the visitor's message.
 Remaining Unsupported sites are native gaps for constructs the grammar admits, such as ranks, NTILE and aggregate windows, DISTINCT on aggregates without a reference distinct factory, schema-qualified wildcards and TIME WITH TIME ZONE casts.
 The four standard isolation levels are accepted and ignored, as in the reference transaction-characteristics visitor.
 The reference lexer's only binary literal is `X('hex')`; sqlparser's `X'hex'` hexadecimal string is a grammar rejection.
@@ -378,7 +378,7 @@ Compilation, execution, differential assertions, and exact diagnostic matching r
 
 `parse_control` recognizes BEGIN and START TRANSACTION characteristics, SET TRANSACTION, COMMIT modes, ROLLBACK, session settings, SHOW, SQL PREPARE and EXECUTE, COPY input, and database attachment controls.
 Control parsing retains expression syntax for scalar binding independently of a live database catalog.
-Names in SHOW, SET, SET ROLE, ATTACH and DETACH DATABASE and the COPY FROM target follow the reference `identifier` rule: an unquoted reserved word is an `xtdb/sql-error`, so `SHOW ALL` fails to parse as it does in the reference.
+Names in SHOW, SET, SET ROLE, ATTACH and DETACH DATABASE and the COPY FROM target follow the reference `identifier` rule: an unquoted reserved word is an `rtdb.sql/sql-error`, so `SHOW ALL` fails to parse as it does in the reference.
 Bare controls, extended Parse and SQL PREPARE bodies use the same control grammar.
 Transaction characteristics use a comma-separated list with at most one access mode, or a list of `READ ONLY WITH (...)` and `READ WRITE WITH (...)` groups and isolation levels.
 Only BEGIN and START TRANSACTION accept WITH groups, and the final group supplies the access options while the last explicit timezone survives.
@@ -479,9 +479,9 @@ Retained control expressions resolve that zone from `EvalContext` when executed.
 
 `array_upper`, `array_lower` and `array_length` accept an ordinary list and an I64 dimension.
 Dimension one returns the element count, lower bound one, and element count respectively; an empty list keeps lower bound one.
-Other dimensions return `xtdb.expression/array-dimension-error`.
+Other dimensions return `rtdb.lang/array-dimension-error`.
 `trim_array` accepts a signed integer count and keeps a lazy view of the input list.
-An overtrim returns `xtdb.expression/array-element-error` with the remaining length.
+An overtrim returns `rtdb.lang/array-element-error` with the remaining length.
 Negative counts extend the declared view, and reading beyond the input fails.
 The view checks the signed 32-bit size limit when its size is observed; `array_lower` does not observe that size.
 Null arguments short-circuit later argument evaluation.

@@ -80,7 +80,7 @@ fn sum_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<Lo
         return Ok(promoted.maybe());
     }
     Err(Anomaly::incorrect(
-        "xtdb.expression/function-type-mismatch",
+        "rtdb.lang/function-type-mismatch",
         format!("Incomparable types in SUM aggregate: {input:?}"),
     ))
 }
@@ -91,7 +91,7 @@ fn avg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<Lo
     }
     let promoted = LogicalType::least_upper_bound(std::slice::from_ref(input)).ok_or_else(|| {
         Anomaly::incorrect(
-            "xtdb.expression/function-type-mismatch",
+            "rtdb.lang/function-type-mismatch",
             format!("Incomparable types in AVG aggregate: {input:?}"),
         )
     })?;
@@ -102,7 +102,7 @@ fn avg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<Lo
             Ok(LogicalType::Scalar(ScalarType::F64).maybe())
         }
         other => Err(Anomaly::incorrect(
-            "xtdb.expression/function-type-mismatch",
+            "rtdb.lang/function-type-mismatch",
             format!("Cannot compute AVERAGE over type {other:?}"),
         )),
     }
@@ -148,7 +148,7 @@ pub fn output_type_for(
 ) -> Result<LogicalType> {
     let def = crate::FunctionCatalog::shared_builtins()
         .aggregate(id)
-        .ok_or_else(|| Anomaly::incorrect("xtdb/unknown-function", format!("Unknown aggregate {id:?}")))?;
+        .ok_or_else(|| Anomaly::incorrect("rtdb.lang/unknown-function", format!("Unknown aggregate {id:?}")))?;
     (def.output_type)(input, grouped, filtered)
 }
 
@@ -200,7 +200,7 @@ impl Reducer for SumReducer {
             }
             self.float_sum += f;
         } else {
-            return Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "SUM requires numeric input"));
+            return Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "SUM requires numeric input"));
         }
         Ok(())
     }
@@ -214,7 +214,7 @@ impl Reducer for SumReducer {
         } else {
             i64::try_from(self.int_sum)
                 .map(Value::I64)
-                .map_err(|_| Anomaly::incorrect("xtdb.expression/overflow-error", "SUM overflowed i64"))
+                .map_err(|_| Anomaly::incorrect("rtdb.lang/overflow-error", "SUM overflowed i64"))
         }
     }
 }
@@ -241,7 +241,7 @@ impl Reducer for StatsReducer {
             return Ok(());
         }
         let x = number(value).ok_or_else(|| {
-            Anomaly::incorrect("xtdb.expression/function-type-mismatch", "Numeric aggregate requires numeric input")
+            Anomaly::incorrect("rtdb.lang/function-type-mismatch", "Numeric aggregate requires numeric input")
         })?;
         self.count += 1;
         let delta = x - self.mean;
@@ -309,7 +309,7 @@ impl Reducer for BoolReducer {
             return Ok(());
         }
         let Value::Bool(b) = value else {
-            return Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "Boolean aggregate requires boolean input"));
+            return Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "Boolean aggregate requires boolean input"));
         };
         self.acc = Some(match self.acc {
             None => *b,
@@ -353,7 +353,7 @@ impl Reducer for StringAggReducer {
             return Ok(());
         }
         let Value::Utf8(s) = value else {
-            return Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "STRING_AGG requires text input"));
+            return Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "STRING_AGG requires text input"));
         };
         self.parts.push(s.clone());
         Ok(())

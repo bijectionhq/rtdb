@@ -1380,7 +1380,7 @@ mod tests {
             LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(integer) }] {
             let fields = StructFields::from([("v".into(), target)]);
             let error = copy_compaction_batch(&events, Some(fields), None, false, false, &memory).unwrap_err();
-            assert_eq!(error.code, "xtdb/zero-leg-read");
+            assert_eq!(error.code, "rtdb.columnar/zero-leg-read");
             assert_eq!(error.message.as_deref(), Some("The bottom type has no values to read"));
         }
     }

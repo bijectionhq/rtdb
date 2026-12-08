@@ -922,7 +922,7 @@ fn one_statement<'input>(source: &'input str, memory: &'input Arc<MemoryBudget>)
 fn session_statement(source: &str, options: &PrepareOptions, memory: &Arc<MemoryBudget>) -> Anomaly {
     match rtdb_sql::parse_admitted_control_in(source, options, memory) {
         Ok(Some(_)) => Anomaly::unsupported("rtdb.node/prepared-session-statement", "Session-control statements execute through the session API"),
-        Ok(None) => Anomaly::incorrect("xtdb/sql-error", "Unsupported SQL statement"),
+        Ok(None) => Anomaly::incorrect("rtdb.sql/sql-error", "Unsupported SQL statement"),
         Err(error) => error,
     }
 }
@@ -932,7 +932,7 @@ fn statement_syntax_error(_source: &str, error: Anomaly, _memory: &Arc<MemoryBud
 }
 
 fn exactly_one_statement(mut parsed: Vec<ParsedStatement<'_>>) -> Result<ParsedStatement<'_>> {
-    if parsed.len() != 1 { return Err(Anomaly::incorrect("xtdb/sql-error", "A prepared statement must contain exactly one SQL statement")); }
+    if parsed.len() != 1 { return Err(Anomaly::incorrect("rtdb.sql/sql-error", "A prepared statement must contain exactly one SQL statement")); }
     Ok(parsed.remove(0))
 }
 
@@ -1007,7 +1007,7 @@ fn cast_arrow_timestamp(
     Ok(Some((rtdb_columnar::to_field(cell.field.name(), logical)?, array)))
 }
 
-fn parameter_error(message: &str) -> Anomaly { Anomaly::incorrect("xtdb/parameter-count-mismatch", message) }
+fn parameter_error(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.session/parameter-count-mismatch", message) }
 fn kind_error() -> Anomaly { Anomaly::incorrect("rtdb.node/statement-kind", "Prepared statement has the wrong execution kind") }
 fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.node/preparation-size", "Prepared statement retained size exceeds usize").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
 fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<LogicalType>, notices: &Vec<SqlNotice>, result: &PreparedResult) -> Result<usize> {
@@ -1558,7 +1558,7 @@ mod shared_plan_tests {
 
         let Err(error) = PreparedSql::prepare_typed_statement(syntax, &context, vec!["public".into()], &[], true, Some(&plans))
             else { panic!("expected database resolution to fail"); };
-        assert_eq!(error.code, "xtdb/unknown-db");
+        assert_eq!(error.code, "rtdb.cell/unknown-db");
         assert_eq!(error.context["position"], serde_json::json!(start + 1));
         assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": end}));
         assert_eq!(cache_memory.used_bytes(), 0);

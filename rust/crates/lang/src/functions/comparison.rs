@@ -149,7 +149,7 @@ fn eval_not(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     match args.first() {
         None | Some(Value::Null | Value::Undefined) => Ok(Value::Null),
         Some(Value::Bool(b)) => Ok(Value::Bool(!b)),
-        _ => Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "NOT requires boolean input")),
+        _ => Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "NOT requires boolean input")),
     }
 }
 

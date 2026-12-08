@@ -18,7 +18,7 @@ pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> 
                 .map(|precision| {
                     if precision > 64 {
                         return Err(rtdb_value::error::Anomaly::incorrect(
-                            "xtdb.expression/unsupported-precision",
+                            "rtdb.lang/unsupported-precision",
                             format!("Unsupported precision: {precision}"),
                         ));
                     }
@@ -182,7 +182,7 @@ fn decimal_type(precision: Option<u64>, scale: Option<i64>) -> Result<ScalarType
     };
     if precision > 64 {
         return Err(rtdb_value::error::Anomaly::incorrect(
-            "xtdb.expression/unsupported-precision",
+            "rtdb.lang/unsupported-precision",
             format!("Unsupported precision: {precision}"),
         ));
     }

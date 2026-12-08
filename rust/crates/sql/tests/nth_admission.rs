@@ -35,10 +35,10 @@ async fn subscripts_refine_and_validate_parameter_index_types() {
     assert_eq!(query("SELECT ARRAY[4,5][$1]",vec![V::I16(2)]).await.unwrap(),[vec![V::I64(5)]]);
     assert_eq!(query("SELECT ARRAY[4,5][$1]",vec![V::Null]).await.unwrap(),[vec![V::Null]]);
     for index in [V::F32(1.0),V::F64(1.0)] {
-        assert_eq!(query("SELECT ARRAY[4,5][$1]",vec![index]).await.unwrap_err().code,"xtdb.expression/function-type-mismatch");
+        assert_eq!(query("SELECT ARRAY[4,5][$1]",vec![index]).await.unwrap_err().code,"rtdb.lang/function-type-mismatch");
     }
     let context = context();
-    assert_eq!(prepare("SELECT ARRAY[4,5][1.0]",&context.catalog,&PrepareOptions::default()).unwrap_err().code,"xtdb.expression/function-type-mismatch");
+    assert_eq!(prepare("SELECT ARRAY[4,5][1.0]",&context.catalog,&PrepareOptions::default()).unwrap_err().code,"rtdb.lang/function-type-mismatch");
     assert_eq!(query("SELECT CHARACTER_LENGTH(7 -> 0)",vec![]).await.unwrap(),[vec![V::Null]]);
 }
 

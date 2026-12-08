@@ -183,7 +183,7 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
 pub struct ServerDriver<N: NativeSessionHost> { listener: TcpListener, pooled: mpsc::Receiver<(TlsStream<TcpStream>, SocketAddr, ConnectionProof)>, config: Arc<ServerConfig>, node: N, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
 impl<N: NativeSessionHost> ServerDriver<N> {
     pub async fn bind(config: ServerConfig, node: N, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
-        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("xtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
+        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
         let address = listener.local_addr().map_err(network)?;
         let shutdown = node.cancellation().child_token();
@@ -202,7 +202,7 @@ impl<N: NativeSessionHost> ServerDriver<N> {
         'accept: loop {
             while tasks.len() < self.config.maximum_connections {
                 let Some((stream, address, encrypted, proof)) = pending.pop_front() else { break; };
-                let Some(process) = next_process.checked_add(1) else { failure = Some(Anomaly::fault("xtdb.pgwire/process-id", "PostgreSQL connection identifier exhausted")); break 'accept; }; next_process = process;
+                let Some(process) = next_process.checked_add(1) else { failure = Some(Anomaly::fault("rtdb.pgwire/process-id", "PostgreSQL connection identifier exhausted")); break 'accept; }; next_process = process;
                 let connection = crate::connection::ConnectionDriver::new(next_process, stream, address, encrypted, proof, self.node.clone(), Arc::clone(&self.auth), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
                 tasks.spawn(connection.run());
             }
@@ -211,11 +211,11 @@ impl<N: NativeSessionHost> ServerDriver<N> {
                 biased;
                 _ = self.shutdown.cancelled() => break,
                 completion = tasks.join_next(), if !tasks.is_empty() => {
-                    if let Some(Err(error)) = completion { failure = Some(Anomaly::fault("xtdb.pgwire/connection-task", error.to_string())); break; }
+                    if let Some(Err(error)) = completion { failure = Some(Anomaly::fault("rtdb.pgwire/connection-task", error.to_string())); break; }
                     None
                 },
                 inspection = inspections.join_next(), if !inspections.is_empty() => match inspection {
-                    Some(Err(error)) => { failure = Some(Anomaly::fault("xtdb.pgwire/startup-inspection", error.to_string())); break; }
+                    Some(Err(error)) => { failure = Some(Anomaly::fault("rtdb.pgwire/startup-inspection", error.to_string())); break; }
                     Some(Ok(Some((stream, address)))) => Some((Box::new(stream) as Box<dyn AcceptedIo>, address, false, ConnectionProof::Anonymous)),
                     Some(Ok(None)) | None => None,
                 },
@@ -260,10 +260,10 @@ impl<N: NativeSessionHost> ServerDriver<N> {
         drop(self.listener); pending.clear(); inspections.shutdown().await; draining.cancel();
         let deadline = tokio::time::sleep(self.config.drain_timeout); tokio::pin!(deadline);
         while !tasks.is_empty() {
-            tokio::select! { _ = &mut deadline => break, completion = tasks.join_next() => if let Some(Err(error)) = completion { if failure.is_none() { failure = Some(Anomaly::fault("xtdb.pgwire/connection-task", error.to_string())); } } }
+            tokio::select! { _ = &mut deadline => break, completion = tasks.join_next() => if let Some(Err(error)) = completion { if failure.is_none() { failure = Some(Anomaly::fault("rtdb.pgwire/connection-task", error.to_string())); } } }
         }
         cancellation.cancel();
-        while let Some(completion) = tasks.join_next().await { if let Err(error) = completion { if failure.is_none() { failure = Some(Anomaly::fault("xtdb.pgwire/connection-task", error.to_string())); } } }
+        while let Some(completion) = tasks.join_next().await { if let Err(error) = completion { if failure.is_none() { failure = Some(Anomaly::fault("rtdb.pgwire/connection-task", error.to_string())); } } }
         state.active_connections = 0; state.pending_connections = 0; state.stopped = true; self.status.send_replace(state);
         failure.map_or(Ok(()), Err)
     }

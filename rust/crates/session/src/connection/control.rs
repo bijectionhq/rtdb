@@ -114,7 +114,7 @@ pub struct CopyTarget(Vec<Identifier>);
 impl CopyTarget {
     pub fn resolve(self, format: Option<CopyFormat>) -> Result<(TableRef, CopyFormat)> {
         let format = format.ok_or_else(|| Anomaly::incorrect(
-            "xtdb.pgwire/invalid-copy-format",
+            "rtdb.session/invalid-copy-format",
             "COPY IN requires a valid format: 'arrow-file', 'arrow-stream', 'transit-json', 'transit-msgpack'",
         ).with_context("format", serde_json::Value::Null))?;
         let table = match self.0.as_slice() {
@@ -344,7 +344,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 
     fn check_control_transaction(&self, allows_failed: bool) -> Result<()> {
         if self.state.status() == TransactionStatus::Failed && !allows_failed {
-            return Err(Anomaly::incorrect("xtdb/tx-failed", "current transaction is aborted, commands ignored until ROLLBACK is received"));
+            return Err(Anomaly::incorrect("rtdb.session/tx-failed", "current transaction is aborted, commands ignored until ROLLBACK is received"));
         }
         Ok(())
     }
@@ -360,7 +360,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         let failed_inspection = options.allow_failed_inspection
             && statement.is_show() && !statement.requires_read_transaction();
         self.check_control_transaction(matches!(statement, ControlStatement::Rollback) || failed_inspection)?;
-        if arguments.width() < statement.parameter_count() { return Err(Anomaly::incorrect("xtdb/missing-parameter", "Control statement has fewer parameters than its expressions")); }
+        if arguments.width() < statement.parameter_count() { return Err(Anomaly::incorrect("rtdb.plan/missing-parameter", "Control statement has fewer parameters than its expressions")); }
         let allocation = self.admit_control_arguments(arguments)?;
         let admitted_arguments;
         let arguments = if let Parameters::Values(values) = arguments {
@@ -488,7 +488,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
                 Ok(ControlResult::Execute { name: name.clone(), arguments, reservation, allocation })
             }
             ControlStatement::CopyOut { .. } => Err(Anomaly::unsupported(
-                "xtdb/copy-out-frontend", "COPY TO STDOUT uses the PgWire protocol",
+                "rtdb.session/copy-out-frontend", "COPY TO STDOUT uses the PgWire protocol",
             )),
             ControlStatement::CopyIn { table, format } => {
                 allocation.reserve(table.iter().try_fold(256usize, |bytes, identifier| size(bytes, size(identifier.text.len(), 128)?))?)?;
@@ -1000,8 +1000,8 @@ fn wrap_execute_list(item: &arrow_schema::FieldRef, width: Option<i32>, child: a
 fn command(tag: &str, allocation: Arc<EvaluationScope>) -> ControlResult { ControlResult::Command { tag: tag.into(), transaction: None, parameter_status: None, allocation } }
 fn timestamp(value: Timestamp) -> Value { Value::Timestamp { value: value.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
 fn size(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| invalid("Control allocation size overflow")) }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("xtdb/invalid-transaction-option", message) }
-fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Control execution was cancelled") }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.session/invalid-transaction-option", message) }
+fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Control execution was cancelled") }
 
 #[cfg(test)]
 mod tests {
@@ -1287,7 +1287,7 @@ mod copy_target_tests {
             };
             let error = CopyTarget(Vec::new()).resolve(format).unwrap_err();
             assert_eq!(error.category(), AnomalyCategory::Incorrect);
-            assert_eq!(error.code, "xtdb.pgwire/invalid-copy-format");
+            assert_eq!(error.code, "rtdb.session/invalid-copy-format");
             assert_eq!(error.context.get("format"), Some(&serde_json::Value::Null));
         }
     }

@@ -35,7 +35,7 @@ async fn untyped_sort_parameters_validate_populated_values_even_for_singletons()
         let relation = Arc::new(Relation::new(input.schema().clone(), RelationNode::Sort { input, order_by: vec![SortExpr { expr: Expr::Parameter { index: 0, data_type: LogicalType::Nothing }, descending: false, nulls_first: false }] }).unwrap());
         let mut cursor = PreparedQuery::new(relation).unwrap().execute(context(1 << 20), vec![Value::list(vec![Value::I64(1)])]).await.unwrap();
         if count == 0 { assert!(cursor.next_batch().await.unwrap().is_none()); }
-        else { assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/function-type-mismatch"); }
+        else { assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.lang/function-type-mismatch"); }
     }
 }
 
@@ -49,7 +49,7 @@ async fn secondary_unknown_sort_keys_validate_union_types_across_spill_runs() {
     let sorted = Arc::new(Relation::new(input.schema().clone(), RelationNode::Sort { input, order_by: fields.iter().map(|field| SortExpr { expr: field.expression(), descending: false, nulls_first: false }).collect() }).unwrap());
     let projected = Arc::new(sorted.project(vec![NamedExpr { field: fields[0].clone(), expr: fields[0].expression() }]).unwrap());
     let mut cursor = PreparedQuery::new(projected).unwrap().execute(context(1 << 20), vec![Value::I64(1), Value::Utf8("x".into())]).await.unwrap();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/function-type-mismatch");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.lang/function-type-mismatch");
 }
 
 #[tokio::test]

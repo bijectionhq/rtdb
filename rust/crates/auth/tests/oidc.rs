@@ -148,7 +148,7 @@ async fn refresh_rotation_omission_and_failure_leave_a_retryable_complete_token(
     clock.0.store(1_000_000, Ordering::SeqCst);
     principal.revalidate(Timestamp(1_000_000)).await.unwrap();
     clock.0.store(2_000_000, Ordering::SeqCst);
-    assert_eq!(principal.revalidate(Timestamp(2_000_000)).await.unwrap_err().code, "xtdb.authn/refresh-failed");
+    assert_eq!(principal.revalidate(Timestamp(2_000_000)).await.unwrap_err().code, "rtdb.auth/refresh-failed");
     principal.revalidate(Timestamp(2_000_000)).await.unwrap();
     clock.0.store(3_000_000, Ordering::SeqCst);
     principal.revalidate(Timestamp(3_000_000)).await.unwrap();

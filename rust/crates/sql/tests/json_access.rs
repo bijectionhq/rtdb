@@ -67,12 +67,12 @@ fn json_path_admission_is_shared_by_normal_and_ignored_setting_expressions() {
     let context = context();
     let options = PrepareOptions { parameter_types: BTreeMap::from([(0,L::Scalar(S::I64))]),..Default::default() };
     for (expression,code) in [
-        ("1->$1","xtdb.sql/non-literal-field-access"),("1->(1+1)","xtdb.sql/non-literal-field-access"),
-        ("1->1.0","xtdb.sql/non-literal-field-access"),("1->NULL","xtdb.sql/non-literal-field-access"),
-        ("1->TRUE","xtdb.sql/non-literal-field-access"),("1->LOWER('x')","xtdb.sql/non-literal-field-access"),
-        ("1 #> $1","xtdb.sql/non-literal-json-path"),("1 #> '{x}'","xtdb.sql/non-literal-json-path"),
-        ("1 #> ARRAY[$1]","xtdb.sql/non-literal-field-access"),("1 #> ARRAY[NULL]","xtdb.sql/non-literal-field-access"),
-        ("1 #>> ARRAY['x',1+1]","xtdb.sql/non-literal-field-access"),("1 #> ARRAY[ARRAY[0]]","xtdb.sql/non-literal-field-access"),
+        ("1->$1","rtdb.sql/non-literal-field-access"),("1->(1+1)","rtdb.sql/non-literal-field-access"),
+        ("1->1.0","rtdb.sql/non-literal-field-access"),("1->NULL","rtdb.sql/non-literal-field-access"),
+        ("1->TRUE","rtdb.sql/non-literal-field-access"),("1->LOWER('x')","rtdb.sql/non-literal-field-access"),
+        ("1 #> $1","rtdb.sql/non-literal-json-path"),("1 #> '{x}'","rtdb.sql/non-literal-json-path"),
+        ("1 #> ARRAY[$1]","rtdb.sql/non-literal-field-access"),("1 #> ARRAY[NULL]","rtdb.sql/non-literal-field-access"),
+        ("1 #>> ARRAY['x',1+1]","rtdb.sql/non-literal-field-access"),("1 #> ARRAY[ARRAY[0]]","rtdb.sql/non-literal-field-access"),
     ] {
         for source in [format!("SELECT {expression}"),format!("SETTING SNAPSHOT_TIME={expression} SELECT 1")] {
             assert_eq!(prepare(&source,&context.catalog,&options).unwrap_err().code,code,"{source}");
@@ -94,8 +94,8 @@ async fn setting_json_access_validates_literals_without_evaluating_the_object() 
 #[tokio::test]
 async fn json_index_and_field_constant_null_outcomes_retain_continuation_demand() {
     assert_eq!(query("SELECT (1/0)->0, (1/0)->'x', ARRAY[1/0]->(-1)",vec![]).await.unwrap(),[vec![V::Null,V::Null,V::Null]]);
-    assert_eq!(query("SELECT (CASE WHEN 1/0=1 THEN 1 ELSE 2 END)->0",vec![]).await.unwrap_err().code,"xtdb.expression/division-by-zero");
-    assert_eq!(query("SELECT (CASE WHEN TRUE THEN 1/0 ELSE NULL END)->0",vec![]).await.unwrap_err().code,"xtdb.expression/division-by-zero");
+    assert_eq!(query("SELECT (CASE WHEN 1/0=1 THEN 1 ELSE 2 END)->0",vec![]).await.unwrap_err().code,"rtdb.lang/division-by-zero");
+    assert_eq!(query("SELECT (CASE WHEN TRUE THEN 1/0 ELSE NULL END)->0",vec![]).await.unwrap_err().code,"rtdb.lang/division-by-zero");
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

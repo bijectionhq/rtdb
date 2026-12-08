@@ -56,7 +56,7 @@ fn static_patch_retains_its_distinct_constant_expansion_path() {
 fn patch_all_valid_time_is_rejected_before_static_or_dynamic_planning() {
     for clause in ["FOR ALL VALID_TIME", "FOR VALID_TIME ALL"] {
         let sql = format!("PATCH INTO docs {clause} RECORDS {{_id: 1}}");
-        assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code,"xtdb/sql-error");
+        assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code,"rtdb.sql/sql-error");
         assert!(prepare_static(&sql,&EmptyCatalog,&PrepareOptions::default()).is_err());
         assert!(prepare_tx(&sql,&EmptyCatalog,&PrepareOptions::default()).is_err());
     }

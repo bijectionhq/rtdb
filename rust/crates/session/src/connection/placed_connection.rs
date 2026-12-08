@@ -414,4 +414,4 @@ fn lost_placement(database: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
 }
 
-fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled") }
+fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.session/operation-cancelled", "Operation was cancelled") }

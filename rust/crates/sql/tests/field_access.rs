@@ -35,7 +35,7 @@ async fn sql_field_access_preserves_struct_fields_and_scalar_null_results() {
     assert_eq!(query("SELECT ($1).a", V::Null).await.unwrap(), (L::Null, V::Null));
     assert_eq!(query("SELECT (1 / 0).a", V::Null).await.unwrap(), (L::Null, V::Null));
     assert_eq!(query("SELECT ({'a': FALSE}).a", V::Null).await.unwrap(), (L::Scalar(S::Bool), V::Bool(false)));
-    assert_eq!(query("SELECT ({'a': 1 / 0}).absent", V::Null).await.unwrap_err().code, "xtdb.expression/division-by-zero");
+    assert_eq!(query("SELECT ({'a': 1 / 0}).absent", V::Null).await.unwrap_err().code, "rtdb.lang/division-by-zero");
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

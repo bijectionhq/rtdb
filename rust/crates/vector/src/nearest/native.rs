@@ -505,7 +505,7 @@ mod reply_tests {
             assert_eq!(
                 error.code,
                 if cancelled {
-                    "xtdb/query-cancelled"
+                    "rtdb.query-operators/query-cancelled"
                 } else {
                     "rtdb/memory-budget-exceeded"
                 }

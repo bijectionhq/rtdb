@@ -448,14 +448,14 @@ async fn list_cells_are_demanded_only_in_complete_emitted_pages() {
             let page = cursor.next_batch().await.unwrap().unwrap();
             assert_eq!(rows(&page), numbers(&[1,2,3]));
         }
-        assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
+        assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.lang/division-by-zero");
         drop(cursor);
         assert_eq!(execution.context.memory.used_bytes(), baseline);
     }
     let mut cursor = open(list(series(1, 2_000_000_000, 1, false)), &execution).await.unwrap();
     drop(cursor.next_batch().await.unwrap().unwrap());
     execution.context.cancellation.cancel();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb/query-cancelled");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.query-operators/query-cancelled");
     drop(cursor);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
 }
@@ -483,7 +483,7 @@ async fn fast_forward_preserves_errors_in_lists_and_computed_projections() {
     let execution = execution(1);
     let mut lazy = open(list(Expr::List(vec![division_by_zero()])), &execution).await.unwrap();
     assert_eq!(lazy.skip_complete_pages(3).unwrap(), 0);
-    assert_eq!(lazy.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
+    assert_eq!(lazy.next_batch().await.err().unwrap().code, "rtdb.lang/division-by-zero");
 
     let input = list(series(0, 9, 1, false));
     let column = input.schema().fields()[0].clone();
@@ -494,7 +494,7 @@ async fn fast_forward_preserves_errors_in_lists_and_computed_projections() {
     }]).unwrap());
     let limited = Arc::new(computed.limit(Some(Expr::Literal(Value::I64(3))), Some(Expr::Literal(Value::I64(1)))).unwrap());
     let mut cursor = open(limited, &execution).await.unwrap();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.lang/division-by-zero");
 }
 
 #[tokio::test]
@@ -502,7 +502,7 @@ async fn list_descriptor_errors_happen_while_the_cursor_opens() {
     let execution = execution(1);
     let args = vec![division_by_zero(), Expr::Literal(Value::I64(5)), Expr::Literal(Value::I64(1)), Expr::Literal(Value::Bool(false))];
     let expression = Expr::call(rtdb_plan::ScalarId::GenerateSeries, args).unwrap();
-    assert_eq!(open(list(expression), &execution).await.err().unwrap().code, "xtdb.expression/division-by-zero");
+    assert_eq!(open(list(expression), &execution).await.err().unwrap().code, "rtdb.lang/division-by-zero");
 }
 
 #[tokio::test]

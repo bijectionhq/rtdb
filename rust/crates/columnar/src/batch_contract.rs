@@ -114,7 +114,7 @@ fn mixed_gather_borrows_repeated_text_and_preserves_bottom_metadata() {
     let (_, field, logical, _) = column.arrow_cell(2).unwrap().unwrap();
     assert!(!field.is_nullable());
     assert_eq!(logical, Some(&LogicalType::Nothing));
-    assert_eq!(column.value(2).unwrap_err().code, "xtdb/zero-leg-read");
+    assert_eq!(column.value(2).unwrap_err().code, "rtdb.columnar/zero-leg-read");
     assert_eq!(column.value(3).unwrap(), text);
     drop((column, charge));
     assert_eq!(memory.used_bytes(), 0);
@@ -430,7 +430,7 @@ fn selected_arrow_output_preserves_the_bottom_cell_read_error() {
     let memory = MemoryBudget::new(1 << 20);
 
     assert!(relayout_output(&column, &target, &field, &memory).unwrap().is_none());
-    assert_eq!(column.value(0).unwrap_err().code, "xtdb/zero-leg-read");
+    assert_eq!(column.value(0).unwrap_err().code, "rtdb.columnar/zero-leg-read");
 }
 
 #[test]
@@ -479,7 +479,7 @@ fn selecting_a_list_with_an_unreadable_child_preserves_its_read_error() {
     assert!(selected.null_test(false).is_none());
     let column = Column::Selected(selected);
     assert!(relayout_output(&column, &logical, &field, &memory).unwrap().is_none());
-    assert_eq!(column.value(0).unwrap_err().code, "xtdb/zero-leg-read");
+    assert_eq!(column.value(0).unwrap_err().code, "rtdb.columnar/zero-leg-read");
 }
 
 #[test]

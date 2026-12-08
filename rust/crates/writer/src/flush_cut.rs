@@ -412,7 +412,7 @@ fn io_error(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.replication/flush-io", error.to_string())
 }
 fn cancelled() -> Anomaly {
-    Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/ingestion-interrupted", "Replication operation was cancelled")
+    Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.writer/ingestion-interrupted", "Replication operation was cancelled")
 }
 fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
     if cancellation.is_cancelled() {

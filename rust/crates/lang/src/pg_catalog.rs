@@ -59,7 +59,7 @@ pub fn format_relation_name(table: &TableRef, allocation: &AllocationScope) -> R
         .checked_add(table.table.len())
         .and_then(|bytes| bytes.checked_add(256))
         .ok_or_else(|| {
-            Anomaly::incorrect("xtdb.expression/overflow-error", "Relation name size overflow")
+            Anomaly::incorrect("rtdb.lang/overflow-error", "Relation name size overflow")
         })?;
     allocation.reserve(bytes)?;
     Ok(if matches!(table.schema.as_str(), "public" | "pg_catalog") {

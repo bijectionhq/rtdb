@@ -57,7 +57,7 @@ impl JsonAccess {
         }
         let ast::ExprKind::Array(elements) = &unwrap(argument).kind else {
             return Err(Anomaly::unsupported(
-                "xtdb.sql/non-literal-json-path",
+                "rtdb.sql/non-literal-json-path",
                 format!(
                     "PostgreSQL {} operator currently only supports literal array paths",
                     if matches!(self, Self::Path) { "#>" } else { "#>>" }
@@ -113,7 +113,7 @@ fn integer(expression: &ast::Expr) -> Result<Option<i64>> {
 
 fn nonliteral() -> Anomaly {
     Anomaly::unsupported(
-        "xtdb.sql/non-literal-field-access",
+        "rtdb.sql/non-literal-field-access",
         "PostgreSQL JSON operators currently only support string/integer literal field names",
     )
 }

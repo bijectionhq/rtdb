@@ -629,7 +629,7 @@ async fn cancelled_or_dropped_column_table_opening_releases_its_unpublished_page
         assert!(execution.context.memory.used_bytes() > baseline);
         if cancel {
             execution.context.cancellation.cancel();
-            assert_eq!(opening.await.err().unwrap().code, "xtdb/query-cancelled");
+            assert_eq!(opening.await.err().unwrap().code, "rtdb.query-operators/query-cancelled");
         } else {
             drop(opening);
         }
@@ -726,6 +726,6 @@ async fn computed_column_table_cancellation_during_assembly_releases_all_pages()
         assert!(matches!(futures::poll!(&mut opening), std::task::Poll::Pending));
     }
     execution.context.cancellation.cancel();
-    assert_eq!(opening.await.err().unwrap().code, "xtdb/query-cancelled");
+    assert_eq!(opening.await.err().unwrap().code, "rtdb.query-operators/query-cancelled");
     assert_eq!(execution.context.memory.used_bytes(), baseline);
 }

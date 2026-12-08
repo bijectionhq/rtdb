@@ -124,17 +124,17 @@ fn parse_query(&self, form: &Edn) -> Result<Query> {
 
 fn parse_expr(&self, form: &Edn) -> Result<Expr> {
     Ok(match &form.kind {
-        EdnKind::Symbol(name) if name == "xtdb/end-of-time" => Expr::Literal(Value::Timestamp { value: i64::MAX, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+        EdnKind::Symbol(name) if name == "rtdb.xtql/end-of-time" => Expr::Literal(Value::Timestamp { value: i64::MAX, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
         EdnKind::Symbol(name) => Expr::Variable(self.symbol_name(name)),
         EdnKind::List(_) => {
             let (op, args) = form_list(form, "xtql/malformed-call")?;
             match op {
                 "cast" => {
-                    if !(2..=3).contains(&args.len()) { return Err(error("xtdb.expression/arity-error", "cast requires an expression, target type, and optional cast options")); }
+                    if !(2..=3).contains(&args.len()) { return Err(error("rtdb.lang/arity-error", "cast requires an expression, target type, and optional cast options")); }
                     Expr::Cast { expr: Box::new(self.parse_expr(&args[0])?), target: crate::cast::target(&args[1], args.get(2))? }
                 }
                 "cast-tstz" | "cast_tstz" | "cast-interval" | "cast_interval" => {
-                    if !(1..=2).contains(&args.len()) { return Err(error("xtdb.expression/arity-error", "Temporal cast requires an expression and optional cast options")); }
+                    if !(1..=2).contains(&args.len()) { return Err(error("rtdb.lang/arity-error", "Temporal cast requires an expression and optional cast options")); }
                     let target = if matches!(op,"cast-tstz" | "cast_tstz") { crate::cast::session_timestamp(args.get(1))? } else { crate::cast::interval_alias(args.get(1))? };
                     Expr::Cast { expr: Box::new(self.parse_expr(&args[0])?), target }
                 }

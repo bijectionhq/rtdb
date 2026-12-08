@@ -250,7 +250,7 @@ impl AddressBlock {
     pub fn parse(text: &str) -> Result<Self> {
         let malformed = || {
             Anomaly::incorrect(
-                "xtdb.authn/invalid-remote-address",
+                "rtdb.auth/invalid-remote-address",
                 format!("remoteAddress must be an IP address or CIDR block: {text}"),
             )
         };
@@ -552,7 +552,7 @@ impl Authenticator {
                 let (account, _, _) = provider.authenticate_client_credentials(id, secret).await?;
                 if self.method_for(Some(account.subject()), remote_address) != Some(Method::ClientCredentials) {
                     return Err(forbidden(
-                        "xtdb.authn/failed",
+                        "rtdb.auth/failed",
                         format!("Client credentials authentication failed for client: {id}"),
                     ));
                 }
@@ -731,7 +731,7 @@ impl Authenticator {
     pub fn check_role_membership(&self, database: &str, principal: Option<&str>) -> Result<()> {
         if database != "xtdb" {
             return Err(Anomaly::incorrect(
-                "xtdb/role-membership-non-primary",
+                "rtdb.resolve/role-membership-non-primary",
                 "Role membership can only be managed on the primary 'xtdb' database.",
             )
             .with_context("db", database.into()));
@@ -740,7 +740,7 @@ impl Authenticator {
             Ok(())
         } else {
             Err(Anomaly::incorrect(
-                "xtdb/not-authorized",
+                "rtdb.auth/not-authorized",
                 "Only a superuser may GRANT/REVOKE role membership.",
             )
             .with_context("user", principal.map_or(serde_json::Value::Null, Into::into)))
@@ -1228,10 +1228,10 @@ impl Principal {
                 }
                 let user = account.subject();
                 if right == Right::Write && rights.contains(Right::Read) {
-                    Err(forbidden("xtdb.authz/read-only-grant", format!("{user} may only read database '{database}'")))
+                    Err(forbidden("rtdb.auth/read-only-grant", format!("{user} may only read database '{database}'")))
                 } else {
                     Err(forbidden(
-                        "xtdb.authz/database-not-granted",
+                        "rtdb.auth/database-not-granted",
                         format!("{user} has no access to database '{database}'"),
                     ))
                 }
@@ -1292,7 +1292,7 @@ fn authentication_required() -> Anomaly {
 
 fn password_failed(user: &str) -> Anomaly {
     Anomaly::from_code(
-        Code::new("xtdb.authn/failed", Kind::Forbidden(ForbiddenKind::AuthenticationFailed)),
+        Code::new("rtdb.auth/failed", Kind::Forbidden(ForbiddenKind::AuthenticationFailed)),
         format!("password authentication failed for user: {user}"),
     )
 }

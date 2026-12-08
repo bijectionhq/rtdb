@@ -107,7 +107,7 @@ async fn prepare_and_unchecked_reads_leave_unspecified_pending_transactions_unre
     session.execute_operation(operation()).await.unwrap();
     assert_eq!(session.status(), TransactionStatus::Writing);
     assert!(session.unchecked_read_basis().await.is_ok());
-    assert_eq!(session.read_basis().await.unwrap_err().code, "xtdb/queries-in-read-write-tx");
+    assert_eq!(session.read_basis().await.unwrap_err().code, "rtdb.session/queries-in-read-write-tx");
 }
 
 #[tokio::test]
@@ -145,7 +145,7 @@ async fn autonomous_execution_returns_an_abort_and_rejects_an_open_transaction()
     assert!(!result.committed());
     assert_eq!(result.error().unwrap().code, "test/abort");
     session.begin().unwrap();
-    assert_eq!(session.submit_tx(vec![operation()], AutonomousTxOptions::default()).await.unwrap_err().code, "xtdb/tx-already-in-progress");
+    assert_eq!(session.submit_tx(vec![operation()], AutonomousTxOptions::default()).await.unwrap_err().code, "rtdb.session/tx-already-in-progress");
     assert_eq!(service.state.lock().submissions.len(), 1);
 }
 
@@ -160,7 +160,7 @@ async fn a_bare_begin_pins_only_on_first_query_after_awaiting_its_basis() {
     service.state.lock().clock = 3;
     assert_eq!(session.read_basis().await.unwrap(), first);
     assert_eq!(service.state.lock().observations, vec!["await-basis", "snapshot"]);
-    assert_eq!(session.execute_operation(operation()).await.unwrap_err().code, "xtdb/read-only-tx");
+    assert_eq!(session.execute_operation(operation()).await.unwrap_err().code, "rtdb.session/read-only-tx");
     session.commit_tx(None).await.unwrap();
     assert_ne!(session.read_basis().await.unwrap(), first);
 }
@@ -183,7 +183,7 @@ async fn explicit_begin_buffers_even_when_autocommit_is_enabled() {
     let service = Service::new(); let mut session = service.session();
     session.begin().unwrap(); session.execute_operation(operation()).await.unwrap();
     assert!(session.auto_commit()); assert!(service.state.lock().submissions.is_empty());
-    assert_eq!(session.read_basis().await.unwrap_err().code, "xtdb/queries-in-read-write-tx");
+    assert_eq!(session.read_basis().await.unwrap_err().code, "rtdb.session/queries-in-read-write-tx");
     session.commit_tx(None).await.unwrap();
     assert_eq!(service.state.lock().submissions.len(), 1);
     assert_eq!(service.state.lock().observations, vec!["submit", "apply"]);
@@ -243,7 +243,7 @@ async fn options_can_be_cleared_before_the_first_statement_and_begin_failure_rol
     session.begin_with(TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings { clock_time: OptionUpdate::Set(Timestamp(99).into()), ..Default::default() })), ..Default::default() }).unwrap();
     session.set_transaction(TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings { clock_time: OptionUpdate::Clear, ..Default::default() })), ..Default::default() }).unwrap();
     assert_eq!(session.read_basis().await.unwrap().current_time, Timestamp(1).into());
-    assert_eq!(session.set_transaction(read_write()).unwrap_err().code, "xtdb/set-transaction-after-first-statement");
+    assert_eq!(session.set_transaction(read_write()).unwrap_err().code, "rtdb.session/set-transaction-after-first-statement");
     session.set_transaction(TransactionSettings::default()).unwrap();
 }
 
@@ -295,8 +295,8 @@ async fn failed_transaction_rejects_work_until_rollback_and_close_discards_buffe
     let service = Service::new(); let mut session = service.session();
     session.begin().unwrap(); session.execute_operation(operation()).await.unwrap();
     session.fail_transaction();
-    assert_eq!(session.read_basis().await.unwrap_err().code, "xtdb/tx-failed");
-    assert_eq!(session.execute_operation(operation()).await.unwrap_err().code, "xtdb/tx-failed");
+    assert_eq!(session.read_basis().await.unwrap_err().code, "rtdb.session/tx-failed");
+    assert_eq!(session.execute_operation(operation()).await.unwrap_err().code, "rtdb.session/tx-failed");
     session.rollback_tx().unwrap(); session.begin().unwrap(); session.execute_operation(operation()).await.unwrap(); session.close();
     assert!(service.state.lock().submissions.is_empty()); assert_eq!(session.status(), TransactionStatus::Closed);
 }
@@ -304,8 +304,8 @@ async fn failed_transaction_rejects_work_until_rollback_and_close_discards_buffe
 #[tokio::test]
 async fn manual_commit_errors_and_session_defaults_follow_connection_contract() {
     let service = Service::new(); let mut session = service.session();
-    assert_eq!(session.commit().await.unwrap_err().code, "xtdb.adbc/commit-in-autocommit");
-    assert_eq!(session.rollback().unwrap_err().code, "xtdb.adbc/rollback-in-autocommit");
+    assert_eq!(session.commit().await.unwrap_err().code, "rtdb.session/commit-in-autocommit");
+    assert_eq!(session.rollback().unwrap_err().code, "rtdb.session/rollback-in-autocommit");
     session.set_session_characteristics(Some(AccessMode::ReadOnly)).unwrap(); session.begin().unwrap();
     assert!(session.is_read_only()); session.rollback_tx().unwrap(); session.reset().unwrap();
     session.set_auto_commit(false).await.unwrap(); session.execute_operation(operation()).await.unwrap();

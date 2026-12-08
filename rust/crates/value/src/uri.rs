@@ -332,4 +332,4 @@ fn decode(text: &str) -> Cow<'_, str> {
 }
 
 fn hex(byte: u8) -> u8 { match byte { b'0'..=b'9' => byte - b'0', b'a'..=b'f' => byte - b'a' + 10, _ => byte - b'A' + 10 } }
-fn invalid(reason: &str) -> Anomaly { Anomaly::incorrect("xtdb/invalid-uri", reason) }
+fn invalid(reason: &str) -> Anomaly { Anomaly::incorrect("rtdb.value/invalid-uri", reason) }

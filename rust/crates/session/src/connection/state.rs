@@ -284,21 +284,21 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             initial_timezone: timezone.clone(), timezone, clock: SessionClock::Live, await_token: None, await_token_revision: 0, settings_revision: 0, last_submitted: None, parameters: Arc::new(BTreeMap::new()), idempotency_sequence: None, cancellation: parent.child_token() })
     }
     fn ensure_open(&self) -> Result<()> {
-        if matches!(self.lifecycle, Lifecycle::Closed) { return Err(Anomaly::incorrect("xtdb/connection-closed", "Connection is closed")); }
-        if self.cancellation.is_cancelled() { return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/connection-cancelled", "Connection was cancelled")); }
+        if matches!(self.lifecycle, Lifecycle::Closed) { return Err(Anomaly::incorrect("rtdb.session/connection-closed", "Connection is closed")); }
+        if self.cancellation.is_cancelled() { return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.session/connection-cancelled", "Connection was cancelled")); }
         self.service.check_open()
     }
     /// Refreshes shared credentials on the caller's task before a protocol command.
     pub async fn revalidate(&self) -> Result<()> {
         self.ensure_open()?;
         self.cancellation.run_until_cancelled(self.service.revalidate()).await
-            .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/connection-cancelled", "Connection was cancelled"))?
+            .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.session/connection-cancelled", "Connection was cancelled"))?
     }
     fn transaction(&self) -> Option<&Transaction<C, W>> { match &self.lifecycle { Lifecycle::Open(tx) => tx.as_ref(), Lifecycle::Closed => None } }
     fn transaction_mut(&mut self) -> Option<&mut Transaction<C, W>> { match &mut self.lifecycle { Lifecycle::Open(tx) => tx.as_mut(), Lifecycle::Closed => None } }
     fn require_usable_transaction(&self) -> Result<()> {
         self.ensure_open()?;
-        if self.transaction().is_some_and(|tx| tx.failed) { return Err(Anomaly::incorrect("xtdb/tx-failed", "current transaction is aborted, commands ignored until ROLLBACK is received")); }
+        if self.transaction().is_some_and(|tx| tx.failed) { return Err(Anomaly::incorrect("rtdb.session/tx-failed", "current transaction is aborted, commands ignored until ROLLBACK is received")); }
         Ok(())
     }
     pub fn database(&self) -> &str { &self.database }
@@ -463,7 +463,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     pub fn check_begin(&self) -> Result<()> {
         self.ensure_open()?;
-        if self.transaction().is_some() { return Err(Anomaly::incorrect("xtdb/tx-already-open", "transaction already started")); }
+        if self.transaction().is_some() { return Err(Anomaly::incorrect("rtdb.session/tx-already-open", "transaction already started")); }
         Ok(())
     }
     pub fn begin_with(&mut self, settings: TransactionSettings) -> Result<()> {
@@ -475,8 +475,8 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         self.ensure_open()?;
         if matches!(&settings.access, Some(AccessSettings::ReadWrite(_))) { self.require_live_clock()?; }
         if settings.access.is_none() && settings.timezone.is_unchanged() { return Ok(()); }
-        if self.transaction().is_none() && self.auto_commit { return Err(Anomaly::incorrect("xtdb/set-transaction-outside-tx", "SET TRANSACTION can only be used in a transaction")); }
-        if self.transaction().is_some_and(|tx| !tx.can_shape()) { return Err(Anomaly::incorrect("xtdb/set-transaction-after-first-statement", "SET TRANSACTION must be called before any query or write")); }
+        if self.transaction().is_none() && self.auto_commit { return Err(Anomaly::incorrect("rtdb.session/set-transaction-outside-tx", "SET TRANSACTION can only be used in a transaction")); }
+        if self.transaction().is_some_and(|tx| !tx.can_shape()) { return Err(Anomaly::incorrect("rtdb.session/set-transaction-after-first-statement", "SET TRANSACTION must be called before any query or write")); }
         let memory = Arc::clone(self.service.memory());
         let mut created = Transaction::new(Phase::Pending(None), &self.timezone);
         let tx = self.transaction_mut().unwrap_or(&mut created);
@@ -510,7 +510,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let timezone = RetainedText::new(timezone, self.service.memory())?;
         if let Some(tx) = self.transaction_mut() {
             if matches!(&tx.phase, Phase::Writing { buffer, open, .. } if !buffer.is_empty() || open.is_some()) {
-                return Err(Anomaly::incorrect("xtdb/set-tz-in-write-tx", "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
+                return Err(Anomaly::incorrect("rtdb.session/set-tz-in-write-tx", "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
             }
             tx.timezone = timezone.clone(); tx.session_timezone = timezone;
         } else { self.replace_timezone(timezone); }
@@ -529,12 +529,12 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.lifecycle = Lifecycle::Open(None); Ok(()) }
     pub fn rollback(&mut self) -> Result<()> {
-        if self.auto_commit { return Err(Anomaly::incorrect("xtdb.adbc/rollback-in-autocommit", "Cannot rollback when autoCommit is enabled")); }
+        if self.auto_commit { return Err(Anomaly::incorrect("rtdb.session/rollback-in-autocommit", "Cannot rollback when autoCommit is enabled")); }
         self.rollback_tx()
     }
     pub fn reset(&mut self) -> Result<()> {
         self.ensure_open()?;
-        if self.transaction().is_some() { return Err(Anomaly::incorrect("xtdb/discard-in-tx", "DISCARD ALL cannot run inside a transaction block")); }
+        if self.transaction().is_some() { return Err(Anomaly::incorrect("rtdb.session/discard-in-tx", "DISCARD ALL cannot run inside a transaction block")); }
         Arc::make_mut(&mut self.parameters).retain(|name, _| name == "application_name");
         self.timezone = self.initial_timezone.clone();
         self.clock = SessionClock::Live;
@@ -644,7 +644,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     pub fn require_live_clock(&self) -> Result<()> {
         if self.clock.is_fixed() {
-            return Err(Anomaly::incorrect("xtdb/read-only-tx", "Cannot write with a pinned CLOCK_TIME"));
+            return Err(Anomaly::incorrect("rtdb.session/read-only-tx", "Cannot write with a pinned CLOCK_TIME"));
         }
         Ok(())
     }
@@ -703,7 +703,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let tx = self.transaction_mut().ok_or_else(|| Anomaly::fault("rtdb.node/transaction-state", "Buffered operation has no open transaction"))?;
         if matches!(&tx.phase, Phase::Pending(None)) { tx.phase = Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None }; }
         if !matches!(&tx.phase, Phase::Writing { .. }) {
-            return Err(Anomaly::incorrect("xtdb/read-only-tx", "Cannot write in a read-only transaction"));
+            return Err(Anomaly::incorrect("rtdb.session/read-only-tx", "Cannot write in a read-only transaction"));
         }
         self.open_writing().await?;
         let tx = self.transaction_mut().ok_or_else(|| Anomaly::fault("rtdb.node/transaction-state", "Buffered operation has no open transaction"))?;
@@ -740,7 +740,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let tx = self.transaction_mut().ok_or_else(|| Anomaly::fault("rtdb.node/transaction-state", "A transaction read has no open transaction"))?;
         let timezone = tx.timezone.to_string();
         let Phase::Writing { open: Some(open), .. } = &mut tx.phase else {
-            return Err(Anomaly::incorrect("xtdb/queries-in-read-write-tx", "This read cannot be captured in a write transaction"));
+            return Err(Anomaly::incorrect("rtdb.session/queries-in-read-write-tx", "This read cannot be captured in a write transaction"));
         };
         open.read_basis(timezone)
     }
@@ -801,7 +801,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     async fn autonomous(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
         self.ensure_open()?;
-        if self.transaction().is_some() { return Err(Anomaly::incorrect("xtdb/tx-already-in-progress", "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
+        if self.transaction().is_some() { return Err(Anomaly::incorrect("rtdb.session/tx-already-in-progress", "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
         let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(&self.timezone))?;
         let database = options.database.unwrap_or_else(|| self.database.to_string());
         let operations = operations.into_iter().map(W::Operation::from).collect();
@@ -823,10 +823,10 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     pub async fn reserve_ordered_present(&mut self) -> Result<TransactionKey> {
         self.ensure_open()?;
         if self.default_access_mode == Some(AccessMode::ReadOnly) || self.is_read_only() {
-            return Err(Anomaly::incorrect("xtdb/read-only-tx", "Cannot reserve an ordered present in a read-only session or transaction"));
+            return Err(Anomaly::incorrect("rtdb.session/read-only-tx", "Cannot reserve an ordered present in a read-only session or transaction"));
         }
         if !self.auto_commit || self.transaction().is_some() {
-            return Err(Anomaly::incorrect("xtdb/tx-already-in-progress", "Ordered present reservation requires an idle session in autocommit mode"));
+            return Err(Anomaly::incorrect("rtdb.session/tx-already-in-progress", "Ordered present reservation requires an idle session in autocommit mode"));
         }
         let metadata = UserMetadata::new(
             Value::Struct(rtdb_value::ordered::StructFields::from([("rtdb_present_reservation".into(), Value::Bool(true))])),
@@ -846,7 +846,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     pub async fn commit_tx(&mut self, mode: Option<CommitMode>) -> Result<CommitResult> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
-        let Lifecycle::Open(tx) = &mut self.lifecycle else { return Err(Anomaly::incorrect("xtdb/connection-closed", "Connection is closed")); };
+        let Lifecycle::Open(tx) = &mut self.lifecycle else { return Err(Anomaly::incorrect("rtdb.session/connection-closed", "Connection is closed")); };
         let Some(tx) = tx.take() else { return Ok(CommitResult::NoTransaction); };
         self.replace_timezone(tx.session_timezone);
         let Phase::Writing { buffer, options, open } = tx.phase else { return Ok(CommitResult::NoTransaction); };
@@ -860,7 +860,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         result
     }
     pub async fn commit(&mut self) -> Result<CommitResult> {
-        if self.auto_commit { return Err(Anomaly::incorrect("xtdb.adbc/commit-in-autocommit", "Cannot commit when autoCommit is enabled")); }
+        if self.auto_commit { return Err(Anomaly::incorrect("rtdb.session/commit-in-autocommit", "Cannot commit when autoCommit is enabled")); }
         let result = self.commit_tx(None).await?;
         if let CommitResult::Executed(tx) = &result { if let Some(error) = tx.error() { return Err(error.clone()); } }
         Ok(result)
@@ -909,7 +909,7 @@ fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anomaly {
         |key| format!("#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{}\"}}", key.tx_id.0, instant(key.system_time.into())),
     );
     let error = Anomaly::incorrect(
-        "xtdb/unindexed-tx",
+        "rtdb.session/unindexed-tx",
         format!("system-time ({}) is after the latest completed tx ({latest_text})", instant(requested)),
     );
     let context = || -> Result<Anomaly> {

@@ -40,7 +40,7 @@ impl BatchWork for TestContext {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     fn check_cancelled(&self) -> Result<()> {
         if self.cancellation.is_cancelled() || self.owner.is_cancelled() {
-            return Err(Anomaly::new(AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled"));
+            return Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query execution was cancelled"));
         }
         Ok(())
     }

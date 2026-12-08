@@ -204,7 +204,7 @@ async fn correlated_mark_checks_every_comparison_in_a_coalesced_dependent_page()
     let runtime = EmittedRelation::derive(Arc::clone(&relation), &[], &execution.context.memory).unwrap();
     let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership output");
     let error = columns.next_batch().await.err().unwrap();
-    assert_eq!(error.code, "xtdb.expression/division-by-zero");
+    assert_eq!(error.code, "rtdb.lang/division-by-zero");
 }
 
 #[tokio::test]
@@ -279,7 +279,7 @@ async fn correlated_mark_finishes_current_dependent_page_then_skips_later_pages_
     drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
     let together = mark(table(0,&[1]),table(1,&[1,0]),inverse_equals_one(column(1)),true);
     let mut cursor = open(together,&execution).await;
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb.expression/division-by-zero");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");
     drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
 }
 
@@ -290,7 +290,7 @@ async fn limit_cannot_hide_later_probe_row_failure_in_mark_page() {
         let input = mark(table(0,&[1,0]),table(1,&[1]),inverse_equals_one(column(0)),correlated);
         let relation = Arc::new(Relation::new(input.schema().clone(),RelationNode::Limit { input,offset: None,fetch: Some(literal(1)) }).unwrap());
         let mut cursor = open(relation,&execution).await;
-        assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb.expression/division-by-zero");
+        assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");
         drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
     }
 }
@@ -365,7 +365,7 @@ async fn shared_mark_reports_the_first_reached_spill_comparison_error_after_page
             Expr::binary(BinaryOp::Divide, literal(1), column(1)), literal(2))),
     };
     let mut cursor = open(mark(table(0, &[1, 1, 3]), dependent, comparison, false), &execution).await;
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.lang/division-by-zero");
     drop(cursor);
     assert!(execution.context.spill_peak_bytes() > 0);
     assert_eq!(execution.context.spill_bytes(), 0);
@@ -532,7 +532,7 @@ async fn spilled_keyless_mark_preserves_first_true_short_circuit_between_partiti
     let relation = mark(union(table(0,&[1,2]),table(0,&[3])),union(table(1,&[1]),table(1,&[0])),inverse_equals_one(column(1)),false);
     let mut cursor = open(relation,&execution).await;
     let retained = cursor.next_batch().await.unwrap().unwrap();assert_eq!(retained.len,2);
-    execution.context.cancellation.cancel();assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb/query-cancelled");
+    execution.context.cancellation.cancel();assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.query-operators/query-cancelled");
     drop(cursor);assert_eq!(execution.context.spill_bytes(),0);assert!(execution.context.memory.used_bytes() > baseline);
     assert_eq!(page_rows(retained),[vec![Value::I64(1),Value::Bool(true)],vec![Value::I64(2),Value::Bool(true)]]);
     assert_eq!(execution.context.memory.used_bytes(),baseline);

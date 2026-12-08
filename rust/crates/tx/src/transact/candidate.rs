@@ -763,7 +763,7 @@ fn labelled_time_error() -> Anomaly {
 /// A search index's name keys the object paths of its search files.
 pub fn check_search_index_name(name: &str) -> Result<()> {
     if name.is_empty() || matches!(name, "." | "..") || name.contains(['/', '\\', '\0', '~']) {
-        return Err(Anomaly::incorrect("xtdb/invalid-search-index-name", format!("Invalid search index name: {name}")));
+        return Err(Anomaly::incorrect("rtdb.tx/invalid-search-index-name", format!("Invalid search index name: {name}")));
     }
     Ok(())
 }

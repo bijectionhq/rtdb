@@ -715,7 +715,7 @@ fn read_selected<'a, T>(
 ) -> Result<T> {
     if row >= array.len() { return Err(Anomaly::incorrect("rtdb/row-index", "Cell index exceeds array length")); }
     if field.data_type() != array.data_type() { return Err(layout_error()); }
-    if matches!(logical, LogicalType::Nothing) { return Err(Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read")); }
+    if matches!(logical, LogicalType::Nothing) { return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read")); }
     if let DataType::RunEndEncoded(ends, values) = field.data_type() {
         let derived;
         let value = match logical { LogicalType::RunEndEncoded { value, .. } => value.as_ref(), _ => { derived = from_field(values)?; &derived } };

@@ -47,14 +47,14 @@ fn sql_simple_case_binds_null_and_nonnull_operands_exactly_once() {
         assert_eq!(query_with("SELECT CASE COALESCE(NULLIF(PG_SLEEP(0.005),NULL),7) WHEN 1 THEN 1 WHEN 7 THEN 9 WHEN 1 / 0 THEN 10 ELSE 0 END",vec![],Some(&effects)).await.unwrap(),[vec![V::I64(9)]]);
         assert_eq!(effects.monotonic().now().saturating_duration_since(start),std::time::Duration::from_millis(5));
         assert_eq!(query_with("SELECT (CASE 1 WHEN 1 THEN 1 / 0 ELSE 2 END) + NULL",vec![],Some(&effects)).await.unwrap(),[vec![V::Null]]);
-        assert_eq!(query_with("SELECT (CASE 1 WHEN 1 THEN 1 / 0 ELSE NULL END) + NULL",vec![],Some(&effects)).await.unwrap_err().code,"xtdb.expression/division-by-zero");
+        assert_eq!(query_with("SELECT (CASE 1 WHEN 1 THEN 1 / 0 ELSE NULL END) + NULL",vec![],Some(&effects)).await.unwrap_err().code,"rtdb.lang/division-by-zero");
     });
 }
 
 #[tokio::test]
 async fn sql_simple_case_admits_later_when_types_and_preserves_literal_coercion() {
-    assert_eq!(query("SELECT CASE $1 WHEN 0 THEN 1 WHEN $2 THEN 2 ELSE 3 END",vec![V::Set(vec![]),V::Set(vec![])]).await.unwrap_err().code,"xtdb.expression/set-equality");
-    assert_eq!(query("SELECT CASE WHEN TRUE THEN 1 ELSE CASE $1 WHEN $2 THEN 2 ELSE 3 END END",vec![V::Set(vec![]),V::Set(vec![])]).await.unwrap_err().code,"xtdb.expression/set-equality");
+    assert_eq!(query("SELECT CASE $1 WHEN 0 THEN 1 WHEN $2 THEN 2 ELSE 3 END",vec![V::Set(vec![]),V::Set(vec![])]).await.unwrap_err().code,"rtdb.lang/set-equality");
+    assert_eq!(query("SELECT CASE WHEN TRUE THEN 1 ELSE CASE $1 WHEN $2 THEN 2 ELSE 3 END END",vec![V::Set(vec![]),V::Set(vec![])]).await.unwrap_err().code,"rtdb.lang/set-equality");
     assert_eq!(query("SELECT CASE '1970-01-01' WHEN DATE '1970-01-01' THEN 1 ELSE 2 END,CASE DATE '1970-01-01' WHEN '1970-01-01' THEN 1 ELSE 2 END",vec![]).await.unwrap(),[vec![V::I64(2),V::I64(1)]]);
 }
 

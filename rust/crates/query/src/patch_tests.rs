@@ -108,7 +108,7 @@ async fn returned_page_outlives_cursor_and_cancellation_does_not_pull_another_pa
     let (mut cursor,polls,dropped) = cursor(&context,vec![vec![(1,10,20)],vec![(1,30,40)]],0,50).await;
     let page = cursor.next_batch().await.unwrap().unwrap();
     context.cancellation.cancel();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb/query-cancelled");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.query-operators/query-cancelled");
     assert_eq!(polls.load(Ordering::SeqCst),1);
     drop(cursor);assert!(dropped.load(Ordering::SeqCst));assert!(context.memory.used_bytes() > 0);
     drop(page);assert_eq!(context.memory.used_bytes(),0);

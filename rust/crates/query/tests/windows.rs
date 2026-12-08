@@ -96,7 +96,7 @@ async fn bounded_row_number_replays_all_input_on_an_incompatible_late_key() {
     ];
     let prepared = PreparedQuery::new(bounded_pages(pages, false, false)).unwrap();
     let mut cursor = prepared.execute(Arc::clone(&context), vec![]).await.unwrap();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/function-type-mismatch");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.lang/function-type-mismatch");
     drop(cursor);
     assert_eq!(context.memory.used_bytes(), 0);
 }

@@ -37,7 +37,7 @@ impl TermSequence {
     pub fn next(self) -> Result<Self> {
         match self.0.checked_add(1) {
             Some(next) => Ok(Self(next)),
-            None => Err(Anomaly::fault("xtdb/term-sequence-overflow", "Term sequence exhausted")),
+            None => Err(Anomaly::fault("rtdb.format/term-sequence-overflow", "Term sequence exhausted")),
         }
     }
 }

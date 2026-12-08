@@ -73,7 +73,7 @@ impl IntervalField {
             "MINUTE" => Ok(Self::Minute),
             "SECOND" => Ok(Self::Second),
             _ => Err(Anomaly::incorrect(
-                "xtdb.expression/invalid-interval-units",
+                "rtdb.lang/invalid-interval-units",
                 format!("Unknown interval field: {name}"),
             )),
         }
@@ -139,7 +139,7 @@ impl IntervalQualifier {
             F::Month => "MONTH is not permitted as the interval start field.",
             _ => "Interval end field must have less significance than the start field.",
         };
-        Err(Anomaly::incorrect("xtdb.expression/invalid-interval-units", message)
+        Err(Anomaly::incorrect("rtdb.lang/invalid-interval-units", message)
             .with_context("start-unit", self.start.name().into())
             .with_context("end-unit", end.name().into()))
     }
@@ -167,7 +167,7 @@ impl IntervalQualifier {
             if is_int {
                 if let Some(end) = self.end {
                     return Err(Anomaly::unsupported(
-                        "xtdb.expression/attempting-to-cast-int-to-multi-field-interval",
+                        "rtdb.lang/attempting-to-cast-int-to-multi-field-interval",
                         "Cannot cast integer to a multi field interval",
                     )
                     .with_context("start-field", self.start.name().into())
@@ -177,7 +177,7 @@ impl IntervalQualifier {
             }
             if matches!(leg, LogicalType::Scalar(ScalarType::Duration(_))) && self.year_month() {
                 return Err(Anomaly::incorrect(
-                    "xtdb.expression/unsupported-cast",
+                    "rtdb.lang/unsupported-cast",
                     "Cannot cast a duration to a year-month interval",
                 ));
             }
@@ -186,13 +186,13 @@ impl IntervalQualifier {
             }
             let leading = self.leading_precision.ok_or_else(|| {
                 Anomaly::incorrect(
-                    "xtdb.expression/invalid-interval-precision",
+                    "rtdb.lang/invalid-interval-precision",
                     "Interval cast requires leading-precision",
                 )
             })?;
             if !(1..=8).contains(&leading) {
                 return Err(Anomaly::incorrect(
-                    "xtdb.expression/invalid-interval-precision",
+                    "rtdb.lang/invalid-interval-precision",
                     if leading < 1 {
                         "The minimum leading field precision is 1."
                     } else {
@@ -209,7 +209,7 @@ impl IntervalQualifier {
             {
                 let fraction = self.fractional_precision.ok_or_else(|| {
                     Anomaly::incorrect(
-                        "xtdb.expression/invalid-interval-fractional-precision",
+                        "rtdb.lang/invalid-interval-fractional-precision",
                         "Interval cast requires fractional-precision",
                     )
                 })?;
@@ -222,7 +222,7 @@ impl IntervalQualifier {
                 let source_ym = matches!(leg, LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)));
                 if self.year_month() != source_ym {
                     return Err(Anomaly::unsupported(
-                        "xtdb.expression/unsupported-cast",
+                        "rtdb.lang/unsupported-cast",
                         if source_ym {
                             "Cannot cast a Year-Month interval with a non Year-Month interval qualifier"
                         } else {
@@ -237,7 +237,7 @@ impl IntervalQualifier {
                     || self.start == F::Second);
             if needs_fraction && self.fractional_precision.is_none() {
                 return Err(Anomaly::incorrect(
-                    "xtdb.expression/invalid-interval-fractional-precision",
+                    "rtdb.lang/invalid-interval-fractional-precision",
                     "Interval cast requires fractional-precision",
                 ));
             }
@@ -251,9 +251,9 @@ pub fn fractional_precision(precision: i64, interval: bool) -> Result<u32> {
     if !(0..=9).contains(&precision) {
         return Err(Anomaly::incorrect(
             if interval {
-                "xtdb.expression/invalid-interval-fractional-precision"
+                "rtdb.lang/invalid-interval-fractional-precision"
             } else {
-                "xtdb.expression/invalid-fractional-precision"
+                "rtdb.lang/invalid-fractional-precision"
             },
             if precision < 0 {
                 "The minimum fractional seconds precision is 0."
@@ -344,19 +344,19 @@ impl CastTarget {
         };
         if precision > 64 {
             return Err(Anomaly::incorrect(
-                "xtdb.expression/unsupported-precision",
+                "rtdb.lang/unsupported-precision",
                 format!("Unsupported precision: {precision}"),
             ));
         }
         let precision = i32::try_from(precision).map_err(|_| {
             Anomaly::incorrect(
-                "xtdb.expression/overflow-error",
+                "rtdb.lang/overflow-error",
                 "Decimal precision exceeds signed 32 bits",
             )
         })?;
         let scale = i32::try_from(scale.unwrap_or(0)).map_err(|_| {
             Anomaly::incorrect(
-                "xtdb.expression/overflow-error",
+                "rtdb.lang/overflow-error",
                 "Decimal scale exceeds signed 32 bits",
             )
         })?;
@@ -480,7 +480,7 @@ impl CastTarget {
                 for leg in source.legs() {
                     if matches!(leg, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli)) {
                         return Err(Anomaly::incorrect(
-                            "xtdb.expression/cast-error",
+                            "rtdb.lang/cast-error",
                             format!("Unsupported cast: {leg:?} -> {:?}", self.logical_type()),
                         ));
                     }
@@ -514,7 +514,7 @@ impl CastTarget {
                             "day-time"
                         };
                         return Err(Anomaly::incorrect(
-                            "xtdb.expression/invalid-cast",
+                            "rtdb.lang/invalid-cast",
                             format!("Cannot cast a {name} interval to a duration"),
                         )
                         .with_context("interval-unit", name.into()));
@@ -813,7 +813,7 @@ fn validate_comparable_pair(left: &LogicalType, right: &LogicalType) -> Result<(
     use ScalarType as S;
     let mismatch = || {
         Anomaly::incorrect(
-            "xtdb.expression/function-type-mismatch",
+            "rtdb.lang/function-type-mismatch",
             format!("Cannot compare incompatible types {left:?} and {right:?}"),
         )
     };
@@ -840,7 +840,7 @@ fn validate_comparable_pair(left: &LogicalType, right: &LogicalType) -> Result<(
             S::Interval(_) | S::IntervalMonthDayMicro,
             S::Interval(_) | S::IntervalMonthDayMicro,
         ) => Err(Anomaly::incorrect(
-            "xtdb.expression/cannot-compare-different-unit-intervals",
+            "rtdb.lang/cannot-compare-different-unit-intervals",
             "Cannot compare intervals with different units",
         )),
         _ => Err(mismatch()),
@@ -858,7 +858,7 @@ pub fn validate_equality_types(left: &LogicalType, right: &LogicalType) -> Resul
                 && matches!(r, LogicalType::List { kind: ListKind::Set, .. })
             {
                 return Err(Anomaly::incorrect(
-                    "xtdb.expression/function-type-mismatch",
+                    "rtdb.lang/function-type-mismatch",
                     "Equality is not defined on Set values",
                 ));
             }
@@ -904,7 +904,7 @@ mod tests {
         let mdn = LogicalType::Scalar(ScalarType::Interval(IntervalUnit::MonthDayNano));
         assert_eq!(
             validate_comparison_types(&ym, &mdn).unwrap_err().code,
-            "xtdb.expression/cannot-compare-different-unit-intervals"
+            "rtdb.lang/cannot-compare-different-unit-intervals"
         );
         assert!(validate_comparison_types(
             &LogicalType::Scalar(ScalarType::I64),

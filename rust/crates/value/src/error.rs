@@ -417,7 +417,7 @@ impl Anomaly {
     }
 
     pub fn invalid_entity_id(message: impl Into<String>) -> Self {
-        Self::incorrect("xtdb/invalid-id", message).with_kind(Kind::Incorrect(IncorrectKind::InvalidEntityId))
+        Self::incorrect("rtdb.value/invalid-id", message).with_kind(Kind::Incorrect(IncorrectKind::InvalidEntityId))
     }
 
     pub fn unsupported(code: impl Into<String>, message: impl Into<String>) -> Self {

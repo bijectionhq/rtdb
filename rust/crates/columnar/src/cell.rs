@@ -126,7 +126,7 @@ impl<'a> ArrowCell<'a> {
             children.try_fold(bytes, |bytes, child| {
                 if child.is_undefined()? {
                     return Err(Anomaly::fault(
-                        "xtdb/zero-leg-read",
+                        "rtdb.columnar/zero-leg-read",
                         "The bottom type has no values to read",
                     ));
                 }
@@ -230,7 +230,7 @@ impl<'a> ArrowCell<'a> {
             }
         };
         if *logical == LogicalType::Nothing {
-            return Err(Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
+            return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
         }
         let Some(child) = self.selected_child()? else {
             return Ok((self, logical.clone()));
@@ -605,7 +605,7 @@ impl<'a> LeafLegs<'a> {
         let bytes = parent.checked_mul(16).and_then(|bytes| bytes.checked_add(256)).ok_or_else(layout)?;
         self.seen.iter().try_fold(bytes, |bytes, leg| {
             if leg.undefined() {
-                return Err(Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
+                return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
             }
             leg.field.size().checked_mul(16)
                 .and_then(|child| child.checked_add(256))

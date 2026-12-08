@@ -70,7 +70,7 @@ pub(super) fn session_ops(
                 ops.push(match &event.operation {
                     StoredOperation::Delete if is_index_catalog(table) => {
                         let EntityId::String(name) = id_of(&event.iid)? else { return Err(catalog_row(table)) };
-                        let target = index_table(&name).ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "xtdb/index-not-found", format!("Index {name} does not exist")))?;
+                        let target = index_table(&name).ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb.resolve/index-not-found", format!("Index {name} does not exist")))?;
                         Op::Declare { table: target, change: Declaration::DropIndex(name) }
                     }
                     _ => index_declaration(table, event)?,
@@ -368,6 +368,6 @@ mod tests {
         let ops = session_ops(&dropping, &ids, &BTreeMap::new(), |name| (name == "body_text").then(docs)).unwrap();
         let [Op::Declare { table, change: Declaration::DropIndex(name) }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!((table, name.as_str()), (&docs(), "body_text"));
-        assert_eq!(session_ops(&dropping, &ids, &BTreeMap::new(), |_| None).unwrap_err().code, "xtdb/index-not-found");
+        assert_eq!(session_ops(&dropping, &ids, &BTreeMap::new(), |_| None).unwrap_err().code, "rtdb.resolve/index-not-found");
     }
 }

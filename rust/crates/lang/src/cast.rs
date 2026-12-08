@@ -169,7 +169,7 @@ fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatil
         (LogicalType::Scalar(_), LogicalType::Scalar(_)) => Ok(Volatility::Immutable),
         (LogicalType::List { .. }, LogicalType::List { .. }) => Ok(Volatility::Immutable),
         _ => Err(Anomaly::incorrect(
-            "xtdb.expression/cast-error",
+            "rtdb.lang/cast-error",
             format!("Cannot cast {leg:?} to {target_ty:?}"),
         )),
     }
@@ -637,11 +637,11 @@ fn cast_to_regproc(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
 }
 
 fn cast_err(msg: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/cast-error", msg)
+    Anomaly::incorrect("rtdb.lang/cast-error", msg)
 }
 
 fn overflow() -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
+    Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
         .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
 }
 

@@ -197,7 +197,7 @@ fn protocol_calendar_values_cover_wide_dates_and_future_region_rules() {
     assert!(encode_value(PgType::Date,Format::Text,&value,&SessionEnvironment::default()).is_err());
     let error = rtdb_columnar::admit_execution_value(&mut value).unwrap_err();
     assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
-    assert_eq!(error.code, "xtdb/date-out-of-range");
+    assert_eq!(error.code, "rtdb.value/date-out-of-range");
     assert_eq!(value,Value::calendar_date(date,rtdb_value::calendar::DateUnit::Day));
 }
 

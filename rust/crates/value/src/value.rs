@@ -34,7 +34,7 @@ fn float_bound(len: usize, nulls: usize, present: &Value) -> Result<usize> {
 }
 
 fn text_size_overflow() -> Anomaly {
-    Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
+    Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
 }
 
 mod float32_bits {

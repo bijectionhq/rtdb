@@ -270,6 +270,6 @@ fn layout(target: &L, source: &L) -> Result<L> {
     })
 }
 
-fn fault(code: &str, message: &str) -> Anomaly { Anomaly::fault(format!("xtdb/{code}"), message) }
+fn fault(code: &str, message: &str) -> Anomaly { Anomaly::fault(format!("rtdb.columnar/{code}"), message) }
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| fault("page-allocation-size", "Page allocation exceeds addressable memory")) }
 fn multiply(value: usize, factor: usize) -> Result<usize> { value.checked_mul(factor).ok_or_else(|| fault("page-allocation-size", "Page allocation exceeds addressable memory")) }

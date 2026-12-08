@@ -72,7 +72,7 @@ impl Expr {
         let catalog = FunctionCatalog::shared_builtins();
         let lower = name.to_ascii_lowercase().replace('-', "_");
         let Some(Resolved::Scalar(id)) = catalog.resolve(&lower) else {
-            return Err(Anomaly::incorrect("xtdb/unknown-function", format!("Unknown function: {name}")));
+            return Err(Anomaly::incorrect("rtdb.lang/unknown-function", format!("Unknown function: {name}")));
         };
         Self::call_with_catalog(catalog, id, args)
     }
@@ -405,7 +405,7 @@ pub fn call_analyzer(id: ScalarId, args: &[Expr]) -> Result<rtdb_text::Analyzer>
         None => Ok(rtdb_text::Analyzer::Simple),
         Some(Expr::Literal(Value::Utf8(analyzer))) => rtdb_text::Analyzer::require(analyzer),
         Some(_) => Err(Anomaly::incorrect(
-            "xtdb.expression/type-error",
+            "rtdb.lang/type-error",
             format!("The analyzer argument to `{}` must be a string literal", id.canonical_name()),
         )),
     }
@@ -451,7 +451,7 @@ pub(crate) fn is_null_only(ty: &LogicalType) -> bool {
     *ty == LogicalType::Null || ty.legs() == OrderedSet::from([LogicalType::Null])
 }
 
-pub(crate) fn decimal_scale_error() -> Anomaly { Anomaly::incorrect("xtdb.expression/overflow-error", "Decimal scale exceeds signed 32 bits") }
+pub(crate) fn decimal_scale_error() -> Anomaly { Anomaly::incorrect("rtdb.lang/overflow-error", "Decimal scale exceeds signed 32 bits") }
 
 fn boolean_type(nullable: bool) -> LogicalType {
     let ty = LogicalType::Scalar(ScalarType::Bool);

@@ -1090,7 +1090,7 @@ mod arrow_support {
         };
         if lu != ru {
             return Err(Anomaly::incorrect(
-                "xtdb.expression/cannot-compare-different-unit-intervals",
+                "rtdb.lang/cannot-compare-different-unit-intervals",
                 "Cannot compare intervals with different units",
             )
             .with_context("x-unit", lu.into())
@@ -1098,7 +1098,7 @@ mod arrow_support {
         }
         if matches!(left, Value::IntervalDayTime { .. }) {
             return Err(Anomaly::incorrect(
-                "xtdb.expression/function-type-mismatch",
+                "rtdb.lang/function-type-mismatch",
                 "compare is not applicable to day-time intervals",
             ));
         }
@@ -1107,7 +1107,7 @@ mod arrow_support {
         {
             if *months != 0 {
                 return Err(Anomaly::incorrect(
-                    "xtdb.expression/cannot-compare-mdn-interval-with-months",
+                    "rtdb.lang/cannot-compare-mdn-interval-with-months",
                     "Cannot compare month-day-micro/nano intervals when month component is non-zero.",
                 ));
             }
@@ -1117,7 +1117,7 @@ mod arrow_support {
         {
             if *months != 0 {
                 return Err(Anomaly::incorrect(
-                    "xtdb.expression/cannot-compare-mdn-interval-with-months",
+                    "rtdb.lang/cannot-compare-mdn-interval-with-months",
                     "Cannot compare month-day-micro/nano intervals when month component is non-zero.",
                 ));
             }

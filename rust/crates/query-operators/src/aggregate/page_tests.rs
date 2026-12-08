@@ -89,7 +89,7 @@ async fn empty_arrow_groups_validate_aggregate_order_types() {
     }).unwrap());
     let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut cursor = AggregateCursor::from_batches(Box::new(Batches(None)), false, schema, vec![group], vec![aggregate], runtime, execution).unwrap();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/function-type-mismatch");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.lang/function-type-mismatch");
 }
 
 #[tokio::test]
@@ -482,7 +482,7 @@ fn aggregate_preflight_reads_selected_cells_in_page_order() {
     assert!(Rows::columns(&batch, &[0], false, context).is_ok());
     assert_eq!(context.memory.used_bytes(), baseline);
 
-    for (tail, expected) in [([(1, 0), (0, 0)], uri_error.as_str()), ([(0, 0), (1, 0)], "xtdb/zero-leg-read")] {
+    for (tail, expected) in [([(1, 0), (0, 0)], uri_error.as_str()), ([(0, 0), (1, 0)], "rtdb.columnar/zero-leg-read")] {
         let batch = page(valid.into_iter().chain(tail).collect());
         assert_eq!(Rows::columns(&batch, &[0], false, context).err().unwrap().code, expected);
     }
@@ -893,7 +893,7 @@ async fn typed_percentile_ranks_keep_date_peers_and_reach_mixed_timestamp_overfl
     let end = timestamp(0, TimeUnit::Nanosecond);
     let mixed = start.logical_type().join(&end.logical_type());
     let mut percentile = primitive_cursor(&execution, function, mixed.clone(), mixed, vec![vec![start], vec![end]], None);
-    assert_eq!(percentile.next_batch().await.err().unwrap().code, "xtdb.expression/overflow-error");
+    assert_eq!(percentile.next_batch().await.err().unwrap().code, "rtdb.lang/overflow-error");
     drop(percentile);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
 }
@@ -949,7 +949,7 @@ async fn discrete_percentiles_keep_month_day_peer_fields_and_nullable_layouts() 
         let mut compared = primitive_cursor(&execution, function, ty.clone(), ty,
             vec![vec![peer, singleton]], None);
         assert_eq!(compared.next_batch().await.err().unwrap().code,
-            "xtdb.expression/cannot-compare-mdn-interval-with-months");
+            "rtdb.lang/cannot-compare-mdn-interval-with-months");
         drop(compared);
     }
     assert_eq!(memory.used_bytes(), baseline);
@@ -989,7 +989,7 @@ async fn aggregate_columns_complete_their_page_masks_before_the_next_column() {
         let filter = Expr::Case { branches: vec![(Expr::binary(BinaryOp::Eq,schema.fields()[0].expression(),Expr::Literal(Value::I64(1))),Expr::Literal(Value::Bool(true)))],otherwise: Box::new(divide_filter()) };
         let groups = vec![NamedExpr { field: field(2,LogicalType::Scalar(ScalarType::I64)),expr: schema.fields()[0].expression() }];
         let (mut cursor,_) = cursor(&execution,schema,vec![vec![row(1,1),row(2,2)]],groups,vec![count(3,Some(filter)),count(4,Some(bad_regex()))],None);
-        assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb.expression/division-by-zero");
+        assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");
         assert!(cursor.next_batch().await.unwrap().is_none());drop(cursor);
         assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
     }
@@ -999,7 +999,7 @@ async fn aggregate_columns_complete_their_page_masks_before_the_next_column() {
 async fn aggregate_page_failure_precedes_the_next_input_pull() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
     let (mut cursor,polls) = cursor(&execution,schema(),vec![vec![row(1,1)]],vec![],vec![count(2,Some(divide_filter()))],Some(1));
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb.expression/division-by-zero");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");
     assert_eq!(polls.load(Ordering::SeqCst),1);drop(cursor);
     assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
 }
@@ -1011,7 +1011,7 @@ async fn complete_filter_mask_precedes_the_inner_accumulator_factory() {
     let filter = Expr::Case { branches: vec![(Expr::binary(BinaryOp::Eq,schema.fields()[0].expression(),Expr::Literal(Value::I64(1))),Expr::Literal(Value::Bool(true)))],otherwise: Box::new(divide_filter()) };
     let aggregate = AggregateExpr { field: field(2,LogicalType::Scalar(ScalarType::I8).maybe()),function: AggregateFunction::Sum,argument: Some(schema.fields()[1].expression()),distinct: false,filter: Some(filter),order_by: vec![] };
     let (mut cursor,_) = cursor(&execution,schema,vec![vec![vec![Value::I64(1),Value::I8(1)],vec![Value::I64(2),Value::I8(2)]]],vec![],vec![aggregate],None);
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb.expression/division-by-zero");drop(cursor);
+    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");drop(cursor);
     assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
 }
 
@@ -1019,7 +1019,7 @@ async fn complete_filter_mask_precedes_the_inner_accumulator_factory() {
 async fn empty_semantic_pages_prepare_filters_and_absent_input_preserves_global_count() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
     let (mut empty,_) = cursor(&execution,schema(),vec![vec![]],vec![],vec![count(2,Some(bad_regex()))],None);
-    assert_eq!(empty.next_batch().await.err().unwrap().code,"xtdb.expression/illegal-argument-exception");drop(empty);
+    assert_eq!(empty.next_batch().await.err().unwrap().code,"rtdb.lang/illegal-argument-exception");drop(empty);
     let (mut absent,_) = cursor(&execution,schema(),vec![],vec![],vec![count(2,Some(bad_regex()))],None);
     let page = absent.next_batch().await.unwrap().unwrap();assert_eq!(batch_row(&page, 0),[Value::I64(0)]);
     assert!(absent.next_batch().await.unwrap().is_none());drop(absent);drop(page);
@@ -1250,7 +1250,7 @@ async fn array_order_admission_includes_filtered_and_empty_input() {
         let schema = Schema::new(vec![field(0,LogicalType::Scalar(ScalarType::I64)),field(1,LogicalType::List { kind: rtdb_value::logical::ListKind::Set,element: Box::new(LogicalType::Scalar(ScalarType::I64)) })]).unwrap();
         let aggregate = AggregateExpr { field: field(2,LogicalType::list(LogicalType::Scalar(ScalarType::I64)).maybe()),function: AggregateFunction::ArrayAgg,argument: Some(schema.fields()[0].expression()),distinct: false,filter: Some(Expr::Literal(Value::Bool(false))),order_by: vec![SortExpr { expr: schema.fields()[1].expression(),descending: false,nulls_first: false }] };
         let (mut cursor,_) = cursor(&execution,schema,pages,vec![],vec![aggregate],None);
-        assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb.expression/function-type-mismatch");drop(cursor);
+        assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/function-type-mismatch");drop(cursor);
         assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
     }
 }
@@ -1401,7 +1401,7 @@ fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
     let mut narrowed = ScalarGroups::new(&execution.context.memory).unwrap();
     let error = narrowed.aggregate(page, GroupMapping::Global(4), |_| true, 1,
         Some(0), &maximum, &types, &scope, &execution.context, &execution.context.timezone).unwrap_err();
-    assert_eq!(error.code, "xtdb.expression/overflow-error");
+    assert_eq!(error.code, "rtdb.lang/overflow-error");
     drop((narrowed, scope, batch));
     assert_eq!(memory.used_bytes(), baseline);
 }
@@ -1598,7 +1598,7 @@ fn aggregate_input_duration_sum_preserves_the_reached_null_index_and_wrapping() 
             let state = &states.values[0];
             if selected {
                 let error = result.unwrap_err();
-                assert_eq!(error.code, "xtdb.error/unknown");
+                assert_eq!(error.code, "rtdb.query-operators/unknown");
                 assert_eq!(error.message.as_deref(), Some("null at index 1"));
                 assert_eq!(state.count, 0);
                 assert!(matches!(state.accumulator, ScalarState::Duration(-1000, TimeUnit::Millisecond)));
@@ -1758,7 +1758,7 @@ async fn aggregate_input_timestamp_extremum_keeps_units_and_casts_each_reached_v
         let mut cursor = primitive_cursor(&execution, AggregateFunction::Min, declared.clone(), declared.clone(), vec![], None);
         cursor.input = Some(AggregateInput { batches: Box::new(Pages([first, second].into())), projected: true });
         if is_overflow {
-            assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/overflow-error");
+            assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.lang/overflow-error");
         } else {
             assert_eq!(primitive_result(cursor).await, timestamp(-2_000_000, TimeUnit::Microsecond, "Z"));
         }
@@ -1840,7 +1840,7 @@ async fn temporal_union_extrema_raise_the_scalar_cast_overflow() {
     ], &execution.context.memory).unwrap();
     for column in [union, values] {
         let error = page_extremum(&execution, AggregateFunction::Min, &ty, column, 2).await.err().unwrap();
-        assert_eq!(error.code, "xtdb.expression/overflow-error");
+        assert_eq!(error.code, "rtdb.lang/overflow-error");
     }
     assert_eq!(execution.context.memory.used_bytes(), baseline);
 }
@@ -1969,7 +1969,7 @@ async fn uri_extrema_compare_raw_spellings_and_validate_losing_inputs() {
     let ty = LogicalType::Scalar(ScalarType::Uri);
     let valid = Value::Uri("https://example.test/./z".into());
     let other = Value::Uri("https://example.test/a".into());
-    assert_eq!(compare_in_timezone(&valid, &other, false, "UTC").unwrap_err().code, "xtdb.expression/uri-comparator");
+    assert_eq!(compare_in_timezone(&valid, &other, false, "UTC").unwrap_err().code, "rtdb.lang/uri-comparator");
     assert_eq!(primitive_result(primitive_cursor(&execution, AggregateFunction::Min, ty.clone(), ty.clone(),
         vec![vec![other, valid.clone()]], None)).await, valid);
 
@@ -2226,7 +2226,7 @@ fn decimal_sum_switches_to_scale_alignment_and_reports_physical_overflow() {
 
     let mut wide = ScalarAccumulator::default();
     sum.add(&mut wide, &number(i128::MAX, 2), 0, memory).unwrap();
-    assert_eq!(sum.add(&mut wide, &number(1, 2), 1, memory).unwrap_err().code, "xtdb.expression/overflow-error");
+    assert_eq!(sum.add(&mut wide, &number(1, 2), 1, memory).unwrap_err().code, "rtdb.lang/overflow-error");
 }
 
 #[tokio::test]
@@ -2236,7 +2236,7 @@ async fn duration_sum_wraps_conversion_and_distinguishes_null_vector_slots() {
     let milli = LogicalType::Scalar(ScalarType::Duration(TimeUnit::Millisecond));
     assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,milli.clone(),second.clone(),vec![vec![Value::Duration { value: i64::MAX,unit: TimeUnit::Second }],vec![Value::Duration { value: 1,unit: TimeUnit::Second }]],None)).await,Value::Duration { value: 0,unit: TimeUnit::Millisecond });
     let mut cursor = primitive_cursor(&execution,AggregateFunction::Sum,milli.clone(),milli.clone().maybe(),vec![vec![Value::Duration { value: 5,unit: TimeUnit::Millisecond },Value::Null]],None);
-    let error = cursor.next_batch().await.err().unwrap();assert_eq!(error.code,"xtdb.error/unknown");assert_eq!(error.message.as_deref(),Some("null at index 1"));drop(cursor);
+    let error = cursor.next_batch().await.err().unwrap();assert_eq!(error.code,"rtdb.query-operators/unknown");assert_eq!(error.message.as_deref(),Some("null at index 1"));drop(cursor);
     for input in [LogicalType::Null,second.join(&milli).maybe()] {
         assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,milli.clone(),input,vec![vec![Value::Null]],None)).await,Value::Null);
     }
@@ -2275,7 +2275,7 @@ fn failing_duration_average_sum_does_not_start_the_count_pass() {
     let rows = vec![vec![Value::Duration { value: 10,unit: TimeUnit::Millisecond }], vec![Value::Null]];
     let page = ColumnBatch::from_rows(&rows, &execution.context.memory).unwrap();let scope = execution.scope().unwrap();
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
-    assert_eq!(states.aggregate(Rows { batch: &page, projected: false, memory: &execution.context.memory },GroupMapping::Global(2),|_| true,1,Some(0),&aggregate,&types,&scope,&execution.context, &execution.context.timezone).unwrap_err().code,"xtdb.error/unknown");
+    assert_eq!(states.aggregate(Rows { batch: &page, projected: false, memory: &execution.context.memory },GroupMapping::Global(2),|_| true,1,Some(0),&aggregate,&types,&scope,&execution.context, &execution.context.timezone).unwrap_err().code,"rtdb.query-operators/unknown");
     assert_eq!(states.values[0].count,0);
     assert!(matches!(states.values[0].accumulator, ScalarState::Duration(10, TimeUnit::Millisecond)));
     drop(states);drop(scope);drop(page);

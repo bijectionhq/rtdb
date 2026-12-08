@@ -13,7 +13,7 @@ struct InstantParts { seconds: i64, nanos: u32 }
 impl Instant {
     pub fn new(seconds: i64, nanos: u32) -> Result<Self> {
         if nanos >= 1_000_000_000 {
-            return Err(Anomaly::incorrect("xtdb/invalid-instant", "Nanoseconds must be within one second"));
+            return Err(Anomaly::incorrect("rtdb.value/invalid-instant", "Nanoseconds must be within one second"));
         }
         Ok(Self { seconds, nanos })
     }
@@ -41,7 +41,7 @@ const MAX_SECONDS: i64 = 31_556_889_864_403_199;
 const DAYS_PER_10000_YEARS: i64 = 3_652_425;
 const SECONDS_PER_10000_YEARS: i64 = DAYS_PER_10000_YEARS * 86_400;
 
-fn invalid() -> Anomaly { Anomaly::incorrect("xtdb/invalid-instant", "Invalid ISO instant or instant outside Java's supported range") }
+fn invalid() -> Anomaly { Anomaly::incorrect("rtdb.value/invalid-instant", "Invalid ISO instant or instant outside Java's supported range") }
 
 impl Instant {
     /// Parses `ISO_INSTANT`, requiring seconds and an offset, with up to nine fractional digits.

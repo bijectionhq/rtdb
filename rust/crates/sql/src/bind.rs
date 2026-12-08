@@ -902,18 +902,18 @@ pub(crate) fn identifiers(name: &ast::ObjectName) -> Vec<Identifier> {
 }
 
 pub(crate) fn error(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("xtdb/sql-error", message.to_string())
+    Anomaly::incorrect("rtdb.sql/sql-error", message.to_string())
 }
 
 pub(crate) fn unsupported(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::unsupported("xtdb/sql-unsupported", message.to_string())
+    Anomaly::unsupported("rtdb.sql/sql-unsupported", message.to_string())
 }
 
 const GRAMMAR_REJECTION: &str = "Errors parsing SQL statement:\n  - ";
 
 pub(crate) fn grammar_rejected(construct: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect(
-        "xtdb/sql-error",
+        "rtdb.sql/sql-error",
         format!("{GRAMMAR_REJECTION}{construct} is not part of the XTDB SQL grammar"),
     )
 }

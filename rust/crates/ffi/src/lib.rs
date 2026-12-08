@@ -227,7 +227,7 @@ fn closed() -> Anomaly {
     Anomaly::incorrect("rtdb.ffi/closed", "The native resource is closed")
 }
 fn cancelled() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Interrupted, "xtdb/interrupted", "Operation was cancelled")
+    Anomaly::new(AnomalyCategory::Interrupted, "rtdb.ffi/interrupted", "Operation was cancelled")
 }
 fn add(left: usize, right: usize) -> Result<usize> {
     left.checked_add(right).ok_or_else(|| invalid("Allocation size exceeds usize"))

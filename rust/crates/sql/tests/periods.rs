@@ -71,7 +71,7 @@ async fn tsbs_period_constructor_preserves_zoned_ticks_infinite_bounds_and_error
     let inverted = "SELECT PERIOD(lo, hi) FROM (VALUES
                        (TIMESTAMP '1970-01-01T00:00:00.000030Z', TIMESTAMP '1970-01-01T00:00:00.000010Z')
                      ) t(lo, hi)";
-    assert_eq!(query(inverted).await.unwrap_err().code, "xtdb/invalid-period");
+    assert_eq!(query(inverted).await.unwrap_err().code, "rtdb.sql/invalid-period");
 }
 
 #[tokio::test]

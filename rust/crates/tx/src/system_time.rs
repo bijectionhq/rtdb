@@ -158,7 +158,7 @@ pub fn time_refusal(reason: TimeRefusal) -> rtdb_value::error::Anomaly {
             "Specified system time exceeds the configured lead",
         ),
         TimeRefusal::Exhausted => Anomaly::incorrect(
-            "xtdb/time-overflow",
+            "rtdb.value/time-overflow",
             "System time has no addressable assignment",
         ),
     }

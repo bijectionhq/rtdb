@@ -98,7 +98,7 @@ It keeps the connection borrowed through statement classification, basis capture
 GetFlightInfo, GetSchema, CreatePreparedStatement and DoPut statement updates use the same selected Direct parser diagnostics for initial preparation.
 When the vendor parser rejects a first unquoted ASCII identifier outside both vocabularies, the frontend compares the byte range and accepts a matching extraneous-input or statement-head mismatch report.
 The gRPC description carries the report’s line, column and message.
-Anomaly metadata includes the message, category `incorrect` and code `xtdb/sql-error` when its encoding fits the 4 KiB limit.
+Anomaly metadata includes the message, category `incorrect` and code `rtdb.sql/sql-error` when its encoding fits the 4 KiB limit.
 A Direct parser admission failure after eligibility returns its resource error, and other Direct outcomes retain the original preparation error.
 Paired Flight SQL diagnostic execution remains pending.
 DoGet revalidates the redeeming session, waits its visibility barrier, then opens the captured basis on the session's connection for the ticket's database through `NativeSession::query_context_at`, re-preparing the SQL as the reference's `getStreamStatement` does.
@@ -118,7 +118,7 @@ GetFlightInfo issues DML and SET once.
 An open write transaction buffers DML for commit.
 Their empty ticket sends an empty Arrow schema when redeemed and performs no further effect.
 SQL BEGIN, COMMIT, and ROLLBACK use the shared Flight SQL control rejection; transaction actions own those operations.
-An update route given a query reports the ADBC `xtdb.adbc/not-an-update` anomaly after successful preparation.
+An update route given a query reports the ADBC `rtdb.ffi/not-an-update` anomaly after successful preparation.
 Prepared handles are re-prepared against the current execution context on each use.
 Their parameter metadata uses positional unnamed nullable fields, and the source's field-4 `is_update` extension is retained.
 Prepared query binding retains the first Arrow batch.

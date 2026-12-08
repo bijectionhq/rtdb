@@ -26,5 +26,5 @@ fn simple_case_admits_every_declared_equality_pair_before_selection() {
         branches: vec![(Expr::Literal(V::I64(1)),Expr::Literal(V::I64(1))),(Expr::Parameter { index: 1,data_type: set },Expr::Literal(V::I64(2)))],
         otherwise: Box::new(Expr::Literal(V::I64(3))),
     };
-    assert_eq!(expression.validate_columns(&Default::default()).unwrap_err().code,"xtdb.expression/set-equality");
+    assert_eq!(expression.validate_columns(&Default::default()).unwrap_err().code,"rtdb.lang/set-equality");
 }

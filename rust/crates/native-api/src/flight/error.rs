@@ -68,17 +68,17 @@ mod tests {
     use super::*;
     #[test]
     fn caller_categories_and_bounded_anomaly_metadata_match_flight_mapping() {
-        let error = Anomaly::new(AnomalyCategory::Conflict, "xtdb/conflict", "conflict").with_context("key", 42.into());
+        let error = Anomaly::new(AnomalyCategory::Conflict, "rtdb.native-api/conflict", "conflict").with_context("key", 42.into());
         let status = status(error); assert_eq!(status.code(), Code::InvalidArgument);
         let bytes = status.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap(); assert_eq!(value["category"], "conflict"); assert_eq!(value["data"]["key"], 42);
-        let forbidden = super::status(Anomaly::new(AnomalyCategory::Forbidden, "xtdb/auth", "denied"));
+        let forbidden = super::status(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.native-api/auth", "denied"));
         assert_eq!(forbidden.code(), Code::PermissionDenied);
         let forbidden_bytes = forbidden.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
         let forbidden_value: serde_json::Value = serde_json::from_slice(&forbidden_bytes).unwrap();
         assert_eq!(forbidden_value["category"], "forbidden");
-        assert_eq!(forbidden_value["code"], "xtdb/auth");
-        let oversized = Anomaly::incorrect("xtdb/error", "bad request").with_context("large", "x".repeat(4097).into());
+        assert_eq!(forbidden_value["code"], "rtdb.native-api/auth");
+        let oversized = Anomaly::incorrect("rtdb.native-api/error", "bad request").with_context("large", "x".repeat(4097).into());
         assert!(super::status(oversized).metadata().get_bin("xtdb-anomaly-bin").is_none());
     }
 

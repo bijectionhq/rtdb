@@ -179,4 +179,4 @@ fn iso_interval(text: &str) -> Result<IsoParts> {
 }
 
 fn interval_overflow() -> rtdb_value::error::Anomaly { error("xtql/invalid-literal", "Interval exceeds its physical representation") }
-fn expression_overflow() -> rtdb_value::error::Anomaly { error("xtdb.expression/overflow-error", "data exception - overflow error") }
+fn expression_overflow() -> rtdb_value::error::Anomaly { error("rtdb.lang/overflow-error", "data exception - overflow error") }

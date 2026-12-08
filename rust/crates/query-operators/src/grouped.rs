@@ -80,7 +80,7 @@ impl<'a> Rows<'a> {
                 };
                 if logical == &LogicalType::Nothing {
                     return Err(rtdb_value::error::Anomaly::fault(
-                        "xtdb/zero-leg-read",
+                        "rtdb.columnar/zero-leg-read",
                         "The bottom type has no values to read",
                     ));
                 }

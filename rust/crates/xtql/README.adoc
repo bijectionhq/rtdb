@@ -121,9 +121,9 @@ Tagged dates retain the full LocalDate calendar range inside expressions, with v
 
 `array_upper`, `array_lower` and `array_length` accept an ordinary list and an I64 dimension.
 Dimension one returns the element count, lower bound one, and element count respectively; an empty list keeps lower bound one.
-Other dimensions return `xtdb.expression/array-dimension-error`.
+Other dimensions return `rtdb.lang/array-dimension-error`.
 `trim_array` accepts a signed integer count and keeps a lazy view of the input list.
-An overtrim returns `xtdb.expression/array-element-error` with the remaining length.
+An overtrim returns `rtdb.lang/array-element-error` with the remaining length.
 Negative counts extend the declared view, and reading beyond the input fails.
 The view checks the signed 32-bit size limit when its size is observed; `array_lower` does not observe that size.
 Null arguments short-circuit later argument evaluation.

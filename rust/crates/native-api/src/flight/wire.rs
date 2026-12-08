@@ -861,7 +861,7 @@ mod tests {
 
         let bytes = error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
         let anomaly: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(anomaly["code"], "xtdb/invalid-uri");
+        assert_eq!(anomaly["code"], "rtdb.value/invalid-uri");
     }
 
     #[tokio::test]

@@ -157,14 +157,14 @@ fn untyped_parameters_defer_option_checks_until_runtime_source_selection() {
 fn source_family_and_precision_errors_follow_codegen_consumption_order() {
     use rtdb_value::{error::AnomalyCategory as C, logical::TimeUnit as U};
     for (value, expression, category, code) in [
-        (V::IntervalYearMonth(1), "(cast x #xt/type [:duration :nano] {:precision :invalid})", C::Incorrect, "xtdb.expression/invalid-cast"),
-        (V::IntervalDayTime { days: 1, milliseconds: 0 }, "(cast x #xt/type [:duration :nano] {:precision :invalid})", C::Incorrect, "xtdb.expression/invalid-cast"),
-        (V::Duration { value: 1, unit: U::Second }, "(cast x #xt/type [:interval :year-month] {:start-field \"YEAR\" :end-field :invalid :leading-precision :invalid :fractional-precision :invalid})", C::Incorrect, "xtdb.expression/unsupported-cast"),
-        (V::Duration { value: 1, unit: U::Second }, "(cast x #xt/type [:interval :year-month] {:start-field \"MONTH\" :leading-precision :invalid :fractional-precision :invalid})", C::Incorrect, "xtdb.expression/unsupported-cast"),
-        (V::IntervalYearMonth(1), "(cast x #xt/type [:interval :year-month] {:start-field \"DAY\" :leading-precision 2 :fractional-precision :invalid})", C::Unsupported, "xtdb.expression/unsupported-cast"),
-        (V::IntervalYearMonth(1), "(cast x #xt/type [:interval :year-month] {:start-field \"DAY\" :end-field \"HOUR\" :leading-precision 2 :fractional-precision :invalid})", C::Unsupported, "xtdb.expression/unsupported-cast"),
+        (V::IntervalYearMonth(1), "(cast x #xt/type [:duration :nano] {:precision :invalid})", C::Incorrect, "rtdb.lang/invalid-cast"),
+        (V::IntervalDayTime { days: 1, milliseconds: 0 }, "(cast x #xt/type [:duration :nano] {:precision :invalid})", C::Incorrect, "rtdb.lang/invalid-cast"),
+        (V::Duration { value: 1, unit: U::Second }, "(cast x #xt/type [:interval :year-month] {:start-field \"YEAR\" :end-field :invalid :leading-precision :invalid :fractional-precision :invalid})", C::Incorrect, "rtdb.lang/unsupported-cast"),
+        (V::Duration { value: 1, unit: U::Second }, "(cast x #xt/type [:interval :year-month] {:start-field \"MONTH\" :leading-precision :invalid :fractional-precision :invalid})", C::Incorrect, "rtdb.lang/unsupported-cast"),
+        (V::IntervalYearMonth(1), "(cast x #xt/type [:interval :year-month] {:start-field \"DAY\" :leading-precision 2 :fractional-precision :invalid})", C::Unsupported, "rtdb.lang/unsupported-cast"),
+        (V::IntervalYearMonth(1), "(cast x #xt/type [:interval :year-month] {:start-field \"DAY\" :end-field \"HOUR\" :leading-precision 2 :fractional-precision :invalid})", C::Unsupported, "rtdb.lang/unsupported-cast"),
         (V::IntervalYearMonth(1), "(cast x #xt/type [:interval :year-month] {:start-field \"DAY\" :end-field \"SECOND\" :leading-precision 2 :fractional-precision :invalid})", C::Incorrect, "xtql/malformed-cast"),
-        (V::IntervalYearMonth(1), "(cast x #xt/type [:interval :year-month] {:start-field \"DAY\" :end-field \"SECOND\" :leading-precision 0 :fractional-precision :invalid})", C::Incorrect, "xtdb.expression/invalid-interval-precision"),
+        (V::IntervalYearMonth(1), "(cast x #xt/type [:interval :year-month] {:start-field \"DAY\" :end-field \"SECOND\" :leading-precision 0 :fractional-precision :invalid})", C::Incorrect, "rtdb.lang/invalid-interval-precision"),
     ] {
         let source = format!("(fn [x] (-> (rel [{{}}] []) (return {{:v {expression}}})))");
         let options = CompileOptions { parameter_types: vec![value.logical_type()], ..Default::default() };
@@ -230,7 +230,7 @@ fn nullable_and_encoded_identity_targets_fail_during_known_type_binding() {
         "(cast \"{1,NULL}\" #xt/type [:list [:? :i64]])",
     ] {
         let source = format!("(-> (rel [{{}}] []) (return {{:v {expression}}}))");
-        assert_eq!(compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap_err().code, "xtdb.expression/cast-error", "{expression}");
+        assert_eq!(compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap_err().code, "rtdb.lang/cast-error", "{expression}");
     }
     assert_eq!(project("(cast nil #xt/type [:? :i64])"), (T::Null, V::Null));
     assert_eq!(project("(cast nil #xt/type [:ree [:struct {\"x\" :i64}]])"), (T::Null, V::Null));
@@ -258,7 +258,7 @@ fn unchecked_parameter_types_validate_encoded_identity_targets_at_evaluation() {
     for (value, expected) in [(V::I64(1), Some(V::Bool(true))), (V::Null, Some(V::Null)), (V::Bool(true), None)] {
         let params = [value];
         let result = evaluate(expression, input.schema(), &[], &env.eval().with_parameters(rtdb_eval::Parameters::Values(&params)));
-        match expected { Some(expected) => assert_eq!(result.unwrap(), expected), None => assert_eq!(result.unwrap_err().code, "xtdb.expression/cast-error") }
+        match expected { Some(expected) => assert_eq!(result.unwrap(), expected), None => assert_eq!(result.unwrap_err().code, "rtdb.lang/cast-error") }
     }
 }
 

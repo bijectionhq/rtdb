@@ -19,8 +19,8 @@ fn calendar_objects_roundtrip_their_validated_date_and_selected_unit() {
 fn calendar_day_admission_checks_the_vector_range() {
     for day in [i64::from(i32::MIN) - 1, i64::from(i32::MAX) + 1] {
         let value = CalendarDate::new(CivilDate::from_epoch_day(day).unwrap(), DateUnit::Day);
-        assert_eq!(value.object_value().unwrap_err().code, "xtdb/date-out-of-range");
-        assert_eq!(value.expression_value().unwrap_err().code, "xtdb.expression/overflow-error");
+        assert_eq!(value.object_value().unwrap_err().code, "rtdb.value/date-out-of-range");
+        assert_eq!(value.expression_value().unwrap_err().code, "rtdb.lang/overflow-error");
     }
     for day in [i32::MIN, 0, i32::MAX] {
         let value = CalendarDate::new(CivilDate::from_epoch_day(i64::from(day)).unwrap(), DateUnit::Day);
@@ -33,8 +33,8 @@ fn calendar_day_admission_checks_the_vector_range() {
 fn calendar_millisecond_admission_checks_the_vector_range() {
     for date in [CivilDate::MIN, CivilDate::MAX] {
         let value = CalendarDate::new(date, DateUnit::Millisecond);
-        assert_eq!(value.object_value().unwrap_err().code, "xtdb/date-out-of-range");
-        assert_eq!(value.expression_value().unwrap_err().code, "xtdb.expression/overflow-error");
+        assert_eq!(value.object_value().unwrap_err().code, "rtdb.value/date-out-of-range");
+        assert_eq!(value.expression_value().unwrap_err().code, "rtdb.lang/overflow-error");
     }
 }
 
@@ -46,7 +46,7 @@ fn calendar_objects_and_admitted_dates_report_the_same_invalid_identifier_type()
         for value in [Value::Date(object), object.object_value().unwrap(), object.expression_value().unwrap()] {
             let error = value.entity_id().unwrap_err();
             assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidEntityId)));
-            assert_eq!(error.code, "xtdb/invalid-id");
+            assert_eq!(error.code, "rtdb.value/invalid-id");
             assert_eq!(error.message.as_deref(), Some("Invalid ID type: java.time.LocalDate"));
             assert_eq!(error.context["type"], "java.time.LocalDate");
         }

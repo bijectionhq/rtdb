@@ -26,7 +26,7 @@ async fn project(expression: &str) -> Result<(LogicalType, Value)> {
 #[tokio::test]
 async fn generic_names_follow_registered_methods_and_strict_null_specializations() {
     for name in ["trunc","atan2","degrees","radians","uuid","uri","substr","char-length","bit-length","boolean?","number?","integer?","float?","string?","keyword?","uuid?","list?","set?","map?","unregistered-fn"] {
-        assert_eq!(project(&format!("({name} 1)")).await.unwrap_err().code,"xtdb.expression/function-type-mismatch","{name}");
+        assert_eq!(project(&format!("({name} 1)")).await.unwrap_err().code,"rtdb.lang/function-type-mismatch","{name}");
         assert_eq!(project(&format!("({name} nil)")).await.unwrap().1,Value::Null,"{name}");
         assert_eq!(project(&format!("({name} (/ 1 0) nil)")).await.unwrap().1,Value::Null,"{name}");
     }

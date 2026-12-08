@@ -60,7 +60,7 @@ async fn byte_buffer_predicates_and_vector_ordering_follow_their_respective_type
         [vec![V::Bool(true), V::Bool(true), V::Bool(false), V::Bool(false)]]);
     assert_eq!(query("SELECT COUNT(DISTINCT id) FROM (VALUES (KEYWORD 'abc'), ('abc')) a(id)", vec![]).await.unwrap(), [vec![V::I64(1)]]);
     assert_eq!(query("SELECT id FROM (VALUES (KEYWORD 'a'), ('b')) a(id) ORDER BY id", vec![]).await.unwrap_err().code,
-        "xtdb.expression/function-type-mismatch");
+        "rtdb.lang/function-type-mismatch");
 }
 
 #[tokio::test]
@@ -76,7 +76,7 @@ async fn text_to_varbinary_uses_hexadecimal_digits_and_reports_utf16_offsets() {
         ("😀", "Illegal hexadecimal character 0x3D at index 0."),
     ] {
         let error = query("SELECT CAST($1 AS VARBINARY)", vec![V::Utf8(input.into())]).await.unwrap_err();
-        assert_eq!(error.code, "xtdb.error/unknown");
+        assert_eq!(error.code, "rtdb.query-operators/unknown");
         assert_eq!(error.message.as_deref(), Some(expected));
     }
 }
@@ -84,7 +84,7 @@ async fn text_to_varbinary_uses_hexadecimal_digits_and_reports_utf16_offsets() {
 #[tokio::test]
 async fn sql_equality_rejects_runtime_set_parameters_and_empty_declared_set_lists() {
     for source in ["SELECT $1 = $2","SELECT $1 <> $2","SELECT $1 IS DISTINCT FROM $2","SELECT 1 WHERE $1 = $2","SELECT CASE WHEN FALSE THEN $1 = $2 ELSE TRUE END"] {
-        assert_eq!(query(source,vec![V::Set(vec![]),V::Set(vec![])]).await.unwrap_err().code,"xtdb.expression/set-equality","{source}");
+        assert_eq!(query(source,vec![V::Set(vec![]),V::Set(vec![])]).await.unwrap_err().code,"rtdb.lang/set-equality","{source}");
     }
     let context = context();
     let element = L::List { kind: ListKind::Set,element: Box::new(L::Scalar(S::I64)) };
@@ -101,7 +101,7 @@ async fn implicit_set_equality_rejects_the_first_row_but_preserves_empty_inputs_
         "SELECT ROW_NUMBER() OVER (PARTITION BY v) FROM (SELECT $1 AS v) q",
         "SELECT $1 AS v INTERSECT ALL SELECT $1 AS v",
         "SELECT $1 AS v EXCEPT ALL SELECT $1 AS v",
-    ] { assert_eq!(query(source,vec![V::Set(vec![])]).await.unwrap_err().code,"xtdb.expression/set-equality","{source}"); }
+    ] { assert_eq!(query(source,vec![V::Set(vec![])]).await.unwrap_err().code,"rtdb.lang/set-equality","{source}"); }
     assert_eq!(query("SELECT DISTINCT v FROM (SELECT $1 AS v) q WHERE FALSE",vec![V::Set(vec![])]).await.unwrap(),Vec::<Vec<V>>::new());
     assert_eq!(query("SELECT COUNT(DISTINCT v) FILTER (WHERE FALSE) FROM (SELECT $1 AS v) q",vec![V::Set(vec![])]).await.unwrap(),[vec![V::I64(0)]]);
 }
@@ -114,7 +114,7 @@ async fn refined_set_equality_is_admitted_in_unselected_expression_children() {
         "SELECT NULL LIKE CASE WHEN TRUE THEN '%' WHEN $1 = $2 THEN '_' ELSE 'x' END",
         "SELECT * FROM information_schema.tables FOR VALID_TIME AS OF CASE WHEN TRUE THEN TIMESTAMP '1970-01-01T00:00:00Z' WHEN $1 = $2 THEN TIMESTAMP '1970-01-02T00:00:00Z' ELSE NULL END",
         "SELECT * FROM information_schema.tables FOR SYSTEM_TIME AS OF CASE WHEN TRUE THEN TIMESTAMP '1970-01-01T00:00:00Z' WHEN $1 = $2 THEN TIMESTAMP '1970-01-02T00:00:00Z' ELSE NULL END",
-    ] { assert_eq!(query(source,vec![V::Set(vec![]),V::Set(vec![])]).await.unwrap_err().code,"xtdb.expression/set-equality","{source}"); }
+    ] { assert_eq!(query(source,vec![V::Set(vec![]),V::Set(vec![])]).await.unwrap_err().code,"rtdb.lang/set-equality","{source}"); }
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

@@ -272,7 +272,7 @@ mod tests {
         let values = BooleanArray::from(vec![Some(true), None]);
         let invalid = crate::read_execution_owned_entity_id(&field, &values, 0).unwrap_err();
         assert!(invalid.is(&Kind::Incorrect(IncorrectKind::InvalidEntityId)));
-        assert_eq!(invalid.code, "xtdb/invalid-id");
+        assert_eq!(invalid.code, "rtdb.value/invalid-id");
         assert_eq!(crate::read_execution_owned_entity_id(&field, &values, 1).unwrap(), None);
 
         let out_of_bounds = crate::read_execution_owned_entity_id(&field, &values, 2).unwrap_err();

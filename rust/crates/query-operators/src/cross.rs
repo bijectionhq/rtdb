@@ -112,7 +112,7 @@ mod tests {
         fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
         fn check_cancelled(&self) -> Result<()> {
             if self.cancelled.load(Ordering::Acquire) {
-                return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled"));
+                return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query execution was cancelled"));
             }
             Ok(())
         }
@@ -278,7 +278,7 @@ mod tests {
         let context = context();let (left,_,_) = input(vec![vec![1],vec![2]],&context);let (right,_,_) = input(vec![vec![3]],&context);
         let mut cursor = CrossBatchJoin::new(Box::new(left),Box::new(right),Arc::clone(&context));
         let page = cursor.next_batch().await.unwrap().unwrap();context.cancelled.store(true, Ordering::Release);
-        assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb/query-cancelled");drop(cursor);assert!(context.memory.used_bytes() > 0);
+        assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.query-operators/query-cancelled");drop(cursor);assert!(context.memory.used_bytes() > 0);
         assert_eq!(values(page),vec![vec![Value::I64(1),Value::I64(3)]]);assert_eq!(context.memory.used_bytes(),0);
     }
 }

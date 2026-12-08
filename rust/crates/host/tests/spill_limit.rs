@@ -37,7 +37,7 @@ fn the_yaml_spill_limit_overrides_the_environment() {
         assert_eq!(spill_limit("query: {}", &env, ingest).unwrap(), 2048);
     }
     for yaml in ["query: {spillLimitBytes: -1}", "query: {spillLimitBytes: 1GiB}"] {
-        assert_eq!(spill_limit(yaml, &|_| None, false).unwrap_err().code, "xtdb/invalid-node-config", "{yaml}");
+        assert_eq!(spill_limit(yaml, &|_| None, false).unwrap_err().code, "rtdb.host/invalid-node-config", "{yaml}");
     }
     for yaml in ["query: {spillLimit: 4096}", "query: 4096"] {
         assert!(spill_limit(yaml, &|_| None, false).is_err(), "{yaml}");

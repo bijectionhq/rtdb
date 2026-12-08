@@ -15,7 +15,7 @@ fn set_equality_admits_all_nested_declared_pairs_before_values_are_available() {
         (L::list(set.clone()),L::list(set.clone())),
         (record("a",L::list(set.clone())),record("a",L::list(set.clone()))),
     ] {
-        assert_eq!(validate_equality_types(&left,&right).unwrap_err().code,"xtdb.expression/set-equality");
+        assert_eq!(validate_equality_types(&left,&right).unwrap_err().code,"rtdb.lang/set-equality");
         for op in [BinaryOp::Eq,BinaryOp::NotEq,BinaryOp::IsDistinctFrom,BinaryOp::IsNotDistinctFrom] {
             let expression = Expr::binary(op,Expr::Parameter { index: 0,data_type: left.clone() },Expr::Parameter { index: 1,data_type: right.clone() });
             assert!(expression.validate_columns(&Default::default()).is_err());

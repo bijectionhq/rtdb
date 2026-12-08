@@ -102,7 +102,7 @@ async fn optional_select_items_preserve_rows_columns_and_wildcard_positions() {
         "FROM (VALUES (1)) t(a) SELECT *,*",
         "SELECT 1 WHERE 1 IN (,1)",
     ] {
-        assert_eq!(query(sql, vec![]).await.unwrap_err().code, "xtdb/sql-error", "{sql}");
+        assert_eq!(query(sql, vec![]).await.unwrap_err().code, "rtdb.sql/sql-error", "{sql}");
     }
 }
 
@@ -144,7 +144,7 @@ async fn independent_scalar_subqueries_build_before_probing_an_empty_input() {
         "SELECT (SELECT n FROM (VALUES (1),(2),(1 / 0)) t(n))",
     ] {
         let error = query(source, vec![]).await.unwrap_err();
-        assert_eq!(error.code, "xtdb.expression/division-by-zero", "{source}");
+        assert_eq!(error.code, "rtdb.lang/division-by-zero", "{source}");
     }
     for source in [
         "SELECT (SELECT 1 / t.n) FROM (VALUES (0)) t(n) WHERE FALSE",
@@ -164,7 +164,7 @@ async fn scalar_cardinality_is_checked_per_probe_for_both_join_modes() {
         "SELECT (SELECT n + a FROM (VALUES (1),(2)) t(n)) FROM (VALUES (0)) q(a)",
     ] {
         let error = query(source, vec![]).await.unwrap_err();
-        assert_eq!(error.code, "xtdb.single-join/cardinality-violation", "{source}");
+        assert_eq!(error.code, "rtdb.query-operators/cardinality-violation", "{source}");
         assert_eq!(error.message.as_deref(), Some("cardinality violation"), "{source}");
     }
 }
@@ -274,7 +274,7 @@ async fn subquery_helper_ids_are_hidden_from_current_and_outer_name_resolution()
     let name = helper(&relation).unwrap();
     for sql in [format!("SELECT (SELECT 1), {name}"), format!("SELECT (SELECT 1), (SELECT {name})")] {
         let error = prepare(&sql, &context.catalog, &PrepareOptions::default()).unwrap_err();
-        assert_eq!(error.code, "xtdb/column-not-found", "{sql}");
+        assert_eq!(error.code, "rtdb.plan/column-not-found", "{sql}");
     }
     assert_eq!(query(&format!("SELECT (SELECT 1), {name}, (SELECT t.{name}) FROM (VALUES (42)) AS t({name})"), vec![]).await.unwrap(), vec![vec![Value::I64(1), Value::I64(42), Value::I64(42)]]);
 }

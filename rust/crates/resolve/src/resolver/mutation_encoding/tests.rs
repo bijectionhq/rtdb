@@ -457,9 +457,9 @@ fn heterogeneous_mutation_layout_reads_any_cell_and_reports_its_own_errors() {
     ]).unwrap();
     let (batch, _) = mutation_layout_batch(&input, |row| Ok(header(row)), &memory).unwrap().expect("differing layouts batch together");
     assert_eq!(batch.as_record_batch().num_rows(), 2);
-    let refused = |row| if row == 1 { Err(Anomaly::incorrect("xtdb.indexer/invalid-valid-times", "test")) } else { Ok(header(row)) };
+    let refused = |row| if row == 1 { Err(Anomaly::incorrect("rtdb.query-operators/invalid-valid-times", "test")) } else { Ok(header(row)) };
     let error = mutation_layout_batch(&input, refused, &memory).unwrap_err();
-    assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
+    assert_eq!(error.code, "rtdb.query-operators/invalid-valid-times");
 }
 
 #[test]
@@ -579,7 +579,7 @@ fn tombstone_page_fallback_keeps_row_errors_and_empty_schema_validation() -> Res
     let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
     let page = tombstone_selection(vec![Some([1; 16]), Some([2; 16]), None],
         vec![None, Some(20), None], vec![None, Some(20), None]);
-    for (budget, error) in [(1, "rtdb/memory-budget-exceeded"), (1 << 20, "xtdb.indexer/invalid-valid-times")] {
+    for (budget, error) in [(1, "rtdb/memory-budget-exceeded"), (1 << 20, "rtdb.query-operators/invalid-valid-times")] {
         let memory = MemoryBudget::new(budget);
         let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
         let actual = stage_tombstones(&mut buffer, &table, &page, Tombstone::Delete, &memory).unwrap_err();

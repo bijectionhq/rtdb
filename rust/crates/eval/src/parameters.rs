@@ -101,7 +101,7 @@ impl ParameterValues for BoundParameters {
             .cloned()
             .ok_or_else(|| {
                 Anomaly::incorrect(
-                    "xtdb/missing-parameter",
+                    "rtdb.plan/missing-parameter",
                     format!("Parameter ${} is not bound", index.as_usize() + 1),
                 )
             })
@@ -114,7 +114,7 @@ impl ParameterValues for [Value] {
             .cloned()
             .ok_or_else(|| {
                 Anomaly::incorrect(
-                    "xtdb/missing-parameter",
+                    "rtdb.plan/missing-parameter",
                     format!("Parameter ${} is not bound", index.as_usize() + 1),
                 )
             })

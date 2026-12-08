@@ -521,7 +521,7 @@ Opening the cursor resolves endpoint objects in the captured query timezone and 
 An omitted lower option uses the captured query clock and an omitted upper option is unbounded.
 A null parameter is a supplied value and fails datetime conversion.
 String parameter values retain the reference object-time parser's date fallback, while typed local dates resolve midnight through timezone gaps.
-Inverted endpoints fail with `xtdb.indexer/invalid-valid-times` and typed Instant context for both bounds; equal endpoints pass admission.
+Inverted endpoints fail with `rtdb.query-operators/invalid-valid-times` and typed Instant context for both bounds; equal endpoints pass admission.
 `tests/patch_endpoints.rs` records these boundaries and clock precision as unexecuted regression source.
 PatchGaps emits one page for each input page and resets IID progression at that boundary.
 Synthetic gaps retain the IID representation of the adjacent input row.
@@ -593,5 +593,5 @@ Integer-series descriptors remain constant-size even when LIMIT or OFFSET select
 The PageOrdinality projection appends signed 64-bit positions starting at one for each semantic input page.
 These contracts follow `xtdb.operator.list/ListCursor` and `ProjectionSpec.LocalRowNumber`; full-input Unnest expansion retains its own page and signed 32-bit ordinal contract.
 
-MIN/MAX rejects incomparable declared input types with the `xtdb.group-by/incomparable-min-max-types` incorrect anomaly.
+MIN/MAX rejects incomparable declared input types with the `rtdb.query-operators/incomparable-min-max-types` incorrect anomaly.
 Its message and `from-type` context retain the input's `#xt/type` representation.

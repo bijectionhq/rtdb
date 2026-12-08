@@ -352,7 +352,7 @@ fn gather_result_union(
     for row in 0..rows {
         let cell = crate::ArrowCell { field: source, array: array.as_ref(), row }.physical()?;
         if cell.is_undefined()? {
-            return Err(rtdb_value::error::Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
+            return Err(rtdb_value::error::Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
         }
         let absent = cell.is_null()?;
         let leg = if targets.is_none() { 0 } else {

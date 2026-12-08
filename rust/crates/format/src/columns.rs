@@ -151,8 +151,8 @@ fn scalar_to_proto(value: &ScalarType) -> Result<Type> {
         ScalarType::Duration(unit) => Type::Duration(encode_unit(*unit)),
         ScalarType::Interval(unit) => Type::Interval(Box::new(pb::Interval { unit: Some(match unit { IntervalUnit::YearMonth => 0, IntervalUnit::DayTime => 1, IntervalUnit::MonthDayNano => 2 }) })),
         ScalarType::IntervalMonthDayMicro => Type::Interval(Box::new(pb::Interval { unit: Some(3) })),
-        ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64 => return Err(Anomaly::unsupported("xtdb/col-meta-unsigned-int", "unsigned ints")),
-        ScalarType::F16 => return Err(Anomaly::unsupported("xtdb/col-meta-float-precision", "float precision HALF")),
+        ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64 => return Err(Anomaly::unsupported("rtdb.format/col-meta-unsigned-int", "unsigned ints")),
+        ScalarType::F16 => return Err(Anomaly::unsupported("rtdb.format/col-meta-float-precision", "float precision HALF")),
     })
 }
 
@@ -169,7 +169,7 @@ fn encode_unit(unit: TimeUnit) -> i32 {
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::unsupported("xtdb/col-meta-type", message.to_string())
+    Anomaly::unsupported("rtdb.format/col-meta-type", message.to_string())
 }
 
 #[cfg(test)]
@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn unsupported_scalar_metadata_preserves_the_reference_error_branch() {
         for scalar in [ScalarType::U8, ScalarType::U16, ScalarType::U32, ScalarType::U64, ScalarType::F16] {
-            let (code, message) = if scalar == ScalarType::F16 { ("xtdb/col-meta-float-precision", "float precision HALF") } else { ("xtdb/col-meta-unsigned-int", "unsigned ints") };
+            let (code, message) = if scalar == ScalarType::F16 { ("rtdb.format/col-meta-float-precision", "float precision HALF") } else { ("rtdb.format/col-meta-unsigned-int", "unsigned ints") };
             for ty in [LogicalType::Scalar(scalar.clone()), LogicalType::list(LogicalType::Scalar(scalar.clone()))] {
                 let error = type_to_proto(&ty).unwrap_err();
                 assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Unsupported);
@@ -192,6 +192,6 @@ mod tests {
     #[test]
     fn removed_transit_scalar_type_tag_is_refused() {
         let error = type_from_proto(&pb::VecType { r#type: Some(Type::Simple(12)) }).unwrap_err();
-        assert_eq!(error.code, "xtdb/col-meta-type");
+        assert_eq!(error.code, "rtdb.format/col-meta-type");
     }
 }

@@ -40,7 +40,7 @@ impl MetadataErasureUnit {
 pub struct UserMetadata { value: Arc<Value>, _reservation: Arc<MemoryReservation> }
 impl UserMetadata {
     pub fn new(mut value: Value, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if !matches!(value, Value::Struct(_)) { return Err(Anomaly::incorrect("xtdb/invalid-user-metadata", "Transaction metadata must be a document")); }
+        if !matches!(value, Value::Struct(_)) { return Err(Anomaly::incorrect("rtdb.tx/invalid-user-metadata", "Transaction metadata must be a document")); }
         value.admit_object_dates()?;
         MetadataErasureUnit::parse(&value)?;
         let reservation = memory.reserve(value.retained_bytes()?.checked_add(128).ok_or_else(allocation_overflow)?)?;

@@ -89,8 +89,8 @@ fn nested_hint_spelling_is_consumed_as_one_nested_comment() {
 #[test]
 fn unterminated_comments_fail_at_every_public_lexical_entry() {
     let source = "SELECT 1 /*! unfinished";
-    assert_eq!(parse(source).unwrap_err().code, "xtdb/sql-error");
-    assert_eq!(parse_control(source, &PrepareOptions::default()).unwrap_err().code, "xtdb/sql-error");
+    assert_eq!(parse(source).unwrap_err().code, "rtdb.sql/sql-error");
+    assert_eq!(parse_control(source, &PrepareOptions::default()).unwrap_err().code, "rtdb.sql/sql-error");
 }
 
 fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {

@@ -42,7 +42,7 @@ async fn hot_expression_sql_array_literals_preserve_bits_nulls_and_demand_order(
     }
     assert_eq!(rows.len(), 2);
     assert_eq!(query("SELECT CARDINALITY(ARRAY[1, 1 / 0])", vec![]).await.unwrap(), [vec![V::I32(2)]]);
-    assert_eq!(query("SELECT COSINE_DISTANCE(ARRAY[1, 1 / 0], ARRAY[1])", vec![]).await.unwrap_err().code, "xtdb.expression/division-by-zero");
+    assert_eq!(query("SELECT COSINE_DISTANCE(ARRAY[1, 1 / 0], ARRAY[1])", vec![]).await.unwrap_err().code, "rtdb.lang/division-by-zero");
 }
 
 #[tokio::test]
@@ -53,7 +53,7 @@ async fn prepared_parameter_types_preserve_scalar_control_and_case_boxing() {
         "SELECT (1 / 0 = 0 AND $1) IS NULL",
         "SELECT (1 / 0 = 0 OR $1) IS NULL",
     ] {
-        assert_eq!(query(sql,vec![V::Null]).await.unwrap_err().code,"xtdb.expression/division-by-zero","{sql}");
+        assert_eq!(query(sql,vec![V::Null]).await.unwrap_err().code,"rtdb.lang/division-by-zero","{sql}");
     }
     assert_eq!(query("SELECT (CASE WHEN TRUE THEN 1 / 0 ELSE $1 END) + NULL",vec![V::I64(1)]).await.unwrap(),[vec![V::Null]]);
 }
@@ -66,7 +66,7 @@ async fn runtime_relation_schema_survives_projection_filter_sort_and_list_expans
         "SELECT v FROM (VALUES (1),($1)) AS t(v) ORDER BY (CASE WHEN TRUE THEN 1 / 0 ELSE v END) + NULL",
         "SELECT x FROM (VALUES (1),($1)) AS t(v), UNNEST(ARRAY[(CASE WHEN TRUE THEN 1 / 0 ELSE v END) + NULL]) AS u(x)",
     ] {
-        assert_eq!(query(sql,vec![V::Null]).await.unwrap_err().code,"xtdb.expression/division-by-zero","{sql}");
+        assert_eq!(query(sql,vec![V::Null]).await.unwrap_err().code,"rtdb.lang/division-by-zero","{sql}");
     }
 }
 
@@ -77,7 +77,7 @@ async fn apply_and_mark_captures_keep_the_full_bound_parameter_schema() {
         "SELECT t.v IN (SELECT (CASE WHEN TRUE THEN 1 / 0 ELSE t.v END) + NULL) FROM (VALUES (1), ($1)) AS t(v) LIMIT 1",
         "SELECT (SELECT (SELECT (CASE WHEN TRUE THEN 1 / 0 ELSE t.v END) + NULL)) FROM (VALUES (1), ($1)) AS t(v) LIMIT 1",
     ] {
-        assert_eq!(query(sql,vec![V::Null]).await.unwrap_err().code,"xtdb.expression/division-by-zero","{sql}");
+        assert_eq!(query(sql,vec![V::Null]).await.unwrap_err().code,"rtdb.lang/division-by-zero","{sql}");
     }
     assert_eq!(query("SELECT (SELECT (CASE WHEN TRUE THEN 1 / 0 ELSE t.v END) + NULL) FROM (VALUES (1), ($1)) AS t(v) LIMIT 1",vec![V::I64(2)]).await.unwrap(),[vec![V::Null]]);
 }

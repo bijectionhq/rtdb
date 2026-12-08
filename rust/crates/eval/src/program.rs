@@ -498,7 +498,7 @@ impl<'a> ProgramBinder<'a> {
             Expr::DurationLiteral(lit) => {
                 let micros = i64::try_from(lit.nanoseconds() / 1_000).map_err(|_| {
                     Anomaly::incorrect(
-                        "xtdb.expression/overflow-error",
+                        "rtdb.lang/overflow-error",
                         "Duration literal exceeds microsecond range",
                     )
                 })?;

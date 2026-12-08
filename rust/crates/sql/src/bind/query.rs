@@ -227,7 +227,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             .any(|record| matches!(record, Expr::Parameter { data_type, .. } if data_type.legs().is_empty()))
         {
             return Err(Anomaly::incorrect(
-                "xtdb.sql/records-param-outside-DML",
+                "rtdb.sql/records-param-outside-DML",
                 "RECORDS ? not supported outside of DML",
             ));
         }
@@ -299,7 +299,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let mut bindings = Vec::new();
         if let Some(with) = &query.with {
             if with.recursive {
-                return Err(Anomaly::unsupported("xtdb.sql/recursive-ctes", "Recursive CTEs are not supported yet"));
+                return Err(Anomaly::unsupported("rtdb.sql/recursive-ctes", "Recursive CTEs are not supported yet"));
             }
             for cte in &with.ctes {
                 if !cte.columns.is_empty() {
@@ -726,7 +726,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
         if empty_grouping_set {
             return Err(Anomaly::incorrect(
-                "xtdb.query/invalid-query-plan",
+                "rtdb.sql/invalid-query-plan",
                 "internal error conforming query plan",
             ));
         }

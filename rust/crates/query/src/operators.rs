@@ -722,7 +722,7 @@ async fn row_limit(expr: Option<&Expr>, execution: &Execution) -> Result<Option<
             .or_else(||rtdb_value::numeric::number(&other).map(|value|value.to_string()))
             .unwrap_or_else(||format!("{:?}",other.logical_type())),
     };
-    Err(rtdb_value::error::Anomaly::incorrect("xtdb/expected-number", format!("Expected: number, got: {description}")))
+    Err(rtdb_value::error::Anomaly::incorrect("rtdb.query/expected-number", format!("Expected: number, got: {description}")))
 }
 
 struct BatchFilteredUnnestPlan {

@@ -409,8 +409,8 @@ impl PlacedSessionHost for Node {
     }
 }
 
-fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/node-closed", "Node is closed") }
-fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled") }
+fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.session/node-closed", "Node is closed") }
+fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.session/operation-cancelled", "Operation was cancelled") }
 
 #[cfg(test)]
 mod query_owner_tests {

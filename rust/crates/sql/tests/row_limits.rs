@@ -41,7 +41,7 @@ async fn sql_row_limits_accept_unsigned_literals_and_nonnegative_integer_paramet
     assert!(query("SELECT 1 OFFSET 9223372036854775807",vec![]).await.unwrap().is_empty());
     for value in [V::Null,V::I64(-1),V::F64(1.0),V::Utf8("1".into()),V::Bool(true),V::U64(u64::MAX)] {
         for source in ["SELECT 1 LIMIT $1","SELECT 1 OFFSET $1"] {
-            assert_eq!(query(source,vec![value.clone()]).await.unwrap_err().code,"xtdb/expected-number","{source}: {value:?}");
+            assert_eq!(query(source,vec![value.clone()]).await.unwrap_err().code,"rtdb.query/expected-number","{source}: {value:?}");
         }
     }
 }
@@ -49,7 +49,7 @@ async fn sql_row_limits_accept_unsigned_literals_and_nonnegative_integer_paramet
 #[tokio::test]
 async fn sql_row_limit_opens_its_input_before_reading_the_limit_parameter() {
     let error = query("VALUES (1 / 0) LIMIT $1", vec![V::Utf8("1".into())]).await.unwrap_err();
-    assert_eq!(error.code, "xtdb.expression/division-by-zero");
+    assert_eq!(error.code, "rtdb.lang/division-by-zero");
 }
 
 #[test]

@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn vector_type_context_projects_without_losing_its_transit_identity() {
         let form = TypeForm::Set(vec![TypeForm::Keyword("utf8"), TypeForm::Keyword("i64")]);
-        let code = "xtdb.group-by/incomparable-min-max-types";
+        let code = "rtdb.query-operators/incomparable-min-max-types";
         let error = Anomaly::incorrect(code, format!("Incomparable types in min/max aggregate: #xt/type {form}"))
             .with_context("from-type", vector_type_data(&form).unwrap());
 

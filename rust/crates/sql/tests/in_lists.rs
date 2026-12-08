@@ -70,7 +70,7 @@ fn relation_lists_construct_every_candidate_once_before_comparisons() {
         assert_eq!(query_with("SELECT x IN (x,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(1.0),NULL),9)) FROM (VALUES (1),(2)) t(x)", vec![], &effects).await.unwrap(), [vec![V::Bool(true)],vec![V::Bool(true)]]);
         assert_eq!(effects.monotonic().now().saturating_duration_since(start), Duration::from_secs(3));
         for sql in ["SELECT 1 IN (1,2,3,4,5,6,7,8,1/0)", "SELECT NULL IN (1,2,3,4,5,6,7,8,1/0)"] {
-            assert_eq!(query_with(sql, vec![], &effects).await.unwrap_err().code, "xtdb.expression/division-by-zero");
+            assert_eq!(query_with(sql, vec![], &effects).await.unwrap_err().code, "rtdb.lang/division-by-zero");
         }
     });
 }
@@ -93,7 +93,7 @@ fn short_list_equality_selects_continuations_before_demanding_payloads() {
         assert_eq!(effects.monotonic().now(), start);
         let cast_error = query_with("SELECT CAST('bad' AS BIGINT)", vec![], &effects).await.unwrap_err().code;
         assert_eq!(query_with("SELECT (1/0) IN (CASE WHEN CAST('bad' AS BIGINT)=0 THEN 1 ELSE 2 END)", vec![], &effects).await.unwrap_err().code, cast_error);
-        assert_eq!(query_with("SELECT (CASE WHEN TRUE THEN 1/0 ELSE NULL END) IN (NULL)", vec![], &effects).await.unwrap_err().code, "xtdb.expression/division-by-zero");
+        assert_eq!(query_with("SELECT (CASE WHEN TRUE THEN 1/0 ELSE NULL END) IN (NULL)", vec![], &effects).await.unwrap_err().code, "rtdb.lang/division-by-zero");
     });
 }
 
@@ -101,8 +101,8 @@ fn short_list_equality_selects_continuations_before_demanding_payloads() {
 async fn uncorrelated_build_precedes_needle_and_correlated_build_follows_it() {
     let cast_error = query("SELECT CAST('bad' AS BIGINT)", vec![]).await.unwrap_err().code;
     assert_eq!(query("SELECT 1/0 IN (CAST('bad' AS BIGINT),2,3,4,5,6,7,8,9)", vec![]).await.unwrap_err().code, cast_error);
-    assert_eq!(query("SELECT 1/0 IN (x+CAST('bad' AS BIGINT),2,3,4,5,6,7,8,9) FROM (VALUES (1)) t(x)", vec![]).await.unwrap_err().code, "xtdb.expression/division-by-zero");
-    assert_eq!(query("SELECT 1 IN (1,2,3,4,5,6,7,8,CASE WHEN 1/0=0 THEN 9 ELSE 10 END)", vec![]).await.unwrap_err().code, "xtdb.expression/division-by-zero");
+    assert_eq!(query("SELECT 1/0 IN (x+CAST('bad' AS BIGINT),2,3,4,5,6,7,8,9) FROM (VALUES (1)) t(x)", vec![]).await.unwrap_err().code, "rtdb.lang/division-by-zero");
+    assert_eq!(query("SELECT 1 IN (1,2,3,4,5,6,7,8,CASE WHEN 1/0=0 THEN 9 ELSE 10 END)", vec![]).await.unwrap_err().code, "rtdb.lang/division-by-zero");
 }
 
 #[tokio::test]
@@ -110,7 +110,7 @@ async fn uncorrelated_marks_stop_comparison_but_correlated_values_project_the_wh
     let needle = V::list(vec![V::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("UTC".into()) }]);
     let later = V::list(vec![V::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: Some("UTC".into()) }]);
     assert_eq!(query("SELECT $1 IN ($1,$2,NULL,NULL,NULL,NULL,NULL,NULL,NULL)", vec![needle.clone(),later.clone()]).await.unwrap(), [vec![V::Bool(true)]]);
-    assert_eq!(query("SELECT x IN (x,$2,NULL,NULL,NULL,NULL,NULL,NULL,NULL) FROM (VALUES ($1)) t(x)", vec![needle,later]).await.unwrap_err().code, "xtdb.expression/overflow-error");
+    assert_eq!(query("SELECT x IN (x,$2,NULL,NULL,NULL,NULL,NULL,NULL,NULL) FROM (VALUES ($1)) t(x)", vec![needle,later]).await.unwrap_err().code, "rtdb.lang/overflow-error");
 }
 
 #[tokio::test]
@@ -120,7 +120,7 @@ async fn scalar_shared_marks_select_hash_candidates_before_temporal_comparison()
     assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,$2)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Bool(false)]]);
     assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,NULL)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Null]]);
     assert_eq!(query("SELECT NULL IN ($1,$1,$1,$1,$1,$1,$1,$1,$1)", vec![needle.clone()]).await.unwrap(), [vec![V::Null]]);
-    assert_eq!(query("SELECT x IN ($2,$2,$2,$2,$2,$2,$2,$2,x) FROM (VALUES ($1)) t(x)", vec![needle,candidate]).await.unwrap_err().code, "xtdb.expression/overflow-error");
+    assert_eq!(query("SELECT x IN ($2,$2,$2,$2,$2,$2,$2,$2,x) FROM (VALUES ($1)) t(x)", vec![needle,candidate]).await.unwrap_err().code, "rtdb.lang/overflow-error");
 }
 
 #[tokio::test]

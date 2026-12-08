@@ -265,7 +265,7 @@ async fn fallible_anti_equality_observes_build_order_before_a_matching_key() {
         let key = Expr::binary(BinaryOp::Eq, probe.schema().fields()[0].expression(), build.schema().fields()[0].expression());
         let result = collect(&join(probe, build, JoinKind::Anti, key), &context(&CancellationToken::new())).await;
         if errors {
-            assert_eq!(result.unwrap_err().code, "xtdb.expression/overflow-error");
+            assert_eq!(result.unwrap_err().code, "rtdb.lang/overflow-error");
         } else {
             assert!(result.unwrap().is_empty());
         }
@@ -431,7 +431,7 @@ fn cancelling_a_suspended_build_key_releases_the_input_and_spool() {
         let query = join(left, right, JoinKind::Inner, condition);
         let mut cursor = query.execute(Arc::clone(&context), vec![]).await.unwrap();
         let (result, ()) = tokio::join!(cursor.next_batch(), async { tokio::task::yield_now().await; cancel.cancel(); });
-        assert_eq!(result.err().unwrap().code, "xtdb/query-cancelled");
+        assert_eq!(result.err().unwrap().code, "rtdb.query-operators/query-cancelled");
         drop(cursor); assert_eq!(context.spill_bytes(), 0); assert_eq!(context.memory.used_bytes(), 0);
     });
 }
@@ -519,7 +519,7 @@ async fn inner_join_residual_reports_the_first_candidate_error_across_conjuncts(
     let condition = Expr::binary(BinaryOp::And, eq, Expr::binary(BinaryOp::And, first, second));
     let context = context(&CancellationToken::new());
     let result = collect(&join(left, right, JoinKind::Inner, condition), &context).await;
-    assert_eq!(result.unwrap_err().code, "xtdb.expression/division-by-zero");
+    assert_eq!(result.unwrap_err().code, "rtdb.lang/division-by-zero");
     assert_eq!(context.memory.used_bytes(), 0);
 }
 
@@ -537,7 +537,7 @@ async fn duration_keys_with_a_fallible_join_residual_preserve_outer_and_single_c
         let context = context(&CancellationToken::new());
         let result = collect(&join(left.clone(), right, kind, condition), &context).await;
         if kind == JoinKind::Single {
-            assert_eq!(result.unwrap_err().code, "xtdb.single-join/cardinality-violation");
+            assert_eq!(result.unwrap_err().code, "rtdb.query-operators/cardinality-violation");
         } else {
             assert_eq!(result.unwrap(), [
                 vec![duration(1), duration(1), Value::I64(1)],
@@ -562,7 +562,7 @@ async fn an_inner_join_residual_is_evaluated_whole_for_every_key_matched_pair() 
         let condition = Expr::binary(BinaryOp::And, Expr::binary(BinaryOp::Eq, lk, rk), Expr::binary(BinaryOp::And, Expr::binary(BinaryOp::NotEq, lv, rv), divides));
         let context = context(&CancellationToken::new());
         let result = collect(&join(left, right, JoinKind::Inner, condition), &context).await;
-        if matched { assert_eq!(result.unwrap_err().code, "xtdb.expression/division-by-zero"); } else { assert!(result.unwrap().is_empty()); }
+        if matched { assert_eq!(result.unwrap_err().code, "rtdb.lang/division-by-zero"); } else { assert!(result.unwrap().is_empty()); }
         assert_eq!(context.memory.used_bytes(), 0);
     }
 }
@@ -664,7 +664,7 @@ async fn mixed_temporal_residuals_rescale_only_for_reached_candidates() {
         let predicate = condition(&left, &right, Expr::binary(BinaryOp::And, guard, later));
         let rows = collect(&join(left.clone(), right.clone(), JoinKind::Inner, predicate), &context).await;
         if reached {
-            assert_eq!(rows.unwrap_err().code, "xtdb.expression/overflow-error");
+            assert_eq!(rows.unwrap_err().code, "rtdb.lang/overflow-error");
         } else {
             assert!(rows.unwrap().is_empty());
         }

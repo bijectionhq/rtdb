@@ -265,7 +265,7 @@ fn history_filters_events_before_reserving_and_still_reports_unsorted_input() {
         assert!(resolver.resolve_in(&header, 1, &budget).unwrap().as_slice().is_empty());
     }
     let error = resolver.resolve_in(&event(1, 101, 40, 50, EventOp::Put), 1, &budget).err().unwrap();
-    assert_eq!(error.code, "xtdb/unsorted-events");
+    assert_eq!(error.code, "rtdb.fold-core/unsorted-events");
     assert_eq!(budget.peak_bytes(), 0);
 }
 

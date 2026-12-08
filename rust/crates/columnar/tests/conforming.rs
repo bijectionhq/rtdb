@@ -255,7 +255,7 @@ fn declared_layout_rejects_required_missing_fields_and_decimal_relabeling() {
     let memory = MemoryBudget::new(1 << 22);
     let source = RecordBatch::new_empty(Arc::new(Schema::empty()));
     let target = Schema::new(vec![Field::new("v", DataType::Int64, false)]);
-    assert_eq!(conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).err().unwrap().code, "xtdb/page-missing-non-nullable");
+    assert_eq!(conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).err().unwrap().code, "rtdb.columnar/page-missing-non-nullable");
     let mut coefficient = vec![0; 32]; coefficient[31] = 1;
     let value = Value::Decimal(DecimalValue::new(coefficient, 256, i32::MAX, 256).unwrap());
     let source_type = value.logical_type();

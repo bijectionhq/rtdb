@@ -86,10 +86,10 @@ fn non_reference_controls_are_rejected_in_simple_extended_and_generic_paths() {
         "SET TIMEZONE = ?", "SET LOCAL foo = 'bar'", "SET \"time\" ZONE 'UTC'", "SHOW", "SHOW a b c",
     ] {
         let prepared = format!("PREPARE p AS {source}");
-        assert_eq!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "xtdb/sql-error", "{source}");
-        assert_eq!(parse_statement_batch(source, &memory).unwrap_err().code, "xtdb/sql-error", "{source}");
-        assert_eq!(parse_statement_batch(&prepared, &memory).unwrap_err().code, "xtdb/sql-error", "{source}");
-        assert_eq!(parse_extended_statement(&prepared, &memory).unwrap_err().code, "xtdb/sql-error", "{source}");
+        assert_eq!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "rtdb.sql/sql-error", "{source}");
+        assert_eq!(parse_statement_batch(source, &memory).unwrap_err().code, "rtdb.sql/sql-error", "{source}");
+        assert_eq!(parse_statement_batch(&prepared, &memory).unwrap_err().code, "rtdb.sql/sql-error", "{source}");
+        assert_eq!(parse_extended_statement(&prepared, &memory).unwrap_err().code, "rtdb.sql/sql-error", "{source}");
     }
 }
 
@@ -197,7 +197,7 @@ fn session_literals_admit_the_contiguous_binary_string_form() {
         name: "binary_value".into(), value: Expr::Literal(Value::Binary(vec![0, 255])),
     });
     for source in ["SET binary_value = X'00FF'", "SET binary_value = X ('00FF')", "SET binary_value = X('00FF' )", "SET binary_value = (X('00FF'))"] {
-        assert_eq!(parse_control(source, &Default::default()).unwrap_err().code, "xtdb/sql-error", "{source}");
+        assert_eq!(parse_control(source, &Default::default()).unwrap_err().code, "rtdb.sql/sql-error", "{source}");
     }
 }
 
@@ -205,7 +205,7 @@ fn session_literals_admit_the_contiguous_binary_string_form() {
 fn control_names_follow_the_reference_identifier_rule() {
     for source in ["SHOW ALL", "SHOW where", "SET ALL = 1", "SET SESSION AWAIT_TOKEN = 'x'", "SET ROLE ALL", "DETACH DATABASE from", "COPY order FROM STDIN WITH ()", "SET x = X'00'"] {
         let error = parse_control(source, &PrepareOptions::default()).unwrap_err();
-        assert_eq!(error.code, "xtdb/sql-error", "{source}");
+        assert_eq!(error.code, "rtdb.sql/sql-error", "{source}");
     }
     assert_eq!(parse("SHOW TRANSACTION ISOLATION LEVEL"), ControlStatement::ShowTransactionIsolationLevel);
     assert!(parse("SHOW TRANSACTION ISOLATION LEVEL").requires_read_transaction());

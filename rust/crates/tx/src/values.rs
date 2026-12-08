@@ -367,7 +367,7 @@ impl ArrowDocuments {
     pub fn patch_parameter(&self, iids: &[rtdb_value::id::Iid], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
         use arrow_schema::Field;
         if iids.len() != self.array.len() {
-            return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
+            return Err(Anomaly::incorrect("rtdb.tx/invalid-iids", "Document and IID counts differ"));
         }
         let bound = self.array.get_array_memory_size().checked_add(iids.len().checked_mul(32).ok_or_else(overflow)?)
             .and_then(|bytes| bytes.checked_add(8192)).ok_or_else(overflow)?;
@@ -1058,7 +1058,7 @@ impl SqlArguments {
     /// Explicit column types preserve typed nulls and the schema of an empty argument batch.
     pub fn new(types: Vec<LogicalType>, mut rows: Vec<Vec<Value>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         for ty in &types { ty.validate()?; }
-        if rows.iter().any(|row| row.len() != types.len()) { return Err(Anomaly::incorrect("xtdb.indexer/incorrect-sql-arg-count", "Argument rows have different widths")); }
+        if rows.iter().any(|row| row.len() != types.len()) { return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", "Argument rows have different widths")); }
         for row in &mut rows { row.iter_mut().try_for_each(Value::admit_object_dates)?; }
         let mut bytes = rows.capacity().checked_mul(std::mem::size_of::<Vec<Value>>()).ok_or_else(overflow)?;
         for row in &rows {
@@ -1086,7 +1086,7 @@ impl SqlArguments {
     /// Retains a single argument row built with the source row writer's canonical fields and buffers.
     pub fn from_canonical_arrow_row(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         if batch.as_record_batch().num_rows() != 1 {
-            return Err(Anomaly::incorrect("xtdb.indexer/incorrect-sql-arg-count", "Expected one canonical SQL argument row"));
+            return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", "Expected one canonical SQL argument row"));
         }
         Self::arrow(batch, SourceArgumentLayout::CanonicalRow, memory)
     }
@@ -1116,7 +1116,7 @@ impl SqlArguments {
         let width = rows.first().map_or(0, Vec::len);
         let mut types = vec![LogicalType::Nothing; width];
         for row in &rows {
-            if row.len() != width { return Err(Anomaly::incorrect("xtdb.indexer/incorrect-sql-arg-count", "Argument rows have different widths")); }
+            if row.len() != width { return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", "Argument rows have different widths")); }
             for (ty, value) in types.iter_mut().zip(row) { *ty = ty.join(&value.logical_type()); }
         }
         Self::new(types, rows, memory)
@@ -1245,7 +1245,7 @@ impl SqlArguments {
     }
     pub(crate) fn append_page(&mut self, other: Self) -> Result<()> { self.append_rows(other, 0) }
     fn append_rows(&mut self, other: Self, start: usize) -> Result<()> {
-        if self.types.len() != other.types.len() { return Err(Anomaly::incorrect("xtdb.indexer/incorrect-sql-arg-count", "Coalesced SQL arguments have different widths")); }
+        if self.types.len() != other.types.len() { return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", "Coalesced SQL arguments have different widths")); }
         let count = self.row_count.checked_add(other.row_count).ok_or_else(overflow)?;
         let types: Vec<_> = self.types.iter().zip(other.types.iter()).map(|(left, right)| if left == right { left.clone() } else { left.join(right) }).collect();
         let chunk_count = self.chunks.len().checked_add(other.chunks.len()).ok_or_else(overflow)?;

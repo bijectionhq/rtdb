@@ -20,7 +20,7 @@ pub fn compile_like_pattern(
         if escape == Some(ch) {
             let escaped = chars.next().ok_or_else(|| {
                 Anomaly::incorrect(
-                    "xtdb.expression/invalid-escape-sequence",
+                    "rtdb.lang/invalid-escape-sequence",
                     "LIKE pattern ends with a dangling escape character",
                 )
             })?;
@@ -40,7 +40,7 @@ pub fn compile_like_pattern(
         .build()
         .map_err(|err| {
             Anomaly::incorrect(
-                "xtdb.expression/invalid-regex",
+                "rtdb.lang/invalid-regex",
                 format!("Invalid LIKE pattern: {err}"),
             )
         })
@@ -54,7 +54,7 @@ pub fn compile_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
         .build()
         .map_err(|err| {
             Anomaly::incorrect(
-                "xtdb.expression/invalid-regex",
+                "rtdb.lang/invalid-regex",
                 format!("Invalid regular expression: {err}"),
             )
         })

@@ -214,7 +214,7 @@ async fn columnar_window_validates_unprojected_bottom_cells_before_emitting_ordi
     let batch = ColumnBatch::settled(vec![column], 1, execution.context.memory.reserve(1024).unwrap()).unwrap();
     let mut cursor = BatchWindow::new(Box::new(Batches(Some(batch))), Schema::default(), &[], vec![],
         &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false).unwrap();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb/zero-leg-read");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.columnar/zero-leg-read");
     assert!(cursor.next_batch().await.unwrap().is_none());
     drop(cursor);
     assert_eq!(execution.context.memory.used_bytes(), baseline);

@@ -243,4 +243,4 @@ fn trim_indent(text: &str) -> String {
         .map(|(_, line)| line.char_indices().nth(indent).map_or("", |(offset, _)| &line[offset..])).collect::<Vec<_>>().join("\n")
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("xtdb/invalid-database-config", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.format/invalid-database-config", message) }

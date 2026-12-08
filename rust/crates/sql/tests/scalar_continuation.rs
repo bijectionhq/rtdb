@@ -63,10 +63,10 @@ async fn sql_case_tests_use_true_predicates_and_keep_control_selection() {
         "POWER(CASE WHEN 1 / 0 = 0 THEN 1 ELSE 2 END,NULL)",
         "POWER(CASE WHEN TRUE THEN 1 / 0 ELSE NULL END,NULL)",
         "GREATEST(1 / 0,NULL)", "NULLIF(1 / 0,NULL)",
-    ] { assert_eq!(query(&format!("SELECT {expression}"),vec![]).await.unwrap_err().code,"xtdb.expression/division-by-zero","{expression}"); }
+    ] { assert_eq!(query(&format!("SELECT {expression}"),vec![]).await.unwrap_err().code,"rtdb.lang/division-by-zero","{expression}"); }
     assert_eq!(query("SELECT POWER(NULL,CASE WHEN 1 / 0 = 0 THEN 1 ELSE 2 END)",vec![]).await.unwrap(),[vec![V::Null]]);
     assert_eq!(query("SELECT ROUND('Infinity'::DOUBLE,1 / 0)",vec![]).await.unwrap(),[vec![V::F64(f64::INFINITY)]]);
-    assert_eq!(query("SELECT LOG(1 / 0,CAST('invalid-number' AS DOUBLE))",vec![]).await.unwrap_err().code,"xtdb.expression/number-format-error");
+    assert_eq!(query("SELECT LOG(1 / 0,CAST('invalid-number' AS DOUBLE))",vec![]).await.unwrap_err().code,"rtdb.lang/number-format-error");
 }
 
 #[test]

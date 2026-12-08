@@ -33,7 +33,7 @@ fn bounded_yaml_refuses_the_retired_compactor_option() {
     let Err(error) = ParsedConfiguration::from_yaml(yaml, &empty(), &memory, false, std::time::UNIX_EPOCH) else {
         panic!("the retired compactor option was accepted");
     };
-    assert_eq!(error.code, "xtdb/invalid-node-config");
+    assert_eq!(error.code, "rtdb.host/invalid-node-config");
     assert!(error.to_string().contains("compactor.automatic"), "{error}");
     assert_eq!(memory.used_bytes(), 0);
 }

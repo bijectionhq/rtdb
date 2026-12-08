@@ -987,7 +987,7 @@ fn character_length_function(unit: &ast::Ident) -> Result<B> {
         "CHARACTERS" => Ok(B::Length),
         "OCTETS" => Ok(B::OctetLength),
         other => Err(rtdb_value::error::Anomaly::incorrect(
-            "xtdb.error/illegal-arg",
+            "rtdb.sql/illegal-arg",
             format!("No matching clause: {other}"),
         )),
     }
@@ -998,7 +998,7 @@ fn position_unit_function(unit: &ast::Ident) -> Result<B> {
         "CHARACTERS" => Ok(B::Position),
         "OCTETS" => Ok(B::OctetPosition),
         other => Err(rtdb_value::error::Anomaly::incorrect(
-            "xtdb.error/illegal-arg",
+            "rtdb.sql/illegal-arg",
             format!("No matching clause: {other}"),
         )),
     }
