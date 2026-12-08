@@ -138,9 +138,9 @@ impl BufferPool {
         Self::with_budget(store, CacheBudget::new(byte_limit, monotonic))
     }
 
-    /// A buffer pool backed by a fresh in-memory object store.
+    /// A buffer pool backed by the sealed units of a fresh memory leaf ([`crate::memory::units`]).
     pub fn in_memory(byte_limit: usize, monotonic: Arc<dyn Monotonic>) -> Self {
-        Self::new(Arc::new(rtdb_store::memory::MemoryStore::default()), byte_limit, monotonic)
+        Self::new(Arc::new(crate::memory::units()), byte_limit, monotonic)
     }
 
     /// Shares an allocation ceiling across pools; a reservation that does not fit evicts the least recently used idle entries of any of them.

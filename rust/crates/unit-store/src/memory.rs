@@ -1,8 +1,12 @@
-//! The unit-store port over the always-compiled in-memory object store (Pass O §3.2, I14-10).
+//! Unit stores over an always-compiled in-memory provider leaf (Pass O §3.2, I14-10, Pass L invariant 5).
 //!
-//! A memory unit is stored as its plain bytes: memory has no provider seal, cache or local file to offer.
+//! [`units`] and [`units_of`] open a [`MemoryBlobStore`] leaf through [`UnitStore::open_provider`], so every unit is
+//! sealed on memory media as on any provider; [`publisher`] is a writer sealing under a publication keyring.
+//!
+//! The unit-store port over [`MemoryStore`] below stores a unit as its plain bytes; it goes once no reader holds a
+//! [`MemoryStore`] as its unit store.
 
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -10,7 +14,34 @@ use rtdb_blob::error::{Error, Result};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_store::{ObjectStore as _, UploadStaging, memory::MemoryStore};
 
-use crate::{ObjectStore, ReservedReads, StoredUnit, unit_name::UnitName};
+use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+use rtdb_budget::kernel::LineageId;
+
+use crate::{
+    ObjectStore, ReservedReads, StoredUnit,
+    keyrings::UnitKeyrings,
+    publication::{UploadTag, WriterEpoch},
+    unit_name::UnitName,
+    unit_store::{PlaintextTier, UnitStore},
+};
+
+/// The units of a fresh memory leaf, under keyrings in memory on the boot clock, with no plaintext tier.
+pub fn units() -> UnitStore {
+    units_of(&MemoryBlobStore::new("memory-units"), rtdb_keys::memory::boot_clock_keyrings())
+}
+
+/// The units `leaf` holds, opened under `keyrings` with no plaintext tier, as another node opens them.
+pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> UnitStore {
+    let (opened, _) = leaf.open_with_retirement(&StorageRoot::root()).expect("a memory leaf opens at its root");
+    UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over a memory leaf").0
+}
+
+/// A writer of `units` confined to the fork family `lineage`, sealing under a new publication keyring of it and
+/// tagging its uploads as the genesis writer of the nil database.
+pub fn publisher(units: &UnitStore, lineage: LineageId) -> Arc<dyn ObjectStore> {
+    let tag = UploadTag::writer(Arc::new(units.clone()), uuid::Uuid::nil(), WriterEpoch::GENESIS);
+    units.clone().confined_to(lineage).publication(tag).1
+}
 
 #[async_trait]
 impl ObjectStore for MemoryStore {
@@ -51,5 +82,21 @@ mod tests {
         assert_eq!(stored.length, bytes.len() as u64);
         assert_eq!(store.read_object(name.key(), ObjectRead::Whole).await.unwrap(), bytes);
         assert!(store.permits_shared_read_cache());
+    }
+
+    #[tokio::test]
+    async fn a_published_memory_unit_is_stored_sealed_and_reads_back_its_plaintext() {
+        let leaf = MemoryBlobStore::new("memory-units-test");
+        let keyrings = rtdb_keys::memory::boot_clock_keyrings();
+        let units = units_of(&leaf, Arc::clone(&keyrings));
+        let name = UnitName::new(rtdb_blob::key::ObjectKey::new("~objects/a/0").unwrap()).unwrap();
+        let bytes = Bytes::from_static(b"unit body");
+        let stored = publisher(&units, LineageId([3; 16])).put_unit(&name, ObjectForm::Opaque, bytes.clone()).await.unwrap();
+        assert_eq!(stored.sha256, rtdb_store::sha256(&bytes));
+        assert!(stored.sealed.is_some());
+        let at_rest = crate::unit_name::stored_key(name.key()).unwrap();
+        let sealed = rtdb_blob::BlobStore::read(leaf.as_ref(), &at_rest, None, &rtdb_blob::ReadContext::foreground()).await.unwrap();
+        assert_ne!(sealed, bytes);
+        assert_eq!(units_of(&leaf, keyrings).read_object(name.key(), ObjectRead::Whole).await.unwrap(), bytes);
     }
 }
