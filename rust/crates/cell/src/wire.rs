@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use super::routing::writer_key_hex;
 use super::decide::{LossEvidence, Outcome};
 use super::lifecycle::{CellLifecycle, Planned};
-use super::seam::{ChildWindow, ForkAt, RestoreMark, RestorePoints, SourceDeclaration};
+use super::seam::{ChildWindow, ForkAt};
+use super::lifecycle::{restore_points::{RestoreMark, RestorePoints}, source_declaration::SourceDeclaration};
 
 /// One lifecycle act a node runs on its own pool's lifecycle.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

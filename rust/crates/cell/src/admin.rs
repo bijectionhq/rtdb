@@ -4,7 +4,7 @@
 use rtdb_store::register::{Db, Pool};
 use serde::{Deserialize, Serialize};
 
-use crate::seam::RestorePoints;
+use crate::lifecycle::restore_points::RestorePoints;
 
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,7 +97,7 @@ mod tests {
         assert!(serde_json::from_value::<Request>(request).is_err());
     }
 
-    use crate::seam::{ReadableFloor, RestorableRange};
+    use crate::lifecycle::restore_points::{ReadableFloor, RestorableRange};
 
     #[test]
     fn admin_requests_read_as_operators_write_them() {

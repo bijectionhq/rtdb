@@ -22,7 +22,7 @@ use crate::decide::{CLAIMED_ID_TAKEN, PLANNED_ENDED, check_window};
 use crate::head_evidence::NameGone;
 use crate::lifecycle::Planned;
 use crate::lifecycle_retries::{Attempt, Begun, ForkReceipt};
-use crate::seam::SourceDeclaration;
+use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::wire::{Act, Acted, RestoreReceipt, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
 
 const ADMIN_PRINCIPAL: &str = "\0rtdb.admin.v1";

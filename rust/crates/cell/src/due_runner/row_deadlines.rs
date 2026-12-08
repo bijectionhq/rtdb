@@ -671,7 +671,7 @@ mod tests {
             PoolLogs,
             head_access::{HeadAccess, PendingRowDuesError, PendingRowSelection, SealedChangesReader},
             lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
-            seam::RestoreMark,
+            lifecycle::restore_points::RestoreMark,
             due_runner::CellDueReporter,
         };
 

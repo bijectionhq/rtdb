@@ -11,7 +11,8 @@ use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_format::census::CensusRegister;
 use rtdb_history::lineage::ForkFilter;
 use rtdb_history::lineage::restore::RestoreScopeChange;
-use rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
+use rtdb_source_state::Cursor;
+use crate::lifecycle::{restore_points::RestorePoints, source_declaration::SourceDeclaration};
 use rtdb_store::register::{Db, Millis};
 use crate::due_queue::DueKind;
 use crate::records::SurvivingCut;
@@ -28,26 +29,6 @@ pub struct SettledHead {
     pub position: u64,
     pub frame: [u8; 32],
     pub sealed: Option<rtdb_log::writer_seal::WriterSeal>,
-}
-
-/// An external source as the lifecycle API declares it: its closed kind, its secret-free settings,
-/// its credential's key-home name, decode environment, mapper spec, and refusal policy.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SourceDeclaration {
-    pub kind: SourceKindId,
-    pub settings: Vec<u8>,
-    pub credential: CredentialRef,
-    #[serde(default)]
-    pub decode_env: DecodeEnvironment,
-    #[serde(default = "default_source_mapper")]
-    pub mapper: MapperSpec,
-    #[serde(default)]
-    pub refusal_policy: RefusalPolicy,
-}
-
-fn default_source_mapper() -> MapperSpec {
-    MapperSpec::mirror(Vec::new())
 }
 
 /// A boxed future of a port's answer.
@@ -121,50 +102,12 @@ impl ChildWindow {
     }
 }
 
-/// The answer to a restore-points request (O7, SPEC §5.9): how far back an as-of read reaches, and the system times
-/// a fork or restore can land on now, reported apart.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RestorePoints {
-    pub readable_floor: ReadableFloor,
-    pub restorable: RestorableRange,
-}
-
-/// The marker a restore leaves for every change feed that crosses it (the adapter's `ChangesRestored`, from the fold's
-/// `rtdb_fold_persisted::history::Restore`): `cap`, the last commit position visible after the restore; `at`, the position
-/// of the restore's own record; and the system time of the batch at `cap`, when storage reports it.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RestoreMark {
-    pub cap: u64,
-    pub at: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cap_time_micros: Option<i64>,
-}
 
 pub enum RestoreCheck {
     AtHead,
     Rewind,
 }
 
-/// Storage's `history_floor()` and the history window in effect.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReadableFloor {
-    /// The earliest system time an as-of read reaches, UTC microseconds.
-    pub system_time_micros: i64,
-    /// The history window the database keeps, in seconds.
-    pub history_window_secs: u64,
-}
-
-/// Storage's `restorable_range()`: every system time from `from_micros` through `through_micros` (UTC microseconds,
-/// inclusive) is restorable.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RestorableRange {
-    pub from_micros: i64,
-    pub through_micros: i64,
-}
 
 pub struct PreparedPark<'a> {
     pub owed: Vec<Owed>,

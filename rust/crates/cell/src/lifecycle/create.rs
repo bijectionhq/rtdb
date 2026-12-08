@@ -7,7 +7,7 @@ use rtdb_log::{log_error, write_error};
 use rtdb_format::census::CensusRegister;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use crate::seam::SourceDeclaration;
+use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::decide::{self, CLAIMED_ID_TAKEN, Outcome, Unbound, claim_refused, create_window, unended};
 use crate::timers::disposal_marker;
 

@@ -8,7 +8,8 @@ use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::{self, Outcome, Place};
-use crate::seam::{ChildWindow, ForkAt, RestoreCheck, RestoreMark};
+use crate::seam::{ChildWindow, ForkAt, RestoreCheck};
+use crate::lifecycle::restore_points::RestoreMark;
 use crate::wire::{RestoreReceipt, RestoredCut, ServingScope};
 
 use super::{CellLifecycle, checked};

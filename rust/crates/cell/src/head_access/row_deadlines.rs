@@ -6,7 +6,7 @@ use crate::records::WriterAdmission;
 use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use crate::seam::RestoreMark;
+use crate::lifecycle::restore_points::RestoreMark;
 
 use super::*;
 

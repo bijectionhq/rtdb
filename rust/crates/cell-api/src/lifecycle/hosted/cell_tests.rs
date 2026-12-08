@@ -21,7 +21,7 @@ use rtdb_cell::records::{DatabaseClass, LossRecord, LossStage, NamedRecord, Surv
 use rtdb_cell::records::NameRecord;
 use logkeeper_contract::{EndCause, Head, KeyDigest};
 
-use rtdb_cell::seam::SourceDeclaration;
+use rtdb_cell::lifecycle::source_declaration::SourceDeclaration;
 use rtdb_testkit::cell::{self, AppliedSourceCommand, BoundSource, FakeStorage, Node, SharedLog, UNREGISTERED_SOURCE_KIND, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
 use rtdb_cell::routing::{CellRouter, RouteControl as Control, writer_key_hex};
 use rtdb_cell::seam::Fut;

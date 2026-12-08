@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, DatabaseClass, Db, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource, serve::{Birth, Command, CutRefusal, Order, Outcome, ParentCut, Request as CellRequest, Scope, ServingResult, SourceBinding}};
-use rtdb_cell::seam::SourceDeclaration;
+use rtdb_cell::lifecycle::source_declaration::SourceDeclaration;
 use rtdb_cell::wire::{ServingScope, SuspensionRefusal, TerminalAnswer};
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_value::error::{Anomaly, Result};
