@@ -157,7 +157,7 @@ fn summary_bytes(count: usize) -> Result<usize> {
 /// A loaded page's rows.
 /// `Absent` is a file page whose key is lost and which the read law explains: it holds no row.
 enum ActiveRows { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File(Arc<IndexBatch>), Absent }
-struct LoadedPage { rows: ActiveRows, deferred: bool, _reservation: Arc<MemoryReservation> }
+struct LoadedPage { rows: ActiveRows, _reservation: Arc<MemoryReservation> }
 impl ActiveRows {
     fn len(&self) -> usize { match self { Self::Live { rows, .. } => rows.located.len(), Self::File(batch) => batch.len(), Self::Absent => 0 } }
     fn is_empty(&self) -> bool { self.len() == 0 }
@@ -219,28 +219,18 @@ pub struct ResolvedScanTask {
     pub selected: Vec<usize>,
     pub groups: Vec<Vec<ResolvedRow<(u32, u32)>>>,
     pub batches: Vec<Arc<IndexBatch>>,
-    file_pages: Vec<Option<ScanFilePage>>,
     reservation: Arc<MemoryReservation>,
     _group_reservations: Vec<Arc<MemoryReservation>>,
-}
-
-#[derive(Clone, Copy)]
-struct ScanFilePage {
-    file: usize,
-    page: usize,
-    deferred: bool,
 }
 
 struct FilteredScan<F> {
     filter: Arc<F>,
     pending: Option<(ResolvedScanTask, usize)>,
-    projection_samples: u8,
-    output_reads: u8,
 }
 
 impl<F: PartitionFilter> FilteredScan<F> {
     fn new(filter: Arc<F>) -> Self {
-        Self { filter, pending: None, projection_samples: 0, output_reads: 0 }
+        Self { filter, pending: None }
     }
 
     async fn next_batch<W: ScanEvaluator<Filter = F>>(&mut self, scan: &mut PartitionScan<W>) -> Result<Option<rtdb_columnar::ColumnBatch>> {
@@ -249,8 +239,7 @@ impl<F: PartitionFilter> FilteredScan<F> {
             let (mut task, mut group) = match self.pending.take() {
                 Some(pending) => pending,
                 None => {
-                    let project_first = self.projection_samples < 4 || self.output_reads < 3;
-                    let Some(task) = scan.next_resolved_task(project_first.then_some(self.filter.schema())).await? else { return Ok(None); };
+                    let Some(task) = scan.next_resolved_task().await? else { return Ok(None); };
                     (task, 0)
                 }
             };
@@ -264,12 +253,6 @@ impl<F: PartitionFilter> FilteredScan<F> {
                 let selection = scan.read.evaluator.select_filter(filter, &input).await?;
                 selection.validate_len(rows.len())?;
                 scan.read.evaluator.check_cancelled()?;
-                if self.projection_samples < 4 && rows.iter().any(|row| {
-                    task.file_pages.get(row.source.0 as usize).and_then(|page| *page).is_some_and(|page| page.deferred)
-                }) {
-                    self.projection_samples += 1;
-                    self.output_reads += u8::from(!selection.is_empty());
-                }
                 if selection.is_empty() { continue; }
                 let predicate_page = if selection.is_all() {
                     Some(input)
@@ -284,7 +267,6 @@ impl<F: PartitionFilter> FilteredScan<F> {
                     None
                 };
                 drop(selection);
-                scan.materialize_output(&rows, &mut task).await?;
                 let output = scan.gather_group(&rows, &task.batches, true,
                     predicate_page.as_ref().map(|input| (filter.schema(), input))).await?;
                 self.pending = Some((task, group));
@@ -602,7 +584,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
         let PageSource::File { file, .. } = self.pages.entries[selected[0]].source else { return Ok(None) };
         let data = &mut self.files.entries[file];
-        let columns = scan_put_columns(&self.read.scan, self.visibility.label_column());
         let mut candidates = [0; SCAN_BATCH_PAGES];
         let mut count = 0;
         for &index in selected.iter().take(SCAN_BATCH_PAGES) {
@@ -613,7 +594,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             candidates[count] = page;
             count += 1;
         }
-        data.read_grouped(&candidates[..count], &columns, self.read.evaluator.memory()).await
+        data.read_grouped(&candidates[..count], self.read.evaluator.memory()).await
     }
 
     fn scan_ahead(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<RangeReadBatch>> {
@@ -624,7 +605,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
         let PageSource::File { file, page, .. } = self.pages.entries[index].source else { return Ok(None); };
         let data = &self.files.entries[file];
-        let columns = scan_put_columns(&self.read.scan, self.visibility.label_column());
         let memory = self.read.evaluator.memory();
         let is_loaded = |index, _page| self.loaded.contains_key(&index);
         let tasks = &mut self.tasks;
@@ -642,12 +622,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             }
             Some(page)
         });
-        data.read_ahead(page, &mut candidates, &columns, SCAN_LOOK_AHEAD_TASKS + 1, memory)
+        data.read_ahead(&mut candidates, SCAN_LOOK_AHEAD_TASKS + 1, memory)
     }
 
     /// Loads page `index`; a file page whose key is lost reads as absent where the read law explains it.
-    pub async fn load(&mut self, index: usize, wire: Option<CacheLease>, filter: Option<&Schema>) -> Result<()> {
-        match self.load_page(index, wire, filter).await {
+    pub async fn load(&mut self, index: usize, wire: Option<CacheLease>) -> Result<()> {
+        match self.load_page(index, wire).await {
             Err(error) if error.code == rtdb_fold_persisted::history::UNIT_UNREADABLE => {
                 let page = &self.pages.entries[index];
                 let PageSource::File { .. } = page.source else { return Err(error) };
@@ -659,31 +639,27 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 };
                 rtdb_fold_persisted::read::explain_missing_page_remasked(&self.read.snapshot, &self.read.scan.table.name.table, &missing).await?;
                 let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
-                self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, deferred: false, _reservation: reservation });
+                self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, _reservation: reservation });
                 Ok(())
             }
             loaded => loaded,
         }
     }
 
-    async fn load_page(&mut self, index: usize, wire: Option<CacheLease>, filter: Option<&Schema>) -> Result<()> {
+    async fn load_page(&mut self, index: usize, wire: Option<CacheLease>) -> Result<()> {
         self.read.evaluator.check_cancelled()?;
         if self.loaded.contains_key(&index) { return Ok(()); }
         let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
         let page = &self.pages.entries[index];
-        let mut deferred = false;
         let rows = match &page.source {
             PageSource::Live { table, rows } => ActiveRows::Live { table: Arc::clone(table), rows: Arc::clone(rows) },
             PageSource::File { file, page: page_index, .. } => {
                 let context = &self.read.evaluator;
                 let scan = &self.read.scan;
                 let columns = scan_put_columns(scan, self.visibility.label_column());
-                let filter = filter.filter(|_| !self.visibility.is_governed());
-                let decoded = self.files.entries[*file].decode(RangePageRead {
-                    page: *page_index, columns, filter, wire, memory: context.memory(),
+                let batch = self.files.entries[*file].decode(RangePageRead {
+                    page: *page_index, columns, wire, memory: context.memory(),
                 }).await?;
-                let batch = decoded.rows;
-                deferred = decoded.deferred;
                 if self.observation.observes_projection() {
                     let mut delta = ScanCounts::default();
                     delta.record_decoded(batch.arrow());
@@ -699,7 +675,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
         // A live page is a slice of this process's own trie, ordered as it was built; a file page is checked when first decoded.
         if let ActiveRows::File(batch) = &rows { check_page_order(batch, page.lower, page.upper)?; }
-        self.loaded.insert(index,LoadedPage { rows, deferred, _reservation: reservation });
+        self.loaded.insert(index,LoadedPage { rows, _reservation: reservation });
         Ok(())
     }
     pub async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
@@ -712,7 +688,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             self.read.evaluator.check_cancelled()?;
             if let Some(page) = self.output.pop_front() { return Ok(Some(page)); }
             self.output_reservation = None;
-            let Some(task) = self.next_resolved_task(None).await? else { return Ok(None); };
+            let Some(task) = self.next_resolved_task().await? else { return Ok(None); };
             self.buffer_task(task).await?;
         }
     }
@@ -732,7 +708,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if !selected.iter().any(|&index| page_time(index).is_some_and(|summary| summary.max_system_from < newest)) {
             return Ok(());
         }
-        self.load(index, None, None).await?;
+        self.load(index, None).await?;
         let rows = &self.loaded[&index].rows;
         let row = rows.seek(0, |header| header.iid < iid || (header.iid == iid && header.system_from > system_lower))?;
         if row == rows.len() { return Ok(()); }
@@ -745,19 +721,19 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(())
     }
 
-    pub async fn next_resolved_task(&mut self, filter: Option<&Schema>) -> Result<Option<ResolvedScanTask>> {
+    pub async fn next_resolved_task(&mut self) -> Result<Option<ResolvedScanTask>> {
         if !self.initialized { self.initialize().await?; }
         loop {
             self.read.evaluator.check_cancelled()?;
             let task = self.tasks.as_mut().map(ScanTaskPlan::next).transpose()?.flatten();
             let Some(task) = task else { self.read_ahead = None; self.loaded.clear(); return Ok(None); };
             if self.path_matches(task.range.lower, task.range.upper) {
-                return self.resolve_task(task, filter).await.map(Some);
+                return self.resolve_task(task).await.map(Some);
             }
         }
     }
 
-    async fn resolve_task(&mut self, task: ScanTask, filter: Option<&Schema>) -> Result<ResolvedScanTask> {
+    async fn resolve_task(&mut self, task: ScanTask) -> Result<ResolvedScanTask> {
         let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<rtdb_columnar::ColumnBatch>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid("scan-task-size","Scan task scratch exceeds addressable memory"))?;
         let reservation = self.read.evaluator.memory().reserve(bound)?;
         let entries = &self.pages.entries;
@@ -774,13 +750,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             ..ScanCounts::default()
         });
         selected.sort_by_key(|index| (matches!(self.pages.entries[*index].source,PageSource::Live { .. }),self.pages.entries[*index].priority,*index));
-        let filter = filter.filter(|_| selected.iter().any(|index| {
-            let PageSource::File { file, page, .. } = self.pages.entries[*index].source else { return false; };
-            let data = &self.files.entries[file];
-            data.can_read_projected(page)
-        }));
-        let track_file_pages = filter.is_some()
-            || selected.iter().any(|index| self.loaded.get(index).is_some_and(|page| page.deferred));
         // The task's rows the scan is confined to; `path_matches` admitted the task, so the two ranges share an IID.
         let (range_lower, range_upper) = match self.read.confined {
             Some((first, last)) => (task.range.lower.max(first), task.range.upper.min(last)),
@@ -791,7 +760,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let mut heads = BinaryHeap::with_capacity(selected.len());
         let ahead = self.read_ahead.take();
         let mut batch = match selected.as_slice() {
-            _ if filter.is_some() => None,
             [index] => match ahead {
                 Some(ahead) if ahead.next_index == *index => Some(ahead.batch),
                 _ => self.scan_ahead(*index, pruning)?,
@@ -816,7 +784,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 },
                 None => None,
             };
-            self.load(index, wire, filter).await?;
+            self.load(index, wire).await?;
             let rows = &self.loaded[&index].rows;
             if !rows.is_empty() {
                 self.read_any_rows = true;
@@ -853,7 +821,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }).collect();
         // Resolved rows name their batch by its place here, so a row costs no handle on its batch.
         let mut batches: Vec<Arc<IndexBatch>> = Vec::new();
-        let mut file_pages = Vec::new();
         let mut handles: Vec<Vec<u32>> = vec![Vec::new(); active.len()];
         let mut join_iids = if self.candidate_iids.is_none() && self.read.scan.access.points().is_none() {
             self.read.pushdowns.as_ref().and_then(|filters| {
@@ -911,15 +878,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             if page.len() <= slot { page.resize(slot + 1, u32::MAX); }
             if page[slot] == u32::MAX {
                 batches.push(Arc::clone(batch));
-                if track_file_pages {
-                    let file = match self.pages.entries[selected[head.active]].source {
-                        PageSource::File { file, page, .. } => Some(ScanFilePage {
-                            file, page, deferred: self.loaded[&selected[head.active]].deferred,
-                        }),
-                        PageSource::Live { .. } => None,
-                    };
-                    file_pages.push(file);
-                }
                 page[slot] = u32::try_from(batches.len() - 1).map_err(|_| invalid("scan-row-size", "A task reads more batches than u32 names"))?;
             }
             let source = (page[slot], row);
@@ -965,7 +923,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
         // A page is kept for the tasks still to come that read it: those above this one.
         self.loaded.retain(|index,_| self.pages.entries[*index].upper > task.range.upper);
-        Ok(ResolvedScanTask { selected, groups, batches, file_pages, reservation, _group_reservations: group_reservations })
+        Ok(ResolvedScanTask { selected, groups, batches, reservation, _group_reservations: group_reservations })
     }
 
     async fn buffer_task(&mut self, task: ResolvedScanTask) -> Result<()> {
@@ -975,33 +933,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             self.output.push_back(output);
         }
         self.output_reservation = Some(reservation);
-        Ok(())
-    }
-
-    async fn materialize_output(&mut self, rows: &[ResolvedRow<(u32, u32)>], task: &mut ResolvedScanTask) -> Result<()> {
-        let memory = self.read.evaluator.memory();
-        for row in rows {
-            let index = row.source.0 as usize;
-            let Some(Some(source)) = task.file_pages.get_mut(index) else { continue; };
-            if !source.deferred { continue; }
-            let data = &mut self.files.entries[source.file];
-            let columns = scan_put_columns(&self.read.scan, self.visibility.label_column());
-            let decoded = data.decode(RangePageRead { page: source.page, columns, filter: None, wire: None, memory }).await?;
-            let batch = decoded.rows;
-            let charge = decoded.reservation;
-            let original = &task.batches[index];
-            if batch.len() != original.len() {
-                return Err(invalid("page-projection", "The projected row ordinals differ from the source run"));
-            }
-            for row in 0..batch.len() {
-                if batch.header(row)? != original.header(row)? {
-                    return Err(invalid("page-projection", "The projected row ordinals differ from the source run"));
-                }
-            }
-            if let Some(charge) = charge { task._group_reservations.push(charge); }
-            task.batches[index] = batch;
-            source.deferred = false;
-        }
         Ok(())
     }
 

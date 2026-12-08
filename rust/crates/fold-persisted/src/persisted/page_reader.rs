@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
 use arrow_buffer::Buffer;
 use bytes::Bytes;
-use rtdb_columnar::{FundedAllocation, FundedBatch, FundedColumn, from_field};
+use rtdb_columnar::{FundedBatch, FundedColumn, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{batch::EventBatch, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, metadata::{MetadataFile, MetadataNode, OpenedPointDirectory}, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
 use rtdb_columnar::object_keys::TableSlug;
@@ -202,11 +202,6 @@ impl PageReader {
         let opened = self.opened.as_ref().expect("the data file is open");
         let reader = &opened.layout.decoder;
         let selected = put_columns();
-        if wire.is_none() && let Some(projection) = reader.narrow_put_projection(&selected)
-            && let Some((batch, charged)) = self.project_scan_ranges(page, projection, memory).await?
-        {
-            return IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory);
-        }
         let wire = match wire {
             Some(wire) => {
                 opened.layout.verify_page(page, &wire)?;
@@ -226,66 +221,6 @@ impl PageReader {
             (reader.decode_page(page, page_buffer(wire))?, charged)
         };
         IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)
-    }
-
-    pub async fn project_scan_ranges(
-        &self, page: usize, projection: PageProjection<'_>, memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<(arrow_array::RecordBatch, Arc<MemoryReservation>)>> {
-        let opened = self.opened.as_ref().expect("the data file is open");
-        let Some(alignment) = self.projectable_alignment(page) else { return Ok(None); };
-        let reader = &opened.layout.decoder;
-        let page_range = reader.page_range(page)?;
-        let metadata_range = reader.page_metadata_range(page)?;
-        let metadata = self.read_range(metadata_range.clone(), memory).await?;
-        let Some(plan) = reader.plan_projected_page(page, metadata.as_slice(), projection, memory)? else { return Ok(None); };
-        let ranges = plan.ranges().cloned().collect::<Vec<_>>();
-        let mut groups = Vec::<(std::ops::Range<u64>, std::ops::Range<usize>)>::new();
-        for (index, range) in ranges.iter().enumerate() {
-            if let Some((span, members)) = groups.last_mut()
-                && span.end.div_ceil(alignment) >= range.start / alignment
-                && span.start <= range.start
-            {
-                span.end = span.end.max(range.end);
-                members.end = index + 1;
-            } else {
-                groups.push((range.clone(), index..index + 1));
-            }
-        }
-        let frames = |range: &std::ops::Range<u64>| range.end.div_ceil(alignment) - range.start / alignment;
-        let estimated = frames(&metadata_range) + groups.iter().map(|(range, _)| frames(range) + 1).sum::<u64>();
-        if estimated >= frames(&page_range) { return Ok(None); }
-        let Some(body_charge) = memory.try_reserve(plan.body_length()) else { return Ok(None); };
-        let mut body = vec![0; plan.body_length()];
-        for (range, members) in groups {
-            let bytes = self.read_range(range.clone(), memory).await?;
-            for index in members {
-                let selected = &ranges[index];
-                let start = usize::try_from(selected.start - range.start).map_err(|error| invalid("page-range", error))?;
-                let end = usize::try_from(selected.end - range.start).map_err(|error| invalid("page-range", error))?;
-                let buffer = bytes.as_slice().get(start..end).ok_or_else(|| invalid("page-range", "Projected range is short"))?;
-                plan.copy_range(index, buffer, &mut body)?;
-            }
-        }
-        let (body, _body_owner) = FundedAllocation::adopt_buffer(&Buffer::from_vec(body), body_charge, None);
-        let Some((batch, charge)) = plan.decode(body, memory)? else { return Ok(None); };
-        let arrays = batch.columns().iter().map(|array| {
-            Ok(Arc::clone(FundedColumn::admit_transport(Arc::clone(array), Arc::clone(&charge), None)?.array()))
-        }).collect::<Result<Vec<_>>>()?;
-        let batch = arrow_array::RecordBatch::try_new(batch.schema(), arrays).map_err(|error| invalid("page-size", error))?;
-        Ok(Some((batch, charge)))
-    }
-
-    pub fn projectable_alignment(&self, page: usize) -> Option<u64> {
-        let alignment = self.storage.object_store().authenticated_scan_alignment(&self.key)?;
-        let range = self.opened.as_ref()?.layout.decoder.page_range(page).ok()?;
-        (range.end - range.start >= 4 * alignment).then_some(alignment)
-    }
-
-    pub fn prefers_projected_ranges(&self, page: usize, columns: &[String]) -> bool {
-        self.projectable_alignment(page).is_some()
-            && self.opened.as_ref().is_some_and(|opened| {
-                opened.layout.decoder.narrow_put_projection(columns).is_some()
-            })
     }
 
     pub async fn decode_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
@@ -673,17 +608,7 @@ pub async fn trie_events_in(
     let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
     for page in pages.into_keys() {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
-        // Range nominations need an identity column, so read its authenticated
-        // buffers directly when the page projection can avoid whole frames.
-        let (batch, _charge) = if let Some(columns) = put_columns
-            && file.prefers_projected_ranges(page, columns)
-            && let Some(decoded) = file.project_scan_ranges(page, PageProjection::PutColumns(columns), memory).await?
-        {
-            file.storage.record_batch_requested();
-            decoded
-        } else {
-            file.decode_event_page(page, memory, projection, true).await?
-        };
+        let (batch, _charge) = file.decode_event_page(page, memory, projection, true).await?;
         let events = EventBatch::new(batch)?;
         let iids = events.iids()?;
         for row in 0..events.len() {

@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
-use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::ipc::PageProjection;
 use rtdb_fold_persisted::live::IndexBatch;
-use rtdb_query_scan::{DecodedRangePage, MAX_SCAN_BATCH_BYTES, RangeFile, RangePageRead, RangeReadBatch};
+use rtdb_query_scan::{MAX_SCAN_BATCH_BYTES, RangeFile, RangePageRead, RangeReadBatch};
 use rtdb_store::FrameRange;
 use {rtdb_value::error::Result, rtdb_blob::{key::ObjectKey}, rtdb_store::{self as store}};
 
@@ -15,14 +13,12 @@ pub(super) struct PrimaryRangeFile(pub(super) PageReader);
 #[async_trait::async_trait]
 impl RangeFile for PrimaryRangeFile {
     fn key(&self) -> &ObjectKey { self.0.key() }
-    fn can_read_projected(&self, page: usize) -> bool { self.0.projectable_alignment(page).is_some() }
 
     async fn read_grouped(
-        &mut self, pages: &[usize], columns: &[String], memory: &Arc<MemoryBudget>,
+        &mut self, pages: &[usize], memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>> {
         if pages.len() < 2 { return Ok(None); }
         self.0.open(memory).await?;
-        if self.0.prefers_projected_ranges(pages[0], columns) { return Ok(None); }
         let opened = self.0.opened().expect("the data file is open");
         let directory = opened.layout.directory.as_ref();
         let mut ranges = Vec::with_capacity(pages.len());
@@ -53,10 +49,9 @@ impl RangeFile for PrimaryRangeFile {
     }
 
     fn read_ahead(
-        &self, first: usize, pages: &mut dyn Iterator<Item = usize>, columns: &[String],
+        &self, pages: &mut dyn Iterator<Item = usize>,
         max_pages: usize, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>> {
-        if self.0.prefers_projected_ranges(first, columns) { return Ok(None); }
         let Some(opened) = self.0.opened() else { return Ok(None); };
         let Some(directory) = &opened.layout.directory else { return Ok(None); };
         if !self.0.storage().object_store().keeps_scan_ranges(self.0.key()) { return Ok(None); }
@@ -85,24 +80,8 @@ impl RangeFile for PrimaryRangeFile {
         }
     }
 
-    async fn decode(&mut self, read: RangePageRead<'_>) -> Result<DecodedRangePage> {
-        let RangePageRead { page, columns, filter, wire, memory } = read;
-        if let Some(filter) = filter.filter(|_| wire.is_none())
-            && self.0.storage().object_store().authenticated_scan_alignment(self.0.key()).is_some()
-        {
-            let inputs = filter.fields().iter().map(|field| field.name.clone()).collect::<Vec<_>>();
-            if columns.iter().any(|column| !inputs.contains(column)) {
-                self.0.open(memory).await?;
-                if self.0.prefers_projected_ranges(page, &inputs)
-                    && let Some((batch, charged)) = self.0.project_scan_ranges(page, PageProjection::PutColumns(&inputs), memory).await?
-                {
-                    self.0.storage().record_batch_requested();
-                    let rows = IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)?;
-                    return Ok(DecodedRangePage { rows, deferred: true });
-                }
-            }
-        }
-        let rows = self.0.decode_scan_page(page, memory, wire, || columns).await?;
-        Ok(DecodedRangePage { rows, deferred: false })
+    async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {
+        let RangePageRead { page, columns, wire, memory } = read;
+        self.0.decode_scan_page(page, memory, wire, || columns).await
     }
 }

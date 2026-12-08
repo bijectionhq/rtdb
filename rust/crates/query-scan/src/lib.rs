@@ -19,7 +19,7 @@ pub use source::{POINT_READ_AHEAD_WORKSPACE, PointEvent, PointPages, PointRead, 
 pub use fragment::{FragmentDepth, FragmentDispatch, FragmentOrigin, FragmentReply, ScanFragment, ScanFragmenter, TriePrefix, evaluate_fragment_batches};
 
 mod range_source;
-pub use range_source::{DecodedRangePage, MAX_SCAN_BATCH_BYTES, OpenedRange, RangeFile, RangeMetadata, RangePageRead, RangeReadBatch};
+pub use range_source::{MAX_SCAN_BATCH_BYTES, OpenedRange, RangeFile, RangeMetadata, RangePageRead, RangeReadBatch};
 
 mod iid_path;
 pub use iid_path::file_iid_range;

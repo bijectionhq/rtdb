@@ -2983,7 +2983,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let partition = cursor.front_partition_mut().unwrap();
             partition.initialize().await.unwrap();
             assert_eq!(partition.pages().len(), 1);
-            partition.load(0, None, None).await.unwrap();
+            partition.load(0, None).await.unwrap();
             let limit = root.limit_bytes();
             let pressure = root.reserve(limit - root.used_bytes() - charged - requested + 1).unwrap();
             let retained = root.used_bytes() + charged;
