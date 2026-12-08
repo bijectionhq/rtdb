@@ -1594,7 +1594,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §3/§11 F1: home's bounded group commit and an adapter submission's own append
 
-- status: todo
+- status: claimed RT-C 2026-12-08 05:06
 - files: `rust/crates/writer/src/multi/shard/home.rs` (`take_group`, `Home::lead`, `Home::append_group`), `rust/crates/writer/src/multi/shard/writer.rs` (`ShardWriter::attempt`), `rust/crates/writer/src/multi/shard/writer/entry.rs` (`ShardRequest::alone`), `rust/crates/tx/src/replay.rs` (`StreamIndexes::lsn`), `rust/crates/writer/src/multi/cut_evidence.rs` (`WriteView::cut_lsn`).
 - obligation: (a) every group home appends is a prefix of its queue in arrival order, nonempty, of at most 64 frames unless its one batch is larger; (b) a batch with `alone` is the only batch of its group, so the append holding an adapter submission's frame ends at it and holds nothing else; (c) since each stream has at most one submission in flight, splitting the queue into groups keeps every stream's versions strictly increasing in log order (V1); (d) on a multiplexed log `cut_lsn(v)` is the log position of the unique frame at version `v`, so the Exact seal is the seal of the append holding that frame.
 - maps-to: SHARD-v1 §3 step 4 (home appends in arrival order), §11 F1 (seals by log position), V1; today's group commit `CAPACITY` and adapter submit as its own append.
