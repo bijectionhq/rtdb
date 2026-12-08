@@ -1513,7 +1513,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §9: the park hand-back resumes today's writer as stream 0 at the last frame's offset
 
-- status: todo
+- status: claimed RT-C 2026-12-08 04:48
 - files: `rust/crates/tx/src/replay.rs` (`Committed::read_stream`, the multiplexed home-scope branch setting `stream`).
 - obligation: after a home-scope replay of a multiplexed log applies its frame at `lsn`, `stream = aligned(d)` with `d = max_v − lsn`, `max_v` the highest version any stream holds (0 floor by saturation). Hence (a) the single-stream writer installed on that state (`Sequencer::home(epoch, stream.version(head))`) grants `max_v + 1` at `head + 1`, above every version of every stream (V1), and encodes it as stream 0, ordinal 0, offset `d` (`FrameCoordinates::aligned`); (b) each later frame it appends keeps `d`, so `stream` is the aligned map a non-multiplexed replay over a root of that writer (`FrameCoordinates::aligned_at`) fixes; (c) a non-multiplexed replay (N = 1) never reaches this branch, so its `stream` is unchanged. The multi-replay shell's mount on `read_stream` must re-read this branch.
 - maps-to: SHARD-v1 §9 (park: the log goes back to today's writer), §11 F2 (aligned mode), V1.
