@@ -40,8 +40,8 @@ use super::lane::{Job, Lane, Queue, Reply, Routes};
 use super::runtime::ShardFactory;
 use super::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, Merged, OwnLogPort, SHARD_UNSUPPORTED, SegmentHomeLog, ShardDatabases, ShardFlush,
-    ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, TOPOLOGY_INVALID, UnpublishedGate, adopt, adopt_own, child_catalog,
-    dispose_prepared, fail_over, fail_over_own, merge_for_park, merge_into_home, merge_own_into_home, move_to_own, restore, roots_for_fork, split,
+    ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, TOPOLOGY_INVALID, UnpublishedGate, adopt_own, child_catalog,
+    dispose_prepared, fail_over_own, merge_for_park, merge_own_into_home, restore, roots_for_fork, split,
     tail_across,
 };
 
@@ -89,8 +89,8 @@ pub struct Sharded {
     policy: Option<Box<dyn PlacementPolicy>>,
     memory: Arc<MemoryBudget>,
     limits: Limits,
-    /// Stage 2, once the database opted in ([`Sharded::opt_into_stage_2`]): where its shards' own databases are created.
-    own: Option<Arc<dyn ShardDatabases>>,
+    /// Where its shards' own databases are created: every shard, home included, owns a Logkeeper database (SHARD-v2 §2).
+    own: Arc<dyn ShardDatabases>,
     /// Each shard whose stream lives in its own database: its port. The shard's `U` account of its own log is in
     /// `gates`.
     own_ports: BTreeMap<ShardId, Arc<OwnLogPort>>,
@@ -227,50 +227,17 @@ impl Sharded {
         })
     }
 
-    /// Opts this database into stage 2 (SHARD-v1 §9 "Moving a shard to stage 2"): its shards' own databases are created
-    /// in `databases`. Nothing moves by itself: a shard moves by [`Sharded::move_to_own`] or is split off into its own
-    /// database by [`Sharded::split_to_own`]. A database that never opts in stays in stage 1, and N = 1 builds no
-    /// runtime at all.
-    pub fn opt_into_stage_2(&mut self, databases: Arc<dyn ShardDatabases>) { self.own = Some(databases); }
-
-    fn own_databases(&self) -> Result<Arc<dyn ShardDatabases>> {
-        self.own.clone().ok_or_else(|| Anomaly::unsupported(SHARD_UNSUPPORTED, "The database has not opted into stage 2"))
-    }
-
-    /// The port of `shard`, whose stream lives in its own database; `None` in stage 1.
+    /// The port of `shard`, whose stream lives in its own database; `None` for home, whose stream is its own database's log.
     pub fn own_port(&self, shard: ShardId) -> Option<Arc<OwnLogPort>> { self.own_ports.get(&shard).map(Arc::clone) }
 
-    /// Moves `shard`'s stream into a new database of its own (SHARD-v1 §9 "Moving a shard to stage 2", [`move_to_own`])
-    /// over the writers at rest, and reopens its writer on the port that appends there, from the state it had committed.
-    /// Answers the new database.
-    pub async fn move_to_own(&mut self, shard: ShardId) -> Result<uuid::Uuid> {
-        if shard == ShardId::HOME {
-            return Err(invalid("Home's stream is its own database's log"));
-        }
-        let databases = self.own_databases()?;
-        self.rest().await?;
-        if !self.writers.contains_key(&shard) {
-            return Err(invalid("No writer of that shard runs here"));
-        }
-        let database = uuid::Uuid::new_v4();
-        let port = Arc::new(move_to_own(&self.home, shard, databases, database).await?);
-        let old = self.writers.remove(&shard).ok_or_else(|| invalid("No writer of that shard runs here"))?;
-        let (epoch, globals_through) = (old.epoch(), old.globals_through());
-        let parts = self.own_parts(shard, epoch, old.end(), globals_through, &port)?;
-        let writer = ShardWriter::open(parts).await?;
-        self.writers.insert(shard, writer);
-        self.own_ports.insert(shard, port);
-        Ok(database)
-    }
-
-    /// Splits `places`, which `giver` owns, off to the new shard `receiver` in a database of its own (SHARD-v1 §9, stage
-    /// 2): the giver flushes, home appends `Prepare`, creates the receiver's database born empty and names it in
+    /// Splits `places`, which `giver` owns, off to the new shard `receiver`, which gets a database of its own (SHARD-v2 §2,
+    /// SHARD-v1 §9): the giver flushes, home appends `Prepare`, creates the receiver's database born empty and names it in
     /// `Stream` (step 1), then appends the `Place`; the receiver is built over the giver's state at its root, adopts
     /// the giver's tail through the `Place` into its own log as a copied `Adopted` of at most `U` bytes ([`adopt_own`]),
-    /// and flushes; the giver flushes again, and home publishes the root of roots listing both. Answers the handoff
-    /// and the receiver's database.
-    pub async fn split_to_own(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<(Handoff, uuid::Uuid)> {
-        let databases = self.own_databases()?;
+    /// and flushes; the giver flushes again, and home publishes the root of roots listing both. Answers the handoff;
+    /// the receiver's database is its port's ([`Sharded::own_port`]).
+    pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
+        let databases = Arc::clone(&self.own);
         self.rest().await?;
         if receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() || self.writers.contains_key(&receiver) {
             return Err(invalid("A split gives places to a configured shard that runs no writer yet"));
@@ -306,7 +273,7 @@ impl Sharded {
             self.flush_shard(giver).await?;
         }
         self.publish().await?;
-        Ok((handoff, database))
+        Ok(handoff)
     }
 
     /// Routes `request` by its anchor place (SHARD-v1 §3 step 1) to the queue of the writer that owns it, home's for
@@ -443,7 +410,7 @@ impl Sharded {
     /// nothing. A trim that fails drops nothing and fails nothing: the next root of roots tries again, as today's flush
     /// retries a drop.
     async fn trim_own(&mut self) {
-        let Some(databases) = self.own.clone() else { return };
+        let databases = Arc::clone(&self.own);
         let placement = self.home.placement();
         let due: Vec<(ShardId, uuid::Uuid, ShardRoot)> = self.own_ports.iter().filter_map(|(shard, port)| {
             let (root, stream) = (self.roots.get(shard)?, placement.stream_of(*shard)?);
@@ -473,41 +440,6 @@ impl Sharded {
         self.publish().await
     }
 
-    /// Splits `places`, which `giver` owns, off to the new shard `receiver` (SHARD-v1 §9): the giver flushes, so the
-    /// receiver opens from its root, home appends the `Place`, the receiver is built over the giver's state at that
-    /// root under its own catalog id and the moved places, adopts the giver's tail through the `Place`, and flushes;
-    /// the giver flushes again so its root names the places it kept, and home publishes the root of roots listing both.
-    ///
-    /// The receiver's catalog takes over every file of the giver's, as a fork's does: the moved places' rows are among
-    /// them, and its reads never reach the others, which it does not own.
-    pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
-        self.rest().await?;
-        if receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() || self.writers.contains_key(&receiver) {
-            return Err(invalid("A split gives places to a configured shard that runs no writer yet"));
-        }
-        let frontier = if giver == ShardId::HOME { self.publish().await?.frontier } else { self.flush_shard(giver).await?.frontier };
-        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
-        let base = giving.head().clone();
-        let handoff = split(&self.home, giving, receiver, places.clone()).await?;
-        let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
-        let base = base.census_for_split_receiver(|place| ranges.iter().any(|range| range.holds(place)))?;
-        let catalog = base.catalog().with_catalog_id(catalog_id(self.database, receiver))
-            .with_places(Some(places))?
-            .with_shard_roots(Vec::new())?;
-        let base = base.with_catalog(Arc::new(catalog));
-        let durable = TransactState::new(base, Arc::clone(&self.memory));
-        let mut writer = ShardWriter::new(self.parts(receiver, handoff.epoch, durable, frontier)?)?;
-        adopt(&self.home, self.log.as_ref(), &handoff, &mut writer, frontier).await?;
-        self.writers.insert(receiver, writer);
-        self.born.insert(receiver, handoff.place);
-        self.flush_shard(receiver).await?;
-        if giver != ShardId::HOME {
-            self.flush_shard(giver).await?;
-        }
-        self.publish().await?;
-        Ok(handoff)
-    }
-
     /// Merges `shard` into home (SHARD-v1 §8) and publishes the root of roots without it. A merge refused partway ends
     /// the giver's writer here; its places' committed frames stay in home's log, and a failover reopens it.
     pub async fn merge(&mut self, shard: ShardId) -> Result<Merged> {
@@ -521,49 +453,25 @@ impl Sharded {
         self.gates().remove(&shard);
         self.trimmed.remove(&shard);
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let merged = match self.own_ports.remove(&shard) {
-            // Stage 2: the giver's stream goes back to home's log, its tail copied, and its database is disposed of.
-            Some(port) => {
-                let databases = self.own.clone()
-                    .ok_or_else(|| Anomaly::unsupported(SHARD_UNSUPPORTED, "The database has not opted into stage 2"))?;
-                let unpublished = self.limits.unpublished_bytes;
-                merge_own_into_home(&self.home, self.log.as_ref(), &port, databases.as_ref(), giver, home_writer, root, unpublished).await?
-            }
-            None => merge_into_home(&self.home, self.log.as_ref(), &self.flush, giver, home_writer, root).await?,
-        };
+        // The giver's stream goes back to home's log, its tail copied, and its database is disposed of.
+        let port = self.own_ports.remove(&shard).ok_or_else(|| invalid("The shard's stream lives in home's log"))?;
+        let unpublished = self.limits.unpublished_bytes;
+        let merged = merge_own_into_home(&self.home, self.log.as_ref(), &port, self.own.as_ref(), giver, home_writer, root, unpublished).await?;
         self.publish().await?;
         Ok(merged)
     }
 
-    /// Fails over `shard`, whose writer on `failed` died (SHARD-v1 §9, stage 1): home fences its epoch, and, every shard
-    /// running in this process in stage 1, its successor opens here under the new epoch, from the state the old writer
-    /// had committed, catching up on the frames home committed for it.
+    /// Fails over `shard`, whose writer on `failed` died (SHARD-v1 §9, [`fail_over_own`]): the takeover of its database
+    /// fences the dead writer's seat, home's fence bumps its epoch and every append the dead writer lost is resolved from
+    /// the log whose end they fixed; the successor opens here on the new port under the new epoch.
     pub async fn fail_over(&mut self, shard: ShardId, nodes: &[String], failed: &str) -> Result<FailedOver> {
         if shard == ShardId::HOME {
             return Err(invalid("Home fails over by its writer epoch, not by a Place"));
         }
         self.rest().await?;
-        if self.own_ports.contains_key(&shard) {
-            return self.fail_over_own(shard, nodes, failed).await;
-        }
-        let failed_over = fail_over(&self.home, self.database, shard, nodes, failed).await?;
-        if let Some(old) = self.writers.remove(&shard) {
-            // The global records the old writer's state applied, which its successor goes on from (V6).
-            let globals_through = old.globals_through();
-            let durable = old.end();
-            let successor = ShardWriter::open(self.parts(shard, failed_over.epoch, durable, globals_through)?).await?;
-            self.writers.insert(shard, successor);
-        }
-        Ok(failed_over)
-    }
-
-    /// Fails over `shard`, whose stream lives in its own database (SHARD-v1 §9 stage 2, [`fail_over_own`]): the takeover
-    /// of its database fences the dead writer's seat, home's fence bumps its epoch and every append the dead writer lost
-    /// is resolved from the log whose end they fixed; the successor opens here on the new port under the new epoch.
-    async fn fail_over_own(&mut self, shard: ShardId, nodes: &[String], failed: &str) -> Result<FailedOver> {
-        let databases = self.own_databases()?;
+        let databases = Arc::clone(&self.own);
         let database = self.home.placement().stream_of(shard).map(|own| own.database())
-            .ok_or_else(|| invalid("The shard's stream lives in home's log"))?;
+            .ok_or_else(|| invalid("The shard has no database of its own"))?;
         let (failed_over, port) = fail_over_own(&self.home, databases, database, shard, nodes, failed).await?;
         let port = Arc::new(port);
         let old = self.writers.remove(&shard);
@@ -770,27 +678,18 @@ impl WriterCore {
         Ok((aggregate, moment_time))
     }
 
-    /// Builds the stage-1 shard runtime of this seated writer (SHARD-v1 §0): [`WriterCore::shard_runtime`] hands the
-    /// log to home, and every shard other than home that home's root of roots lists, or whose stream the log holds,
-    /// opens from its listed root plus its stream's suffix ([`Committed::open_shard`]), under its epoch in the placement
-    /// map. A shard that owns no place runs no writer. A shard whose stream lives in its own database opens from that
-    /// database instead ([`WriterCore::wake_own_shards`]); a database in stage 1 has none. Refused at N = 1 as
-    /// `shard_runtime` refuses it.
+    /// Builds the shard runtime of this seated writer (SHARD-v1 §0, SHARD-v2 §2): [`WriterCore::shard_runtime`] hands the
+    /// log to home, which is the one stream of its own database's log, and every shard other than home opens from the
+    /// database named in its `Stream` ([`WriterCore::wake_own_shards`]): from the root home's root of roots lists for it
+    /// plus its stream's suffix. A shard that owns no place runs no writer. Refused at N = 1 as `shard_runtime` refuses it.
     pub async fn start_shards(&mut self) -> Result<()> {
         if self.sharded.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, TOPOLOGY_INVALID, "The shard runtime is running already"));
         }
-        let end = self.state().head;
         let home_head = self.state().transactions.head().clone();
-        let listed: Vec<ShardRoot> = home_head.catalog().shard_roots().to_vec();
-        let mut opened: BTreeSet<ShardId> = listed.iter().map(|root| root.shard).collect();
-        if self.state().multiplexed() {
-            opened.extend(self.state().streams.heads().map(|(ordinal, _)| ShardId(ordinal)));
-        }
-        opened.remove(&ShardId::HOME);
+        let databases: Arc<dyn ShardDatabases> = self.shard_databases()?;
         let publications: Publications = self.flush_read().publications()?;
         let chain = self.flush_read().chain_from();
-        let retention = self.options.adapter_receipt_retention;
         let runtime = self.shard_runtime()?;
         let (home, log, mut home_writer, factory) = runtime.into_parts();
         // Home's own frames count toward its own `U` like any shard's (SHARD-v2 §2).
@@ -803,34 +702,11 @@ impl WriterCore {
             routes: Arc::new(Routes::new(Arc::clone(&home))), due: Arc::new(Notify::new()),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options.memory), limits: self.options.limits,
-            own: None, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(),
+            own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(),
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());
         let placement = home.placement();
-        let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
-        for shard in opened {
-            let Some(epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else { continue };
-            // Stage 2: a shard whose stream lives in its own database opens from its own log below.
-            if placement.stream_of(shard).is_some() {
-                continue;
-            }
-            let committed = Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home_head, shard).await
-                .map_err(replay_failure)?;
-            let mut writer = ShardWriter::open(sharded.parts(shard, epoch, committed.transactions, globals_through)?).await?;
-            // Home resumes above the log's maximum time, which this shard's stream may hold (SHARD-v1 §5).
-            home.raise_time(writer.head().cut().system_time);
-            home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
-            if let Some(root) = listed.iter().find(|root| root.shard == shard) {
-                // Its next root resumes no earlier than this one; frames above it the replay skips at or below the frontier.
-                writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
-                sharded.gate_of(shard).rooted(root);
-                // The root's own image, exactly: the base its next root's page delta is written against.
-                sharded.flush.rooted(shard, Arc::clone(home_head.shard_root_head(root).await?.catalog()));
-                sharded.roots.insert(shard, root.clone());
-            }
-            sharded.writers.insert(shard, writer);
-        }
         if placement.own_streams().next().is_some() {
             self.wake_own_shards(&mut sharded, &home_head).await?;
         }
@@ -858,8 +734,7 @@ impl WriterCore {
     ///   below it once home's next root of roots lists it; a root at or below its `Stream` is home's log's. A database home prepared and never named
     ///   in a `Stream` is disposed of.
     async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &rtdb_fold_persisted::head::HeadState) -> Result<()> {
-        let databases: Arc<dyn ShardDatabases> = self.shard_databases()?;
-        sharded.opt_into_stage_2(Arc::clone(&databases));
+        let databases = Arc::clone(&sharded.own);
         let home = Arc::clone(&sharded.home);
         let placement = home.placement();
         let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
@@ -1076,28 +951,9 @@ impl WriterCore {
         Ok(())
     }
 
-    /// Splits `places` off `giver` to the new shard `receiver` ([`Sharded::split`]).
+    /// Splits `places` off `giver` to the new shard `receiver`, which gets a database of its own ([`Sharded::split`]).
     pub async fn split_shard(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
         self.sharded_or_refuse()?.split(giver, receiver, places).await
-    }
-
-    /// Opts this database into stage 2 (SHARD-v1 §9): its shards' own databases are created on Logkeeper, as siblings
-    /// of its own database sealed under its record protection ([`WriterCore::shard_databases`]). Refused at N = 1,
-    /// which runs no shard runtime; a database that never opts in stays in stage 1.
-    pub fn opt_into_stage_2(&mut self) -> Result<()> {
-        let databases: Arc<dyn ShardDatabases> = self.shard_databases()?;
-        self.sharded_or_refuse()?.opt_into_stage_2(databases);
-        Ok(())
-    }
-
-    /// Moves `shard`'s stream into a database of its own ([`Sharded::move_to_own`]).
-    pub async fn move_shard_to_own(&mut self, shard: ShardId) -> Result<uuid::Uuid> {
-        self.sharded_or_refuse()?.move_to_own(shard).await
-    }
-
-    /// Splits `places` off `giver` to the new shard `receiver` in a database of its own ([`Sharded::split_to_own`]).
-    pub async fn split_shard_to_own(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<(Handoff, uuid::Uuid)> {
-        self.sharded_or_refuse()?.split_to_own(giver, receiver, places).await
     }
 
     /// Merges `shard` into home ([`Sharded::merge`]).

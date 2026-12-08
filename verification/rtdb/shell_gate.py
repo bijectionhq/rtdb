@@ -1675,12 +1675,6 @@ class ShellTests(unittest.TestCase):
              "state.previous = Some(state.previous.map_or(time, |previous| previous.max(time)));", "state.previous = Some(time);"),
             ("home's sequencer grants from its last version's successor",
              "Version(self.last.0.checked_add(1).ok_or_else(exhausted)?)", "Version(self.last.0)"),
-            ("every opened shard takes home's stream head as its globals mark and raises home's time before the runtime runs",
-             "        let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));\n        for shard in opened {",
-             "        let globals_through = Version(0);\n        for shard in opened {"),
-            ("every opened shard takes home's stream head as its globals mark and raises home's time before the runtime runs",
-             "            home.raise_time(writer.head().cut().system_time);\n            home.raise_commit_ts(writer.head().meta.census_fold().moment_time());\n            if let Some(root) = listed",
-             "            home.raise_commit_ts(writer.head().meta.census_fold().moment_time());\n            if let Some(root) = listed"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2350,10 +2344,6 @@ class ShellTests(unittest.TestCase):
         law10 = 'the receiver flushes, the giver flushes again, and home publishes the root of roots'
         law11 = "a park takes every writer other than home's and every listed root"
         law12 = "a park's givers are every shard other than home"
-        law13 = 'start_shards opens every listed shard and every stream the log holds'
-        law14 = 'a shard that owns no place runs no writer'
-        law15 = "each shard opens from its listed root plus its stream's suffix"
-        law16 = 'a listed shard resumes its next root no earlier than the listed one'
         law17 = 'a database of one shard builds no runtime'
         law18 = 'home resumes after the newest version replay found on any stream'
         law19 = 'run routes to the shard writers only while a runtime runs'
@@ -2374,30 +2364,20 @@ class ShellTests(unittest.TestCase):
              'if false {'),
             (law5, 'let owner = placement.owner(request.anchor);\n        if owner.shard != self.shard {',
              'let owner = placement.owner(request.anchor);\n        if false {'),
-            (law6, '{ self.flush_shard(giver).await?.frontier };\n        let giving',
-             '{ Version(0) };\n        let giving'),
-            (law7, '.frontier };\n        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let base = giving.head().clone();\n        let handoff = split(&self.home, giving, receiver, places.clone()).await?;',
-             '.frontier };\n        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let handoff = split(&self.home, giving, receiver, places.clone()).await?;\n        let base = self.writers.get(&giver).ok_or_else(|| invalid("giver"))?.head().clone();'),
-            (law8, '.with_catalog_id(catalog_id(self.database, receiver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts(',
+            (law6, '{ self.flush_shard(giver).await?.frontier };\n        let database',
+             '{ Version(0) };\n        let database'),
+            (law7, '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let base = giving.head().clone();\n        let handoff = split(&self.home, giving, receiver, places.clone()).await?;',
+             '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let handoff = split(&self.home, giving, receiver, places.clone()).await?;\n        let base = self.writers.get(&giver).ok_or_else(|| invalid("giver"))?.head().clone();'),
+            (law8, '.with_catalog_id(catalog_id(self.database, receiver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let parts = self.own_parts(',
              '.with_catalog_id(catalog_id(self.database, giver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts('),
-            (law9, '&handoff, &mut writer, frontier).await?;',
-             '&handoff, &mut writer, handoff.place).await?;'),
+            (law9, '&handoff, &mut writer, frontier, self.limits.unpublished_bytes).await?;',
+             '&handoff, &mut writer, handoff.place, self.limits.unpublished_bytes).await?;'),
             (law10, '        if giver != ShardId::HOME {\n            self.flush_shard(giver).await?;\n        }\n        self.publish().await?;\n        Ok(handoff)',
              '        self.publish().await?;\n        Ok(handoff)'),
             (law11, 'std::mem::take(&mut self.roots).into_values().collect();',
              'self.roots.values().cloned().collect();'),
             (law12, 'let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard != ShardId::HOME).collect();\n        // A giver whose frames',
              'let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard == ShardId(1)).collect();\n        // A giver whose frames'),
-            (law13, '            opened.extend(self.state().streams.heads().map(|(ordinal, _)| ShardId(ordinal)));\n',
-             '            let _ = self.state().streams.heads();\n'),
-            (law13, '        opened.remove(&ShardId::HOME);\n',
-             '\n'),
-            (law14, 'for shard in opened {\n            let Some(epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else',
-             'for shard in opened {\n            let Some(epoch) = placement.epoch(shard) else'),
-            (law15, 'Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home_head, shard)',
-             'Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home_head, ShardId::HOME)'),
-            (law16, 'frames above it the replay skips at or below the frontier.\n                writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));',
-             'frames above it the replay skips at or below the frontier.\n                let _ = root;'),
             (law17, 'if shards.get() == 1 {\n            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED,',
              'if shards.get() == 0 {\n            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED,'),
             (law18, 'streams.values().copied().max()',

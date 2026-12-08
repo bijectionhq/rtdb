@@ -51,9 +51,11 @@ mod tests;
 use std::sync::Arc;
 
 pub use home::{Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, PendingGlobal, SHARD_LEASE_DUE};
+#[cfg(test)]
+pub(crate) use own_log::move_to_own;
 pub use own_log::{
     MemoryShardDatabases, OwnLogPort, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
-    merge_own_into_home, move_to_own, tail_across,
+    merge_own_into_home, tail_across,
 };
 pub use own_db::LogShardDatabases;
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};

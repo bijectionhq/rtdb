@@ -40,14 +40,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
-      ],
-      "require": {
-        "every opened shard takes home's stream head as its globals mark and raises home's time before the runtime runs": "let\\s*globals_through\\s*=\\s*home\\.stream_head\\(ShardId::HOME\\)\\.unwrap_or\\(Version\\(0\\)\\);\\s*for\\s*shard\\s*in\\s*opened\\s*\\{[\\s\\S]*?let\\s*mut\\s*writer\\s*=\\s*ShardWriter::open\\(sharded\\.parts\\(shard,\\s*epoch,\\s*committed\\.transactions,\\s*globals_through\\)\\?\\)\\.await\\?;[\\s\\S]*?home\\.raise_time\\(writer\\.head\\(\\)\\.cut\\(\\)\\.system_time\\);\\s*home\\.raise_commit_ts\\(writer\\.head\\(\\)\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\)\\);\\s*if\\s*let\\s*Some\\(root\\)\\s*=\\s*listed\\.iter\\(\\)[\\s\\S]*?self\\.sharded\\s*=\\s*Some\\(Box::new\\(sharded\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/multi/shard/home.rs"
       ],
       "forbid": {

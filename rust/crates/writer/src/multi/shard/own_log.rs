@@ -331,14 +331,15 @@ impl ShardPort for OwnLogPort {
     }
 }
 
-/// Moves `shard`'s stream into its own database `database` (SHARD-v1 §9 "Moving a shard to stage 2"): home appends
+/// Test fixture: moves `shard`'s stream, which a test built on home's log, into its own database `database`: home appends
 /// `Prepare`, creates the database born empty, takes a version lease (V7), and appends `Stream`, above whose version
 /// the shard's frames go to the new log only. Answers the shard's port over it, which its writer reopens on.
 ///
 /// The caller rests the shard's writer first, so no submission of it through home's log is in flight; one that comes
 /// after `Stream` is refused [`SHARD_STALE`](super::SHARD_STALE) and appends nothing. A crash between `Prepare` and
 /// `Stream` leaves a prepared database no stream names, which the next home disposes of.
-pub async fn move_to_own(home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid) -> Result<OwnLogPort> {
+#[cfg(test)]
+pub(crate) async fn move_to_own(home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid) -> Result<OwnLogPort> {
     if shard == ShardId::HOME || home.placement().epoch(shard).is_none() {
         return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "Only a placed shard other than home moves to its own database"));
     }

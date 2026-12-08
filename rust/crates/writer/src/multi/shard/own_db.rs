@@ -229,7 +229,7 @@ impl RootFetch for Covering {
 impl super::super::WriterCore {
     /// The shards' own databases of this seated writer's database on Logkeeper (SHARD-v1 §9 stage 2): siblings of its
     /// database, sealed under its record protection. What a database that opts into stage 2 moves its shards into
-    /// ([`super::Sharded::opt_into_stage_2`]); nothing builds it at N = 1 or in stage 1.
+    /// ([`super::Sharded`]); nothing builds it at N = 1.
     pub fn shard_databases(&self) -> Result<Arc<LogShardDatabases>> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let protection = self.db_log.protection().ok_or_else(rtdb_log::no_writer)?;

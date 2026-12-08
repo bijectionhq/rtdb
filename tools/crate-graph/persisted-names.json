@@ -1081,7 +1081,6 @@
    "rtdb.session/tx-failed",
    "rtdb.session/unindexed-tx",
    "rtdb.session/writer-closing",
-   "rtdb.shard/batch-too-large",
    "rtdb.shard/copied-frame-ambiguous",
    "rtdb.shard/cross-shard",
    "rtdb.shard/exact-root-missing",
@@ -9731,6 +9730,12 @@
     "error.code rtdb.data-api/unimplemented"
    ],
    "reason": "nx-data-2: the rtdb.data.v1 DataPort scaffold that answered unknown paths with rtdb.data-api/unimplemented is replaced by DataService, which answers an unknown rtdb.data.v1.Data path Unimplemented through the cell-api status mapping"
+  },
+  {
+   "names": [
+    "error.code rtdb.shard/batch-too-large"
+   ],
+   "reason": "SHARD-v2 \u00a72: the shared-log trim and its batch bound are deleted"
   }
  ]
 }

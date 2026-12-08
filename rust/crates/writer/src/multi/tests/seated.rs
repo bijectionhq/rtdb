@@ -2767,14 +2767,14 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     assert_eq!(super::visible_docs(&woken).await, 2);
 }
 
-/// SHARD-v1 stage 2 on Logkeeper (§8, §9, §4), at N = 2 and N = 4: a database of shards that opted into stage 2
+/// SHARD-v1 stage 2 on Logkeeper (§8, §9, §4), at N = 2 and N = 4: a database of shards
 /// splits each shard off home into its own Logkeeper database, a sibling of home's created born empty and seated by a
 /// `Hot` seal; the receiver's copied `Adopted` and its writes land there, its root's `through` is a position of that
 /// log and the root of roots lists it; a follower merges the streams across the logs; and a merge back disposes of the
-/// database with a terminal end. A database that did not opt in moves nothing.
+/// database with a terminal end.
 #[tokio::test]
-async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_logkeeper_database() {
-    use crate::multi::shard::{HomeLog as _, ShardDatabases as _, SHARD_UNSUPPORTED};
+async fn a_database_of_shards_writes_each_shard_to_its_own_logkeeper_database() {
+    use crate::multi::shard::{HomeLog as _, ShardDatabases as _};
     use rtdb_format::log_record::shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord};
     use rtdb_value::{id::Place, coord::Version};
 
@@ -2785,14 +2785,13 @@ async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_lo
         let mut writer = wake(&cell, &handle, cold).await;
         writer.options.shards = std::num::NonZeroU32::new(shards).unwrap();
         writer.start_shards().await.unwrap();
-        assert_eq!(writer.move_shard_to_own(ShardId(1)).await.unwrap_err().code, SHARD_UNSUPPORTED, "stage 2 is opt-in");
-        writer.opt_into_stage_2().unwrap();
 
         let mut moved = Vec::new();
         for shard in 1..shards {
             let first = 0x40 * u8::try_from(shard).unwrap();
             let places = vec![PlaceRange::Prefixes { start: [first, 0, 0, 0], end: first.checked_add(0x40).map(|end| [end, 0, 0, 0]) }];
-            let (handoff, database) = writer.split_shard_to_own(ShardId::HOME, ShardId(shard), places).await.unwrap();
+            let handoff = writer.split_shard(ShardId::HOME, ShardId(shard), places).await.unwrap();
+            let database = writer.sharded().unwrap().own_port(ShardId(shard)).expect("the receiver has a database of its own").database();
             assert_eq!(handoff.receiver, ShardId(shard));
             moved.push((ShardId(shard), database, first));
         }
@@ -2857,8 +2856,8 @@ async fn a_shard_over_u_flushes_in_its_own_log_and_every_write_completes() {
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.options.limits.unpublished_bytes = FLUSH_BUDGET;
     writer.start_shards().await.unwrap();
-    writer.opt_into_stage_2().unwrap();
-    let (_, database) = writer.split_shard_to_own(ShardId::HOME, shard, shard_one_places()).await.unwrap();
+    writer.split_shard(ShardId::HOME, shard, shard_one_places()).await.unwrap();
+    let database = writer.sharded().unwrap().own_port(shard).expect("the receiver has a database of its own").database();
 
     let (mut refused, mut asked) = (0u32, false);
     for key in 0..120u8 {
