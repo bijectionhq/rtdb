@@ -2868,6 +2868,10 @@ class ShellTests(unittest.TestCase):
 
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
+        HOME_IMAGE_CHECK = ("            if !catalog.image_complete(beacon) {\n"
+                            "                return Err(Anomaly::new(AnomalyCategory::Busy, \"rtdb/shard-image-incomplete\", \"Home's image is incomplete at its root's frontier\"));\n"
+                            "            }\n")
+        HOME_ROOT_WRITTEN = "            let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;"
         for law, original, replacement in (
             ("a shard root serves an exact read at v only if it covers no version above v",
              "pub fn serves_exact_read(&self, v: Version) -> bool { self.frontier <= v }",
@@ -2889,6 +2893,12 @@ class ShellTests(unittest.TestCase):
              "if !catalog.image_complete(beacon) {", "if false && !catalog.image_complete(beacon) {"),
             ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
              "if !catalog.image_complete(beacon) {", "if !catalog.image_complete(Version(through.0)) {"),
+            # RTDB.Repr.ShardFlush.flushHome: Busy before the root is written, so a refused group appends nothing.
+            ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
+             "AnomalyCategory::Busy, \"rtdb/shard-image-incomplete\", \"Home's",
+             "AnomalyCategory::Unavailable, \"rtdb/shard-image-incomplete\", \"Home's"),
+            ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
+             HOME_IMAGE_CHECK + HOME_ROOT_WRITTEN, HOME_ROOT_WRITTEN + "\n" + HOME_IMAGE_CHECK),
             ("plan_exact plans every shard's part from its read root and its stream above that root's frontier",
              "shards.iter().map(|&shard| {", "shards.iter().skip(1).map(|&shard| {"),
         ):
