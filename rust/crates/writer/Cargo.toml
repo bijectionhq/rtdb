@@ -47,8 +47,8 @@ rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_r
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-erasure.workspace = true
 rtdb-identity.workspace = true
-rtdb-testkit.workspace = true
 async-trait.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
 logkeeper-testkit.workspace = true

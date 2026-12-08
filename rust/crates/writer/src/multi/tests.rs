@@ -10,7 +10,7 @@ use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
 
 use super::*;
-use rtdb_testkit::{Collected, DisposalProgress, FixtureCollector as Collector, FixtureReclamation as Reclamation};
+use rtdb_erasure::{Audit, Collected, Collector, DisposalProgress, LossReleaseRefusal, Reclamation};
 use rtdb_fold_persisted::placed_roots::ForkCut;
 use crate::{log_cell::LogCell, test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all}};
 
@@ -2764,8 +2764,8 @@ async fn a_disposed_parents_birth_record_stays_while_its_fork_child_lives_and_go
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2, "the child reads what it inherited and its own row");
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(CHILD).await).await.unwrap();
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(CHILD).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), DisposalProgress::Gone);
     assert_eq!(births(&cell).await, 0, "with no descendant left, both records go");
 }
 
@@ -2811,8 +2811,8 @@ async fn the_family_lineage_secret_is_destroyed_with_its_last_member_and_never_c
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap();
     secret().lineage_secret().await.expect("the child still lives, so the family's secret stays");
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(CHILD).await).await.unwrap();
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(CHILD).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), DisposalProgress::Gone);
 
     cell.storage.families().found(DATABASE).await.unwrap();
     let refused = cell.storage.families().of(*DATABASE.as_bytes()).lineage_secret().await.unwrap_err();
@@ -2828,9 +2828,9 @@ async fn collecting_a_disposed_database_id_is_gone_once_no_child_needs_its_pins(
     assert!(!database_id_objects(&cell, DATABASE).await.is_empty());
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), rtdb_testkit::DisposalProgress::Gone, "no tombstone to wait out");
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), DisposalProgress::Gone, "no tombstone to wait out");
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), rtdb_testkit::DisposalProgress::Gone, "a repeat finds it gone");
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), DisposalProgress::Gone, "a repeat finds it gone");
 }
 
 #[tokio::test]
@@ -2861,14 +2861,14 @@ async fn a_finished_disposal_leaves_no_tombstone_and_a_repeat_writes_none() {
     let (_writer, _root, _files) = flushed(&cell).await;
     let ended = cell.end(DATABASE).await;
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(ended).await.unwrap();
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), DisposalProgress::Gone);
     assert!(listed(&cell, "disposed").await.is_empty(), "the tombstone goes last");
     assert!(listed(&cell, "collection").await.is_empty(), "no disposal record or marker outlives the disposal");
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(ended).await.unwrap();
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap(), rtdb_testkit::Collected::default());
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap(), Collected::default());
     assert!(listed(&cell, "disposed").await.is_empty(), "a repeat after the disposal finished writes no tombstone");
     assert!(listed(&cell, "collection").await.is_empty());
 }
@@ -2884,13 +2884,13 @@ async fn a_disposed_childs_tombstone_stays_while_its_parents_registry_pins_it_an
     cell.child(DATABASE, at, root).await;
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(CHILD).await).await.unwrap();
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(CHILD).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
     assert!(!rtdb_unit_store::crypt::lineage::has_child(cell.store.as_ref(), DATABASE, CHILD).await.unwrap(), "the child has left the lineage");
     assert!(cell.storage.disposed(CHILD).await.unwrap(), "the parent's registered pin still reads the child's tombstone");
 
     parent.erasure_work().reclaim_keys().await.unwrap();
     assert!(!cell.storage.disposed(CHILD).await.unwrap(), "the release of the pin takes the tombstone");
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(CHILD).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
 }
 
 /// A pass that deletes what a retirement record retires and fails before puncturing it keeps the record, and the next
@@ -2925,7 +2925,7 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
     assert!(!cell.store.list(Some(&records)).await.unwrap().is_empty(), "the record stays until its punctures are done");
 
     failing.store(false, Ordering::SeqCst);
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), DisposalProgress::Gone);
     assert!(opened().read_object(&unit, ObjectRead::Whole).await.is_err(), "the rerun punctured the object the failed pass deleted");
     assert!(cell.store.list(Some(&records)).await.unwrap().is_empty());
 }
@@ -3021,13 +3021,13 @@ async fn a_disposal_that_fails_part_way_completes_on_the_next_dispose_and_a_thir
 
     failing.store(false, Ordering::SeqCst);
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), DisposalProgress::Gone);
     assert!(!present(&cell, &files).await);
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
 
     let settled = all(&cell).await;
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), rtdb_testkit::DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), DisposalProgress::Gone);
     assert_eq!(all(&cell).await, settled, "a third dispose writes and deletes nothing");
 }
 
@@ -3101,7 +3101,7 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
     let refused = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap_err();
     assert_eq!(
         refused,
-        rtdb_testkit::LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::SuccessorUnrooted { successor: CHILD }),
+        LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::SuccessorUnrooted { successor: CHILD }),
         "no release before the successor has a root of its own",
     );
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
@@ -3787,7 +3787,7 @@ async fn each_root_cut_records_what_it_retires_until_a_pass_carries_it_out() {
     for key in 1..=3 {
         publish_root(&mut writer, key).await;
     }
-    let pending = |audit: rtdb_testkit::Audit| audit.retirements.get(&DATABASE).copied().unwrap_or(0);
+    let pending = |audit: Audit| audit.retirements.get(&DATABASE).copied().unwrap_or(0);
     let before = pending(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit(DATABASE).await.unwrap());
     assert!(before >= 2, "a record per root cut");
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();

@@ -1,10 +1,9 @@
 //! A store that fails a chosen put once, for tests of what a failed publish leaves behind.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytes::Bytes;
-use parking_lot::Mutex;
 use rtdb_blob::key::ObjectKey;
 use rtdb_store::ObjectStore;
 use rtdb_store::memory::MemoryStore;
@@ -26,16 +25,20 @@ impl FaultyStore {
 
     /// Fails the next put of an object whose key contains `key_contains`, once. A put that does not match passes, and
     /// leaves the fault armed.
-    pub fn fail_next_put(&self, key_contains: &str) { *self.armed.lock() = Some(key_contains.to_owned()); }
+    pub fn fail_next_put(&self, key_contains: &str) {
+        *self.armed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(key_contains.to_owned());
+    }
 
     /// Disarms the fault, if it was not used.
-    pub fn disarm(&self) { *self.armed.lock() = None; }
+    pub fn disarm(&self) {
+        *self.armed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
 
     /// How many puts the fault has failed.
     pub fn failures(&self) -> u64 { self.failures.load(Ordering::SeqCst) }
 
     fn check(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
-        let mut armed = self.armed.lock();
+        let mut armed = self.armed.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if armed.as_deref().is_some_and(|needle| key.as_str().contains(needle)) {
             *armed = None;
             self.failures.fetch_add(1, Ordering::SeqCst);
