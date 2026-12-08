@@ -348,6 +348,9 @@ impl RetryId {
 pub struct NamedRecord {
     pub name: String,
     pub feed_key: Vec<u8>,
+    /// The class the database was created with, fixed at birth.
+    #[serde(default, skip_serializing_if = "DatabaseClass::is_data")]
+    pub class: DatabaseClass,
     /// The declared loss of this database, recorded before the seal that decides it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss: Option<LossRecord>,
@@ -365,6 +368,7 @@ impl NamedRecord {
         Self {
             name: name.into(),
             feed_key: Vec::new(),
+            class: DatabaseClass::Data,
             loss: None,
             provisioned: None,
             fork_source: None,
@@ -372,6 +376,37 @@ impl NamedRecord {
         }
     }
 }
+
+/// The class a database is created with, recorded immutably in its [`NamedRecord`].
+///
+/// A ledger database (Bijection's `bijection.ledger.v1`) is never forked, restored, rewound or succeeded from
+/// surviving history: every lifecycle act that would re-create its state from an earlier cut refuses it
+/// [`LEDGER_CLASS`]. Erasure, reads, writes and capability admission treat it as any other database.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DatabaseClass {
+    #[default]
+    Data,
+    Ledger,
+}
+
+impl DatabaseClass {
+    pub fn is_data(&self) -> bool { matches!(self, Self::Data) }
+
+    /// Refuses [`LEDGER_CLASS`] an act that would re-create a ledger database's state from an earlier cut.
+    pub fn require_rebuildable(self, db: Db) -> Result<()> {
+        match self {
+            Self::Data => Ok(()),
+            Self::Ledger => Err(Anomaly::new(
+                AnomalyCategory::Forbidden, LEDGER_CLASS,
+                format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded"),
+            )),
+        }
+    }
+}
+
+/// The code a node refuses a fork, restore, rewind or declared loss of a ledger database with.
+pub const LEDGER_CLASS: &str = "rtdb.multi/ledger-class";
 
 /// A caller-reserved database and the decision that owns its birth.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1117,6 +1152,16 @@ impl ControlRecords {
     /// The birth record before applying any fork attachment.
     pub async fn named(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<NamedRecord>>> {
         self.name_bindings().read(&self.named_key(cell, db)?).await
+    }
+
+    /// The class `db` was created with; a database with no birth record yet is a data database.
+    pub async fn class(&self, cell: &Cell, db: Db) -> Result<DatabaseClass> {
+        Ok(self.named(cell, db).await?.map_or(DatabaseClass::Data, |named| named.value.class))
+    }
+
+    /// Refuses [`LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.
+    pub async fn require_rebuildable(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.class(cell, db).await?.require_rebuildable(db)
     }
 
     pub async fn binding(&self, cell: &Cell, db: Db) -> Result<Option<NamedRecord>> {

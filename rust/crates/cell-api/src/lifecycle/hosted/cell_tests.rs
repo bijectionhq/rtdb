@@ -17,7 +17,7 @@ use rtdb_cell::registers::{Registers};
 use rtdb_store::{ObjectStore, PutOutcome};
 use rtdb_store::memory::MemoryStore;
 use rtdb_cell::lifecycle_retries::{RetryId, RetryRecord};
-use rtdb_cell::records::{LossRecord, LossStage, NamedRecord, SurvivingCut};
+use rtdb_cell::records::{DatabaseClass, LossRecord, LossStage, NamedRecord, SurvivingCut};
 use rtdb_cell::records::NameRecord;
 use logkeeper_contract::{EndCause, Head, KeyDigest};
 
@@ -267,6 +267,27 @@ async fn create_records_the_census_register_in_the_birth_root_and_binds_it_to_th
         ..request
     };
     assert!(matches!(client.create(changed).await, Err(Reason::KeyConflict(_))));
+}
+
+#[tokio::test]
+async fn create_records_the_ledger_class_immutably_in_the_birth_record_and_binds_it_to_the_retry() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    let client = api.bind("alice");
+    let ledger = proto::CreateRequest { class: proto::DatabaseClass::Ledger.into(), ..create("ledger", 1) };
+    let created = client.create(ledger.clone()).await.unwrap();
+    let cell = Cell::new("c");
+    let named = registers.control_records().named(&cell, db_of(&created.database_id)).await.unwrap().unwrap().value;
+    assert_eq!(named.class, DatabaseClass::Ledger);
+    assert_eq!(client.create(ledger.clone()).await.unwrap(), created);
+    let as_data = proto::CreateRequest { class: proto::DatabaseClass::Data.into(), ..ledger };
+    assert!(matches!(client.create(as_data).await, Err(Reason::KeyConflict(_))));
+
+    let data = client.create(create("orders", 2)).await.unwrap();
+    let named = registers.control_records().named(&cell, db_of(&data.database_id)).await.unwrap().unwrap().value;
+    assert_eq!(named.class, DatabaseClass::Data);
+    let unknown = proto::CreateRequest { class: 7, ..create("unknown", 3) };
+    assert_eq!(client.create(unknown).await, Err(Reason::InvalidRequest(Empty {})));
 }
 
 #[tokio::test]

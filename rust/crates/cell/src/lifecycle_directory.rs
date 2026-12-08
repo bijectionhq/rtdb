@@ -6,7 +6,7 @@ pub mod serve;
 pub use rtdb_store::register::{Cell, Db, Pool};
 use crate::records::{DropOrigin, DropRecord, ForkDisposition, ForkName, ForkSource, NamedRecord, Provisioned, TenantAccess};
 use crate::lifecycle_retries::{ForkReceipt, LifecycleRetries, RetryId, RetryRecord};
-pub use crate::records::ScopeRef;
+pub use crate::records::{DatabaseClass, ScopeRef};
 pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource};
 
 use crate::registers::Registers;
@@ -123,7 +123,7 @@ struct BirthReservation<'a> {
 }
 
 enum ReservedBirth<'a> {
-    Named { name: &'a str, grants: &'a [String] },
+    Named { name: &'a str, grants: &'a [String], class: DatabaseClass },
     Fork(ForkSource),
 }
 
@@ -327,22 +327,25 @@ impl CellLifecycle {
 
     async fn reserve_birth(&self, birth: BirthReservation<'_>, kind: ReservedBirth<'_>) -> Result<()> {
         let BirthReservation { database, feed_key, owner, request, pool } = birth;
-        let (name, access, fork_source) = match kind {
-            ReservedBirth::Named { name, grants } => {
-                (name.to_owned(), TenantAccess::Granted { principals: grant_principals(grants)? }, None)
+        let (name, access, fork_source, class) = match kind {
+            ReservedBirth::Named { name, grants, class } => {
+                (name.to_owned(), TenantAccess::Granted { principals: grant_principals(grants)? }, None, class)
             }
-            ReservedBirth::Fork(source) => (database.to_string(), TenantAccess::Hidden, Some(source)),
+            ReservedBirth::Fork(source) => (database.to_string(), TenantAccess::Hidden, Some(source), DatabaseClass::Data),
         };
         let provisioned = Provisioned { owner: owner.clone(), request: request.to_owned(), pool, access, is_fork: fork_source.is_some() };
-        self.reserve(database, &name, feed_key, provisioned, fork_source).await
+        self.reserve(database, &name, feed_key, provisioned, fork_source, class).await
     }
 
-    async fn reserve(&self, db: Db, name: &str, requested_key: &[u8], provisioned: Provisioned, fork_source: Option<ForkSource>) -> Result<()> {
+    async fn reserve(
+        &self, db: Db, name: &str, requested_key: &[u8], provisioned: Provisioned, fork_source: Option<ForkSource>,
+        class: DatabaseClass,
+    ) -> Result<()> {
         let taken = || Anomaly::new(AnomalyCategory::Forbidden, CLAIMED_ID_TAKEN, "The database UUID has already been used");
         let records = self.registers.control_records();
         let feed_key = rtdb_log::feed_key::at_birth(requested_key, db.0);
         let matches = |named: &NamedRecord| {
-            named.feed_key == feed_key && named.fork_source == fork_source && named.provisioned.as_ref().is_some_and(|prior| {
+            named.feed_key == feed_key && named.class == class && named.fork_source == fork_source && named.provisioned.as_ref().is_some_and(|prior| {
                 prior.request == provisioned.request && prior.pool == provisioned.pool
                     && (prior.owner == provisioned.owner || prior.is_fork && provisioned.is_fork && prior.owner.same_fork_reservation(&provisioned.owner))
             })
@@ -359,7 +362,7 @@ impl CellLifecycle {
                 Err(error)
             };
         }
-        let value = NamedRecord { provisioned: Some(provisioned.clone()), feed_key: feed_key.clone(), fork_source, ..NamedRecord::new(name) };
+        let value = NamedRecord { provisioned: Some(provisioned.clone()), feed_key: feed_key.clone(), class, fork_source, ..NamedRecord::new(name) };
         match records.create_named(&self.cell, db, &value).await? {
             PutOutcome::Applied(_) => Ok(()),
             PutOutcome::Conflict => {

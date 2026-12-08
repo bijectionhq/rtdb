@@ -1,7 +1,7 @@
 use std::{borrow::Cow, time::Duration};
 
 use rtdb_store::PutOutcome;
-use crate::records::{DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, Resume, Suspension};
+use crate::records::{DatabaseClass, DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, Resume, Suspension};
 use rtdb_store::directory::registers::terminal::TerminalRecord;
 use {
     rtdb_history::lineage::ForkFilter,
@@ -35,7 +35,7 @@ pub enum Order {
 
 pub enum Birth<'a> {
     Deployment(Option<Db>),
-    Reserved { db: Db, feed_key: &'a [u8], grants: &'a [String], census: CensusRegister },
+    Reserved { db: Db, feed_key: &'a [u8], grants: &'a [String], census: CensusRegister, class: DatabaseClass },
 }
 
 pub struct ParentCut {
@@ -433,9 +433,10 @@ impl CellLifecycle {
                 if claimed && self.is_provisioned(db).await? { return Err(LifecycleRefusal::Forbidden); }
                 (rtdb_log::feed_key::at_birth(&[], db.0), Act::Create { name: name.to_owned(), window_secs, db: Some(db), source, claimed })
             }
-            Birth::Reserved { feed_key, grants, census, .. } => {
+            Birth::Reserved { feed_key, grants, census, class, .. } => {
                 let birth = BirthReservation { database: db, feed_key, owner: id, request: fingerprint, pool: pool.clone() };
-                self.reserve_birth(birth, ReservedBirth::Named { name, grants }).await?;
+                let class = *class;
+                self.reserve_birth(birth, ReservedBirth::Named { name, grants, class }).await?;
                 (rtdb_log::feed_key::at_birth(feed_key, db.0), Act::CreateReserved {
                     name: name.to_owned(), db, census: census.clone(), window_secs, source, claimed: false,
                 })
@@ -873,7 +874,7 @@ mod tests {
             retry_key: b"key", fingerprint,
             command: Command::Create {
                 name: "orders", birth: Ok(Birth::Reserved {
-                    db, feed_key: &[], grants: &[], census: CensusRegister::ungrouped(),
+                    db, feed_key: &[], grants: &[], census: CensusRegister::ungrouped(), class: DatabaseClass::Data,
                 }),
                 source: Ok(None), window_micros: None,
             },

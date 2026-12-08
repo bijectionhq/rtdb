@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, Db, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource, serve::{Birth, Command, CutRefusal, Order, Outcome, ParentCut, Request as CellRequest, Scope, ServingResult, SourceBinding}};
+use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, DatabaseClass, Db, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource, serve::{Birth, Command, CutRefusal, Order, Outcome, ParentCut, Request as CellRequest, Scope, ServingResult, SourceBinding}};
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{ServingScope, SuspensionRefusal, TerminalAnswer};
 use rtdb_native_api::admin::v1 as admin;
@@ -129,7 +129,15 @@ fn command(request: &Request) -> Command<'_> {
 fn reserved_birth(request: &proto::CreateRequest) -> Result<Birth<'_>> {
     let db = chosen_id(&request.database_id)?;
     let census = super::census_register(request.census_register.as_ref())?;
-    Ok(Birth::Reserved { db, feed_key: &request.feed_key, grants: &request.grants, census })
+    Ok(Birth::Reserved { db, feed_key: &request.feed_key, grants: &request.grants, census, class: database_class(request.class)? })
+}
+
+pub(super) fn database_class(class: i32) -> Result<DatabaseClass> {
+    match proto::DatabaseClass::try_from(class) {
+        Ok(proto::DatabaseClass::Data) => Ok(DatabaseClass::Data),
+        Ok(proto::DatabaseClass::Ledger) => Ok(DatabaseClass::Ledger),
+        Err(_) => Err(Anomaly::incorrect("rtdb.multi/database-class", "A create names a known database class")),
+    }
 }
 
 fn order(mode: i32) -> ServingResult<Order> {

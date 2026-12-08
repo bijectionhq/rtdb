@@ -21,6 +21,13 @@ enum MemberLiveness {
     unknown
 }
 
+enum DatabaseClass {
+    -- Fixed at birth in the database's name-binding record and never changed.
+    -- ledger is Bijection's integrity ledger, bijection.ledger.v1.
+    data
+    ledger
+}
+
 enum RegisterClass {
     create_only_node
     tagged_cas
@@ -72,6 +79,7 @@ entity LifecycleDesk {
 
 entity ControlDatabase {
     database: history/DatabaseId
+    class: DatabaseClass
     pool: trust/PoolId
     storage_domain: String
     standing: Standing
@@ -162,6 +170,16 @@ rule FinishLifecycleReceipt {
 
     ensures:
         desk.finished_receipts = desk.finished_receipts.add(key)
+}
+
+rule CreateRecordsClass {
+    -- A create names its class (data when unset), and the reservation records it in the name-binding record before the database is born.
+    -- A fork child, a restore's kept fork and a declared loss's successor are data databases.
+    -- A retry of the create under the same key with another class is a key conflict.
+    when: DatabaseCreated(db, requested_class)
+
+    ensures:
+        db.class = requested_class
 }
 
 rule SuspendDatabase {

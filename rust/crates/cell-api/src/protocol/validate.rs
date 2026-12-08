@@ -1003,6 +1003,7 @@ pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
     )?;
     crate::lifecycle::census_register(request.census_register.as_ref())
         .map_err(|error| invalid_request_status(error.to_string()))?;
+    require(proto::DatabaseClass::try_from(request.class).is_ok(), "adapter create names a known database class")?;
     require(!request.name.is_empty(), "adapter create requires a name")?;
     require(
         request.source.as_ref().is_none_or(|source| !source.kind.is_empty() && !source.credential.is_empty()),

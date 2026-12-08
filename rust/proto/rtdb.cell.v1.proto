@@ -584,6 +584,18 @@ message CreateRequest {
   bytes feed_key = 8;
   // The initial census declaration. Absent selects version 1 with all keys ungrouped.
   CensusRegister census_register = 9;
+  // The database's class, fixed at birth and never changed. Unset creates a data database.
+  DatabaseClass class = 10;
+}
+
+// What a database is for, recorded immutably with its birth.
+enum DatabaseClass {
+  // An ordinary database: it may be forked, restored, rewound and succeeded after a declared loss.
+  DATABASE_CLASS_DATA = 0;
+  // Bijection's integrity ledger, `bijection.ledger.v1`. RTDB never forks, restores, rewinds or succeeds it
+  // from surviving history: each such request naming it is refused Refusal.ledger_class. Reads, writes,
+  // erasure and capability admission treat it as any other database.
+  DATABASE_CLASS_LEDGER = 1;
 }
 
 message CensusRegister {
