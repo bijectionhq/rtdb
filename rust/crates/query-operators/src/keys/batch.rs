@@ -550,6 +550,8 @@ impl<'a> Key<'a> {
 
     pub fn join_hash(&self, hashing: JoinHash) -> Result<u32> {
         (0..self.len()).try_fold(0, |hash, index| {
+            #[cfg(test)]
+            hash_failure::check()?;
             let cell = match self.cached(index) {
                 Some(value) => {
                     if hashing == JoinHash::CanonicalZero
@@ -1231,6 +1233,53 @@ pub fn validate_distinct_types(schema: &rtdb_plan::Schema) -> Result<()> {
 }
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+}
+
+/// Test-only seam: makes a chosen key cell hash fail, standing in for a key whose hashing fails after it was packed.
+#[cfg(test)]
+pub(crate) mod hash_failure {
+    use std::cell::Cell;
+
+    use rtdb_value::error::{Anomaly, Result};
+
+    pub(crate) const CODE: &str = "rtdb.query-operators/injected-hash-failure";
+
+    thread_local! {
+        static ARMED: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    /// Fails the key cell hash that follows `cells` successful ones on this thread, once; dropping the guard disarms it.
+    pub(crate) fn fail_after(cells: usize) -> Armed {
+        ARMED.with(|armed| armed.set(Some(cells)));
+        Armed(())
+    }
+
+    /// Whether the injector is still waiting to fail a hash, so no key cell hash ran since it was armed.
+    pub(crate) fn armed() -> bool {
+        ARMED.with(|armed| armed.get().is_some())
+    }
+
+    pub(super) fn check() -> Result<()> {
+        ARMED.with(|armed| match armed.get() {
+            Some(0) => {
+                armed.set(None);
+                Err(Anomaly::fault(CODE, "Injected key hash failure"))
+            }
+            Some(cells) => {
+                armed.set(Some(cells - 1));
+                Ok(())
+            }
+            None => Ok(()),
+        })
+    }
+
+    pub(crate) struct Armed(());
+
+    impl Drop for Armed {
+        fn drop(&mut self) {
+            ARMED.with(|armed| armed.set(None));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1942,7 +1991,7 @@ mod tests {
     }
 
     #[test]
-    fn builds_keep_positions_chains_and_admission() {
+    fn a_failed_build_restores_positions_chains_and_admission() {
         let context = context();
         let page = |values: Vec<Value>| {
             let len = values.len();
@@ -1959,6 +2008,14 @@ mod tests {
             let before = index.len();
             assert_eq!(index.positions.rows.capacity() - before >= 3, spare);
             assert!(index.matches(&probe, 0, false, true, &context).unwrap());
+            let bytes = context.memory.used_bytes();
+            let rejected = page(vec![Value::I64(1), Value::I64(2), Value::I64(3)]);
+            let injected = super::hash_failure::fail_after(2);
+            assert_eq!(index.build(rejected, false, &context).unwrap_err().code, super::hash_failure::CODE);
+            drop(injected);
+            assert_eq!(index.len(), before);
+            assert_eq!(context.memory.used_bytes(), bytes);
+
             assert!(!index.matches(&probe, 1, false, false, &context).unwrap());
             index.build(page(vec![Value::I64(1)]), false, &context).unwrap();
             for _ in 0..4 {
