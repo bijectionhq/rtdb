@@ -345,7 +345,7 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"k2", b"two")]);
     shared_logs.log().lock().unwrap().set_time(10_000);
     let request = Transact::adapter(PRINCIPAL, second);
-    let claims = writer.custody.tokens().verify_claims_in(std::iter::empty(), None).await;
+    let claims = writer.tokens.verify_claims_in(std::iter::empty(), None).await;
     let crate::multi::writer::Planned::Append(write) = writer.writes().decide_one(&request, None, &claims).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
@@ -391,7 +391,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     cell.create(DATABASE).await;
     cell.logs.log().lock().unwrap().set_time(50_000);
     let mut writer = cell.writer(DATABASE, 1).await;
-    let claims = writer.custody.tokens().verify_claims_in(std::iter::empty(), None).await;
+    let claims = writer.tokens.verify_claims_in(std::iter::empty(), None).await;
 
     // Stage the first batch in flight at keeper time 50_000 without acknowledging it yet.
     let first_req = put(1, 1, "staged-one");

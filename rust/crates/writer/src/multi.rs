@@ -30,7 +30,6 @@ mod admission;
 pub(crate) mod flush;
 mod grant;
 pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission};
-mod custody;
 mod lineage_masks;
 pub(crate) mod erasure;
 pub use adapter_submit::EraseSite;
@@ -256,7 +255,9 @@ pub(crate) struct WriterCore {
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     seat: seat::WriterState,
-    custody: custody::Custody,
+    /// The database's token keys (pass M's token-key owner), created once, under which `tokens` signs and verifies.
+    token_keys: Arc<StoredTokenKeys>,
+    tokens: TokenAuthority,
     write_state: writer::WriteState,
     catalogs: Catalogs,
     flush_cut: FlushCut,
@@ -300,7 +301,8 @@ impl WriterCore {
             store,
             buffers,
             seat,
-            custody: custody::Custody::new(token_keys, tokens),
+            token_keys,
+            tokens,
             write_state: writer::WriteState::new(unpublished),
             catalogs,
             flush_cut,
@@ -317,14 +319,14 @@ impl WriterCore {
     /// Creates the database's token keys; idempotent. Its units' keys
     /// need no creating here: a publication creates its keyring, and the fork family's lineage key, at its first upload.
     pub(crate) async fn create_keys(&self) -> Result<()> {
-        self.custody.create_keys(&self.options.token_key_service).await
+        self.token_keys.install(&self.options.token_key_service, 1).await.map(|_| ())
     }
 
     pub fn retained_log_bytes(&self) -> Option<u64> {
         self.seat.health.prefix().and_then(Committed::retained_bytes)
     }
 
-    pub fn token_authority(&self) -> TokenAuthority { self.custody.tokens().clone() }
+    pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
 
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
     /// current files, from the record this appends on; refuses a window past [`rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW`].

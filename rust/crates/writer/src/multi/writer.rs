@@ -190,8 +190,7 @@ impl WriterCore {
         self.require_transaction_order(request, order).await?;
         let scope = order.scope();
         let claims = self
-            .custody
-            .tokens()
+            .tokens
             .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
             .await;
         let planned = match self.writes().decide_one(request, scope, &claims).await {
