@@ -11,9 +11,4 @@ pub mod node;
 pub mod placed;
 pub mod shard;
 pub mod suspension;
-<<<<<<< HEAD
-=======
 pub mod trace;
-mod writer_cell;
-mod writer_cases;
->>>>>>> 8b17740317 (dev(crate-graph,testkit): testkit records spans at the rtdb-observe Tracer port and drops rtdb-metrics)
