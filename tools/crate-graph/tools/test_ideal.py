@@ -24,17 +24,17 @@ class Architecture(unittest.TestCase):
             'rtdb-erasure': package([('writer', None)]),
             'rtdb-query': package([('plan', None), ('sql', None)]),
             'rtdb-resolve': package([('sql', None), ('tx', None)]),
-            'rtdb-session': package([('cell', None), ('fold', None), ('store', None)]),
+            'rtdb-fold-core': package([('store', None)]),
+            'rtdb-session': package([('cell', None), ('fold-persisted', None), ('store', None)]),
             'rtdb-sql': package([('plan', None), ('query', None)]),
             'rtdb-tx': package([('eval', None), ('plan', None)]),
         })
         self.assertEqual(ideal.inversions(packages), {
             ('build', 'rtdb-data-api', 'rtdb-writer'),
+            ('normal', 'rtdb-data-api', 'rtdb-plan'),
             ('normal', 'rtdb-erasure', 'rtdb-writer'),
             ('normal', 'rtdb-query', 'rtdb-sql'),
-            ('normal', 'rtdb-session', 'rtdb-fold-persisted'),
             ('normal', 'rtdb-fold-core', 'rtdb-store'),
-            ('normal', 'rtdb-session', 'rtdb-store'),
             ('normal', 'rtdb-sql', 'rtdb-query'),
             ('normal', 'rtdb-tx', 'rtdb-eval'),
             ('normal', 'rtdb-tx', 'rtdb-plan'),
@@ -42,32 +42,36 @@ class Architecture(unittest.TestCase):
 
     def test_roots_and_leaves_have_incoming_restrictions(self):
         self.assertTrue(ideal.permits('rtdb-cli', 'rtdb-host', 'normal'))
-        self.assertTrue(ideal.permits('rtdb-host', 'rtdb-kafka-connect', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-host', 'rtdb-source-kafka', 'normal'))
         self.assertTrue(ideal.permits('rtdb-e2e', 'rtdb-host', 'dev'))
         self.assertTrue(ideal.permits('rtdb-query', 'rtdb-testkit', 'dev'))
         self.assertFalse(ideal.permits('rtdb-query', 'rtdb-testkit', 'normal'))
         self.assertFalse(ideal.permits('rtdb-host', 'rtdb-simulation', 'build'))
         self.assertFalse(ideal.permits('rtdb-pgwire', 'rtdb-host', 'dev'))
         self.assertFalse(ideal.permits('rtdb-testkit', 'rtdb-host', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-kafka-connect', 'rtdb-kafka', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-source-kafka', 'rtdb-s3', 'normal'))
         self.assertFalse(ideal.permits('rtdb-reclaim', 'rtdb-store-fs', 'dev'))
 
     def test_postgresql_value_codec_is_foundation(self):
         self.assertEqual(ideal.MAP['rtdb-pg-codec'], 'Foundation')
         self.assertTrue(ideal.permits('rtdb-pg-codec', 'rtdb-format', 'normal'))
         self.assertFalse(ideal.permits('rtdb-pg-codec', 'rtdb-eval', 'normal'))
-        self.assertTrue(ideal.permits('rtdb-pg-source', 'rtdb-pg-codec', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-source-postgres', 'rtdb-pg-codec', 'normal'))
         self.assertTrue(ideal.permits('rtdb-pgwire', 'rtdb-pg-codec', 'normal'))
 
     def test_ingestion_uses_lower_ports(self):
-        for src in ('rtdb-kafka-connect', 'rtdb-pg-source'):
-            self.assertTrue(ideal.permits(src, 'rtdb-tx', 'normal'))
-            self.assertTrue(ideal.permits(src, 'rtdb-keys', 'normal'))
-            self.assertTrue(ideal.permits(src, 'rtdb-tls', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-source', 'rtdb-tx', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-source', 'rtdb-keys', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-source', 'rtdb-outbound', 'normal'))
+        for src in ('rtdb-source-kafka', 'rtdb-source-postgres'):
+            self.assertTrue(ideal.permits(src, 'rtdb-source', 'normal'))
+            self.assertTrue(ideal.permits(src, 'rtdb-outbound', 'normal'))
+            self.assertFalse(ideal.permits(src, 'rtdb-tx', 'normal'))
+            self.assertFalse(ideal.permits(src, 'rtdb-unit-store', 'normal'))
             self.assertFalse(ideal.permits(src, 'rtdb-writer', 'normal'))
             self.assertFalse(ideal.permits(src, 'rtdb-eval', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-kafka', 'rtdb-log', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-session', 'rtdb-pg-source', 'dev'))
+        self.assertFalse(ideal.permits('rtdb-source-kafka', 'rtdb-log', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-source', 'rtdb-session', 'dev'))
 
     def test_keeper_adapter_implements_the_identity_codec_port(self):
         self.assertTrue(ideal.permits('rtdb-log', 'rtdb-identity', 'normal'))
@@ -83,7 +87,7 @@ class Architecture(unittest.TestCase):
             'forbidden build rtdb-tx -> rtdb-eval',
             'forbidden dev rtdb-tx -> rtdb-eval',
         ])
-        self.assertTrue(ideal.permits('rtdb-eval', 'rtdb-session', 'dev'))
+        self.assertFalse(ideal.permits('rtdb-eval', 'rtdb-session', 'dev'))
         self.assertFalse(ideal.permits('rtdb-eval', 'rtdb-session', 'normal'))
 
     def test_ratchet_rejects_unknown_crates_new_edges_and_stale_entries(self):
@@ -137,6 +141,7 @@ class Architecture(unittest.TestCase):
 
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
+            ('rtdb-native-api', 'rtdb-store'),
             ('rtdb-ordered-index', 'rtdb-store'),
             ('rtdb-ordered-index', 'tokio'),
             ('rtdb-source-kafka', 'rtdb-query'),
@@ -156,6 +161,8 @@ class Architecture(unittest.TestCase):
                         'the layer rules alone admit a dev edge; the forbidden edge is what refuses it')
         self.assertTrue(ideal.permits('rtdb-ordered-index', 'rtdb-store', 'normal'),
                         'the plug-in rule alone admits the store port; the forbidden edge is what refuses it')
+        self.assertTrue(ideal.permits('rtdb-native-api', 'rtdb-store', 'dev'),
+                        'the layer rules alone admit a protocol test on the store; the forbidden edge is what refuses it')
 
     def test_an_allowlist_entry_cannot_exempt_a_forbidden_edge(self):
         packages = {name: {'dependencies': []} for name in ideal.MAP}

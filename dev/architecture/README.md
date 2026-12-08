@@ -280,6 +280,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 | Source | Target | Reason |
 | --- | --- | --- |
+| `rtdb-native-api` | `rtdb-store` | A protocol translator reaches stored objects only through the cell. |
 | `rtdb-ordered-index` | `rtdb-store` | Section objects are reached only through the ordered-index section media. |
 | `rtdb-ordered-index` | `tokio` | Runtime and file access go through ports the host implements. |
 | `rtdb-source-kafka` | `rtdb-query` | A source adapter never executes queries. |

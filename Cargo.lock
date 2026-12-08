@@ -5294,7 +5294,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-plan",
  "rtdb-session",
- "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-unit-store",

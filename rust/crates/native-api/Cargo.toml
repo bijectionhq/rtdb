@@ -16,7 +16,6 @@ rtdb-crypto.workspace = true
 rtdb-history.workspace = true
 rtdb-log.workspace = true
 rtdb-session.workspace = true
-rtdb-store.workspace = true
 rtdb-trust.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-tx.workspace = true
