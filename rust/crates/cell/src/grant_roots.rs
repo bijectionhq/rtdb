@@ -72,6 +72,11 @@ impl RemoteFootprintRoots {
         Self { registers, dialer, wall }
     }
 
+    /// Binds this remote reader to a single pool as a [`RootRegisterRead`] port (Pass M §2).
+    pub fn for_pool<'a>(&'a self, pool: &'a str) -> RemotePoolRoots<'a> {
+        RemotePoolRoots { roots: self, pool }
+    }
+
     pub async fn read(&self, pool: &str) -> Result<Option<RootSet>> {
         use crate::peer::{Answer, Request};
         use std::time::Duration;
@@ -106,6 +111,18 @@ impl RemoteFootprintRoots {
             "rtdb.multi/footprint-root",
             "No live control replica returned the pool's trust roots",
         ))
+    }
+}
+
+/// Pool-bound [`RootRegisterRead`] view over [`RemoteFootprintRoots`].
+pub struct RemotePoolRoots<'a> {
+    roots: &'a RemoteFootprintRoots,
+    pool: &'a str,
+}
+
+impl RootRegisterRead for RemotePoolRoots<'_> {
+    async fn current(&self) -> Result<RootSet> {
+        Ok(self.roots.read(self.pool).await?.unwrap_or_else(RootSet::genesis))
     }
 }
 
@@ -325,6 +342,12 @@ mod tests {
             .unwrap();
         let error = GrantRootRegisters { store: &store }.current(&pool).await.err().unwrap();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
+    fn remote_footprint_roots_implements_root_register_read_for_a_pool() {
+        fn assert_port<T: RootRegisterRead>() {}
+        assert_port::<RemotePoolRoots<'_>>();
     }
 }
 

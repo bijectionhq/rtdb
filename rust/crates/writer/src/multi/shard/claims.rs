@@ -4,11 +4,14 @@
 //! below its decision's (§6.3 step 3), so its claims may reach any place; a writer without peers refuses a claim whose
 //! footprint reaches a place another shard owns [`SHARD_CROSS_SHARD`].
 
+use std::sync::Arc;
+
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
-use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier};
-use rtdb_unit_store::crypt::tokens::TokenAuthority;
+use rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier}, tokens::TokenKeyRing};
+use rtdb_unit_store::crypt::tokens::verify_claims_in;
 use rtdb_value::{error::{Anomaly, Result}, id::{Place, TableRef}};
+use uuid::Uuid;
 
 /// The code of the refusal a shard writer gives a claim whose footprint reaches a place another shard owns, or the
 /// whole database, while it has no peers to read the other shards through (SHARD-v1 §6.3 step 3); also the refusal of
@@ -30,14 +33,17 @@ impl<T: ClaimVerifier> ClaimOpener for T {
     }
 }
 
-/// The database's token authority as a shard writer's claim opener: it opens each claim as today's writer does for an
+/// The database's token key ring as a shard writer's claim opener: it opens each claim as today's writer does for an
 /// unscoped request.
-pub struct TokenClaims(pub TokenAuthority);
+pub struct TokenClaims {
+    pub database_id: Uuid,
+    pub keys: Arc<dyn TokenKeyRing>,
+}
 
 #[async_trait::async_trait]
 impl ClaimOpener for TokenClaims {
     async fn open(&self, claims: Vec<Claim>) -> Box<dyn ClaimVerifier> {
-        Box::new(self.0.verify_claims_in(&claims, None).await)
+        Box::new(verify_claims_in(self.database_id, self.keys.as_ref(), &claims, None).await)
     }
 }
 

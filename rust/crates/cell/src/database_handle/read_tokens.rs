@@ -1,40 +1,44 @@
-use rtdb_unit_store::crypt::tokens::{TokenAuthority, TokenIssuer};
-use {
-    rtdb_value::{labels::LabelScope, error::Result, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
-    rtdb_keys::claims::{Claim, ClaimEvidence},
-};
+use std::sync::Arc;
 
-/// A database's paging and claim evidence, bound to its token authority.
+use rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing};
+use rtdb_unit_store::crypt::tokens::{self, TokenIssuer};
+use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::LabelScope, timestamp::Timestamp};
+use uuid::Uuid;
+
+/// A database's paging and claim evidence, bound to its [`TokenKeyRing`] port.
 #[derive(Clone)]
-pub struct ReadTokens(TokenAuthority);
-
-impl From<TokenAuthority> for ReadTokens {
-    fn from(authority: TokenAuthority) -> Self {
-        Self(authority)
-    }
+pub struct ReadTokens {
+    database_id: Uuid,
+    keys: Arc<dyn TokenKeyRing>,
 }
 
 impl ReadTokens {
+    pub fn new(database_id: Uuid, keys: Arc<dyn TokenKeyRing>) -> Self {
+        Self { database_id, keys }
+    }
+
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
-        self.0.seal_claim(evidence).await
+        tokens::seal_claim(self.database_id, Arc::clone(&self.keys), evidence).await
     }
 
     pub async fn open_claim(&self, claim: &Claim) -> Result<ClaimEvidence> {
-        self.0.open_claim(claim).await
+        tokens::open_claim(self.database_id, self.keys.as_ref(), claim).await
     }
 
     pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {
-        self.0.issuer().await?.seal_scoped_claim(basis, scope).await
+        tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?.seal_scoped_claim(basis, scope).await
     }
 
     pub async fn issuer(&self) -> Result<ReadTokenIssuer> {
-        self.0.issuer().await.map(ReadTokenIssuer)
+        tokens::issuer(self.database_id, Arc::clone(&self.keys)).await.map(ReadTokenIssuer)
     }
 
     pub async fn resume_page_in(
         &self, token: &[u8], scope: Option<&LabelScope>, now: Timestamp,
     ) -> Result<(PageToken, ReadTokenIssuer)> {
-        self.0.resume_page_in(token, scope, now).await.map(|(page, issuer)| (page, ReadTokenIssuer(issuer)))
+        tokens::resume_page_in(self.database_id, Arc::clone(&self.keys), token, scope, now)
+            .await
+            .map(|(page, issuer)| (page, ReadTokenIssuer(issuer)))
     }
 }
 

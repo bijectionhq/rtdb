@@ -19,10 +19,19 @@ pub trait TokenPayload {
     fn invalid() -> Anomaly;
 }
 
+/// Unwrapped symmetric key material for one token key generation.
+#[derive(Clone)]
+pub struct TokenKeyMaterial {
+    pub generation: u64,
+    pub key: Zeroizing<[u8; 32]>,
+}
+
+/// Port supplying unwrapped token key generations and readability checks to [`TokenSealer`] callers.
 #[async_trait]
-pub trait TokenKeyRing<Generation>: Send + Sync {
-    async fn current(&self) -> Result<Generation>;
-    async fn get(&self, number: u64) -> Result<Option<Generation>>;
+pub trait TokenKeyRing: Send + Sync {
+    async fn current(&self) -> Result<TokenKeyMaterial>;
+    async fn get(&self, number: u64) -> Result<Option<TokenKeyMaterial>>;
+    async fn check_readable(&self, generation: u64) -> Result<()>;
 }
 
 pub struct Sealed<P: TokenPayload> {

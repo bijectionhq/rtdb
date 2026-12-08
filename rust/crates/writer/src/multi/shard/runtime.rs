@@ -110,7 +110,10 @@ impl WriterCore {
             .with_census_fence_reader(self.options.domain_storage.census_fence_reader().cloned()));
         // Home's epoch is the writer epoch it was seated under: a reseated writer's is the next.
         let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, meta, resume)?;
-        let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims(self.tokens.clone()));
+        let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims {
+            database_id: self.options.database,
+            keys: Arc::clone(&self.tokens),
+        });
         // Production shard grants derive system time strictly from keeper-witnessed bounds (`Home::grant_for`),
         // never from a local wall clock.
         let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp::MIN);

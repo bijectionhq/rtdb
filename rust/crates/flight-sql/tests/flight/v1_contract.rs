@@ -256,12 +256,14 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     keys.create(data_gen).await.unwrap();
     keys.create(successor_gen).await.unwrap();
 
-    let tokens = rtdb_unit_store::crypt::tokens::TokenAuthority::new(database, Arc::clone(&keys), token_gen.domain, Arc::new(FixtureTokenKeys(token_key)));
+    let tokens: Arc<dyn rtdb_keys::tokens::TokenKeyRing> = Arc::new(
+        rtdb_unit_store::crypt::tokens::StoredTokenKeyRing::new(Arc::clone(&keys), token_gen.domain, Arc::new(FixtureTokenKeys(token_key))),
+    );
 
     /// The Multi writer's reads, under page tokens from `tokens` and the key generation the test names active.
     struct FencedExactDriver {
         inner: Arc<Attachment>,
-        tokens: rtdb_unit_store::crypt::tokens::TokenAuthority,
+        tokens: Arc<dyn rtdb_keys::tokens::TokenKeyRing>,
         keys: Arc<dyn KeyService>,
         database: uuid::Uuid,
         active_generation: AtomicU64,
@@ -274,7 +276,9 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     #[async_trait]
     impl rtdb_native_api::grpc::ExactReplicaRead for FencedExactDriver {
         fn database_id(&self) -> [u8; 16] { self.inner.database_id() }
-        fn read_tokens(&self) -> rtdb_cell::database_handle::read_tokens::ReadTokens { self.tokens.clone().into() }
+        fn read_tokens(&self) -> rtdb_cell::database_handle::read_tokens::ReadTokens {
+            rtdb_cell::database_handle::read_tokens::ReadTokens::new(self.database, Arc::clone(&self.tokens))
+        }
 
         async fn check_erased_since(
             &self, basis: &rtdb_cell::database_handle::read_progress::InflightBasis, cancellation: &tokio_util::sync::CancellationToken,
@@ -1525,7 +1529,7 @@ fn condemn(generation: rtdb_budget::kernel::KeyName) -> TestSeriesGrant {
 }
 
 #[async_trait]
-impl rtdb_keys::tokens::TokenKeyRing<rtdb_unit_store::crypt::tokens::TokenKey> for FixtureTokenKeys {
+impl rtdb_unit_store::crypt::tokens::WrappedTokenKeys for FixtureTokenKeys {
     async fn current(&self) -> Result<rtdb_unit_store::crypt::tokens::TokenKey> { Ok(self.0.clone()) }
 
     async fn get(&self, number: u64) -> Result<Option<rtdb_unit_store::crypt::tokens::TokenKey>> {

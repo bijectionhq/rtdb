@@ -3,7 +3,8 @@ use rtdb_log::no_writer;
 use rtdb_fold_persisted::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
 
-use rtdb_unit_store::crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
+use rtdb_keys::tokens::TokenKeyRing;
+use rtdb_unit_store::crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::StoredTokenKeyRing};
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
@@ -253,7 +254,7 @@ pub(crate) struct WriterCore {
     seat: seat::WriterState,
     /// The database's token keys (pass M's token-key owner), created once, under which `tokens` signs and verifies.
     token_keys: Arc<StoredTokenKeys>,
-    tokens: TokenAuthority,
+    tokens: Arc<dyn TokenKeyRing>,
     write_state: writer::WriteState,
     catalogs: Catalogs,
     flush_cut: FlushCut,
@@ -280,7 +281,9 @@ impl WriterCore {
         let token_keys = Arc::new(StoredTokenKeys::new(
             Arc::clone(&store), options.database.simple().to_string(), options.token_key_service.domain(), 1,
         ));
-        let tokens = TokenAuthority::new(options.database, Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone());
+        let tokens: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(
+            Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone(),
+        ));
         let catalogs = Catalogs {
             batch_times: Arc::new(ForkBatchTimes),
             monotonic: Arc::clone(&options.monotonic),
@@ -322,7 +325,7 @@ impl WriterCore {
         self.seat.health.prefix().and_then(Committed::retained_bytes)
     }
 
-    pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
+    pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }
 
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
     /// current files, from the record this appends on; refuses a window past [`rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW`].

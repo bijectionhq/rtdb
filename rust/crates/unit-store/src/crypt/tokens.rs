@@ -1,7 +1,7 @@
 use crate::delivery::erased_under_view;
 use std::sync::Arc;
 
-use rtdb_keys::tokens::{TokenKeyRing, TokenPayload, TokenSealer};
+use rtdb_keys::tokens::{TokenKeyMaterial, TokenKeyRing, TokenPayload, TokenSealer};
 use rtdb_crypto::symmetric::fill_random;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
@@ -11,7 +11,7 @@ use {
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use {crate::crypt::{DataKey, KeyService, aead, record_key_failure}, rtdb_budget::kernel::KeyName as ServiceGeneration};
+use {crate::crypt::{KeyService, aead, record_key_failure}, rtdb_budget::kernel::KeyName as ServiceGeneration};
 
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";
 const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/2";
@@ -92,17 +92,82 @@ fn wrapping_context(generation: ServiceGeneration) -> Vec<u8> {
     context
 }
 
+/// Backing store of wrapped per-generation token key metadata.
+#[async_trait::async_trait]
+pub trait WrappedTokenKeys: Send + Sync {
+    async fn current(&self) -> Result<TokenKey>;
+    async fn get(&self, number: u64) -> Result<Option<TokenKey>>;
+}
+
+/// Passive `TokenKeyRing` implementation backed by a [`KeyService`] and wrapped [`TokenKey`] metadata.
 #[derive(Clone)]
-pub struct TokenAuthority {
-    database_id: Uuid,
+pub struct StoredTokenKeyRing {
     domain: DatabaseId,
     service: Arc<dyn KeyService>,
-    keys: Arc<dyn TokenKeyRing<TokenKey>>,
+    keys: Arc<dyn WrappedTokenKeys>,
+}
+
+impl StoredTokenKeyRing {
+    /// Token keys are generations of `service` in `domain`; `keys` lists their wrapped metadata.
+    pub fn new(
+        service: Arc<dyn KeyService>,
+        domain: DatabaseId,
+        keys: Arc<dyn WrappedTokenKeys>,
+    ) -> Self {
+        Self { domain, service, keys }
+    }
+
+    async fn unwrap_material(&self, key: &TokenKey) -> Result<TokenKeyMaterial> {
+        if key.generation.domain != self.domain {
+            return Err(invalid_metadata());
+        }
+        let key_bytes = self
+            .service
+            .unwrap(
+                key.generation,
+                &key.wrapped,
+                &wrapping_context(key.generation),
+            )
+            .await
+            .map_err(record_key_failure)?;
+        Ok(TokenKeyMaterial {
+            generation: key.generation.generation,
+            key: key_bytes,
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl TokenKeyRing for StoredTokenKeyRing {
+    async fn current(&self) -> Result<TokenKeyMaterial> {
+        let key = self.keys.current().await?;
+        self.unwrap_material(&key).await
+    }
+
+    async fn get(&self, number: u64) -> Result<Option<TokenKeyMaterial>> {
+        let Some(key) = self.keys.get(number).await? else {
+            return Ok(None);
+        };
+        let generation = ServiceGeneration { domain: self.domain, generation: number };
+        if key.generation != generation {
+            return Err(invalid_metadata());
+        }
+        self.unwrap_material(&key).await.map(Some)
+    }
+
+    async fn check_readable(&self, generation: u64) -> Result<()> {
+        let generation = ServiceGeneration { domain: self.domain, generation };
+        if self.service.state(generation).await? == crate::crypt::GenerationState::Destroyed {
+            return Err(erased_under_view());
+        }
+        Ok(())
+    }
 }
 
 pub struct TokenIssuer {
-    authority: TokenAuthority,
-    key: TokenKey,
+    database_id: Uuid,
+    keys: Arc<dyn TokenKeyRing>,
+    material: TokenKeyMaterial,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -148,240 +213,143 @@ token_payload!(QueryPage, "rtdb.read/page", Basis::WIDTH + 8 + 8 + 32 + 8,
 token_payload!(DeploymentErasureEvidence, "rtdb.erasure/deployment", ERASURE_EVIDENCE_BYTES,
     Anomaly::incorrect("rtdb/invalid-deployment-erasure", "Invalid deployment erasure evidence"));
 
-impl TokenAuthority {
-    /// Token keys are generations of `service` in `domain`; `keys` lists their wrapped metadata.
-    pub fn new(
-        database_id: Uuid,
-        service: Arc<dyn KeyService>,
-        domain: DatabaseId,
-        keys: Arc<dyn TokenKeyRing<TokenKey>>,
-    ) -> Self {
-        Self {
-            database_id,
-            domain,
-            service,
-            keys,
+pub async fn issuer(database_id: Uuid, keys: Arc<dyn TokenKeyRing>) -> Result<TokenIssuer> {
+    let material = keys.current().await?;
+    Ok(TokenIssuer { database_id, keys, material })
+}
+
+pub async fn seal_claim(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, evidence: &ClaimEvidence) -> Result<Claim> {
+    issuer(database_id, keys).await?.seal_claim(evidence).await
+}
+
+pub async fn open_claim(database_id: Uuid, keys: &dyn TokenKeyRing, claim: &Claim) -> Result<ClaimEvidence> {
+    let (bytes, _) = open_token::<Claim>(database_id, keys, claim.as_bytes()).await?;
+    let evidence: ClaimEvidence =
+        serde_json::from_slice(&bytes).map_err(|_| Claim::invalid())?;
+    if evidence.basis.database_id() != *database_id.as_bytes() {
+        return Err(Claim::invalid());
+    }
+    Ok(evidence)
+}
+
+pub async fn verify_claims_in<'a>(
+    database_id: Uuid,
+    keys: &dyn TokenKeyRing,
+    claims: impl IntoIterator<Item = &'a Claim>,
+    scope: Option<&LabelScope>,
+) -> VerifiedClaims {
+    let mut verified = Vec::new();
+    for claim in claims {
+        if !verified.iter().any(|(known, _)| known == claim) {
+            let evidence = match scope {
+                Some(scope) => open_scoped_claim(database_id, keys, claim, scope).await,
+                None => open_claim(database_id, keys, claim).await,
+            };
+            verified.push((claim.clone(), evidence));
         }
     }
+    VerifiedClaims(verified)
+}
 
-    pub fn database_id(&self) -> Uuid {
-        self.database_id
-    }
+pub(crate) async fn open_scoped_claim(
+    database_id: Uuid,
+    keys: &dyn TokenKeyRing,
+    claim: &Claim,
+    scope: &LabelScope,
+) -> Result<ClaimEvidence> {
+    let (payload, _) = open_token::<Claim>(database_id, keys, claim.as_bytes()).await?;
+    let payload = payload.strip_prefix(SCOPED_CLAIM_DOMAIN).ok_or_else(|| Claim::invalid())?;
+    let (basis, rest) = payload.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(|| Claim::invalid())?;
+    let (namespace, nonce) = rest.split_first_chunk::<16>().ok_or_else(|| Claim::invalid())?;
+    let basis = Basis::from_bytes(basis).map_err(|_| Claim::invalid())?;
+    if nonce.len() != 16 || basis.database_id() != *database_id.as_bytes()
+        || *namespace != scope.main_read_database_id(*database_id.as_bytes())
+    { return Err(Claim::invalid()); }
+    Ok(ClaimEvidence { basis, footprint: Default::default(), binding: ClaimBinding::Unbound })
+}
 
-    pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
-        self.issuer().await?.seal_claim(evidence).await
-    }
+#[cfg(test)]
+async fn seal_page(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
+    issuer(database_id, keys).await?.seal_page(page, expires_at).await
+}
 
-    pub async fn open_claim(&self, claim: &Claim) -> Result<ClaimEvidence> {
-        let (bytes, _) = self.open::<Claim>(claim.as_bytes()).await?;
-        let evidence: ClaimEvidence =
-            serde_json::from_slice(&bytes).map_err(|_| Claim::invalid())?;
-        if evidence.basis.database_id() != *self.database_id.as_bytes() {
-            return Err(Claim::invalid());
-        }
-        Ok(evidence)
-    }
+pub async fn open_page(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, token: &[u8], now: Timestamp) -> Result<PageToken> {
+    resume_page_in(database_id, keys, token, None, now).await.map(|(page, _)| page)
+}
 
-    pub(crate) async fn verify_claims<'a>(
-        &self,
-        claims: impl IntoIterator<Item = &'a Claim>,
-    ) -> VerifiedClaims {
-        self.verify_claims_in(claims, None).await
+/// Refuses a token at or past its sealed expiry before any of its contents are compared.
+pub async fn resume_page_in(
+    database_id: Uuid,
+    keys: Arc<dyn TokenKeyRing>,
+    token: &[u8],
+    scope: Option<&LabelScope>,
+    now: Timestamp,
+) -> Result<(PageToken, TokenIssuer)> {
+    let (bytes, material) = open_token::<QueryPage>(database_id, keys.as_ref(), token).await?;
+    let invalid = || QueryPage::invalid();
+    let (basis, bytes) = bytes
+        .split_first_chunk::<{ Basis::WIDTH }>()
+        .ok_or_else(invalid)?;
+    let (clock, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
+    let (offset, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
+    let (request, expires_at) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
+    let expires_at = Timestamp(i64::from_be_bytes(expires_at.try_into().map_err(|_| invalid())?));
+    if now >= expires_at {
+        return Err(page_token_expired());
     }
+    let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
+    let db = *database_id.as_bytes();
+    if basis.database_id() != scope.map_or(db, |scope| scope.main_read_database_id(db)) {
+        return Err(invalid());
+    }
+    let page = PageToken {
+        basis,
+        clock: Timestamp(i64::from_be_bytes(*clock)),
+        offset: u64::from_be_bytes(*offset),
+        request: *request,
+    };
+    Ok((page, TokenIssuer { database_id, keys, material }))
+}
 
-    pub async fn verify_claims_in<'a>(
-        &self, claims: impl IntoIterator<Item = &'a Claim>, scope: Option<&LabelScope>,
-    ) -> VerifiedClaims {
-        let mut verified = Vec::new();
-        for claim in claims {
-            if !verified.iter().any(|(known, _)| known == claim) {
-                let evidence = match scope {
-                    Some(scope) => self.open_scoped_claim(claim, scope).await,
-                    None => self.open_claim(claim).await,
-                };
-                verified.push((claim.clone(), evidence));
-            }
-        }
-        VerifiedClaims(verified)
+fn seal_token<P: TokenPayload>(database_id: Uuid, material: &TokenKeyMaterial, plaintext: &[u8]) -> Result<Vec<u8>> {
+    if plaintext.len() > P::MAX_BYTES {
+        return Err(P::invalid());
     }
+    let sealer = TokenSealer::new(*database_id.as_bytes());
+    Ok(sealer.seal::<P>(material.generation, &material.key, plaintext)?.into_bytes())
+}
 
-    pub(crate) async fn open_scoped_claim(&self, claim: &Claim, scope: &LabelScope) -> Result<ClaimEvidence> {
-        let (payload, _) = self.open::<Claim>(claim.as_bytes()).await?;
-        let payload = payload.strip_prefix(SCOPED_CLAIM_DOMAIN).ok_or_else(|| Claim::invalid())?;
-        let (basis, rest) = payload.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(|| Claim::invalid())?;
-        let (namespace, nonce) = rest.split_first_chunk::<16>().ok_or_else(|| Claim::invalid())?;
-        let basis = Basis::from_bytes(basis).map_err(|_| Claim::invalid())?;
-        if nonce.len() != 16 || basis.database_id() != *self.database_id.as_bytes()
-            || *namespace != scope.main_read_database_id(*self.database_id.as_bytes())
-        { return Err(Claim::invalid()); }
-        Ok(ClaimEvidence { basis, footprint: Default::default(), binding: ClaimBinding::Unbound })
+async fn open_token<P: TokenPayload>(
+    database_id: Uuid,
+    keys: &dyn TokenKeyRing,
+    token: &[u8],
+) -> Result<(Zeroizing<Vec<u8>>, TokenKeyMaterial)> {
+    let sealer = TokenSealer::new(*database_id.as_bytes());
+    let number = sealer.generation::<P>(token)?;
+    let material = keys.get(number).await?.ok_or_else(P::invalid)?;
+    if material.generation != number {
+        return Err(invalid_metadata());
     }
-
-    pub(crate) async fn seal_page(&self, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
-        self.issuer().await?.seal_page(page, expires_at).await
-    }
-
-    pub async fn open_page(&self, token: &[u8], now: Timestamp) -> Result<PageToken> {
-        self.resume_page(token, now).await.map(|(page, _)| page)
-    }
-
-    pub(crate) async fn seal_export(&self, ticket: ExportTicket) -> Result<Vec<u8>> {
-        if ticket.pin.is_nil() || ticket.basis.database_id() != *self.database_id.as_bytes() {
-            return Err(ExportTicket::invalid());
-        }
-        let issuer = self.issuer().await?;
-        let mut bytes = Vec::with_capacity(EXPORT_BYTES);
-        bytes.extend_from_slice(ticket.pin.as_bytes());
-        bytes.extend_from_slice(&ticket.basis.to_bytes());
-        bytes.extend_from_slice(&ticket.manifest_sha256);
-        self.seal::<ExportTicket>(&issuer.key, &bytes).await
-    }
-
-    pub(crate) async fn open_export(&self, token: &[u8]) -> Result<ExportTicket> {
-        let (bytes, _) = self.open::<ExportTicket>(token).await?;
-        let invalid = || ExportTicket::invalid();
-        let (pin, bytes) = bytes.split_first_chunk::<16>().ok_or_else(invalid)?;
-        let (basis, digest) = bytes.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid)?;
-        let pin = Uuid::from_bytes(*pin);
-        let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
-        if pin.is_nil() || basis.database_id() != *self.database_id.as_bytes() {
-            return Err(invalid());
-        }
-        Ok(ExportTicket { pin, basis, manifest_sha256: digest.try_into().map_err(|_| invalid())? })
-    }
-
-    pub(crate) async fn seal_deployment_erasure(&self, evidence: DeploymentErasureEvidence) -> Result<Vec<u8>> {
-        if evidence.catalog_basis.database_id() != *self.database_id.as_bytes()
-            || evidence.deployment.is_nil() || evidence.deployment == self.database_id
-            || evidence.terminal == 0 || evidence.generation == 0
-        {
-            return Err(DeploymentErasureEvidence::invalid());
-        }
-        let issuer = self.issuer().await?;
-        let mut bytes = Vec::with_capacity(ERASURE_EVIDENCE_BYTES);
-        bytes.extend_from_slice(&evidence.catalog_basis.to_bytes());
-        bytes.extend_from_slice(evidence.deployment.as_bytes());
-        bytes.extend_from_slice(&evidence.name_sha256);
-        bytes.extend_from_slice(&evidence.terminal.to_be_bytes());
-        bytes.extend_from_slice(&evidence.generation.to_be_bytes());
-        bytes.extend_from_slice(&evidence.unreadable_by.0.to_be_bytes());
-        self.seal::<DeploymentErasureEvidence>(&issuer.key, &bytes).await
-    }
-
-    pub(crate) async fn open_deployment_erasure(&self, token: &[u8]) -> Result<DeploymentErasureEvidence> {
-        let (bytes, _) = self.open::<DeploymentErasureEvidence>(token).await?;
-        let invalid = || DeploymentErasureEvidence::invalid();
-        let (basis, bytes) = bytes.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid)?;
-        let (deployment, bytes) = bytes.split_first_chunk::<16>().ok_or_else(invalid)?;
-        let (name_sha256, bytes) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
-        let (terminal, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let (generation, time) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let catalog_basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
-        if catalog_basis.database_id() != *self.database_id.as_bytes() { return Err(invalid()); }
-        Ok(DeploymentErasureEvidence {
-            catalog_basis,
-            deployment: Uuid::from_bytes(*deployment),
-            name_sha256: *name_sha256,
-            terminal: u64::from_be_bytes(*terminal),
-            generation: u64::from_be_bytes(*generation),
-            unreadable_by: Timestamp(i64::from_be_bytes(time.try_into().map_err(|_| invalid())?)),
-        })
-    }
-
-    pub async fn issuer(&self) -> Result<TokenIssuer> {
-        let key = self.keys.current().await?;
-        if key.generation.domain != self.domain {
-            return Err(invalid_metadata());
-        }
-        Ok(TokenIssuer { authority: self.clone(), key })
-    }
-
-    pub(crate) async fn resume_page(&self, token: &[u8], now: Timestamp) -> Result<(PageToken, TokenIssuer)> {
-        self.resume_page_in(token, None, now).await
-    }
-
-    /// Refuses a token at or past its sealed expiry before any of its contents are compared.
-    pub async fn resume_page_in(
-        &self, token: &[u8], scope: Option<&LabelScope>, now: Timestamp,
-    ) -> Result<(PageToken, TokenIssuer)> {
-        let (bytes, key) = self.open::<QueryPage>(token).await?;
-        let invalid = || QueryPage::invalid();
-        let (basis, bytes) = bytes
-            .split_first_chunk::<{ Basis::WIDTH }>()
-            .ok_or_else(invalid)?;
-        let (clock, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let (offset, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let (request, expires_at) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
-        let expires_at = Timestamp(i64::from_be_bytes(expires_at.try_into().map_err(|_| invalid())?));
-        if now >= expires_at {
-            return Err(page_token_expired());
-        }
-        let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
-        let database_id = *self.database_id.as_bytes();
-        if basis.database_id() != scope.map_or(database_id, |scope| scope.main_read_database_id(database_id)) {
-            return Err(invalid());
-        }
-        let page = PageToken {
-            basis,
-            clock: Timestamp(i64::from_be_bytes(*clock)),
-            offset: u64::from_be_bytes(*offset),
-            request: *request,
-        };
-        Ok((page, TokenIssuer { authority: self.clone(), key }))
-    }
-
-    async fn seal<P: TokenPayload>(&self, key: &TokenKey, plaintext: &[u8]) -> Result<Vec<u8>> {
-        if plaintext.len() > P::MAX_BYTES {
-            return Err(P::invalid());
-        }
-        if key.generation.domain != self.domain {
-            return Err(invalid_metadata());
-        }
-        let material = self.material(key).await?;
-        let sealer = TokenSealer::new(*self.database_id.as_bytes());
-        Ok(sealer.seal::<P>(key.generation.generation, &material, plaintext)?.into_bytes())
-    }
-
-    async fn open<P: TokenPayload>(&self, token: &[u8]) -> Result<(Zeroizing<Vec<u8>>, TokenKey)> {
-        let sealer = TokenSealer::new(*self.database_id.as_bytes());
-        let number = sealer.generation::<P>(token)?;
-        let key = self.keys.get(number).await?.ok_or_else(P::invalid)?;
-        let generation = ServiceGeneration { domain: self.domain, generation: number };
-        if key.generation != generation {
-            return Err(invalid_metadata());
-        }
-        let material = self.material(&key).await?;
-        Ok((sealer.open::<P>(number, &material, token)?, key))
-    }
-
-    async fn material(&self, key: &TokenKey) -> Result<DataKey> {
-        self.service
-            .unwrap(
-                key.generation,
-                &key.wrapped,
-                &wrapping_context(key.generation),
-            )
-            .await
-            .map_err(record_key_failure)
-    }
+    Ok((sealer.open::<P>(number, &material.key, token)?, material))
 }
 
 impl TokenIssuer {
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
-        if evidence.basis.database_id() != *self.authority.database_id.as_bytes() {
+        if evidence.basis.database_id() != *self.database_id.as_bytes() {
             return Err(Claim::invalid());
         }
         let bytes =
             Zeroizing::new(serde_json::to_vec(evidence).map_err(|_| Claim::invalid())?);
-        Ok(Claim::from_bytes(self.authority.seal::<Claim>(&self.key, &bytes).await?))
+        Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.material, &bytes)?))
     }
 
+    #[cfg(test)]
     pub(crate) async fn seal_page(&self, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
         self.seal_page_in(page, None, expires_at).await
     }
 
     pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {
-        let database_id = *self.authority.database_id.as_bytes();
+        let database_id = *self.database_id.as_bytes();
         if basis.database_id() != database_id { return Err(Claim::invalid()); }
         let mut nonce = [0; 16];
         fill_random(&mut nonce).map_err(|_| Anomaly::fault("rtdb/claim-randomness", "Could not generate a claim nonce"))?;
@@ -389,11 +357,11 @@ impl TokenIssuer {
         bytes.extend_from_slice(&basis.to_bytes());
         bytes.extend_from_slice(&scope.main_read_database_id(database_id));
         bytes.extend_from_slice(&nonce);
-        Ok(Claim::from_bytes(self.authority.seal::<Claim>(&self.key, &bytes).await?))
+        Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.material, &bytes)?))
     }
 
     pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&LabelScope>, expires_at: Timestamp) -> Result<Vec<u8>> {
-        let database_id = *self.authority.database_id.as_bytes();
+        let database_id = *self.database_id.as_bytes();
         if page.basis.database_id() != scope.map_or(database_id, |scope| scope.main_read_database_id(database_id)) {
             return Err(QueryPage::invalid());
         }
@@ -402,15 +370,12 @@ impl TokenIssuer {
         bytes.extend_from_slice(&page.offset.to_be_bytes());
         bytes.extend_from_slice(&page.request);
         bytes.extend_from_slice(&expires_at.0.to_be_bytes());
-        self.authority.seal::<QueryPage>(&self.key, &bytes).await
+        seal_token::<QueryPage>(self.database_id, &self.material, &bytes)
     }
 
     /// Fails with `erased_under_view` once the issuer's token key generation is destroyed.
     pub async fn check_readable(&self) -> Result<()> {
-        if self.authority.service.state(self.key.generation).await? == crate::crypt::GenerationState::Destroyed {
-            return Err(erased_under_view());
-        }
-        Ok(())
+        self.keys.check_readable(self.material.generation).await
     }
 }
 
@@ -472,7 +437,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl TokenKeyRing<TokenKey> for Keys {
+    impl WrappedTokenKeys for Keys {
         async fn current(&self) -> Result<TokenKey> {
             TokenKey::decode(self.0.last().ok_or_else(invalid_metadata)?)
         }
@@ -499,14 +464,14 @@ mod tests {
         let database = Uuid::from_u128(42);
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
-        let issuer = authority.issuer().await.unwrap();
+        let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
+        let token_issuer = issuer(database, Arc::clone(&ring)).await.unwrap();
         let body = &[0; 64];
-        let custody = authority.seal::<RetiredCustodyRead>(&issuer.key, body).await.unwrap();
-        let request = authority.seal::<RetiredPeerRequest>(&issuer.key, body).await.unwrap();
-        let reply = authority.seal::<RetiredPeerReply>(&issuer.key, body).await.unwrap();
+        let custody = seal_token::<RetiredCustodyRead>(database, &token_issuer.material, body).unwrap();
+        let request = seal_token::<RetiredPeerRequest>(database, &token_issuer.material, body).unwrap();
+        let reply = seal_token::<RetiredPeerReply>(database, &token_issuer.material, body).unwrap();
         for token in [custody, request, reply] {
-            assert_eq!(authority.open_page(&token, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
+            assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
         }
     }
 
@@ -516,25 +481,25 @@ mod tests {
         let database_id = *database.as_bytes();
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
+        let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
         let read = LabelScope { read: [vec![1]].into(), ..Default::default() };
         let other = LabelScope { read: [vec![2]].into(), ..Default::default() };
-        let issuer = authority.issuer().await.unwrap();
+        let token_issuer = issuer(database, Arc::clone(&ring)).await.unwrap();
         let source = Basis::new(database_id, 129);
-        let first = issuer.seal_scoped_claim(source, &read).await.unwrap();
-        let second = issuer.seal_scoped_claim(source, &read).await.unwrap();
+        let first = token_issuer.seal_scoped_claim(source, &read).await.unwrap();
+        let second = token_issuer.seal_scoped_claim(source, &read).await.unwrap();
         assert_eq!(first.as_bytes().len(), second.as_bytes().len());
         assert_ne!(first, second);
-        assert_eq!(authority.open_scoped_claim(&first, &read).await.unwrap().basis, source);
-        assert!(authority.open_scoped_claim(&first, &other).await.is_err());
-        assert!(authority.open_claim(&first).await.is_err());
+        assert_eq!(open_scoped_claim(database, ring.as_ref(), &first, &read).await.unwrap().basis, source);
+        assert!(open_scoped_claim(database, ring.as_ref(), &first, &other).await.is_err());
+        assert!(open_claim(database, ring.as_ref(), &first).await.is_err());
 
         let page = PageToken { basis: Basis::new(read.main_read_database_id(database_id), 1),
             clock: Timestamp(13), offset: 2, request: [4; 32] };
-        let token = issuer.seal_page_in(&page, Some(&read), Timestamp(100)).await.unwrap();
-        assert_eq!(authority.resume_page_in(&token, Some(&read), Timestamp(99)).await.unwrap().0, page);
-        assert!(authority.resume_page_in(&token, Some(&other), Timestamp(99)).await.is_err());
-        assert!(authority.open_page(&token, Timestamp(99)).await.is_err());
+        let token = token_issuer.seal_page_in(&page, Some(&read), Timestamp(100)).await.unwrap();
+        assert_eq!(resume_page_in(database, Arc::clone(&ring), &token, Some(&read), Timestamp(99)).await.unwrap().0, page);
+        assert!(resume_page_in(database, Arc::clone(&ring), &token, Some(&other), Timestamp(99)).await.is_err());
+        assert!(open_page(database, Arc::clone(&ring), &token, Timestamp(99)).await.is_err());
     }
 
     #[tokio::test]
@@ -542,14 +507,14 @@ mod tests {
         let database = Uuid::from_u128(42);
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
+        let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
         let page = PageToken { basis: Basis::new(*database.as_bytes(), 3), clock: Timestamp(13), offset: 2, request: [4; 32] };
-        let token = authority.seal_page(&page, Timestamp(1_000)).await.unwrap();
-        assert_eq!(authority.open_page(&token, Timestamp(999)).await.unwrap(), page);
-        assert_eq!(authority.open_page(&token, Timestamp(1_000)).await.unwrap_err().code, "rtdb/page-token-expired");
+        let token = seal_page(database, Arc::clone(&ring), &page, Timestamp(1_000)).await.unwrap();
+        assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(999)).await.unwrap(), page);
+        assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(1_000)).await.unwrap_err().code, "rtdb/page-token-expired");
         let mut tampered = token.clone();
         *tampered.last_mut().unwrap() ^= 1;
-        assert_eq!(authority.open_page(&tampered, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
+        assert_eq!(open_page(database, Arc::clone(&ring), &tampered, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
     }
 
     #[tokio::test]
@@ -557,14 +522,14 @@ mod tests {
         let database = Uuid::from_u128(42);
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
-        let issuer = authority.issuer().await.unwrap();
+        let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
+        let token_issuer = issuer(database, Arc::clone(&ring)).await.unwrap();
         let mut legacy = Basis::new(*database.as_bytes(), 3).to_bytes().to_vec();
         legacy.extend_from_slice(&13_i64.to_be_bytes());
         legacy.extend_from_slice(&2_u64.to_be_bytes());
         legacy.extend_from_slice(&[4; 32]);
-        let token = authority.seal::<QueryPage>(&issuer.key, &legacy).await.unwrap();
-        assert_eq!(authority.open_page(&token, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
+        let token = seal_token::<QueryPage>(database, &token_issuer.material, &legacy).unwrap();
+        assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
     }
 
 }

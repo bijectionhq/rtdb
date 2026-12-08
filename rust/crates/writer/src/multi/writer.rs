@@ -15,7 +15,8 @@ use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_value::coord::WriterEpoch;
-use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
+use rtdb_keys::tokens::TokenKeyRing;
+use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Transact, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
@@ -189,10 +190,13 @@ impl WriterCore {
         }
         self.require_transaction_order(request, order).await?;
         let scope = order.scope();
-        let claims = self
-            .tokens
-            .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
-            .await;
+        let claims = verify_claims_in(
+            self.options.database,
+            self.tokens.as_ref(),
+            request.claims(),
+            scope.map(|scope| scope.labels),
+        )
+        .await;
         let planned = match self.writes().decide_one(request, scope, &claims).await {
             Err(error) if error.code == rtdb_fold_persisted::history::UNIT_UNREADABLE => {
                 self.erasure_work().follow_successors().await?;
@@ -260,7 +264,7 @@ pub struct WriterHandle {
     database_id: [u8; 16],
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn rtdb_effects::WallClock>,
-    tokens: TokenAuthority,
+    tokens: Arc<dyn TokenKeyRing>,
     write_features: &'static [&'static str],
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     exact_mirror: Arc<std::sync::RwLock<Option<rtdb_fold_persisted::exact_mirror::VerifiedExactState>>>,
@@ -315,7 +319,7 @@ impl WriterHandle {
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.monotonic) }
     pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.wall) }
-    pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
+    pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }
     pub fn write_features(&self) -> &'static [&'static str] { self.write_features }
     pub fn buffers(&self) -> Arc<rtdb_unit_store::cache::BufferPool> { Arc::clone(&self.buffers) }
 
@@ -377,7 +381,7 @@ impl WriterHandle {
         let database_id = database.database_id();
         let monotonic = database.monotonic();
         let wall = database.wall();
-        let tokens = database.token_authority();
+        let tokens = database.token_keys();
         let write_features = database.write_view().write_features();
         let buffers = database.buffers();
         let exact_mirror = Arc::clone(&database.exact_mirror);
@@ -448,9 +452,13 @@ impl WriterHandle {
     }
 
     async fn submit(&self, request: Transact, scope: Option<Scope>) -> Result<Receipt> {
-        let claims = self.tokens
-            .verify_claims_in(request.claims(), scope.as_ref().map(|scope| &scope.labels))
-            .await;
+        let claims = verify_claims_in(
+            Uuid::from_bytes(self.database_id),
+            self.tokens.as_ref(),
+            request.claims(),
+            scope.as_ref().map(|scope| &scope.labels),
+        )
+        .await;
         let (reply, result) = oneshot::channel();
         self.input
             .send(Submission::Write(Work {

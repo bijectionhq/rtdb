@@ -26,7 +26,8 @@ mod writes;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::exact_mirror::ExactQuorumMirror;
-use rtdb_unit_store::{cache::BufferPool, crypt::tokens::TokenAuthority};
+use rtdb_keys::tokens::TokenKeyRing;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_tx::{ingest::{SourceRunHandle, SourceRuntime}, transact::Receipt};
 use {
@@ -50,7 +51,7 @@ pub struct DatabaseHandle {
     database_id: [u8; 16],
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn rtdb_effects::WallClock>,
-    tokens: TokenAuthority,
+    tokens: Arc<dyn TokenKeyRing>,
     features: &'static [&'static str],
     buffers: Arc<BufferPool>,
     exact_mirror: ExactQuorumMirror,
@@ -82,7 +83,7 @@ impl DatabaseHandle {
         let database_id = writes.database_id();
         let monotonic = writes.monotonic();
         let wall = writes.wall();
-        let tokens = writes.token_authority();
+        let tokens = writes.token_keys();
         let features = writes.write_features();
         let buffers = writes.buffers();
         let exact_mirror = writes.exact_mirror();
@@ -100,7 +101,9 @@ impl DatabaseHandle {
     pub fn files(&self) -> self::read_files::DatabaseFiles { Arc::clone(&self.buffers).into() }
 
     pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
-    pub fn read_tokens(&self) -> self::read_tokens::ReadTokens { self.tokens.clone().into() }
+    pub fn read_tokens(&self) -> self::read_tokens::ReadTokens {
+        self::read_tokens::ReadTokens::new(Uuid::from_bytes(self.database_id), Arc::clone(&self.tokens))
+    }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn maintenance(&self) -> DatabaseMaintenance<'_> { DatabaseMaintenance(self) }
 
