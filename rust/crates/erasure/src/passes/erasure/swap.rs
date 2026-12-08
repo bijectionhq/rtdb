@@ -105,7 +105,7 @@ impl<'a> EraseSwap<'a> {
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
         let carried = self.carried(&reading, &tables).await?;
         for member in due {
-            let lineage = member.catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()?.map(|meta| meta.lineage_id())
+            let lineage = member.catalog.head_image()?.map(|meta| meta.lineage_id())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
             let sealing = self.storage.units().sealing(Arc::clone(&keys), uploads.clone());

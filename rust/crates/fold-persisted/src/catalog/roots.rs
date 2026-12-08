@@ -139,6 +139,7 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::ScopedHoldEdit>().expect("unique schema family");
     // Read by every build, admitted only at a database's first shard (`Home::place`): N = 1 never writes it.
     inventory.add_lazy::<crate::sections::IdleMarker>().expect("unique schema family");
+    inventory.add::<crate::history::HeadCut>().expect("unique schema family");
     inventory.add::<crate::history::HeadWitness>().expect("unique schema family");
     inventory.add::<crate::history::Lineage>().expect("unique schema family");
     inventory.add::<crate::history::Definitions>().expect("unique schema family");
@@ -166,10 +167,11 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
         .map_err(|error| match error.category() {
             // Unavailable storage refuses nothing deterministically: the caller retries the install.
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
+            // The image's head admits a schema this build cannot read ([`DbHead::restore`] checks it first).
+            _ if matches!(InstallRefusal::of(&error), Some(InstallRefusal::BehindSchema)) => error,
             _ => refused(&error),
         })?
         .with_limits(catalogs.fold_meta_limits);
-    head.meta.admitted_schemas().require_readable_by(&host_inventory())?;
     if head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root
         || head.catalog().fold_digest().map_err(|error| refused(&error))? != root_publish.fold
     {
@@ -198,8 +200,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
     if catalog.top_digest().map_err(|error| refused(&error))? != pin.root {
         return Err(refused(&"the parent's root does not match the digest the fork pinned"));
     }
-    let parent_meta = catalog.fold_meta::<DbHead>()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
-    parent_meta.admitted_schemas().require_readable_by(&host_inventory())?;
+    let parent_meta = catalog.head_image()?.ok_or_else(|| refused(&"the parent's root records no head"))?;
     let cut = match (pin.exact, pin.cap) {
         (Some((position, time)), _) => {
             if time < catalog.fold().read_floor() {
@@ -233,8 +234,7 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
     let mut catalog = BoundedCatalog::install(
         fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
     ).await?;
-    let mut meta = catalog.fold_meta::<DbHead>()?.ok_or_else(|| refused("the fork root records no fold metadata"))?;
-    meta.admitted_schemas().require_readable_by(&host_inventory())?;
+    let mut meta = catalog.head_image()?.ok_or_else(|| refused("the fork root records no head"))?;
     let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(fork.parent), through: Version(fork.at) }, evidence: fork.root };
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
     if meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
@@ -400,7 +400,7 @@ mod tests {
     async fn pinned(catalogs: &Catalogs, meta: &DbHead) -> ForkPin {
         let at = meta.head().basis.position();
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
-        let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, rtdb_value::coord::Lsn(at), &catalogs.store).await.unwrap();
+        let (root, _) = write_root(&empty.with_head_image(meta).unwrap(), &empty, rtdb_value::coord::Lsn(at), &catalogs.store).await.unwrap();
         ForkPin { at, root: root.digest, cap: None, exact: None }
     }
 

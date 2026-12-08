@@ -8,23 +8,22 @@ use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, IncorrectKind, Kind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
     rtdb_budget::kernel::{Cut as KernelCut, EraseBy, ForkEdge as KernelEdge, DatabaseId, LineageId},
 };
-use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, EraseRef, Frontier, FrontierFixed, HaltedReason, MapperSpec, PendingRelease, Position, Reinstated, RefusalPolicy, SourceKindId, SourcePhase, SourceRegister, UpstreamId}};
+use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, EraseRef, Frontier, FrontierFixed, HaltedReason, MapperSpec, PendingRelease, Position, Reinstated, RefusalPolicy, SourceKindId, SourcePhase, UpstreamId}};
 use serde::{Deserialize, Serialize};
-use rtdb_history::lineage::fork_pins::{ForkPins, PinnedRoot};
+use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use crate::history::{
-    Absence, Addresses, CatalogHead, DbHead, Definitions, Erasure, FeedRestore, Head, HeadWitness, HeldPin, HeldScope,
-    HostRegisters, IndexHead, Lineage, Restore, RestoreCoverage, Retention, ShardPlacement, Source, TableSchema,
-    keeps_group_counts,
+    Absence, Addresses, DbHead, Definitions, Erasure, FeedRestore, Head, HostRegisters, IndexHead, Lineage, Restore,
+    RestoreCoverage, Retention, TableSchema, keeps_group_counts,
 };
-use crate::census::{CensusHostRegister, LiveRows};
+use crate::census::LiveRows;
 #[cfg(test)]
 use crate::history::RestoreRecord;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 use crate::scoped_hold::{ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
 use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow};
-use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
+use rtdb_value::coord::TimedCut as Cut;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexDefinition {
@@ -329,9 +328,7 @@ impl FoldMetaEffect {
     }
 }
 
-fn is_zero(micros: &u64) -> bool { *micros == 0 }
 
-fn is_first_depth(depth: &u32) -> bool { *depth == 0 }
 
 /// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
 /// position, are visible only at or below `system_time`, the cut's, which `position` names in the parent's log.
@@ -354,140 +351,12 @@ pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
 /// The history window of a database whose log sets none (O7).
 pub const DEFAULT_HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// The name-bearing part of [`DbHead`]: table definitions and pin names.
-/// A catalog keeps it in its schema page, the one page that holds names; DbHead's own encoding skips it.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct NamedMeta {
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    definitions: Map<TableRef, Arc<Vec<Defined>>>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    pins: Map<String, HeldPin>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    kept_names: Map<[u8; 16], String>,
-}
-
-impl crate::root_metadata::RootMetadata for DbHead {
-    type Names = NamedMeta;
-
-    fn schema_names(&self) -> Option<NamedMeta> {
-        let names = self.named();
-        (!names.is_empty()).then_some(names)
-    }
-
-    fn with_schema_names(self, names: NamedMeta) -> Self { self.with_named(names) }
-
-    fn census(&self) -> &crate::census::CensusFold { self.census_fold() }
-
-    fn with_census(self, census: crate::census::CensusFold) -> Self { self.with_census_fold(census) }
-}
-
-impl NamedMeta {
-    pub fn is_empty(&self) -> bool {
-        self.definitions.is_empty() && self.pins.is_empty() && self.kept_names.is_empty()
-    }
-}
-
 /// One census register installed in this database's history, in force from log position `at` onward.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CensusRegisterAt {
     pub at: u64,
     pub time: Timestamp,
     pub register: rtdb_format::census::CensusRegister,
-}
-
-/// A database head ([`DbHead`]) as it is encoded in a root, field for field, so that its CBOR bytes do not depend on
-/// how the head groups its registers.
-#[derive(Serialize, Deserialize)]
-struct FoldMetaWire {
-    head: Cut,
-    lineage: LineageId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    edge: Option<ForkEdge>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    scoped_holds: Map<([u8; 32], [u8; 16]), HeldScope>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    admitted_schemas: Vec<u8>,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    history_window_micros: u64,
-    #[serde(default, skip_serializing_if = "is_first_depth")]
-    fork_depth: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    succeeds_loss: Option<[u8; 16]>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    ancestors: Vec<Ancestor>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    fork_pins: Map<[u8; 16], PinnedRoot>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    fork_caps: Vec<ForkCap>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    restores: Vec<Restore>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    evicted_restore: Option<RestoreMark>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    erase_by: Map<u64, Timestamp>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    erasures_closed_through: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    witnessed_lo: Option<Timestamp>,
-    #[serde(default)]
-    source: SourceRegister,
-    changed_catalog: Option<Basis>,
-    #[serde(default, skip_serializing_if = "ShardPlacement::is_absent")]
-    shard_placement: ShardPlacement,
-    census: crate::census::CensusSummary,
-    census_registers: Arc<Vec<CensusRegisterAt>>,
-    filtered_birth_census: Option<Arc<crate::census::FilteredBirthCensus>>,
-    #[serde(with = "entries")]
-    applied_lineage_erases: Map<[u8; 16], u64>,
-}
-
-impl From<DbHead> for FoldMetaWire {
-    fn from(head: DbHead) -> Self {
-        let Head { index, rest: (Source { register: source }, CensusHostRegister { history: census_registers, filtered_birth: filtered_birth_census, .. }, shard_placement) } = head;
-        let IndexHead { cut: head, witness: HeadWitness(witnessed_lo), lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases }, live, .. } = Arc::unwrap_or_clone(index);
-        let admitted_schemas = admitted.encode_bytes().unwrap_or_default();
-        let fork_pins = fork_pins.fork_pins().collect();
-        Self { head, lineage, edge, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census: live.census().summary(), census_registers, filtered_birth_census, applied_lineage_erases }
-    }
-}
-
-impl TryFrom<FoldMetaWire> for DbHead {
-    type Error = Anomaly;
-
-    fn try_from(wire: FoldMetaWire) -> Result<Self> {
-        let FoldMetaWire { head, lineage, edge, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census, census_registers, filtered_birth_census, applied_lineage_erases } = wire;
-        let admitted = AdmittedSchemas::decode_bytes(&admitted_schemas)?;
-        let fork_pins = fork_pins.into_iter().try_fold(ForkPins::default(), |mut pins, (child, pin)| pins.pin_fork(child, pin).map(|()| pins))?;
-        let census: crate::census::CensusFold = census.into();
-        if census_registers.is_empty()
-            || !census_registers.windows(2).all(|pair| pair[0].at < pair[1].at)
-            || census_registers.last().is_none_or(|last| &last.register != census.aggregate().register())
-        {
-            return Err(Anomaly::fault("rtdb.census/register-mismatch", "The census register history does not match the active fold"));
-        }
-        let index = IndexHead {
-            cut: head, witness: HeadWitness(witnessed_lo),
-            lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, kept_names: Default::default() },
-            definitions: Definitions { tables: Default::default(), changed: changed_catalog },
-            retention: Retention { scoped: scoped_holds, pins: Default::default(), window_micros: history_window_micros },
-            admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases },
-            catalog: CatalogHead::default(), live: LiveRows::new(census), limits: Default::default(),
-        };
-        let census = CensusHostRegister { history: census_registers, filtered_birth: filtered_birth_census, persisted: Vec::new() };
-        Ok(Head { index: Arc::new(index), rest: (Source { register: source }, census, shard_placement) })
-    }
-}
-
-impl Serialize for DbHead {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        FoldMetaWire::from(self.clone()).serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for DbHead {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        Self::try_from(FoldMetaWire::deserialize(deserializer)?).map_err(serde::de::Error::custom)
-    }
 }
 
 impl DbHead {
@@ -506,20 +375,6 @@ impl DbHead {
     }
 
     pub fn limits(&self) -> FoldMetaLimits { self.index.limits }
-    pub fn named(&self) -> NamedMeta {
-        NamedMeta {
-            definitions: self.index.definitions.tables.clone(), pins: self.index.retention.pins.clone(),
-            kept_names: self.index.lineage.kept_names.clone(),
-        }
-    }
-    pub fn with_named(mut self, named: NamedMeta) -> Self {
-        let NamedMeta { definitions, pins, kept_names } = named;
-        let index = self.index_mut();
-        index.definitions.tables = definitions;
-        index.retention.pins = pins;
-        index.lineage.kept_names = kept_names;
-        self
-    }
     pub fn head(&self) -> Cut { self.index.cut }
 
     /// The newest keeper-witnessed lower bound on now this fold holds.
@@ -884,34 +739,6 @@ pub(crate) fn require_limits(limits: &FoldMetaLimits, definitions: &Definitions,
     }
 }
 
-/// Maps serialize as a sequence of `(key, value)` pairs.
-mod entries {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
-
-    use super::Map;
-
-    pub fn serialize<K: Serialize + Ord + Clone, V: Serialize + Clone, S: Serializer>(
-        map: &Map<K, V>, serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_seq(map.iter())
-    }
-
-    pub fn deserialize<'de, K, V, D>(deserializer: D) -> std::result::Result<Map<K, V>, D::Error>
-    where
-        K: Deserialize<'de> + Ord + Clone,
-        V: Deserialize<'de> + Clone,
-        D: Deserializer<'de>,
-    {
-        let mut map = Map::new();
-        for (key, value) in Vec::<(K, V)>::deserialize(deserializer)? {
-            if map.insert(key, value).is_some() {
-                return Err(D::Error::custom("duplicate fold metadata entry"));
-            }
-        }
-        Ok(map)
-    }
-}
-
 /// An effect that names a row reached a fold with no catalog to key it by: a control record carried it.
 pub(crate) fn unaddressed() -> Anomaly {
     Anomaly::fault("rtdb.fold/unaddressed-effect", "A control record names a row")
@@ -1095,21 +922,6 @@ mod tests {
     }
 
     #[test]
-    fn the_root_encoding_keeps_the_field_order() -> Result<()> {
-        let meta = DbHead::genesis([1; 16]).advance(timed(1, 100))?;
-        let mut bytes = Vec::new();
-        ciborium::into_writer(&meta, &mut bytes).unwrap();
-        let ciborium::Value::Map(entries) = ciborium::from_reader::<ciborium::Value, _>(bytes.as_slice()).unwrap() else { panic!("DbHead encodes as a map") };
-        let keys: Vec<_> = entries.iter().map(|(key, _)| key.as_text().unwrap().to_owned()).collect();
-        assert_eq!(keys, [
-            "head", "lineage", "changed_catalog",
-            "census", "census_registers", "filtered_birth_census",
-            "applied_lineage_erases",
-        ]);
-        Ok(())
-    }
-
-    #[test]
     fn the_head_only_advances() -> Result<()> {
         let meta = DbHead::genesis([1; 16]).advance(cut(2))?;
         assert!(meta.advance(cut(2)).is_err());
@@ -1152,8 +964,20 @@ mod tests {
         Ok(())
     }
 
+    /// The snapshot sections a root image keeps on its top page: every one but those that carry names.
+    fn valueless_snapshots(meta: &DbHead) -> Vec<u8> {
+        use rtdb_format::schema::Schema as _;
+        let sections = meta.snapshots().unwrap().sections().iter()
+            .filter(|section| !IndexHead::is_named_snapshot(section.family())).cloned().collect();
+        rtdb_history::Entry::new(sections).unwrap().encode().unwrap()
+    }
+
+    fn restored(meta: &DbHead) -> Result<DbHead> {
+        DbHead::restore(&meta.snapshots()?, &crate::catalog::roots::host_inventory())
+    }
+
     #[test]
-    fn encoded_fold_metadata_holds_no_natural_id_and_no_table_name() -> Result<()> {
+    fn the_top_page_snapshots_hold_no_natural_id_and_no_table_name() -> Result<()> {
         let publications = TableRef::new("public", "press_releases");
         let publication = EntityId::String("release-2026-ward-b".into());
         let catalog = crate::catalog::TableCatalog::default().with_entries_for([publications.clone()])?;
@@ -1164,11 +988,10 @@ mod tests {
                 command: ScopedHoldCommand::Retain(hold_request(publications.clone(), publication.clone())),
                 observed_at: Timestamp(1), floor: Timestamp::MIN,
             }, Timestamp::MIN, &addresses)?;
-        let mut encoded = Vec::new();
-        ciborium::into_writer(&meta, &mut encoded).unwrap();
+        let encoded = valueless_snapshots(&meta);
         let holds = |needle: &str| encoded.windows(needle.len()).any(|window| window == needle.as_bytes());
         for needle in ["release-2026-ward-b", "press_releases"] {
-            assert!(!holds(needle), "the encoded fold metadata holds {needle}");
+            assert!(!holds(needle), "the top page's register snapshots hold {needle}");
         }
         Ok(())
     }
@@ -1191,9 +1014,7 @@ mod tests {
         assert_eq!(meta.census_register_at(3), &r2);
         assert_eq!(meta.census_register_at(5), &r2);
 
-        let mut encoded = Vec::new();
-        ciborium::into_writer(&meta, &mut encoded).unwrap();
-        let decoded: DbHead = ciborium::from_reader(encoded.as_slice()).unwrap();
+        let decoded = restored(&meta)?;
         assert_eq!(decoded.census_register_at(2), &r1);
         assert_eq!(decoded.census_register_at(3), &r2);
 
@@ -1203,13 +1024,13 @@ mod tests {
         assert_eq!(evicted.census_register_at(5), &r2);
         assert_eq!(evicted.census_register_at(6), &r3);
 
-        let mut wire: FoldMetaWire = evicted.clone().into();
-        wire.census_registers = Arc::new(Vec::new());
-        assert_eq!(DbHead::try_from(wire).unwrap_err().code, "rtdb.census/register-mismatch");
-
-        let mut wire: FoldMetaWire = evicted.into();
-        wire.census_registers = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: r1 }]);
-        assert_eq!(DbHead::try_from(wire).unwrap_err().code, "rtdb.census/register-mismatch");
+        // A census register snapshot whose newest declaration is not the one the live rows are counted under is refused.
+        let stale = DbHead::genesis([1; 16]).with_census_register(r1).advance(timed(7, 300))?;
+        let census = <crate::census::CensusHostRegister as rtdb_format::schema::Schema>::NAME;
+        let spliced = rtdb_history::Entry::new(evicted.snapshots()?.sections().iter()
+            .filter(|section| section.family() != census).cloned()
+            .chain(stale.snapshots()?.section(census).cloned()).collect())?;
+        assert_eq!(DbHead::restore(&spliced, &crate::catalog::roots::host_inventory()).unwrap_err().code, "rtdb.census/register-mismatch");
         Ok(())
     }
 
@@ -1221,17 +1042,13 @@ mod tests {
             .record_lineage_masks(&[(ancestor, 3)]);
         assert_eq!(meta.applied_erase_mask(ancestor), Some(5));
 
-        let mut bytes = Vec::new();
-        ciborium::into_writer(&meta, &mut bytes).unwrap();
-        let decoded: DbHead = ciborium::from_reader(bytes.as_slice()).unwrap();
+        let decoded = restored(&meta).unwrap();
         assert_eq!(decoded.applied_erase_mask(ancestor), Some(5));
 
-        let mut wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
-        let ciborium::Value::Map(fields) = &mut wire else { panic!("fold metadata encodes a map") };
-        fields.retain(|(key, _)| key.as_text() != Some("applied_lineage_erases"));
-        let mut truncated = Vec::new();
-        ciborium::into_writer(&wire, &mut truncated).unwrap();
-        assert!(ciborium::from_reader::<DbHead, _>(truncated.as_slice()).is_err(), "missing applied_lineage_erases must be refused");
+        let erasure = <Erasure as rtdb_format::schema::Schema>::NAME;
+        let snapshots = meta.snapshots().unwrap();
+        let without = rtdb_history::Entry::new(snapshots.sections().iter().filter(|section| section.family() != erasure).cloned().collect()).unwrap();
+        assert!(DbHead::restore(&without, &crate::catalog::roots::host_inventory()).is_err(), "a missing erasure snapshot must be refused");
     }
 
     #[test]
@@ -1290,11 +1107,7 @@ mod tests {
     #[test]
     fn a_global_record_at_the_head_s_cut_folds_as_home_folds_it() -> Result<()> {
         let table = TableRef::new("public", "t");
-        let bytes = |meta: &DbHead| {
-            let mut bytes = Vec::new();
-            ciborium::into_writer(meta, &mut bytes).unwrap();
-            bytes
-        };
+        let bytes = |meta: &DbHead| meta.snapshots().unwrap();
         let home = DbHead::genesis([1; 16]).advance(cut(4))?;
         let effect = FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() };
         let at = home.advance(cut(5))?;

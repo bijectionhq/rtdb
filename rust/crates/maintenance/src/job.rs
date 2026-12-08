@@ -207,7 +207,7 @@ pub async fn available_jobs_erasing(
     let base = catalog.at();
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
-    let meta = catalog.fold_meta::<DbHead>()?;
+    let meta = catalog.head_image()?;
     let ancestors = meta.as_ref().map(|meta| meta.ancestors()).unwrap_or(&[]);
     let mut jobs = Vec::new();
     let mut indexed = BTreeSet::new();
@@ -236,7 +236,7 @@ pub async fn inherited_files_remain(catalog: &BoundedCatalog) -> Result<bool> {
 /// Whether any current file is still a fork ancestor's read under a cap at or below `at`: until none is, the fork
 /// has not materialized its capped image.
 pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bool> {
-    let Some(fold) = catalog.fold_meta::<DbHead>()? else { return Ok(false) };
+    let Some(fold) = catalog.head_image()? else { return Ok(false) };
     if !fold.fork_caps().iter().any(|cap| cap.at <= at) { return Ok(false); }
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;

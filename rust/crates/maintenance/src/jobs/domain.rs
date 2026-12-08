@@ -167,7 +167,7 @@ impl DomainJobs {
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, Arc::clone(&self.store), names, Arc::clone(&self.page_cache)).await {
             Ok(catalog) => {
                 let (store, units) = (Arc::clone(&self.store), self.units.clone());
-                let successors = match catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()? {
+                let successors = match catalog.head_image()? {
                     Some(meta) => self.successors.followed_successors(store, units, db_id).of(&meta),
                     None => self.successors.successors_through(store, units, db_id, &[]),
                 };
@@ -194,7 +194,7 @@ impl DomainJobs {
     /// `db_id` and every database whose erase reaches it, from the ancestors `catalog`'s fold records and the declared
     /// losses: each ancestor's ledger is read whole, its entries after the fork included, since they still cover `db_id`.
     async fn catalog_chain(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Vec<Uuid>> {
-        let ancestors = catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()?.map(|meta| meta.ancestors().iter()
+        let ancestors = catalog.head_image()?.map(|meta| meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         lineage_chain(self.store.as_ref(), db_id, ancestors).await
     }
@@ -202,7 +202,7 @@ impl DomainJobs {
     /// The fork family `root` of `db_id` belongs to, or `None` once collection has removed the root.
     async fn root_lineage(&self, db_id: Uuid, root: JobRoot) -> Result<Option<LineageId>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        let meta = catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()?
+        let meta = catalog.head_image()?
             .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
         Ok(Some(meta.lineage_id()))
     }
@@ -337,7 +337,7 @@ async fn partition_of(
     catalog: &BoundedCatalog, frontier: u64, tables: Option<&[TableRef]>, lineage_keys: LineageKeys,
     erased: Arc<LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
-    let meta = catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()?
+    let meta = catalog.head_image()?
         .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
     let all = catalog.tables().cloned().collect::<Vec<_>>();
     let head = HeadState::from_parts(catalog.clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), lineage_keys)?

@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:f1a8e86ed8e992da076278ae1b2b656d916419d4dcd3fef26d27f8bce916d5ba",
+   "schema_id": "proto:829e6e625942425ab4a560050cb624b0c185f582f22a4066ded67fb103f59dde",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
@@ -38,14 +38,14 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:f1a8e86ed8e992da076278ae1b2b656d916419d4dcd3fef26d27f8bce916d5ba",
+   "schema_id": "proto:829e6e625942425ab4a560050cb624b0c185f582f22a4066ded67fb103f59dde",
    "ancestors": [],
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:f1a8e86ed8e992da076278ae1b2b656d916419d4dcd3fef26d27f8bce916d5ba",
+   "schema_id": "proto:829e6e625942425ab4a560050cb624b0c185f582f22a4066ded67fb103f59dde",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
@@ -56,10 +56,17 @@
    "ancestors": [],
    "proto_scope": "rtdb.fold.FlushCut"
   },
+  "rtdb.fold.HeadCutSnapshot": {
+   "crate": "rtdb-fold-persisted",
+   "type": "HeadCut",
+   "schema_id": "proto:829e6e625942425ab4a560050cb624b0c185f582f22a4066ded67fb103f59dde",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.HeadCutSnapshot"
+  },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:f1a8e86ed8e992da076278ae1b2b656d916419d4dcd3fef26d27f8bce916d5ba",
+   "schema_id": "proto:829e6e625942425ab4a560050cb624b0c185f582f22a4066ded67fb103f59dde",
    "ancestors": [],
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
@@ -101,7 +108,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:f1a8e86ed8e992da076278ae1b2b656d916419d4dcd3fef26d27f8bce916d5ba",
+   "schema_id": "proto:829e6e625942425ab4a560050cb624b0c185f582f22a4066ded67fb103f59dde",
    "ancestors": [],
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
@@ -129,7 +136,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:f1a8e86ed8e992da076278ae1b2b656d916419d4dcd3fef26d27f8bce916d5ba",
+   "schema_id": "proto:829e6e625942425ab4a560050cb624b0c185f582f22a4066ded67fb103f59dde",
    "ancestors": [],
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
@@ -143,7 +150,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:6b38fc74a7b39d02e4157813fc78ab70612199fc31d2bacad354f997691a5439",
+   "schema_id": "proto:e92cc5dd9f700e361e2bca20b2e7e35a96e3e92db2ca5e9e25d1d709d7659c76",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
@@ -164,7 +171,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:6b38fc74a7b39d02e4157813fc78ab70612199fc31d2bacad354f997691a5439",
+   "schema_id": "proto:e92cc5dd9f700e361e2bca20b2e7e35a96e3e92db2ca5e9e25d1d709d7659c76",
    "ancestors": [],
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
@@ -314,7 +321,6 @@
    "rtdb.catalog/corrupt-page",
    "rtdb.catalog/delta",
    "rtdb.catalog/delta-base",
-   "rtdb.catalog/fold-meta",
    "rtdb.catalog/page-encode",
    "rtdb.catalog/page-key",
    "rtdb.catalog/root-cut",
@@ -536,6 +542,7 @@
    "rtdb.health/connection-task",
    "rtdb.health/http",
    "rtdb.health/invalid-config",
+   "rtdb.history/absent-snapshot",
    "rtdb.history/behind-schema",
    "rtdb.history/duplicate-claim",
    "rtdb.history/invalid-admission",
@@ -3043,6 +3050,8 @@
    "rtdb.fold.GroupedCountEntry.n=6",
    "rtdb.fold.GroupedCountEntry.prefix_bytes=3",
    "rtdb.fold.GroupedCountEntry.valid_at=5",
+   "rtdb.fold.HeadCutSnapshot.basis=1",
+   "rtdb.fold.HeadCutSnapshot.system_time=2",
    "rtdb.fold.HeadWitnessSnapshot.witnessed_lo=1",
    "rtdb.fold.HistoryPin.after=4",
    "rtdb.fold.HistoryPin.expires=3",
@@ -4130,6 +4139,7 @@
    "rtdb.fold.ForkEdgeEntry",
    "rtdb.fold.GroupEqualsEntry",
    "rtdb.fold.GroupedCountEntry",
+   "rtdb.fold.HeadCutSnapshot",
    "rtdb.fold.HeadWitnessSnapshot",
    "rtdb.fold.HistoryPin",
    "rtdb.fold.HistoryPinReleased",
@@ -8557,6 +8567,12 @@
     "error.code rtdb.tx/sql-argument-normalization"
    ],
    "reason": "ex-transact-2: SourceTransaction and the XTDB source-log operation codec are deleted (pass E \u00a74 tx source.rs, \u00a76 SourceTransaction); their refusal codes for retired source operations, classic argument normalisation and decoded argument names go with them; the write-intent fingerprint is the v2 canonical value"
+  },
+  {
+   "names": [
+    "error.code rtdb.catalog/fold-meta"
+   ],
+   "reason": "bx-image (Pass B \u00a73.4): the root image is the head's register snapshots (Head::snapshots), so the CBOR FoldMetaWire encoding and its rtdb.catalog/fold-meta encode fault are deleted; the head's cut is recorded as the new rtdb.fold.HeadCutSnapshot family, and a register restored at its absent state is refused rtdb.history/absent-snapshot"
   }
  ]
 }

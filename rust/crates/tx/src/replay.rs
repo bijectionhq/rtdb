@@ -1442,14 +1442,14 @@ impl Committed {
                         // from it reads.
                         let (mut image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
                             (Some(root), _) if self.names_newest_root()? => {
-                                let meta = root.fold_meta::<DbHead>()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
+                                let meta = root.head_image()?.ok_or_else(|| invalid("The re-published root records no head"))?;
                                 ((**root).clone(), meta.readable_window())
                             }
                             (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
                             (None, cut) => {
                                 let head = self.transactions.head();
                                 let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
-                                (head.catalog().with_fold_meta(meta)?, meta.readable_window())
+                                (head.catalog().with_head_image(meta)?, meta.readable_window())
                             }
                         };
                         // An image naming a sketch page the root does not name as it does has no digest, and differs.

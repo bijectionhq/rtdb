@@ -274,6 +274,12 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
     fn snapshot(&self, _: &crate::history::IndexHead) -> Result<Section> { Ok(Framed::encode(self)?.into_untyped()) }
 
     fn restore(snapshot: &Section, _: &crate::history::IndexHead) -> Result<Self> { snapshot.decode() }
+
+    /// A database of one shard has folded no shard record, so its root images carry no placement snapshot and no shard
+    /// byte; the family is admitted only at a database's first shard.
+    fn absent() -> Option<Self> { Some(Self::default()) }
+
+    fn is_absent(&self) -> bool { ShardPlacement::is_absent(self) }
 }
 
 impl Schema for ShardPlacement {
@@ -443,18 +449,15 @@ mod tests {
     }
 
     #[test]
-    fn fold_metadata_encodes_no_placement_until_a_place_folds_and_round_trips_one() {
+    fn a_root_image_snapshots_no_placement_until_a_place_folds_and_round_trips_one() {
         use crate::history::DbHead;
+        let inventory = crate::catalog::roots::host_inventory();
         let meta = DbHead::genesis([1; 16]);
-        let mut bytes = Vec::new();
-        ciborium::into_writer(&meta, &mut bytes).unwrap();
-        let wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
-        let ciborium::Value::Map(fields) = &wire else { panic!("fold metadata encodes a map") };
-        assert!(fields.iter().all(|(key, _)| key.as_text() != Some("shard_placement")), "N = 1 writes no placement byte");
+        assert!(meta.snapshots().unwrap().section(SHARD_PLACEMENT_SNAPSHOT_NAME).is_none(), "N = 1 writes no placement byte");
         let placed = meta.fold_shard_record(&place_record(1, 9), 4).unwrap();
-        bytes.clear();
-        ciborium::into_writer(&placed, &mut bytes).unwrap();
-        let decoded: DbHead = ciborium::from_reader(bytes.as_slice()).unwrap();
+        let snapshots = placed.snapshots().unwrap();
+        assert!(snapshots.section(SHARD_PLACEMENT_SNAPSHOT_NAME).is_some());
+        let decoded = DbHead::restore(&snapshots, &inventory).unwrap();
         assert_eq!(decoded.shard_placement(), placed.shard_placement());
         assert_eq!(decoded.shard_placement().owner(at(3)), Owner { shard: ShardId(1), epoch: Some(1) });
     }
@@ -484,20 +487,15 @@ mod tests {
     }
 
     #[test]
-    fn fold_metadata_without_stage_2_encodes_no_stream_byte_and_round_trips_one() {
+    fn a_placement_snapshot_without_stage_2_holds_no_stream_and_round_trips_one() {
         use crate::history::DbHead;
+        use prost::Message as _;
         let placed = DbHead::genesis([1; 16]).fold_shard_record(&place_record(1, 9), 4).unwrap();
-        let mut bytes = Vec::new();
-        ciborium::into_writer(placed.shard_placement(), &mut bytes).unwrap();
-        let wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
-        let ciborium::Value::Map(fields) = &wire else { panic!("the placement encodes a map") };
-        assert!(fields.iter().all(|(key, _)| !matches!(key.as_text(), Some("streams" | "prepared" | "lease"))),
-            "stage 1 writes no stage-2 byte");
+        let wire = proto::ShardPlacementSnapshot::decode(placed.shard_placement().encode().unwrap().as_slice()).unwrap();
+        assert!(wire.streams.is_empty() && wire.prepared.is_empty() && wire.lease.is_none(), "stage 1 writes no stage-2 entry");
         let moved = placed.fold_shard_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(5) }, 6).unwrap()
             .fold_shard_record(&ShardRecord::VersionLease { through_version: 1_000, through_micros: 2_000 }, 7).unwrap();
-        bytes.clear();
-        ciborium::into_writer(&moved, &mut bytes).unwrap();
-        let decoded: DbHead = ciborium::from_reader(bytes.as_slice()).unwrap();
+        let decoded = DbHead::restore(&moved.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
         assert_eq!(decoded.shard_placement(), moved.shard_placement());
         assert_eq!(decoded.shard_placement().stream_of(ShardId(1)).unwrap().since, 6);
         assert_eq!(decoded.shard_placement().lease(), Some(VersionLease { through_version: 1_000, through_micros: 2_000 }));

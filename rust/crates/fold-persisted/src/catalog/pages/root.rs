@@ -20,14 +20,16 @@ use super::{
     census_pages::CensusPages, corrupt, decode, decode_schema, decode_top, encode, encode_schema, encode_top, root_name, sha256,
     shards::{ShardRoot, TopTail, WirePlace, WireShardRoot}, tables::{TableBody, TopTables},
 };
-use rtdb_format::log_record::shard::PlaceRange;
+use rtdb_format::{log_record::shard::PlaceRange, schema::Schema};
+use rtdb_history::{Entry, Section};
 use crate::catalog::NoSuccessors;
-use crate::root_metadata::RootMetadata;
 use crate::catalog::{TableCatalog, TableMeta};
+use crate::history::{DbHead, IndexHead};
 
-/// The serialized `DbHead`: inline in the top page while it is small, otherwise split over pages the top page names.
+/// The head's value-free register snapshots, one encoded entry: inline in the top page while it is small, otherwise
+/// split over pages the top page names.
 #[derive(Clone, Debug, Default)]
-pub(super) struct MetaImage {
+pub(super) struct HeadImage {
     bytes: Arc<Vec<u8>>,
     pub(super) pages: Arc<[PageRef]>,
 }
@@ -44,8 +46,9 @@ pub(super) struct StatsImage {
 pub(super) struct SchemaImage {
     bytes: Bytes,
     pub(super) page: Option<PageRef>,
-    /// The fold metadata's name-bearing part, CBOR-encoded; empty while it records nothing.
-    names: Arc<Vec<u8>>,
+    /// The head's name-bearing register snapshots ([`IndexHead::is_named_snapshot`]), one encoded entry; empty while
+    /// no head is recorded.
+    registers: Arc<Vec<u8>>,
 }
 
 const INLINE_META_BYTES: usize = if cfg!(test) { 16 } else { 64 << 10 };
@@ -57,7 +60,7 @@ pub(super) struct RootImage {
     pub(super) at: Version,
     pub(super) next_page: u64,
     pub(super) fold: FoldImage,
-    pub(super) fold_meta: MetaImage,
+    pub(super) head: HeadImage,
     pub(super) census: CensusPages,
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
@@ -72,7 +75,7 @@ impl RootImage {
     pub(super) fn empty(database_id: DatabaseId) -> Self {
         Self {
             database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
-            fold_meta: MetaImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
+            head: HeadImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
             places: None, shards: Vec::new(),
         }
     }
@@ -87,7 +90,7 @@ impl RootImage {
     }
 
     pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ {
-        self.fold_meta.pages.iter().copied().chain(self.schema_page.page).chain(self.stats_page.page)
+        self.head.pages.iter().copied().chain(self.schema_page.page).chain(self.stats_page.page)
     }
 
     /// A new name for a page whose bytes are unchanged.
@@ -122,13 +125,13 @@ impl RootImage {
                     column_types: meta.column_types.clone(), declared_columns: meta.declared_columns.clone(),
                 }),
             }).collect(),
-            names: self.schema_page.names.as_ref().clone(),
+            registers: self.schema_page.registers.as_ref().clone(),
             next_oid: schema.next_oid().unwrap_or(u32::MAX),
             definitions: schema.definitions().map(|(key, held)| (key.clone(), held.clone())).collect(),
             index_declarations: schema.index_declarations().cloned().collect(),
             placements: schema.placements_by_oid(),
         };
-        let bytes = if page.tables.is_empty() && page.names.is_empty() && page.definitions.is_empty() && page.index_declarations.is_empty() && page.placements.is_empty() { Bytes::new() }
+        let bytes = if page.tables.is_empty() && page.registers.is_empty() && page.definitions.is_empty() && page.index_declarations.is_empty() && page.placements.is_empty() { Bytes::new() }
             else { encode_schema(&page).expect("catalog pages are plain data and always encode") };
         if bytes == self.schema_page.bytes { return false; }
         self.schema_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes)));
@@ -153,34 +156,47 @@ impl RootImage {
         self.stats_page.bytes = bytes;
     }
 
-    fn record_fold_meta(&mut self, meta: &impl RootMetadata, schema: &TableCatalog) -> Result<()> {
-        let names = meta.schema_names().as_ref().map(cbor).transpose()?.unwrap_or_default();
-        if *self.schema_page.names != names {
-            self.schema_page.names = Arc::new(names);
+    /// Records `head` as this image's head: its register snapshots that carry names go to the schema page, and every
+    /// other one to the top page, past `INLINE_META_BYTES` as pages under it. The census rows the live rows count go to
+    /// the census pages, since the live rows' snapshot is their summary alone.
+    /// A head awaiting its census recount takes no snapshot, so it is refused.
+    fn record_head(&mut self, head: &DbHead, schema: &TableCatalog) -> Result<()> {
+        let snapshots = head.snapshots()?;
+        let (named, valueless): (Vec<Section>, Vec<Section>) = snapshots.sections().iter().cloned()
+            .partition(|section| IndexHead::is_named_snapshot(section.family()));
+        let named = Entry::new(named)?.encode()?;
+        if *self.schema_page.registers != named {
+            self.schema_page.registers = Arc::new(named);
             self.rename_schema(schema);
         } else if self.schema_page.page.is_none() {
             self.rename_schema(schema);
         }
-        // Self-describing, so the fields `DbHead` skips while empty decode as their defaults.
-        let bytes = cbor(meta)?;
-        self.census = self.census.clone().revised(meta.census().rows(), self)?;
-        if *self.fold_meta.bytes == bytes { return Ok(()); }
+        let bytes = Entry::new(valueless)?.encode()?;
+        self.census = self.census.clone().revised(head.census_fold().rows(), self)?;
+        if *self.head.bytes == bytes { return Ok(()); }
         let pages: Vec<PageRef> = if bytes.len() <= INLINE_META_BYTES { Vec::new() } else {
             bytes.chunks(META_PAGE_BYTES).map(|chunk| self.name_page(&MetaPage { bytes: chunk.to_vec() })).collect()
         };
-        self.fold_meta = MetaImage { bytes: Arc::new(bytes), pages: pages.into() };
+        self.head = HeadImage { bytes: Arc::new(bytes), pages: pages.into() };
         Ok(())
     }
-    /// The fold metadata of the installed image, if one was recorded.
-    fn fold_meta<M: RootMetadata>(&self) -> Result<Option<M>> {
-        if self.fold_meta.bytes.is_empty() { return Ok(None); }
-        let meta: M = ciborium::from_reader(self.fold_meta.bytes.as_slice()).map_err(|error| corrupt(error.to_string()))?;
-        let mut census = meta.census().clone();
-        census.install_rows(self.census.rows().clone())?;
-        let meta = meta.with_census(census);
-        if self.schema_page.names.is_empty() { return Ok(Some(meta)); }
-        let named = ciborium::from_reader(self.schema_page.names.as_slice()).map_err(|error| corrupt(error.to_string()))?;
-        Ok(Some(meta.with_schema_names(named)))
+
+    /// The head the installed image records, if one was recorded: restored from its register snapshots, the top page's
+    /// and the schema page's together, with the census rows its live rows count read back from the census pages.
+    /// A page holding a snapshot that belongs on the other one is refused.
+    fn head(&self) -> Result<Option<DbHead>> {
+        if self.head.bytes.is_empty() { return Ok(None); }
+        let valueless = Entry::try_decode(&self.head.bytes)?;
+        let named = Entry::try_decode(&self.schema_page.registers)?;
+        if valueless.sections().iter().any(|section| IndexHead::is_named_snapshot(section.family()))
+            || named.sections().iter().any(|section| !IndexHead::is_named_snapshot(section.family()))
+        {
+            return Err(corrupt("A root image keeps a register snapshot on the wrong page"));
+        }
+        let snapshots = Entry::new(valueless.sections().iter().chain(named.sections()).cloned().collect())?;
+        let mut head = DbHead::restore(&snapshots, &crate::catalog::roots::host_inventory())?;
+        head.census_fold_mut().install_rows(self.census.rows().clone())?;
+        Ok(Some(head))
     }
 }
 
@@ -268,10 +284,10 @@ impl InstalledImage {
                 return Err(corrupt(format!("The top page names two sketch pages of table oid {}", sketch.oid)));
             }
         }
-        let schema_page = SchemaImage { bytes: schema_bytes, page: schema_ref, names: Arc::new(page.names) };
+        let schema_page = SchemaImage { bytes: schema_bytes, page: schema_ref, registers: Arc::new(page.registers) };
         let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref };
-        let fold_meta = match top.fold_meta {
-            TopMeta::Inline(bytes) => MetaImage { bytes: Arc::new(bytes), pages: Arc::default() },
+        let head = match top.head {
+            TopMeta::Inline(bytes) => HeadImage { bytes: Arc::new(bytes), pages: Arc::default() },
             TopMeta::Paged(pages) => {
                 let pages: Vec<PageRef> = pages.into_iter().map(WireRef::into_ref).collect();
                 let mut bytes = Vec::new();
@@ -281,13 +297,13 @@ impl InstalledImage {
                     let MetaPage { bytes: chunk } = decode(&raw)?;
                     bytes.extend_from_slice(&chunk);
                 }
-                MetaImage { bytes: Arc::new(bytes), pages: pages.into() }
+                HeadImage { bytes: Arc::new(bytes), pages: pages.into() }
             }
         };
         let census = CensusPages::read(store, top.census.map(WireRef::into_ref), &mut weight).await?;
         let image = RootImage {
             database_id: root.name.database_id, at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            fold_meta, census, schema_page, stats_page, places, shards,
+            head, census, schema_page, stats_page, places, shards,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
     }
@@ -366,8 +382,8 @@ impl BoundedCatalog {
         if let Some(page) = root.stats_page.page.filter(|page| page.name.database_id != own) {
             root.stats_page.page = Some(root.rename(page.digest));
         }
-        let pages = Arc::clone(&root.fold_meta.pages);
-        root.fold_meta.pages = pages.iter().copied().map(|page| {
+        let pages = Arc::clone(&root.head.pages);
+        root.head.pages = pages.iter().copied().map(|page| {
             if page.name.database_id == own { page } else { root.rename(page.digest) }
         }).collect();
         root.census = root.census.clone().localize(root);
@@ -402,16 +418,16 @@ impl BoundedCatalog {
         let floored = root.with_fold(FoldImage { readable_from: self.root.fold.readable_from, ..root.root.fold.clone() });
         matches!((floored.top_digest(), self.top_digest()), (Ok(root), Ok(this)) if root == this)
     }
-    /// The catalog recording `meta` as its fold metadata; past `INLINE_META_BYTES` it is written as pages under the top page.
-    /// Its name-bearing part goes to the schema page.
-    pub fn with_fold_meta(&self, meta: &impl RootMetadata) -> Result<Self> {
+    /// The catalog recording `head` as its image's head: one snapshot section per register (Pass B §3.4), those that
+    /// carry names on the schema page and the rest on the top page, past `INLINE_META_BYTES` as pages under it.
+    pub fn with_head_image(&self, head: &DbHead) -> Result<Self> {
         let mut next = self.clone();
-        next.root.record_fold_meta(meta, &next.schema)?;
+        next.root.record_head(head, &next.schema)?;
         Ok(next)
     }
 
-    /// The fold metadata of the installed image, if one was recorded.
-    pub fn fold_meta<M: RootMetadata>(&self) -> Result<Option<M>> { self.root.fold_meta() }
+    /// The head the installed image records, if one was recorded, restored from its register snapshots.
+    pub fn head_image(&self) -> Result<Option<DbHead>> { self.root.head() }
 
     /// Reads a standalone persisted census snapshot written under `database` before a restore or register edit.
     pub async fn read_census_snapshot(&self, database: uuid::Uuid, digest: Digest) -> Result<crate::census::CensusFold> {
@@ -442,7 +458,7 @@ impl BoundedCatalog {
         let mut pages = Vec::new();
         self.tables.write_pages(&fresh, &mut pages)?;
         self.root.census.write(&fresh, &mut pages);
-        for (chunk, page) in self.root.fold_meta.bytes.chunks(META_PAGE_BYTES).zip(self.root.fold_meta.pages.iter()).filter(|(_, page)| fresh(page)) {
+        for (chunk, page) in self.root.head.bytes.chunks(META_PAGE_BYTES).zip(self.root.head.pages.iter()).filter(|(_, page)| fresh(page)) {
             pages.push((page.name, encode(&MetaPage { bytes: chunk.to_vec() })?));
         }
         if let Some(page) = self.root.schema_page.page.filter(|page| fresh(page)) {
@@ -465,8 +481,8 @@ impl BoundedCatalog {
         let top = TopPage {
             format: PAGE_FORMAT, database_id: self.root.database_id.0, at: self.root.at.0, next_page: self.root.next_page,
             fold: self.root.fold.clone(),
-            fold_meta: if self.root.fold_meta.pages.is_empty() { TopMeta::Inline(self.root.fold_meta.bytes.as_ref().clone()) }
-                else { TopMeta::Paged(self.root.fold_meta.pages.iter().copied().map(WireRef::of).collect()) },
+            head: if self.root.head.pages.is_empty() { TopMeta::Inline(self.root.head.bytes.as_ref().clone()) }
+                else { TopMeta::Paged(self.root.head.pages.iter().copied().map(WireRef::of).collect()) },
             census: self.root.census.page().map(WireRef::of),
             schema: self.root.schema_page.page.map(WireRef::of),
             stats: self.root.stats_page.page.map(WireRef::of),
@@ -478,10 +494,4 @@ impl BoundedCatalog {
         let digest = sha256(&bytes);
         Ok((bytes, digest))
     }
-}
-
-fn cbor<T: Serialize>(value: &T) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    ciborium::into_writer(value, &mut bytes).map_err(|error| Anomaly::fault("rtdb.catalog/fold-meta", error.to_string()))?;
-    Ok(bytes)
 }

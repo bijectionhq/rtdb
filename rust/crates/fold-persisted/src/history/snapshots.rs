@@ -9,7 +9,7 @@ use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_format::schema::{Schema, SchemaId};
 use rtdb_history::lineage::{RestoreMark, fork_pins::{ForkPins, PinnedRoot}, restore::RestoreScopeChange};
 use rtdb_value::{
-    coord::Cut as Basis,
+    coord::{Cut as Basis, TimedCut},
     error::{Anomaly, Result},
     id::{Iid, TableRef},
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
@@ -25,7 +25,8 @@ use crate::{
     proto,
     schemas::{
         CATALOG_HEAD_SNAPSHOT_ID, CATALOG_HEAD_SNAPSHOT_NAME, DEFINITIONS_SNAPSHOT_ID, DEFINITIONS_SNAPSHOT_NAME,
-        ERASURE_SNAPSHOT_ID, ERASURE_SNAPSHOT_NAME, HEAD_WITNESS_SNAPSHOT_ID, HEAD_WITNESS_SNAPSHOT_NAME,
+        ERASURE_SNAPSHOT_ID, ERASURE_SNAPSHOT_NAME, HEAD_CUT_SNAPSHOT_ID, HEAD_CUT_SNAPSHOT_NAME, HEAD_WITNESS_SNAPSHOT_ID,
+        HEAD_WITNESS_SNAPSHOT_NAME,
         LINEAGE_SNAPSHOT_ID, LINEAGE_SNAPSHOT_NAME, RETENTION_SNAPSHOT_ID, RETENTION_SNAPSHOT_NAME,
     },
     scoped_hold::{PublicationAddress, ScopedHold},
@@ -33,6 +34,29 @@ use crate::{
 };
 
 use super::{DeclaredSchema, Definitions, Erasure, HeldPin, HeldScope, Lineage, Restore, Retention, TableSchema};
+
+/// The cut of an index head: the last transaction it folded. A root image records it beside the register snapshots,
+/// so the head restored from the image stands where the head that wrote it stood.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeadCut(pub TimedCut);
+
+impl Schema for HeadCut {
+    const NAME: &'static str = HEAD_CUT_SNAPSHOT_NAME;
+    const ID: SchemaId = HEAD_CUT_SNAPSHOT_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::HeadCutSnapshot { basis: Some(basis_entry(self.0.basis)), system_time: Some(self.0.system_time.0) }.encode_to_vec())
+    }
+
+    /// Refuses any absent field.
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let snapshot = proto::HeadCutSnapshot::decode(bytes).map_err(malformed)?;
+        Ok(Self(TimedCut {
+            basis: basis(snapshot.basis)?,
+            system_time: Timestamp(required(snapshot.system_time, "the head's system time")?),
+        }))
+    }
+}
 
 /// The keeper-witnessed lower bound on now an index head has folded: what a pin's expiry is judged against.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -916,6 +940,10 @@ mod tests {
 
         let witness = HeadWitness(Some(Timestamp(800)));
         assert_eq!(HeadWitness::try_decode(&witness.encode()?)?, witness);
+        let cut = HeadCut(TimedCut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) });
+        assert_eq!(HeadCut::try_decode(&cut.encode()?)?, cut);
+        assert!(HeadCut::try_decode(&proto::HeadCutSnapshot { basis: Some(basis_entry(cut.0.basis)), system_time: None }.encode_to_vec()).is_err(),
+            "a head cut without its system time is refused");
         let mut catalog = CatalogHead::default();
         catalog.puncture(Punctured { issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2) });
         assert_eq!(CatalogHead::try_decode(&catalog.encode()?)?, catalog);

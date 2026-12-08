@@ -25,6 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("SKETCHES_DROPPED", "catalog.proto", "SketchesDropped"),
         ("TX_BATCH", "rows.proto", "TxBatch"),
         ("IDLE_MARKER", "marker.proto", "IdleMarker"),
+        ("HEAD_CUT_SNAPSHOT", "registers.proto", "HeadCutSnapshot"),
         ("HEAD_WITNESS_SNAPSHOT", "registers.proto", "HeadWitnessSnapshot"),
         ("LINEAGE_SNAPSHOT", "registers.proto", "LineageSnapshot"),
         ("DEFINITIONS_SNAPSHOT", "registers.proto", "DefinitionsSnapshot"),

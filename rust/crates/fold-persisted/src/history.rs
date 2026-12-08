@@ -31,7 +31,7 @@ pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
-pub use snapshots::{CatalogHead, HeadWitness};
+pub use snapshots::{CatalogHead, HeadCut, HeadWitness};
 pub use shard_placement::{
     OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, VersionLease,
 };
@@ -179,6 +179,7 @@ impl IndexHead {
     pub fn is_control(family: &str) -> bool { Self::CONTROL.contains(&family) }
 
     const SNAPSHOTS: &[&str] = &[
+        HeadCut::NAME,
         <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT,
         HeadWitness::NAME,
         Lineage::NAME,
@@ -188,6 +189,14 @@ impl IndexHead {
         CatalogHead::NAME,
         LiveRows::NAME,
     ];
+
+    /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
+    /// names of kept forks): a root image keeps them on its schema page, the one catalog page that holds names, and
+    /// every other snapshot on its top page.
+    const NAMED_SNAPSHOTS: &[&str] = &[Lineage::NAME, Definitions::NAME, Retention::NAME];
+
+    /// Whether the snapshot section `family` carries names, so a root image keeps it on its schema page.
+    pub fn is_named_snapshot(family: &str) -> bool { Self::NAMED_SNAPSHOTS.contains(&family) }
 
     /// The head of a database that has folded nothing.
     pub(crate) fn genesis(cut: TimedCut) -> Self {
@@ -405,6 +414,7 @@ impl IndexHead {
 
     fn snapshots(&self) -> Result<Vec<Section>> {
         Ok(vec![
+            Framed::encode(&HeadCut(self.cut))?.into_untyped(),
             self.admitted.section()?,
             Framed::encode(&self.witness)?.into_untyped(),
             Framed::encode(&self.lineage)?.into_untyped(),
@@ -416,16 +426,20 @@ impl IndexHead {
         ])
     }
 
-    fn restore_snapshots(cut: TimedCut, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+    fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
         let name = <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT;
         let admitted_snapshot = snapshots.section(name).ok_or_else(|| invalid("The admitted-schema snapshot is absent"))?;
+        // The admitted schemas first: a head admitting a schema this build cannot read is refused as behind it, before
+        // any snapshot written under that schema is decoded.
+        let admitted = AdmittedSchemas::restore(admitted_snapshot, inventory)?;
+        let HeadCut(cut) = snapshot(snapshots)?;
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
             lineage: snapshot(snapshots)?,
             definitions: snapshot(snapshots)?,
             retention: snapshot(snapshots)?,
-            admitted: AdmittedSchemas::restore(admitted_snapshot, inventory)?,
+            admitted,
             erasure: snapshot(snapshots)?,
             catalog: snapshot(snapshots)?,
             live: snapshot(snapshots)?,
@@ -591,8 +605,8 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         Entry::new(sections)
     }
 
-    /// The head at `cut` whose registers `snapshots` record.
-    pub fn restore(cut: TimedCut, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+    /// The head whose cut and registers `snapshots` record.
+    pub fn restore(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
         Self::validate_claims()?;
         let rest_families = R::snapshot_families()?;
         for section in snapshots.sections() {
@@ -600,7 +614,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
                 return Err(invalid(format!("Unclaimed register snapshot {}", section.family())));
             }
         }
-        let index = Arc::new(IndexHead::restore_snapshots(cut, snapshots, inventory)?);
+        let index = Arc::new(IndexHead::restore_snapshots(snapshots, inventory)?);
         let rest = R::restore(snapshots, &index)?;
         Ok(Self { index, rest })
     }
@@ -767,7 +781,7 @@ mod tests {
         assert_eq!(folded.rest(), &(SeesAdmission(true),));
         assert_eq!(head.rest(), &(SeesAdmission(false),));
         let snapshots = folded.snapshots().unwrap();
-        let restored = Head::<(SeesAdmission,)>::restore(folded.index().cut(), &snapshots, &inventory).unwrap();
+        let restored = Head::<(SeesAdmission,)>::restore(&snapshots, &inventory).unwrap();
         assert_eq!(restored.rest(), folded.rest());
     }
 
@@ -864,7 +878,7 @@ mod tests {
         assert_eq!(folded.index().live().moment_time(), Timestamp(7));
 
         let snapshots = folded.snapshots().unwrap();
-        let restored = DbHead::restore(folded.index().cut(), &snapshots, &inventory).unwrap();
+        let restored = DbHead::restore(&snapshots, &inventory).unwrap();
         assert_eq!(restored.index().history_window(), folded.index().history_window());
         assert_eq!(restored.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: 4, root: [9; 32] }));
         assert_eq!(restored.index().live(), folded.index().live());
@@ -874,7 +888,7 @@ mod tests {
             .filter(|section| section.family() != LiveRows::NAME).cloned()
             .chain([Framed::encode(&LiveRows::default()).unwrap().into_untyped()]).collect()).unwrap();
         assert_eq!(
-            DbHead::restore(folded.index().cut(), &uncounted, &inventory).unwrap_err().code,
+            DbHead::restore(&uncounted, &inventory).unwrap_err().code,
             "rtdb.census/register-mismatch",
             "a census register restored over live rows counted under another declaration is refused",
         );
@@ -914,7 +928,7 @@ mod tests {
         assert_eq!(folded.index().witnessed_lo(), Some(Timestamp(800)));
 
         let snapshots = folded.snapshots().unwrap();
-        let restored_head = Head::<()>::restore(folded.index().cut(), &snapshots, &inventory).unwrap();
+        let restored_head = Head::<()>::restore(&snapshots, &inventory).unwrap();
         assert_eq!(restored_head.index().fork_caps(), folded.index().fork_caps());
         assert_eq!(restored_head.index().restores(), folded.index().restores());
         assert_eq!(restored_head.index().witnessed_lo(), Some(Timestamp(800)));
@@ -963,7 +977,30 @@ mod tests {
         let snapshots = head.snapshots().unwrap();
         let without_lineage = Entry::new(snapshots.sections().iter()
             .filter(|section| section.family() != Lineage::NAME).cloned().collect()).unwrap();
-        assert_eq!(Head::<()>::restore(head.index().cut(), &without_lineage, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+        assert_eq!(Head::<()>::restore(&without_lineage, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+        let without_cut = Entry::new(snapshots.sections().iter()
+            .filter(|section| section.family() != HeadCut::NAME).cloned().collect()).unwrap();
+        assert_eq!(Head::<()>::restore(&without_cut, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+    }
+
+    #[test]
+    fn a_restored_head_stands_at_the_cut_its_snapshots_record() {
+        let inventory = crate::catalog::roots::host_inventory();
+        let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), None, &Entry::default(), &inventory).unwrap();
+        let restored = Head::<()>::restore(&head.snapshots().unwrap(), &inventory).unwrap();
+        assert_eq!(restored.index().cut(), TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) });
+    }
+
+    #[test]
+    fn a_db_head_with_no_placement_map_snapshots_no_placement_and_restores_absent() {
+        let inventory = crate::catalog::roots::host_inventory();
+        let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
+        let snapshots = head.snapshots().unwrap();
+        assert!(snapshots.section(ShardPlacement::NAME).is_none(), "a database of one shard records no placement snapshot");
+        assert!(DbHead::restore(&snapshots, &inventory).unwrap().rest().2.is_absent());
+        let recorded_absent = Entry::new(snapshots.sections().iter().cloned()
+            .chain([Framed::encode(&ShardPlacement::default()).unwrap().into_untyped()]).collect()).unwrap();
+        assert_eq!(DbHead::restore(&recorded_absent, &inventory).unwrap_err().code, "rtdb.history/absent-snapshot");
     }
 
     #[test]
@@ -992,7 +1029,7 @@ mod tests {
         assert_eq!(placed.rest().2.owner(rtdb_value::id::Place::At([0x50, 0, 0, 0])).shard, ShardId(1));
         let beacon = placed.fold_frame(Cut::new([1; 16], 2), None, None, &Entry::default(), &Record::Beacon, &inventory).unwrap();
         assert_eq!(beacon.rest().2, placed.rest().2);
-        let restored = DbHead::restore(beacon.index().cut(), &beacon.snapshots().unwrap(), &inventory).unwrap();
+        let restored = DbHead::restore(&beacon.snapshots().unwrap(), &inventory).unwrap();
         assert_eq!(restored.rest(), beacon.rest());
         let stale = Record::Shard(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0 });
         assert_eq!(beacon.fold_frame(Cut::new([1; 16], 3), None, None, &Entry::default(), &stale, &inventory).unwrap_err().code,

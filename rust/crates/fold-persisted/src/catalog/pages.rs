@@ -1,11 +1,13 @@
-//! The paged Merkle catalog (3-storage-engine §2.7). A top page holds the fold image, the value-free fold metadata, the
-//! references of the schema and stats pages and, per table oid, the `TableCat` scalars and the reference of its table
+//! The paged Merkle catalog (3-storage-engine §2.7). A top page holds the fold image, the head's value-free register
+//! snapshots (Pass B §3.4), the references of the schema and stats pages and, per table oid, the `TableCat` scalars and the reference of its table
 //! page; a table page lists its leaf pages by IID partition prefix; a leaf page holds that prefix's `live` and `life`
 //! entries. Every reference carries its page's digest, so `σ_cat` is the top page's digest.
 //!
 //! Names are values (a schemaless document's keys become column names), so the top, table and leaf pages hold none:
 //! table, column and index names, column types, table definitions and pin names live only in the
-//! schema page, a catalog page sealed like any other.
+//! schema page, a catalog page sealed like any other. So the head's register snapshots that carry names (lineage with
+//! its kept forks' names, definitions, retention with its pins) are kept on the schema page, and the rest on the top
+//! page; the census registers keep their declarations on the top page.
 //! Statistics live in the stats page, sealed the same way: each table's row count and the marks of its sketch drops
 //! and changes, none of which a value derives. A table's per-column HLL sketches, which values do derive, live only in
 //! the table's own sketch page, a unit of its own that an erase punctures without touching anything else the root
@@ -75,7 +77,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 24;
+const PAGE_FORMAT: u32 = 25;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -185,7 +187,7 @@ impl CatalogDelta {
             .map(|shard| PageRef { name: shard.root.name, digest: shard.root.digest }).collect();
         let mut edges = BTreeMap::new();
         let tables: Vec<_> = top.tables.into_iter().map(|table| table.page.into_ref()).collect();
-        let meta_pages = match top.fold_meta {
+        let meta_pages = match top.head {
             TopMeta::Inline(_) => Vec::new(),
             TopMeta::Paged(pages) => pages.into_iter().map(WireRef::into_ref).collect(),
         };
@@ -836,7 +838,7 @@ struct TopPage {
     at: u64,
     next_page: u64,
     fold: FoldImage,
-    fold_meta: TopMeta,
+    head: TopMeta,
     census: Option<WireRef>,
     schema: Option<WireRef>,
     stats: Option<WireRef>,
@@ -865,13 +867,14 @@ impl TopPage {
     }
 }
 
-/// The catalog's name-bearing page: each table's oid with its name, slug and column types, and the fold metadata's
-/// name-bearing part.
+/// The catalog's name-bearing page: each table's oid with its name, slug and column types, and the head's register
+/// snapshots that carry names.
 /// Definitions, constraint literals included, are not entity data, so no erasure rewrites it.
 #[derive(Default, Serialize, Deserialize)]
 struct SchemaPage {
     tables: Vec<SchemaTable>,
-    names: Vec<u8>,
+    /// The head's name-bearing register snapshots, one encoded entry.
+    registers: Vec<u8>,
     /// The oid allocator's high-water mark, which no oid a table held or was renewed away from reaches.
     next_oid: u32,
     /// The ordinal each definition version was given, the row that put it and when a later event on the row ended it;
@@ -1095,6 +1098,7 @@ mod tests {
     use super::*;
     use super::sketch_images::SketchImage;
     use crate::history::DbHead;
+    use rtdb_format::schema::Schema as _;
     use crate::catalog::TableMeta;
     use rtdb_unit_store::{ObjectStore, ReservedReads};
 
@@ -1343,12 +1347,12 @@ mod tests {
         let budget = MemoryBudget::new(1 << 20);
         let cache = PageCache::new(Arc::clone(&budget));
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
-        let published = empty.step(Version(2), &flush(0, 1, 100)).unwrap().with_fold_meta(&DbHead::genesis([1; 16])).unwrap();
+        let published = empty.step(Version(2), &flush(0, 1, 100)).unwrap().with_head_image(&DbHead::genesis([1; 16])).unwrap();
         let root = written(&published, &empty, &store).await;
         let first = BoundedCatalog::install(root, store.clone(), names.clone(), Arc::clone(&cache)).await.unwrap();
         let opened_again = BoundedCatalog::install(root, store.clone(), names.clone(), Arc::clone(&cache)).await.unwrap();
         assert!(Arc::ptr_eq(&first.schema, &opened_again.schema));
-        assert!(Arc::ptr_eq(&first.root.fold_meta.pages, &opened_again.root.fold_meta.pages));
+        assert!(Arc::ptr_eq(&first.root.head.pages, &opened_again.root.head.pages));
         assert_eq!(opened_again.top_digest().unwrap(), root.digest);
         assert!(!opened_again.is_resident(&table()));
         assert!(cache.retained_bytes() > 0);
@@ -1403,7 +1407,7 @@ mod tests {
     fn catalog_delta_life_edges_retain_fold_metadata_pages_across_deltas() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)));
-        let catalog = empty.with_fold_meta(&DbHead::genesis([1; 16])).unwrap();
+        let catalog = empty.with_head_image(&DbHead::genesis([1; 16])).unwrap();
         let first = catalog.write_delta(&empty, Lsn(1)).unwrap();
         let second = catalog.write_delta(&catalog, Lsn(2)).unwrap();
         let first_edges = first.life_edges().unwrap();
@@ -1690,7 +1694,7 @@ mod tests {
 
     #[test]
     fn a_schema_page_that_places_no_table_keeps_its_bytes() {
-        let page = SchemaPage { tables: Vec::new(), names: vec![1, 2, 3], next_oid: 9, definitions: Vec::new(), index_declarations: Vec::new(), placements: Vec::new() };
+        let page = SchemaPage { tables: Vec::new(), registers: vec![1, 2, 3], next_oid: 9, definitions: Vec::new(), index_declarations: Vec::new(), placements: Vec::new() };
         assert_eq!(encode_schema(&page).unwrap(), encode(&page).unwrap());
         assert!(decode_schema(&encode(&page).unwrap()).unwrap().placements.is_empty());
         let class = rtdb_value::id::PlacementClass::Group { name: "accounts".into(), column: "customer".into() };
@@ -1910,21 +1914,21 @@ mod tests {
         for n in 0..4096 {
             meta.census_fold_mut().put(row_id(n), &rtdb_value::id::TableRef::new("app", "rows"), b"x", at, valid, size)?;
         }
-        let first = empty.with_fold_meta(&meta)?;
+        let first = empty.with_head_image(&meta)?;
         assert!(first.write_delta(&empty, Lsn(1))?.pages.len() > 256);
         let root = written(&first, &empty, &store).await;
         let reopened = BoundedCatalog::install(root, store.clone(), keys, cache).await?;
-        let mut meta = reopened.fold_meta::<DbHead>()?.unwrap();
+        let mut meta = reopened.head_image()?.unwrap();
         assert_eq!(meta.census_aggregate().ungrouped().live_keys, 4096);
 
         meta.census_fold_mut().erase(row_id(4))?;
-        let next = reopened.with_fold_meta(&meta)?;
+        let next = reopened.with_head_image(&meta)?;
         let delta = next.write_delta(&reopened, Lsn(2))?;
         assert!(delta.pages.len() < 32);
         assert_eq!(delta.life_edges()?.len(), delta.pages.len());
         let changes = reopened.changes_to(&next).await?;
         assert!(changes.retired_pages.len() < 32);
-        assert_eq!(next.fold_meta::<DbHead>()?.unwrap().census_aggregate().ungrouped().live_keys, 4095);
+        assert_eq!(next.head_image()?.unwrap().census_aggregate().ungrouped().live_keys, 4095);
         Ok(())
     }
 
@@ -1978,15 +1982,15 @@ mod tests {
             readable_from: Some(4), ..FoldImage::default() };
         let first = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap()
             .step(Version(2), &flush(0, 1, 100)).unwrap()
-            .with_fold(fold).with_fold_meta(&meta).unwrap();
-        assert!(first.root.fold_meta.pages.len() > 1, "metadata past the inline bound is a subtree of pages");
-        assert_eq!(first.with_fold_meta(&meta).unwrap().write_delta(&first, Lsn(first.at().0)).unwrap().pages.len(), 1,
+            .with_fold(fold).with_head_image(&meta).unwrap();
+        assert!(first.root.head.pages.len() > 1, "metadata past the inline bound is a subtree of pages");
+        assert_eq!(first.with_head_image(&meta).unwrap().write_delta(&first, Lsn(first.at().0)).unwrap().pages.len(), 1,
             "recording the same metadata again writes only the top page");
         let root = written(&first, &empty, &store).await;
 
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
-        let encode = |meta: &DbHead| { let mut bytes = Vec::new(); ciborium::into_writer(meta, &mut bytes).unwrap(); bytes };
-        assert_eq!(encode(&installed.fold_meta::<DbHead>().unwrap().unwrap()), encode(&meta));
+        assert_eq!(installed.head_image().unwrap().unwrap().snapshots().unwrap(), meta.snapshots().unwrap(),
+            "the installed head restores every register snapshot the image recorded");
         assert_eq!(installed.fold(), first.fold());
         assert_eq!(installed.fold_digest().unwrap(), first.fold_digest().unwrap(), "replay to the same image reproduces sigma_cat");
         assert_ne!(first.fold_digest().unwrap(), first.top_digest().unwrap());
@@ -2003,13 +2007,13 @@ mod tests {
         let admission = bare.admitted_schemas().admissions(&inventory).unwrap().unwrap();
         let admitted = bare.admit_schemas(admission, &inventory).unwrap();
         let stepped = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
-        let without = stepped.with_fold_meta(&bare).unwrap();
-        let with = stepped.with_fold_meta(&admitted).unwrap();
+        let without = stepped.with_head_image(&bare).unwrap();
+        let with = stepped.with_head_image(&admitted).unwrap();
         assert_ne!(with.fold_digest().unwrap(), without.fold_digest().unwrap());
 
         let root = written(&with, &empty, &store).await;
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
-        assert_eq!(installed.fold_meta::<DbHead>().unwrap().unwrap().admitted_schemas(), admitted.admitted_schemas());
+        assert_eq!(installed.head_image().unwrap().unwrap().admitted_schemas(), admitted.admitted_schemas());
         assert_eq!(installed.fold_digest().unwrap(), with.fold_digest().unwrap());
     }
 
@@ -2075,9 +2079,13 @@ mod tests {
                 name: "secret_pin".into(), time: 0, expires: 1_000, after: None, original_at: None,
             }), 1).unwrap();
         let catalog = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![secret.clone()], at: Version(1) }).unwrap()
-            .with_fold_meta(&meta).unwrap();
+            .with_head_image(&meta).unwrap();
         let delta = catalog.write_delta(&empty, Lsn(1)).unwrap();
         let schema = catalog.root.schema_page.page.expect("a catalog with a table names its schema page");
+        let valueless = rtdb_history::Entry::try_decode(&catalog.root.head.bytes).unwrap();
+        assert!(valueless.sections().iter().all(|section| !crate::history::IndexHead::is_named_snapshot(section.family())),
+            "the top page keeps no name-bearing register snapshot");
+        assert!(valueless.section(crate::history::HeadCut::NAME).is_some(), "the top page records the head's cut");
 
         let names = ["secret_table", "secret_index", "secret_column", "secret_pin"];
         for (name, bytes) in &delta.pages {
@@ -2091,7 +2099,7 @@ mod tests {
         let installed = BoundedCatalog::install(delta.root().unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.tables().collect::<Vec<_>>(), [&secret], "the top page's oid resolves to the table's name");
         assert_eq!(installed.table_catalog().entry(&secret), catalog.table_catalog().entry(&secret));
-        let restored = installed.fold_meta::<DbHead>().unwrap().unwrap();
+        let restored = installed.head_image().unwrap().unwrap();
         assert_eq!(restored.definitions().definition(&secret, restored.head().basis), Some(&definition));
         assert_eq!(restored.pins().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["secret_pin"]);
         assert_eq!(installed.top_digest().unwrap(), catalog.top_digest().unwrap());

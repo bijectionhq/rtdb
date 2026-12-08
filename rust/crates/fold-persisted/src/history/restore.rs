@@ -434,10 +434,13 @@ mod tests {
         assert_eq!(kept.lineage().fork_pins.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
             "folding the restore pins the undone head for the kept fork in the same record");
         assert_eq!((kept.lineage().restores()[0].kept, kept.lineage().kept_name(&[7; 16])), (Some([7; 16]), Some("orders-before")));
-        assert_eq!(DbHead::genesis([1; 16]).with_named(kept.named()).lineage().kept_name(&[7; 16]), Some("orders-before"), "the kept fork's name is named state");
-        let mut encoded = Vec::new();
-        ciborium::into_writer(&kept, &mut encoded).unwrap();
-        assert!(!encoded.windows(13).any(|window| window == b"orders-before"), "the fold metadata holds no kept fork's name");
+        let snapshots = kept.snapshots()?;
+        let named = |section: &&rtdb_history::Section| crate::history::IndexHead::is_named_snapshot(section.family());
+        assert!(snapshots.sections().iter().filter(named).any(|section| section.bytes().windows(13).any(|window| window == b"orders-before")),
+            "the kept fork's name is named state");
+        assert!(!snapshots.sections().iter().filter(|section| !named(section)).any(|section| section.bytes().windows(13).any(|window| window == b"orders-before")),
+            "no top-page register snapshot holds a kept fork's name");
+        assert_eq!(DbHead::restore(&snapshots, &crate::catalog::roots::host_inventory())?.lineage().kept_name(&[7; 16]), Some("orders-before"));
         assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(11)), None, "a file admitted after the restore is its own");
         assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
         assert_eq!(restored.lineage().id(), rtdb_budget::kernel::LineageId([1; 16]), "a restore in place keeps its fork family");
@@ -461,9 +464,7 @@ mod tests {
         assert_eq!(meta.lineage().restore_coverage(10), RestoreCoverage::Last(mark(0)), "the dropped restore still answers");
         assert_eq!(meta.lineage().restore_coverage(25), RestoreCoverage::Last(mark(1)));
         assert_eq!(meta.lineage().restore_coverage(u64::MAX), RestoreCoverage::Last(mark(MAX_RESTORES as u64)));
-        let mut encoded = Vec::new();
-        ciborium::into_writer(&meta, &mut encoded).unwrap();
-        let decoded: DbHead = ciborium::from_reader(encoded.as_slice()).unwrap();
+        let decoded = DbHead::restore(&meta.snapshots()?, &crate::catalog::roots::host_inventory())?;
         assert_eq!(decoded.lineage().restore_coverage(10), RestoreCoverage::Last(mark(0)), "a root carries the dropped restore");
         Ok(())
     }

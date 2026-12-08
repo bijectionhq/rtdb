@@ -15,10 +15,18 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "fold metadata encodes no byte of an absent placement map": "#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\"ShardPlacement::is_absent\"\\)\\]\\s*shard_placement:\\s+ShardPlacement,"
+        "an image records no placement snapshot of an absent placement map and restores a missing one absent": "impl\\s+Register<crate::history::IndexHead>\\s+for\\s+ShardPlacement\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?fn\\s+absent\\(\\)\\s*->\\s*Option<Self>\\s*\\{\\s*Some\\(Self::default\\(\\)\\)\\s*\\}(?:(?!\\n\\}\\n)[\\s\\S])*?fn\\s+is_absent\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*ShardPlacement::is_absent\\(self\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/register.rs"
+      ],
+      "require": {
+        "a register at its absent state writes no snapshot, a missing snapshot restores it absent, and a recorded absent state is refused": "let\\s+Some\\(section\\)\\s*=\\s*snapshots\\.section\\(R::SNAPSHOT\\)\\s*else\\s*\\{\\s*return\\s+R::absent\\(\\)\\.ok_or_else\\([\\s\\S]*?\\);\\s*\\};\\s*let\\s+register\\s*=\\s*R::restore\\(section,\\s*context\\)\\?;\\s*if\\s+register\\.is_absent\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::incorrect\\(\\\"rtdb\\.history/absent-snapshot\\\"[\\s\\S]*?fn\\s+snapshots\\(&self,\\s*context:\\s*&C\\)\\s*->\\s*Result<Vec<Section>>\\s*\\{\\s*<Self\\s+as\\s+RegisterSet<C>>::snapshot_families\\(\\)\\?;\\s*let\\s+mut\\s+sections\\s*=\\s*Vec::new\\(\\);\\s*\\$\\(if\\s+!self\\.\\$field\\.is_absent\\(\\)\\s*\\{\\s*sections\\.push\\(self\\.\\$field\\.snapshot\\(context\\)\\?\\);\\s*\\}\\)\\+\\s*Ok\\(sections\\)"
       }
     },
     {

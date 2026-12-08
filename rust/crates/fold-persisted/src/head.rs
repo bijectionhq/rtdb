@@ -114,24 +114,24 @@ impl HeadState {
     }
 
     /// The state of another shard of this head's database at its root `root`, as the root of roots lists it (SHARD-v1
-    /// §8): its catalog installed through this head's store, page cache and lineage keys, the fold metadata its top
-    /// page records, and an empty live index whose flushed position is the root's version frontier. The shard's stream
+    /// §8): its catalog installed through this head's store, page cache and lineage keys, the head its image records,
+    /// and an empty live index whose flushed position is the root's version frontier. The shard's stream
     /// suffix above the root continues it.
     pub async fn shard_root_head(&self, root: &crate::catalog::ShardRoot) -> Result<Self> {
         let catalog = self.catalog().install_listed(root.root).await?;
-        let meta = catalog.fold_meta::<DbHead>()?
-            .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "A shard's root records no fold metadata"))?;
+        let meta = catalog.head_image()?
+            .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "A shard's root records no head"))?;
         let tx_id = i64::try_from(root.frontier.0).map(TxId)
             .map_err(|_| Anomaly::fault("rtdb.index/head-install", "A shard root's frontier exceeds the transaction id range"))?;
         let flushed = TransactionKey { tx_id, system_time: meta.head().system_time };
         Self::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default()), self.snapshot().lineage_keys().clone())
     }
 
-    /// The head of a published image: the catalog installed from `root`, the fold metadata its top page records, and `live`.
+    /// The head of a published image: the catalog installed from `root`, the head its register snapshots record, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache).await?;
-        let meta = catalog.fold_meta::<DbHead>()?
-            .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no fold metadata"))?;
+        let meta = catalog.head_image()?
+            .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no head"))?;
         let view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);
         Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
@@ -221,8 +221,8 @@ impl HeadState {
         self.clone().with_meta(Arc::new(self.meta.as_ref().clone().with_limits(limits)))
     }
 
-    /// The catalog image a flush writes and publishes: the folded catalog recording this head's fold metadata.
-    pub fn image(&self) -> Result<BoundedCatalog> { self.catalog().with_fold_meta(self.meta.as_ref()) }
+    /// The catalog image a flush writes and publishes: the folded catalog recording this head's register snapshots.
+    pub fn image(&self) -> Result<BoundedCatalog> { self.catalog().with_head_image(self.meta.as_ref()) }
 
     pub fn cut(&self) -> Cut { self.meta.head() }
 

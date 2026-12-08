@@ -7,7 +7,7 @@
       "require": {
         "a shard's root is written under its own catalog id": "let\\s*id\\s*=\\s*catalog_id\\(self\\.database,\\s*shard\\);\\s*let\\s*catalog\\s*=\\s*if\\s*head\\.catalog\\(\\)\\.database_id\\(\\)\\s*==\\s*id\\s*\\{\\s*head\\.catalog\\(\\)\\.as_ref\\(\\)\\.clone\\(\\)\\s*\\}\\s*else\\s*\\{\\s*head\\.catalog\\(\\)\\.with_catalog_id\\(id\\)\\s*\\};",
         "a shard's root records its last frame's version, or the applied one if newer, and that frame's position": "Some\\(\\(version,\\s*lsn\\)\\)\\s*=>\\s*\\(version\\.max\\(writer\\.applied_through\\(\\)\\),\\s*Lsn\\(lsn\\.0\\)\\),\\s*None\\s*=>\\s*\\(writer\\.applied_through\\(\\),\\s*Lsn\\(0\\)\\),",
-        "a shard's root carries its frontier and through": "let\\s*catalog\\s*=\\s*head\\.catalog\\(\\)\\.with_fold_meta\\(head\\.meta\\.as_ref\\(\\)\\)\\?\\.with_frontier\\(frontier,\\s*through\\);",
+        "a shard's root carries its frontier and through": "let\\s*catalog\\s*=\\s*head\\.catalog\\(\\)\\.with_head_image\\(head\\.meta\\.as_ref\\(\\)\\)\\?\\.with_frontier\\(frontier,\\s*through\\);",
         "home's group is its records, an optional sketch drop, a beacon and the root, appended with the log to itself": "let\\s*count\\s*=\\s*written\\.records\\.len\\(\\)\\s*\\+\\s*dropping\\s*\\+\\s*2;",
         "home's group is appended exclusively, its root chained": "self\\.home\\.append_exclusive\\(count,\\s*Some\\(chain\\),\\s*\\|slots:\\s*Vec<\\(Version,\\s*logkeeper_contract::Lsn\\)>\\|\\s*async\\s*move\\s*\\{",
         "home folds its Publish records at the group's versions, as a replay does": "let\\s*folded\\s*=\\s*Self::fold\\(head,\\s*\\&records,\\s*\\|index\\|\\s*slots\\[index\\]\\.0\\)\\.await\\?;",

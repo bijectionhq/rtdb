@@ -237,6 +237,20 @@ rule ControlEntryFoldsAtTheHead {
         fold.last_control = frame.version
 }
 
+rule RootImageRecordsTheHeadsRegisterSnapshots {
+    -- A root image records the head as one protobuf snapshot section per register of the index head and of the host registers (Pass B §3.4), with the head's cut as a snapshot section of its own, so the head restored from an image stands at the cut of the head that wrote it.
+    -- The snapshots that carry names (the lineage with its kept forks' names, the definitions, the retention with its history pins) are kept whole on the image's schema page and every other snapshot on its top page, so the top page holds no table, column, index, pin or kept-fork name; the census registers keep their declarations on the top page.
+    -- The live rows' snapshot is their census summary: the rows live in the image's census pages and are installed into the restored head, refused unless they count to that summary.
+    -- A register with an absent state writes no snapshot while absent and restores absent from an image without one: a database of one shard records no placement snapshot, and an image recording the absent placement map is refused.
+    -- A head awaiting its census recount takes no snapshot, so no image is written for it; a head admitting a schema this build cannot read is refused as behind it before any other snapshot is decoded.
+    when: RootImageInstalled(fold, image)
+    requires: image.image_complete
+
+    ensures:
+        fold.installed_base = image
+        fold.head = image.cut
+}
+
 rule ShardRecordFoldsPlacement {
     -- SHARD-v1 stays whole: a frame's Place, Prepare, Stream or VersionLease record folds into the host placement register at the frame's version, and a refused record leaves the head standing.
     -- The record folds straight into the placement register, at home, on every shard and in every replay alike; every other shard record folds nothing there.

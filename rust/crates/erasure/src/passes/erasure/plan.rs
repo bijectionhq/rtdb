@@ -183,7 +183,7 @@ impl<'a> ErasePlan<'a> {
             Some(ColdRoot::Empty { .. }) | None => return Ok(None),
         };
         let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache).await?;
-        let recorded: Vec<Uuid> = catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()?.map(|meta| meta.ancestors().iter()
+        let recorded: Vec<Uuid> = catalog.head_image()?.map(|meta| meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let ancestors: Vec<_> = born_of.into_iter().chain(recorded).collect();
         let lost = lineage::loss_links(store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;

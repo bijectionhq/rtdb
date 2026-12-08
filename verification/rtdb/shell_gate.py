@@ -5317,6 +5317,24 @@ class ShellTests(unittest.TestCase):
             witnessed, ("Arc::make_mut(&mut next.index).witness.witness(lo);",),
         )
 
+    def test_an_absent_placement_map_writes_no_snapshot(self):
+        shell = "shard-placement"
+        own = "an image records no placement snapshot of an absent placement map and restores a missing one absent"
+        for original, replacement in (
+            ("    fn is_absent(&self) -> bool { ShardPlacement::is_absent(self) }", "    fn is_absent(&self) -> bool { false }"),
+            ("    fn absent() -> Option<Self> { Some(Self::default()) }", "    fn absent() -> Option<Self> { None }"),
+        ):
+            self.check_rejected_replacements(shell, own, original, (replacement,))
+        generic = ("a register at its absent state writes no snapshot, a missing snapshot restores it absent, "
+                   "and a recorded absent state is refused")
+        for original, replacement in (
+            ("$(if !self.$field.is_absent() { sections.push(self.$field.snapshot(context)?); })+",
+             "$(sections.push(self.$field.snapshot(context)?);)+"),
+            ("    if register.is_absent() {\n        return Err(", "    if false {\n        return Err("),
+            ("        return R::absent().ok_or_else(", "        return None.ok_or_else("),
+        ):
+            self.check_rejected_replacements(shell, generic, original, (replacement,))
+
     def test_a_shard_record_folds_only_into_the_placement_register(self):
         self.check_rejected_replacements(
             "shard-placement", "a database head folds a SHARD-v1 record into its placement register only, leaving its cut",

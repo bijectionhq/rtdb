@@ -122,7 +122,7 @@ impl ReachWalk {
             }
             // A root of roots reaches every shard root it lists, and so each of their pages (SHARD-v1 §8).
             self.roots.extend(top.shard_roots()?.into_iter().map(|shard| shard.root));
-            if let TopMeta::Paged(pages) = top.fold_meta {
+            if let TopMeta::Paged(pages) = top.head {
                 self.ready.extend(pages.into_iter().map(WireRef::into_ref));
             }
             self.census.extend(top.census.map(WireRef::into_ref));

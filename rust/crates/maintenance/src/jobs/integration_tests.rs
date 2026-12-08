@@ -183,7 +183,7 @@ async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_
     let inherited = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])]);
     assert!(available_jobs(&inherited).await.unwrap().is_empty(), "an uncapped catalog has nothing to do");
 
-    let capped = inherited.with_fold_meta(&capped_fold(4)).unwrap();
+    let capped = inherited.with_head_image(&capped_fold(4)).unwrap();
     assert!(crate::capped_files_remain(&capped, 4).await.unwrap());
     let jobs = available_jobs(&capped).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![2]]);
@@ -196,7 +196,7 @@ async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_
 
 #[tokio::test]
 async fn a_tainted_fork_input_requires_the_masked_route() {
-    let capped = catalog(vec![file(1, 2, &[1])]).with_fold_meta(&capped_fold(2)).unwrap();
+    let capped = catalog(vec![file(1, 2, &[1])]).with_head_image(&capped_fold(2)).unwrap();
     assert_eq!(available_jobs(&capped).await.unwrap().len(), 1);
 
     let table = TableRef::new("public", "foo");
@@ -208,7 +208,7 @@ async fn a_tainted_fork_input_requires_the_masked_route() {
 #[tokio::test]
 async fn a_forks_own_files_are_never_capped() {
     // Admitted at positions 2 and 3: only the first is at or below the fork's position 2.
-    let capped = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])]).with_fold_meta(&capped_fold(2)).unwrap();
+    let capped = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])]).with_head_image(&capped_fold(2)).unwrap();
     let jobs = available_jobs(&capped).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1]]);
     assert!(crate::capped_files_remain(&capped, 2).await.unwrap());

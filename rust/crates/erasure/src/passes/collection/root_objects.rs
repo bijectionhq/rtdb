@@ -46,7 +46,7 @@ pub(super) async fn retire_root_objects(
         return Ok(0);
     }
     let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store.clone(), names, cache).await?;
-    let meta = catalog.fold_meta::<rtdb_fold_persisted::history::DbHead>()?;
+    let meta = catalog.head_image()?;
     let restorable_time = [
         restorable.time_micros.map_or(Timestamp::MIN, Timestamp),
         unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref()),

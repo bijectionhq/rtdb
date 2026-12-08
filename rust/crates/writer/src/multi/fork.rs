@@ -142,7 +142,7 @@ impl Forks<'_> {
         }
         let (census, birth_census) = birth_census.finish(fork.birth_time)?;
         let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
-        let catalog = catalog.with_fold_meta(&meta)?;
+        let catalog = catalog.with_head_image(&meta)?;
         let (keys, output) = units.publication(tag);
         let (root, _) = write_root(&catalog, &empty, rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;
