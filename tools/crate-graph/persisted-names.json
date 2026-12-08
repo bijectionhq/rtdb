@@ -964,7 +964,6 @@
    "rtdb.query/fragment-basis",
    "rtdb.query/fragment-decode",
    "rtdb.query/fragment-dispatch",
-   "rtdb.query/history-length",
    "rtdb.query/iid-path",
    "rtdb.query/invalid-spill",
    "rtdb.query/list-result",
@@ -9657,6 +9656,12 @@
     "proto.value xtdb.database.proto.DatabaseMode.READ_WRITE=0"
    ],
    "reason": "Pass B \u00a73.5/\u00a74 (format::config deleted; provider config to adapters, node config to roots) with pass O (rtdb-deploy Deployment names a cell's media) and pass L (provider leaves): XTDB's database config protos (xtdb.database.proto db.proto, xtdb.azure/gcp/kafka module protos) and the format::config database YAML decoders, rtdb.format/invalid-database-config and the rtdb.s3/config type url are deleted; the YAML field reader moves to rtdb_host::config::yaml under rtdb.host/invalid-node-config"
+  },
+  {
+   "names": [
+    "error.code rtdb.query/history-length"
+   ],
+   "reason": "lx-trait-3 1f674c3e4f: the whole-body entity-history read is gone (a unit store always reads ranges), and with it the length check that raised rtdb.query/history-length"
   }
  ]
 }
