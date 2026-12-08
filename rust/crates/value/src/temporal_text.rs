@@ -489,6 +489,7 @@ impl IntervalLiteralError {
 }
 
 /// Parses an ISO-8601 (`P...T...`) or PostgreSQL (`N years ...`) interval literal into a [`crate::value::Value`].
+#[cfg(feature = "arrow")]
 pub fn parse_interval_literal(text: &str) -> std::result::Result<crate::value::Value, IntervalLiteralError> {
     let parsed = parse_iso_interval(text)
         .and_then(|value| value.map_or_else(|| parse_postgres_interval(text), |value| Ok(Some(value))));

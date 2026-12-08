@@ -494,15 +494,11 @@ impl NumericListBuilder {
             && let Some(null) = self.fields.iter().position(|field| field.data_type() == &DataType::Null)
         {
             let data = 1 - null;
-            let child = self.builders[data].finish();
+            let finished = self.builders[data].finish();
+            let child: &dyn arrow_array::Array = finished.as_ref();
             let data_type = child.data_type().clone();
             let array: ArrayRef = arrow_array::downcast_primitive_array! {
-                child => {
-                    let cells = self.ids.into_iter().zip(self.offsets).map(|(tag, offset)| {
-                        (tag as usize == data).then(|| child.value(offset as usize))
-                    });
-                    Arc::new(cells.collect::<arrow_array::PrimitiveArray<_>>().with_data_type(data_type))
-                }
+                child => Arc::new(select_cells(child, &self.ids, &self.offsets, data).with_data_type(data_type)),
                 _ => return None,
             };
             return NumericList::new(Arc::new(self.fields.swap_remove(data).with_nullable(true)), array);
@@ -512,6 +508,19 @@ impl NumericListBuilder {
         let array = Arc::new(UnionArray::try_new(fields, self.ids.into(), Some(self.offsets.into()), children).ok()?);
         NumericList::new(Arc::new(Field::new("$data$", array.data_type().clone(), false)), array)
     }
+}
+
+/// The cells of one union child in row order, null where a row is tagged with the other child.
+fn select_cells<T: arrow_array::ArrowPrimitiveType>(
+    child: &arrow_array::PrimitiveArray<T>,
+    ids: &[i8],
+    offsets: &[i32],
+    data: usize,
+) -> arrow_array::PrimitiveArray<T> {
+    ids.iter()
+        .zip(offsets)
+        .map(|(tag, offset)| (*tag as usize == data).then(|| child.value(*offset as usize)))
+        .collect()
 }
 
 pub(crate) fn pack(values: &[Value]) -> Option<NumericList> {
