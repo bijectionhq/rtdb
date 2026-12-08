@@ -277,8 +277,8 @@ impl Service {
         };
         for (info, value) in [
             (SqlInfo::FlightSqlServerTransaction, tx_support),
-            (SqlInfo::FlightSqlServerStatementTimeout, millis(self.0.config.prepared_statement_idle_timeout)),
-            (SqlInfo::FlightSqlServerTransactionTimeout, millis(self.0.config.transaction_idle_timeout)),
+            (SqlInfo::FlightSqlServerStatementTimeout, millis(self.0.transport.prepared_statement_idle_timeout)),
+            (SqlInfo::FlightSqlServerTransactionTimeout, millis(self.0.transport.transaction_idle_timeout)),
         ] {
             if includes(info) {
                 entries.insert(info as u32, SqlInfoEntry::Bitmask(value));

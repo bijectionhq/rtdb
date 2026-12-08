@@ -15,7 +15,7 @@ use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
 use tokio_stream::wrappers::TcpListenerStream;
 use tokio_util::sync::CancellationToken;
 use tonic::{body::Body, codegen::{Service as HttpService, http}, server::NamedService, transport::server::{Connected, TcpConnectInfo}};
-use crate::{FlightConfig, service::Service};
+use crate::{FlightPorts, FlightTransport, service::Service};
 
 mod egress_gate;
 
@@ -72,59 +72,57 @@ pub(crate) enum Binding {
 impl ServerDriver {
     /// Binds the insecure Flight endpoint without spawning a task.
     /// The owner runs this driver and cancels its handle, then joins `run`, before closing the node.
-    pub async fn bind(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+    pub async fn bind(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
         let clock = node.clock().clone();
-        Self::bind_with_clock(config, node, authenticator, clock).await
+        Self::bind_with_clock(transport, ports, node, authenticator, clock).await
     }
     /// Binds the private TLS listener for the installed native database.
-    pub async fn bind_standalone(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
-        if !config.address.ip().is_loopback()
-            || config.forwarded_peer.is_some()
-        {
+    pub async fn bind_standalone(transport: FlightTransport, node: Node, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
+        if !transport.address.ip().is_loopback() {
             return Err(Anomaly::incorrect("rtdb.flight-sql/standalone", "Installed Flight requires a private native listener"));
         }
-        config.validate()?;
-        Self::bind_private_tls(config, node, authenticator, tls, Binding::Standalone).await
+        transport.validate()?;
+        Self::bind_private_tls(transport, FlightPorts::default(), node, authenticator, tls, Binding::Standalone).await
     }
 
-    pub async fn bind_loopback_tls(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
-        if !config.address.ip().is_loopback() {
+    pub async fn bind_loopback_tls(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
+        if !transport.address.ip().is_loopback() {
             return Err(Anomaly::incorrect("rtdb.flight-sql/development-tls", "Development Flight TLS requires a loopback address"));
         }
-        config.validate()?;
-        Self::bind_private_tls(config, node, authenticator, tls, Binding::Ordinary).await
+        transport.validate()?;
+        Self::bind_private_tls(transport, ports, node, authenticator, tls, Binding::Ordinary).await
     }
 
-    async fn bind_private_tls(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, mut tls: rustls::ServerConfig, binding: Binding) -> Result<(ServerHandle, Self)> {
+    async fn bind_private_tls(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, mut tls: rustls::ServerConfig, binding: Binding) -> Result<(ServerHandle, Self)> {
         tls.alpn_protocols = vec![b"h2".to_vec()];
-        let listener = TcpListener::bind(config.address).await.map_err(network)?;
+        let listener = TcpListener::bind(transport.address).await.map_err(network)?;
         let clock = node.clock().clone();
-        Self::bind_listener(config, node, authenticator, clock, Some(TlsAcceptor::from(Arc::new(tls))), listener, binding)
+        Self::bind_listener(transport, ports, node, authenticator, clock, Some(TlsAcceptor::from(Arc::new(tls))), listener, binding)
     }
     /// Builds a Flight SQL server driven solely by accepted connections pushed via [`ServerHandle::serve_connection`],
     /// [`ServerHandle::accept_pool_client`], or [`ServerHandle::accept_pool_relay`] (used when `rtdb-host`'s
     /// `AcceptLoop` owns the listener).
-    pub fn without_listener(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
-        config.validate()?;
+    pub fn without_listener(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+        transport.validate()?;
         let clock = node.clock().clone();
-        let address = config.address;
-        Self::with_incoming(config, node, authenticator, clock, address, None, None, Binding::Ordinary)
+        let address = transport.address;
+        Self::with_incoming(transport, ports, node, authenticator, clock, address, None, None, Binding::Ordinary)
     }
 
-    pub async fn bind_with_clock(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
-        config.validate()?;
-        let listener = TcpListener::bind(config.address).await.map_err(network)?;
-        Self::bind_listener(config, node, authenticator, clock, None, listener, Binding::Ordinary)
+    pub async fn bind_with_clock(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
+        transport.validate()?;
+        let listener = TcpListener::bind(transport.address).await.map_err(network)?;
+        Self::bind_listener(transport, ports, node, authenticator, clock, None, listener, Binding::Ordinary)
     }
-    fn bind_listener(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, tls: Option<TlsAcceptor>, listener: TcpListener, binding: Binding) -> Result<(ServerHandle, Self)> {
+    fn bind_listener(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, tls: Option<TlsAcceptor>, listener: TcpListener, binding: Binding) -> Result<(ServerHandle, Self)> {
         let address = listener.local_addr().map_err(network)?;
-        Self::with_incoming(config, node, authenticator, clock, address, Some(listener), tls, binding)
+        Self::with_incoming(transport, ports, node, authenticator, clock, address, Some(listener), tls, binding)
     }
 
-    fn with_incoming(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, address: SocketAddr, listener: Option<TcpListener>, tls: Option<TlsAcceptor>, binding: Binding) -> Result<(ServerHandle, Self)> {
+    fn with_incoming(transport: FlightTransport, ports: FlightPorts, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, address: SocketAddr, listener: Option<TcpListener>, tls: Option<TlsAcceptor>, binding: Binding) -> Result<(ServerHandle, Self)> {
         let cancellation = node.cancellation().child_token();
         let (sender, receiver) = watch::channel(ServerStatus::default());
-        let service = Service::new(node, authenticator, config, clock, cancellation.clone(), sender, binding)?;
+        let service = Service::new(node, authenticator, transport, ports, clock, cancellation.clone(), sender, binding)?;
         let (send, receive) = mpsc::channel(32);
         Ok((ServerHandle { address, cancellation, status: receiver, pooled: send }, Self { listener, service, tls, pooled: Some(receive) }))
     }
@@ -170,7 +168,7 @@ impl ServerDriver {
     fn grpc_service(&self) -> FlightServiceServer<Service> {
         FlightServiceServer::new(self.service.clone())
             .max_decoding_message_size(self.service.request_bytes())
-            .max_encoding_message_size(self.service.0.config.maximum_message_bytes)
+            .max_encoding_message_size(self.service.0.transport.maximum_message_bytes)
     }
 
     async fn run_incoming<I, S>(self, incoming: impl Stream<Item = io::Result<I>> + Send + 'static, service: S) -> Result<()>
@@ -185,7 +183,7 @@ impl ServerDriver {
         let server = http.add_service(service);
         let serving = server.serve_with_incoming_shutdown(incoming, cancellation.clone().cancelled_owned());
         tokio::pin!(serving);
-        let mut sweep = tokio::time::interval(self.service.0.config.sweep_interval);
+        let mut sweep = tokio::time::interval(self.service.0.transport.sweep_interval);
         let result = loop { tokio::select! { result = &mut serving => break result.map_err(network), _ = sweep.tick() => self.service.sweep() } };
         cancellation.cancel(); self.service.close();
         let mut status = self.service.0.status.subscribe();

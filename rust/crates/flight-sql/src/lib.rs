@@ -15,7 +15,7 @@ mod state;
 mod ticket;
 
 pub use capabilities::flight_sql_capabilities;
-pub use config::{FORWARDED_PEER_HEADER, FlightConfig, FlightPeerVerifier};
+pub use config::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport};
 pub use ingest::IngestMode;
 pub use server::{FlightEgress, FlightEgressIo, ServerDriver, ServerHandle, ServerStatus};
 pub use sessions::{FlightSessionKeyring, FlightSessionSweeper, FlightSessions};

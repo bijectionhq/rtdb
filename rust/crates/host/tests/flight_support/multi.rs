@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::read_tokens::ReadTokens;
-use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
+use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
@@ -51,7 +51,7 @@ pub type StartFuture<'a> = Pin<Box<dyn Future<Output = Running> + Send + 'a>>;
 /// What a restart opens again: the node's options, its listener's configuration and the root password.
 #[derive(Clone)]
 struct Setup {
-    password: Option<String>, config: FlightConfig, options: NodeOptions, tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
+    password: Option<String>, transport: FlightTransport, ports: FlightPorts, options: NodeOptions, tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
 }
 
 struct Placed { id: Uuid, serving: Arc<Attachment> }
@@ -77,16 +77,19 @@ pub struct Running {
 
 impl Running {
     // Each wrapper hands back the boxed start future: nested async frames each reserve the whole start state in debug builds and overflow the test thread's stack.
-    pub fn start<'a>(password: Option<&'a str>, config: FlightConfig) -> StartFuture<'a> { Self::start_with_placements(password, config, &[]) }
-    pub fn start_with_placements<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str]) -> StartFuture<'a> {
-        Self::start_with_tracer(password, config, placements, None)
+    pub fn start<'a>(password: Option<&'a str>, transport: FlightTransport) -> StartFuture<'a> { Self::start_with_placements(password, transport, &[]) }
+    pub fn start_with_placements<'a>(password: Option<&'a str>, transport: FlightTransport, placements: &'a [&'a str]) -> StartFuture<'a> {
+        Self::start_with_tracer(password, transport, placements, None)
     }
-    pub fn start_with_tracer<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>) -> StartFuture<'a> {
-        Self::start_with_options(password, config, placements, tracer, NodeOptions::default())
+    pub fn start_with_ports<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, placements: &'a [&'a str]) -> StartFuture<'a> {
+        Self::start_with_ports_and_options(password, transport, ports, placements, None, NodeOptions::default())
+    }
+    pub fn start_with_tracer<'a>(password: Option<&'a str>, transport: FlightTransport, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>) -> StartFuture<'a> {
+        Self::start_with_ports_and_options(password, transport, FlightPorts::default(), placements, tracer, NodeOptions::default())
     }
     /// `options` is the node's.
-    pub fn start_with_options<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
-        let setup = Setup { password: password.map(str::to_owned), config, options, tracer };
+    pub fn start_with_ports_and_options<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
+        let setup = Setup { password: password.map(str::to_owned), transport, ports, options, tracer };
         Box::pin(async move {
             let node_clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
             let cell = Arc::new(TestCell::new(Arc::new({
@@ -107,9 +110,9 @@ impl Running {
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
-        let config = FlightConfig { address: "127.0.0.1:0".parse().unwrap(), ..setup.config.clone() };
+        let transport = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..setup.transport };
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
-        let (server, driver) = ServerDriver::bind_with_clock(config, node.clone(), auth, clock.clone()).await.unwrap(); let server_task = tokio::spawn(driver.run());
+        let (server, driver) = ServerDriver::bind_with_clock(transport, setup.ports.clone(), node.clone(), auth, clock.clone()).await.unwrap(); let server_task = tokio::spawn(driver.run());
         Self { node, node_task, server, server_task, clock, cell, node_clock: ticks, setup, names: Mutex::new(names), attachments: AtomicU64::new(1) }
     }
 

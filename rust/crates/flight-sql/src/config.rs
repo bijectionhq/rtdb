@@ -20,8 +20,10 @@ pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct FlightConfig {
+/// Pure transport and session-lease tunables for a Flight SQL listener (Pass N §3.3).
+/// Collaborator ports are supplied separately via [`FlightPorts`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FlightTransport {
     pub address: SocketAddr,
     pub transaction_idle_timeout: Duration,
     pub prepared_statement_idle_timeout: Duration,
@@ -31,13 +33,9 @@ pub struct FlightConfig {
     pub sweep_interval: Duration,
     pub maximum_message_bytes: usize,
     pub maximum_concurrent_calls: usize,
-    pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
-    #[cfg(feature = "multi")]
-    pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff>>>,
-    pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
 }
 
-impl Default for FlightConfig {
+impl Default for FlightTransport {
     fn default() -> Self {
         Self {
             address: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9839),
@@ -49,15 +47,11 @@ impl Default for FlightConfig {
             sweep_interval: Duration::from_secs(10),
             maximum_message_bytes: 64 * 1024 * 1024,
             maximum_concurrent_calls: 256,
-            forwarded_peer: None,
-            #[cfg(feature = "multi")]
-            adapter: None,
-            trust_roots: None,
         }
     }
 }
 
-impl FlightConfig {
+impl FlightTransport {
     pub(crate) fn validate(&self) -> Result<()> {
         if [
             self.transaction_idle_timeout,
@@ -79,4 +73,13 @@ impl FlightConfig {
         }
         Ok(())
     }
+}
+
+/// Optional collaborator ports wired directly into a Flight SQL listener by the host root.
+#[derive(Clone, Debug, Default)]
+pub struct FlightPorts {
+    pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
+    #[cfg(feature = "multi")]
+    pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff>>>,
+    pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
 }

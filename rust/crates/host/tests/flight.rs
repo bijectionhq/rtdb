@@ -9,7 +9,7 @@ use futures::{StreamExt, TryStreamExt};
 use prost::Message;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
+use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
 
@@ -90,7 +90,7 @@ fn arguments(values: Vec<i64>) -> RecordBatch { RecordBatch::try_new(Arc::new(Sc
 #[tokio::test]
 async fn flight_sql_query_spans_follow_the_session_application_name() {
     let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(MemoryBudget::new(1 << 20), 32, true, false).unwrap();
-    let running = Running::start_with_tracer(None, FlightConfig::default(), &[], Some(tracer.clone())).await;
+    let running = Running::start_with_tracer(None, FlightTransport::default(), &[], Some(tracer.clone())).await;
     let mut client = Client::connect(&running.server, None).await;
     let default_query = "SELECT 42::BIGINT AS flight_default";
     let named_query = "SELECT 43::BIGINT AS flight_named";
@@ -115,7 +115,7 @@ async fn flight_sql_query_spans_follow_the_session_application_name() {
 
 #[tokio::test]
 async fn placed_flight_sessions_scope_catalogs_tickets_and_handles_to_their_attachment() {
-    let running = Running::start_with_placements(None, FlightConfig::default(), &["first", "second"]).await;
+    let running = Running::start_with_placements(None, FlightTransport::default(), &["first", "second"]).await;
     let mut first = Client::connect_with_database(&running.server, None, Some("first")).await;
     let mut second = Client::connect_with_database(&running.server, None, Some("second")).await;
     first.headers.remove("x-xtdb-database");
@@ -156,7 +156,7 @@ async fn placed_flight_sessions_scope_catalogs_tickets_and_handles_to_their_atta
 
 #[tokio::test]
 async fn unsigned_parameter_fields_and_bits_admit_signed_query_and_dml_values() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let unsigned = |value| RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("any-name", DataType::UInt64, true)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![value]))]).unwrap();
     let query = client.prepare("SELECT ? AS n", None).await;
@@ -183,7 +183,7 @@ async fn unsigned_parameter_fields_and_bits_admit_signed_query_and_dml_values() 
 
 #[tokio::test]
 async fn ticket_basis_is_immutable_and_update_ticket_redemption_is_effect_free() {
-    let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     let update = client.info("INSERT INTO docs (_id,n) VALUES (1,10)", None).await; assert!(client.redeem(&update).await.is_empty()); assert!(client.redeem(&update).await.is_empty());
     let before = client.info("SELECT count(*) AS n FROM docs", None).await; client.update("INSERT INTO docs (_id,n) VALUES (2,20)", None).await;
     assert_eq!(integer(&client.redeem(&before).await[0], 0, 0), 1); assert_eq!(integer(&client.query("SELECT count(*) AS n FROM docs").await[0], 0, 0), 2);
@@ -192,7 +192,7 @@ async fn ticket_basis_is_immutable_and_update_ticket_redemption_is_effect_free()
 
 #[tokio::test]
 async fn flight_redeems_ordered_distinct_from_index_batches_at_the_ticket_basis() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("CREATE INDEX docs_candidates ON docs (world, key, label)", None).await;
     client.update("INSERT INTO docs RECORDS
@@ -216,7 +216,7 @@ async fn flight_redeems_ordered_distinct_from_index_batches_at_the_ticket_basis(
 
 #[tokio::test]
 async fn prepared_update_info_buffers_the_bound_operation_once() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id,n) VALUES (1,10), (2,20)", None).await;
     let transaction = client.begin().await;
@@ -240,7 +240,7 @@ async fn prepared_update_info_buffers_the_bound_operation_once() {
 
 #[tokio::test]
 async fn query_info_pins_read_only_and_published_schema_matches_redeemed_rows() {
-    let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id,n) VALUES (1,10)", None).await;
     let transaction = client.begin().await; let info = client.info("SELECT * FROM docs", Some(transaction.clone())).await;
     let root_published = info.clone().try_decode_schema().unwrap(); let rows = client.redeem(&info).await;
@@ -253,7 +253,7 @@ async fn query_info_pins_read_only_and_published_schema_matches_redeemed_rows() 
 
 #[tokio::test]
 async fn query_ticket_keeps_an_empty_cut_and_the_original_clock() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let clock = client.info("SELECT CURRENT_TIMESTAMP(6) AS held_clock", None).await;
     let before = client.redeem(&clock).await;
@@ -272,7 +272,7 @@ async fn a_query_ticket_one_nanosecond_ahead_of_the_indexed_head_is_refused() {
     use arrow_flight::{Ticket, sql::TicketStatementQuery};
     use rtdb_value::instant_text::Instant;
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let info = client.info("SELECT count(*) AS n FROM docs", None).await;
@@ -297,7 +297,7 @@ async fn a_query_ticket_one_nanosecond_ahead_of_the_indexed_head_is_refused() {
 
 #[tokio::test]
 async fn query_tickets_are_unbounded_by_concurrent_calls_and_redeem_repeatedly_at_their_basis() {
-    let config = FlightConfig { maximum_concurrent_calls: 4, ..Default::default() };
+    let config = FlightTransport { maximum_concurrent_calls: 4, ..Default::default() };
     let running = Running::start(None, config).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id,n) VALUES (0,0)", None).await;
@@ -319,7 +319,7 @@ async fn query_tickets_are_unbounded_by_concurrent_calls_and_redeem_repeatedly_a
 
 #[tokio::test]
 async fn prepared_parameters_are_positional_all_batches_update_and_old_ticket_keeps_old_bind() {
-    let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     let update = client.prepare("INSERT INTO docs (_id) VALUES (?)", None).await;
     let command = CommandPreparedStatementUpdate { prepared_statement_handle: update.prepared_statement_handle };
     client.upload(command.clone(), vec![arguments(vec![1, 2]), arguments(vec![3])]).await;
@@ -341,7 +341,7 @@ async fn prepared_parameters_are_positional_all_batches_update_and_old_ticket_ke
 
 #[tokio::test]
 async fn inspection_ticket_issued_in_a_transaction_reads_that_transaction_connection() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let transaction = client.begin().await;
     let set = client.info("SET TIME ZONE 'Europe/Paris'", Some(transaction.clone())).await;
@@ -361,7 +361,7 @@ async fn inspection_ticket_issued_in_a_transaction_reads_that_transaction_connec
 async fn ticket_carries_its_arrow_parameters_across_rebind() {
     use arrow_flight::sql::TicketStatementQuery;
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let query = client.prepare("SELECT ? AS n", None).await;
@@ -399,7 +399,7 @@ async fn upstream_show_tickets_use_the_redeeming_session_or_the_captured_clock()
     use arrow_array::cast::AsArray;
     use arrow_flight::{Ticket, sql::TicketStatementQuery};
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("SET application_name = 'ticket-redeemer'", None).await;
     let info = |sql: &str| {
@@ -438,7 +438,7 @@ async fn upstream_show_tickets_use_the_redeeming_session_or_the_captured_clock()
 
 #[tokio::test]
 async fn unnamed_duplicate_parameter_fields_bind_by_position_in_the_first_batch() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let prepared = client.prepare("SELECT ?::BIGINT AS first_arg, ?::BIGINT AS second_arg", None).await;
     let schema = rtdb_format::ipc::read_schema_message(&prepared.parameter_schema).unwrap();
@@ -462,7 +462,7 @@ async fn unnamed_duplicate_parameter_fields_bind_by_position_in_the_first_batch(
 async fn prepared_query_projects_nullable_and_boolean_arrow_parameters() {
     use arrow_array::{Array, BooleanArray, cast::AsArray};
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let query = client.prepare("SELECT $2 AS b, $1 AS n", None).await;
     let command = CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle };
@@ -495,7 +495,7 @@ async fn prepared_query_computes_arrow_arguments_and_returns_a_nested_column() {
     use rtdb_columnar::{copy_array, read_value, to_field};
     use rtdb_value::value::Value;
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let prepared = client.prepare("SELECT $1 + $2 AS total, $3 AS payload", None).await;
     let command = CommandPreparedStatementQuery { prepared_statement_handle: prepared.prepared_statement_handle };
@@ -528,7 +528,7 @@ async fn prepared_query_computes_arrow_arguments_and_returns_a_nested_column() {
 async fn prepared_updates_coalesce_compatible_parameter_layouts_across_uploads() {
     use rtdb_value::value::Value;
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id,v) VALUES (1,0),(2,0),(3,0)", None).await;
     let transaction = client.begin().await;
@@ -565,7 +565,7 @@ async fn prepared_update_with_non_ordinal_union_arguments_survives_writer_restar
     use arrow_schema::UnionFields;
     use rtdb_value::value::Value;
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id,v) VALUES (1,NULL),(2,NULL),(3,NULL)", None).await;
     let sql = "UPDATE docs SET v = ? WHERE _id = ?";
@@ -609,7 +609,7 @@ async fn prepared_update_with_non_ordinal_union_arguments_survives_writer_restar
 
 #[tokio::test]
 async fn authenticated_handles_require_the_original_session_but_query_tickets_do_not() {
-    let running = Running::start(Some("correct"), FlightConfig::default()).await;
+    let running = Running::start(Some("correct"), FlightTransport::default()).await;
     let mut first = Client::connect(&running.server, Some("xtdb:correct")).await; let mut second = Client::connect(&running.server, Some("xtdb:correct")).await;
     let handle = first.begin().await; assert_eq!(second.end(handle.clone(), true).await.unwrap_err().code(), tonic::Code::NotFound);
     first.end(handle, false).await.unwrap(); let info = first.info("SELECT 1::bigint AS n", None).await;
@@ -620,7 +620,7 @@ async fn authenticated_handles_require_the_original_session_but_query_tickets_do
 
 #[tokio::test]
 async fn retrying_close_confirms_the_original_drain_without_reopening_the_session() {
-    let running = Running::start(Some("correct"), FlightConfig::default()).await;
+    let running = Running::start(Some("correct"), FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, Some("xtdb:correct")).await;
     for _ in 0..2 {
         let reply = client.action("CloseSession", Bytes::new()).await.unwrap();
@@ -634,7 +634,7 @@ async fn retrying_close_confirms_the_original_drain_without_reopening_the_sessio
 
 #[tokio::test]
 async fn anonymous_transaction_survives_issuer_session_close_and_can_be_claimed_once() {
-    let running = Running::start(None, FlightConfig::default()).await; let mut first = Client::connect(&running.server, None).await; let mut second = Client::connect(&running.server, None).await;
+    let running = Running::start(None, FlightTransport::default()).await; let mut first = Client::connect(&running.server, None).await; let mut second = Client::connect(&running.server, None).await;
     let handle = first.begin().await; first.update("INSERT INTO docs (_id) VALUES (1)", Some(handle.clone())).await;
     first.action("CloseSession", Bytes::new()).await.unwrap(); second.end(handle.clone(), true).await.unwrap();
     assert_eq!(second.end(handle, true).await.unwrap_err().code(), tonic::Code::NotFound); assert_eq!(integer(&second.query("SELECT count(*) AS n FROM docs").await[0], 0, 0), 1); running.stop().await;
@@ -642,14 +642,14 @@ async fn anonymous_transaction_survives_issuer_session_close_and_can_be_claimed_
 
 #[tokio::test]
 async fn handle_expiry_is_checked_during_lookup_before_sweeper_runs() {
-    let config = FlightConfig { transaction_idle_timeout: Duration::from_millis(1), sweep_interval: Duration::from_secs(3600), ..Default::default() };
+    let config = FlightTransport { transaction_idle_timeout: Duration::from_millis(1), sweep_interval: Duration::from_secs(3600), ..Default::default() };
     let running = Running::start(None, config).await; let mut client = Client::connect(&running.server, None).await; let tx = client.begin().await;
     running.clock.0.store(1000, Ordering::Relaxed); let error = client.end(tx, true).await.unwrap_err(); assert_eq!(error.code(), tonic::Code::NotFound); assert!(error.message().contains("PT0.001S")); running.stop().await;
 }
 
 #[tokio::test]
 async fn bulk_ingestion_uses_each_arrow_batch_and_catalog_metadata_uses_dense_union_offsets() {
-    let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false)]));
     let batches = [1, 2].into_iter().map(|id| RecordBatch::try_new(schema.clone(), vec![Arc::new(Int64Array::from(vec![id]))]).unwrap()).collect();
     client.upload(CommandStatementIngest { table: "docs".into(), ..Default::default() }, batches).await;
@@ -665,7 +665,7 @@ async fn bulk_ingestion_uses_each_arrow_batch_and_catalog_metadata_uses_dense_un
 async fn sql_info_reports_the_server_version_that_sql_version_reports() {
     use arrow_array::cast::AsArray;
 
-    let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     let request = client.request(FlightDescriptor::new_cmd(CommandGetSqlInfo { info: vec![arrow_flight::sql::SqlInfo::FlightSqlServerVersion as u32] }.as_any().encode_to_vec()));
     let info = client.client.get_flight_info(request).await.unwrap().into_inner(); let batches = client.redeem(&info).await;
     let union = batches[0].column(1).as_any().downcast_ref::<arrow_array::UnionArray>().unwrap();
@@ -678,7 +678,7 @@ async fn selected_sql_info_uses_compact_offsets_and_reports_timeouts_in_millisec
     use arrow_array::{Int32Array, UInt32Array, UnionArray};
     use arrow_flight::sql::{SqlInfo, SqlSupportedTransaction};
 
-    let config = FlightConfig {
+    let config = FlightTransport {
         prepared_statement_idle_timeout: Duration::from_millis(12_345),
         transaction_idle_timeout: Duration::from_millis(23_456),
         ..Default::default()
@@ -708,7 +708,7 @@ async fn table_metadata_preserves_flight_filters_order_and_selected_schemas() {
     use arrow_array::cast::AsArray;
     use arrow_flight::sql::CommandGetDbSchemas;
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO doc_b (_id, label) VALUES (1, 'b')", None).await;
     client.update("INSERT INTO doc_a (_id, amount) VALUES (1, 42)", None).await;
@@ -772,7 +772,7 @@ async fn bulk_ingest_refuses_dictionary_and_view_columns_before_submission() {
     use arrow_flight::FlightData;
     use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let mut dictionary = StringDictionaryBuilder::<Int8Type>::new();
     dictionary.append("dictionary").unwrap();
@@ -803,7 +803,7 @@ async fn bulk_ingest_refuses_dictionary_and_view_columns_before_submission() {
 async fn bulk_ingest_preserves_nested_arrow_lists_with_signed_execution_values() {
     use arrow_array::{Array, ListArray, types::UInt64Type};
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let items = ListArray::from_iter_primitive::<UInt64Type, _, _>([
         Some(vec![Some(u64::MAX), None]),
@@ -834,7 +834,7 @@ async fn mixed_nested_ingest_returns_arrow_unions_from_cold_persisted_pages() {
     use arrow_schema::UnionFields;
     use rtdb_value::{logical::LogicalType, ordered::StructFields, value::Value};
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let record = Value::Struct(StructFields::from([("a".into(), Value::I64(7))]));
     let list = Value::list(vec![Value::Utf8("list".into())]);
@@ -880,7 +880,7 @@ async fn mixed_nested_ingest_returns_arrow_unions_from_cold_persisted_pages() {
 
 #[tokio::test]
 async fn arrow_ingest_batches_and_sql_deletes_keep_transaction_order() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let schema = Arc::new(Schema::new(vec![
         Field::new("_id", DataType::Int64, false),
@@ -910,7 +910,7 @@ async fn arrow_ingest_batches_and_sql_deletes_keep_transaction_order() {
 
 #[tokio::test]
 async fn shutdown_joins_a_call_waiting_for_its_first_upload_message() {
-    let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     let request = client.request(futures::stream::pending::<arrow_flight::FlightData>()); let upload = tokio::spawn(async move { client.client.do_put(request).await });
     tokio::task::yield_now().await; running.stop().await;
     assert!(tokio::time::timeout(Duration::from_secs(2), upload).await.unwrap().unwrap().is_err());
@@ -918,7 +918,7 @@ async fn shutdown_joins_a_call_waiting_for_its_first_upload_message() {
 
 #[tokio::test]
 async fn bearer_cookie_disagreement_and_replayed_different_basic_header_are_rejected_without_leaking_calls() {
-    let running = Running::start(Some("correct"), FlightConfig::default()).await;
+    let running = Running::start(Some("correct"), FlightTransport::default()).await;
     let mut first = Client::connect(&running.server, Some("xtdb:correct")).await; let second = Client::connect(&running.server, Some("xtdb:correct")).await;
     let descriptor = FlightDescriptor::new_cmd(CommandGetCatalogs {}.as_any().encode_to_vec());
     let mut request = first.request(descriptor.clone()); request.metadata_mut().insert("cookie", second.headers.get("cookie").unwrap().clone());
@@ -942,7 +942,7 @@ fn assert_initial_sql_diagnostic(error: &Status, diagnostic: &str) {
 
 #[tokio::test]
 async fn initial_statement_reports_use_direct_parser_anomaly_metadata_on_remote_flight() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     for (sql, diagnostic) in [
         ("SELEC 1", "mismatched input 'SELEC'"),
@@ -960,7 +960,7 @@ async fn initial_statement_reports_use_direct_parser_anomaly_metadata_on_remote_
 
 #[tokio::test]
 async fn schema_and_prepare_report_direct_parser_errors_and_keep_the_flight_session() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     for (sql, diagnostic) in [
         ("SELEC 1", "mismatched input 'SELEC'"),
@@ -988,7 +988,7 @@ async fn schema_and_prepare_report_direct_parser_errors_and_keep_the_flight_sess
 
 #[tokio::test]
 async fn uploaded_statement_errors_keep_direct_diagnostics_and_allow_the_next_update() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     for (sql, diagnostic) in [
         ("SELEC 1", "mismatched input 'SELEC'"),
@@ -1008,7 +1008,7 @@ async fn uploaded_statement_errors_keep_direct_diagnostics_and_allow_the_next_up
 
 #[tokio::test]
 async fn get_schema_reports_a_later_statement_under_the_direct_grammar() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let command = CommandStatementQuery { query: "SELECT 1; SELEC 1".into(), transaction_id: None };
     let request = client.request(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
@@ -1023,7 +1023,7 @@ async fn get_schema_reports_a_later_statement_under_the_direct_grammar() {
 
 #[tokio::test]
 async fn commented_controls_set_and_report_the_flight_session_timezone() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("/* outer /* nested */ comment */ SET TIME ZONE 'America/New_York';", None).await;
 
@@ -1055,7 +1055,7 @@ async fn commented_controls_set_and_report_the_flight_session_timezone() {
 
 #[tokio::test]
 async fn write_transaction_rejects_queries_and_sql_transaction_control_names_the_api() {
-    let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     let tx = client.begin().await; client.update("INSERT INTO docs (_id) VALUES (1)", Some(tx.clone())).await;
     let request = client.request(FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT 1".into(), transaction_id: Some(tx.clone()) }.as_any().encode_to_vec()));
     let error = client.client.get_flight_info(request).await.unwrap_err(); assert_eq!(error.code(), tonic::Code::InvalidArgument); assert!(rtdb_native_api::error::decode_status_anomaly(&error).is_some());
@@ -1066,7 +1066,7 @@ async fn write_transaction_rejects_queries_and_sql_transaction_control_names_the
 
 #[tokio::test]
 async fn custom_commit_sends_result_with_await_token_and_durable_transaction_identity() {
-    let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     let tx = client.begin().await; client.update("INSERT INTO docs (_id) VALUES (1)", Some(tx.clone())).await;
     let results = client.action("xtdb.CommitTransaction", tx).await.unwrap(); assert_eq!(results.len(), 1);
     let value: serde_json::Value = serde_json::from_slice(&results[0].body).unwrap(); assert_eq!(value["committed"], true); assert!(value["txId"].is_i64()); assert!(value["systemTime"].is_string()); assert!(value["awaitToken"].is_string()); assert!(value["error"].is_null()); running.stop().await;
@@ -1074,7 +1074,7 @@ async fn custom_commit_sends_result_with_await_token_and_durable_transaction_ide
 
 #[tokio::test]
 async fn custom_commit_returns_the_aborted_outcome_before_the_transaction_error() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let tx = client.begin().await;
     client.update("ASSERT FALSE", Some(tx.clone())).await;
@@ -1094,7 +1094,7 @@ async fn custom_commit_returns_the_aborted_outcome_before_the_transaction_error(
 
 #[tokio::test]
 async fn update_routes_return_the_adbc_not_an_update_anomaly_for_queries() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let prepared = client.prepare("SELECT 1", None).await;
     let commands = [
@@ -1120,7 +1120,7 @@ async fn update_routes_return_the_adbc_not_an_update_anomaly_for_queries() {
 async fn uuid_and_fixed_size_binary_results_keep_their_arrow_storage_and_extension() {
     use arrow_array::{Array, FixedSizeBinaryArray};
     use std::collections::HashMap;
-    let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     let uuid_metadata = HashMap::from([("ARROW:extension:name".to_owned(), "arrow.uuid".to_owned()), ("ARROW:extension:metadata".to_owned(), String::new())]);
     let uuids: [Option<[u8; 16]>; 2] = [Some(std::array::from_fn(|index| 0xf0 | index as u8)), None];
     let fixed: [Option<[u8; 4]>; 2] = [None, Some([0xde, 0xad, 0xbe, 0xef])];
@@ -1158,7 +1158,7 @@ async fn uuid_and_fixed_size_binary_results_keep_their_arrow_storage_and_extensi
 
 #[tokio::test]
 async fn transactional_record_inserts_with_many_parameter_rows_release_their_memory() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let baseline = running.node.memory().used_bytes();
     for batch in 0..2i64 {
@@ -1177,7 +1177,7 @@ async fn transactional_record_inserts_with_many_parameter_rows_release_their_mem
 #[tokio::test]
 async fn bulk_ingest_and_insert_select_preserve_fixed_float_embeddings() {
     use arrow_array::{Array, FixedSizeListArray, Float32Array, Float64Array};
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let item = Arc::new(Field::new("item", DataType::Float32, false));
     let vectors = FixedSizeListArray::try_new(item, 2, Arc::new(Float32Array::from(vec![2.0, 0.0, 0.0, 3.0])), None).unwrap();
@@ -1213,7 +1213,7 @@ async fn bulk_ingest_and_insert_select_preserve_fixed_float_embeddings() {
 
 #[tokio::test]
 async fn retired_owned_actions_are_not_served() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let request = client.request(arrow_flight::Empty {});
     let actions: Vec<_> = client.client.list_actions(request).await.unwrap().into_inner().try_collect().await.unwrap();
@@ -1231,7 +1231,7 @@ async fn retired_owned_actions_are_not_served() {
 
 #[tokio::test]
 async fn prepared_control_uses_the_first_uploaded_arrow_parameter_row() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let control = client.prepare("SET TIME ZONE CASE WHEN CARDINALITY(?) = 3 THEN 'Europe/Paris' ELSE 'UTC' END", None).await;
     let list = arrow_array::ListArray::from_iter_primitive::<arrow_array::types::Float64Type, _, _>([
@@ -1248,7 +1248,7 @@ async fn prepared_control_uses_the_first_uploaded_arrow_parameter_row() {
 
 #[tokio::test]
 async fn do_action_decodes_bodies_within_the_message_limit_and_refuses_bodies_past_it() {
-    let running = Running::start(None, FlightConfig { maximum_message_bytes: 64 * 1024, ..Default::default() }).await;
+    let running = Running::start(None, FlightTransport { maximum_message_bytes: 64 * 1024, ..Default::default() }).await;
     let mut client = Client::connect(&running.server, None).await;
     let handle = client.begin().await;
     client.end(handle, false).await.unwrap();
@@ -1261,7 +1261,7 @@ async fn do_action_decodes_bodies_within_the_message_limit_and_refuses_bodies_pa
 
 #[tokio::test]
 async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspection_tickets_do_not() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let run = client.info("SELECT COUNT(*) AS n FROM docs", None).await;
@@ -1270,8 +1270,8 @@ async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspectio
 
     // A second server on the node has a fresh ticket key and no sessions, as a restarted one does.
     let auth = Authenticator::open(AuthConfig::SingleRootUser { password: None }, MemoryBudget::new(64 << 20), Arc::new(TickClock(AtomicI64::new(1_000_000))), Arc::new(NoHttp)).await.unwrap();
-    let config = FlightConfig { address: "127.0.0.1:0".parse().unwrap(), ..Default::default() };
-    let (restarted, driver) = ServerDriver::bind_with_clock(config, running.node.clone(), auth, Arc::new(ManualClock(AtomicI64::new(0)))).await.unwrap();
+    let config = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..Default::default() };
+    let (restarted, driver) = ServerDriver::bind_with_clock(config, FlightPorts::default(), running.node.clone(), auth, Arc::new(ManualClock(AtomicI64::new(0)))).await.unwrap();
     let restarted_task = tokio::spawn(driver.run());
     let mut later = Client::connect(&restarted, None).await;
     assert_eq!(integer(&later.redeem(&run).await[0], 0, 0), 1, "the run ticket reads at the basis it was described at");
@@ -1284,7 +1284,7 @@ async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspectio
 
 #[tokio::test]
 async fn prepared_get_schema_returns_empty_for_updates_and_rejects_tx_control_sql() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
 
     for sql in ["INSERT INTO docs (_id) VALUES (1)", "SET TIME ZONE 'UTC'"] {

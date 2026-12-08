@@ -49,7 +49,7 @@ impl Service {
                     native.state_mut().set_auto_commit(false).await.map_err(status)?;
                     let handle = Bytes::copy_from_slice(Uuid::new_v4().as_bytes());
                     let tx = Arc::new(Transaction::new(call.session.owner(), ConnectionResource::new(native), self.memory().reserve(512).map_err(status)?));
-                    self.0.transactions.insert(handle.clone(), tx, self.0.config.transaction_idle_timeout, self.0.config.transaction_idle_timeout, false, 16).map_err(status)?;
+                    self.0.transactions.insert(handle.clone(), tx, self.0.transport.transaction_idle_timeout, self.0.transport.transaction_idle_timeout, false, 16).map_err(status)?;
                     Ok(vec![Ok(packed(&ActionBeginTransactionResult { transaction_id: handle }, self)?)])
                 }
                 "EndTransaction" => {
@@ -93,7 +93,7 @@ impl Service {
                     let parameters = Schema::new((0..shape.parameters).map(|_| Field::new("", DataType::Null, true)).collect::<Vec<_>>());
                     let result = protocol::PreparedResult { prepared_statement_handle: handle.clone(), dataset_schema: shape.schema.as_ref().map(|schema| wire::schema_message(schema, self.memory())).transpose()?.unwrap_or_default(), parameter_schema: wire::schema_message(&parameters, self.memory())?, is_update: shape.schema.is_none() };
                     let bytes = pack_as("type.googleapis.com/arrow.flight.protocol.sql.ActionCreatePreparedStatementResult", &result, self)?;
-                    self.0.prepared.insert(handle, prepared, self.0.config.prepared_statement_idle_timeout, self.0.config.prepared_statement_idle_timeout, false, 16).map_err(status)?;
+                    self.0.prepared.insert(handle, prepared, self.0.transport.prepared_statement_idle_timeout, self.0.transport.prepared_statement_idle_timeout, false, 16).map_err(status)?;
                     Ok(vec![Ok(bytes)])
                 }
                 "ClosePreparedStatement" => {

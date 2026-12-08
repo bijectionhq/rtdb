@@ -18,7 +18,7 @@ use uuid::Uuid;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
 use rtdb_native_api::flight::wire;
-use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
+use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
@@ -39,7 +39,11 @@ pub(crate) type Output<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send 
 pub(crate) struct Service(pub Arc<Inner>);
 pub(crate) struct Inner {
     pub node: Node,
-    pub config: FlightConfig,
+    pub transport: FlightTransport,
+    pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
+    #[cfg(feature = "multi")]
+    pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<rtdb_session::node_runtime::Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff>>>,
+    pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
     binding: Binding,
     pub cancellation: CancellationToken,
     pub sessions: Registry<String, FlightClientSession>,
@@ -217,7 +221,7 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
         capability_chain: &'a [u8],
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_value::error::Result<Arc<rtdb_auth::Principal>>> + Send + 'a>> {
         Box::pin(async move {
-            let roots = self.service.0.config.trust_roots.as_deref()
+            let roots = self.service.0.trust_roots.as_deref()
                 .ok_or_else(rtdb_trust::trust_roots::unavailable)?;
             let bearer = match self.call.session.caller.principal.account() {
                 Some(account) => ChainBearer::Account(account.clone()),
@@ -283,16 +287,22 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
 }
 
 impl Service {
-    pub fn new(node: Node, auth: Arc<Authenticator>, config: FlightConfig, clock: Arc<dyn WallClock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_value::error::Result<Self> {
+    pub fn new(node: Node, auth: Arc<Authenticator>, transport: FlightTransport, ports: FlightPorts, clock: Arc<dyn WallClock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_value::error::Result<Self> {
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
         let monotonic = node.monotonic();
         #[cfg(feature = "multi")]
         let watch_memory = memory.scope_with_limit(256 * 1024 * 1024);
+        let FlightPorts {
+            forwarded_peer,
+            #[cfg(feature = "multi")]
+            adapter,
+            trust_roots,
+        } = ports;
         Ok(Self(Arc::new(Inner {
             #[cfg(feature = "multi")]
             watch_memory,
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), node, transport, forwarded_peer, #[cfg(feature = "multi")] adapter, trust_roots, binding, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -301,7 +311,7 @@ impl Service {
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.0.node.memory() }
     /// The largest request message the transport decodes.
     pub(crate) fn request_bytes(&self) -> usize {
-        self.0.config.maximum_message_bytes
+        self.0.transport.maximum_message_bytes
     }
     pub(crate) fn ticket_binding<'a>(&'a self, call: &'a Call) -> crate::ticket::Binding<'a> {
         crate::ticket::Binding { keyring: self.0.auth.keyring.keyring(), session: &call.session.id, owner: call.session.caller.owner }
@@ -366,7 +376,7 @@ impl Service {
         let requested_database = request.metadata().get("x-xtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
         #[cfg(feature = "multi")]
         let pool_adapter = route.adapter
-            && self.0.config.adapter.as_ref().is_some_and(|adapter| adapter.authenticates_each_request());
+            && self.0.adapter.as_ref().is_some_and(|adapter| adapter.authenticates_each_request());
         #[cfg(not(feature = "multi"))]
         let pool_adapter = false;
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
@@ -436,7 +446,7 @@ impl Service {
             let placed_name = || requested_database.filter(|name| !name.is_empty())
                 .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-xtdb-database"));
             let (peer, verified_attachment, fresh_replica, exact_writer) = if let Some(proof) = forwarded_peer {
-                let verifier = self.0.config.forwarded_peer.as_ref()
+                let verifier = self.0.forwarded_peer.as_ref()
                     .ok_or_else(|| auth::unauthenticated("This listener does not accept forwarded peers"))?;
                 let proof = proof.to_str().map_err(|_| auth::unauthenticated("Invalid forwarded peer proof"))?;
                 let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
@@ -462,7 +472,7 @@ impl Service {
                         transport.map_or(ConnectionProof::Anonymous, |transport| transport.proof),
                         &credentials,
                         peer.as_deref(),
-                        self.0.config.trust_roots.as_deref(),
+                        self.0.trust_roots.as_deref(),
                         WallTime::from_micros(self.0.node.now().0),
                     )
                 ).await.ok_or_else(cancelled)??,
@@ -489,8 +499,8 @@ impl Service {
             if pool_adapter {
                 (session, false, None)
             } else {
-            sessions.insert(session.id.clone(), Arc::clone(&session), self.0.config.session_idle_timeout,
-                self.0.config.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
+            sessions.insert(session.id.clone(), Arc::clone(&session), self.0.transport.session_idle_timeout,
+                self.0.transport.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
             (session, true, Some(lease))
             }
@@ -590,7 +600,7 @@ impl FlightService for Service {
     type DoExchangeStream = Output<flight::FlightData>;
     async fn handshake(&self, request: Request<Streaming<flight::HandshakeRequest>>) -> Result<Response<Self::HandshakeStream>, Status> {
         #[cfg(feature = "multi")]
-        let admission_error = |status: Status| match self.0.config.adapter.as_ref().filter(|adapter| adapter.enabled()) {
+        let admission_error = |status: Status| match self.0.adapter.as_ref().filter(|adapter| adapter.enabled()) {
             Some(adapter) => adapter.admission_status(status),
             None => status,
         };
@@ -603,7 +613,7 @@ impl FlightService for Service {
     async fn poll_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::PollInfo>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn do_exchange(&self, request: Request<Streaming<flight::FlightData>>) -> Result<Response<Self::DoExchangeStream>, Status> {
         #[cfg(feature = "multi")]
-        if let Some(adapter) = &self.0.config.adapter
+        if let Some(adapter) = &self.0.adapter
             && adapter.enabled()
             && matches!(&self.0.binding, Binding::Ordinary)
         {

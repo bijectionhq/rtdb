@@ -213,9 +213,16 @@ impl ServerDriver {
         {
             let listener = bind_listener(address(&settings.host, settings.port).await?).await?;
             let bound = listener.local_addr().map_err(listener_error)?;
-            let ordinary = rtdb_flight_sql::FlightConfig { address: bound,
-                transaction_idle_timeout: settings.transaction_idle_timeout, prepared_statement_idle_timeout: settings.prepared_statement_idle_timeout,
-                session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, page_token_ttl: settings.page_token_ttl,
+            let transport = rtdb_flight_sql::FlightTransport {
+                address: bound,
+                transaction_idle_timeout: settings.transaction_idle_timeout,
+                prepared_statement_idle_timeout: settings.prepared_statement_idle_timeout,
+                session_idle_timeout: settings.session_idle_timeout,
+                session_unclaimed_timeout: settings.session_unclaimed_timeout,
+                page_token_ttl: settings.page_token_ttl,
+                ..Default::default()
+            };
+            let ports = rtdb_flight_sql::FlightPorts {
                 forwarded_peer: flight_peer,
                 #[cfg(feature = "multi")]
                 adapter: Some(Arc::new(rtdb_data_api::AdapterServer {
@@ -235,7 +242,9 @@ impl ServerDriver {
                 })),
                 #[cfg(feature = "multi")]
                 trust_roots: config.trust_roots.clone(),
-                ..Default::default() };
+                #[cfg(not(feature = "multi"))]
+                trust_roots: None,
+            };
             let mode = match &placed_tls {
                 Some(tls) => {
                     if !bound.ip().is_loopback() {
@@ -251,7 +260,7 @@ impl ServerDriver {
                 }
                 None => ListenerMode::Plain,
             };
-            let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(ordinary, node.clone(), auth.clone())?;
+            let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(transport, ports, node.clone(), auth.clone())?;
             addresses.flight_sql = Some(handle.address());
             let accept = AcceptLoop::new(
                 listener,

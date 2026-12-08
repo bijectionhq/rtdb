@@ -22,7 +22,7 @@ The typed document writer handles layouts that require cell conversion.
 
 == Composition and ownership
 
-`ServerDriver::bind(FlightConfig, Node, Arc<Authenticator>)` binds an insecure listener and returns its `ServerHandle` and unstarted driver.
+`ServerDriver::bind(FlightTransport, FlightPorts, Node, Arc<Authenticator>)` binds an insecure listener and returns its `ServerHandle` and unstarted driver.
 The handle exposes the bound address, current status, status subscription, and shutdown request.
 The caller owns `run`, requests shutdown, and joins the driver before closing the node.
 Dropping a running driver future does not satisfy that join obligation.

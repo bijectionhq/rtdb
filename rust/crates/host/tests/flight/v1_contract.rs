@@ -22,8 +22,8 @@ async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailabl
         }
     }
 
-    let config = FlightConfig { forwarded_peer: Some(Arc::new(WriterPeer)), ..Default::default() };
-    let running = Running::start_with_placements(Some("secret"), config, &["application"]).await;
+    let ports = FlightPorts { forwarded_peer: Some(Arc::new(WriterPeer)), ..Default::default() };
+    let running = Running::start_with_ports(Some("secret"), FlightTransport::default(), ports, &["application"]).await;
     let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap()
         .connect().await.unwrap();
     let mut raw = FlightServiceClient::new(channel);
@@ -85,11 +85,11 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     }
 
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
-    let config = FlightConfig {
+    let ports = FlightPorts {
         forwarded_peer: Some(Arc::new(ExactPeer { installation, instance })),
         ..Default::default()
     };
-    let running = Running::start_with_placements(Some("secret"), config, &["writer-db"]).await;
+    let running = Running::start_with_ports(Some("secret"), FlightTransport::default(), ports, &["writer-db"]).await;
     let driver = running.serving("writer-db");
     *resolver.0.lock().unwrap() = Some(ExactReplicaAttachment {
         database: "replica-only".into(),
@@ -341,11 +341,11 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     }
 
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
-    let config = FlightConfig {
+    let ports = FlightPorts {
         forwarded_peer: Some(Arc::new(ExactPeer { installation, instance })),
         ..Default::default()
     };
-    let running = Running::start_with_placements(Some("secret"), config, &["writer-db"]).await;
+    let running = Running::start_with_ports(Some("secret"), FlightTransport::default(), ports, &["writer-db"]).await;
     let inner = running.serving("writer-db");
     assert_eq!(inner.database_id(), *database.as_bytes());
     let storage = inner.files().clone();
@@ -570,7 +570,7 @@ fn ints(batches: &[RecordBatch]) -> Vec<i64> {
 
 #[tokio::test]
 async fn page_tokens_resume_within_their_ttl_and_are_refused_after_it() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO pagettl (_id) VALUES (1), (2), (3)", None).await;
     let mut request = input("SELECT _id FROM pagettl ORDER BY _id");
@@ -582,7 +582,7 @@ async fn page_tokens_resume_within_their_ttl_and_are_refused_after_it() {
     assert_eq!(ints(&query(&mut client, continuation).await.0), [2]);
     running.stop().await;
 
-    let running = Running::start(None, FlightConfig { page_token_ttl: Duration::from_micros(1), ..Default::default() }).await;
+    let running = Running::start(None, FlightTransport { page_token_ttl: Duration::from_micros(1), ..Default::default() }).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO pagettl (_id) VALUES (1), (2), (3)", None).await;
     let (_, first) = query(&mut client, request.clone()).await;
@@ -605,7 +605,7 @@ async fn query_parameters_require_one_row_and_continuations_bind_the_exact_ipc()
         rtdb_format::ipc::write_stream(batch.schema_ref(), &vec![batch.clone(); count]).unwrap()
     }
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO wire_params (_id) VALUES (1), (2), (3)", None).await;
 
@@ -655,7 +655,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
         rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
     }
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let single_nan = f32::from_bits(0x7fc0_0042);
     let double_nan = f64::from_bits(0x7ff8_0000_0000_0042);
@@ -886,7 +886,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     use arrow_array::UInt64Array;
     use {rtdb_value::id::TableRef, rtdb_keys::claims::{Claim, ClaimRegion}};
 
-    let running = Running::start(Some("secret"), FlightConfig::default()).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
     client.update("INSERT INTO bound_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let mut bound = input("SELECT n FROM bound_claim_rows WHERE _id = $1");
@@ -929,7 +929,7 @@ async fn tracked_query_retains_mixed_integer_list_parameters_without_changing_cl
     use arrow_array::{Array, Int64Array, ListArray, UInt64Array};
     use arrow_buffer::OffsetBuffer;
 
-    let running = Running::start(Some("secret"), FlightConfig::default()).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
     client.update("INSERT INTO mixed_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let mut request = input("SELECT n, CAST(ARRAY_LENGTH($2, 1) AS BIGINT) AS len FROM mixed_claim_rows WHERE _id = $1");
@@ -962,7 +962,7 @@ async fn tracked_query_retains_mixed_integer_list_parameters_without_changing_cl
 async fn tracked_query_keeps_plain_byte_arguments_with_client_annotations() {
     use arrow_array::{BinaryArray, StringArray};
 
-    let running = Running::start(Some("secret"), FlightConfig::default()).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
     client.update("INSERT INTO byte_claim_rows (_id, n) VALUES ('left', 10), ('right', 20)", None).await;
     let payload = &b"\0\xfe\xff"[..];
@@ -998,7 +998,7 @@ async fn tracked_query_keeps_plain_byte_arguments_with_client_annotations() {
 async fn scalar_run_query_conversion_preserves_rows_and_tracked_claims() {
     use arrow_array::{Array, Int32Array, Int64Array, RunArray, types::Int32Type};
 
-    let running = Running::start(Some("secret"), FlightConfig::default()).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
     client.update("INSERT INTO run_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let sql = "SELECT n, CAST($2 AS BIGINT) AS bound_value FROM run_claim_rows WHERE _id = $1";
@@ -1038,7 +1038,7 @@ async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
     use arrow_array::{Array, BinaryArray, Int32Array, RunArray, StringArray, types::Int32Type};
     use rtdb_value::value::Value;
 
-    let running = Running::start(Some("secret"), FlightConfig::default()).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
     const UUID: &str = "aa353fc0-ba11-4e1c-a7b7-4bcd7cb8f3f6";
     client.update(
@@ -1099,7 +1099,7 @@ async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
 
 #[tokio::test]
 async fn rtdb_v1_capabilities_paging_and_stable_errors() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let reply = client
         .action("rtdb.v1.Capabilities", Bytes::new())
@@ -1196,7 +1196,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     request.track = true;
     request.page = Some(v1::Page { limit: 1, after: Vec::new() });
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO wire_rows (_id, n) VALUES (1, 10), (2, 20), (3, 30)", None).await;
     let (rows, first) = query(&mut client, request.clone()).await;
@@ -1232,7 +1232,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     );
     rerouted.stop().await;
 
-    let foreign = Running::start(None, FlightConfig::default()).await;
+    let foreign = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&foreign.server, None).await;
     let status = get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err();
     error(status, AnomalyCategory::NotFound, "rtdb/cursor-expired");
@@ -1241,7 +1241,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
 
 #[tokio::test]
 async fn rtdb_v1_sql_parameters_search_nearest_and_history() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO wire_docs (_id, body, embedding) VALUES (1, 'red invoice', ARRAY[1.0, 0.0]), (2, 'blue receipts', ARRAY[0.0, 1.0])", None).await;
     client
@@ -1288,7 +1288,7 @@ async fn rtdb_v1_sql_parameters_search_nearest_and_history() {
 #[tokio::test]
 async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
     use arrow_array::BinaryArray;
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut reader = Client::connect(&running.server, None).await;
     let mut writer = Client::connect(&running.server, None).await;
     writer
@@ -1362,7 +1362,7 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
 async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_groups() {
     use arrow_array::{Array, cast::AsArray, types::TimestampMicrosecondType};
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let put = |table: &str, ids: &[i64]| v1::Op {
         op: Some(v1::op::Op::Put(v1::Put {
@@ -1552,7 +1552,7 @@ fn scalar_cell(value: arrow_array::ArrayRef) -> v1::Cell {
 
 #[tokio::test]
 async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let geometry = [0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let row = |id, text, vector: [f32; 2]| {
@@ -1678,7 +1678,7 @@ async fn transact_wire(
 
 #[tokio::test]
 async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let response = client.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap();
     let capabilities = v1::CapabilitiesResponse::decode(response[0].body.as_ref()).unwrap();
@@ -1696,7 +1696,7 @@ async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
 
 #[tokio::test]
 async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let declare_index = |name: &str, columns: &[&str]| v1::Op {
         op: Some(v1::op::Op::Declare(v1::Declare {
@@ -1821,7 +1821,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
 async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     use v1::{receipt::Outcome, version::Expect};
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let caps = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
     let caps = v1::CapabilitiesResponse::decode(caps[0].body.clone()).unwrap();
@@ -1938,7 +1938,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
         }
     }
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let database = running.node.catalog().database("xtdb").unwrap();
     let monotonic = running.node.monotonic();
     let shared = Arc::new(Mutex::new(RootSet::genesis()));
@@ -2102,7 +2102,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
         }
     }
 
-    let running = Running::start(None, FlightConfig::default()).await;
+    let running = Running::start(None, FlightTransport::default()).await;
     let database = running.node.catalog().database("xtdb").unwrap();
     let memory = MemoryBudget::new(8 << 20);
     let revoked = Arc::new(AtomicBool::new(false));

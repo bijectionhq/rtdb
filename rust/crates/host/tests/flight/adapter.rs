@@ -14,7 +14,7 @@ use rtdb_cell_api::protocol::{
 };
 use rtdb_cell_api::AdapterLifecycleRoute;
 use rtdb_data_api::{AdapterHoldRoute, AdapterRead, AdapterReadCall, AdapterRoute, AdapterServer, AdapterSubmitRoute, AdapterWriteCall};
-use rtdb_flight_sql::FlightConfig;
+use rtdb_flight_sql::{FlightPorts, FlightTransport};
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_session::node_runtime::Database;
 use {rtdb_value::coord::WriterEpoch, rtdb_budget::kernel::{DatabaseId as KernelDatabaseId}};
@@ -99,9 +99,10 @@ impl rtdb_auth::TrustRootLookup for NoRootLookup {
 
 #[tokio::test]
 async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup() {
-    let running = Running::start_with_placements(
+    let running = Running::start_with_ports(
         Some("secret"),
-        FlightConfig {
+        FlightTransport::default(),
+        FlightPorts {
             adapter: Some(Arc::new(AdapterServer {
                 read: Some(Arc::new(SurvivingRead)),
                 trust_roots: Some(Arc::new(NoRootLookup)),
@@ -122,9 +123,10 @@ async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup(
 
 #[tokio::test]
 async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement() {
-    let running = Running::start_with_placements(
+    let running = Running::start_with_ports(
         Some("secret"),
-        FlightConfig {
+        FlightTransport::default(),
+        FlightPorts {
             adapter: Some(Arc::new(AdapterServer { read: Some(Arc::new(SurvivingRead)), ..Default::default() })),
             ..Default::default()
         },
@@ -235,9 +237,10 @@ impl AdapterRoute<Database> for HeldRead {
 async fn adapter_read_egress_keeps_the_view_after_the_terminal_reply() {
     let owner = Arc::new(());
     let lifetime = Arc::downgrade(&owner);
-    let running = Running::start_with_placements(
+    let running = Running::start_with_ports(
         Some("secret"),
-        FlightConfig {
+        FlightTransport::default(),
+        FlightPorts {
             adapter: Some(Arc::new(AdapterServer { read: Some(Arc::new(HeldRead(std::sync::Mutex::new(Some(owner))))), ..Default::default() })),
             ..Default::default()
         },
@@ -329,9 +332,10 @@ impl AdapterSubmitRoute<Database> for OrderedSubmit {
 #[tokio::test]
 async fn adapter_submit_uses_one_authenticated_writer_binding() {
     let submit = Arc::new(OrderedSubmit::default());
-    let running = Running::start_with_placements(
+    let running = Running::start_with_ports(
         Some("secret"),
-        FlightConfig {
+        FlightTransport::default(),
+        FlightPorts {
             adapter: Some(Arc::new(AdapterServer { submit: Some(submit.clone()), ..Default::default() })),
             ..Default::default()
         },
@@ -429,7 +433,7 @@ async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
     use tonic::{Request, transport::Endpoint};
 
     let submit = Arc::new(OrderedSubmit::default());
-    let writer = Running::start_with_placements(Some("secret"), FlightConfig {
+    let writer = Running::start_with_ports(Some("secret"), FlightTransport::default(), FlightPorts {
         adapter: Some(Arc::new(AdapterServer { submit: Some(submit.clone()), ..Default::default() })),
         ..Default::default()
     }, &["tenant"]).await;
@@ -437,7 +441,7 @@ async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
     for id in reader_ids.clone() {
         writer.cell.create(uuid::Uuid::from_bytes([id; 16])).await;
     }
-    let receiver = Running::start(Some("secret"), FlightConfig {
+    let receiver = Running::start_with_ports(Some("secret"), FlightTransport::default(), FlightPorts {
         adapter: Some(Arc::new(AdapterServer {
             ingress: Some(Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) })),
             read: Some(Arc::new(rtdb_data_api::NodeRead)),
@@ -445,7 +449,7 @@ async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
             ..Default::default()
         })),
         ..Default::default()
-    }).await;
+    }, &[]).await;
     let channel = Endpoint::from_shared(format!("http://{}", receiver.server.address())).unwrap().connect().await.unwrap();
     let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:secret");
     let request = |name: &str, frames: Vec<FlightData>| {
@@ -520,9 +524,10 @@ async fn hold(client: &mut Client, request: proto::HoldRequest) -> proto::hold_r
 
 #[tokio::test]
 async fn adapter_hold_is_served_by_its_registered_route_and_one_for_another_database_is_gone() {
-    let running = Running::start_with_placements(
+    let running = Running::start_with_ports(
         Some("secret"),
-        FlightConfig { adapter: Some(Arc::new(AdapterServer { hold: Some(Arc::new(RecordedHold)), ..Default::default() })), ..Default::default() },
+        FlightTransport::default(),
+        FlightPorts { adapter: Some(Arc::new(AdapterServer { hold: Some(Arc::new(RecordedHold)), ..Default::default() })), ..Default::default() },
         &["tenant"],
     )
     .await;
@@ -552,7 +557,7 @@ async fn unhold(client: &mut Client, database: DatabaseId, hold_id: u64) -> prot
 async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succeeds() {
     use proto::unhold_reply::Outcome::{Refusal, Released};
 
-    let running = Running::start_with_placements(None, FlightConfig {
+    let running = Running::start_with_ports(None, FlightTransport::default(), FlightPorts {
         adapter: Some(Arc::new(AdapterServer { hold: Some(Arc::new(rtdb_data_api::NodeHold)), ..Default::default() })),
         ..Default::default()
     }, &["tenant"]).await;
@@ -680,7 +685,7 @@ impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>
 
 #[tokio::test]
 async fn deployment_admin_actions_are_not_served_on_flight_sql() {
-    let running = Running::start_with_placements(Some("secret"), FlightConfig::default(), &["tenant"]).await;
+    let running = Running::start_with_placements(Some("secret"), FlightTransport::default(), &["tenant"]).await;
     let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
     let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: None };
     let refused = client.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap_err();
@@ -710,9 +715,10 @@ impl rtdb_cell_api::protocol::LifecycleBackend for BoundLifecycle {
 #[tokio::test]
 async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_the_callers_principal() {
     let route = Arc::new(RecordedLifecycle::default());
-    let running = Running::start_with_placements(
+    let running = Running::start_with_ports(
         Some("secret"),
-        FlightConfig {
+        FlightTransport::default(),
+        FlightPorts {
             adapter: Some(Arc::new(AdapterServer {
                 read: Some(Arc::new(rtdb_data_api::NodeRead)),
                 lifecycle: Some(route.clone()),
@@ -846,9 +852,10 @@ mod writer_scope {
     async fn start_with(
         read: Arc<dyn AdapterRoute<Database>>, changes: Arc<dyn AdapterChangesRoute<Database>>, cell: &TestCell, registers: &Registers,
     ) -> (Running, u64, Arc<Attachment>) {
-        let running = Running::start_with_options(
+        let running = Running::start_with_ports_and_options(
             Some("secret"),
-            FlightConfig {
+            FlightTransport::default(),
+            FlightPorts {
                 adapter: Some(Arc::new(AdapterServer { read: Some(read), changes: Some(changes), ..Default::default() })),
                 ..Default::default()
             },
@@ -1161,7 +1168,7 @@ mod erase {
     use rtdb_cell_api::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
     use rtdb_cell_api::protocol::typed_rows;
     use rtdb_data_api::{AdapterServer, NodeErase, NodeRead, NodeSubmit};
-    use rtdb_flight_sql::FlightConfig;
+    use rtdb_flight_sql::{FlightPorts, FlightTransport};
     use rtdb_session::node_runtime::NodeOptions;
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
@@ -1266,8 +1273,8 @@ mod erase {
         }
     }
 
-    fn server() -> FlightConfig {
-        FlightConfig {
+    fn server() -> FlightPorts {
+        FlightPorts {
             adapter: Some(Arc::new(AdapterServer {
                 read: Some(Arc::new(NodeRead)),
                 submit: Some(Arc::new(NodeSubmit)),
@@ -1280,7 +1287,7 @@ mod erase {
 
     #[tokio::test]
     async fn a_typed_erase_by_unit_over_flight_masks_exactly_the_unit_rows_at_every_cut_and_reports_its_purge() {
-        let running = Running::start_with_options(Some("secret"), server(), &[], None, NodeOptions::default()).await;
+        let running = Running::start_with_ports_and_options(Some("secret"), FlightTransport::default(), server(), &[], None, NodeOptions::default()).await;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)));
@@ -1350,7 +1357,7 @@ mod erase {
     async fn while_suspended_an_erase_only_typed_submit_is_recorded_and_a_mixed_or_epoch_bound_one_is_refused_whole() {
         use rtdb_session::Adapter;
 
-        let running = Running::start_with_options(Some("secret"), server(), &[], None, NodeOptions::default()).await;
+        let running = Running::start_with_ports_and_options(Some("secret"), FlightTransport::default(), server(), &[], None, NodeOptions::default()).await;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let fence = {
