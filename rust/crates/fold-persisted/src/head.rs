@@ -154,6 +154,14 @@ impl HeadState {
         Ok(self.clone().with_snapshot(self.snapshot().with_declared_placements(placements)?))
     }
 
+    /// This head with side-index declaration changes folded into its table catalog; its cut is unchanged.
+    pub fn with_declared_index_changes(
+        &self,
+        changes: &std::collections::BTreeMap<(rtdb_value::id::TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+    ) -> rtdb_value::error::Result<Self> {
+        Ok(self.clone().with_snapshot(self.snapshot().with_index_changes(changes)?))
+    }
+
     /// This head reading under `erased`, the erases of its lineage chain as of the caller's latest ledger read.
     pub fn with_lineage_erasures(&self, erased: Arc<rtdb_fold_core::erasure::LineageErasures>) -> Self {
         self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(erased))

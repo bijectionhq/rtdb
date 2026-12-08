@@ -1627,7 +1627,7 @@ async fn ordered_index_declaration_if_not_exists_preserves_the_definition() {
     let placed = placed().await;
     let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     index_sql(&mut session, "CREATE INDEX IF NOT EXISTS orders_key ON orders (priority, _id)").await;
-    let query = "SELECT columns, version FROM xt.ordered_indexes WHERE _id = 'orders_key'";
+    let query = "SELECT columns, generation FROM xt.indexes WHERE name = 'orders_key'";
     let original = rows(session.query_sql(query, vec![]).await.unwrap()).await;
     assert_eq!(original.len(), 1);
     index_sql(&mut session, "CREATE INDEX IF NOT EXISTS orders_key ON orders (_id)").await;

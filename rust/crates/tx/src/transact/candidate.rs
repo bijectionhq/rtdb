@@ -531,7 +531,7 @@ impl<'a> Candidate<'a> {
                 }
                 if self.meta.tables(self.cut.basis).any(|(other, definition)| {
                     (other != table && definition.indexes.contains_key(&index.name))
-                        || definition.ranked_indexes.contains_key(&index.name)
+                        || definition.side_indexes.contains_key(&index.name)
                 }) {
                     return Err(conflict("rtdb/index-exists", "An index with that name already covers another table"));
                 }
@@ -549,41 +549,38 @@ impl<'a> Candidate<'a> {
                 }
                 definition.indexes.insert(index.name.clone(), index.clone());
             }
-            Declaration::RankedIndex { name, definition: ranked } => {
-                check_search_index_name(name)?;
-                let mut ranked = ranked.clone();
-                if !(1..=16).contains(&ranked.columns.len())
-                    || ranked.columns.iter().collect::<BTreeSet<_>>().len() != ranked.columns.len()
+            Declaration::SideIndex(side) => {
+                rtdb_format::derived::IndexDeclaration::validate_name(&side.name)?;
+                if !(1..=16).contains(&side.columns.len())
+                    || side.columns.iter().collect::<BTreeSet<_>>().len() != side.columns.len()
                 {
-                    return Err(Anomaly::incorrect("rtdb/invalid-index", "A ranked index requires 1 to 16 distinct stored columns"));
+                    return Err(Anomaly::incorrect("rtdb/invalid-index", "A side index requires 1 to 16 distinct stored columns"));
                 }
-                for column in &ranked.columns {
+                for column in side.columns.iter().chain(&side.partition_columns) {
                     validate_column(column)?;
                 }
-                match &mut ranked.kind {
-                    RankedIndexKind::Search { analyzer, .. } => {
-                        *analyzer = rtdb_text::Analyzer::require(analyzer)?.name().into();
-                    }
-                    RankedIndexKind::Spatial => {}
-                    RankedIndexKind::Ivf { dimensions, recall_bits } => {
-                        let recall = f64::from_bits(*recall_bits);
-                        if !(1..=4096).contains(dimensions) || !(recall > 0.0 && recall <= 1.0) {
-                            return Err(Anomaly::incorrect("rtdb.vector/definition", "IVF needs dimensions from 1 to 4096 and a recall target in (0, 1]"));
-                        }
-                    }
-                }
                 if self.meta.tables(self.cut.basis).any(|(other, definition)| {
-                    definition.indexes.contains_key(name) || (other != table && definition.ranked_indexes.contains_key(name))
+                    definition.indexes.contains_key(&side.name)
+                        || (other != table && definition.side_indexes.contains_key(&side.name))
                 }) {
                     return Err(conflict("rtdb/index-exists", "An index with that name already has a different definition"));
                 }
-                if let Some(prior) = definition.ranked_indexes.get(name) {
-                    if prior.definition != ranked {
+                let next = rtdb_format::derived::IndexDeclaration {
+                    table: table.clone(),
+                    name: side.name.clone(),
+                    kind: side.kind.clone(),
+                    columns: side.columns.clone(),
+                    partition_columns: side.partition_columns.clone(),
+                    generation: cut.basis.position(),
+                    spec: side.spec.clone(),
+                };
+                if let Some(prior) = definition.side_indexes.get(&side.name) {
+                    if !prior.same_definition(&next) {
                         return Err(conflict("rtdb/index-exists", "An index with that name already has a different definition"));
                     }
                     return Ok(());
                 }
-                definition.ranked_indexes.insert(name.clone(), RankedIndexDeclaration { definition: ranked, position: cut.basis.position() });
+                definition.side_indexes.insert(side.name.clone(), next);
             }
             Declaration::Ttl(ttl) => {
                 if definition.visibility.is_some() && ttl.is_some() { return Err(labelled_time_error()); }
@@ -640,7 +637,7 @@ impl<'a> Candidate<'a> {
                 if definition.constraints.values().any(|range| range.index == *name) {
                     return Err(conflict("rtdb/index-in-use", "A constraint of the table ranges over the index"));
                 }
-                if definition.indexes.remove(name).is_none() && definition.ranked_indexes.remove(name).is_none() {
+                if definition.indexes.remove(name).is_none() && definition.side_indexes.remove(name).is_none() {
                     return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-index", "The table has no index of that name"));
                 }
             }
@@ -758,12 +755,4 @@ fn write_scope_error() -> Anomaly {
 
 fn labelled_time_error() -> Anomaly {
     Anomaly::unsupported("rtdb/labelled-time", "Labelled rows require explicit valid time and literal cells")
-}
-
-/// A search index's name keys the object paths of its search files.
-pub fn check_search_index_name(name: &str) -> Result<()> {
-    if name.is_empty() || matches!(name, "." | "..") || name.contains(['/', '\\', '\0', '~']) {
-        return Err(Anomaly::incorrect("rtdb.tx/invalid-search-index-name", format!("Invalid search index name: {name}")));
-    }
-    Ok(())
 }

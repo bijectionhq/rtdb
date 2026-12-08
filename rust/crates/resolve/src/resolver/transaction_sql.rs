@@ -4,7 +4,7 @@ use arrow_array::Array;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_tx::{ArrowDocuments, transact::check_search_index_name, values::BoundArgumentRow};
+use rtdb_tx::{ArrowDocuments, values::BoundArgumentRow};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use super::{
@@ -126,80 +126,114 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             Mutation::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A search index cannot cover another database's table")); }
                 if TableRef::retired_owned_schema(&table.table.schema) { check_table(&table.table)?; }
-                check_search_index_name(&name)?;
-                if if_not_exists && self.reads.index_exists(&self.writes, self.decision_time, "search_indexes", &name).await? { return Ok(()); }
-                let document = rtdb_value::ordered::StructFields::from([
-                    ("_id".into(), Value::Utf8(name)), ("schema_name".into(), Value::Utf8(table.table.schema.clone())), ("table_name".into(), Value::Utf8(table.table.table.clone())),
-                    ("columns".into(), Value::list(columns.into_iter().map(Value::Utf8).collect())), ("analyzer".into(), Value::Utf8(analyzer.name().into())),
-                    ("version".into(), Value::I64(self.writes.tx_key().tx_id.0)), ("history".into(), Value::Bool(history)),
+                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
+                if if_not_exists && self.writes.buffer.index_declaration_by_name(&name).is_some() { return Ok(()); }
+                let kind = rtdb_format::derived::KindId::literal("search");
+                let options = std::collections::BTreeMap::from([
+                    ("analyzer".into(), Value::Utf8(analyzer.name().into())),
+                    ("history".into(), Value::Bool(history)),
                 ]);
-                return self.writes.buffer.put(TableRef::new("xt", "search_indexes"), document, interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
+                let codec = self.reads.context.side_indexes.spec(&kind).ok_or_else(|| {
+                    Anomaly::unsupported("rtdb.side-index/unknown-kind", "No search side-index spec codec is registered")
+                })?;
+                let spec = codec.validate(&table.table, &name, &columns, &[], &options)?;
+                let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
+                return self.writes.buffer.declare_index(rtdb_format::derived::IndexDeclaration {
+                    table: table.table,
+                    name,
+                    kind,
+                    columns,
+                    partition_columns: Vec::new(),
+                    generation,
+                    spec,
+                });
             }
             Mutation::DropSearchIndex { name } => {
-                check_search_index_name(&name)?;
-                return self.writes.buffer.delete(TableRef::new("xt", "search_indexes"), &rtdb_value::id::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
+                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
+                let kind = rtdb_format::derived::KindId::literal("search");
+                let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
+                    .filter(|decl| decl.kind == kind)
+                else {
+                    return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.resolve/index-not-found", format!("Index {name} does not exist")));
+                };
+                self.writes.buffer.drop_index(existing.table, name);
+                return Ok(());
             }
             Mutation::CreateOrderedIndex { name, table, columns, if_not_exists } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("An ordered index must cover a table in this database")); }
                 check_table(&table.table)?;
-                check_ordered_index_name(&name)?;
-                if columns.iter().collect::<std::collections::BTreeSet<_>>().len() != columns.len()
-                    || columns.iter().any(|column| matches!(column.as_str(), "_iid" | "_valid_from" | "_valid_to" | "_valid_time" | "_system_from" | "_system_to" | "_system_time" | "_recency"))
-                {
-                    return Err(Anomaly::incorrect("rtdb.resolve/invalid-index-columns", "An ordered index requires distinct stored columns"));
-                }
-                if self.reads.index_exists(&self.writes, self.decision_time, "ordered_indexes", &name).await? {
+                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
+                if self.writes.buffer.index_declaration_by_name(&name).is_some() {
                     if if_not_exists { return Ok(()); }
                     return Err(Anomaly::incorrect("rtdb.resolve/index-already-exists", format!("Index {name} already exists")));
                 }
-                let document = StructFields::from([
-                    ("_id".into(), Value::Utf8(name)),
-                    ("schema_name".into(), Value::Utf8(table.table.schema)),
-                    ("table_name".into(), Value::Utf8(table.table.table)),
-                    ("columns".into(), Value::list(columns.into_iter().map(Value::Utf8).collect())),
-                    ("version".into(), Value::I64(self.writes.tx_key().tx_id.0)),
-                ]);
-                return self.writes.buffer.put(TableRef::new("xt", "ordered_indexes"), document, interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
+                let kind = rtdb_format::derived::KindId::literal("ordered-index");
+                let codec = self.reads.context.side_indexes.spec(&kind).ok_or_else(|| {
+                    Anomaly::unsupported("rtdb.side-index/unknown-kind", "No ordered-index spec codec is registered")
+                })?;
+                let spec = codec.validate(&table.table, &name, &columns, &[], &std::collections::BTreeMap::new())?;
+                let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
+                return self.writes.buffer.declare_index(rtdb_format::derived::IndexDeclaration {
+                    table: table.table,
+                    name,
+                    kind,
+                    columns,
+                    partition_columns: Vec::new(),
+                    generation,
+                    spec,
+                });
             }
             Mutation::DropOrderedIndex { name } => {
-                check_ordered_index_name(&name)?;
-                if !self.reads.index_exists(&self.writes, self.decision_time, "ordered_indexes", &name).await? {
+                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
+                let kind = rtdb_format::derived::KindId::literal("ordered-index");
+                let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
+                    .filter(|decl| decl.kind == kind)
+                else {
                     return Err(Anomaly::incorrect("rtdb.resolve/index-not-found", format!("Index {name} does not exist")));
-                }
-                return self.writes.buffer.delete(TableRef::new("xt", "ordered_indexes"), &rtdb_value::id::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
+                };
+                self.writes.buffer.drop_index(existing.table, name);
+                return Ok(());
             }
             Mutation::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A vector index must cover a table in this database")); }
                 check_table(&table.table)?;
-                check_search_index_name(&name)?;
-                let method = method.to_ascii_lowercase();
-                if method != "ivf" { return Err(Anomaly::incorrect("rtdb.vector/method", format!("Unknown approximate method {method}; the supported method is ivf"))); }
-                if !(recall.is_finite() && recall > 0.0 && recall <= 1.0) || dimensions <= 0 {
-                    return Err(Anomaly::incorrect("rtdb.vector/definition", "A vector index needs positive dimensions and a recall target in (0, 1]"));
-                }
-                if self.reads.index_exists(&self.writes, self.decision_time, "vector_indexes", &name).await? {
+                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
+                if self.writes.buffer.index_declaration_by_name(&name).is_some() {
                     if if_not_exists { return Ok(()); }
                     return Err(Anomaly::incorrect("rtdb.resolve/index-already-exists", format!("Index {name} already exists")));
                 }
-                let document = StructFields::from([
-                    ("_id".into(), Value::Utf8(name)),
-                    ("schema_name".into(), Value::Utf8(table.table.schema)),
-                    ("table_name".into(), Value::Utf8(table.table.table)),
-                    ("column_name".into(), Value::Utf8(column)),
-                    ("partition_columns".into(), Value::list(partition.into_iter().map(Value::Utf8).collect())),
+                let kind = rtdb_format::derived::KindId::literal("vector");
+                let columns = vec![column];
+                let options = std::collections::BTreeMap::from([
                     ("dimensions".into(), Value::I64(dimensions)),
-                    ("method".into(), Value::Utf8(method)),
+                    ("method".into(), Value::Utf8(method.to_ascii_lowercase())),
                     ("recall".into(), Value::F64(recall)),
-                    ("version".into(), Value::I64(self.writes.tx_key().tx_id.0)),
                 ]);
-                return self.writes.buffer.put(TableRef::new("xt", "vector_indexes"), document, interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
+                let codec = self.reads.context.side_indexes.spec(&kind).ok_or_else(|| {
+                    Anomaly::unsupported("rtdb.side-index/unknown-kind", "No vector side-index spec codec is registered")
+                })?;
+                let spec = codec.validate(&table.table, &name, &columns, &partition, &options)?;
+                let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
+                return self.writes.buffer.declare_index(rtdb_format::derived::IndexDeclaration {
+                    table: table.table,
+                    name,
+                    kind,
+                    columns,
+                    partition_columns: partition,
+                    generation,
+                    spec,
+                });
             }
             Mutation::DropVectorIndex { name } => {
-                check_search_index_name(&name)?;
-                if !self.reads.index_exists(&self.writes, self.decision_time, "vector_indexes", &name).await? {
+                rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
+                let kind = rtdb_format::derived::KindId::literal("vector");
+                let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
+                    .filter(|decl| decl.kind == kind)
+                else {
                     return Err(Anomaly::incorrect("rtdb.resolve/index-not-found", format!("Index {name} does not exist")));
-                }
-                return self.writes.buffer.delete(TableRef::new("xt", "vector_indexes"), &rtdb_value::id::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
+                };
+                self.writes.buffer.drop_index(existing.table, name);
+                return Ok(());
             }
             Mutation::GrantRole { user, role, revoke } => {
                 if self.reads.context.database != "xtdb" { return Err(Anomaly::incorrect("rtdb.resolve/role-membership-non-primary", "Role membership can only be managed on the primary 'xtdb' database.").with_context("db", self.reads.context.database.clone().into())); }
@@ -400,11 +434,4 @@ async fn run_prepared(
             query.execute_columns(context, Vec::new()).await
         }
     }
-}
-
-fn check_ordered_index_name(name: &str) -> Result<()> {
-    if name.is_empty() {
-        return Err(Anomaly::incorrect("rtdb.resolve/invalid-index-name", "An ordered index name cannot be empty"));
-    }
-    Ok(())
 }

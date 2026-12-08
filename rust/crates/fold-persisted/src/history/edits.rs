@@ -47,10 +47,11 @@ impl Schema for TableDefinitions {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let section = proto::TableDefinitions::decode(bytes).map_err(malformed)?;
-        let defines = section.defines.into_iter().map(|define| Ok((
-            TableRef::new(required(define.table_schema, "a defined table's schema")?, required(define.table_name, "a defined table's name")?),
-            decode_branch_table(required(define.definition, "a table definition")?)?,
-        ))).collect::<Result<Vec<_>>>()?;
+        let defines = section.defines.into_iter().map(|define| {
+            let table = TableRef::new(required(define.table_schema, "a defined table's schema")?, required(define.table_name, "a defined table's name")?);
+            let definition = decode_branch_table(&table, required(define.definition, "a table definition")?)?;
+            Ok((table, definition))
+        }).collect::<Result<Vec<_>>>()?;
         if defines.is_empty() {
             return Err(invalid("A definitions section sets no definition"));
         }

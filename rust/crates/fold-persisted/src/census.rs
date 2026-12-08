@@ -305,10 +305,10 @@ pub fn index_bytes(
             add(&mut total, entry)?;
         }
     }
-    for ranked in definition.ranked_indexes.values() {
+    for side in definition.side_indexes.values() {
         let mut entry = 0u64;
         let mut any = false;
-        for column in &ranked.definition.columns {
+        for column in &side.columns {
             if let Some(value) = present(column) {
                 any = true;
                 add(&mut entry, value_bytes(value)?)?;

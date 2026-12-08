@@ -665,48 +665,6 @@ fn has_run_end(data_type: &DataType) -> bool {
     }
 }
 
-/// The column no definition row may set: the ordinal is the server's, kept in the table registry.
-pub const DEFINITION_ORDINAL: &str = "ordinal";
-
-/// Whether `table` holds definition rows, each of whose versions the oid allocator gives an ordinal.
-pub fn holds_definitions(table: &TableRef) -> bool {
-    table.schema == "xt" && matches!(table.table.as_str(), "search_indexes" | "ranked_indexes" | "vector_indexes")
-}
-
-/// The events `tables` apply to definition rows, in the order they hold them: the order applying the write gives the
-/// versions they put their ordinals in, and ends the versions their rows held before.
-/// A put that sets `ordinal` itself is refused: the column is the server's, and no row stores it.
-fn definition_events(tables: &BTreeMap<TableRef, TableWrite>) -> Result<Vec<crate::catalog::DefinitionEvent>> {
-    use crate::catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
-    let mut events = Vec::new();
-    for (table, write) in tables.iter().filter(|(table, _)| holds_definitions(table)) {
-        let Some(batch) = write.batch() else { continue };
-        for row in 0..batch.len() {
-            let event = batch.view().read_event(row)?;
-            let at = event.system_from;
-            let onward = event.valid_time.lower() <= at && event.valid_time.upper() == Timestamp::MAX;
-            let definition_row = DefinitionRow { relation: table.table.clone(), iid: event.iid };
-            events.push(match event.operation {
-                StoredOperation::Put(document) => {
-                    if document.get(DEFINITION_ORDINAL).is_some() {
-                        return Err(Anomaly::incorrect("rtdb.index/definition-ordinal",
-                            format!("A definition row of {table} cannot set {DEFINITION_ORDINAL}: the server gives it as the write is applied")));
-                    }
-                    let (Some(Value::Utf8(id)), Some(Value::I64(version))) = (document.get("_id"), document.get("version")) else {
-                        return Err(invalid(format!("A definition row of {table} needs a text _id and an integer version")));
-                    };
-                    let key = DefinitionKey { scope: table.schema.clone(), id: id.clone(), version: *version };
-                    DefinitionEvent::Put { key, row: definition_row, at, onward }
-                }
-                StoredOperation::Delete | StoredOperation::Erase =>
-                    DefinitionEvent::End { scope: table.schema.clone(), row: definition_row, at, onward },
-                StoredOperation::Redacted => continue,
-            });
-        }
-    }
-    Ok(events)
-}
-
 #[derive(Clone, Debug)]
 pub struct TableWrite {
     column_types: StructFields<LogicalType>,
@@ -744,8 +702,8 @@ pub struct StagedWrite {
     tables: BTreeMap<TableRef, TableWrite>,
     labels: Vec<Vec<u8>>,
     renewed: std::collections::BTreeSet<TableRef>,
-    /// The definition versions this batch puts, in order, which applying it gives ordinals from the oid allocator.
-    definitions: Vec<crate::catalog::DefinitionEvent>,
+    /// Side-index declarations added/updated (`Some`) or dropped (`None`) by this batch, keyed `(table, name)`.
+    index_changes: BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -763,8 +721,15 @@ impl StagedWrite {
                 }
             }
         }
-        let definitions = definition_events(&tables)?;
-        Ok(Self { tx_key, predecessor, tables, labels: Vec::new(), renewed: Default::default(), definitions, segments: OnceLock::new() })
+        Ok(Self {
+            tx_key,
+            predecessor,
+            tables,
+            labels: Vec::new(),
+            renewed: Default::default(),
+            index_changes: BTreeMap::new(),
+            segments: OnceLock::new(),
+        })
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
@@ -783,22 +748,39 @@ impl StagedWrite {
         self
     }
 
-    /// `catalog` with the oids applying this batch allocates: an ordinal for each definition version it puts, then a
-    /// fresh oid for each table it redeclares after its drop, then one for each table it writes first, in that order
-    /// wherever it is applied. Writes are applied in commit order, so two resolved against one base never share one.
-    /// Its definition rows' events end the versions their rows held before, in the same pass.
+    /// Records the side-index declaration changes (`Some` = declare/update, `None` = drop) carried by this batch.
+    pub fn with_index_changes(
+        mut self,
+        index_changes: BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+    ) -> Self {
+        self.index_changes = index_changes;
+        self
+    }
+
+    pub fn index_changes(&self) -> &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>> {
+        &self.index_changes
+    }
+
+    /// `catalog` with the oids, placements, and side-index declarations applying this batch updates.
     pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {
-        let mut next = catalog.with_definition_events(&self.definitions)?
-            .with_renewed_oids(&self.renewed)?.with_entries_for(self.tables.keys().cloned())?;
+        let mut next = catalog
+            .with_renewed_oids(&self.renewed)?
+            .with_entries_for(self.tables.keys().cloned())?;
         for (table, write) in &self.tables {
             next = next.with_placement(table, write.placement())?;
+        }
+        for ((table, name), change) in &self.index_changes {
+            next = match change {
+                Some(declaration) => next.with_index_declaration(declaration.clone())?,
+                None => next.without_index_declaration(table, name),
+            };
         }
         Ok(next)
     }
 
-    /// Whether applying this batch may change `catalog`'s oids, definitions or placements.
+    /// Whether applying this batch may change `catalog`'s oids, placements or index declarations.
     pub fn registers_tables(&self, catalog: &crate::catalog::TableCatalog) -> bool {
-        !self.renewed.is_empty() || !self.definitions.is_empty()
+        !self.renewed.is_empty() || !self.index_changes.is_empty()
             || self.tables.iter().any(|(table, write)| catalog.entry(table).is_none()
                 || (!write.placement().is_home() && catalog.placement(table) != write.placement()))
     }

@@ -50,7 +50,7 @@ use rtdb_host::config::NodeConfiguration;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::keyrings::UnitKeyrings;
-use rtdb_fold_persisted::meta::{RankedIndexDefinition, RankedIndexKind};
+use rtdb_format::derived::KindId;
 use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact, Window};
 use rtdb_session::{AdapterAttachment, feeds::AdapterReadEvidence};
 use {
@@ -887,10 +887,17 @@ impl Node {
 
     /// Declares the search index `name` over `docs.v`.
     pub async fn declare_search(&self, db: Db, name: &str) -> Result<()> {
-        let definition = RankedIndexDefinition {
-            columns: vec!["v".into()], kind: RankedIndexKind::Search { analyzer: "english_stop".into(), history: true },
+        let spec = rtdb_search::SearchSpec::named("english_stop", true)?.encode();
+        let op = Op::Declare {
+            table: docs(),
+            change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
+                name: name.into(),
+                kind: KindId::literal("search"),
+                columns: vec!["v".into()],
+                partition_columns: Vec::new(),
+                spec,
+            }),
         };
-        let op = Op::Declare { table: docs(), change: Declaration::RankedIndex { name: name.into(), definition } };
         self.transact_requiring(db, op, uuid::Uuid::new_v4().into_bytes(), vec![RANKED_INDEX_DECLARATIONS.into()]).await.map(drop)
     }
 

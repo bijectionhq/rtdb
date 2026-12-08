@@ -39,6 +39,10 @@ pub struct SearchSpec {
 }
 
 impl SearchSpec {
+    pub fn named(analyzer: &str, history: bool) -> Result<Self> {
+        Ok(Self { analyzer: Analyzer::require(analyzer)?, history })
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         let analyzer = self.analyzer.name().as_bytes();
         let mut out = Vec::with_capacity(3 + analyzer.len());
@@ -376,8 +380,11 @@ impl IndexSpec for SearchSpecCodec {
         options: &BTreeMap<String, Value>,
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
-        if !(1..=16).contains(&columns.len()) || columns.iter().collect::<BTreeSet<_>>().len() != columns.len() {
-            return Err(Anomaly::incorrect("rtdb.search/invalid-columns", "A search index requires 1 to 16 distinct columns"));
+        if !(1..=16).contains(&columns.len())
+            || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
+            || columns.iter().any(|col| rtdb_format::SystemColumn::is_reserved_name(col) || col == "_id")
+        {
+            return Err(Anomaly::incorrect("rtdb.search/invalid-columns", "A search index requires 1 to 16 distinct stored columns"));
         }
         if !partition_columns.is_empty() {
             return Err(Anomaly::incorrect("rtdb.search/invalid-partition", "A search index does not support partition columns"));

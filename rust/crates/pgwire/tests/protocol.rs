@@ -2110,7 +2110,7 @@ async fn ordered_index_ddl_and_keyset_queries_use_the_pgwire_entry_point() {
     let frames = client.through(b'Z').await;
     assert_eq!(tags(&frames), b"12CZ");
     assert_eq!(frames[2].1, cstring("DROP INDEX"));
-    assert!(rows(&client.query("SELECT _id FROM xt.ordered_indexes").await).is_empty());
+    assert!(rows(&client.query("SELECT name FROM xt.indexes WHERE kind = 'ordered-index'").await).is_empty());
     drop(client);
     running.stop().await;
 }

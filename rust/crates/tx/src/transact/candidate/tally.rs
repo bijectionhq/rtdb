@@ -102,8 +102,8 @@ impl Candidate<'_> {
         }
         let initial = self.view.meta().table(table);
         let unchanged = initial.is_some_and(|prior| {
-            !prior.dropped && prior.indexes == definition.indexes && prior.ranked_indexes == definition.ranked_indexes
-        }) || (initial.is_none() && definition.indexes.is_empty() && definition.ranked_indexes.is_empty());
+            !prior.dropped && prior.indexes == definition.indexes && prior.side_indexes == definition.side_indexes
+        }) || (initial.is_none() && definition.indexes.is_empty() && definition.side_indexes.is_empty());
         if unchanged {
             self.census_indexes.remove(table);
             return Ok(());

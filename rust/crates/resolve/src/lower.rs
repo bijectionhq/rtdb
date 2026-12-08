@@ -13,11 +13,14 @@ use {
     rtdb_tx::transact::{ValidTime, ValidTimeBound},
 };
 
-use rtdb_fold_persisted::meta::{IndexDefinition, RankedIndexDefinition, RankedIndexKind};
+use rtdb_fold_persisted::meta::IndexDefinition;
+use rtdb_format::derived::KindId;
 use rtdb_tx::{
-    transact::{Cell, Declaration, Op, PlacedEntity, Row},
+    transact::{Cell, Declaration, Op, PlacedEntity, Row, SideIndexDeclaration},
     transaction_api::submission::is_reserved_write_schema,
 };
+
+const ORDERED_KIND: KindId = KindId::literal("ordered-index");
 
 /// The schema a write's declared columns declare. Every row names its `_id`, so the schema's key is the declared type
 /// without its null leg: SQL's `CREATE TABLE … (_id BIGINT …)` binds every column nullable, `_id` included.
@@ -35,7 +38,7 @@ fn declared_schema(columns: &StructFields<LogicalType>) -> StructFields<LogicalT
 pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTreeSet<Iid>>> {
     let mut unnamed = BTreeMap::new();
     for (table, write) in staged.tables() {
-        if is_reserved_write_schema(&table.schema) && !is_index_catalog(table) { continue; }
+        if is_reserved_write_schema(&table.schema) { continue; }
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let iids: BTreeSet<Iid> = events.iter()
@@ -48,36 +51,52 @@ pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef
 
 /// The operations of `staged` in its order within each table, with the ids `ids` holds for the entities
 /// [`unnamed_entities`] listed. A valid-time bound at the write's system time is relative to the writer's.
-/// A put to an `xt` index catalog stands for that index's declaration, and a delete from one for dropping the index from
-/// the table `index_table` names.
+/// Side-index declarations and drops staged on `staged.index_changes()` lower to [`Op::Declare`] operations.
 /// A delete or an erase of an entity `localities` holds a locality value for, a row of a table placed by another column
 /// (SHARD-v1 §7), names it by `_id` and that value in an [`Op::DeletePlaced`] or an [`Op::ErasePlaced`], so the writer
 /// deletes or erases it at its place. A delete of a row the same write puts is named by `_id` alone: the writer keys it
 /// where the put keyed it.
 pub(super) fn session_ops(
     staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
-    index_table: impl Fn(&str) -> Option<TableRef>,
 ) -> Result<Vec<Op>> {
     let resolved_at = staged.tx_key().system_time;
     let mut ops = Vec::new();
+    for ((table, name), change) in staged.index_changes() {
+        let declaration = match change {
+            Some(decl) if decl.kind == ORDERED_KIND => {
+                let mut columns = decl.columns.iter().cloned();
+                let column = columns.next().ok_or_else(|| {
+                    Anomaly::fault("rtdb.multi/index-declaration", "An ordered index declaration has no column")
+                })?;
+                Declaration::Index(IndexDefinition {
+                    name: name.clone(),
+                    column,
+                    additional_columns: columns.collect(),
+                })
+            }
+            Some(decl) => Declaration::SideIndex(SideIndexDeclaration {
+                name: decl.name.clone(),
+                kind: decl.kind.clone(),
+                columns: decl.columns.clone(),
+                partition_columns: decl.partition_columns.clone(),
+                spec: decl.spec.clone(),
+            }),
+            None => Declaration::DropIndex(name.clone()),
+        };
+        ops.push(Op::Declare { table: table.clone(), change: declaration });
+    }
     for (table, write) in staged.tables() {
+        if is_reserved_write_schema(&table.schema) {
+            return Err(Anomaly::new(
+                AnomalyCategory::Forbidden,
+                "rtdb/system-table",
+                "System tables cannot be written by Transact",
+            ));
+        }
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let id_of = |iid: &Iid| named.get(iid).or_else(|| ids.get(table).and_then(|ids| ids.get(iid))).cloned()
             .ok_or_else(|| Anomaly::fault("rtdb.multi/session-identity", format!("A write to {table} names an entity by its iid alone")));
-        if is_reserved_write_schema(&table.schema) {
-            for event in &events {
-                ops.push(match &event.operation {
-                    StoredOperation::Delete if is_index_catalog(table) => {
-                        let EntityId::String(name) = id_of(&event.iid)? else { return Err(catalog_row(table)) };
-                        let target = index_table(&name).ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb.resolve/index-not-found", format!("Index {name} does not exist")))?;
-                        Op::Declare { table: target, change: Declaration::DropIndex(name) }
-                    }
-                    _ => index_declaration(table, event)?,
-                });
-            }
-            continue;
-        }
         if !write.placement().is_home() {
             ops.push(Op::Declare { table: table.clone(), change: Declaration::Place(write.placement().clone()) });
         }
@@ -139,10 +158,6 @@ pub(super) fn session_ops(
     Ok(ops)
 }
 
-fn is_index_catalog(table: &TableRef) -> bool {
-    table.schema == "xt" && matches!(table.table.as_str(), "search_indexes" | "vector_indexes" | "ordered_indexes")
-}
-
 fn table_events(write: &TableWrite) -> Result<Vec<StoredEvent>> {
     let Some(batch) = write.batch() else { return Ok(Vec::new()) };
     (0..batch.len()).map(|row| RowSource { batch: Arc::clone(batch), row }.event()).collect()
@@ -163,61 +178,6 @@ fn put_ids(events: &[StoredEvent]) -> Result<BTreeMap<Iid, EntityId>> {
 fn valid_time(valid: Interval, resolved_at: Timestamp) -> Result<ValidTime> {
     let bound = |at: Timestamp| if at == resolved_at { ValidTimeBound::TransactionMicros(0) } else { ValidTimeBound::Instant(at) };
     ValidTime::new(bound(valid.lower()), bound(valid.upper()))
-}
-
-/// The declaration a SQL index statement's put to its `xt` catalog stands for, on the table the row names.
-fn index_declaration(catalog: &TableRef, event: &StoredEvent) -> Result<Op> {
-    let StoredOperation::Put(row) = &event.operation else {
-        return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb/system-table", "System tables cannot be written by Transact"));
-    };
-    let name = text(row, "_id")?;
-    let table = TableRef::new(text(row, "schema_name")?, text(row, "table_name")?);
-    let change = match catalog.table.as_str() {
-        "search_indexes" => Declaration::RankedIndex { name, definition: RankedIndexDefinition {
-            columns: texts(row, "columns")?,
-            kind: RankedIndexKind::Search { analyzer: text(row, "analyzer")?, history: matches!(row.get("history"), Some(Value::Bool(true))) },
-        } },
-        "vector_indexes" => {
-            if !texts(row, "partition_columns")?.is_empty() {
-                return Err(Anomaly::unsupported("rtdb.multi/vector-partition", "A database's writer serves vector indexes without partition columns"));
-            }
-            let (Some(Value::I64(dimensions)), Some(Value::F64(recall))) = (row.get("dimensions"), row.get("recall")) else {
-                return Err(catalog_row(catalog));
-            };
-            let dimensions = u32::try_from(*dimensions).map_err(|_| catalog_row(catalog))?;
-            Declaration::RankedIndex { name, definition: RankedIndexDefinition {
-                columns: vec![text(row, "column_name")?],
-                kind: RankedIndexKind::Ivf { dimensions, recall_bits: recall.to_bits() },
-            } }
-        }
-        "ordered_indexes" => {
-            let mut columns = texts(row, "columns")?.into_iter();
-            let column = columns.next().ok_or_else(|| catalog_row(catalog))?;
-            Declaration::Index(IndexDefinition { name, column, additional_columns: columns.collect() })
-        }
-        _ => return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb/system-table", "System tables cannot be written by Transact")),
-    };
-    Ok(Op::Declare { table, change })
-}
-
-fn text(row: &StructFields<Value>, column: &str) -> Result<String> {
-    match row.get(column) {
-        Some(Value::Utf8(text)) => Ok(text.clone()),
-        _ => Err(Anomaly::fault("rtdb.multi/index-catalog-row", format!("An index catalog row has no {column}"))),
-    }
-}
-
-fn texts(row: &StructFields<Value>, column: &str) -> Result<Vec<String>> {
-    let missing = || Anomaly::fault("rtdb.multi/index-catalog-row", format!("An index catalog row has no {column} list"));
-    let list = row.get(column).and_then(Value::list_view).ok_or_else(missing)?;
-    (0..list.len()).map(|index| match list.get(index).as_deref() {
-        Some(Value::Utf8(text)) => Ok(text.clone()),
-        _ => Err(missing()),
-    }).collect()
-}
-
-fn catalog_row(catalog: &TableRef) -> Anomaly {
-    Anomaly::fault("rtdb.multi/index-catalog-row", format!("A row of {catalog} does not describe an index"))
 }
 
 #[cfg(test)]
@@ -247,7 +207,7 @@ mod tests {
         let two = rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(2));
         assert_eq!(unnamed, BTreeMap::from([(docs(), BTreeSet::from([two]))]), "the deleted entity is named by iid alone");
         let ids = BTreeMap::from([(docs(), BTreeMap::from([(two, EntityId::Integer(2))]))]);
-        let ops = session_ops(&staged, &ids, &BTreeMap::new(), |_| None).unwrap();
+        let ops = session_ops(&staged, &ids, &BTreeMap::new()).unwrap();
         let [Op::Put { rows, .. }, Op::Delete { ids, valid: Some(deleted), .. }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!(rows[0].id, EntityId::Integer(1));
         assert!(!rows[0].cells.contains_key("_id"));
@@ -281,7 +241,7 @@ mod tests {
         buffer.declare_placement(orders.clone(), class.clone()).unwrap();
         let order = StructFields::from([("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into()))]);
         buffer.put(orders.clone(), order, Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new(), |_| None).unwrap();
+        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
         let [Op::Declare { change: Declaration::Place(placed), .. }, Op::Declare { change: Declaration::Schema(_), .. }, Op::Put { rows, .. }] = ops.as_slice()
         else { panic!("{ops:?}") };
         assert_eq!(placed, &class);
@@ -289,7 +249,7 @@ mod tests {
 
         let mut home = self::buffer(now);
         home.put(docs(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let ops = session_ops(&home.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new(), |_| None).unwrap();
+        let ops = session_ops(&home.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
         assert!(matches!(ops.as_slice(), [Op::Put { .. }]), "an undeclared table declares no placement: {ops:?}");
     }
 
@@ -310,7 +270,7 @@ mod tests {
             (orders.clone(), BTreeMap::from([(placed, EntityId::Integer(1))])), (docs(), BTreeMap::from([(home, EntityId::Integer(2))])),
         ]);
         let localities = BTreeMap::from([(orders.clone(), BTreeMap::from([(placed, EntityId::String("acme".into()))]))]);
-        let ops = session_ops(&staged, &ids, &localities, |_| None).unwrap();
+        let ops = session_ops(&staged, &ids, &localities).unwrap();
         assert!(ops.iter().any(|op| matches!(op, Op::ErasePlaced { table, rows, permit_digest: None }
             if *table == orders && rows == &[PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }])), "{ops:?}");
         assert!(ops.iter().any(|op| matches!(op, Op::Erase { table, ids, permit_digest: None } if *table == docs() && ids == &[EntityId::Integer(2)])),
@@ -335,7 +295,7 @@ mod tests {
             (orders.clone(), BTreeMap::from([(placed, EntityId::Integer(1))])), (docs(), BTreeMap::from([(home, EntityId::Integer(2))])),
         ]);
         let localities = BTreeMap::from([(orders.clone(), BTreeMap::from([(placed, EntityId::String("acme".into()))]))]);
-        let ops = session_ops(&staged, &ids, &localities, |_| None).unwrap();
+        let ops = session_ops(&staged, &ids, &localities).unwrap();
         let literal = ValidTime::Literal(valid);
         assert!(ops.iter().any(|op| matches!(op, Op::DeletePlaced { table, rows, valid: Some(deleted) }
             if *table == orders && *deleted == literal && rows == &[PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }])), "{ops:?}");
@@ -344,30 +304,51 @@ mod tests {
     }
 
     #[test]
-    fn a_search_index_catalog_put_declares_the_index_on_its_table_and_a_catalog_delete_drops_it() {
+    fn staged_index_declarations_and_drops_lower_to_declare_ops() {
+        use rtdb_format::derived::IndexDeclaration;
         let now = Timestamp(1_000);
-        let catalog = TableRef::new("xt", "search_indexes");
         let mut buffer = buffer(now);
-        buffer.put(catalog.clone(), StructFields::from([
-            ("_id".into(), Value::Utf8("body_text".into())), ("schema_name".into(), Value::Utf8("public".into())),
-            ("table_name".into(), Value::Utf8("docs".into())), ("columns".into(), Value::list(vec![Value::Utf8("body".into())])),
-            ("analyzer".into(), Value::Utf8("simple".into())), ("history".into(), Value::Bool(true)), ("version".into(), Value::I64(0)),
-        ]), Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new(), |_| None).unwrap();
-        let [Op::Declare { table, change: Declaration::RankedIndex { name, definition } }] = ops.as_slice() else { panic!("{ops:?}") };
-        assert_eq!((table, name.as_str()), (&docs(), "body_text"));
-        assert_eq!(definition, &RankedIndexDefinition { columns: vec!["body".into()], kind: RankedIndexKind::Search { analyzer: "simple".into(), history: true } });
+        buffer.declare_index(IndexDeclaration {
+            table: docs(),
+            name: "body_text".into(),
+            kind: KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: Vec::new(),
+            generation: 0,
+            spec: vec![1, 0, 1],
+        }).unwrap();
+        buffer.declare_index(IndexDeclaration {
+            table: docs(),
+            name: "docs_key".into(),
+            kind: ORDERED_KIND,
+            columns: vec!["priority".into(), "_id".into()],
+            partition_columns: Vec::new(),
+            generation: 0,
+            spec: vec![1],
+        }).unwrap();
+        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        assert_eq!(ops.len(), 2);
+        let Op::Declare { table, change: Declaration::SideIndex(side) } = &ops[0] else { panic!("{ops:?}") };
+        assert_eq!(table, &docs());
+        assert_eq!(side, &SideIndexDeclaration {
+            name: "body_text".into(),
+            kind: KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: Vec::new(),
+            spec: vec![1, 0, 1],
+        });
+        let Op::Declare { table, change: Declaration::Index(index) } = &ops[1] else { panic!("{ops:?}") };
+        assert_eq!(table, &docs());
+        assert_eq!(index, &IndexDefinition {
+            name: "docs_key".into(),
+            column: "priority".into(),
+            additional_columns: vec!["_id".into()],
+        });
 
         let mut dropping = self::buffer(now);
-        dropping.delete(catalog.clone(), &EntityId::String("body_text".into()), Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let dropping = dropping.stage().unwrap();
-        let unnamed = unnamed_entities(&dropping).unwrap();
-        let iid = rtdb_keys::memory::lineage_keys().table(&catalog).of(&EntityId::String("body_text".into()));
-        assert_eq!(unnamed, BTreeMap::from([(catalog.clone(), BTreeSet::from([iid]))]));
-        let ids = BTreeMap::from([(catalog, BTreeMap::from([(iid, EntityId::String("body_text".into()))]))]);
-        let ops = session_ops(&dropping, &ids, &BTreeMap::new(), |name| (name == "body_text").then(docs)).unwrap();
+        dropping.drop_index(docs(), "body_text".into());
+        let ops = session_ops(&dropping.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
         let [Op::Declare { table, change: Declaration::DropIndex(name) }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!((table, name.as_str()), (&docs(), "body_text"));
-        assert_eq!(session_ops(&dropping, &ids, &BTreeMap::new(), |_| None).unwrap_err().code, "rtdb.resolve/index-not-found");
     }
 }

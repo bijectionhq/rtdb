@@ -475,6 +475,27 @@ impl Snapshot {
         Ok(next)
     }
 
+    /// This snapshot with side-index declaration changes (`Some` = declare/update, `None` = drop) applied to its table catalog.
+    pub fn with_index_changes(
+        &self,
+        changes: &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+    ) -> Result<Self> {
+        let mut next = self.clone();
+        if changes.is_empty() { return Ok(next); }
+        next.mutate_visible(|visible| {
+            let mut catalog = (*visible.table_catalog).clone();
+            for ((table, name), change) in changes {
+                catalog = match change {
+                    Some(declaration) => catalog.with_index_declaration(declaration.clone())?,
+                    None => catalog.without_index_declaration(table, name),
+                };
+            }
+            visible.table_catalog = Arc::new(catalog);
+            Ok(())
+        })?;
+        Ok(next)
+    }
+
     pub fn with_staged(&self, staged: &[Arc<StagedWrite>]) -> Result<Self> {
         let mut next = self.clone();
         if staged.is_empty() { return Ok(next); }
@@ -520,6 +541,17 @@ impl TransactionBase for Snapshot {
             Ok(())
         })?;
         Ok(next)
+    }
+
+    fn find_index_declaration(&self, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
+        self.index_declarations().find(|decl| decl.name == name).cloned()
+    }
+
+    fn with_transaction_index_changes(
+        &self,
+        changes: &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+    ) -> Result<Self> {
+        self.with_index_changes(changes)
     }
 }
 

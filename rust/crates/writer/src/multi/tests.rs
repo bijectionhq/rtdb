@@ -2304,7 +2304,7 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
 async fn census_native_secondary_index_bytes_match_the_live_recount_across_declarations_and_mutations() {
     use rtdb_fold_persisted::{
         census::{self, Aggregate},
-        meta::{IndexDefinition, RankedIndexDefinition, RankedIndexKind},
+        meta::IndexDefinition,
         persisted::ReadKey,
     };
     use rtdb_format::census::{CensusGroup, CensusRegister};
@@ -2379,13 +2379,13 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
 
     writer.apply_transaction(&request(5, Op::Declare {
         table: table(),
-        change: Declaration::RankedIndex {
+        change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
             name: "body_search".into(),
-            definition: RankedIndexDefinition {
-                columns: vec!["body".into()],
-                kind: RankedIndexKind::Search { analyzer: "simple".into(), history: false },
-            },
-        },
+            kind: rtdb_format::derived::KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: Vec::new(),
+            spec: vec![1, 0, 0],
+        }),
     })).await.unwrap();
     let before_drop = writer.head().cut().system_time;
     assert_recount(&writer).await;

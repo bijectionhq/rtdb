@@ -20,7 +20,7 @@ use rtdb_value::{
 use crate::{
     meta::{
         BranchTable, Carried, CountRange, Defined, ForkCap, ForkEdge, GroupedCount, HistoryAccess, IndexDefinition, Map,
-        RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind, Visibility,
+        Visibility,
     },
     proto,
     schemas::{
@@ -350,7 +350,7 @@ impl Schema for Definitions {
         let mut tables = Map::new();
         for entry in snapshot.tables {
             let table = TableRef::new(required(entry.table_schema, "a table's schema")?, required(entry.table_name, "a table's name")?);
-            let history = entry.history.into_iter().map(decode_defined).collect::<Result<Vec<_>>>()?;
+            let history = entry.history.into_iter().map(|defined| decode_defined(&table, defined)).collect::<Result<Vec<_>>>()?;
             if history.is_empty() || !history.windows(2).all(|pair| pair[0].basis <= pair[1].basis) {
                 return Err(invalid("A table's definitions must be nonempty and ordered by basis"));
             }
@@ -378,7 +378,7 @@ fn encode_defined(defined: &Defined) -> proto::DefinedEntry {
     }
 }
 
-fn decode_defined(defined: proto::DefinedEntry) -> Result<Defined> {
+fn decode_defined(table: &TableRef, defined: proto::DefinedEntry) -> Result<Defined> {
     let mut carried = Carried::default();
     for entry in defined.index_since {
         let index = required(entry.index, "a carried index's name")?;
@@ -395,7 +395,7 @@ fn decode_defined(defined: proto::DefinedEntry) -> Result<Defined> {
     Ok(Defined {
         basis: basis(defined.basis)?,
         system_time: defined.system_time.map(Timestamp),
-        definition: decode_branch_table(required(defined.definition, "a table definition")?)?,
+        definition: decode_branch_table(table, required(defined.definition, "a table definition")?)?,
         carried,
     })
 }
@@ -409,21 +409,13 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
             column: Some(index.column.clone()),
             additional_columns: index.additional_columns.clone(),
         }).collect(),
-        ranked_indexes: table.ranked_indexes.iter().map(|(key, declaration)| proto::RankedIndexEntry {
+        side_indexes: table.side_indexes.iter().map(|(key, declaration)| proto::SideIndexEntry {
             key: Some(key.clone()),
-            columns: declaration.definition.columns.clone(),
-            kind: Some(match &declaration.definition.kind {
-                RankedIndexKind::Search { analyzer, history } => proto::ranked_index_entry::Kind::Search(proto::SearchIndexKind {
-                    analyzer: Some(analyzer.clone()),
-                    history: Some(*history),
-                }),
-                RankedIndexKind::Spatial => proto::ranked_index_entry::Kind::Spatial(proto::EmptyType {}),
-                RankedIndexKind::Ivf { dimensions, recall_bits } => proto::ranked_index_entry::Kind::Ivf(proto::IvfIndexKind {
-                    dimensions: Some(*dimensions),
-                    recall_bits: Some(*recall_bits),
-                }),
-            }),
-            position: Some(declaration.position),
+            kind: Some(declaration.kind.to_string()),
+            columns: declaration.columns.clone(),
+            partition_columns: declaration.partition_columns.clone(),
+            generation: Some(declaration.generation),
+            spec: Some(declaration.spec.clone()),
         }).collect(),
         ttl_micros: table.ttl_micros,
         constraints: table.constraints.iter().map(|(key, range)| proto::CountRangeEntry {
@@ -459,7 +451,7 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
     }
 }
 
-pub(super) fn decode_branch_table(table: proto::BranchTableEntry) -> Result<BranchTable> {
+pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTableEntry) -> Result<BranchTable> {
     let mut indexes = BTreeMap::new();
     for entry in table.indexes {
         let index = IndexDefinition {
@@ -469,24 +461,22 @@ pub(super) fn decode_branch_table(table: proto::BranchTableEntry) -> Result<Bran
         };
         unique(&mut indexes, required(entry.key, "an index's key")?, index, "index")?;
     }
-    let mut ranked_indexes = BTreeMap::new();
-    for entry in table.ranked_indexes {
-        let kind = match required(entry.kind, "a ranked index's kind")? {
-            proto::ranked_index_entry::Kind::Search(search) => RankedIndexKind::Search {
-                analyzer: required(search.analyzer, "a search index's analyzer")?,
-                history: required(search.history, "a search index's history flag")?,
-            },
-            proto::ranked_index_entry::Kind::Spatial(_) => RankedIndexKind::Spatial,
-            proto::ranked_index_entry::Kind::Ivf(ivf) => RankedIndexKind::Ivf {
-                dimensions: required(ivf.dimensions, "a vector index's dimensions")?,
-                recall_bits: required(ivf.recall_bits, "a vector index's recall bits")?,
-            },
+    let mut side_indexes = BTreeMap::new();
+    for entry in table.side_indexes {
+        let key = required(entry.key, "a side index's key")?;
+        let kind = required(entry.kind, "a side index's kind")?
+            .parse::<rtdb_format::derived::KindId>()
+            .map_err(|_| invalid("A side index's kind is invalid"))?;
+        let declaration = rtdb_format::derived::IndexDeclaration {
+            table: table_ref.clone(),
+            name: key.clone(),
+            kind,
+            columns: entry.columns,
+            partition_columns: entry.partition_columns,
+            generation: required(entry.generation, "a side index's generation")?,
+            spec: entry.spec.unwrap_or_default(),
         };
-        let declaration = RankedIndexDeclaration {
-            definition: RankedIndexDefinition { columns: entry.columns, kind },
-            position: required(entry.position, "a ranked index's position")?,
-        };
-        unique(&mut ranked_indexes, required(entry.key, "a ranked index's key")?, declaration, "ranked index")?;
+        unique(&mut side_indexes, key, declaration, "side index")?;
     }
     let mut constraints = BTreeMap::new();
     for entry in table.constraints {
@@ -523,7 +513,7 @@ pub(super) fn decode_branch_table(table: proto::BranchTableEntry) -> Result<Bran
     Ok(BranchTable {
         schema: decode_table_schema(required(table.schema, "a table's schema")?)?,
         indexes,
-        ranked_indexes,
+        side_indexes,
         ttl_micros: table.ttl_micros,
         constraints,
         grouped_constraints,
@@ -846,9 +836,14 @@ mod tests {
         let table = BranchTable {
             schema: TableSchema::default().declare(&fields)?,
             indexes: [("by_tag".to_owned(), IndexDefinition { name: "by_tag".into(), column: "tags".into(), additional_columns: vec!["at".into()] })].into(),
-            ranked_indexes: [("search".to_owned(), RankedIndexDeclaration {
-                definition: RankedIndexDefinition { columns: vec!["shape".into()], kind: RankedIndexKind::Ivf { dimensions: 8, recall_bits: 3 } },
-                position: 2,
+            side_indexes: [("search".to_owned(), rtdb_format::derived::IndexDeclaration {
+                table: TableRef::new("public", "docs"),
+                name: "search".into(),
+                kind: rtdb_format::derived::KindId::literal("vector"),
+                columns: vec!["shape".into()],
+                partition_columns: vec![],
+                generation: 2,
+                spec: vec![1, 1, 0, 0, 0, 8],
             })].into(),
             ttl_micros: Some(5),
             constraints: [("few".to_owned(), CountRange {

@@ -6,15 +6,26 @@ use {
     rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_tx::transact::{ValidTime, ValidTimeBound},
     rtdb_keys::claims::Claim,
-    rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, Op, RankedIndexKind, Row, Transact, Version, When, Window}},
+    rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, Op, Row, Transact, Version, When, Window}},
+    rtdb_format::derived::KindId,
 };
 use tonic::Status;
 
 use crate::{error, v1 as proto};
 
+pub type IndexSpecValidator<'a> = &'a dyn Fn(
+    &KindId,
+    &TableRef,
+    &str,
+    &[String],
+    &[String],
+    &BTreeMap<String, Value>,
+) -> rtdb_value::error::Result<Vec<u8>>;
+
 pub fn request(
     request: proto::TransactRequest,
     memory: &Arc<MemoryBudget>,
+    validate_spec: IndexSpecValidator<'_>,
 ) -> Result<Transact, Status> {
     check_key(&request.key)?;
     let mut require = request.require;
@@ -43,12 +54,12 @@ pub fn request(
         ops: request
             .ops
             .into_iter()
-            .map(|op| decode_op(op, memory))
+            .map(|op| decode_op(op, memory, validate_spec))
             .collect::<Result<_, _>>()?,
         otherwise: request
             .otherwise
             .into_iter()
-            .map(|op| decode_op(op, memory))
+            .map(|op| decode_op(op, memory, validate_spec))
             .collect::<Result<_, _>>()?,
         // An absent anchor keeps the receipt at Home (SHARD-v1 §11 F8).
         anchor: request.anchor.map(|anchor| decode_anchor(anchor, memory)).transpose()?,
@@ -113,7 +124,7 @@ fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard
     )
 }
 
-fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
+fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<Op, Status> {
     use proto::op::Op as WireOp;
     Ok(
         match op.op.ok_or_else(|| error::incorrect("Missing operation"))? {
@@ -145,7 +156,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
             },
             WireOp::Declare(declare) => {
                 let table = table(&declare.table)?;
-                let change = declaration(&table, declare.change, memory)?;
+                let change = declaration(&table, declare.change, memory, validate_spec)?;
                 Op::Declare { table, change }
             }
         },
@@ -156,6 +167,7 @@ fn declaration(
     table: &TableRef,
     change: Option<proto::declare::Change>,
     memory: &Arc<MemoryBudget>,
+    validate_spec: IndexSpecValidator<'_>,
 ) -> Result<Declaration, Status> {
     use proto::declare::Change;
     Ok(
@@ -187,23 +199,40 @@ fn declaration(
             Change::Index(index) => {
                 use proto::{IndexKind, index::Options};
                 let kind = IndexKind::try_from(index.kind).map_err(|_| error::unsupported("declare.index.kind"))?;
-                let ranked = match (kind, index.options) {
+                let (kind_id, options) = match (kind, index.options) {
                     (IndexKind::Ordered, None) => {
                         let mut columns = index.columns.into_iter();
                         let column = columns.next().ok_or_else(|| error::incorrect("Ordered index needs a column"))?;
                         return Ok(Declaration::Index { name: index.name, column, additional_columns: columns.collect() });
                     }
-                    (IndexKind::Search, Some(Options::Search(options))) => RankedIndexKind::Search {
-                        analyzer: options.analyzer, history: options.history,
-                    },
-                    (IndexKind::Spatial, None) => RankedIndexKind::Spatial,
-                    (IndexKind::Vector, Some(Options::Vector(options))) if options.method == "ivf" => RankedIndexKind::Ivf {
-                        dimensions: options.dimensions, recall_bits: options.recall.to_bits(),
-                    },
+                    (IndexKind::Search, Some(Options::Search(options))) => (
+                        KindId::literal("search"),
+                        BTreeMap::from([
+                            ("analyzer".into(), Value::Utf8(options.analyzer)),
+                            ("history".into(), Value::Bool(options.history)),
+                        ]),
+                    ),
+                    (IndexKind::Spatial, None) => (KindId::literal("spatial"), BTreeMap::new()),
+                    (IndexKind::Vector, Some(Options::Vector(options))) => (
+                        KindId::literal("vector"),
+                        BTreeMap::from([
+                            ("method".into(), Value::Utf8(options.method)),
+                            ("dimensions".into(), Value::I64(i64::from(options.dimensions))),
+                            ("recall".into(), Value::F64(options.recall)),
+                        ]),
+                    ),
                     (IndexKind::Unspecified, _) => return Err(error::unsupported("declare.index.kind")),
                     _ => return Err(error::incorrect("Index kind and options must agree; the vector method is ivf")),
                 };
-                Declaration::RankedIndex { name: index.name, columns: index.columns, kind: ranked }
+                let spec = validate_spec(&kind_id, table, &index.name, &index.columns, &[], &options)
+                    .map_err(error::anomaly)?;
+                Declaration::SideIndex {
+                    name: index.name,
+                    kind: kind_id,
+                    columns: index.columns,
+                    partition_columns: Vec::new(),
+                    spec,
+                }
             }
             Change::Ttl(ttl) => Declaration::Ttl(ttl.duration_micros),
             Change::Constraint(constraint) => {
@@ -472,9 +501,10 @@ mod tests {
         let unanchored = proto::TransactRequest { key: vec![7; 16], ..Default::default() };
         let bytes = unanchored.encode_to_vec();
         assert_eq!(bytes, [&[0x0a, 16][..], &[7; 16]].concat(), "an absent anchor adds no byte");
+        let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
         let decoded = proto::TransactRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(decoded.anchor, None);
-        assert_eq!(request(decoded, &memory).unwrap().anchor, None);
+        assert_eq!(request(decoded, &memory, no_specs).unwrap().anchor, None);
 
         let anchored = proto::TransactRequest {
             anchor: Some(proto::Anchor { group: "accounts".into(), locality: Some(wire(Arc::new(Int64Array::from(vec![42])))) }),
@@ -482,18 +512,18 @@ mod tests {
         };
         let decoded = proto::TransactRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
         assert_eq!(decoded, anchored);
-        assert_eq!(request(decoded, &memory).unwrap().anchor,
+        assert_eq!(request(decoded, &memory, no_specs).unwrap().anchor,
             Some(Anchor { group: "accounts".into(), locality: EntityId::Integer(42) }));
 
         let ungrouped = proto::TransactRequest {
             anchor: Some(proto::Anchor { group: String::new(), locality: Some(wire(Arc::new(Int64Array::from(vec![5])))) }),
             ..unanchored.clone()
         };
-        assert_eq!(request(ungrouped, &memory).unwrap().anchor,
+        assert_eq!(request(ungrouped, &memory, no_specs).unwrap().anchor,
             Some(Anchor { group: String::new(), locality: EntityId::Integer(5) }));
 
         let missing = proto::TransactRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
-        assert_eq!(request(missing, &memory).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
+        assert_eq!(request(missing, &memory, no_specs).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
     }
 
     #[test]
@@ -576,17 +606,18 @@ mod tests {
     fn declare_history_access_decodes_current_and_archive_and_refuses_unspecified() {
         let memory = MemoryBudget::new(1 << 20);
         let table = TableRef::new("public", "events");
+        let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
         let change = |value: proto::HistoryAccess| Some(proto::declare::Change::History(value as i32));
         assert!(matches!(
-            declaration(&table, change(proto::HistoryAccess::Current), &memory).unwrap(),
+            declaration(&table, change(proto::HistoryAccess::Current), &memory, no_specs).unwrap(),
             Declaration::History(HistoryAccess::Current)
         ));
         assert!(matches!(
-            declaration(&table, change(proto::HistoryAccess::Archive), &memory).unwrap(),
+            declaration(&table, change(proto::HistoryAccess::Archive), &memory, no_specs).unwrap(),
             Declaration::History(HistoryAccess::Archive)
         ));
         assert_eq!(
-            declaration(&table, change(proto::HistoryAccess::Unspecified), &memory).unwrap_err().code(),
+            declaration(&table, change(proto::HistoryAccess::Unspecified), &memory, no_specs).unwrap_err().code(),
             tonic::Code::InvalidArgument
         );
     }

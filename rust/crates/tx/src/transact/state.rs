@@ -240,7 +240,12 @@ impl TransactState {
     /// ([`rtdb_fold_persisted::meta::FoldMeta::apply_global`]).
     pub fn fold_global(&mut self, effect: FoldMetaEffect, version: u64, time: Timestamp) -> Result<()> {
         let meta = self.head.meta.apply_global(effect, version, time)?;
-        self.head = self.head.clone().with_meta(Arc::new(meta));
+        let index_changes = super::system_tables::meta_index_declaration_changes(&self.head.meta, &meta, version);
+        let mut head = self.head.clone().with_meta(Arc::new(meta));
+        if !index_changes.is_empty() {
+            head = head.with_declared_index_changes(&index_changes)?;
+        }
+        self.head = head;
         Ok(())
     }
 
@@ -572,7 +577,7 @@ pub(super) fn read_keys(
                 table,
                 change: Declaration::Schema(_)
                     | Declaration::Index(_)
-                    | Declaration::RankedIndex { .. }
+                    | Declaration::SideIndex(_)
                     | Declaration::DropIndex(_)
                     | Declaration::Visibility(_)
                     | Declaration::Place(_),

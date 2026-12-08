@@ -77,13 +77,8 @@ fn declaration(change: wire::Declaration) -> tx::Declaration {
         wire::Declaration::Index { name, column, additional_columns } => {
             tx::Declaration::Index(meta::IndexDefinition { name, column, additional_columns })
         }
-        wire::Declaration::RankedIndex { name, columns, kind } => {
-            let kind = match kind {
-                wire::RankedIndexKind::Search { analyzer, history } => meta::RankedIndexKind::Search { analyzer, history },
-                wire::RankedIndexKind::Spatial => meta::RankedIndexKind::Spatial,
-                wire::RankedIndexKind::Ivf { dimensions, recall_bits } => meta::RankedIndexKind::Ivf { dimensions, recall_bits },
-            };
-            tx::Declaration::RankedIndex { name, definition: meta::RankedIndexDefinition { columns, kind } }
+        wire::Declaration::SideIndex { name, kind, columns, partition_columns, spec } => {
+            tx::Declaration::SideIndex(tx::SideIndexDeclaration { name, kind, columns, partition_columns, spec })
         }
         wire::Declaration::Ttl(ttl) => tx::Declaration::Ttl(ttl),
         wire::Declaration::Constraint { name, range } => tx::Declaration::Constraint { name, range: range.map(count_range) },

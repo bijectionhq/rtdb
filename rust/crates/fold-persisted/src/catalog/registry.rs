@@ -361,11 +361,7 @@ impl TableCatalog {
         for (table, class) in &allocated.placements {
             next = next.with_placement(table, class)?;
         }
-        for (key, declaration) in &allocated.index_declarations {
-            next.index_declarations.entry(key.clone())
-                .and_modify(|existing| if declaration.generation > existing.generation { *existing = declaration.clone(); })
-                .or_insert_with(|| declaration.clone());
-        }
+        next.index_declarations = allocated.index_declarations.clone();
         Ok(next)
     }
     /// This registry with the statistics `folded` holds for its tables: the registry a cut froze, carrying what the

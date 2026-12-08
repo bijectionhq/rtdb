@@ -266,7 +266,7 @@ impl IndexHead {
 
     /// Whether the live definition of `table` declares an index an accelerator answers from.
     pub fn declares_accelerators(&self, table: &TableRef) -> bool {
-        self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.ranked_indexes.is_empty())
+        self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.side_indexes.is_empty())
     }
 
     pub fn lineage_id(&self) -> rtdb_budget::kernel::LineageId { self.lineage.id() }

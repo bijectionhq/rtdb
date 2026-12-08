@@ -2,7 +2,7 @@ use rtdb_fold_persisted::scoped_hold::ScopedHoldCommand;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
-pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, GroupedCount, IndexDefinition, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
+pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, GroupedCount, IndexDefinition, Visibility};
 use crate::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
@@ -17,7 +17,6 @@ use sha2::{Digest, Sha256};
 mod adapter_resolve;
 pub use adapter_resolve::{ADAPTER_CLOCK_REFUSED, ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention};
 mod candidate;
-pub use candidate::check_search_index_name;
 mod codec;
 use codec::record_receipt;
 pub(crate) mod decide;
@@ -361,11 +360,22 @@ fn invalid_scoped_hold() -> Anomaly {
     Anomaly::incorrect("rtdb/scoped-hold", "Projected retention requires the exact verified scope")
 }
 
+/// One side-index declaration submitted to the writer; the writer stamps the declaring transaction's
+/// position as [`rtdb_format::derived::IndexDeclaration::generation`] when committed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SideIndexDeclaration {
+    pub name: String,
+    pub kind: rtdb_format::derived::KindId,
+    pub columns: Vec<String>,
+    pub partition_columns: Vec<String>,
+    pub spec: Vec<u8>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Declaration {
     Schema(StructFields<LogicalType>),
     Index(IndexDefinition),
-    RankedIndex { name: String, definition: RankedIndexDefinition },
+    SideIndex(SideIndexDeclaration),
     Ttl(Option<u64>),
     Constraint { name: String, range: Option<CountRange> },
     GroupedConstraint { name: String, rule: GroupedCount },
@@ -376,7 +386,7 @@ pub enum Declaration {
     Erasable,
     /// Declares whether the table admits archive history reads (`Archive`) or only current reads (`Current`).
     History(rtdb_fold_persisted::meta::HistoryAccess),
-    /// Removes the table's ordered or ranked index of that name.
+    /// Removes the table's ordered or side index of that name.
     DropIndex(String),
     /// Fixes the table's placement class (SHARD-v1 §7): only a table that holds no definition and no row yet may be
     /// placed, and a class once held never changes.

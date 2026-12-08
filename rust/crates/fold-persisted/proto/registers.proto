@@ -256,25 +256,13 @@ message IndexDefinitionEntry {
   repeated string additional_columns = 4;
 }
 
-message SearchIndexKind {
-  optional string analyzer = 1;
-  optional bool history = 2;
-}
-
-message IvfIndexKind {
-  optional uint32 dimensions = 1;
-  optional uint64 recall_bits = 2;
-}
-
-message RankedIndexEntry {
+message SideIndexEntry {
   optional string key = 1;
-  repeated string columns = 2;
-  oneof kind {
-    SearchIndexKind search = 3;
-    EmptyType spatial = 4;
-    IvfIndexKind ivf = 5;
-  }
-  optional uint64 position = 6;
+  optional string kind = 2;
+  repeated string columns = 3;
+  repeated string partition_columns = 4;
+  optional uint64 generation = 5;
+  optional bytes spec = 6;
 }
 
 message CountRangeEntry {
@@ -309,9 +297,10 @@ enum HistoryAccessKind {
 }
 
 message BranchTableEntry {
+  reserved 3;
+  reserved "ranked_indexes";
   optional TableSchemaEntry schema = 1;
   repeated IndexDefinitionEntry indexes = 2;
-  repeated RankedIndexEntry ranked_indexes = 3;
   optional uint64 ttl_micros = 4;
   repeated CountRangeEntry constraints = 5;
   repeated GroupedCountEntry grouped_constraints = 6;
@@ -321,6 +310,7 @@ message BranchTableEntry {
   optional bool single_label_per_tx = 10;
   optional bool erasable = 11;
   optional HistoryAccessKind history = 12;
+  repeated SideIndexEntry side_indexes = 13;
 }
 
 message IndexSinceEntry {

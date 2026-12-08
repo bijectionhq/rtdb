@@ -66,13 +66,6 @@ impl<'a> TransactionReads<'a> {
         open_read_query(context, sql, arguments, self.claim_reads.as_deref()).await
     }
 
-    pub(super) async fn index_exists(&self, writes: &TransactionWrites<'_>, time: Timestamp, catalog: &str, name: &str) -> Result<bool> {
-        if !writes.buffer.contains_table(&TableRef::new("xt", catalog)) { return Ok(false); }
-        let sql = format!("SELECT _id FROM xt.{catalog} WHERE _id = ?");
-        let mut query = self.open_query(writes, time, &sql, vec![Value::Utf8(name.into())]).await?;
-        Ok(query.next_batch().await?.is_some())
-    }
-
     pub(super) async fn scan_insert_intervals(&self, writes: &TransactionWrites<'_>, table: &TableRef, iids: BTreeSet<Iid>, valid: Interval, names: &[&str]) -> Result<Option<QueryCursor>> {
         use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 

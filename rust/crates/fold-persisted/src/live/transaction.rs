@@ -155,6 +155,15 @@ pub trait TransactionBase: Clone {
     /// This base reading each table of `placements` as placed by its class, which the transaction declared: its reads
     /// key the table's rows as its writes do (SHARD-v1 §7).
     fn with_transaction_placements(&self, _placements: &BTreeMap<TableRef, PlacementClass>) -> Result<Self> { Ok(self.clone()) }
+    /// Looks up an active side-index declaration by name in this base's table catalog.
+    fn find_index_declaration(&self, _name: &str) -> Option<rtdb_format::derived::IndexDeclaration> { None }
+    /// This base reading the side-index declaration changes (`Some` = declared, `None` = dropped) staged by this transaction.
+    fn with_transaction_index_changes(
+        &self,
+        _changes: &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+    ) -> Result<Self> {
+        Ok(self.clone())
+    }
 }
 
 pub struct TransactionBuffer<S> {
@@ -162,6 +171,7 @@ pub struct TransactionBuffer<S> {
     tx_key: TransactionKey,
     budget: Arc<MemoryBudget>,
     tables: BTreeMap<TableRef, PendingTable>,
+    index_changes: BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
     next_event_ordinal: u64,
     /// Each table's transaction segment as last read, with the events and declarations it holds; a read appends only what was written since.
     segments: std::sync::Mutex<BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>>,
@@ -170,7 +180,15 @@ pub struct TransactionBuffer<S> {
 impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn new(base: S, tx_key: TransactionKey, budget: Arc<MemoryBudget>) -> Result<Self> {
         StagedWrite::new(tx_key, base.tx_basis(), BTreeMap::new())?;
-        Ok(Self { base, tx_key, budget, tables: BTreeMap::new(), next_event_ordinal: 0, segments: Default::default() })
+        Ok(Self {
+            base,
+            tx_key,
+            budget,
+            tables: BTreeMap::new(),
+            index_changes: BTreeMap::new(),
+            next_event_ordinal: 0,
+            segments: Default::default(),
+        })
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
@@ -202,6 +220,27 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         }
         self.tables.entry(table).or_default().placement = class;
         Ok(())
+    }
+
+    /// Declares a side index on `declaration.table`, which staging carries to the table catalog.
+    pub fn declare_index(&mut self, declaration: rtdb_format::derived::IndexDeclaration) -> Result<()> {
+        rtdb_format::derived::IndexDeclaration::validate_name(&declaration.name)?;
+        self.index_changes.insert((declaration.table.clone(), declaration.name.clone()), Some(declaration));
+        Ok(())
+    }
+
+    /// Drops the side-index declaration `(table, name)`, which staging removes from the table catalog.
+    pub fn drop_index(&mut self, table: TableRef, name: String) {
+        self.index_changes.insert((table, name), None);
+    }
+
+    /// Looks up the effective side-index declaration named `name`, layering this transaction's own
+    /// index declarations and drops over the base snapshot's table catalog.
+    pub fn index_declaration_by_name(&self, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
+        if let Some((_, change)) = self.index_changes.iter().find(|((_, held), _)| held == name) {
+            return change.clone();
+        }
+        self.base.find_index_declaration(name)
     }
 
     /// The iid this transaction keys `id` under in `table`, whose put carries `document`: see [`row_iid`].
@@ -481,8 +520,14 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let current = segments.iter().map(|(table, (segment, ..))| (table.clone(), Arc::clone(segment))).collect();
         let placements: BTreeMap<_, _> = self.tables.iter().filter(|(_, pending)| !pending.placement.is_home())
             .map(|(table, pending)| (table.clone(), pending.placement.clone())).collect();
-        let view = base.with_transaction_segments(self.tx_key, &current)?;
-        if placements.is_empty() { Ok(view) } else { view.with_transaction_placements(&placements) }
+        let mut view = base.with_transaction_segments(self.tx_key, &current)?;
+        if !placements.is_empty() {
+            view = view.with_transaction_placements(&placements)?;
+        }
+        if !self.index_changes.is_empty() {
+            view = view.with_transaction_index_changes(&self.index_changes)?;
+        }
+        Ok(view)
     }
     /// The transaction's own segment of one table as written so far, the reference's `OpenTx.Table`: empty for a table it has not written.
     pub fn transaction_segment(&self, table: &TableRef) -> Result<Arc<LiveTable>> {
@@ -517,7 +562,8 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             Ok((table.clone(), TableWrite::new(pending.declared.clone(), batch)
                 .with_declarations(pending.sql_declarations.clone()).with_placement(pending.placement.clone())))
         }).collect::<Result<_>>()?;
-        StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)
+        Ok(StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)?
+            .with_index_changes(self.index_changes.clone()))
     }
 }
 

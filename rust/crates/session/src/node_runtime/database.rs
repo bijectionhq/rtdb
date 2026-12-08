@@ -36,10 +36,29 @@ pub struct Database {
     submitted_bytes: AtomicU64,
     query_cpu: Arc<rtdb_query::QueryCpu>,
     fragment_origin: rtdb_query_scan::FragmentOrigin,
+    side_indexes: Arc<rtdb_query::SideIndexes>,
     cancellation: CancellationToken,
 }
 
 impl Database {
+    /// Validates side-index declaration options through the registered plug-in [`IndexSpec`] codec.
+    pub fn validate_index_spec(
+        &self,
+        kind: &rtdb_format::derived::KindId,
+        table: &rtdb_value::id::TableRef,
+        name: &str,
+        columns: &[String],
+        partition_columns: &[String],
+        options: &std::collections::BTreeMap<String, rtdb_value::value::Value>,
+    ) -> Result<Vec<u8>> {
+        let codec = self.side_indexes.spec(kind).ok_or_else(|| {
+            Anomaly::unsupported(
+                "rtdb.side-index/unknown-kind",
+                format!("No side-index spec codec is registered for kind '{kind}'"),
+            )
+        })?;
+        codec.validate(table, name, columns, partition_columns, options)
+    }
     pub fn application_placement(&self) -> PlacementAt { self.placement_token.at() }
     pub(crate) fn placement_token(&self) -> &Arc<PlacementToken> { &self.placement_token }
     pub fn serving(&self) -> &Attachment { self.serving.as_ref() }
@@ -197,7 +216,8 @@ impl DatabaseFactory {
         Ok(Arc::new(Database {
             attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve, memory,
             serving: driver, placement_token: token,
-            submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin, cancellation,
+            submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin,
+            side_indexes: Arc::clone(&self.side_indexes), cancellation,
         }))
     }
 }

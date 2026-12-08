@@ -1,22 +1,32 @@
-//! The `xt` catalog tables a decision writes as ordinary rows, in the same staged write as the
-//! change they describe. Queries read them like any table; nothing synthesises them at a cut.
+//! The `xt` catalog tables and side-index declarations a decision writes in the same staged write
+//! as the change they describe. Side-index declarations live on the captured table catalog
+//! (`IndexDeclaration`, introspected via `xt.indexes`); count constraints live in `xt.count_constraints`.
 
-use rtdb_fold_persisted::snapshot::Snapshot;
+use std::collections::BTreeMap;
 
 use rtdb_fold_persisted::live::TransactionBuffer;
-use rtdb_value::{id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis};
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_format::derived::{IndexDeclaration, KindId};
+use rtdb_value::{
+    coord::TimedCut as Cut,
+    error::Result,
+    id::{EntityId, TableRef},
+    logical::{LogicalType, ScalarType},
+    ordered::StructFields,
+    time::Interval,
+    timestamp::Timestamp,
+    value::Value,
+};
 
-use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{FoldMeta, FoldMetaEffect};
-use super::{BranchTable, CountRange, GroupedCount, RankedIndexKind};
+use super::{BranchTable, CountRange, GroupedCount, IndexDefinition};
 
-pub fn ordered_indexes() -> TableRef { TableRef::new("xt", "ordered_indexes") }
-pub fn ranked_indexes() -> TableRef { TableRef::new("xt", "ranked_indexes") }
-pub fn search_indexes() -> TableRef { TableRef::new("xt", "search_indexes") }
-pub fn vector_indexes() -> TableRef { TableRef::new("xt", "vector_indexes") }
+const ORDERED_KIND: KindId = KindId::literal("ordered-index");
+
 pub fn count_constraints() -> TableRef { TableRef::new("xt", "count_constraints") }
 
-/// What one record changed in the catalog tables, collected while its metadata effects apply.
+/// What one record changed in the catalog tables and side-index declarations, collected while its
+/// metadata effects apply.
 #[derive(Default)]
 pub(super) struct Changes {
     declared: Vec<(TableRef, BranchTable)>,
@@ -29,64 +39,103 @@ impl Changes {
         }
     }
 
-    /// `before` is the metadata the record started from: a declaration rewrites only the rows of
-    /// the names it added, changed or removed.
-    pub(super) fn write(self, before: &FoldMeta, _after: &FoldMeta, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
-        if !self.declared.is_empty() {
-            declare_catalogs(buffer)?;
-        }
+    /// `before` is the metadata the record started from: a declaration updates only the
+    /// declarations and count-constraint rows it added, changed or removed.
+    pub(super) fn write(
+        self,
+        before: &FoldMeta,
+        _after: &FoldMeta,
+        cut: Cut,
+        buffer: &mut TransactionBuffer<Snapshot>,
+    ) -> Result<()> {
+        let mut constraints_declared = false;
         for (table, definition) in &self.declared {
             let previous = before.definition(table, before.head().basis).cloned().unwrap_or_default();
-            write_definition(buffer, cut, table, &previous, definition)?;
+            for ((target, name), change) in index_declaration_changes(table, &previous, definition, cut.basis.position()) {
+                match change {
+                    Some(declaration) => buffer.declare_index(declaration)?,
+                    None => buffer.drop_index(target, name),
+                }
+            }
+            write_constraints(buffer, &mut constraints_declared, table, &previous, definition)?;
         }
         Ok(())
+    }
+}
+
+/// The side-index declaration additions/updates (`Some`) and drops (`None`) implied by moving from
+/// `before` to `after` at transaction position `position`.
+pub(super) fn meta_index_declaration_changes(
+    before: &FoldMeta,
+    after: &FoldMeta,
+    position: u64,
+) -> BTreeMap<(TableRef, String), Option<IndexDeclaration>> {
+    let empty = BranchTable::default();
+    let mut changes = BTreeMap::new();
+    let before_basis = before.head().basis;
+    let after_basis = after.head().basis;
+    for (table, definition) in after.tables(after_basis) {
+        let previous = before.definition(table, before_basis).unwrap_or(&empty);
+        changes.extend(index_declaration_changes(table, previous, definition, position));
+    }
+    for (table, previous) in before.tables(before_basis) {
+        if after.definition(table, after_basis).is_none() {
+            changes.extend(index_declaration_changes(table, previous, &empty, position));
+        }
+    }
+    changes
+}
+
+/// The side-index declaration additions/updates (`Some`) and drops (`None`) implied by moving
+/// `table` from `previous` to `definition` at transaction position `position`.
+pub(super) fn index_declaration_changes(
+    table: &TableRef,
+    previous: &BranchTable,
+    definition: &BranchTable,
+    position: u64,
+) -> BTreeMap<(TableRef, String), Option<IndexDeclaration>> {
+    let mut changes = BTreeMap::new();
+    for (name, index) in &definition.indexes {
+        if previous.indexes.get(name) == Some(index) {
+            continue;
+        }
+        changes.insert(
+            (table.clone(), name.clone()),
+            Some(ordered_index_declaration(table, index, position)),
+        );
+    }
+    for name in previous.indexes.keys().filter(|name| !definition.indexes.contains_key(*name)) {
+        changes.insert((table.clone(), name.clone()), None);
+    }
+    for (name, declaration) in &definition.side_indexes {
+        if previous.side_indexes.get(name) == Some(declaration) {
+            continue;
+        }
+        changes.insert((table.clone(), name.clone()), Some(declaration.clone()));
+    }
+    for name in previous.side_indexes.keys().filter(|name| !definition.side_indexes.contains_key(*name)) {
+        changes.insert((table.clone(), name.clone()), None);
+    }
+    changes
+}
+
+fn ordered_index_declaration(table: &TableRef, index: &IndexDefinition, generation: u64) -> IndexDeclaration {
+    IndexDeclaration {
+        table: table.clone(),
+        name: index.name.clone(),
+        kind: ORDERED_KIND,
+        columns: index.columns().map(str::to_owned).collect(),
+        partition_columns: Vec::new(),
+        generation,
+        spec: vec![1],
     }
 }
 
 fn text() -> LogicalType { LogicalType::Scalar(ScalarType::Utf8) }
 fn binary() -> LogicalType { LogicalType::Scalar(ScalarType::Binary) }
 
-fn declare(buffer: &mut TransactionBuffer<Snapshot>, table: TableRef, columns: StructFields<LogicalType>) -> Result<()> {
-    buffer.declare_table(table.clone(), columns.keys().cloned())?;
-    buffer.declare_document_types(&table, &columns)
-}
-
-fn declare_catalogs(buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
-    let integer = LogicalType::Scalar(ScalarType::I64);
-    let boolean = LogicalType::Scalar(ScalarType::Bool);
-    let shared = StructFields::from([
-        ("_id".into(), text()),
-        ("schema_name".into(), text()),
-        ("table_name".into(), text()),
-        ("columns".into(), LogicalType::list(text())),
-        ("version".into(), integer.clone()),
-    ]);
-    declare(buffer, ordered_indexes(), shared.clone())?;
-    let mut search = shared;
-    search.insert("analyzer".into(), text());
-    search.insert("history".into(), boolean.clone());
-    declare(buffer, search_indexes(), search.clone())?;
-    let mut ranked = search;
-    for field in ["kind", "method", "serving_mode"] {
-        ranked.insert(field.into(), text());
-    }
-    ranked.insert("dimensions".into(), integer);
-    ranked.insert("recall".into(), LogicalType::Scalar(ScalarType::F64));
-    ranked.insert("artefacts_ready".into(), boolean.clone());
-    ranked.insert("approximate".into(), boolean);
-    declare(buffer, ranked_indexes(), ranked)?;
-    declare(buffer, vector_indexes(), StructFields::from([
-        ("_id".into(), text()),
-        ("schema_name".into(), text()),
-        ("table_name".into(), text()),
-        ("column_name".into(), text()),
-        ("partition_columns".into(), LogicalType::list(text())),
-        ("dimensions".into(), LogicalType::Scalar(ScalarType::I64)),
-        ("method".into(), text()),
-        ("recall".into(), LogicalType::Scalar(ScalarType::F64)),
-        ("version".into(), LogicalType::Scalar(ScalarType::I64)),
-    ]))?;
-    declare(buffer, count_constraints(), StructFields::from([
+fn declare_count_constraints(buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
+    let columns = StructFields::from([
         ("_id".into(), text()),
         ("schema_name".into(), text()),
         ("table_name".into(), text()),
@@ -100,104 +149,46 @@ fn declare_catalogs(buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
         ("upper_key".into(), binary()),
         ("valid_at_micros".into(), LogicalType::Scalar(ScalarType::I64)),
         ("maximum".into(), LogicalType::Scalar(ScalarType::U64)),
-    ]))
+    ]);
+    buffer.declare_table(count_constraints(), columns.keys().cloned())?;
+    buffer.declare_document_types(&count_constraints(), &columns)
 }
-
-fn version(cut: Cut) -> Value { Value::I64(i64::try_from(cut.basis.position()).unwrap_or(i64::MAX)) }
 
 fn remove(buffer: &mut TransactionBuffer<Snapshot>, table: TableRef, id: String) -> Result<()> {
     buffer.delete(table, &EntityId::String(id), Interval::ALL)
 }
 
-fn write_definition(
-    buffer: &mut TransactionBuffer<Snapshot>, cut: Cut, table: &TableRef, previous: &BranchTable, definition: &BranchTable,
+fn write_constraints(
+    buffer: &mut TransactionBuffer<Snapshot>,
+    declared: &mut bool,
+    table: &TableRef,
+    previous: &BranchTable,
+    definition: &BranchTable,
 ) -> Result<()> {
-    for (name, index) in &definition.indexes {
-        if previous.indexes.get(name) == Some(index) { continue; }
-        buffer.put(ordered_indexes(), StructFields::from([
-            ("_id".into(), Value::Utf8(name.clone())),
-            ("schema_name".into(), Value::Utf8(table.schema.clone())),
-            ("table_name".into(), Value::Utf8(table.table.clone())),
-            ("columns".into(), Value::list(index.columns().map(|name| Value::Utf8(name.into())).collect())),
-            ("version".into(), version(cut)),
-        ]), Interval::ALL)?;
-    }
-    for name in previous.indexes.keys().filter(|name| !definition.indexes.contains_key(*name)) {
-        remove(buffer, ordered_indexes(), name.clone())?;
-    }
-
-    for (name, declaration) in &definition.ranked_indexes {
-        if previous.ranked_indexes.get(name) == Some(declaration) { continue; }
-        let ranked = &declaration.definition;
-        let mut row = StructFields::from([
-            ("_id".into(), Value::Utf8(name.clone())),
-            ("schema_name".into(), Value::Utf8(table.schema.clone())),
-            ("table_name".into(), Value::Utf8(table.table.clone())),
-            ("columns".into(), Value::list(ranked.columns.iter().cloned().map(Value::Utf8).collect())),
-            ("version".into(), Value::I64(i64::try_from(declaration.position).unwrap_or(i64::MAX))),
-        ]);
-        let kind = match &ranked.kind {
-            RankedIndexKind::Search { analyzer, history } => {
-                row.insert("analyzer".into(), Value::Utf8(analyzer.clone()));
-                row.insert("history".into(), Value::Bool(*history));
-                buffer.put(search_indexes(), row.clone(), Interval::ALL)?;
-                "search"
-            }
-            RankedIndexKind::Spatial => "spatial",
-            RankedIndexKind::Ivf { dimensions, recall_bits } => {
-                row.insert("method".into(), Value::Utf8("ivf".into()));
-                row.insert("dimensions".into(), Value::I64(i64::from(*dimensions)));
-                row.insert("recall".into(), Value::F64(f64::from_bits(*recall_bits)));
-                buffer.put(vector_indexes(), vector_row(table, name, &ranked.columns, *dimensions, *recall_bits, declaration.position), Interval::ALL)?;
-                "vector"
-            }
-        };
-        row.insert("kind".into(), Value::Utf8(kind.into()));
-        row.insert("serving_mode".into(), Value::Utf8("exact-sql".into()));
-        // Search artefacts are built after the declaration lands; serving reports readiness.
-        row.insert("artefacts_ready".into(), Value::Bool(false));
-        row.insert("approximate".into(), Value::Bool(false));
-        buffer.put(ranked_indexes(), row, Interval::ALL)?;
-    }
-    for (name, declaration) in &previous.ranked_indexes {
-        if definition.ranked_indexes.contains_key(name) { continue; }
-        remove(buffer, ranked_indexes(), name.clone())?;
-        match declaration.definition.kind {
-            RankedIndexKind::Search { .. } => remove(buffer, search_indexes(), name.clone())?,
-            RankedIndexKind::Ivf { .. } => remove(buffer, vector_indexes(), name.clone())?,
-            RankedIndexKind::Spatial => {}
+    let mut ensure_declared = |buffer: &mut TransactionBuffer<Snapshot>| -> Result<()> {
+        if !*declared {
+            declare_count_constraints(buffer)?;
+            *declared = true;
         }
-    }
-
+        Ok(())
+    };
     for (name, range) in &definition.constraints {
         if previous.constraints.get(name) == Some(range) { continue; }
+        ensure_declared(buffer)?;
         buffer.put(count_constraints(), range_row(table, name, range), Interval::ALL)?;
     }
     for (name, rule) in &definition.grouped_constraints {
         if previous.grouped_constraints.get(name) == Some(rule) { continue; }
+        ensure_declared(buffer)?;
         buffer.put(count_constraints(), grouped_row(table, name, rule), Interval::ALL)?;
     }
     for name in previous.constraints.keys().chain(previous.grouped_constraints.keys()) {
         if !definition.constraints.contains_key(name) && !definition.grouped_constraints.contains_key(name) {
+            ensure_declared(buffer)?;
             remove(buffer, count_constraints(), constraint_id(table, name))?;
         }
     }
     Ok(())
-}
-
-/// A vector index's row as the SQL catalog shows it; a writer's vector index has no partition columns.
-fn vector_row(table: &TableRef, name: &str, columns: &[String], dimensions: u32, recall_bits: u64, position: u64) -> StructFields<Value> {
-    StructFields::from([
-        ("_id".into(), Value::Utf8(name.into())),
-        ("schema_name".into(), Value::Utf8(table.schema.clone())),
-        ("table_name".into(), Value::Utf8(table.table.clone())),
-        ("column_name".into(), Value::Utf8(columns.first().cloned().unwrap_or_default())),
-        ("partition_columns".into(), Value::list(Vec::new())),
-        ("dimensions".into(), Value::I64(i64::from(dimensions))),
-        ("method".into(), Value::Utf8("ivf".into())),
-        ("recall".into(), Value::F64(f64::from_bits(recall_bits))),
-        ("version".into(), Value::I64(i64::try_from(position).unwrap_or(i64::MAX))),
-    ])
 }
 
 fn constraint_id(table: &TableRef, name: &str) -> String {

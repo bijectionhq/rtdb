@@ -43,25 +43,6 @@ impl IndexDefinition {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RankedIndexKind {
-    Search { analyzer: String, history: bool },
-    Spatial,
-    Ivf { dimensions: u32, recall_bits: u64 },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RankedIndexDefinition {
-    pub columns: Vec<String>,
-    pub kind: RankedIndexKind,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RankedIndexDeclaration {
-    pub definition: RankedIndexDefinition,
-    pub position: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CountRange {
     pub table: TableRef,
     pub index: String,
@@ -121,7 +102,7 @@ pub struct BranchTable {
     pub schema: TableSchema,
     pub indexes: BTreeMap<String, IndexDefinition>,
     #[serde(default)]
-    pub ranked_indexes: BTreeMap<String, RankedIndexDeclaration>,
+    pub side_indexes: BTreeMap<String, rtdb_format::derived::IndexDeclaration>,
     pub ttl_micros: Option<u64>,
     pub constraints: BTreeMap<String, CountRange>,
     #[serde(default)]
@@ -844,7 +825,7 @@ impl FoldMeta {
     /// Whether the live definition of `table` at the head declares an index an accelerator answers from: an ordered
     /// index, or a ranked one (search, spatial or vector).
     pub fn declares_accelerators(&self, table: &TableRef) -> bool {
-        self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.ranked_indexes.is_empty())
+        self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.side_indexes.is_empty())
     }
 
     pub fn ancestors(&self) -> &[Ancestor] { self.head.index.lineage.ancestors() }

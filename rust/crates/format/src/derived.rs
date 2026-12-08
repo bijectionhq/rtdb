@@ -263,6 +263,16 @@ pub struct IndexDeclaration {
 impl IndexDeclaration {
     pub fn key(&self) -> (&TableRef, &str) { (&self.table, self.name.as_str()) }
 
+    /// Whether two declarations describe the same index definition, ignoring their declaring transaction generation.
+    pub fn same_definition(&self, other: &Self) -> bool {
+        self.table == other.table
+            && self.name == other.name
+            && self.kind == other.kind
+            && self.columns == other.columns
+            && self.partition_columns == other.partition_columns
+            && self.spec == other.spec
+    }
+
     pub fn validate_name(name: &str) -> Result<()> {
         if name.is_empty() || name.len() > 256 || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')) {
             return Err(Anomaly::incorrect("rtdb.index/invalid-name", format!("Invalid index name: {name}")));

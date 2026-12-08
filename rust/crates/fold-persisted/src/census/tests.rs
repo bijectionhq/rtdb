@@ -341,7 +341,8 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
 
 #[test]
 fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reindex() -> Result<()> {
-    use crate::meta::{BranchTable, IndexDefinition, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
+    use crate::meta::{BranchTable, IndexDefinition};
+    use rtdb_format::derived::{IndexDeclaration, KindId};
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_value::{id::{EntityId, TableRef}, position::TxId, time::EventPosition};
 
@@ -365,12 +366,14 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
     definition.indexes.insert("by_missing".into(), IndexDefinition {
         name: "by_missing".into(), column: "tag".into(), additional_columns: vec!["absent".into()],
     });
-    definition.ranked_indexes.insert("body_search".into(), RankedIndexDeclaration {
-        definition: RankedIndexDefinition {
-            columns: vec!["body".into(), "absent".into()],
-            kind: RankedIndexKind::Search { analyzer: "simple".into(), history: false },
-        },
-        position: 1,
+    definition.side_indexes.insert("body_search".into(), IndexDeclaration {
+        table: table.clone(),
+        name: "body_search".into(),
+        kind: KindId::literal("search"),
+        columns: vec!["body".into(), "absent".into()],
+        partition_columns: Vec::new(),
+        generation: 1,
+        spec: vec![1, 0, 0],
     });
 
     let key_bytes = stored(b"d/1").len() as u64 + 1;

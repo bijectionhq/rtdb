@@ -81,7 +81,13 @@ pub enum Cell { Value(Value), TxTime, TxBasis }
 pub enum Declaration {
     Schema(StructFields<LogicalType>),
     Index { name: String, column: String, additional_columns: Vec<String> },
-    RankedIndex { name: String, columns: Vec<String>, kind: RankedIndexKind },
+    SideIndex {
+        name: String,
+        kind: rtdb_format::derived::KindId,
+        columns: Vec<String>,
+        partition_columns: Vec<String>,
+        spec: Vec<u8>,
+    },
     Ttl(Option<u64>),
     Constraint { name: String, range: Option<CountRange> },
     GroupedConstraint { name: String, rule: GroupedCount },
@@ -97,12 +103,6 @@ pub enum Declaration {
 pub enum HistoryAccess {
     Current,
     Archive,
-}
-
-pub enum RankedIndexKind {
-    Search { analyzer: String, history: bool },
-    Spatial,
-    Ivf { dimensions: u32, recall_bits: u64 },
 }
 
 pub struct GroupedCount {

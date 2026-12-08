@@ -242,6 +242,9 @@ pub struct SideIndexPlugin {
 #[derive(Clone, Default)]
 pub struct SideIndexes {
     plugins: Arc<BTreeMap<KindId, SideIndexPlugin>>,
+    /// Spec codecs kept even when scan acceleration for a kind is switched off, so DDL validation
+    /// and `xt.indexes` rendering remain available.
+    specs: Arc<BTreeMap<KindId, Arc<dyn IndexSpec>>>,
 }
 
 impl SideIndexes {
@@ -249,6 +252,7 @@ impl SideIndexes {
 
     pub fn new(plugins: impl IntoIterator<Item = SideIndexPlugin>) -> Result<Self> {
         let mut by_kind = BTreeMap::new();
+        let mut specs = BTreeMap::new();
         for plugin in plugins {
             let id = plugin.descriptor.id.clone();
             if id == ENTITY_HISTORY_DESCRIPTOR.id {
@@ -267,6 +271,7 @@ impl SideIndexes {
                     format!("All ports of plug-in {id} must report the same kind identity"),
                 ));
             }
+            specs.insert(id.clone(), Arc::clone(&plugin.spec));
             if by_kind.insert(id.clone(), plugin).is_some() {
                 return Err(Anomaly::incorrect(
                     "rtdb.side-index/duplicate-kind",
@@ -274,20 +279,35 @@ impl SideIndexes {
                 ));
             }
         }
-        Ok(Self { plugins: Arc::new(by_kind) })
+        Ok(Self { plugins: Arc::new(by_kind), specs: Arc::new(specs) })
     }
 
     pub fn is_empty(&self) -> bool { self.plugins.is_empty() }
 
-    /// This registry with only the plug-ins whose kind `keep` admits, as a host that switches some kinds off reads.
+    /// This registry with only the plug-ins whose kind `keep` admits active for scan claims and
+    /// reads, while keeping all spec codecs for DDL validation and `xt.indexes` rendering.
     pub fn retaining(&self, keep: impl Fn(&KindId) -> bool) -> Self {
-        Self { plugins: Arc::new(self.plugins.iter().filter(|(kind, _)| keep(kind)).map(|(kind, plugin)| (kind.clone(), plugin.clone())).collect()) }
+        Self {
+            plugins: Arc::new(
+                self.plugins
+                    .iter()
+                    .filter(|(kind, _)| keep(kind))
+                    .map(|(kind, plugin)| (kind.clone(), plugin.clone()))
+                    .collect(),
+            ),
+            specs: Arc::clone(&self.specs),
+        }
+    }
+
+    /// This registry with scan claims and readers switched off, keeping spec codecs intact.
+    pub fn without_acceleration(&self) -> Self {
+        self.retaining(|_| false)
     }
 
     pub fn get(&self, kind: &KindId) -> Option<&SideIndexPlugin> { self.plugins.get(kind) }
 
     pub fn spec(&self, kind: &KindId) -> Option<&dyn IndexSpec> {
-        self.plugins.get(kind).map(|plugin| plugin.spec.as_ref())
+        self.specs.get(kind).map(|spec| spec.as_ref())
     }
 
     pub fn reader(&self, kind: &KindId) -> Option<&dyn IndexReader> {

@@ -6,8 +6,8 @@ mod state;
 
 pub use rows::{IndexBatch, LiveRelation, LiveRowLineage, LiveRowProof, RowSource};
 pub use state::{
-    BlockPages, DEFINITION_ORDINAL, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows,
-    StagedWrite, TableWrite, document_type_bytes, holds_definitions, identical_types,
+    BlockPages, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows,
+    StagedWrite, TableWrite, document_type_bytes, identical_types,
 };
 
 pub use transaction::{TransactionBase, TransactionBuffer, row_iid};

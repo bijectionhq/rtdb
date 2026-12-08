@@ -452,51 +452,39 @@ mod tests {
     }
 
     #[test]
-    fn definitions_resolved_concurrently_take_distinct_ordinals_in_commit_order() {
+    fn staged_index_declarations_apply_and_drop_on_the_table_catalog() {
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, value::Value};
+        use rtdb_format::derived::{IndexDeclaration, KindId};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
-        let definitions = TableRef::new("xt", "search_indexes");
-        let row = |name: &str, version: i64| StructFields::from([
-            ("_id".into(), Value::Utf8(name.into())), ("version".into(), Value::I64(version)),
-        ]);
-        let key = |name: &str, version: i64| crate::catalog::DefinitionKey { scope: "xt".into(), id: name.into(), version };
+        let table = TableRef::new("public", "docs");
+        let decl = |name: &str, generation: u64| IndexDeclaration {
+            table: table.clone(),
+            name: name.into(),
+            kind: KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: Vec::new(),
+            generation,
+            spec: vec![1, 0, 0],
+        };
         let mut staged: Vec<Arc<crate::live::StagedWrite>> = Vec::new();
-        for (id, change) in [(0, Some("body")), (1, Some("title")), (2, None), (3, Some("body"))] {
+        for (id, change) in [(0, Some(decl("body", 1))), (1, Some(decl("title", 2))), (2, None), (3, Some(decl("body", 4)))] {
             let base = state.resolving_snapshot(&staged).unwrap();
-            let mut tx = crate::live::TransactionBuffer::new(base, TransactionKey { tx_id: TxId(id), system_time: Timestamp(10 + id) },
-                MemoryBudget::new(1 << 24)).unwrap();
+            let mut tx = crate::live::TransactionBuffer::new(
+                base,
+                TransactionKey { tx_id: TxId(id), system_time: Timestamp(10 + id) },
+                MemoryBudget::new(1 << 24),
+            ).unwrap();
             match change {
-                Some(name) => tx.put(definitions.clone(), row(name, id), Interval::ALL).unwrap(),
-                None => tx.delete(definitions.clone(), &EntityId::String("body".into()), Interval::ALL).unwrap(),
+                Some(declaration) => tx.declare_index(declaration).unwrap(),
+                None => tx.drop_index(table.clone(), "body".into()),
             }
             staged.push(Arc::new(tx.stage().unwrap()));
         }
         for write in &staged { state.apply(write).unwrap(); }
         let catalog = state.value().snapshot().table_catalog().clone();
-        let ordinal = |name, version| catalog.definition_ordinal(&key(name, version)).unwrap();
-        let given = [ordinal("body", 0), ordinal("title", 1), ordinal("body", 3)];
-        assert!(given.windows(2).all(|pair| pair[0] < pair[1]), "writes resolved against one base take ordinals in commit order: {given:?}");
-        assert!(catalog.next_oid().unwrap() > given[2]);
-        assert!(catalog.entries().all(|entry| !given.contains(&entry.oid)), "no table takes a definition's ordinal");
-        assert_eq!(catalog.definition_of(given[2]), Some(&key("body", 3)), "the recreated index takes a fresh ordinal");
-    }
-
-    #[test]
-    fn a_definition_row_that_sets_its_own_ordinal_is_refused() {
-        use rtdb_budget::memory::MemoryBudget;
-        use rtdb_value::{error::AnomalyCategory, time::Interval, ordered::StructFields, value::Value};
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
-        let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) };
-        for table in [TableRef::new("xt", "search_indexes"), TableRef::new("xt", "vector_indexes")] {
-            let mut tx = crate::live::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
-            tx.put(table, StructFields::from([
-                ("_id".into(), Value::Utf8("body".into())), ("version".into(), Value::I64(0)),
-                (crate::live::DEFINITION_ORDINAL.into(), Value::I64(16_384)),
-            ]), Interval::ALL).unwrap();
-            let refused = tx.stage().unwrap_err();
-            assert_eq!((refused.code.as_str(), refused.category()), ("rtdb.index/definition-ordinal", AnomalyCategory::Incorrect), "{refused:?}");
-        }
+        assert_eq!(catalog.index_declaration(&table, "body").map(|d| d.generation), Some(4));
+        assert_eq!(catalog.index_declaration(&table, "title").map(|d| d.generation), Some(2));
+        assert_eq!(catalog.table_index_declarations(&table).count(), 2);
     }
 
     #[test]

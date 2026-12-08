@@ -158,7 +158,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     }
     let ranked_index = crate::transaction_api::RANKED_INDEX_DECLARATIONS;
     if !features.contains(&ranked_index) && request.ops.iter().chain(&request.otherwise)
-        .any(|op| matches!(op, Op::Declare { change: Declaration::RankedIndex { .. }, .. }))
+        .any(|op| matches!(op, Op::Declare { change: Declaration::SideIndex(_), .. }))
     {
         return Err(feature_required(ranked_index));
     }

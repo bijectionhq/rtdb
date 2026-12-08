@@ -134,7 +134,13 @@ impl NativeSessionService {
         };
         let database = self.wire_attachment(call, right).await?;
         let admitted = self.admit_attached(call, &database, right)?;
-        let request = transact::request(request, call.memory())?;
+        let request = transact::request(
+            request,
+            call.memory(),
+            &|kind, table, name, columns, partition_columns, options| {
+                database.validate_index_spec(kind, table, name, columns, partition_columns, options)
+            },
+        )?;
         let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(error::anomaly)?;
         let receipt = admitted.transact(transaction).await.map_err(error::anomaly)?;
         Ok(transact::receipt(receipt).encode_to_vec())

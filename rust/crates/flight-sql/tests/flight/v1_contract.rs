@@ -1709,8 +1709,8 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ops: vec![declare_index("events_by_partition", &["partition_key", "sequence_no"])],
         ..Default::default()
     }).await.unwrap();
-    let mut read = input("SELECT COUNT(*) FROM xt.ordered_indexes WHERE _id = 'events_by_partition' \
-        AND schema_name = 'public' AND table_name = 'events' AND columns = ARRAY['partition_key', 'sequence_no']");
+    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE name = 'events_by_partition' \
+        AND table = 'public.events' AND kind = 'ordered-index' AND columns = ARRAY['partition_key', 'sequence_no']");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.clone().map(Selection::AtLeast) });
     let (rows, trailer) = query(&mut client, read).await;
     assert_eq!(ints(&rows), [1]);
@@ -1731,7 +1731,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ranked_index("events_text", IndexKind::Search, &["body"], Some(Options::Search(v1::SearchIndexOptions {
             analyzer: "english_stop".into(), history: true,
         }))),
-        ranked_index("events_places", IndexKind::Spatial, &["geometry", "partition_key"], None),
+        ranked_index("events_places", IndexKind::Spatial, &["geometry"], None),
         ranked_index("events_vectors", IndexKind::Vector, &["embedding"], Some(Options::Vector(v1::VectorIndexOptions {
             method: "ivf".into(), dimensions: 2, recall: 0.9,
         }))),
@@ -1741,11 +1741,10 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ..Default::default()
     }).await.unwrap();
     assert!(matches!(ranked.outcome, Some(v1::receipt::Outcome::Then(()))));
-    let mut read = input("SELECT COUNT(*) FROM xt.ranked_indexes WHERE table_name = 'events'
-        AND serving_mode = 'exact-sql' AND NOT artefacts_ready AND NOT approximate AND (
-        (kind = 'search' AND analyzer = 'english_stop' AND history)
-        OR (kind = 'spatial' AND columns = ARRAY['geometry', 'partition_key'])
-        OR (kind = 'vector' AND method = 'ivf' AND dimensions = 2 AND recall > 0.8))");
+    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE table = 'public.events' AND (
+        (name = 'events_text' AND kind = 'search' AND columns = ARRAY['body'])
+        OR (name = 'events_places' AND kind = 'spatial' AND columns = ARRAY['geometry'])
+        OR (name = 'events_vectors' AND kind = 'vector' AND columns = ARRAY['embedding']))");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: ranked.basis.map(Selection::Exactly) });
     read.track = true;
     read.require_clear_rank_input = true;
@@ -1759,7 +1758,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ops: vec![declare_index("events_by_sequence", &["sequence_no", "partition_key"])],
         ..Default::default()
     }).await.unwrap();
-    let mut read = input("SELECT COUNT(*) FROM xt.ordered_indexes WHERE table_name = 'events'");
+    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE table = 'public.events' AND kind = 'ordered-index'");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: second.basis.map(Selection::AtLeast) });
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [2]);
     read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.map(Selection::Exactly) });
