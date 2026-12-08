@@ -4,10 +4,6 @@ use std::{collections::BTreeMap, fmt, time::Duration};
 
 pub type Result<T> = std::result::Result<T, Anomaly>;
 
-/// The prefix of every overload error code (`rtdb/overloaded-<dimension>`, Logkeeper endgame SPEC §11.1).
-/// Each admitting owner defines and emits its own overload dimension.
-pub const OVERLOADED_PREFIX: &str = "rtdb/overloaded-";
-
 /// The code of the refusal that says the named database or database id no longer exists here: the caller
 /// re-resolves the name (Logkeeper endgame SPEC §9.2 `Gone`).
 pub const GONE: &str = "rtdb/gone";
@@ -174,7 +170,7 @@ pub enum ConflictKind {
 #[serde(rename_all = "kebab-case")]
 pub enum BusyKind {
     Busy,
-    Overloaded,
+    Overloaded(Overload),
     ResourceExhausted,
     BasisAhead,
     ErasurePending,
@@ -222,6 +218,45 @@ impl RouteRefusal {
             Self::NotHere { .. } => NOT_HELD,
             Self::WriterClosing => "rtdb.session/writer-closing",
             Self::NoWriter => "rtdb/no-writer",
+        }
+    }
+}
+
+/// The dimension of the one overload class (Logkeeper endgame SPEC §11.1): which admission limit refused.
+/// Each admitting owner raises its own dimension; the dimension, not the code text, names it to every reader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Overload {
+    AwakeState,
+    WakesInFlight,
+    Forks,
+    Connections,
+    ShareStreams,
+    ShareBytes,
+    UnpublishedBytes,
+    CompactionBacklog,
+    IoLane,
+    Erase,
+    Pins,
+    WatchSessionBytes,
+}
+
+impl Overload {
+    /// The dimension's error code, `rtdb/overloaded-<dimension>`.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::AwakeState => "rtdb/overloaded-awake-state",
+            Self::WakesInFlight => "rtdb/overloaded-wakes-in-flight",
+            Self::Forks => "rtdb/overloaded-forks",
+            Self::Connections => "rtdb/overloaded-connections",
+            Self::ShareStreams => "rtdb/overloaded-share-streams",
+            Self::ShareBytes => "rtdb/overloaded-share-bytes",
+            Self::UnpublishedBytes => "rtdb/overloaded-unpublished-bytes",
+            Self::CompactionBacklog => "rtdb/overloaded-compaction-backlog",
+            Self::IoLane => "rtdb/overloaded-io-lane",
+            Self::Erase => "rtdb/overloaded-erase",
+            Self::Pins => "rtdb/overloaded-pins",
+            Self::WatchSessionBytes => "rtdb/overloaded-watch-session-bytes",
         }
     }
 }
@@ -291,7 +326,7 @@ impl Kind {
                 | ConflictKind::HeadMoved
                 | ConflictKind::CutUndone,
             ) => Retry::Never,
-            Self::Busy(BusyKind::Overloaded) => Retry::Now,
+            Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
             Self::Busy(BusyKind::Busy | BusyKind::ResourceExhausted | BusyKind::BasisAhead | BusyKind::ErasurePending) => {
                 Retry::Later
             }
@@ -400,6 +435,11 @@ impl Anomaly {
         Self::of_kind(Kind::Route(route), code, Some(message.into()))
     }
 
+    /// Constructs an overload refusal: its kind carries the dimension and its code is the dimension's code.
+    pub fn overloaded(dimension: Overload, message: impl Into<String>) -> Self {
+        Self::of_kind(Kind::Busy(BusyKind::Overloaded(dimension)), dimension.code(), Some(message.into()))
+    }
+
     fn of_kind(kind: Kind, code: impl Into<String>, message: Option<String>) -> Self {
         Self { kind, code: code.into(), message, context: BTreeMap::new(), diagnostics: Diagnostics::default() }
     }
@@ -498,11 +538,16 @@ impl Anomaly {
         matches!(self.kind, Kind::Route(RouteRefusal::Gone { .. }))
     }
 
-    /// An overload refusal. Producers still built through `Anomaly::new(AnomalyCategory::Busy, ..)` are
-    /// recognised by their `rtdb/overloaded-<dimension>` code until each declares a `Busy::Overloaded` `Code`.
+    /// The overload dimension that refused this call, if it is an overload refusal.
+    pub fn overload(&self) -> Option<Overload> {
+        match self.kind {
+            Kind::Busy(BusyKind::Overloaded(dimension)) => Some(dimension),
+            _ => None,
+        }
+    }
+
     pub fn is_overloaded(&self) -> bool {
-        matches!(self.kind, Kind::Busy(BusyKind::Overloaded))
-            || (self.category() == AnomalyCategory::Busy && self.code.starts_with(OVERLOADED_PREFIX))
+        self.overload().is_some()
     }
 
     pub fn with_context(mut self, key: impl Into<String>, value: Value) -> Self {
@@ -656,11 +701,11 @@ mod tests {
 
     #[test]
     fn overload_and_gone_predicates_read_the_kind() {
-        let overloaded = Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-unpublished-bytes", "full");
-        assert!(overloaded.is_overloaded());
-        assert!(Anomaly::new(AnomalyCategory::Busy, "rtdb/other", "").with_kind(Kind::Busy(BusyKind::Overloaded)).is_overloaded());
+        let overloaded = Anomaly::overloaded(Overload::UnpublishedBytes, "full");
+        assert_eq!((overloaded.overload(), overloaded.code.as_str()), (Some(Overload::UnpublishedBytes), "rtdb/overloaded-unpublished-bytes"));
+        assert_eq!(overloaded.retry(), Retry::Now);
         assert!(!Anomaly::fault("rtdb/overloaded-unpublished-bytes", "").is_overloaded());
-        assert!(!Anomaly::new(AnomalyCategory::Busy, "rtdb/other", "").is_overloaded());
+        assert!(!Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-unpublished-bytes", "").is_overloaded());
         let gone = Anomaly::gone("ended");
         assert!(gone.is_gone());
         assert_eq!(gone.code, "rtdb/gone");

@@ -6,11 +6,12 @@ use prost::Message;
 use rtdb_value::error::{
     Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind,
     InterruptedKind, Kind, LimitKind as NativeLimit, NotFoundKind, OutcomeEffect as NativeEffect,
-    RouteRefusal as NativeRoute, UnavailableKind,
+    Overload, RouteRefusal as NativeRoute, UnavailableKind,
 };
 
 use crate::error::v1::{
     Error, ErrorDiagnostics, ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect,
+    OverloadDimension as WireOverload,
     RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
 };
 
@@ -56,7 +57,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::HeadMoved) => ErrorKind::ConflictHeadMoved,
         Kind::Conflict(ConflictKind::CutUndone) => ErrorKind::ConflictCutUndone,
         Kind::Busy(BusyKind::Busy) => ErrorKind::Busy,
-        Kind::Busy(BusyKind::Overloaded) => ErrorKind::BusyOverloaded,
+        Kind::Busy(BusyKind::Overloaded(_)) => ErrorKind::BusyOverloaded,
         Kind::Busy(BusyKind::ResourceExhausted) => ErrorKind::BusyResourceExhausted,
         Kind::Busy(BusyKind::BasisAhead) => ErrorKind::BusyBasisAhead,
         Kind::Busy(BusyKind::ErasurePending) => ErrorKind::BusyErasurePending,
@@ -147,6 +148,41 @@ fn proto_duration(delay: Duration) -> prost_types::Duration {
     }
 }
 
+fn wire_overload(dimension: Overload) -> WireOverload {
+    match dimension {
+        Overload::AwakeState => WireOverload::AwakeState,
+        Overload::WakesInFlight => WireOverload::WakesInFlight,
+        Overload::Forks => WireOverload::Forks,
+        Overload::Connections => WireOverload::Connections,
+        Overload::ShareStreams => WireOverload::ShareStreams,
+        Overload::ShareBytes => WireOverload::ShareBytes,
+        Overload::UnpublishedBytes => WireOverload::UnpublishedBytes,
+        Overload::CompactionBacklog => WireOverload::CompactionBacklog,
+        Overload::IoLane => WireOverload::IoLane,
+        Overload::Erase => WireOverload::Erase,
+        Overload::Pins => WireOverload::Pins,
+        Overload::WatchSessionBytes => WireOverload::WatchSessionBytes,
+    }
+}
+
+fn native_overload(dimension: WireOverload) -> Option<Overload> {
+    Some(match dimension {
+        WireOverload::Unspecified => return None,
+        WireOverload::AwakeState => Overload::AwakeState,
+        WireOverload::WakesInFlight => Overload::WakesInFlight,
+        WireOverload::Forks => Overload::Forks,
+        WireOverload::Connections => Overload::Connections,
+        WireOverload::ShareStreams => Overload::ShareStreams,
+        WireOverload::ShareBytes => Overload::ShareBytes,
+        WireOverload::UnpublishedBytes => Overload::UnpublishedBytes,
+        WireOverload::CompactionBacklog => Overload::CompactionBacklog,
+        WireOverload::IoLane => Overload::IoLane,
+        WireOverload::Erase => Overload::Erase,
+        WireOverload::Pins => Overload::Pins,
+        WireOverload::WatchSessionBytes => Overload::WatchSessionBytes,
+    })
+}
+
 fn native_duration(delay: &prost_types::Duration) -> Option<Duration> {
     if delay.seconds < 0 || delay.nanos < 0 || delay.nanos >= 1_000_000_000 {
         return None;
@@ -173,6 +209,7 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
             .get("feature")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned),
+        overload: native.overload().map(|dimension| wire_overload(dimension) as i32),
     }
 }
 
@@ -229,7 +266,12 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictHeadMoved => Kind::Conflict(ConflictKind::HeadMoved),
         ErrorKind::ConflictCutUndone => Kind::Conflict(ConflictKind::CutUndone),
         ErrorKind::Busy => Kind::Busy(BusyKind::Busy),
-        ErrorKind::BusyOverloaded => Kind::Busy(BusyKind::Overloaded),
+        // An overload names its dimension; one without a known dimension is a plain, later-retried Busy.
+        ErrorKind::BusyOverloaded => wire
+            .overload
+            .and_then(|raw| WireOverload::try_from(raw).ok())
+            .and_then(native_overload)
+            .map_or(Kind::Busy(BusyKind::Busy), |dimension| Kind::Busy(BusyKind::Overloaded(dimension))),
         ErrorKind::BusyResourceExhausted => Kind::Busy(BusyKind::ResourceExhausted),
         ErrorKind::BusyBasisAhead => Kind::Busy(BusyKind::BasisAhead),
         ErrorKind::BusyErasurePending => Kind::Busy(BusyKind::ErasurePending),
@@ -345,6 +387,7 @@ mod tests {
                 "name rebound",
             ),
             Anomaly::route(NativeRoute::WriterClosing, "writer closing"),
+            Anomaly::overloaded(Overload::Pins, "the database's holds are full"),
         ];
 
         for expected in cases {
@@ -356,5 +399,13 @@ mod tests {
             assert_eq!(actual.retry_after(), expected.retry_after());
             assert_eq!(actual.limit(), expected.limit());
         }
+    }
+
+    #[test]
+    fn an_overload_without_a_known_dimension_decodes_as_plain_busy() {
+        let mut wire = encode_anomaly(&Anomaly::overloaded(Overload::Erase, "erase queue full"));
+        assert_eq!(wire.overload, Some(WireOverload::Erase as i32));
+        wire.overload = None;
+        assert_eq!(decode_anomaly(&wire).kind, Kind::Busy(BusyKind::Busy));
     }
 }

@@ -61,7 +61,7 @@ pub async fn refuse_over_capacity<W: AsyncWrite + Unpin>(
     let error = Anomaly::from_code(
         rtdb_value::error::Code::new(
             "rtdb.pgwire/too-many-connections",
-            rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded),
+            rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded(rtdb_value::error::Overload::Connections)),
         ),
         "Too many client connections",
     );

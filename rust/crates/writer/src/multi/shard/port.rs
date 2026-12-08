@@ -71,7 +71,7 @@ pub fn is_stale(error: &Anomaly) -> bool { error.code == SHARD_STALE }
 /// keepers' witness shows late at its append. Any other failure of a submission leaves its outcome unknown.
 pub fn is_definite(error: &Anomaly) -> bool {
     is_stale(error)
-        || error.code == rtdb_fold_persisted::catalog::OVERLOADED_UNPUBLISHED_BYTES
+        || error.overload() == Some(rtdb_value::error::Overload::UnpublishedBytes)
         || error.code == SHARD_LATE
         || error.code == SHARD_BATCH_TOO_LARGE
         || error.code == SHARD_HOME_ONLY_ANCHOR_ELSEWHERE

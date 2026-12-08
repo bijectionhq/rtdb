@@ -67,7 +67,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         },
         Kind::Busy(leaf) => match leaf {
             BusyKind::ErasurePending => SqlState("40001"),
-            BusyKind::Busy | BusyKind::Overloaded | BusyKind::ResourceExhausted | BusyKind::BasisAhead => {
+            BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted | BusyKind::BasisAhead => {
                 SqlState("XX000")
             }
         },
@@ -102,7 +102,7 @@ pub const fn is_uncaught(kind: &Kind) -> bool {
                     | UnavailableKind::PeerIo
                     | UnavailableKind::TerminalUnsealed
             )
-            | Kind::Busy(BusyKind::Busy | BusyKind::Overloaded | BusyKind::ResourceExhausted | BusyKind::BasisAhead)
+            | Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted | BusyKind::BasisAhead)
             | Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::MissingObject)
     )
 }

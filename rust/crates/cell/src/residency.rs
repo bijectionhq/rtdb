@@ -15,7 +15,7 @@ use std::sync::{
 
 use parking_lot::Mutex;
 use rtdb_store::register::Db;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Overload, Result};
 use rtdb_writer::SeatGrant;
 
 use crate::database_handle::DatabaseHandle;
@@ -35,10 +35,10 @@ impl ResidencyOverload {
         }
     }
 
-    pub const fn code(self) -> &'static str {
+    pub const fn overload(self) -> Overload {
         match self {
-            Self::AwakeState => "rtdb/overloaded-awake-state",
-            Self::WakesInFlight => "rtdb/overloaded-wakes-in-flight",
+            Self::AwakeState => Overload::AwakeState,
+            Self::WakesInFlight => Overload::WakesInFlight,
         }
     }
 
@@ -50,7 +50,7 @@ impl ResidencyOverload {
     }
 
     pub fn into_anomaly_with(self, message: impl Into<String>) -> Anomaly {
-        Anomaly::new(AnomalyCategory::Busy, self.code(), message)
+        Anomaly::overloaded(self.overload(), message)
     }
 }
 

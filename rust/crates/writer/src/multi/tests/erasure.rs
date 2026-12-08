@@ -12,10 +12,10 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
     writer.apply_transaction(&erase(3, 1)).await.unwrap();
     writer.options.erase_ledger_bytes = rtdb_fold_persisted::ledger::erase_ledger::SUBJECT_BYTES;
     let error = writer.apply_transaction(&erase(4, 2)).await.unwrap_err();
-    assert_eq!((error.category(), error.code.as_str()), (rtdb_value::error::AnomalyCategory::Busy, rtdb_fold_persisted::ledger::erase_ledger::OVERLOADED_ERASE),
+    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase),
         "two erased iids cost more than the bytes of one");
     let error = writer.erasure_work().refresh_ledgers().await.unwrap_err();
-    assert_eq!(error.code.as_str(), rtdb_fold_persisted::ledger::erase_ledger::OVERLOADED_ERASE, "and each refresh refuses alike");
+    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase), "and each refresh refuses alike");
     writer.options.erase_ledger_bytes = 2 * rtdb_fold_persisted::ledger::erase_ledger::SUBJECT_BYTES;
     writer.erasure_work().refresh_ledgers().await.expect("two erased iids fit the bytes of two");
 }

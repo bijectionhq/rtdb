@@ -232,7 +232,7 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
     let anomaly = Anomaly::from_code(
         rtdb_value::error::Code::new(
             "rtdb.ffi/test-error",
-            rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded),
+            rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded(rtdb_value::error::Overload::Connections)),
         ),
         "échec",
     )
@@ -251,7 +251,7 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
     }).unwrap();
     assert_eq!(decoded.code, "rtdb.ffi/test-error");
     assert_eq!(decoded.message.as_deref(), Some("échec"));
-    assert_eq!(decoded.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded));
+    assert_eq!(decoded.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded(rtdb_value::error::Overload::Connections)));
     assert_eq!(decoded.retry_after(), Some(std::time::Duration::from_millis(250)));
     handles::release(retained).unwrap();
 

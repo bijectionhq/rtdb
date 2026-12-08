@@ -79,6 +79,24 @@ enum ErrorKind {
   ERROR_KIND_ROUTE_NO_WRITER = 49;
 }
 
+// The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is
+// ERROR_KIND_BUSY_OVERLOADED. Numbering follows rtdb.data.v1 Refusal.OverloadDimension.
+enum OverloadDimension {
+  OVERLOAD_DIMENSION_UNSPECIFIED = 0;
+  OVERLOAD_DIMENSION_AWAKE_STATE = 1;
+  OVERLOAD_DIMENSION_WAKES_IN_FLIGHT = 2;
+  OVERLOAD_DIMENSION_FORKS = 3;
+  OVERLOAD_DIMENSION_CONNECTIONS = 4;
+  OVERLOAD_DIMENSION_SHARE_STREAMS = 5;
+  OVERLOAD_DIMENSION_SHARE_BYTES = 6;
+  OVERLOAD_DIMENSION_UNPUBLISHED_BYTES = 7;
+  OVERLOAD_DIMENSION_COMPACTION_BACKLOG = 8;
+  OVERLOAD_DIMENSION_IO_LANE = 9;
+  OVERLOAD_DIMENSION_ERASE = 10;
+  OVERLOAD_DIMENSION_PINS = 11;
+  OVERLOAD_DIMENSION_WATCH_SESSION_BYTES = 12;
+}
+
 // Structured payload carried only when Error.kind is a Route leaf.
 message RouteRefusal {
   oneof refusal {
@@ -104,4 +122,6 @@ message Error {
   ErrorDiagnostics diagnostics = 4;
   RouteRefusal route = 5;
   optional string feature = 6;
+  // Present exactly when kind is ERROR_KIND_BUSY_OVERLOADED.
+  optional OverloadDimension overload = 7;
 }

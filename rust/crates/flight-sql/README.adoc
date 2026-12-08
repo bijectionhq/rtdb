@@ -281,5 +281,5 @@ DeleteDeployment needs the deployment administration grant, even for a deploymen
 | `Never` | Definite refusal or client-requested cancellation (`Incorrect`, `Unsupported`, `NotFound`, `Forbidden`, `Fault`, `Interrupted::Cancelled`, `Route::Gone`); do not retry automatically.
 | `Later` | Re-run after your own backoff, waiting at least `diagnostics.retry_after` when present, within your budget; if waiting would cross the budget, do not start the wait (`Interrupted::DeadlineExceeded`, `Busy`, `Conflict::SerializationFailure`, `Unavailable`).
 | `ResolveFirst` | Outcome is unknown (`Interrupted::CompletionUnknown`): do not re-run blindly; re-run under a held `Client` key, read status by key (`TxStatus`), or reconcile by reading your own data.
-| `Now` | Another node may take this request now (`Busy::Overloaded`, `Unavailable::{Stopping, PeerIo, TerminalUnsealed}`, `Route::{NotHere, WriterClosing, NoWriter}`); try the next candidate immediately without reading `retry_after`.
+| `Now` | Another node may take this request now (`Busy::Overloaded(dimension)`, `Unavailable::{Stopping, PeerIo, TerminalUnsealed}`, `Route::{NotHere, WriterClosing, NoWriter}`); try the next candidate immediately without reading `retry_after`.
 |===

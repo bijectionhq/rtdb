@@ -17,7 +17,7 @@ pub use pages::{
     root_name, root_ref, shard_catalog_id, write_census_snapshot,
 };
 pub use pages::read::{DEFAULT_SKETCH_FETCHES, PageCache, reachable_index_pages, reachable_pages};
-pub use pressure::{Admission, Limits, OVERLOADED_UNPUBLISHED_BYTES, UnpublishedBudget, WritePressure, admit_bytes};
+pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest, PublicationView};
 pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat, TableRetirement};
 pub use registry::{

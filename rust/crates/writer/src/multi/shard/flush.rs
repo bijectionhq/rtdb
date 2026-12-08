@@ -18,7 +18,7 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::catalog::{OVERLOADED_UNPUBLISHED_BYTES, ShardRoot, WritePressure};
+use rtdb_fold_persisted::catalog::{ShardRoot, WritePressure};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}};
 
@@ -501,6 +501,7 @@ mod tests {
 
     const ONE: ShardId = ShardId(1);
     const TWO: ShardId = ShardId(2);
+    const UNPUBLISHED: rtdb_value::error::Overload = rtdb_value::error::Overload::UnpublishedBytes;
 
     #[test]
     fn trim_keeps_every_shard_s_replay_start_and_an_idle_shard_counts_as_the_tail() {
@@ -614,13 +615,13 @@ mod tests {
         assert!(ledger.admit(TWO).is_ok(), "150 bytes above the trim point is under 2U");
         assert!(ledger.admit_batch(TWO, 50, 1).is_ok(), "150 + 50 fits in 2U");
         let refused = ledger.admit_batch(TWO, 51, 1).unwrap_err();
-        assert_eq!(refused.code, OVERLOADED_UNPUBLISHED_BYTES, "150 + 51 does not fit: the batch's own bytes count");
+        assert_eq!(refused.overload(), Some(UNPUBLISHED), "150 + 51 does not fit: the batch's own bytes count");
         assert!(ledger.admit_batch(ONE, 100, 1).is_ok(), "the laggard's batch is admitted so its flush can land");
         let mut reserving = ledger.clone();
         assert!(reserving.reserve_batch(ONE, 100, 1).is_ok(), "the laggard's one unchecked batch of the round is reserved");
         assert!(reserving.admit_batch(ONE, 100, 1).is_err(), "and its next one is refused, not admitted unchecked");
         assert!(ledger.admit_batch(ShardId::HOME, 50, 1).is_ok(), "150 + 50 fits in 2U for home's data batch too");
-        assert_eq!(ledger.admit_batch(ShardId::HOME, 51, 1).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES,
+        assert_eq!(ledger.admit_batch(ShardId::HOME, 51, 1).unwrap_err().overload(), Some(UNPUBLISHED),
             "home's data batch that does not fit is refused like any shard's");
         assert!(ledger.above() + ledger.max_batch_bytes() <= 2 * 100 + 2 * ledger.max_batch_bytes(), "the bound is 2U and two batches");
 
@@ -646,7 +647,7 @@ mod tests {
         assert!(ledger.reserved_bytes() <= 2 * 100 + 2 * ledger.max_batch_bytes());
         assert_eq!(ledger.control_frame_bytes_max(1), ledger.max_batch_bytes(), "a small control frame is counted at a batch's size");
         assert_eq!(ledger.control_allowance_bytes(1), (CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES) * ledger.max_batch_bytes());
-        assert_eq!(ledger.reserve_batch(ShardId(3), 100, 1).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES);
+        assert_eq!(ledger.reserve_batch(ShardId(3), 100, 1).unwrap_err().overload(), Some(UNPUBLISHED));
     }
 
     /// The laggard lands one unchecked batch per round: its flush runs asynchronously, so while it is slow every
@@ -663,7 +664,7 @@ mod tests {
         assert_eq!(ledger.laggard(), Some(ONE));
         assert!(ledger.reserve_batch(ONE, 100, 1).is_ok(), "the laggard's first batch passes the fit check unchecked");
         let second = ledger.reserve_batch(ONE, 100, 1).unwrap_err();
-        assert_eq!(second.code, OVERLOADED_UNPUBLISHED_BYTES, "its second batch of the round is refused, retryably");
+        assert_eq!(second.overload(), Some(UNPUBLISHED), "its second batch of the round is refused, retryably");
         assert_eq!(ledger.reserved_bytes(), 100, "the refused batch reserved nothing");
         assert!(ledger.reserve_batch(ONE, 1, 1).is_err(), "a small one is refused too while the log is past 2U");
 
@@ -694,7 +695,7 @@ mod tests {
         ledger.rooted(ShardId::HOME, Lsn(2));
         ledger.appended(ONE, Lsn(3), 90);
         assert_eq!(ledger.laggard(), Some(ONE));
-        assert_eq!(ledger.reserve_batch(ShardId::HOME, 1, 1).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES,
+        assert_eq!(ledger.reserve_batch(ShardId::HOME, 1, 1).unwrap_err().overload(), Some(UNPUBLISHED),
             "past 2U a home data batch that is not the laggard's is refused");
     }
 
@@ -710,17 +711,17 @@ mod tests {
         ledger.appended(TWO, Lsn(2), 100);
         ledger.appended(TWO, Lsn(3), 100);
         assert!(ledger.closed());
-        assert_eq!(ledger.admit(TWO).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES);
+        assert_eq!(ledger.admit(TWO).unwrap_err().overload(), Some(UNPUBLISHED));
 
         ledger.rooted(ONE, Lsn(1));
         assert_eq!(ledger.above(), 200, "the root moved the trim point, and the log above it is 2U");
-        assert_eq!(ledger.admit(TWO).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES, "a root alone does not reopen the gate");
+        assert_eq!(ledger.admit(TWO).unwrap_err().overload(), Some(UNPUBLISHED), "a root alone does not reopen the gate");
         assert_eq!(ledger.trim(), Lsn(2));
         assert!(ledger.closed(), "a trim that leaves 2U above the trim point leaves the gate closed");
         assert!(ledger.admit(TWO).is_err());
 
         ledger.rooted(TWO, Lsn(3));
-        assert_eq!(ledger.admit(TWO).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES, "still closed until the trim lands");
+        assert_eq!(ledger.admit(TWO).unwrap_err().overload(), Some(UNPUBLISHED), "still closed until the trim lands");
         ledger.trim();
         assert!(!ledger.closed());
         assert!(ledger.admit(TWO).is_ok(), "once a trim brings the log under 2U the gate reopens");
@@ -814,7 +815,7 @@ mod tests {
         // A failed trim round: shard 1's flush landed and raised its root, but the round did not end.
         ledger.rooted(ONE, Lsn(1));
         assert_eq!(ledger.laggard(), Some(TWO), "the laggard changed within the round");
-        assert_eq!(ledger.reserve_batch(TWO, 100, 1).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES,
+        assert_eq!(ledger.reserve_batch(TWO, 100, 1).unwrap_err().overload(), Some(UNPUBLISHED),
             "the second laggard's batch is refused Busy: the round's exemption is spent");
         assert_eq!(ledger.reserved_bytes(), 100, "the refusal reserved nothing");
 
@@ -868,7 +869,7 @@ mod tests {
 
         ledger.appended(TWO, Lsn(3), 20);
         let refused = ledger.admit(TWO).unwrap_err();
-        assert_eq!(refused.code, OVERLOADED_UNPUBLISHED_BYTES);
+        assert_eq!(refused.overload(), Some(UNPUBLISHED));
         assert!(ledger.admit(ONE).is_ok(), "the laggard is admitted so its flush can land");
         assert!(ledger.admit(ShardId::HOME).is_err(), "home's data batches wait like any shard's: its control frames never come to the gate");
 
@@ -901,18 +902,18 @@ mod tests {
             released: Vec::new(), terms: Default::default(),
         };
         let refused = gate.submit(batch(TWO, 1, Record::Beacon)).await.unwrap_err();
-        assert_eq!(refused.code, OVERLOADED_UNPUBLISHED_BYTES, "a frame of a shard other than the laggard waits for its flush");
+        assert_eq!(refused.overload(), Some(UNPUBLISHED), "a frame of a shard other than the laggard waits for its flush");
         let laggard = gate.submit(batch(ONE, 1, Record::Beacon)).await;
-        assert!(laggard.as_ref().err().is_none_or(|error| error.code != OVERLOADED_UNPUBLISHED_BYTES),
+        assert!(laggard.as_ref().err().is_none_or(|error| error.overload() != Some(UNPUBLISHED)),
             "the laggard is never refused at the gate: {laggard:?}");
         let home_batch = batch(ShardId::HOME, 7, Record::Beacon);
         let control = is_control_batch(&home_batch);
         let home_frame = gate.submit(home_batch).await;
         if control {
-            assert!(home_frame.as_ref().err().is_none_or(|error| error.code != OVERLOADED_UNPUBLISHED_BYTES),
+            assert!(home_frame.as_ref().err().is_none_or(|error| error.overload() != Some(UNPUBLISHED)),
                 "home's control frames are never refused at the gate: {home_frame:?}");
         } else {
-            assert_eq!(home_frame.unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES, "home's data batch waits for the flush like any shard's");
+            assert_eq!(home_frame.unwrap_err().overload(), Some(UNPUBLISHED), "home's data batch waits for the flush like any shard's");
         }
     }
 

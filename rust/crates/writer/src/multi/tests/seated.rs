@@ -2846,7 +2846,6 @@ async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_lo
 #[tokio::test]
 async fn a_moved_shard_s_own_gate_reopens_after_its_own_flush() {
     use crate::multi::shard::ShardDatabases as _;
-    use rtdb_fold_persisted::catalog::OVERLOADED_UNPUBLISHED_BYTES;
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_value::{id::Place, coord::Version};
 
@@ -2875,7 +2874,7 @@ async fn a_moved_shard_s_own_gate_reopens_after_its_own_flush() {
                     break;
                 }
                 Err(error) => {
-                    assert_eq!(error.code, OVERLOADED_UNPUBLISHED_BYTES, "a write is refused only as Busy: {error:?}");
+                    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::UnpublishedBytes), "a write is refused only as Busy: {error:?}");
                     refused += 1;
                     let ledger = gate.ledger();
                     assert!(ledger.closed(), "the own gate refuses only while it is closed");

@@ -1696,7 +1696,7 @@ class ShellTests(unittest.TestCase):
             ("a lost submission releases nothing: it is resolved by a reopen or left outstanding",
              "Err(_) => return Err(error),", "Err(_) => { self.release_granted(); return Err(error) }"),
             ("only a stale, overloaded or late refusal is definite",
-             "    is_stale(error)\n        || error.code", "    true\n        || error.code"),
+             "    is_stale(error)\n        || error.overload()", "    true\n        || error.overload()"),
             ("only a stale, overloaded or late refusal is definite",
              "        || error.code == SHARD_HOME_ONLY_ANCHOR_ELSEWHERE\n", ""),
         ):

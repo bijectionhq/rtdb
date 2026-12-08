@@ -44,13 +44,11 @@ pub fn overtaken_refusal() -> Anomaly {
         "An erase ledger of the lineage chain holds an entry newer than the job was planned against; it is planned again")
 }
 
-pub const OVERLOADED_ERASE: &str = "rtdb/overloaded-erase";
-
 /// Refuses `Overloaded{erase}` once `subjects` erased iids cost more than `limit` bytes.
 fn within(subjects: usize, limit: u64) -> Result<()> {
     let bytes = (subjects as u64).saturating_mul(SUBJECT_BYTES);
     if bytes > limit {
-        return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, OVERLOADED_ERASE,
+        return Err(Anomaly::overloaded(rtdb_value::error::Overload::Erase,
             format!("The lineage chain's erase ledgers hold {bytes} bytes of erased iids, above the {limit} a database holds")));
     }
     Ok(())

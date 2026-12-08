@@ -2816,7 +2816,7 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
     assert!(!healthy_tx.is_closed());
 
-    let share_bytes = rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb/overloaded-share-bytes", "full");
+    let share_bytes = rtdb_value::error::Anomaly::overloaded(rtdb_value::error::Overload::ShareBytes, "full");
     assert_eq!(
         watch_subscription_refusal(&share_bytes),
         Reason::Overloaded(Overloaded { dimension: OverloadDimension::ShareBytes as i32 })

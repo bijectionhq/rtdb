@@ -650,7 +650,7 @@ pub fn not_yet_reply<R>(error: Anomaly) -> SubmitReply<R> {
 
 /// Helper classifying whether an anomaly is a non-deciding `Busy` reply.
 pub fn is_non_deciding_busy(error: &Anomaly) -> bool {
-    matches!(error.kind, Kind::Busy(BusyKind::Busy | BusyKind::Overloaded))
+    matches!(error.kind, Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_)))
 }
 
 #[cfg(test)]
@@ -721,7 +721,7 @@ mod tests {
                 &cancel,
                 |_, _| async {
                     SubmitReply::<()>::NotYet {
-                        kind: Kind::Busy(BusyKind::Overloaded),
+                        kind: Kind::Busy(BusyKind::Overloaded(rtdb_value::error::Overload::Connections)),
                         retry_after: Some(Duration::from_millis(80)),
                         reason: "window pending".into(),
                     }
@@ -793,7 +793,7 @@ mod tests {
                         } else {
                             // Proves nothing is in flight; next wait crosses budget -> DeadlineExceeded, not CompletionUnknown.
                             SubmitReply::<()>::NotYet {
-                                kind: Kind::Busy(BusyKind::Overloaded),
+                                kind: Kind::Busy(BusyKind::Overloaded(rtdb_value::error::Overload::Connections)),
                                 retry_after: Some(Duration::from_secs(5)),
                                 reason: "overloaded".into(),
                             }

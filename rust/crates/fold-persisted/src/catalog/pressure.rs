@@ -1,10 +1,7 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
-
-pub const OVERLOADED_UNPUBLISHED_BYTES: &str = "rtdb/overloaded-unpublished-bytes";
-pub const OVERLOADED_COMPACTION_BACKLOG: &str = "rtdb/overloaded-compaction-backlog";
+use {rtdb_value::error::{Anomaly, Overload, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 /// Write-pressure overload dimensions owned by the table catalog's admission gate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,10 +11,10 @@ pub enum WritePressure {
 }
 
 impl WritePressure {
-    pub const fn code(self) -> &'static str {
+    pub const fn overload(self) -> Overload {
         match self {
-            Self::UnpublishedBytes => OVERLOADED_UNPUBLISHED_BYTES,
-            Self::CompactionBacklog => OVERLOADED_COMPACTION_BACKLOG,
+            Self::UnpublishedBytes => Overload::UnpublishedBytes,
+            Self::CompactionBacklog => Overload::CompactionBacklog,
         }
     }
 
@@ -30,7 +27,7 @@ impl WritePressure {
     }
 
     pub fn into_anomaly_with(self, message: impl Into<String>) -> Anomaly {
-        Anomaly::new(AnomalyCategory::Busy, self.code(), message)
+        Anomaly::overloaded(self.overload(), message)
     }
 }
 
@@ -204,7 +201,7 @@ mod tests {
         let first = budget.admit(50, 0).unwrap();
         assert_eq!(budget.unpublished(), 80);
         let refused = budget.admit(21, 0).unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
+        assert_eq!(refused.overload(), Some(Overload::UnpublishedBytes));
         assert_eq!(budget.unpublished(), 80, "a refusal reserves nothing");
         drop(first);
         assert_eq!(budget.unpublished(), 30);
@@ -218,7 +215,7 @@ mod tests {
         admission.charge(80).unwrap();
         assert_eq!(admission.reserved(), 90);
         let refused = admission.charge(11).unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
+        assert_eq!(refused.overload(), Some(Overload::UnpublishedBytes));
         assert_eq!(admission.charged(), 90);
     }
 
@@ -232,7 +229,7 @@ mod tests {
         admission.hold_staged(65).unwrap();
         assert_eq!(budget.unpublished(), 100);
         let refused = admission.hold_staged(66).unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
+        assert_eq!(refused.overload(), Some(Overload::UnpublishedBytes));
     }
 
     #[test]
