@@ -1,0 +1,55 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a batch with frames whose cutoff the witnessed lower has reached is refused, and only such a batch": "pub\\(super\\)\\s*fn\\s*admit_terms\\(batch:\\s*&FrameBatch,\\s*lower:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*!batch\\.frames\\.is_empty\\(\\)\\s*&&\\s*batch\\.terms\\.admit_before\\.is_some_and\\(\\|cutoff\\|\\s*lower\\s*>=\\s*cutoff\\)\\s*\\{\\s*return\\s*Err\\(super::port::late\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "the group's appender reads the witnessed lower once before it checks the group, and judges every batch on it": "fn\\s*append_group\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*lower\\s*=\\s*self\\.log\\.witnessed_lower\\(\\);\\s*let\\s*fence\\s*=\\s*self\\.log\\.census_fence\\(\\)\\.await;\\s*\\{\\s*let\\s*mut\\s*state\\s*=\\s*self\\.lock\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?\\.and_then\\(\\|\\(\\)\\|\\s*admit_terms\\(&batch,\\s*lower\\)\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.log\\.append\\(logged\\)\\.await",
+        "a refused batch appends nothing and its versions stop being outstanding at once": "if\\s*let\\s*Err\\(error\\)\\s*=\\s*verdict\\s*\\{(?:(?!\\n                \\}\\n)[\\s\\S])*?let\\s*refused:\\s*Vec<Version>\\s*=\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\.chain\\(batch\\.released\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\);\\s*if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(&batch\\.shard\\)\\s*\\{\\s*for\\s*version\\s*in\\s*&refused\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}(?:(?!\\n                \\}\\n)[\\s\\S])*?drop\\(reply\\.send\\(Err\\(error\\)\\)\\);\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/port.rs"
+      ],
+      "require": {
+        "a batch's terms default to no cutoff": "#\\[derive\\([^\\]]*\\bDefault\\b[^\\]]*\\)\\]\\s*pub\\s*struct\\s*AppendTerms\\s*\\{(?:\\s*///[^\\n]*)*\\s*pub\\s*admit_before:\\s*Option<Timestamp>,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs",
+        "rust/crates/writer/src/multi/shard/writer/*.rs",
+        "rust/crates/writer/src/multi/shard/home.rs",
+        "rust/crates/writer/src/multi/shard/home/*.rs",
+        "rust/crates/writer/src/multi/shard/own_log.rs",
+        "rust/crates/writer/src/multi/shard/lane.rs",
+        "rust/crates/writer/src/multi/shard/sharded.rs",
+        "rust/crates/writer/src/multi/shard/flush.rs"
+      ],
+      "forbid": {
+        "a shard batch built with a cutoff": "admit_before:\\s*Some"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/flush.rs"
+      ],
+      "require": {
+        "the gate admits by the batch's shard alone: home and the laggard always, another shard only under 2U": "pub\\s*fn\\s*admit\\(&self,\\s*shard:\\s*ShardId\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*self\\.above\\(\\)\\s*<\\s*self\\.unpublished\\.saturating_mul\\(2\\)\\s*\\|\\|\\s*self\\.laggard\\(\\)\\s*==\\s*Some\\(shard\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}",
+        "every batch with frames passes the gate, a refused one released at home first, and every landed one is entered": "async\\s*fn\\s*submit\\(&self,\\s*batch:\\s*FrameBatch\\)\\s*->\\s*Result<Option<Bound>>\\s*\\{\\s*if\\s*batch\\.frames\\.is_empty\\(\\)\\s*\\{\\s*return\\s*self\\.port\\.submit\\(batch\\)\\.await;\\s*\\}\\s*if\\s*let\\s*Err\\(error\\)\\s*=\\s*self\\.lock\\(\\)\\.admit\\(batch\\.shard\\)\\s*\\{\\s*let\\s*mut\\s*released\\s*=\\s*batch\\.released\\.clone\\(\\);\\s*released\\.extend\\(batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\);\\s*let\\s*release\\s*=\\s*FrameBatch\\s*\\{\\s*frames:\\s*Vec::new\\(\\),\\s*released,\\s*\\.\\.batch\\s*\\};\\s*self\\.port\\.submit\\(release\\)\\.await\\?;\\s*return\\s*Err\\(error\\);\\s*\\}[\\s\\S]*?let\\s*bound\\s*=\\s*self\\.port\\.submit\\(batch\\)\\.await\\?;\\s*if\\s*let\\s*Some\\(bound\\)\\s*=\\s*&bound\\s*\\{[\\s\\S]*?self\\.lock\\(\\)\\.appended_batch\\(shard,\\s*first,\\s*last,\\s*bytes\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "home's own writer submits through the trim gate": "let\\s*trim\\s*=\\s*Arc::new\\(TrimGate::new\\(Arc::clone\\(&home\\)\\s*as\\s*Arc<dyn\\s*ShardPort>,\\s*TrimLedger::new\\(self\\.options\\.limits\\.unpublished_bytes,\\s*tail\\)\\)\\);\\s*(?://[^\\n]*\\s*)*home_writer\\.submit_through\\(Arc::clone\\(&trim\\)\\s*as\\s*Arc<dyn\\s*ShardPort>\\);",
+        "every other stage-1 writer is built submitting through the trim gate": "fn\\s*parts\\(&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*durable:\\s*TransactState,\\s*globals_through:\\s*Version\\)\\s*->\\s*Result<ShardWriterParts>\\s*\\{\\s*let\\s*parts\\s*=\\s*self\\.factory\\.writer_parts\\([^;]*\\)\\?;\\s*Ok\\(ShardWriterParts\\s*\\{\\s*port:\\s*Arc::clone\\(&self\\.trim\\)\\s*as\\s*Arc<dyn\\s*ShardPort>,\\s*\\.\\.parts\\s*\\}\\)\\s*\\}"
+      }
+    }
+  ]
+}

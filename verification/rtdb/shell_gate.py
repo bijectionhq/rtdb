@@ -2650,6 +2650,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_shard_timed_writes_are_admitted_as_today_and_home_s_writer_is_under_the_trim_gate(self):
+        shell = "trim-admission"
+        terms = "a batch with frames whose cutoff the witnessed lower has reached is refused, and only such a batch"
+        group = "the group's appender reads the witnessed lower once before it checks the group, and judges every batch on it"
+        refused = "a refused batch appends nothing and its versions stop being outstanding at once"
+        gate = "the gate admits by the batch's shard alone: home and the laggard always, another shard only under 2U"
+        submit = "every batch with frames passes the gate, a refused one released at home first, and every landed one is entered"
+        for law, original, replacement in (
+            (terms, "batch.terms.admit_before.is_some_and(|cutoff| lower >= cutoff)", "batch.terms.admit_before.is_some_and(|cutoff| lower > cutoff)"),
+            (group, ".and_then(|()| admit_terms(&batch, lower))", ".and_then(|()| admit_terms(&batch, Timestamp::MIN))"),
+            (refused, "                    if let Some(outstanding) = state.outstanding.get_mut(&batch.shard) {\n                        for version in &refused {\n                            outstanding.remove(version);\n                        }\n                    }\n",
+             ""),
+            (gate, "self.above() < self.unpublished.saturating_mul(2)", "self.above() < self.unpublished.saturating_mul(3)"),
+            (submit, "            let release = FrameBatch { frames: Vec::new(), released, ..batch };\n            self.port.submit(release).await?;\n",
+             "            let _ = released;\n"),
+            ("home's own writer submits through the trim gate",
+             "        home_writer.submit_through(Arc::clone(&trim) as Arc<dyn ShardPort>);\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(shell, "a shard batch built with a cutoff",
+            "terms: AppendTerms { admit_before: None, alone }, shard: self.shard,",
+            ("terms: AppendTerms { admit_before: Some(rtdb_value::timestamp::Timestamp::MAX), alone }, shard: self.shard,",))
+
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
         for law, original, replacement in (
