@@ -315,7 +315,7 @@ pub struct Committed {
     /// state resumes its time.
     pub witnessed: Option<logkeeper_contract::TimeWitness>,
     /// The folded witnesses by the last position of the append each witnessed, kept while a before-T write is pending
-    /// so its terminal is judged by its own append's witness; otherwise only the newest.
+    /// so its record is judged by its own append's witness; otherwise only the newest.
     witnesses: std::collections::BTreeMap<Lsn, logkeeper_contract::TimeWitness>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
@@ -835,7 +835,7 @@ impl Committed {
             .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A log position names no applied frame of any stream"))
     }
 
-    /// The log position of the frame of the stream `ordinal` at `version`: a terminal's original.
+    /// The log position of the frame of the stream `ordinal` at `version`.
     fn own_lsn(&self, ordinal: u32, version: Version) -> Result<Lsn> {
         if !self.multiplexed {
             return self.stream.own_lsn(version);
@@ -854,8 +854,8 @@ impl Committed {
     /// a transaction's metadata effects that address no table (definitions, custody) at the time home's record took
     /// and the placement classes it declares, and a `Restored` into the shard's own restore ([`HeadState::restored_shard`]), as its live writer applies them.
     /// Home's rows, and its catalog and retention records, are home's. An erase-ledger record or another masking record
-    /// is an ordering point only, until the erasure of shards is built. Home's timed transaction folds at its `Settle`,
-    /// as home ships it to a live shard, and not at all on a `Refuse`.
+    /// is an ordering point only, until the erasure of shards is built. A timed global transaction is one record: it folds at
+    /// its own version, as home ships it to a live shard; there is no `Settle` or `Refuse` of it.
     fn fold_global(&mut self, version: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
         if self.rooted(version) {
             return Ok(());
