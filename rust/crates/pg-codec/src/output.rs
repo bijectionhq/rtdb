@@ -406,20 +406,12 @@ fn translate_output_error(error: Anomaly) -> Anomaly {
     }
 }
 
-fn write_json_error(error: &Anomaly, ld: bool, output: &mut impl Write) -> Result<()> {
-    use rtdb_format::diagnostics;
-    if ld {
-        write_json(output, &diagnostics::json_ld(error).map_err(invalid)?)
-    } else {
-        write_json(output, &diagnostics::JsonAnomaly::from(error))
-    }
-}
-
+/// An anomaly's plain JSON projection, whatever the JSON fallback format: an error carries no JSON-LD tags.
 pub fn encode_error(error: &Anomaly, format: PgType) -> Result<Vec<u8>> {
     if format == PgType::Transit {
         return Err(unsupported(format, "error writer"));
     }
     let mut output = Vec::new();
-    write_json_error(error, format == PgType::JsonLd, &mut output)?;
+    write_json(&mut output, &rtdb_format::diagnostics::JsonAnomaly::from(error))?;
     Ok(output)
 }

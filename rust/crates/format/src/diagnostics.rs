@@ -24,26 +24,6 @@ fn type_json(form: &TypeForm<'_>) -> Value {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Encoding { Plain, Linked }
-
-#[derive(Serialize)]
-struct LinkedValue<T> {
-    #[serde(rename = "@type")]
-    tag: &'static str,
-    #[serde(rename = "@value")]
-    value: T,
-}
-
-impl Encoding {
-    fn serialize<S: Serializer, T: Serialize>(self, tag: &'static str, value: T, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        match self {
-            Self::Plain => value.serialize(serializer),
-            Self::Linked => LinkedValue { tag, value }.serialize(serializer),
-        }
-    }
-}
-
 /// The plain JSON projection shared by PgWire and Flight SQL anomalies.
 #[derive(Serialize)]
 pub struct JsonAnomaly<'a> {
@@ -59,48 +39,35 @@ pub struct JsonAnomaly<'a> {
 impl<'a> From<&'a Anomaly> for JsonAnomaly<'a> {
     fn from(error: &'a Anomaly) -> Self {
         Self { category: error.category(), code: error_code(error), message: error.message.as_deref(),
-            data: (!error.context.is_empty()).then_some(JsonContext { entries: &error.context, encoding: Encoding::Plain, code: None }) }
+            data: (!error.context.is_empty()).then_some(JsonContext { entries: &error.context }) }
     }
-}
-
-pub fn json_ld(error: &Anomaly) -> std::result::Result<Value, serde_json::Error> {
-    let category = serde_json::to_value(error.category())?;
-    let context = JsonContext { entries: &error.context, encoding: Encoding::Linked, code: error_code(error) };
-    Ok(serde_json::json!({"@type":format!("xt:{}", category.as_str().expect("anomaly category name")),
-        "@value":{"xtdb.error/message":error.message, "xtdb.error/data":serde_json::to_value(context)?}}))
 }
 
 fn error_code(error: &Anomaly) -> Option<&str> { (!error.code.is_empty()).then_some(&error.code) }
 
-struct JsonContext<'a> { entries: &'a BTreeMap<String, Value>, encoding: Encoding, code: Option<&'a str> }
+struct JsonContext<'a> { entries: &'a BTreeMap<String, Value> }
 
 impl Serialize for JsonContext<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         for (key, value) in self.entries {
-            if self.code.is_some() && key == "xtdb.error/code" { continue; }
-            map.serialize_entry(key, &JsonValue { value, encoding: self.encoding, depth: 0 })?;
+            map.serialize_entry(key, &JsonValue { value, depth: 0 })?;
         }
-        if let Some(code) = self.code { map.serialize_entry("xtdb.error/code", &LinkedValue { tag: "xt:keyword", value: code })?; }
         map.end()
     }
 }
 
-struct JsonValue<'a> { value: &'a Value, encoding: Encoding, depth: usize }
+struct JsonValue<'a> { value: &'a Value, depth: usize }
 
 impl Serialize for JsonValue<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         if self.depth > 128 { return Err(serde::ser::Error::custom("Diagnostic context nesting exceeds its limit")); }
-        let node = |value| JsonValue { value, encoding: self.encoding, depth: self.depth + 1 };
+        let node = |value| JsonValue { value, depth: self.depth + 1 };
         match wrapped(self.value) {
-            Some(Wrapped::Keyword(value)) => return self.encoding.serialize("xt:keyword", value, serializer),
-            Some(Wrapped::Symbol(value)) => return self.encoding.serialize("xt:symbol", value, serializer),
-            Some(Wrapped::Set(value)) if value.is_array() => return self.encoding.serialize("xt:set", node(value), serializer),
+            Some(Wrapped::Keyword(value) | Wrapped::Symbol(value)) => return value.serialize(serializer),
+            Some(Wrapped::Set(value)) if value.is_array() => return node(value).serialize(serializer),
             Some(Wrapped::VectorType(value)) if write_type(value, &mut Discard, 0).is_ok() => {
-                return match self.encoding {
-                    Encoding::Plain => serializer.collect_str(&VectorTypeDisplay(value)),
-                    Encoding::Linked => LinkedValue { tag: "xt:type", value: node(value) }.serialize(serializer),
-                };
+                return serializer.collect_str(&VectorTypeDisplay(value));
             }
             Some(Wrapped::Map(entries)) if entries.iter().all(|entry| map_entry(entry).and_then(|(key, _)| map_key(key)).is_some()) => {
                 let mut map = serializer.serialize_map(Some(entries.len()))?;
@@ -225,13 +192,7 @@ mod tests {
         assert_eq!(serde_json::from_slice::<Anomaly>(&bytes).unwrap(), error);
         let plain = serde_json::to_value(JsonAnomaly::from(&error)).unwrap();
         assert_eq!(plain["data"]["from-type"], "#xt/type #{:utf8 :i64}");
-        let linked = json_ld(&error).unwrap();
-        assert_eq!(linked["@type"], "xt:incorrect");
-        let data = &linked["@value"]["xtdb.error/data"];
-        assert_eq!(data["xtdb.error/code"], serde_json::json!({"@type":"xt:keyword","@value":code}));
-        assert_eq!(data["from-type"], serde_json::json!({"@type":"xt:type","@value":{"@type":"xt:set","@value":[
-            {"@type":"xt:keyword","@value":"utf8"}, {"@type":"xt:keyword","@value":"i64"}
-        ]}}));
+        assert_eq!(plain["code"], code);
     }
 
     #[test]
@@ -243,7 +204,6 @@ mod tests {
         ]);
         let error = Anomaly::incorrect("test/legacy", "legacy context").with_context("legacy", legacy.clone());
         assert_eq!(serde_json::to_value(JsonAnomaly::from(&error)).unwrap()["data"]["legacy"], legacy);
-        assert_eq!(json_ld(&error).unwrap()["@value"]["xtdb.error/data"]["legacy"], legacy);
     }
 
     #[test]

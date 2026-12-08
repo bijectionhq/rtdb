@@ -786,9 +786,8 @@ mod tests {
             arguments(&owned, &short).err().unwrap(),
         ] {
             assert_eq!(error.code(), tonic::Code::InvalidArgument);
-            let bytes = error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
-            let anomaly: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(anomaly["code"], "rtdb/memory-budget-exceeded");
+            let anomaly = crate::error::decode_status_anomaly(&error).unwrap();
+            assert_eq!(anomaly.code, "rtdb/memory-budget-exceeded");
         }
         assert_eq!(short.peak_bytes(), 0);
 
@@ -859,9 +858,8 @@ mod tests {
         assert!(bound.query_types(&memory).await.is_ok());
         let error = bound.validated_query_types(&memory).await.unwrap_err();
 
-        let bytes = error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
-        let anomaly: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(anomaly["code"], "rtdb.value/invalid-uri");
+        let anomaly = crate::error::decode_status_anomaly(&error).unwrap();
+        assert_eq!(anomaly.code, "rtdb.value/invalid-uri");
     }
 
     #[tokio::test]
@@ -1126,9 +1124,8 @@ mod tests {
         let error = decoder.decode(data).err().unwrap();
 
         assert_eq!(error.code(), tonic::Code::InvalidArgument);
-        let bytes = error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap();
-        let anomaly: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(anomaly["code"], "rtdb/memory-budget-exceeded");
+        let anomaly = crate::error::decode_status_anomaly(&error).unwrap();
+        assert_eq!(anomaly.code, "rtdb/memory-budget-exceeded");
     }
 
     #[test]

@@ -9,7 +9,28 @@ use tonic::{Response, Status};
 use uuid::Uuid;
 use rtdb_native_api::flight::error::{arrow, cancelled, invalid, status, unsupported};
 use rtdb_native_api::flight::wire;
+use rtdb_format::diagnostics::JsonAnomaly;
+use rtdb_value::error::Anomaly;
 use crate::{protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket};
+
+/// The commit outcome's `error` field: the anomaly's plain JSON projection, with no XTDB keys.
+fn outcome_error(error: &Anomaly) -> Result<serde_json::Value, Status> {
+    serde_json::to_value(JsonAnomaly::from(error)).map_err(|error| Status::internal(error.to_string()))
+}
+fn outcome_error_bound(error: &Anomaly) -> Result<usize, Status> {
+    let text = wire::add(error.code.len(), error.message.as_deref().map_or(0, str::len))?;
+    let mut bytes = wire::add(4096, wire::mul(text, 16)?)?;
+    for (key, value) in &error.context { bytes = wire::add(bytes, wire::add(wire::mul(key.len(), 16)?, json_bound(value)?)?)?; }
+    Ok(bytes)
+}
+fn json_bound(value: &serde_json::Value) -> Result<usize, Status> {
+    match value {
+        serde_json::Value::String(value) => wire::add(256, wire::mul(value.len(), 16)?),
+        serde_json::Value::Array(values) => values.iter().try_fold(256, |bytes, value| wire::add(bytes, json_bound(value)?)),
+        serde_json::Value::Object(values) => values.iter().try_fold(256, |bytes, (key, value)| wire::add(bytes, wire::add(wire::mul(key.len(), 16)?, json_bound(value)?)?)),
+        _ => Ok(256),
+    }
+}
 
 impl Service {
     pub async fn action(&self, call: Call, action: Action) -> Result<Response<Output<ActionResult>>, Status> {
@@ -44,13 +65,13 @@ impl Service {
                     let committed = native.state_mut().commit().await;
                     let mut results = Vec::new();
                     if let Some(last) = native.state().last_submitted() {
-                        let error_bound = match last { LastSubmittedTx::Executed(tx) => tx.error().map(rtdb_native_api::flight::error::allocation_bound).transpose()?.unwrap_or(0), _ => 0 };
+                        let error_bound = match last { LastSubmittedTx::Executed(tx) => tx.error().map(outcome_error_bound).transpose()?.unwrap_or(0), _ => 0 };
                         let await_token = native.state().last_submitted_await_token();
                         let bound = wire::add(error_bound, wire::add(8192, wire::mul(await_token.map_or(0, str::len), 16)?)?)?;
                         let _scratch = self.memory().reserve(bound).map_err(status)?;
                         let (tx_id, time, committed, error) = match last {
                             LastSubmittedTx::Submitted(tx) => (tx.tx_id.0, None, None, None),
-                            LastSubmittedTx::Executed(tx) => (tx.tx_key().tx_id.0, Some(ticket::timestamp(tx.tx_key().system_time)?), Some(tx.committed()), tx.error().map(rtdb_native_api::flight::error::anomaly_json).transpose()?),
+                            LastSubmittedTx::Executed(tx) => (tx.tx_key().tx_id.0, Some(ticket::timestamp(tx.tx_key().system_time)?), Some(tx.committed()), tx.error().map(outcome_error).transpose()?),
                         };
                         let value = serde_json::json!({ "txId": tx_id, "systemTime": time, "committed": committed, "error": error, "awaitToken": await_token });
                         let bytes = serde_json::to_vec(&value).map_err(arrow)?;

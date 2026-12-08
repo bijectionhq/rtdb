@@ -5,7 +5,6 @@
 //! Every `tonic::Status` constructed in `adapter-server` flows through [`status_with_metadata`], carrying
 //! an encoded `Refusal` in its binary details.
 
-use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use prost::Message;
@@ -267,7 +266,7 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
 }
 
 /// Convert an [`Anomaly`] into a `tonic::Status` preserving its gRPC code, message, and
-/// `xtdb-anomaly-bin` metadata while attaching the encoded typed [`Refusal`] in status details.
+/// `rtdb-error-bin` metadata while attaching the encoded typed [`Refusal`] in status details.
 pub fn status_from_anomaly(error: Anomaly, effect: RefusalEffect) -> Status {
     let reason = reason_for_anomaly(&error);
     let base = rtdb_native_api::flight::error::status(error);
@@ -287,7 +286,7 @@ pub fn status_from_external(error: Status, effect: RefusalEffect) -> Status {
     if decode_status_refusal(&error).is_some() {
         return error;
     }
-    let reason = anomaly_from_metadata(error.metadata())
+    let reason = rtdb_native_api::error::decode_status_anomaly(&error)
         .map(|anomaly| reason_for_anomaly(&anomaly))
         .unwrap_or_else(|| reason_for_code(error.code()));
     status_with_metadata(
@@ -304,7 +303,7 @@ pub(crate) fn status_after_handoff(verb: Verb, error: Status) -> Status {
         return status_from_external(error, RefusalEffect::NotApplied);
     }
     let refusal = decode_status_refusal(&error).unwrap_or_else(|| {
-        let reason = anomaly_from_metadata(error.metadata())
+        let reason = rtdb_native_api::error::decode_status_anomaly(&error)
             .map(|anomaly| reason_for_anomaly(&anomaly))
             .unwrap_or_else(|| reason_for_code(error.code()));
         Refusal::for_verb(verb, reason, true)
@@ -343,29 +342,6 @@ fn reason_for_code(code: Code) -> Reason {
     }
 }
 
-fn anomaly_from_metadata(metadata: &MetadataMap) -> Option<Anomaly> {
-    let bytes = metadata.get_bin("xtdb-anomaly-bin")?.to_bytes().ok()?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    let object = value.as_object()?;
-    let category: AnomalyCategory = serde_json::from_value(object.get("category")?.clone()).ok()?;
-    let code = object
-        .get("code")
-        .and_then(|value| value.as_str())
-        .unwrap_or_default();
-    let message = object
-        .get("message")
-        .and_then(|value| value.as_str())
-        .map(str::to_owned);
-    let mut anomaly = Anomaly::new_nullable(category, code, message);
-    if let Some(data) = object.get("data").and_then(|value| value.as_object()) {
-        let context: BTreeMap<String, serde_json::Value> = data
-            .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        anomaly.context = context;
-    }
-    Some(anomaly)
-}
 
 pub(crate) fn invalid_request_status(message: impl Into<String>) -> Status {
     status_from_refusal(

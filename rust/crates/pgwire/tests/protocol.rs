@@ -268,7 +268,7 @@ async fn begin_syntax_errors_report_the_grammar_diagnostic() {
 }
 
 #[tokio::test]
-async fn first_simple_query_report_preserves_an_open_transaction_and_json_ld_detail() {
+async fn first_simple_query_report_preserves_an_open_transaction_and_a_plain_detail_under_json_ld() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     assert_eq!(tags(&client.query("SET fallback_output_format = 'json-ld'").await), b"SCZ");
@@ -283,11 +283,11 @@ async fn first_simple_query_report_preserves_an_open_transaction_and_json_ld_det
     let message = std::str::from_utf8(fields[&b'M']).unwrap();
     assert!(message.starts_with("Errors parsing SQL statement:\n  - line 1:0 mismatched input 'SELEC' expecting "));
     let detail: serde_json::Value = serde_json::from_slice(fields[&b'D']).unwrap();
-    assert_eq!(detail["@type"], "xt:incorrect");
-    assert_eq!(detail["@value"]["xtdb.error/message"], message);
-    let data = &detail["@value"]["xtdb.error/data"];
-    assert_eq!(data["xtdb.error/code"], serde_json::json!({"@type":"xt:keyword","@value":"rtdb.sql/sql-error"}));
-    assert_eq!(data["sql"], sql);
+    assert_eq!(detail["category"], "incorrect");
+    assert_eq!(detail["code"], "rtdb.sql/sql-error");
+    assert_eq!(detail["message"], message);
+    assert_eq!(detail["data"]["sql"], sql);
+    assert!(detail.get("@type").is_none());
 
     let resumed = client.query("SELECT 42 AS answer").await;
     assert_eq!(resumed.last().unwrap().1, b"T");
@@ -323,7 +323,7 @@ async fn min_max_incomparable_default_json_pgwire() {
 }
 
 #[tokio::test]
-async fn min_max_incomparable_json_ld_pgwire() {
+async fn min_max_incomparable_error_detail_is_plain_json_under_json_ld() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 12)").await), b"CZ");
@@ -338,16 +338,11 @@ async fn min_max_incomparable_json_ld_pgwire() {
     let message = std::str::from_utf8(fields[&b'M']).unwrap();
     assert!(message.contains("Incomparable types in min/max aggregate"));
     let detail: serde_json::Value = serde_json::from_slice(fields[&b'D']).unwrap();
-    assert_eq!(detail["@type"], "xt:incorrect");
-    assert_eq!(detail["@value"]["xtdb.error/message"], message);
-    let data = &detail["@value"]["xtdb.error/data"];
-    assert_eq!(data["xtdb.error/code"], serde_json::json!({"@type":"xt:keyword","@value":"rtdb.query-operators/incomparable-min-max-types"}));
-    let from_type = &data["from-type"];
-    assert_eq!(from_type["@type"], "xt:type");
-    assert_eq!(from_type["@value"]["@type"], "xt:set");
-    let legs = from_type["@value"]["@value"].as_array().unwrap();
-    assert!(legs.contains(&serde_json::json!({"@type":"xt:keyword","@value":"i64"})));
-    assert!(legs.iter().any(|leg| leg[0] == serde_json::json!({"@type":"xt:keyword","@value":"timestamp-tz"}) && leg[2] == "Europe/London"));
+    assert_eq!(detail["category"], "incorrect");
+    assert_eq!(detail["code"], "rtdb.query-operators/incomparable-min-max-types");
+    assert_eq!(detail["message"], message);
+    assert!(detail["data"]["from-type"].as_str().unwrap().contains("#xt/type"));
+    assert!(detail.get("@type").is_none());
 
     drop(client);
     running.stop().await;

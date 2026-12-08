@@ -70,6 +70,5 @@ Reservation estimates bound ordinary decoded payloads, but a proof covering ever
 Transit URI imports validate Java URI syntax before constructing the native URI value and preserve its original spelling.
 `tests/uri.rs` retains valid registry-authority cases and invalid input rejection as unexecuted regression source.
 
-Anomaly output omits an absent message in plain JSON and retains it as null in JSON-LD and Transit.
-A present empty message remains a string in every representation.
-JSON-LD error input retains absent, null and non-string message fields as an absent message, matching the pinned string accessor.
+Anomaly output is the plain JSON projection under both the JSON and JSON-LD fallback formats: an error carries no `xtdb.error/*` keys or `xt:` tags, and Transit has no error writer.
+It omits an absent message, and a present empty message remains a string.

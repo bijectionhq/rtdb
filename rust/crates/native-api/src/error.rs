@@ -97,15 +97,6 @@ pub fn detail(native: Anomaly) -> Error {
     error_codec::encode_anomaly(&native)
 }
 
-#[derive(serde::Deserialize)]
-struct FlightAnomaly {
-    category: Native,
-    code: Option<String>,
-    message: Option<String>,
-    #[serde(default)]
-    data: std::collections::BTreeMap<String, serde_json::Value>,
-}
-
 pub fn cursor_expired() -> Status {
     not_found("rtdb/cursor-expired", "Resume from a fresh query")
 }
@@ -130,15 +121,6 @@ pub fn map_read_status(status: Status) -> Status {
 pub fn map_status(status: Status) -> Status {
     if status.metadata().get_bin("rtdb-error-bin").is_some() {
         return status;
-    }
-    if let Some(bytes) = status.metadata().get_bin("xtdb-anomaly-bin")
-        && let Ok(bytes) = bytes.to_bytes()
-        && let Ok(native) = serde_json::from_slice::<FlightAnomaly>(&bytes)
-    {
-        let mut decoded =
-            Anomaly::new_nullable(native.category, native.code.unwrap_or_default(), native.message);
-        decoded.context = native.data;
-        return anomaly(decoded);
     }
     let kind = match status.code() {
         Code::InvalidArgument | Code::OutOfRange => Kind::Incorrect(IncorrectKind::Invalid),

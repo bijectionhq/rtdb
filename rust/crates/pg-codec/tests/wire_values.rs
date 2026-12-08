@@ -6,15 +6,14 @@ use rtdb_value::{logical::TimeUnit, value::Value};
 fn output(ty: PgType, format: Format, value: &Value) -> Vec<u8> { encode_value(ty, format, value, &SessionEnvironment::default()).unwrap() }
 
 #[test]
-fn nullable_error_messages_keep_each_wire_formats_presence_contract() {
+fn nullable_error_messages_keep_their_presence_and_json_ld_errors_carry_no_xtdb_tags() {
     use rtdb_value::error::{Anomaly, AnomalyCategory};
     for message in [None, Some(String::new()), Some("detail".into())] {
         let error = Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", message.clone());
         let json: serde_json::Value = serde_json::from_slice(&rtdb_pg_codec::encode_error(&error, PgType::Json).unwrap()).unwrap();
         assert_eq!(json.get("message"), message.as_ref().map(|message| serde_json::Value::String(message.clone())).as_ref());
-        let ld = rtdb_pg_codec::encode_error(&error, PgType::JsonLd).unwrap();
-        let value: serde_json::Value = serde_json::from_slice(&ld).unwrap();
-        assert_eq!(value["@value"].get("xtdb.error/message"), Some(&serde_json::to_value(&message).unwrap()));
+        let ld: serde_json::Value = serde_json::from_slice(&rtdb_pg_codec::encode_error(&error, PgType::JsonLd).unwrap()).unwrap();
+        assert_eq!(ld, json);
         assert!(rtdb_pg_codec::encode_error(&error, PgType::Transit).is_err());
     }
 }

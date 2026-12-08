@@ -4654,8 +4654,6 @@
    "Cut.position",
    "EnumerationResults.Blobs",
    "EnumerationResults.NextMarker",
-   "LinkedValue.@type",
-   "LinkedValue.@value",
    "SchemaReply.schemaType",
    "SubjectMemberBody.key",
    "VersionReply.schemaType"
@@ -6934,6 +6932,13 @@
     "serde.variant ScalarId::ApproximateNearest"
    ],
    "reason": "rv-k: pass K \u00a76 deletes the ApproximateNearest scalar; k-NN is ORDER BY cosine_distance(..) LIMIT k with an Ordered claim (K-14r), so approximate_nearest has no row form"
+  },
+  {
+   "names": [
+    "serde.field LinkedValue.@type",
+    "serde.field LinkedValue.@value"
+   ],
+   "reason": "H D12: JSON-LD anomaly projection (LinkedValue @type/@value) deleted; errors render plain JSON"
   }
  ]
 }
