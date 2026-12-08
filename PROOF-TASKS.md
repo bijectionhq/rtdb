@@ -1367,7 +1367,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 §5: the Store append and the closure scan take their grant's time
 
-- status: todo
+- status: claimed RT-A 2026-12-08T11:00
 - files: `rust/crates/tx/src/transact/store_resolve.rs` (`resolve_store`: `StoreResolve::time`, the `match time` after the `automatic_time` line), `rust/crates/tx/src/transact/address_close/scan.rs` (`PreparedScan::stage`), `rust/crates/tx/src/transact/pipeline.rs` (`TransactPipeline::decide_closure_scan` takes a `Frame`), `rust/crates/writer/src/multi/writer.rs` (`scan_store_closure` passes `grant.frame()`). The Lean binding `verification/lean/ordinary_stamped_effect_composition.py` still matches its quoted lines; the cut's `system_time` is now the grant's where a grant assigned one.
 - obligation: (a) at N = 1 the grant's time, `assign(None, predecessor, Observed(now))` over the writer's `pipeline.predecessor()`, equals `automatic_time(last_sql_time, sample)` of `resolve_store` (a Store pair decides with nothing in flight, and an untimed Store append's view head is that predecessor) and equals the closure scan's `now.max(predecessor.system_time.next())` (it decides with nothing in flight), except that a time of `i64::MAX`, which `assign` refuses `Exhausted`, the scan stamped before; (b) the model's `candidate.systemTime` is the granted time where a frame carries one; (c) the reading-order check and `timed_store_may_publish` still judge the unmodified sample.
 - maps-to: SHARD-v1 §5 and §3 step 5.
