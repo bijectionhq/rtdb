@@ -1667,6 +1667,39 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_shard_writer_resolves_every_submission_whose_outcome_it_lost(self):
+        # RTDB.Multi.LostResolution laws and Controls; the fence's drop of the old epoch's outstanding versions is
+        # shard-fence's, the definite set and the uncertain flag refused-holes'.
+        shell = "lost-resolution"
+        fence_then_read = ("        let epoch = if shard == ShardId::HOME {\n"
+                           "            epoch\n"
+                           "        } else {\n"
+                           "            let home = self.this.upgrade().ok_or_else(|| Anomaly::fault(\"rtdb/transaction-order\", \"Home stopped while a shard reopened\"))?;\n"
+                           "            // From the fence's commit no frame of the old epoch is appended, so the log's end is final for it.\n"
+                           "            home.fence(shard).await?\n"
+                           "        };\n")
+        read = "        let landed = self.log.stream_end(shard, after).await?;\n"
+        reopen = "a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end"
+        answered = "a lost submission is reopened, what landed answered by its receipts and the rest by the submission's error"
+        held = "a reopen holds the fence's epoch and answers the receipts of exactly the frames that landed, then catches up"
+        control = "a lost control frame counts as landed only where the reopen found the stream at its grant, and a failed reopen leaves the writer uncertain"
+        for law, original, replacement in (
+            (reopen, fence_then_read + read, read + fence_then_read),
+            (reopen, "            home.fence(shard).await?\n", "            epoch\n"),
+            (reopen, "if !Self::current(&state, &state.meta, shard, epoch, home_epoch) {\n                return Err(stale(\"The reopened stream's",
+             "if false {\n                return Err(stale(\"The reopened stream's"),
+            (answered, "receipts = landed;", "receipts = Vec::new();"),
+            (answered, "terminal_error = Some(error);", ""),
+            (answered, "Err(error) if is_definite(&error) => return Err(error),", ""),
+            ("a request is answered by the receipt at its own version and key, else by the reason it has none",
+             "receipt.basis.position() == version.0 && receipt.key == ready.transact.key", "receipt.key == ready.transact.key"),
+            (held, "self.hold_epoch(reopened.epoch);", ""),
+            (held, "receipts.extend(self.pipeline.recover_decoded(at.0, record)?);", "self.pipeline.recover_decoded(at.0, record)?;"),
+            (control, "Ok(_) if self.last_frame.is_some_and(|(last, _)| last >= grant.version) =>", "Ok(_) if true =>"),
+            (control, "self.uncertain = true;", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_reader_reads_under_the_epoch_its_writer_holds_now(self):
         shell = "reader-epoch"
         for law, original, replacement in (
