@@ -50,7 +50,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use logkeeper_contract::Lsn;
 use rtdb_store::ObjectStore as _;
 use rtdb_testkit::placed::TestCell;
-use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, Transact, Window};
+use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_log::frame_header::FrameKind;
 use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde_json::{Value as Json, json};
@@ -114,7 +114,7 @@ fn at(index: usize) -> i64 {
     START_MICROS + 1_000 * (index as i64 + 1)
 }
 
-fn request(write: Write, index: usize) -> Option<Transact> {
+fn request(write: Write, index: usize) -> Option<GuardedWrite> {
     let row = |id: i64, text: &str| Row {
         id: EntityId::Integer(id), valid: None, custody_group: None, protected_columns: Vec::new(), custody_payload: None,
         cells: StructFields::from([("text".into(), Cell::Value(Value::Utf8(text.into())))]),
@@ -127,7 +127,7 @@ fn request(write: Write, index: usize) -> Option<Transact> {
         Write::Delete(table, id) => RowEffect::Delete { table: TableRef::new("public", table), ids: vec![EntityId::Integer(id)], valid: None },
         Write::Flush | Write::Park => return None,
     };
-    Some(Transact {
+    Some(GuardedWrite {
         custody_request_digest: None, request_memory: None, key: vec![index as u8 + 1; 16], require: vec![],
         window: Window::default(), guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
     })

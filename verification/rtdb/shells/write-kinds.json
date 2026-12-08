@@ -37,7 +37,7 @@
         "rust/crates/writer/src/multi/shard/port.rs"
       ],
       "require": {
-        "every write asks the observed time and no terminal": "pub\\s+fn\\s+of\\(_request:\\s*&rtdb_tx::transact::Transact,\\s*floor:\\s*Timestamp,\\s*global:\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*floor,\\s*time:\\s*TimeReq::Observed\\(floor\\.0\\),\\s*global\\s*\\}\\s*\\}"
+        "every write asks the observed time and no terminal": "pub\\s+fn\\s+of\\(_request:\\s*&rtdb_tx::transact::GuardedWrite,\\s*floor:\\s*Timestamp,\\s*global:\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*floor,\\s*time:\\s*TimeReq::Observed\\(floor\\.0\\),\\s*global\\s*\\}\\s*\\}"
       }
     },
     {

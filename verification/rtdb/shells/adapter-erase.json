@@ -23,7 +23,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "the writer decides a typed submit, erases included, through its serial transaction pipeline under the submit's epoch": "Submission::AdapterSubmit \\{ epoch, principal, submit, seal, grant, reply \\} => \\{\\s*let result = Box::pin\\(async \\{\\s*let receipt = match grant \\{\\s*Some\\(grant\\) => database\\.apply_serial_transaction\\(\\s*&Transact::adapter\\(principal, \\*submit\\),\\s*TransactionOrder::Granted \\{ epoch, expiry: grant\\.expiry, erases: grant\\.erases \\},\\s*\\)\\.await\\?,\\s*None => database\\.writes\\(\\)\\.adapter_submit\\(epoch, principal, \\*submit\\)\\.await\\?,",
+        "the writer decides a typed submit, erases included, through its serial transaction pipeline under the submit's epoch": "Submission::AdapterSubmit \\{ epoch, principal, submit, seal, grant, reply \\} => \\{\\s*let result = Box::pin\\(async \\{\\s*let receipt = match grant \\{\\s*Some\\(grant\\) => database\\.apply_serial_transaction\\(\\s*&GuardedWrite::adapter\\(principal, \\*submit\\),\\s*TransactionOrder::Granted \\{ epoch, expiry: grant\\.expiry, erases: grant\\.erases \\},\\s*\\)\\.await\\?,\\s*None => database\\.writes\\(\\)\\.adapter_submit\\(epoch, principal, \\*submit\\)\\.await\\?,",
         "the actor orders typed submits, erases included, between write groups": "pub async fn adapter_submit\\(\\s*&self, epoch: u64, principal: \\[u8; 32\\], submit: rtdb_tx::adapter_request::Submit, [^)]*\\) -> Result<\\(Receipt, Option<rtdb_log::writer_seal::WriterSeal>\\)> \\{\\s*self\\.request\\(\\|reply\\| Submission::AdapterSubmit \\{ epoch, principal, submit: Box::new\\(submit\\), seal, grant, reply \\}\\)\\.await"
       }
     }

@@ -128,7 +128,7 @@ impl ShardGrant {
 
 impl Ask {
     /// The ask of `request`, sampled at `floor`: every transaction asks the observed time.
-    pub fn of(_request: &rtdb_tx::transact::Transact, floor: Timestamp, global: bool) -> Self {
+    pub fn of(_request: &rtdb_tx::transact::GuardedWrite, floor: Timestamp, global: bool) -> Self {
         Self { floor, time: TimeReq::Observed(floor.0), global }
     }
 }

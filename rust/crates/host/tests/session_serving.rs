@@ -23,15 +23,15 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use rtdb_tx::transaction_api::TRANSACT_REQUIRES;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_tx::transact::{CatalogEffect, Cell, Effects, Row, RowEffect, Transact, Window};
+use rtdb_tx::transact::{CatalogEffect, Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, value::Value};
 use uuid::Uuid;
 
 use fixtures::placed::TestCell;
 
-fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
-    Transact {
+fn write(key: u8, title: &str, before: Option<Timestamp>) -> GuardedWrite {
+    GuardedWrite {
         adapter: None,
         request_digest: None,
         request_memory: None, anchor: Default::default(),
@@ -534,8 +534,8 @@ async fn a_historical_read_across_a_definition_change_is_served_at_its_cut() {
     }
 }
 
-fn single(key: u8, op: impl Into<Effects>) -> Transact {
-    Transact { then: op.into(), ..write(key, "", None) }
+fn single(key: u8, op: impl Into<Effects>) -> GuardedWrite {
+    GuardedWrite { then: op.into(), ..write(key, "", None) }
 }
 
 /// The read `reply` admits at `at`, whose statements each open the tables they scan.
@@ -604,13 +604,13 @@ async fn both_heads_serve_an_old_cut_under_the_definition_in_force_there() {
     }
 }
 
-fn note(key: u8, id: i64, title: &str) -> Transact {
+fn note(key: u8, id: i64, title: &str) -> GuardedWrite {
     let mut transact = write(key, title, None);
     if let RowEffect::Put { rows, .. } = &mut transact.then.rows[0] { rows[0].id = EntityId::Integer(id); }
     transact
 }
 
-fn erase_note(key: u8, id: i64) -> Transact {
+fn erase_note(key: u8, id: i64) -> GuardedWrite {
     single(key, RowEffect::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(id)], permit_digest: None })
 }
 
@@ -1113,7 +1113,7 @@ async fn a_resend_to_the_writer_with_the_same_fingerprint_returns_the_decided_ou
     cell.create(id).await;
     let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
     let cancellation = CancellationToken::new();
-    let fingerprinted = |title: &str, fingerprint: [u8; 32]| Transact { request_digest: Some(fingerprint), ..note(3, 1, title) };
+    let fingerprinted = |title: &str, fingerprint: [u8; 32]| GuardedWrite { request_digest: Some(fingerprint), ..note(3, 1, title) };
     let decided = writer.write().transact(fingerprinted("first", [5; 32]).into(), &cancellation).await.unwrap();
     assert_eq!(decided.outcome, Outcome::Then);
     let answered = writer.write().transact(fingerprinted("resolved again", [5; 32]).into(), &cancellation).await.unwrap();

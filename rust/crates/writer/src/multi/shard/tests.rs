@@ -13,7 +13,7 @@ use rtdb_log::frame_header::FrameStream;
 use rtdb_store::memory::MemoryStore;
 use rtdb_tx::{
     system_time::TimeReq,
-    transact::{CatalogEffect, Effects, Receipt, RowEffect, Transact, TransactState, Window},
+    transact::{CatalogEffect, Effects, Receipt, RowEffect, GuardedWrite, TransactState, Window},
 };
 use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
@@ -156,8 +156,8 @@ fn quarter(first: u8) -> PlaceRange {
     PlaceRange::Prefixes { start: [first, 0, 0, 0], end: first.checked_add(0x40).map(|end| [end, 0, 0, 0]) }
 }
 
-fn delete(key: &[u8], anchor: Place) -> Transact {
-    Transact {
+fn delete(key: &[u8], anchor: Place) -> GuardedWrite {
+    GuardedWrite {
         // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
         key: [b"rtdb-shard-test/".as_slice(), key].concat(),
         require: Vec::new(),
@@ -398,7 +398,7 @@ async fn a_home_only_write_anchored_at_another_shard_s_place_is_refused_definite
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
-    let declare = Transact {
+    let declare = GuardedWrite {
         then: vec![CatalogEffect::Declare { table: TableRef::new("public", "orders"), change: Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
         ..delete(b"declare", ONE)
     };
@@ -419,7 +419,7 @@ async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anc
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let orders = TableRef::new("public", "orders");
     let class = PlacementClass::PlaceBy { column: "_id".into() };
-    let declare = Transact {
+    let declare = GuardedWrite {
         then: vec![CatalogEffect::Declare { table: orders.clone(), change: Declaration::Place(class.clone()) }].into(), ..delete(b"declare", Place::Home)
     };
     home.transact(&[declare]).await.remove(0).unwrap();
@@ -428,7 +428,7 @@ async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anc
         let owner = |id: i64| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id))).shard;
         ((0..).find(|id| owner(*id) == ShardId(1)).unwrap(), (0..).find(|id| owner(*id) == ShardId::HOME).unwrap())
     };
-    let put = |key: &[u8], ids: &[i64]| Transact {
+    let put = |key: &[u8], ids: &[i64]| GuardedWrite {
         then: vec![RowEffect::Put {
             table: orders.clone(), if_absent: false,
             rows: ids.iter().map(|id| Row {
@@ -443,7 +443,7 @@ async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anc
     assert_eq!(error.code, SHARD_MISROUTED, "the anchor at Home does not vouch for a row at shard 1's place");
     assert_eq!(error.context.get("shard"), Some(&1u32.into()));
     assert!(refused[1].is_ok(), "the refusal is the misrouted request's alone: {:?}", refused[1]);
-    let delete_away = Transact {
+    let delete_away = GuardedWrite {
         then: vec![RowEffect::Delete { table: orders.clone(), ids: vec![EntityId::Integer(away)], valid: None }].into(), ..delete(b"delete", Place::Home)
     };
     assert_eq!(home.transact(&[delete_away]).await[0].as_ref().unwrap_err().code, SHARD_MISROUTED,
@@ -478,8 +478,8 @@ async fn home_forwards_each_shard_its_own_frames_and_the_global_records_only() {
     assert_eq!(after, Forwarded::default(), "nothing at or below what the shard applied, and no global record left");
 }
 
-fn timed(key: &[u8], anchor: Place, before: i64) -> Transact {
-    Transact { window: Window { not_before: None, before: Some(Timestamp(before)), not_after: None }, ..delete(key, anchor) }
+fn timed(key: &[u8], anchor: Place, before: i64) -> GuardedWrite {
+    GuardedWrite { window: Window { not_before: None, before: Some(Timestamp(before)), not_after: None }, ..delete(key, anchor) }
 }
 
 #[tokio::test]
@@ -643,7 +643,7 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
         let epoch = if shard == 0 { HOME_EPOCH.0 } else { 1 };
         writers.push(database.writer_on(ShardId(shard), epoch, Arc::clone(&database.home) as Arc<dyn ShardPort>).await);
     }
-    let declare = Transact {
+    let declare = GuardedWrite {
         then: vec![CatalogEffect::Declare { table: docs.clone(), change: rtdb_tx::transact::Declaration::Place(class.clone()) }].into(),
         ..delete(b"declare", Place::Home)
     };
@@ -669,7 +669,7 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
         let mut answers = Vec::new();
         for (shard, anchor) in anchors.iter().enumerate() {
             let (reply, answer) = tokio::sync::oneshot::channel();
-            let request = Transact {
+            let request = GuardedWrite {
                 then: vec![RowEffect::Delete { table: docs.clone(), ids: vec![EntityId::Integer(ids[shard][usize::from(round)])], valid: None }].into(),
                 ..delete(&[u8::try_from(shard).unwrap(), round], *anchor)
             };
@@ -719,8 +719,8 @@ impl ClaimVerifier for Footprint {
     }
 }
 
-fn claiming(key: &[u8], anchor: Place) -> Transact {
-    Transact { guards: vec![rtdb_tx::transact::Guard::Unchanged(Claim::from_bytes(vec![7]))], ..delete(key, anchor) }
+fn claiming(key: &[u8], anchor: Place) -> GuardedWrite {
+    GuardedWrite { guards: vec![rtdb_tx::transact::Guard::Unchanged(Claim::from_bytes(vec![7]))], ..delete(key, anchor) }
 }
 
 #[tokio::test]
@@ -1013,8 +1013,8 @@ async fn a_home_never_resumes_under_a_home_epoch_below_one_its_log_names() {
 }
 
 /// Home's timed declaration that `public.orders` is placed by `customer`, a global record of the visible class.
-fn timed_declaration(before: i64) -> Transact {
-    Transact {
+fn timed_declaration(before: i64) -> GuardedWrite {
+    GuardedWrite {
         key: b"declare orders placement".to_vec(),
         require: Vec::new(),
         window: Window { not_before: None, before: Some(Timestamp(before)), not_after: None },
@@ -1112,7 +1112,7 @@ async fn a_shard_s_write_with_a_not_before_waits_for_the_keepers_witnessed_lower
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut one = database.writer(ShardId(1), 1).await;
     let window = Window { not_before: Some(Timestamp(800)), ..Window::default() };
-    let write = || Transact { window, ..delete(b"windowed", ONE) };
+    let write = || GuardedWrite { window, ..delete(b"windowed", ONE) };
 
     let appended = database.log.frames().len();
     let early = one.transact(&[write()]).await;

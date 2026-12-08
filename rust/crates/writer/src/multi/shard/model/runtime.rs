@@ -43,7 +43,7 @@ use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::transact::{
-    CatalogEffect, Cell, Declaration, Effects, Guard, Receipt, Row, RowEffect, Transact, TransactState, TransactionRecord,
+    CatalogEffect, Cell, Declaration, Effects, Guard, Receipt, Row, RowEffect, GuardedWrite, TransactState, TransactionRecord,
     Version as RowVersion, Window,
 };
 use rtdb_tx::transaction_api::settlement::Outcome;
@@ -130,7 +130,7 @@ impl Write {
     }
 
     /// The request the runtime runs, anchored at the row's place.
-    pub fn request(&self) -> Transact {
+    pub fn request(&self) -> GuardedWrite {
         let table = self.table().table;
         let id = EntityId::Integer(self.id);
         let cells: StructFields<Cell> = if self.placed {
@@ -151,7 +151,7 @@ impl Write {
                 RowEffect::Delete { table, ids: vec![id], valid: None }.into(),
             )
         };
-        Transact {
+        GuardedWrite {
             key: [KEY_TAG, &self.txn.0.to_be_bytes()[..]].concat(), require: Vec::new(), window: Window::default(), guards,
             then: put.into(), otherwise, requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
             anchor: self.key().place,
@@ -181,8 +181,8 @@ pub fn workload(shape: Shape, rng: &mut Rng) -> Vec<Write> {
 }
 
 /// Home's declaration that the put rows' table is placed by `customer`, run before any shard exists.
-pub fn declare_orders() -> Transact {
-    Transact {
+pub fn declare_orders() -> GuardedWrite {
+    GuardedWrite {
         key: DECLARE_KEY.to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(),
         then: CatalogEffect::Declare {
             table: orders().table, change: Declaration::Place(PlacementClass::PlaceBy { column: "customer".into() }),
@@ -653,7 +653,7 @@ impl Runtime {
             jobs.push((*shard, &mut slot.writer, ids));
         }
         let done = futures::future::join_all(jobs.into_iter().map(|(shard, writer, ids)| async move {
-            let requests: Vec<Transact> = ids.iter().map(|id| writes[id.0 as usize].request()).collect();
+            let requests: Vec<GuardedWrite> = ids.iter().map(|id| writes[id.0 as usize].request()).collect();
             let replies = writer.transact(&requests).await;
             (shard, ids, replies, step.fetch_add(1, Ordering::SeqCst))
         })).await;

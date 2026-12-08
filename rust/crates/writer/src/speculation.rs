@@ -21,7 +21,7 @@ use rtdb_tx::{
     request::{PublicationDecision, Request},
     transact::{
         Decision, Frame, GrantedTime, HeadState, Lookup, PreparedAppend,
-        Receipt, ResolvedTransact, ScopedTransact, Transact, TransactState,
+        Receipt, ResolvedTransact, ScopedTransact, GuardedWrite, TransactState,
         TransactionRecord, TxKey, read_keys_for_write,
     },
 };
@@ -191,12 +191,12 @@ impl SpeculativeHead {
     }
 
     /// The head a decision of `request` reads at.
-    pub(crate) fn read_head(&self, request: &Transact) -> Result<HeadState> {
+    pub(crate) fn read_head(&self, request: &GuardedWrite) -> Result<HeadState> {
         if request.validates_only() { self.durable_read() } else { self.speculative() }
     }
 
     /// The first-round keys of `request`.
-    pub(crate) fn read_keys(&self, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
+    pub(crate) fn read_keys(&self, request: &GuardedWrite, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
         read_keys_for_write(&self.meta, self.durable.head().snapshot(), request, authority)
     }
 
@@ -439,8 +439,8 @@ mod tests {
         SpeculativeHead::new(TransactState::new(head, MemoryBudget::new(1 << 24)), 8).unwrap()
     }
 
-    fn delete(key: &[u8]) -> Transact {
-        Transact {
+    fn delete(key: &[u8]) -> GuardedWrite {
+        GuardedWrite {
             key: key.to_vec(),
             require: Vec::new(),
             window: Window::default(),
@@ -470,7 +470,7 @@ mod tests {
         head_state: &mut SpeculativeHead,
         store: &Arc<dyn ObjectStore>,
         frame: Frame,
-        request: &Transact,
+        request: &GuardedWrite,
     ) -> Result<Decision> {
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(
             Arc::clone(store),
@@ -627,7 +627,7 @@ mod tests {
         ));
         head_state.acknowledge(1).unwrap();
 
-        let declare = Transact {
+        let declare = GuardedWrite {
             then: vec![CatalogEffect::Declare { table: TableRef::new("public", "docs"), change: Declaration::Erasable }].into(),
             ..delete(&[2; 16])
         };

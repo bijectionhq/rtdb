@@ -61,7 +61,7 @@ use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_format::derived::KindId;
-use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Receipt, Row, RowEffect, Transact, Window};
+use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
 use rtdb_session::{AdapterAttachment, feeds::AdapterReadEvidence};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
@@ -1023,7 +1023,7 @@ impl Node {
     async fn transact_on(&self, catalog: &str, op: impl Into<Effects>, key: [u8; 16], require: Vec<String>) -> Result<Receipt> {
         let database = self.server.node().catalog().database(catalog)?;
         let writer = database.serving().write();
-        let request = Transact {
+        let request = GuardedWrite {
             adapter: None,
             request_digest: None,
             request_memory: None, anchor: Default::default(),

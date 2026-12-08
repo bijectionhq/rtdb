@@ -1,16 +1,16 @@
-//! A [`Transact`] as one node forwards it to the node holding its database's writer: its canonical request, and the
+//! A [`GuardedWrite`] as one node forwards it to the node holding its database's writer: its canonical request, and the
 //! fingerprint the writer decides it under where that is not the canonical request's own digest.
 //! A session write's fingerprint is the digest of the operations its client sent, so that a resend resolved afresh
 //! is answered the decided attempt's outcome; the canonical request leaves it out, and so must not travel alone.
 
 use rtdb_value::error::{Anomaly, Result};
 
-use super::Transact;
+use super::GuardedWrite;
 
 const DOMAIN: &[u8] = b"rtdb.v1/forwarded-transact/1\0";
 
 /// `request` for a peer to decode with [`decode`].
-pub fn encode(request: &Transact) -> Result<Vec<u8>> {
+pub fn encode(request: &GuardedWrite) -> Result<Vec<u8>> {
     let canonical = request.canonical_request()?;
     let mut bytes = Vec::with_capacity(DOMAIN.len() + 33 + canonical.as_bytes().len());
     bytes.extend_from_slice(DOMAIN);
@@ -23,7 +23,7 @@ pub fn encode(request: &Transact) -> Result<Vec<u8>> {
 }
 
 /// The request [`encode`] encoded, fingerprint included.
-pub fn decode(bytes: &[u8]) -> Result<Transact> {
+pub fn decode(bytes: &[u8]) -> Result<GuardedWrite> {
     let rest = bytes.strip_prefix(DOMAIN).ok_or_else(invalid)?;
     let (digest, canonical) = match rest.split_first() {
         Some((0, canonical)) => (None, canonical),
@@ -33,7 +33,7 @@ pub fn decode(bytes: &[u8]) -> Result<Transact> {
         }
         _ => return Err(invalid()),
     };
-    let mut request = Transact::decode_canonical_request(canonical)?;
+    let mut request = GuardedWrite::decode_canonical_request(canonical)?;
     request.request_digest = digest;
     Ok(request)
 }
@@ -47,8 +47,8 @@ mod tests {
     use super::*;
     use crate::transact::{Effects, Window};
 
-    fn request(digest: Option<[u8; 32]>) -> Transact {
-        Transact {
+    fn request(digest: Option<[u8; 32]>) -> GuardedWrite {
+        GuardedWrite {
             key: vec![7; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: digest, request_memory: None, anchor: Default::default(),
         }

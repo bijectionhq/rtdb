@@ -141,7 +141,7 @@ async fn each_fold_path_stamps_home_s_global_records_at_home_s_versions() {
     version(&home.transact(&[delete(b"h", Place::Home)]).await[0]);
     let table = TableRef::new("public", "late");
     let declare = CatalogEffect::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) };
-    let declared = home.transact(&[Transact { then: declare.into(), ..delete(b"declare", Place::Home) }]).await.remove(0).unwrap();
+    let declared = home.transact(&[GuardedWrite { then: declare.into(), ..delete(b"declare", Place::Home) }]).await.remove(0).unwrap();
     assert!(matches!(declared.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{declared:?}");
     let defined = declared.basis.position();
     let after = version(&home.transact(&[delete(b"after", Place::Home)]).await[0]);

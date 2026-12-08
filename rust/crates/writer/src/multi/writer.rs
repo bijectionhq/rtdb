@@ -18,7 +18,7 @@ use rtdb_value::coord::WriterEpoch;
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Transact, Lookup, TransactState, TransactionRecord, TxKey, read_until};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_source_state::{HaltedReason, SourceBinding};
@@ -62,7 +62,7 @@ type Reply<T> = oneshot::Sender<Result<T>>;
 
 enum Submission {
     Write(Work),
-    ServingSubmit { request: Box<Transact>, epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
+    ServingSubmit { request: Box<GuardedWrite>, epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
     Control(Box<ports::WriterControl>),
     AfterCut(Box<ports::AfterCutControl>),
     #[cfg(test)]
@@ -133,11 +133,11 @@ impl<'a> TransactionOrder<'a> {
 impl WriterCore {
     /// Applies a transaction inside an operation that already owns this database.
     #[cfg(test)]
-    pub(crate) async fn apply_transaction(&mut self, request: &Transact) -> Result<Receipt> {
+    pub(crate) async fn apply_transaction(&mut self, request: &GuardedWrite) -> Result<Receipt> {
         self.apply_serial_transaction(request, TransactionOrder::Local).await
     }
 
-    async fn apply_serial_transaction(&mut self, request: &Transact, order: TransactionOrder<'_>) -> Result<Receipt> {
+    async fn apply_serial_transaction(&mut self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<Receipt> {
         let mut attempts = 0usize;
         let receipt = loop {
             match Box::pin(self.resolve_serial_transaction(request, order)).await {
@@ -161,11 +161,11 @@ impl WriterCore {
 
     /// A granted transaction's scope: the grant's writer epoch, and, unless the transaction is a granted erasure
     /// ([`granted_kind`]), an unsuspended database. A suspension never blocks the right to erasure.
-    pub(super) async fn require_granted_scope(&self, request: &Transact, epoch: u64, erases: bool) -> Result<()> {
+    pub(super) async fn require_granted_scope(&self, request: &GuardedWrite, epoch: u64, erases: bool) -> Result<()> {
         self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await
     }
 
-    async fn require_transaction_order(&self, request: &Transact, order: TransactionOrder<'_>) -> Result<()> {
+    async fn require_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
         if let TransactionOrder::Granted { epoch, expiry, erases } = order {
             self.require_granted_scope(request, epoch, erases).await?;
             if Timestamp(self.options.wall.now().as_micros()) >= expiry {
@@ -178,7 +178,7 @@ impl WriterCore {
 
     async fn resolve_serial_transaction(
         &mut self,
-        request: &Transact,
+        request: &GuardedWrite,
         order: TransactionOrder<'_>,
     ) -> Result<Receipt> {
         if request.validates_only() {
@@ -236,7 +236,7 @@ impl WriterCore {
 }
 
 struct Work {
-    request: Transact,
+    request: GuardedWrite,
     scope: Option<Scope>,
     claims: VerifiedClaims,
     reply: Reply<Receipt>,
@@ -425,17 +425,17 @@ impl WriterHandle {
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ShardReads(reply)))).await
     }
 
-    pub async fn transact(&self, request: Transact) -> Result<Receipt> {
+    pub async fn transact(&self, request: GuardedWrite) -> Result<Receipt> {
         self.submit(request, None).await
     }
 
-    pub async fn transact_at_epoch(&self, request: Transact, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
+    pub async fn transact_at_epoch(&self, request: GuardedWrite, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
         self.request(|reply| Submission::ServingSubmit { request: Box::new(request), epoch, expiry, reply }).await
     }
 
     pub async fn transact_scoped(
         &self,
-        request: Transact,
+        request: GuardedWrite,
         labels: LabelScope,
         receipt_namespace: [u8; 32],
     ) -> Result<Receipt> {
@@ -449,7 +449,7 @@ impl WriterHandle {
         .await
     }
 
-    async fn submit(&self, request: Transact, scope: Option<Scope>) -> Result<Receipt> {
+    async fn submit(&self, request: GuardedWrite, scope: Option<Scope>) -> Result<Receipt> {
         let claims = verify_claims_in(
             Uuid::from_bytes(self.database_id),
             self.tokens.as_ref(),
@@ -864,7 +864,7 @@ impl Writer {
                         continue;
                     }
                     Submission::AdapterSubmit { epoch, principal, submit, seal, grant, reply } => {
-                        let request = match database.shard_adapter(epoch, Transact::adapter(principal, *submit), grant).await {
+                        let request = match database.shard_adapter(epoch, GuardedWrite::adapter(principal, *submit), grant).await {
                             Ok(request) => request,
                             Err(error) => {
                                 let _ = reply.send(Err(error));
@@ -958,7 +958,7 @@ impl Writer {
                     let result = Box::pin(async {
                         let receipt = match grant {
                             Some(grant) => database.apply_serial_transaction(
-                                &Transact::adapter(principal, *submit),
+                                &GuardedWrite::adapter(principal, *submit),
                                 TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases },
                             ).await?,
                             None => database.writes().adapter_submit(epoch, principal, *submit).await?,
@@ -1441,7 +1441,7 @@ impl Planned {
 pub(super) async fn resolve_rounds(
     pipeline: &mut SpeculativeHead,
     buffers: &Arc<BufferPool>,
-    request: &Transact,
+    request: &GuardedWrite,
     authority: Option<ScopedTransact<'_>>,
     admission: &mut Admission,
     decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
@@ -1480,7 +1480,7 @@ pub(super) async fn resolve_at_next(
     stream: FrameCoordinates,
     grant: super::sequencer::Grant,
     buffers: &Arc<BufferPool>,
-    request: &Transact,
+    request: &GuardedWrite,
     authority: Option<ScopedTransact<'_>>,
     admission: &mut Admission,
     mut decide: impl FnMut(&mut SpeculativeHead, Frame, &ReadSet) -> Result<Decision>,
@@ -1541,7 +1541,7 @@ impl WriteView<'_> {
         read_until(state.head(), &self.database.buffers, &mut admission, first, |set| query(&state, set)).await
     }
 
-    async fn retry_receipt(&self, request: &Transact, scope: Option<ScopedTransact<'_>>) -> Result<Option<Receipt>> {
+    async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<ScopedTransact<'_>>) -> Result<Option<Receipt>> {
         self.database.require_locally_clear()?;
         if request.adapter_submit().is_some() {
             return Ok(None);
@@ -1566,7 +1566,7 @@ impl WriteView<'_> {
             .await.map(|(receipt, _)| receipt)
     }
 
-    async fn write_witness(&self, request: &Transact) -> Result<Option<rtdb_log::Witnessed>> {
+    async fn write_witness(&self, request: &GuardedWrite) -> Result<Option<rtdb_log::Witnessed>> {
         let Some(writer) = self.database.write_state.writer.as_ref() else {
             if request.validates_only() {
                 return Ok(None);
@@ -1579,7 +1579,7 @@ impl WriteView<'_> {
 
 impl Writes<'_> {
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
-    pub(super) async fn transact(&mut self, request: &Transact) -> Result<Receipt> {
+    pub(super) async fn transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
         self.database.apply_serial_transaction(request, TransactionOrder::Local).await
     }
 
@@ -1638,7 +1638,7 @@ impl Writes<'_> {
 
     pub(super) async fn decide_one(
         &mut self,
-        request: &Transact,
+        request: &GuardedWrite,
         scope: Option<ScopedTransact<'_>>,
         claims: &dyn ClaimVerifier,
     ) -> Result<Planned> {
@@ -1708,7 +1708,7 @@ impl Writes<'_> {
 
     async fn decide_group(
         &mut self,
-        requests: &[Transact],
+        requests: &[GuardedWrite],
         claims: &dyn ClaimVerifier,
     ) -> Vec<Result<Planned>> {
         let features = self.database.write_view().write_features();
@@ -2060,7 +2060,7 @@ impl WriteView<'_> {
 
     /// Reserves unpublished room after receipt lookup and before assigning time.
     /// The reservation stays live until the batch applies.
-    pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
+    pub(super) fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?)
@@ -2500,7 +2500,7 @@ async fn project_scoped_receipt(
 /// [`rtdb_tx::adapter_request::erases_only`] holds of its branches, the one classification pool ingress also wakes a
 /// parked suspended database by; a mixed submit, an erase beside anything else, and every other transaction are
 /// [`RequestKind::Write`].
-pub(super) fn transact_kind(request: &Transact) -> RequestKind {
+pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
     let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };
     let erase_only = request.otherwise.is_empty() && rtdb_tx::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref());
     if erase_only { RequestKind::Erasure } else { RequestKind::Write }
@@ -2509,7 +2509,7 @@ pub(super) fn transact_kind(request: &Transact) -> RequestKind {
 /// The request kind a granted transaction's scope is checked as: the erasure kind only for a transaction that is
 /// erasure by its own operations ([`transact_kind`]) under a grant that carries erase rights; every other granted
 /// transaction is [`RequestKind::Write`], refused while the database is suspended. The epoch is checked either way.
-pub(super) fn granted_kind(request: &Transact, erases: bool) -> RequestKind {
+pub(super) fn granted_kind(request: &GuardedWrite, erases: bool) -> RequestKind {
     match transact_kind(request) {
         RequestKind::Erasure if erases => RequestKind::Erasure,
         _ => RequestKind::Write,
@@ -2540,8 +2540,8 @@ mod transact_kind_tests {
         }
     }
 
-    fn submit(ops: Vec<adapter::Op>, alternative: Option<Alternative>) -> Transact {
-        Transact::adapter([4; 32], adapter::Submit {
+    fn submit(ops: Vec<adapter::Op>, alternative: Option<Alternative>) -> GuardedWrite {
+        GuardedWrite::adapter([4; 32], adapter::Submit {
             database_id: [1; 32], retry_key: vec![9; 16], guards: Vec::new(), ops, alternative, within: None,
         })
     }

@@ -6,7 +6,7 @@ use super::transaction::{OrderedReceipt, OrderedTransaction};
 impl DatabaseHandle {
     /// `request` as the writer takes it, anchored at the place its client's anchor names in this database's lineage.
     /// A request with no client anchor reads no head.
-    async fn kernel_request(&self, request: OrderedTransaction) -> Result<rtdb_tx::transact::Transact> {
+    async fn kernel_request(&self, request: OrderedTransaction) -> Result<rtdb_tx::transact::GuardedWrite> {
         if request.anchor().is_none() { return Ok(request.into_kernel_request()); }
         let head = self.current_head().await?;
         Ok(request.anchored(head.fold().snapshot().lineage_keys()))
@@ -93,7 +93,7 @@ async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
     let handle = DatabaseHandle::open(cell.writer(id, 1).await);
     let key = vec![1; 16];
     let not_after = Timestamp(10 + 60_000_000);
-    let settled = handle.transact(rtdb_tx::transact::Transact {
+    let settled = handle.transact(rtdb_tx::transact::GuardedWrite {
         key: key.clone(),
         require: vec![],
         window: rtdb_tx::transact::Window { not_before: None, before: None, not_after: Some(not_after) },

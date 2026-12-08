@@ -207,7 +207,7 @@ impl TransactState {
 
     /// Reads the durable receipt for a row write, catalog write or erase before admission.
     pub fn retry_receipt(
-        &self, set: &ReadSet, request: &Transact, namespace: Option<[u8; 32]>,
+        &self, set: &ReadSet, request: &GuardedWrite, namespace: Option<[u8; 32]>,
     ) -> Result<Lookup<Option<Receipt>>> {
         let namespace = request.receipt_namespace(namespace);
         lookup(set, self.head(), |reads| {
@@ -241,7 +241,7 @@ pub(super) fn replay(receipt: &Receipt) -> Receipt {
 
 impl Receipt {
     /// Answers a retry joined to a write whose receipt has reached the durable head.
-    pub fn replay_for(&self, original: &Transact, retry: &Transact) -> Result<Self> {
+    pub fn replay_for(&self, original: &GuardedWrite, retry: &GuardedWrite) -> Result<Self> {
         let requested = retry.retry_fingerprint(&retry.canonical_request()?);
         let decided = original.retry_fingerprint(&original.canonical_request()?);
         if requested != decided { return Err(crate::ledger::conflicting_key_with(self)); }

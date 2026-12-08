@@ -242,7 +242,7 @@ mod tests {
     use crate::{
         request::{PublicationRequest, Request, RequestKind, SourceStep},
         transact::{
-            Cell, Effects, HeadState, Row, RowEffect, Transact, TransactState,
+            Cell, Effects, HeadState, Row, RowEffect, GuardedWrite, TransactState,
             Window,
         },
         transaction_api::settlement::Outcome,
@@ -295,8 +295,8 @@ mod tests {
         }
     }
 
-    fn put_doc(key: u8, id: i64) -> Transact {
-        Transact {
+    fn put_doc(key: u8, id: i64) -> GuardedWrite {
+        GuardedWrite {
             key: vec![key; 16],
             require: Vec::new(),
             window: Window::default(),

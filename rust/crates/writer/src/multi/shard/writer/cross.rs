@@ -32,7 +32,7 @@ use rtdb_format::log_record::{Record, shard::{Hold, Share, ShardId, ShardOutcome
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState, persisted::{ReadKey, ReadSet, prefetch}};
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_tx::transact::{Decision, Effect, Receipt, Transact, TransactState, TransactionRecord};
+use rtdb_tx::transact::{Decision, Effect, Receipt, GuardedWrite, TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
@@ -168,7 +168,7 @@ fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeM
 /// head, every other shard's exactly at the version below the decision's ([`PeerContext`]). Without peers, and at
 /// N = 1, it is `resolve_rounds` itself.
 pub(super) async fn resolve_across(
-    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, request: &Transact,
+    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, request: &GuardedWrite,
     admission: &mut Admission, mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let Some(peers) = peers else {
@@ -295,7 +295,7 @@ impl ShardWriter {
 
     /// Admission of a cross-shard transaction (§3 step 2): its anchor is this shard's, it is row work, it takes no
     /// terminal, and its bytes fit this shard's `U`. Its rows on other shards are the transaction's, not misroutes.
-    fn admit_cross(&self, request: &Transact) -> Result<Admission> {
+    fn admit_cross(&self, request: &GuardedWrite) -> Result<Admission> {
         if request.validates_only() {
             return Err(Anomaly::unsupported(super::super::port::SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
         }
@@ -324,7 +324,7 @@ impl ShardWriter {
     /// every way out settles it, refused where it does not commit.
     async fn cross_attempt(&mut self, ready: &Ready<'_>, participants: &BTreeSet<ShardId>) -> Result<Attempted> {
         self.settle().await?;
-        let request: &Transact = &ready.transact;
+        let request: &GuardedWrite = &ready.transact;
         let mut admission = self.admit_cross(request)?;
         let floor = (self.clock)();
         ready.kind.check_grant(floor)?;
@@ -471,7 +471,7 @@ impl ShardWriter {
         &mut self, ready: &Ready<'_>, grant: super::super::port::ShardGrant, admission: &mut Admission, floor: Timestamp,
         opened: &dyn ClaimVerifier, participants: &BTreeSet<ShardId>,
     ) -> Result<Decided> {
-        let request: &Transact = &ready.transact;
+        let request: &GuardedWrite = &ready.transact;
         let buffers = Arc::clone(&self.buffers);
         let claims: &dyn ClaimVerifier = opened;
         let memory = Arc::clone(self.pipeline.durable().memory());
@@ -537,7 +537,7 @@ impl ShardWriter {
 }
 
 /// The transaction a slot names: a digest of its request's key, which a retry under the same key names again.
-fn transaction_id(request: &Transact) -> [u8; 32] {
+fn transaction_id(request: &GuardedWrite) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"rtdb/shard/slot/v1");
     digest.update(&request.key);

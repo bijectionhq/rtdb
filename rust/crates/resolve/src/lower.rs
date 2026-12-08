@@ -1,5 +1,5 @@
 //! The operations a session transaction's resolved writes stand for, decided by the database's writer as one
-//! [`Transact`](rtdb_tx::transact::Transact) like any other.
+//! [`GuardedWrite`](rtdb_tx::transact::GuardedWrite) like any other.
 
 use rtdb_fold_persisted::snapshot::Snapshot;
 use std::collections::{BTreeMap, BTreeSet};

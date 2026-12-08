@@ -43,7 +43,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::transact::{
-    Cell, Decision, Effect, Receipt, RowEffect, Transact, TransactState, TransactionRecord,
+    Cell, Decision, Effect, Receipt, RowEffect, GuardedWrite, TransactState, TransactionRecord,
 };
 use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
@@ -290,7 +290,7 @@ impl ShardWriter {
     }
 
     /// Runs the transactions `requests` and answers each, in order ([`ShardWriter::run`]).
-    pub async fn transact(&mut self, requests: &[Transact]) -> Vec<Result<Receipt>> {
+    pub async fn transact(&mut self, requests: &[GuardedWrite]) -> Vec<Result<Receipt>> {
         let requests: Vec<ShardRequest> = requests.iter().cloned().map(ShardRequest::Plain).collect();
         self.run(&requests).await
     }
@@ -633,7 +633,7 @@ impl ShardWriter {
         for (Admitted { index, mut admission, floor }, grant) in admitted.into_iter().zip(granted.grants) {
             self.check_grant(&grant)?;
             let ready = &requests[index];
-            let request: &Transact = &ready.transact;
+            let request: &GuardedWrite = &ready.transact;
             let floor = floor.max(grant.witnessed_lo);
             // A write with a `not_before` is judged on the keepers' witnessed lower bound, as today's writer judges it
             // (Pass E-window): the shard's own clock may be past `not_before` while the witnessed bound is not, and the
@@ -701,7 +701,7 @@ impl ShardWriter {
     }
 
     /// Admission (§3 step 2): the request is this shard's to run, and its bytes fit the shard's own `U`.
-    fn admit(&self, request: &Transact) -> Result<Admission> {
+    fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
         if request.validates_only() {
             return Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
         }
@@ -722,7 +722,7 @@ impl ShardWriter {
     /// Routes by the request's anchor place (§3 step 1): a place another shard owns is refused `Moved` with the
     /// placement map's version, and so is any operation but row work on a shard other than home. The anchor is not
     /// trusted for the rows: a row at a place another shard owns is refused [`SHARD_MISROUTED`](super::SHARD_MISROUTED).
-    fn route(&self, request: &Transact) -> Result<()> {
+    fn route(&self, request: &GuardedWrite) -> Result<()> {
         let placement = self.head().meta.shard_placement();
         // Home runs a home-only write, so a `Moved` to its anchor's owner would come straight back: refused definitely.
         if self.shard == ShardId::HOME && home_only(request) && placement.owner(request.anchor).shard != ShardId::HOME {
@@ -874,14 +874,14 @@ pub(super) fn holds_transaction(sections: &rtdb_history::Entry) -> bool {
 /// and a delete or an erase by `_id` alone of a table placed by another column, which the decision keys only where a
 /// put of the same request named its place, and otherwise refuses. A row of a home table is not checked: in stage 1 a
 /// row of a table no `PLACE BY` places lies where its request's anchor routes it.
-fn misplaced_row(request: &Transact, head: &HeadState, shard: ShardId) -> Option<Place> {
+fn misplaced_row(request: &GuardedWrite, head: &HeadState, shard: ShardId) -> Option<Place> {
     let placement = head.meta.shard_placement();
     row_places(request, head).into_iter().find(|place| placement.owner(*place).shard != shard)
 }
 
 /// The place of each row of a placed table `request` writes whose place it names, by `head`'s lineage keys and table
 /// classes ([`misplaced_row`] says which rows): the places a cross-shard transaction takes its slots by (SHARD-v1 §6.1).
-fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
+fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
     let keys = head.snapshot().lineage_keys();
     let rows_of = |table: &TableRef| rtdb_keys::lineage::RowIids::new(keys.table(table), head.snapshot().placement(table).clone());
     let prefix_of = |iid: &rtdb_value::id::Iid| {
@@ -933,13 +933,13 @@ fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
 
 /// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a
 /// branch. Home owns all of it.
-pub(super) fn home_only(request: &Transact) -> bool {
+pub(super) fn home_only(request: &GuardedWrite) -> bool {
     request.adapter.is_some() || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
 }
 
 /// Whether home's own `request` may write a global record of the visible class (V6): anything but puts and deletes,
 /// since an erase masks.
-fn may_gate(request: &Transact) -> bool {
+fn may_gate(request: &GuardedWrite) -> bool {
     request.adapter.is_some() || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
         || request.then.rows.iter().chain(&request.otherwise.rows)
             .any(|effect| !matches!(effect, RowEffect::Put { .. } | RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. }))

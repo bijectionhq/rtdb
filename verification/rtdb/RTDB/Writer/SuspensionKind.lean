@@ -157,7 +157,7 @@ theorem erases_only_of_submit (s : Submit) :
     erasesOnly s.ops s.alternative = (!s.conditionAdds && decide (s.allOps ≠ []) && s.allOps.all Op.isErase) := by
   rcases s with ⟨ops, _ | a⟩ <;> rfl
 
-/-- A transaction: `submit` is `Transact::adapter_submit` (`some` iff its operations are exactly one typed submit), and
+/-- A transaction: `submit` is `GuardedWrite::adapter_submit` (`some` iff its operations are exactly one typed submit), and
 `otherwiseEmpty` is `otherwise.is_empty()`. -/
 structure Transact where
   submit : Option Submit

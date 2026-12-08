@@ -14,7 +14,7 @@ use rtdb_fold_persisted::HeadState;
 use rtdb_fold_persisted::persisted::visit_full_trie_events;
 use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, Transact, Window};
+use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use {rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_budget::memory::MemoryBudget};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -41,7 +41,7 @@ fn texts(documents: &Documents) -> BTreeMap<Iid, Value> {
 }
 
 impl Write {
-    fn transact(&self, key: u8) -> Transact {
+    fn transact(&self, key: u8) -> GuardedWrite {
         let op = match self {
             Write::Put(id, text) => RowEffect::Put {
                 table: docs(),
@@ -53,7 +53,7 @@ impl Write {
             },
             Write::Delete(id) => RowEffect::Delete { table: docs(), ids: vec![EntityId::Integer(*id)], valid: None },
         };
-        Transact {
+        GuardedWrite {
             adapter: None, request_digest: None, request_memory: None, anchor: Default::default(), key: vec![key; 16], require: vec![], window: Window::default(),
             guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
         }

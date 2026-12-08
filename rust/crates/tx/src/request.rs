@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     ingest::{IngestBatch, SourceWrite},
     ledger::SubmitRefusal,
-    transact::{Receipt, Transact, TxKey, encoding},
+    transact::{Receipt, GuardedWrite, TxKey, encoding},
 };
 
 /// The admission kind of a request, for writer admission checks: each [`Request`] family's own kind, and
@@ -37,7 +37,7 @@ pub enum RequestKind {
 /// The closed set of requests admitted by the database writer.
 /// Dispatched by one exhaustive `match` in [`crate::decide`].
 pub enum Request {
-    Write(Box<Transact>),
+    Write(Box<GuardedWrite>),
     Source(SourceStep),
     Publication(PublicationRequest),
 }

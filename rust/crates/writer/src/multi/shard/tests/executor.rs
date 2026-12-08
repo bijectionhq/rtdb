@@ -44,7 +44,7 @@ async fn placed(shards: u32, port: impl Fn(&Database, ShardId) -> Arc<dyn ShardP
         registry.join(&mut writer);
         writers.push(writer);
     }
-    let declare = Transact {
+    let declare = GuardedWrite {
         then: vec![CatalogEffect::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
         ..delete(b"declare", Place::Home)
     };
@@ -66,8 +66,8 @@ fn id_on(writer: &ShardWriter, shard: ShardId) -> i64 {
 }
 
 /// A put of `ids` into `orders`, anchored at `anchor`.
-fn put(key: &[u8], anchor: Place, ids: &[i64]) -> Transact {
-    Transact {
+fn put(key: &[u8], anchor: Place, ids: &[i64]) -> GuardedWrite {
+    GuardedWrite {
         then: vec![RowEffect::Put {
             table: orders(), if_absent: false,
             rows: ids.iter().map(|id| Row {
@@ -207,7 +207,7 @@ async fn a_refused_cross_shard_decision_aborts_through_a_void_on_every_participa
     let (database, mut writers) = placed(2, home_port, Arc::new(NoClaims)).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     // The guard's claim no verifier opens: the decision refuses.
-    let refused = Transact {
+    let refused = GuardedWrite {
         guards: vec![rtdb_tx::transact::Guard::Unchanged(Claim::from_bytes(vec![7]))],
         ..put(b"refused", ONE, &ids)
     };
@@ -379,7 +379,7 @@ async fn cross_shard_batches_feed_census_moments_from_shared_keeper_commit_time(
         registry.join(&mut writer);
         writers.push(writer);
     }
-    let declare = Transact {
+    let declare = GuardedWrite {
         then: vec![CatalogEffect::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
         ..delete(b"declare", Place::Home)
     };
@@ -429,7 +429,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     let mut home = database.writer_claiming(ShardId::HOME, HOME_EPOCH.0, home_port(&database, ShardId::HOME), Arc::new(NoClaims)).await;
     registry.join(&mut home);
 
-    let declare = Transact {
+    let declare = GuardedWrite {
         then: vec![CatalogEffect::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
         ..delete(b"declare", Place::Home)
     };
@@ -477,7 +477,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
 
     // Erase both inherited rows on ShardId(1) at t = 35_000 (leaving S = 0 and wrapped-negative M != 0).
     keeper_clock.store(35_000, Ordering::SeqCst);
-    let erase_moved = Transact {
+    let erase_moved = GuardedWrite {
         then: vec![RowEffect::Erase {
             table: orders(),
             ids: vec![EntityId::Integer(id_move), EntityId::Integer(id_move2)],
@@ -519,7 +519,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     registry.join(&mut shard2);
 
     keeper_clock.store(50_000, Ordering::SeqCst);
-    let move_row = Transact {
+    let move_row = GuardedWrite {
         then: vec![
             RowEffect::Delete { table: orders(), ids: vec![EntityId::Integer(id_stay)], valid: None },
             RowEffect::Put {
@@ -580,8 +580,8 @@ fn iid_of(writer: &ShardWriter, id: i64) -> rtdb_value::id::Iid {
 }
 
 /// A put of `id` anchored at `anchor` that requires the claim the verifier holds to be unchanged.
-fn claimed_put(key: &[u8], anchor: Place, id: i64) -> Transact {
-    Transact { requires: vec![rtdb_tx::transact::Guard::Unchanged(Claim::from_bytes(vec![7]))], ..put(key, anchor, &[id]) }
+fn claimed_put(key: &[u8], anchor: Place, id: i64) -> GuardedWrite {
+    GuardedWrite { requires: vec![rtdb_tx::transact::Guard::Unchanged(Claim::from_bytes(vec![7]))], ..put(key, anchor, &[id]) }
 }
 
 /// The code a request was refused with, as an error or as a refused receipt.
@@ -645,7 +645,7 @@ async fn a_claim_basis_above_the_deciding_shard_s_head_is_exact_below_the_decisi
 }
 
 /// A home transaction of `ops`, keyed `key`.
-fn at_home(key: &[u8], effects: impl Into<Effects>) -> Transact { Transact { then: effects.into(), ..delete(key, Place::Home) } }
+fn at_home(key: &[u8], effects: impl Into<Effects>) -> GuardedWrite { GuardedWrite { then: effects.into(), ..delete(key, Place::Home) } }
 
 /// A redeclaration of `table`'s history window.
 fn redeclare(table: TableRef) -> CatalogEffect { CatalogEffect::Declare { table, change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) } }
@@ -747,7 +747,7 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
         registry.join(&mut writer);
         writers.push(writer);
     }
-    let declare = Transact {
+    let declare = GuardedWrite {
         then: vec![CatalogEffect::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }].into(),
         ..delete(b"declare", Place::Home)
     };
@@ -756,7 +756,7 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
 
     let ids = [id_on(&writers[0], ShardId::HOME), id_on(&writers[0], ShardId(1))];
     let window = Window { not_before: Some(Timestamp(800)), ..Window::default() };
-    let write = || Transact { window, ..put(b"windowed", Place::Home, &ids) };
+    let write = || GuardedWrite { window, ..put(b"windowed", Place::Home, &ids) };
 
     let early = writers[0].transact(&[write()]).await.remove(0);
     assert_eq!(early.expect_err("not yet: no receipt").code, "rtdb/window-pending");

@@ -86,7 +86,7 @@ fn hex_bytes(hex: &str) -> Vec<u8> {
 #[test]
 fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_request_keeps_its_bytes() {
     use rtdb_value::id::Place;
-    let home = Transact {
+    let home = GuardedWrite {
         key: vec![4; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(), otherwise: Effects::default(),
         requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Place::Home,
     };
@@ -94,7 +94,7 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
     assert_eq!(bytes.as_bytes(), encoding::encode(&home).unwrap().as_slice(), "a home request's canonical bytes are its payload");
     assert_eq!(bytes.anchor(), Place::Home);
 
-    let anchored = Transact { anchor: Place::At([0x15, 0xb7, 0x45, 0x9a]), ..home.clone() };
+    let anchored = GuardedWrite { anchor: Place::At([0x15, 0xb7, 0x45, 0x9a]), ..home.clone() };
     let canonical = anchored.canonical_request().unwrap();
     assert!(canonical.as_bytes().ends_with(bytes.as_bytes()));
     assert_ne!(canonical, bytes, "the anchor is part of what the request's digest covers");
@@ -106,7 +106,7 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
     assert_eq!(bytes.decode().unwrap().anchor, Place::Home);
 
     let truncated = &canonical.as_bytes()[..canonical.as_bytes().len() - bytes.as_bytes().len() - 1];
-    assert!(Transact::decode_canonical_request(truncated).is_err());
+    assert!(GuardedWrite::decode_canonical_request(truncated).is_err());
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     use crate::typed::{index::{self, Index}, model::{TableName, held_table}};
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let held = held_table();
-    let typed = |ops: Vec<TypedOp>| Transact::adapter([4; 32], Submit {
+    let typed = |ops: Vec<TypedOp>| GuardedWrite::adapter([4; 32], Submit {
         database_id: [1; 32], retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None,
     });
     let erase = |hold: bool| TypedOp::Erase(EraseUnits {

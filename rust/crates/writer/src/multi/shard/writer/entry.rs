@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use rtdb_tx::transact::Transact;
+use rtdb_tx::transact::GuardedWrite;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
 use super::ShardWriter;
@@ -11,14 +11,14 @@ use super::ShardWriter;
 /// A request routed to a shard writer.
 pub enum ShardRequest {
     /// An ordinary transaction.
-    Plain(Transact),
+    Plain(GuardedWrite),
     /// A serving write under a workload grant, refused once the grant expires before its decision.
-    Granted { transact: Transact, expiry: Timestamp },
+    Granted { transact: GuardedWrite, expiry: Timestamp },
 }
 
 impl ShardRequest {
     /// The transaction the request runs.
-    pub fn transact(&self) -> &Transact {
+    pub fn transact(&self) -> &GuardedWrite {
         match self {
             Self::Plain(transact) | Self::Granted { transact, .. } => transact,
         }
@@ -34,7 +34,7 @@ impl ShardRequest {
 
 /// A request ready to decide.
 pub(super) struct Ready<'a> {
-    pub(super) transact: Cow<'a, Transact>,
+    pub(super) transact: Cow<'a, GuardedWrite>,
     pub(super) kind: Kind,
 }
 

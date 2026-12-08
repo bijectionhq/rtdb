@@ -49,7 +49,7 @@ pub struct Window {
     pub not_after: Option<Timestamp>,
 }
 
-/// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`Transact`],
+/// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`GuardedWrite`],
 /// separate from ordinary row/catalog operations.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AdapterSubmission {
@@ -57,8 +57,10 @@ pub struct AdapterSubmission {
     pub submit: crate::adapter_request::Submit,
 }
 
+/// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
+/// and the `otherwise` [`Effects`] when they do not, under the request's key, window and requirements.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Transact {
+pub struct GuardedWrite {
     pub key: Vec<u8>,
     #[serde(serialize_with = "serialize_features")]
     pub require: Vec<String>,
@@ -88,7 +90,7 @@ pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 /// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes.
 const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 
-impl Transact {
+impl GuardedWrite {
     /// The principal and submission of an adapter transaction.
     pub fn adapter_submit(&self) -> Option<(&[u8; 32], &crate::adapter_request::Submit)> {
         self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))
@@ -195,8 +197,8 @@ fn split_anchor(bytes: &[u8]) -> (Place, &[u8]) {
     }
 }
 
-/// A [`Transact`]'s canonical encoding, as its logs record it, digests cover it
-/// and peers forward it inside [`peer`]'s encoding. [`Transact::decode_canonical_request`] decodes it.
+/// A [`GuardedWrite`]'s canonical encoding, as its logs record it, digests cover it
+/// and peers forward it inside [`peer`]'s encoding. [`GuardedWrite::decode_canonical_request`] decodes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalRequest(Vec<u8>);
 
@@ -209,7 +211,7 @@ impl CanonicalRequest {
     }
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 
-    pub fn decode(&self) -> Result<Transact> { Transact::decode_canonical_request(&self.0) }
+    pub fn decode(&self) -> Result<GuardedWrite> { GuardedWrite::decode_canonical_request(&self.0) }
 }
 
 impl Serialize for CanonicalRequest {

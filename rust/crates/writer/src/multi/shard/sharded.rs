@@ -31,7 +31,7 @@ use rtdb_fold_persisted::{
     sections::{CensusRegisterEdit, CensusSnapshot, LineageMask, PersistedCensus, Punctured},
 };
 use rtdb_format::{log_record::shard::{PlaceRange, ShardId}, schema::Framed};
-use rtdb_tx::{replay::{Committed, ReplayError}, transact::{Receipt, Transact, TransactState}};
+use rtdb_tx::{replay::{Committed, ReplayError}, transact::{Receipt, GuardedWrite, TransactState}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::{DatabaseId, Lsn, Version}, timestamp::Timestamp};
 
 use super::super::{Parked, WriterCore, flush::Publications};
@@ -302,7 +302,7 @@ impl Sharded {
 
     /// Answers `request` as [`Sharded::dispatch`] routes it, then brings every writer to rest and flushes each shard
     /// the trim gate asks: the serial entry point, after which every writer can be looked at ([`Sharded::writer`]).
-    pub async fn transact(&mut self, request: &Transact) -> Result<Receipt> {
+    pub async fn transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
         let (reply, answer) = oneshot::channel();
         self.dispatch(ShardRequest::Plain(request.clone()), Reply::Receipt(reply));
         let reply = answer.await
@@ -939,7 +939,7 @@ impl WriterCore {
     }
 
     /// Answers `request` through the shard writer that owns its anchor place ([`Sharded::transact`]).
-    pub async fn shard_transact(&mut self, request: &Transact) -> Result<Receipt> {
+    pub async fn shard_transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
         self.sharded_or_refuse()?.transact(request).await
     }
 
@@ -980,7 +980,7 @@ impl WriterCore {
     /// home's writer epoch, or it is refused [`ADAPTER_FENCED`](rtdb_value::error::ADAPTER_FENCED) as today's writer
     /// refuses an epoch it no longer holds.
     pub(crate) async fn shard_adapter(
-        &self, epoch: u64, transact: Transact, grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
+        &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
     ) -> Result<ShardRequest> {
         match grant {
             Some(grant) => {

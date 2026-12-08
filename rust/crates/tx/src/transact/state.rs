@@ -276,12 +276,12 @@ impl TransactState {
     /// The keys a first resolve round of `request` reads. Rounds that depend on earlier reads
     /// (derives, closure folds) ask for the rest through [`Resolved::NeedReads`]. A scoped
     /// request passes its authority: its receipt lives in the admitted namespace.
-    pub fn read_keys(&self, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
+    pub fn read_keys(&self, request: &GuardedWrite, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
         read_keys(&self.head.meta, self.head.snapshot(), request, authority)
     }
 
     pub fn resolve(
-        &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
+        &self, request: &GuardedWrite, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier,
     ) -> Result<Resolved> {
         self.resolve_with(request, reads, position, now, features, claims, None)
@@ -290,7 +290,7 @@ impl TransactState {
     /// The driver binds claims and receipt coordinates to the admitted scope.
     #[allow(clippy::too_many_arguments)]
     pub fn resolve_scoped(
-        &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
+        &self, request: &GuardedWrite, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, authority: ScopedTransact<'_>,
     ) -> Result<Resolved> {
         self.resolve_with(request, reads, position, now, features, claims, Some(authority))
@@ -298,7 +298,7 @@ impl TransactState {
 
     #[allow(clippy::too_many_arguments)]
     fn resolve_with(
-        &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
+        &self, request: &GuardedWrite, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
         let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority };
@@ -449,7 +449,7 @@ fn check_publication(receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect
 /// Everything one resolve takes besides the state it reads.
 #[derive(Clone, Copy)]
 pub(crate) struct Input<'a> {
-    pub(crate) request: &'a Transact,
+    pub(crate) request: &'a GuardedWrite,
     pub(crate) position: u64,
     /// The time the grant of `position` assigned, which the decision takes as its own; `None` where no grant assigned
     /// one, and the decision assigns its time after the head's.
@@ -501,7 +501,7 @@ pub(crate) fn prepare(
 pub fn read_keys_for_write(
     meta: &DbHead,
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
-    request: &Transact,
+    request: &GuardedWrite,
     authority: Option<ScopedTransact<'_>>,
 ) -> BTreeSet<ReadKey> {
     read_keys(meta, snapshot, request, authority)
@@ -512,7 +512,7 @@ pub fn read_keys_for_write(
 /// A written row of a placed table is read at the place its locality value gives it (SHARD-v1 §7); one whose locality
 /// value the request does not name is left to the decision, which refuses it or asks for the read it keyed.
 pub(super) fn read_keys(
-    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &Transact, authority: Option<ScopedTransact<'_>>,
+    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWrite, authority: Option<ScopedTransact<'_>>,
 ) -> BTreeSet<ReadKey> {
     let lineage_keys = snapshot.lineage_keys();
     let point = |table: &TableRef, id: &EntityId| point(lineage_keys, table, id);

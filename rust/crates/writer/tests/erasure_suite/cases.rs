@@ -28,7 +28,7 @@ macro_rules! writer_case_helpers {
             opened
         }
 
-        pub(crate) fn erase(key: u8, id: i64) -> Transact {
+        pub(crate) fn erase(key: u8, id: i64) -> GuardedWrite {
             request(key, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
         }
 
@@ -118,8 +118,8 @@ macro_rules! writer_case_helpers {
             TableRef::new("public", "docs")
         }
 
-        pub(crate) fn request(key: u8, op: impl Into<Effects>) -> Transact {
-            Transact {
+        pub(crate) fn request(key: u8, op: impl Into<Effects>) -> GuardedWrite {
+            GuardedWrite {
                 adapter: None,
                 request_digest: None,
                 request_memory: None, anchor: Default::default(),
@@ -132,7 +132,7 @@ macro_rules! writer_case_helpers {
             }
         }
 
-        pub(crate) fn put(key: u8, id: i64, text: &str) -> Transact {
+        pub(crate) fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
             request(
                 key,
                 RowEffect::Put {
@@ -156,7 +156,7 @@ macro_rules! writer_case_helpers {
                 .any(|needle| bytes.windows(needle.len()).any(|window| window == *needle))
         }
 
-        pub(crate) fn put_subject(key: u8, flush: usize) -> Transact {
+        pub(crate) fn put_subject(key: u8, flush: usize) -> GuardedWrite {
             let mut transact = put(key, i64::from(key) + 1_000, "kept");
             let RowEffect::Put { rows, .. } = &mut transact.then.rows[0] else { unreachable!() };
             rows.push(Row {
@@ -167,7 +167,7 @@ macro_rules! writer_case_helpers {
             transact
         }
 
-        pub(crate) fn erasable(key: u8) -> Transact {
+        pub(crate) fn erasable(key: u8) -> GuardedWrite {
             request(key, CatalogEffect::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
         }
     };

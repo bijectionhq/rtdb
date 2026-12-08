@@ -8,7 +8,7 @@ use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::Refusal;
 use rtdb_log::writer_seal::WriterSeal;
-use rtdb_tx::transact::{Receipt, Transact};
+use rtdb_tx::transact::{Receipt, GuardedWrite};
 use rtdb_tx::adapter_request::AdapterHandoff;
 use rtdb_tx::adapter_request::{self as adapter, AdapterWriter};
 use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result};
@@ -79,7 +79,7 @@ impl Writes<'_> {
     pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
         self.database.refresh().await?;
         self.database.write_view().require_adapter_epoch(epoch)?;
-        self.transact(&Transact::adapter(principal, submit)).await
+        self.transact(&GuardedWrite::adapter(principal, submit)).await
     }
 }
 

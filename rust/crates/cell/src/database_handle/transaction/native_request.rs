@@ -8,8 +8,8 @@ use rtdb_value::error::{Anomaly, Result};
 
 /// The guarded write a native request names. Each branch applies its declarations before its rows (Pass E §3.2), so a
 /// branch that declares a table after writing a row of it is refused [`DEFINITION_AFTER_ROWS`].
-pub fn native_transaction(request: wire::Transact, memory: Arc<MemoryReservation>) -> Result<tx::Transact> {
-    Ok(tx::Transact {
+pub fn native_transaction(request: wire::Transact, memory: Arc<MemoryReservation>) -> Result<tx::GuardedWrite> {
+    Ok(tx::GuardedWrite {
         key: request.key,
         require: request.require,
         window: tx::Window { not_before: request.window.not_before, before: request.window.before, not_after: request.window.not_after },

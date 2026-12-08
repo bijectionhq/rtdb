@@ -1601,8 +1601,8 @@ class ShellTests(unittest.TestCase):
              "let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else {\n                        return Err(invalid(\"A transaction batch decodes to no transaction\"));",
              "let Some(TransactionRecord::Tx(tx)) = None::<TransactionRecord> else {\n                        return Err(invalid(\"A transaction batch decodes to no transaction\"));"),
             ("home's write that is not only puts and deletes may write a global record",
-             "fn may_gate(request: &Transact) -> bool {\n    request.adapter.is_some()",
-             "fn may_gate(request: &Transact) -> bool {\n    false && request.adapter.is_some()"),
+             "fn may_gate(request: &GuardedWrite) -> bool {\n    request.adapter.is_some()",
+             "fn may_gate(request: &GuardedWrite) -> bool {\n    false && request.adapter.is_some()"),
             ("a transaction frame ships exactly when it gates shard grants or a shard's replay folds it",
              "rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true)", "true"),
             ("a transaction frame ships exactly when it gates shard grants or a shard's replay folds it",
@@ -5010,7 +5010,7 @@ class ShellTests(unittest.TestCase):
              "(async {\n            let head = self.current_head().await?;\n            let current = head.cut();"),
             ("the writer decides a typed submit, erases included, through its serial transaction pipeline under the submit's epoch",
              "None => database.writes().adapter_submit(epoch, principal, *submit).await?,",
-             "None => database.writes().transact(&Transact::adapter(principal, *submit)).await?,"),
+             "None => database.writes().transact(&GuardedWrite::adapter(principal, *submit)).await?,"),
             ("the writer decides a typed submit, erases included, through its serial transaction pipeline under the submit's epoch",
              "TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases },",
              "TransactionOrder::Local,"),
@@ -6280,7 +6280,7 @@ class ShellTests(unittest.TestCase):
              "effect_commits_beyond_erasure(effect)"),
             # An undecodable request would not fail closed.
             ("let request = tx.canonical_request().and_then(|request| request.decode().ok());",
-             "let request = tx.canonical_request().and_then(|request| request.decode().ok()).or_else(|| Some(Transact::default()));"),
+             "let request = tx.canonical_request().and_then(|request| request.decode().ok()).or_else(|| Some(GuardedWrite::default()));"),
             # A cross-shard share bypasses the classification.
             ("let TransactionRecord::Tx(tx) = share_transaction(share)?;\n            tx_commits_beyond_erasure(&tx)",
              "let TransactionRecord::Tx(_tx) = share_transaction(share)?;\n            false"),

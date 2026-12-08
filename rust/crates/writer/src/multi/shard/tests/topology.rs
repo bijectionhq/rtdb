@@ -338,8 +338,8 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
     assert!(two.globals_through() >= bound.through, "a shard applies the Restored before its next version (V6)");
 }
 
-fn declare(key: &[u8], table: &TableRef) -> Transact {
-    Transact {
+fn declare(key: &[u8], table: &TableRef) -> GuardedWrite {
+    GuardedWrite {
         then: vec![CatalogEffect::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) }].into(),
         ..delete(key, Place::Home)
     }
@@ -494,7 +494,7 @@ crate::multi::shard::model::matrix::shard_matrix! {
             }
             let batches: Vec<_> = writers.iter_mut().filter_map(|(shard, writer)| queues.remove(shard).map(|queue| (writer, queue))).collect();
             let answered = futures::future::join_all(batches.into_iter().map(|(writer, queue)| async move {
-                let requests: Vec<Transact> = queue.iter().map(runtime::Write::request).collect();
+                let requests: Vec<GuardedWrite> = queue.iter().map(runtime::Write::request).collect();
                 let replies = writer.transact(&requests).await;
                 (queue, replies)
             })).await;

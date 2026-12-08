@@ -6,7 +6,7 @@ use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use crate::records::{QuarantineRecord, QuarantineStatus, Resume, ScopeRef, Suspension, SuspensionRecord};
 use rtdb_store::memory::MemoryStore;
 use crate::test_support::placed_cell::PlacedCell;
-use rtdb_tx::transact::{Cell as TxCell, Effects, Row, RowEffect, Transact, Window};
+use rtdb_tx::transact::{Cell as TxCell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
 
 use super::*;
@@ -46,14 +46,14 @@ impl Fixture {
     }
 }
 
-fn request(key: u8, op: RowEffect) -> Transact {
-    Transact {
+fn request(key: u8, op: RowEffect) -> GuardedWrite {
+    GuardedWrite {
         adapter: None, request_digest: None, request_memory: None, anchor: Default::default(), key: vec![key; 16],
         require: vec![], window: Window::default(), guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
     }
 }
 
-fn put(key: u8, id: i64, text: &str) -> Transact {
+fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
     request(key, RowEffect::Put {
         table: TableRef::new("public", "docs"),
         rows: vec![Row {

@@ -3,7 +3,7 @@ use std::sync::Arc;
 mod native_request;
 pub use native_request::native_transaction;
 
-use rtdb_tx::transact::{CatalogEffect, Effects, Guard, Receipt, RowEffect, Transact, Window};
+use rtdb_tx::transact::{CatalogEffect, Effects, Guard, Receipt, RowEffect, GuardedWrite, Window};
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use {
@@ -59,10 +59,10 @@ pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
 /// An owned request to the cell's ordered writer, with the anchor a native client named for it, which the database's
 /// writer turns into its place.
 #[derive(Clone)]
-pub struct OrderedTransaction(Transact, Option<Anchor>);
+pub struct OrderedTransaction(GuardedWrite, Option<Anchor>);
 
-impl From<Transact> for OrderedTransaction {
-    fn from(request: Transact) -> Self {
+impl From<GuardedWrite> for OrderedTransaction {
+    fn from(request: GuardedWrite) -> Self {
         Self(request, None)
     }
 }
@@ -79,7 +79,7 @@ impl OrderedTransaction {
 
     /// The request anchored at the place its client's anchor names in a lineage keyed by `keys` (SHARD-v1 §11 F8).
     /// A request whose client named no anchor keeps the anchor it holds, `Home` unless it was built anchored.
-    pub fn anchored(self, keys: &rtdb_keys::lineage::LineageKeys) -> Transact {
+    pub fn anchored(self, keys: &rtdb_keys::lineage::LineageKeys) -> GuardedWrite {
         let Self(mut request, anchor) = self;
         if let Some(anchor) = anchor { request.anchor = anchor.place(keys); }
         request
@@ -100,7 +100,7 @@ impl OrderedTransaction {
 
     /// The request as built. Only [`Self::from_native`] takes a client anchor, which the database handle places with
     /// [`Self::anchored`] before it reaches the writer.
-    pub fn into_kernel_request(self) -> Transact {
+    pub fn into_kernel_request(self) -> GuardedWrite {
         self.0
     }
 }
@@ -129,7 +129,7 @@ impl ResolvedEffects {
 
     pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
         let then = Effects { catalog: self.0, rows: self.1 };
-        let mut request = Transact {
+        let mut request = GuardedWrite {
             key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], then,
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, anchor: self.2,
         };

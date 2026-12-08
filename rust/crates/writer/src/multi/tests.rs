@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::atomic::Ordering};
 
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_store::memory::MemoryStore;
-use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Effects, Receipt, Row, RowEffect, Transact, Window};
+use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
 
@@ -115,7 +115,7 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
         time.upper().max(predecessor.system_time.next().unwrap())
     };
 
-    let resolved = |body: &str, fingerprint| Transact {
+    let resolved = |body: &str, fingerprint| GuardedWrite {
         request_digest: Some(fingerprint),
         ..put(1, 1, body)
     };
@@ -3240,7 +3240,7 @@ async fn an_admitted_schema_reaches_the_root() {
     assert!(reader.head().meta.admitted_schemas().admissions(&inventory).unwrap().is_none());
 }
 
-fn ttl(key: u8, micros: u64) -> Transact {
+fn ttl(key: u8, micros: u64) -> GuardedWrite {
     request(key, CatalogEffect::Declare { table: table(), change: rtdb_tx::transact::Declaration::Ttl(Some(micros)) })
 }
 

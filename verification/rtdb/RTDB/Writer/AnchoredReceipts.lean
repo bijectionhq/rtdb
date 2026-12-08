@@ -8,7 +8,7 @@ Source, bound in `shells/anchored-receipts.json`:
   encoding` at a place; `split_anchor` strips `ANCHOR_CANONICAL` and takes the next 4 bytes as the place, else reads
   `Home` and the whole encoding; `decode_canonical_request` sets the request's anchor from `split_anchor`, and
   `CanonicalRequest::anchor` and `ResolvedTransact::anchor` read it from the canonical bytes alone. The positional
-  encoding is bincode's default (varint) options over `Transact`, whose first field is `key: Vec<u8>`: its first byte is
+  encoding is bincode's default (varint) options over `GuardedWrite`, whose first field is `key: Vec<u8>`: its first byte is
   a varint length tag, which is never `0xff`, the first byte of `ANCHOR_CANONICAL`.
 - `fold-core/src/temporal/time_map.rs`: `anchored_receipt_id` is `receipt_id` at `Home` and `place ‖ receipt_id[..12]`
   at a place; `receipt_anchor` reads `Home` from the home id and a place from a 16-byte id whose last 12 bytes are the
@@ -57,7 +57,7 @@ def splitAnchor (tag bytes : List B) : Place B × List B :=
   | some (place, rest) => (.inPlace place, rest)
   | none => (.home, bytes)
 
-/-- `Transact::canonical_request` over the positional encoding `payload`. -/
+/-- `GuardedWrite::canonical_request` over the positional encoding `payload`. -/
 def canonical (tag : List B) : Place B → List B → List B
   | .home, payload => payload
   | .inPlace place, payload => tag ++ place ++ payload

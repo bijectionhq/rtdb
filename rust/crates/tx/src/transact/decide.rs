@@ -115,7 +115,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
 }
 
 pub(super) struct OpsDecisionInput<'a> {
-    pub(super) request: &'a Transact,
+    pub(super) request: &'a GuardedWrite,
     pub(super) cut: Cut,
     pub(super) sample: Timestamp,
     pub(super) time: Timestamp,

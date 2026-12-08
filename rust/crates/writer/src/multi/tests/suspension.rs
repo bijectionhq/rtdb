@@ -49,7 +49,7 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
     let cell = Cell::new();
     let (writer, fence) = suspended_writer(&cell).await;
     let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
-    let typed = |ops: Vec<Op>| rtdb_tx::transact::Transact::adapter([4; 32], Submit {
+    let typed = |ops: Vec<Op>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
         database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
         retry_key: vec![6; 16], guards: vec![], ops, alternative: None, within: None,
     });

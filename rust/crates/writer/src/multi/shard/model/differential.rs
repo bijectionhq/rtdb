@@ -17,7 +17,7 @@
 //! main at N = 1 in the final build pass, and after that they change only in an explicit commit that names the format
 //! change it absorbs. [`n1_structure`] checks the structural N = 1 law, which needs no golden bytes.
 //!
-//! A workload is a request stream of `Transact`s and flushes at fixed clock readings. [`capture`] runs one through
+//! A workload is a request stream of `GuardedWrite`s and flushes at fixed clock readings. [`capture`] runs one through
 //! today's writer on an in-memory placed cell and records it as JSON; [`compare`] diffs that against the golden
 //! fixture the capture tool (`rust/crates/writer/differential/capture_n1.rs`) records on a checkout of [`BASELINE`].
 //! The fixtures live in [`fixture_dir`].
@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use logkeeper_contract::Lsn;
 use rtdb_log::frame_header::{ContinuingTime, FrameHeader};
 use rtdb_store::ObjectStore as _;
-use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, Transact, Window};
+use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::{EntityId, TableRef};
 use rtdb_value::ordered::StructFields;
@@ -133,7 +133,7 @@ pub fn at(index: usize) -> i64 {
 }
 
 /// The request a write sends, `None` for a flush.
-pub fn request(write: Write, index: usize) -> Option<Transact> {
+pub fn request(write: Write, index: usize) -> Option<GuardedWrite> {
     let row = |id: i64, text: &str| Row {
         id: EntityId::Integer(id), valid: None,
         cells: StructFields::from([("text".into(), Cell::Value(Value::Utf8(text.into())))]),
@@ -146,7 +146,7 @@ pub fn request(write: Write, index: usize) -> Option<Transact> {
         Write::Delete(table, id) => RowEffect::Delete { table: TableRef::new("public", table), ids: vec![EntityId::Integer(id)], valid: None },
         Write::Flush | Write::Park => return None,
     };
-    Some(Transact {
+    Some(GuardedWrite {
         adapter: None, request_digest: None, request_memory: None, anchor: rtdb_value::id::Place::Home, key: vec![index as u8 + 1; 16], require: vec![],
         window: Window::default(), guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
     })

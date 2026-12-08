@@ -395,7 +395,7 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
 /// [`crate::adapter_request::erases_only`] classes as erasure, with no otherwise branch (the writer's `transact_kind`): a
 /// submit with any other operation is no erasure, so no client put is ever erasure-derived.
 pub(crate) fn erasure_derived_tables(
-    request: &crate::transact::Transact, effects: &[Effect],
+    request: &crate::transact::GuardedWrite, effects: &[Effect],
 ) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
     use crate::{adapter_request::Op, typed::{index::{self, Index}, model::{TableName, held_table}}};
     let (_, submit) = request.adapter_submit()?;
@@ -420,7 +420,7 @@ pub(crate) fn erasure_derived_tables(
 /// ([`effect_commits_beyond_erasure`]) other than a put the erasure itself derives ([`erasure_derived_tables`]): the
 /// change entries and `sys.held` copies of an erase-only submit. A suspension never blocks the right to erasure, a
 /// hold's copies included; a put is classified by its origin, so a client's put is never erasure-derived.
-pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::Transact>, effects: &[Effect]) -> bool {
+pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::GuardedWrite>, effects: &[Effect]) -> bool {
     let derived = request.and_then(|request| erasure_derived_tables(request, effects)).unwrap_or_default();
     effects.iter().any(|effect| {
         effect_commits_beyond_erasure(effect) && !matches!(effect, Effect::Put { table, .. } if derived.contains(table))

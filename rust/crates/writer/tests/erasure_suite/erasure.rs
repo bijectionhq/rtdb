@@ -844,7 +844,7 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     assert!(cell.storage.incidents().reached_past_deadline() > before, "and is counted");
 }
 
-fn put_many(key: u8, ids: std::ops::RangeInclusive<i64>) -> Transact {
+fn put_many(key: u8, ids: std::ops::RangeInclusive<i64>) -> GuardedWrite {
     let rows = ids.map(|id| Row {
         id: EntityId::Integer(id),
         valid: None,
@@ -1297,7 +1297,7 @@ async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
 }
 
-fn put_ids(key: u8, ids: &[EntityId]) -> Transact {
+fn put_ids(key: u8, ids: &[EntityId]) -> GuardedWrite {
     let rows = ids.iter().map(|id| Row {
         id: id.clone(),
         valid: None,
@@ -2247,7 +2247,7 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
 
 /// One transaction that erases row 1 and then puts it again, and puts row 2 and then erases it: row 1's erase is
 /// ordered before its re-insert at the same system time, and row 2's after its put.
-fn erase_then_reinsert(key: u8) -> Transact {
+fn erase_then_reinsert(key: u8) -> GuardedWrite {
     let mut transact = erase(key, 1);
     transact.then.rows.extend(put(key, 1, "re-inserted after its erase").then.rows);
     transact.then.rows.extend(put(key, 2, "put before its erase").then.rows);

@@ -529,7 +529,7 @@ fn unerased_puts(events: Vec<StoredEvent>) -> impl Iterator<Item = StoredEvent> 
 }
 
 /// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
-fn answer(request: &Transact, cut: Cut, evidence: Evidence) -> Receipt {
+fn answer(request: &GuardedWrite, cut: Cut, evidence: Evidence) -> Receipt {
     Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then, replayed: false,
         erasure: None, adapter: Some(evidence), not_after: None,
@@ -537,7 +537,7 @@ fn answer(request: &Transact, cut: Cut, evidence: Evidence) -> Receipt {
 }
 
 pub(super) struct AdapterResolve<'a> {
-    pub(super) request: &'a Transact,
+    pub(super) request: &'a GuardedWrite,
     pub(super) principal: &'a [u8; 32],
     pub(super) submit: &'a adapter::Submit,
     pub(super) stored: Option<&'a StoredReceipt>,

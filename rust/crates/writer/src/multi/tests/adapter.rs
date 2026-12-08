@@ -344,7 +344,7 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     // Decide an in-flight batch at keeper time 10_000, then advance the durable read fence to 75_000 before append.
     let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"k2", b"two")]);
     shared_logs.set_time(10_000);
-    let request = Transact::adapter(PRINCIPAL, second);
+    let request = GuardedWrite::adapter(PRINCIPAL, second);
     let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
     ).await;
@@ -836,7 +836,7 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     let (mut writer, _) = writer_with_history(&cell).await;
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"l", b"two")]);
-    let granted = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]));
+    let granted = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]));
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
@@ -872,7 +872,7 @@ async fn a_database_of_two_shards_refuses_a_grant_the_keepers_may_have_seen_expi
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
     let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"g", b"granted")]);
-    let granted = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submit);
+    let granted = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submit);
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
@@ -922,7 +922,7 @@ async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
     cell.create(DATABASE).await;
     let (writer, epoch) = writer_with_history(&cell).await;
     let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
-    let request = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submit);
+    let request = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submit);
     let pipeline = crate::WriterHandle::new(writer);
     let expired = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MIN).await.unwrap_err();
     assert_eq!(expired.code, "rtdb.auth/workload-grant");

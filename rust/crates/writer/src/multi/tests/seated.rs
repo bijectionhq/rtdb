@@ -1692,7 +1692,7 @@ async fn the_witnessed_interval_a_writer_folded_survives_replay_into_its_success
     assert_eq!(witnessed_lower(&second).await, rtdb_value::timestamp::Timestamp(1_000));
 }
 
-fn before(key: u8, id: i64, deadline: i64) -> Transact {
+fn before(key: u8, id: i64, deadline: i64) -> GuardedWrite {
     let mut timed = put(key, id, "before the deadline");
     timed.window.before = Some(rtdb_value::timestamp::Timestamp(deadline));
     timed
@@ -2466,7 +2466,7 @@ crate::multi::shard::model::matrix::shard_matrix! {
         let mut jobs = vec![(home_writer, home_queue)];
         jobs.extend(shards.iter_mut().filter_map(|(shard, writer)| queues.remove(shard).map(|queue| (writer, queue))));
         let answered = futures::future::join_all(jobs.into_iter().map(|(writer, queue)| async move {
-            let requests: Vec<rtdb_tx::transact::Transact> = queue.iter().map(recorder::Write::request).collect();
+            let requests: Vec<rtdb_tx::transact::GuardedWrite> = queue.iter().map(recorder::Write::request).collect();
             let replies = writer.transact(&requests).await;
             (queue, replies)
         })).await;
@@ -2491,9 +2491,9 @@ crate::multi::shard::model::matrix::shard_matrix! {
 }
 
 /// A shard's delete of a row of `public.docs`, keyed `key`, anchored at `anchor`.
-fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact::Transact {
+fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact::GuardedWrite {
     use rtdb_value::id::{EntityId, TableRef};
-    rtdb_tx::transact::Transact {
+    rtdb_tx::transact::GuardedWrite {
         // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
         key: [b"rtdb-shard-test/".as_slice(), key].concat(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),
         then: vec![rtdb_tx::transact::RowEffect::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(key.to_vec())], valid: None }].into(),
@@ -2700,8 +2700,8 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
 }
 
 /// `put(key, id, text)` anchored at `anchor`, so a database of shards routes it to the shard that owns `anchor`.
-fn placed_put(key: u8, id: i64, text: &str, anchor: rtdb_value::id::Place) -> rtdb_tx::transact::Transact {
-    rtdb_tx::transact::Transact { anchor, ..put(key, id, text) }
+fn placed_put(key: u8, id: i64, text: &str, anchor: rtdb_value::id::Place) -> rtdb_tx::transact::GuardedWrite {
+    rtdb_tx::transact::GuardedWrite { anchor, ..put(key, id, text) }
 }
 
 /// The range shard 1 takes in the tests below.

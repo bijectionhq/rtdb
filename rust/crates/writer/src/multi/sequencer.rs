@@ -60,7 +60,7 @@ impl GrantRequest {
     }
 
     /// The ask of `request`, sampled at `floor`: every transaction takes the observed time.
-    pub(super) fn of(_request: &rtdb_tx::transact::Transact, floor: Timestamp, terminal: bool) -> Self {
+    pub(super) fn of(_request: &rtdb_tx::transact::GuardedWrite, floor: Timestamp, terminal: bool) -> Self {
         Self::observed(floor, terminal)
     }
 }

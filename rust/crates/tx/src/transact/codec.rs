@@ -128,7 +128,7 @@ impl ResolvedTransact {
         if self.receipt_namespace == Some(crate::request::receipt_namespace()) {
             return super::decide::source::validate_admission(self);
         }
-        // The leading fields of `Transact`, in its declaration order.
+        // The leading fields of `GuardedWrite`, in its declaration order.
         #[derive(Deserialize)]
         struct AdmissionFields {
             key: Vec<u8>,
