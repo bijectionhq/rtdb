@@ -60,7 +60,7 @@ fn stored_unit(name: ObjectName, stored: StoredUnit) -> publication::PhysicalObj
         length: Some(stored.length), version: None }
 }
 
-fn flushed_catalog(store: &Arc<dyn ObjectStore>, tables: TableCatalog, file: publication::File) -> Arc<FixedCatalog> {
+fn flushed_catalog(store: &Arc<UnitStore>, tables: TableCatalog, file: publication::File) -> Arc<FixedCatalog> {
     let table_oid = tables.entry(&TableRef::new("public", "foo")).unwrap().oid;
     let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), tables, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let flush = Publication { table_oid, base: rtdb_value::coord::Lsn(1), inputs: Vec::new(),
@@ -71,7 +71,7 @@ fn flushed_catalog(store: &Arc<dyn ObjectStore>, tables: TableCatalog, file: pub
 }
 
 fn one_flushed_job() -> Arc<FixedCatalog> {
-    let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let file = publication::File { data: Some(stored_object(input_name(1), &[1])),
         metadata: Some(stored_object(input_name(2), &[2])),
         trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()), ..Default::default() };
@@ -388,7 +388,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
             trie_key: Some(input.to_string()), ..Default::default() };
         deny.armed.store(true, Ordering::SeqCst);
         let tables = TableCatalog::default().with_seeded_table(table.clone(), ["value".into()]).unwrap();
-        let objects: Arc<dyn ObjectStore> = store.clone();
+        let objects: Arc<UnitStore> = store.clone();
         let catalog = flushed_catalog(&objects, tables.clone(), file);
         let state = Arc::new(PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys())));
         let memory = MemoryBudget::new(64 << 20);

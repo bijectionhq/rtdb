@@ -126,7 +126,7 @@ async fn a_delegated_scan_preserves_definite_refusals() {
     persist(&state, &store).await;
     let snapshot = state.snapshot();
     let run = async |answer| {
-        let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot.clone())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<dyn rtdb_unit_store::ObjectStore>, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+        let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot.clone())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<UnitStore>, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap()
             .with_fragmenter(Some(Arc::new(Peer(answer))), None);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -704,7 +704,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blo
     }
     state.add_tries(&additions, Timestamp(1000)).unwrap();
     let schema = catalog.fold(&table_stats).unwrap();
-    let store: Arc<dyn ObjectStore> = store.clone();
+    let store: Arc<UnitStore> = store.clone();
     let catalog = BoundedCatalog::empty(
         DatabaseId([1; 32]),
         schema,
@@ -899,7 +899,7 @@ async fn scan_project_and_sort_pages_preserve_patch_history_across_output_batch_
     second.put(table(),document(1,Value::I64(2)),Interval::from_micros(30,40).unwrap()).unwrap();
     state.apply(&second.stage().unwrap()).unwrap();
     for batch_rows in [1,2,1024] {
-        let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<dyn ObjectStore>,1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+        let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<UnitStore>,1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
         let context = QueryContext::new(catalog,MemoryBudget::new(1 << 28),Timestamp(0),"UTC",QueryOptions { batch_rows,sort_memory_bytes: 4096,..Default::default() },&CancellationToken::new()).unwrap();
         let source = scan(&context,&["_iid","_valid_from","_valid_to","v"],TemporalFilter::All,TemporalFilter::Default,None);

@@ -1,3 +1,4 @@
+use crate::unit_store::UnitStore;
 use std::{ops::Range, path::Path, sync::Arc};
 
 use async_trait::async_trait;
@@ -211,22 +212,22 @@ pub trait ObjectStore: ReservedReads {
     }
     /// Returns a view of this unit store whose reads run under `source` instead of task-locals
     /// (Pass G §3.2).
-    fn bind_unit_read_context(&self, _source: &crate::ReadContextSource) -> Option<Arc<dyn ObjectStore>> {
+    fn bind_unit_read_context(&self, _source: &crate::ReadContextSource) -> Option<Arc<UnitStore>> {
         None
     }
 }
 
 /// Returns `store` bound to an explicit [`crate::ReadContext`], or `store` unchanged if the leaf
 /// does not use an [`crate::IoRegion`] or [`rtdb_blob::BlobStore`].
-pub fn with_read_context(store: &Arc<dyn ObjectStore>, ctx: &crate::ReadContext) -> Arc<dyn ObjectStore> {
+pub fn with_read_context(store: &Arc<UnitStore>, ctx: &crate::ReadContext) -> Arc<UnitStore> {
     with_read_context_source(store, &crate::ReadContextSource::fixed(ctx.clone()))
 }
 
 /// Returns `store` bound to an explicit [`crate::ReadContextSource`].
 pub fn with_read_context_source(
-    store: &Arc<dyn ObjectStore>,
+    store: &Arc<UnitStore>,
     source: &crate::ReadContextSource,
-) -> Arc<dyn ObjectStore> {
+) -> Arc<UnitStore> {
     store.bind_unit_read_context(source).unwrap_or_else(|| Arc::clone(store))
 }
 

@@ -4,6 +4,7 @@
 //! - `Write` and `Source` in `rtdb-tx`
 //! - `Publication` in `rtdb-fold-persisted` (passed only `PublicationView`)
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -255,8 +256,8 @@ mod tests {
         }
     }
 
-    fn setup() -> (Arc<dyn ObjectStore>, Arc<BufferPool>, Arc<MemoryBudget>, TransactState) {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+    fn setup() -> (Arc<UnitStore>, Arc<BufferPool>, Arc<MemoryBudget>, TransactState) {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 24);
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(

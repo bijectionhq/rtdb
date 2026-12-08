@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -23,7 +24,7 @@ use {
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 fn other() -> TableRef { TableRef::new("public", "other") }
 fn registry() -> rtdb_fold_persisted::catalog::TableCatalog {
-    let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
         rtdb_keys::memory::lineage_keys()).catalog().table_catalog().with_entries_for([docs(), other()]).unwrap()
 }
@@ -58,7 +59,7 @@ fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
 
 /// A head whose catalog holds a file for each of two tables, installed from its image so that neither is resident.
 async fn installed_head() -> HeadState {
-    let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let memory = MemoryBudget::new(1 << 24);
     let empty = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
         PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), rtdb_keys::memory::lineage_keys());

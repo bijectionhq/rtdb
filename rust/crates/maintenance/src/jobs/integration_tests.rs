@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
@@ -26,7 +27,7 @@ fn file(seq: u64, level: i64, part: &[u8]) -> publication::File {
 
 /// A catalog whose table holds `files`, each published by its own flush at successive positions.
 fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
-    let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let table = TableRef::new("public", "foo");
     let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([table.clone()]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
     for (index, file) in files.into_iter().enumerate() {
@@ -121,7 +122,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let jobs = available_jobs(&current).await.unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].names().collect::<Vec<_>>(), [name(4)]);
-    let empty_store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+    let empty_store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let rewrite = crate::rewrite::rewrite(&current, &empty_store, &table, &[name(4), name(1)], current.at(), &cancellation).await;
     assert!(rewrite.unwrap().is_none());

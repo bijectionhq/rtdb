@@ -1,6 +1,7 @@
 //! The writer's entry points on the head register (IDEAL §2, SPEC r4 §3): a writer is installed on a `Hot` head whose
 //! CAS it won, and appends only to that head's segment.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, recovery::{Withdrawn, Won, walk, walk_recorded}};
 use std::sync::Arc;
 
@@ -191,7 +192,7 @@ impl SeatStatus<'_> {
 impl SeatLifecycle<'_> {
     /// Opens a read-only seat from a checked head and its committed tail, optionally replaying from an older root.
     pub(crate) async fn open_reader(
-        &mut self, log: DatabaseLog, head: Versioned<Head>, store: &dyn ObjectStore, opening: Option<ColdRoot>,
+        &mut self, log: DatabaseLog, head: Versioned<Head>, store: &UnitStore, opening: Option<ColdRoot>,
         read_head: ReadHead,
     ) -> Result<()> {
         let database = &mut *self.database;

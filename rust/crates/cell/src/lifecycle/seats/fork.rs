@@ -2,6 +2,7 @@
 //! arms fork expiry and edge collection, stages uploads under a fork-staging attempt, and adopts the child's
 //! `Cold{ForkRoot}` head without binding a pool name yet (`Attach` binds it).
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -323,7 +324,7 @@ impl Seats {
     ) -> Result<(Bytes, RootBasis)> {
         let storage = self.databases.opener();
         let buffers = storage.buffers();
-        let objects: Arc<dyn rtdb_unit_store::ObjectStore> = match staging {
+        let objects: Arc<UnitStore> = match staging {
             Some(staging) => Arc::new(storage.units().with_fork_staging(staging)),
             None => Arc::clone(buffers.object_store()),
         };

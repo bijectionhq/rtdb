@@ -11,6 +11,7 @@
 //! The child inherits the newest root of its parent's that reaches its cut, read as of the cut: a parked parent's root
 //! is that root itself, while an awake parent's is a flush root at or above it.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::time::Duration;
 use std::sync::Arc;
 
@@ -118,7 +119,7 @@ impl Forks<'_> {
             Some(staging) => self.database.options.units.with_fork_staging(staging.clone()),
             None => self.database.options.units.clone(),
         };
-        let tag_store: Arc<dyn rtdb_unit_store::ObjectStore> = match staging {
+        let tag_store: Arc<UnitStore> = match staging {
             Some(staging) => Arc::new(self.database.options.units.units().with_fork_staging(staging.clone())),
             None => Arc::clone(&store),
         };
@@ -191,7 +192,7 @@ impl Forks<'_> {
             Some(staging) => self.database.options.units.with_fork_staging(staging.clone()),
             None => self.database.options.units.clone(),
         };
-        let tag_store: Arc<dyn rtdb_unit_store::ObjectStore> = match staging {
+        let tag_store: Arc<UnitStore> = match staging {
             Some(staging) => Arc::new(self.database.options.units.units().with_fork_staging(staging.clone())),
             None => Arc::clone(&self.database.store),
         };

@@ -3,6 +3,7 @@
 //! sealed family nor a key in no family. Every plaintext object is a publication: a write repeats over identical bytes and
 //! conflicts over any other.
 
+use crate::unit_store::UnitStore;
 use bytes::Bytes;
 use uuid::Uuid;
 
@@ -67,13 +68,13 @@ impl Passthrough {
     }
 
     /// Writes `bytes`; a key holding other bytes reports [`Error::ConflictingObject`].
-    pub async fn write(&self, store: &dyn ObjectStore, bytes: Bytes) -> Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
+    pub async fn write(&self, store: &UnitStore, bytes: Bytes) -> Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
         store.put_if(&self.key, bytes, Condition::AbsentOrIdentical, UploadStaging::Plain).await?.publication(&self.key)
     }
 }
 
 /// Deletes `key`, treating an already absent object as deleted.
-pub async fn delete_missing_ok(store: &dyn ObjectStore, key: &ObjectKey) -> rtdb_value::error::Result<()> {
+pub async fn delete_missing_ok(store: &UnitStore, key: &ObjectKey) -> rtdb_value::error::Result<()> {
     match store.delete(key).await {
         Ok(()) | Err(Error::MissingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),

@@ -7,6 +7,7 @@
 //! A sharing birth records the catalog it inherited as a reverse reference.
 //! A collection pass follows the reference when the birth catalog names an object it can retire.
 
+use crate::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -113,7 +114,7 @@ impl Manifest {
         Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/manifest", self.database.simple()))?.key().clone())
     }
 
-    async fn read(&self, store: &dyn ObjectStore) -> Result<Observed> {
+    async fn read(&self, store: &UnitStore) -> Result<Observed> {
         Ok(match store.get_tagged(&self.key()?).await? {
             None => Observed { tag: None, bytes: None },
             Some((bytes, tag)) => Observed { tag: Some(tag), bytes: Some(bytes) },
@@ -122,7 +123,7 @@ impl Manifest {
 
     /// Replaces `observed` with `bytes`, creating the manifest when `observed` found none; false if another writer
     /// changed it first.
-    async fn swap(&self, store: &dyn ObjectStore, observed: &Observed, bytes: Bytes) -> Result<bool> {
+    async fn swap(&self, store: &UnitStore, observed: &Observed, bytes: Bytes) -> Result<bool> {
         let condition = match &observed.tag {
             None => Condition::Absent,
             Some(tag) => Condition::Matches(tag.clone()),
@@ -131,11 +132,11 @@ impl Manifest {
     }
 
     /// Whether the manifest still holds what `observed` read.
-    async fn is_current(&self, store: &dyn ObjectStore, observed: &Observed) -> Result<bool> {
+    async fn is_current(&self, store: &UnitStore, observed: &Observed) -> Result<bool> {
         Ok(self.read(store).await?.tag == observed.tag)
     }
 
-    async fn remove(&self, store: &dyn ObjectStore) -> Result<()> {
+    async fn remove(&self, store: &UnitStore) -> Result<()> {
         let key = self.key()?;
         loop {
             let Some((_, tag)) = store.get_tagged(&key).await? else { return Ok(()) };
@@ -163,7 +164,7 @@ pub fn edge_key(child: Uuid) -> String { child.simple().to_string() }
 /// Opens the edge from `parent` to `child`, pinning `newest`, the parent's newest root; a repeat keeps the first
 /// opening and its roots.
 pub async fn open_edge(
-    store: &dyn ObjectStore, parent: Uuid, child: Uuid, now: i64, newest: Option<(u64, [u8; 32])>,
+    store: &UnitStore, parent: Uuid, child: Uuid, now: i64, newest: Option<(u64, [u8; 32])>,
 ) -> Result<()> {
     let child = edge_key(child);
     edit(store, parent, |lineage| {
@@ -175,7 +176,7 @@ pub async fn open_edge(
 
 /// Records on the open edge to `child` the root its fork read. A retry that reads a newer root adds it, since an intent
 /// may already name the earlier one.
-pub async fn root_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32]) -> Result<()> {
+pub async fn root_edge(store: &UnitStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32]) -> Result<()> {
     let child = edge_key(child);
     edit(store, parent, |lineage| {
         let Some(edge) = lineage.edges.get_mut(&child) else {
@@ -189,7 +190,7 @@ pub async fn root_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid, at: u
 
 /// Closes the edge from `parent` to `child`, once the child's own pin or its abort has settled the fork. A child that
 /// was born stays one of `parent`'s children.
-pub async fn close_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+pub async fn close_edge(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
     let child = edge_key(child);
     edit(store, parent, |lineage| Ok(lineage.edges.remove(&child).is_some())).await
 }
@@ -198,7 +199,7 @@ fn child_entry(parent: Uuid, index: &str, child: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/{index}/{}", parent.simple(), child.simple()))?)
 }
 
-async fn contains(store: &dyn ObjectStore, entry: &Passthrough) -> Result<bool> {
+async fn contains(store: &UnitStore, entry: &Passthrough) -> Result<bool> {
     match store.read_object(entry.key(), ObjectRead::Fresh).await {
         Ok(bytes) => {
             if !unframed(&bytes, FORMAT, "rtdb/lineage-manifest-format", "A lineage index entry")?.is_empty() {
@@ -211,7 +212,7 @@ async fn contains(store: &dyn ObjectStore, entry: &Passthrough) -> Result<bool> 
     }
 }
 
-pub async fn has_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<bool> {
+pub async fn has_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<bool> {
     if !contains(store, &child_entry(parent, CHILDREN, child)?).await? { return Ok(false); }
     let child = lineage(store, child).await?;
     Ok(child.parent() == Some(parent) && !child.unlinked)
@@ -219,7 +220,7 @@ pub async fn has_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Re
 
 const CHILD_PAGE_SIZE: usize = 128;
 
-async fn indexed(store: &dyn ObjectStore, parent: Uuid, index: &str) -> Result<BTreeSet<Uuid>> {
+async fn indexed(store: &UnitStore, parent: Uuid, index: &str) -> Result<BTreeSet<Uuid>> {
     let directory = ObjectKey::new(format!("{}/{}/{index}", Register::Lineage.root(), parent.simple()))?;
     let mut after = None;
     let mut ids = BTreeSet::new();
@@ -237,7 +238,7 @@ async fn indexed(store: &dyn ObjectStore, parent: Uuid, index: &str) -> Result<B
 }
 
 /// The children whose disposal has yet to unlink them.
-pub async fn children(store: &dyn ObjectStore, parent: Uuid) -> Result<BTreeSet<Uuid>> {
+pub async fn children(store: &UnitStore, parent: Uuid) -> Result<BTreeSet<Uuid>> {
     let mut children = BTreeSet::new();
     for child in indexed(store, parent, CHILDREN).await? {
         let recorded = lineage(store, child).await?;
@@ -252,7 +253,7 @@ const BIRTH_ROOTS: &str = "birth-roots";
 const BIRTH_ROOT_FORMAT: u8 = 2;
 
 pub async fn reference_birth_root(
-    store: &dyn ObjectStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32],
+    store: &UnitStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32],
 ) -> Result<()> {
     let mut body = Vec::with_capacity(40);
     body.extend_from_slice(&at.to_be_bytes());
@@ -261,11 +262,11 @@ pub async fn reference_birth_root(
     Ok(())
 }
 
-pub async fn release_birth_root(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+pub async fn release_birth_root(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
     crate::passthrough::delete_missing_ok(store, child_entry(parent, BIRTH_ROOTS, child)?.key()).await
 }
 
-pub async fn birth_root_reference(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<Option<(u64, [u8; 32])>> {
+pub async fn birth_root_reference(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<Option<(u64, [u8; 32])>> {
     let entry = child_entry(parent, BIRTH_ROOTS, child)?;
     let bytes = match store.read_object(entry.key(), ObjectRead::Fresh).await {
         Ok(bytes) => bytes,
@@ -277,7 +278,7 @@ pub async fn birth_root_reference(store: &dyn ObjectStore, parent: Uuid, child: 
     Ok(Some((u64::from_be_bytes(*at), root.try_into().map_err(|_| malformed())?)))
 }
 
-pub async fn birth_root_references(store: &dyn ObjectStore, parent: Uuid) -> Result<BTreeMap<Uuid, (u64, [u8; 32])>> {
+pub async fn birth_root_references(store: &UnitStore, parent: Uuid) -> Result<BTreeMap<Uuid, (u64, [u8; 32])>> {
     let mut roots = BTreeMap::new();
     for child in indexed(store, parent, BIRTH_ROOTS).await? {
         if let Some(root) = birth_root_reference(store, parent, child).await? {
@@ -288,7 +289,7 @@ pub async fn birth_root_references(store: &dyn ObjectStore, parent: Uuid) -> Res
 }
 
 /// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
-pub async fn incoming_birth_catalog(store: &dyn ObjectStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
+pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
     let mut parent = lineage(store, child).await?.born_of;
     let mut seen = BTreeSet::from([child]);
     while let Some(birth) = parent {
@@ -305,7 +306,7 @@ pub async fn incoming_birth_catalog(store: &dyn ObjectStore, child: Uuid) -> Res
 }
 
 /// Birth catalogs with a child whose birth record still exists.
-pub async fn live_birth_catalogs(store: &dyn ObjectStore, parent: Uuid) -> Result<Vec<(Uuid, (u64, [u8; 32]))>> {
+pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Vec<(Uuid, (u64, [u8; 32]))>> {
     let mut live = Vec::new();
     for (child, root) in birth_root_references(store, parent).await? {
         if super::lineage_secrets::has_birth(store, child).await? {
@@ -316,7 +317,7 @@ pub async fn live_birth_catalogs(store: &dyn ObjectStore, parent: Uuid) -> Resul
 }
 
 /// Publishes the child's birth before making it visible in the parent's child index.
-pub async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid, birth: Birth) -> Result<()> {
+pub async fn record_child(store: &UnitStore, parent: Uuid, child: Uuid, birth: Birth) -> Result<()> {
     if child == parent {
         return Err(Anomaly::fault("rtdb/fork-parent-conflict", "A fork child needs a distinct parent"));
     }
@@ -337,11 +338,11 @@ fn unlinked() -> Anomaly {
 }
 
 /// Deletes the parent's index entries, leaving the birth on the child's manifest for disposal retries.
-pub async fn forget_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+pub async fn forget_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
     change_child(store, parent, child, ChildChange::Unlink).await
 }
 
-async fn change_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid, change: ChildChange) -> Result<()> {
+async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: ChildChange) -> Result<()> {
     let register = manifest(parent);
     loop {
         let observed = register.read(store).await?;
@@ -379,7 +380,7 @@ async fn change_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid, change
     }
 }
 
-async fn finish_child_edit(store: &dyn ObjectStore, parent: Uuid, pending: ChildEdit) -> Result<()> {
+async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) -> Result<()> {
     let child = pending.child;
     let entry = child_entry(parent, CHILDREN, child)?;
     let loss = child_entry(parent, LOSSES, child)?;
@@ -420,12 +421,12 @@ async fn finish_child_edit(store: &dyn ObjectStore, parent: Uuid, pending: Child
     }
 }
 
-async fn delete_child_entries(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+async fn delete_child_entries(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
     crate::passthrough::delete_missing_ok(store, child_entry(parent, LOSSES, child)?.key()).await?;
     crate::passthrough::delete_missing_ok(store, child_entry(parent, CHILDREN, child)?.key()).await
 }
 
-async fn edit(store: &dyn ObjectStore, database: Uuid, mut change: impl FnMut(&mut Lineage) -> Result<bool>) -> Result<()> {
+async fn edit(store: &UnitStore, database: Uuid, mut change: impl FnMut(&mut Lineage) -> Result<bool>) -> Result<()> {
     let manifest = manifest(database);
     loop {
         let observed = manifest.read(store).await?;
@@ -450,7 +451,7 @@ pub enum ChildBirth {
 
 /// [`ChildBirth`] of `child` from `parent`. A fork child is listed in `parent`'s manifest only after its own records
 /// its birth, so a child `parent` does not list was never forked from it.
-pub async fn child_birth(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<ChildBirth> {
+pub async fn child_birth(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<ChildBirth> {
     if !contains(store, &child_entry(parent, CHILDREN, child)?).await? { return Ok(ChildBirth::NotForked); }
     let child = lineage(store, child).await?;
     if child.unlinked { return Ok(ChildBirth::NotForked); }
@@ -462,15 +463,15 @@ pub async fn child_birth(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> 
 }
 
 /// `database`'s manifest: its parent and its open edges.
-pub async fn lineage(store: &dyn ObjectStore, database: Uuid) -> Result<Lineage> {
+pub async fn lineage(store: &UnitStore, database: Uuid) -> Result<Lineage> {
     decode(manifest(database).read(store).await?.bytes.as_ref())
 }
 
-pub async fn exists(store: &dyn ObjectStore, database: Uuid) -> Result<bool> {
+pub async fn exists(store: &UnitStore, database: Uuid) -> Result<bool> {
     Ok(manifest(database).read(store).await?.bytes.is_some())
 }
 
-pub async fn descendants(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Uuid>> {
+pub async fn descendants(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>> {
     let (mut seen, mut found) = (BTreeSet::from([database]), Vec::new());
     let mut next: Vec<_> = children(store, database).await?.into_iter().collect();
     while let Some(member) = next.pop() {
@@ -487,7 +488,7 @@ pub async fn descendants(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<
 /// and both stay for as long as the successor does.
 /// A loss's successor is a fork of the lost database id, so the predecessor of any database in a chain is already one
 /// of the chain's ancestors: seeding with a database and its ancestors finds every loss its chain crosses.
-pub async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
+pub async fn loss_links(store: &UnitStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
     let mut links = LossLinks::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut pending: Vec<Uuid> = seeds.into_iter().collect();
@@ -506,12 +507,12 @@ pub async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item =
 
 /// `parent`'s fork edges, for tests here and in the writer.
 #[doc(hidden)]
-pub async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkEdges> {
+pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
     Ok(lineage(store, parent).await?.edges)
 }
 
 /// Removes `database`'s manifest.
-pub async fn remove(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
+pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await?;
     for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {
         for child in indexed(store, database, index).await? {
@@ -555,7 +556,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_lineage_manifest_of_an_unknown_format_is_refused() {
-        let store: Arc<dyn ObjectStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         let (parent, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
         record_child(store.as_ref(), parent, child, FORK).await.unwrap();
         assert_eq!(children(store.as_ref(), parent).await.unwrap(), BTreeSet::from([child]));
@@ -681,7 +682,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_format_2_manifest_with_embedded_children_is_refused() {
-        let store: Arc<dyn ObjectStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         let child = Uuid::from_u128(2);
         let old = manifest(child);
         let observed = old.read(store.as_ref()).await.unwrap();
@@ -693,7 +694,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_childs_birth_is_its_fork_cut_only_when_both_manifests_record_the_fork() {
-        let store: Arc<dyn ObjectStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         let [parent, forked, as_of, successor, stranger, unrecorded] = [1, 2, 3, 4, 5, 6].map(Uuid::from_u128);
         record_child(store.as_ref(), parent, forked, Birth::Fork { at: 7, as_of: None }).await.unwrap();
         record_child(store.as_ref(), parent, as_of, Birth::Fork { at: 7, as_of: Some(650) }).await.unwrap();

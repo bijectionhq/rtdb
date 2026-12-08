@@ -119,7 +119,7 @@ pub struct DatabaseOpener {
     domain: StorageDomain,
     units: UnitStore,
     /// The domain's units across every fork family, unconfined.
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     keys: Arc<dyn KeyService>,
     settings: DatabaseSettings,
     buffers: Arc<BufferPool>,
@@ -133,7 +133,7 @@ pub struct DatabaseOpener {
 impl DatabaseOpener {
     pub fn new(parts: OpenerParts) -> Self {
         let OpenerParts { domain, units, keys, settings, parent_roots, incidents, reclaim, ports } = parts;
-        let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
+        let store: Arc<UnitStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), settings.buffer_bytes, Arc::clone(&settings.monotonic)));
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory);
         attach_root_objects(&parent_roots, Arc::clone(&store));
@@ -184,7 +184,7 @@ impl DatabaseOpener {
         self.domain.as_str()
     }
 
-    pub fn store(&self) -> &Arc<dyn ObjectStore> {
+    pub fn store(&self) -> &Arc<UnitStore> {
         &self.store
     }
 
@@ -284,14 +284,14 @@ impl DatabaseOpener {
     /// Opens a database for reads from the supplied head, with an optional retained root for replay.
     pub async fn reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        root_store: &dyn ObjectStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
+        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
     ) -> Result<WriterHandle> {
         self.reader_state_at_head(log, head, root_store, opening).await.map(WriterHandle::new)
     }
 
     pub(crate) async fn reader_state_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        root_store: &dyn ObjectStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
+        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
     ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_state(log.database()).await?;
@@ -358,7 +358,7 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
     }
 }
 
-fn attach_root_objects(roots: &rtdb_fold_persisted::placed_roots::ParentRoots, store: Arc<dyn ObjectStore>) {
+fn attach_root_objects(roots: &rtdb_fold_persisted::placed_roots::ParentRoots, store: Arc<UnitStore>) {
     roots.read_objects(Arc::clone(&store));
     roots.set_sync_fallback_if_absent(Arc::new(move |parent, digest| {
         let runtime = tokio::runtime::Handle::try_current().ok()?;

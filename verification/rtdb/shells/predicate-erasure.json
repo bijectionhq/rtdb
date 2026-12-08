@@ -30,7 +30,7 @@
         "the entry subjects preserve both whole subjects and exact versions": "let\\s+subjects\\s+=\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+entry\\.t_e,\\s+tables,\\s+versions\\s+\\};",
         "the entry stores its recorded bound and restores that same duration": "EraseInflight::recorded\\(Duration::from_micros\\(self\\.inflight_micros\\)\\)",
         "every ledger admission records its own deadline at the retained time": "erased\\.add\\(\\&subjects\\);\\s+erased\\.record_inflight_until\\(entry\\.t_e,\\s+entry\\.inflight\\(\\)\\?\\.deadline\\(entry\\.t_e\\)\\);",
-        "the one ledger writer writes every owed field into the entry": "pub\\s+async\\s+fn\\s+write\\(&self,\\s+sealing:\\s+&dyn\\s+ObjectStore,\\s+owed:\\s+OwedEntry<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+write\\(\\s+sealing,\\s+&self\\.domain,\\s+self\\.database,\\s+owed\\.position,\\s+owed\\.t_e,\\s+owed\\.erase_by,\\s+owed\\.erased,\\s+owed\\.versions,\\s+&owed\\.scope,\\s+owed\\.source_cursor,\\s+owed\\.inflight,\\s+\\)\\.await\\s+\\}"
+        "the one ledger writer writes every owed field into the entry": "pub\\s+async\\s+fn\\s+write\\(&self,\\s+sealing:\\s+&UnitStore,\\s+owed:\\s+OwedEntry<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+write\\(\\s+sealing,\\s+&self\\.domain,\\s+self\\.database,\\s+owed\\.position,\\s+owed\\.t_e,\\s+owed\\.erase_by,\\s+owed\\.erased,\\s+owed\\.versions,\\s+&owed\\.scope,\\s+owed\\.source_cursor,\\s+owed\\.inflight,\\s+\\)\\.await\\s+\\}"
       }
     },
     {

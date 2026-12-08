@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 
 use prost::Message as _;
@@ -298,7 +299,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     use std::collections::BTreeSet;
     use rtdb_fold_persisted::{history::RestoreRecord, persisted::ReadKey};
 
-    let store: Arc<dyn rtdb_unit_store::ObjectStore> = rtdb_unit_store::memory::writer();
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let mut head = HeadState::empty(
         rtdb_budget::kernel::DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
@@ -364,7 +365,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
 /// transaction already carried survives; and the flag is not encoded, so a decoded record holds it clear.
 #[test]
 fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_owned() -> Result<()> {
-    let store: Arc<dyn rtdb_unit_store::ObjectStore> = rtdb_unit_store::memory::writer();
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
         rtdb_budget::kernel::DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
@@ -406,7 +407,7 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
 /// every shard (`folds_on_shards`); a transaction with no such effect ships nothing.
 #[test]
 fn a_retention_only_record_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
-    let store: Arc<dyn rtdb_unit_store::ObjectStore> = rtdb_unit_store::memory::writer();
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
         rtdb_budget::kernel::DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,

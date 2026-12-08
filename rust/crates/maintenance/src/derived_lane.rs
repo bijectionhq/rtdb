@@ -7,6 +7,7 @@
 //! superseded, mints a fresh [`BuildId`] per build attempt, calls the passive [`DerivedBuilder`] port,
 //! and publishes only while the database's resolved view of the owner still matches `over`.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fs::File,
@@ -103,7 +104,7 @@ pub struct DerivedLane {
     snapshots: Arc<dyn SnapshotSource>,
     builders: BTreeMap<KindId, Arc<dyn DerivedBuilder>>,
     publisher: Arc<dyn DerivedPublisher>,
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     memory: Arc<MemoryBudget>,
     observer: Arc<dyn CompactionObserver>,
     parallelism: usize,
@@ -125,7 +126,7 @@ impl DerivedLane {
         plugins: impl IntoIterator<Item = Arc<dyn DerivedBuilder>>,
         publisher: Arc<dyn DerivedPublisher>,
         repairs: Arc<DerivedRepairs>,
-        store: Arc<dyn ObjectStore>,
+        store: Arc<UnitStore>,
         memory: Arc<MemoryBudget>,
         parallelism: usize,
         request_capacity: usize,
@@ -476,7 +477,7 @@ impl DerivedStager for TempDirStager {
 async fn read_owner_events(
     job: &DerivedJob,
     snapshot: &PartitionValue,
-    store: &Arc<dyn ObjectStore>,
+    store: &Arc<UnitStore>,
     memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken,
 ) -> Result<OwnerEvents> {
@@ -542,7 +543,7 @@ pub async fn build_derived_job(
     builder: &dyn DerivedBuilder,
     snapshots: &dyn SnapshotSource,
     publisher: &dyn DerivedPublisher,
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     memory: Arc<MemoryBudget>,
     cancellation: &CancellationToken,
 ) -> Result<Option<Decision>> {

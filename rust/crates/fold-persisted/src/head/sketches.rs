@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::catalog::proto::publication;
@@ -11,7 +12,7 @@ pub(super) struct PublishedSketches;
 #[async_trait::async_trait]
 impl OutputSketches for PublishedSketches {
     async fn read(
-        &self, store: &dyn ObjectStore, reads: &Arc<MemoryBudget>,
+        &self, store: &UnitStore, reads: &Arc<MemoryBudget>,
         slug: &TableSlug, descriptor: &publication::File,
     ) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
         let trie = CatalogTrie::published(descriptor)?;

@@ -7,6 +7,7 @@
 //! Roots are immutable, so each fetched is cached under its database and digest, as are the root object a fork child's
 //! basis names when it opens and any root remembered from a head.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -45,7 +46,7 @@ pub struct ParentRoots {
     cached: Mutex<Lru<(DbRef, Digest32), FetchedRoot>>,
     read: Option<HeadSource>,
     /// The domain's object store, which root objects are read from once it is given.
-    objects: Mutex<Option<Arc<dyn ObjectStore>>>,
+    objects: Mutex<Option<Arc<UnitStore>>>,
     sync_fallback: Mutex<Option<SyncFetchFallback>>,
 }
 
@@ -86,12 +87,12 @@ impl ParentRoots {
     }
 
     /// Reads root objects from `store`, the domain's object store as its databases write through it.
-    pub fn read_objects(&self, store: Arc<dyn ObjectStore>) {
+    pub fn read_objects(&self, store: Arc<UnitStore>) {
         *self.objects.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(store);
     }
 
     /// The domain's currently attached object store, if any.
-    pub fn object_store(&self) -> Option<Arc<dyn ObjectStore>> {
+    pub fn object_store(&self) -> Option<Arc<UnitStore>> {
         self.objects.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
@@ -175,7 +176,7 @@ impl RootFetch for ParentRoots {
 }
 
 /// `db`'s root object whose root bytes digest to `digest`, read asynchronously from `store` newest first.
-pub async fn fetch_from_store(store: &dyn ObjectStore, db: &DbRef, digest: &Digest32) -> RootFetchOutcome {
+pub async fn fetch_from_store(store: &UnitStore, db: &DbRef, digest: &Digest32) -> RootFetchOutcome {
     match stored(store, db, digest).await {
         Ok(Some(root)) => RootFetchOutcome::Found(root),
         Ok(None) => RootFetchOutcome::Absent,
@@ -187,7 +188,7 @@ pub async fn fetch_from_store(store: &dyn ObjectStore, db: &DbRef, digest: &Dige
 }
 
 /// `db`'s root object whose root bytes digest to `digest`, its objects read newest first.
-async fn stored(store: &dyn ObjectStore, db: &DbRef, digest: &Digest32) -> Result<Option<FetchedRoot>> {
+async fn stored(store: &UnitStore, db: &DbRef, digest: &Digest32) -> Result<Option<FetchedRoot>> {
     let id = Uuid::from_u128(db.db.0);
     let mut keys: Vec<ObjectKey> = store.list(Some(&super::roots_prefix_key(id)?)).await?.into_iter()
         .map(|object| object.key).collect();
@@ -287,7 +288,7 @@ mod tests {
             other => panic!("expected Found from head, got {other:?}"),
         }
 
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let image = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         let db = Uuid::from_u128(7);
         super::super::root_object(db, logkeeper_contract::Lsn(0)).unwrap()

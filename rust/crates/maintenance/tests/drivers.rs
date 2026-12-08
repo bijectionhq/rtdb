@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, task::Poll};
 use async_trait::async_trait;
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
@@ -30,7 +31,7 @@ struct Catalogs { catalog: Mutex<Arc<BoundedCatalog>>, calls: AtomicUsize }
 
 impl Catalogs {
     fn new() -> Arc<Self> {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
         Arc::new(Self { catalog: Mutex::new(Arc::new(catalog)), calls: AtomicUsize::new(0) })
     }

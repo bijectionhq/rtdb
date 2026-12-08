@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::{BTreeMap, HashSet}, sync::Arc};
 
 use bytes::Bytes;
@@ -276,7 +277,7 @@ pub(super) async fn write_snapshot(
     database: Uuid,
     census: &CensusFold,
     names: &ObjectNameKey,
-    store: &Arc<dyn rtdb_unit_store::ObjectStore>,
+    store: &Arc<UnitStore>,
 ) -> Result<(Digest, Vec<ObjectKey>)> {
     let mut pages = BTreeMap::new();
     let rows = if census.rows().is_empty() {

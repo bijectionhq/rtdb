@@ -3,6 +3,7 @@
 //! Databases are born `Cold`, a writer is woken or failed over by a seal of its own key, and a reader opens from the
 //! root the head names, or from the newest root object and the segments above it while the database is awake.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{
@@ -34,14 +35,14 @@ pub struct CellLogs {
     limits: CellLimits,
     storage: DatabaseOpener,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
 }
 
 impl CellLogs {
     /// `store` is the store `storage` was opened over, which holds every database's root objects, and `jobs` plans and
     /// builds the domain's compactions. The register fetches the roots its checkpoints name from `storage`'s root
     /// objects, as a node's log does.
-    pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<dyn ObjectStore>) -> Self {
+    pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
         let keepers = KeeperCell::new(QUIET).expect("in-process keepers start");
         Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, jobs, store }
     }

@@ -828,7 +828,7 @@ impl rtdb_store::ObjectStore for UnitStore {
         Ok(())
     }
 
-    fn bind_read_context(&self, source: &ReadContextSource) -> Option<Arc<dyn rtdb_store::ObjectStore>> {
+    fn bind_read_context(&self, source: &ReadContextSource) -> Option<Arc<UnitStore>> {
         Some(Arc::new(self.with_read_context_source(source)))
     }
 }
@@ -869,7 +869,7 @@ impl ObjectStore for UnitStore {
         }
     }
 
-    fn bind_unit_read_context(&self, source: &ReadContextSource) -> Option<Arc<dyn ObjectStore>> {
+    fn bind_unit_read_context(&self, source: &ReadContextSource) -> Option<Arc<UnitStore>> {
         Some(Arc::new(self.with_read_context_source(source)))
     }
 }
@@ -1542,7 +1542,7 @@ mod tests {
         let staged = tempfile::NamedTempFile::new().unwrap();
         for key in ["~objects/a/0", "catalog/ab/0000000000000001", "data/d/erase-ledger/a", "data/d/patches/a"] {
             let key = ObjectKey::new(key).unwrap();
-            for store in [&*writer, &store as &dyn ObjectStore] {
+            for store in [&*writer, &store as &UnitStore] {
                 assert!(matches!(store.put(&key, Bytes::from_static(b"x")).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
                 assert!(matches!(store.put_file(&key, staged.path(), UploadStaging::Plain).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
             }

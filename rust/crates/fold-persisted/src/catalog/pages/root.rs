@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
@@ -312,7 +313,7 @@ impl InstalledImage {
 impl BoundedCatalog {
     /// Installs the image an `RootPublish` names: `root` is `root_name(database id, publish.through)` and the published digest.
     /// `names` is the key of the lineage `root` belongs to.
-    pub async fn install(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Result<Self> {
+    pub async fn install(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Result<Self> {
         let store = PageStore { objects: store, names };
         let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
         let pages = image.sketches.iter().map(|(&oid, (_, page))| (oid, *page)).collect();
@@ -329,7 +330,7 @@ impl BoundedCatalog {
 
     /// Reads the file descriptors from an immutable root without opening its sketch payloads.
     pub async fn reachable_files(
-        root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: &PageCache,
+        root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: &PageCache,
     ) -> Result<Vec<Arc<publication::File>>> {
         let store = PageStore { objects: store, names };
         let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;

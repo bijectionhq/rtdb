@@ -1,3 +1,4 @@
+use crate::unit_store::UnitStore;
 use crate::object_store::reserve_read;
 use rtdb_store::ObservedRead;
 use rtdb_store::ObjectRead;
@@ -47,7 +48,7 @@ fn reserve_from(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryRe
 }
 
 pub struct BufferPool {
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     publication: Option<Arc<dyn crate::provider_publication::ProviderPublication>>,
     budget: Arc<CacheBudget>,
     memory: Arc<MemoryBudget>,
@@ -94,7 +95,7 @@ impl ScanTiming {
 impl BufferPool {
     pub fn monotonic(&self) -> &Arc<dyn Monotonic> { self.budget.monotonic() }
 
-    pub fn new(store: Arc<dyn ObjectStore>, byte_limit: usize, monotonic: Arc<dyn Monotonic>) -> Self {
+    pub fn new(store: Arc<UnitStore>, byte_limit: usize, monotonic: Arc<dyn Monotonic>) -> Self {
         Self::with_budget(store, CacheBudget::new(byte_limit, monotonic))
     }
 
@@ -104,7 +105,7 @@ impl BufferPool {
     }
 
     /// Shares an allocation ceiling across pools: every read lease any of them holds is charged to `budget`.
-    pub fn with_budget(store: Arc<dyn ObjectStore>, budget: Arc<CacheBudget>) -> Self {
+    pub fn with_budget(store: Arc<UnitStore>, budget: Arc<CacheBudget>) -> Self {
         let id = budget.next_pool_id();
         let memory = budget.memory().scope();
         Self {
@@ -165,7 +166,7 @@ impl BufferPool {
             .is_some_and(|(namespace, path)| version.namespace == namespace && version.key == path)
     }
 
-    pub fn object_store(&self) -> &Arc<dyn ObjectStore> { &self.store }
+    pub fn object_store(&self) -> &Arc<UnitStore> { &self.store }
 
     fn reserve(&self, bytes: usize) -> Result<Arc<MemoryReservation>> {
         self.budget.reserve_in(&self.memory, bytes)

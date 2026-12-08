@@ -115,7 +115,7 @@ pub(crate) enum Disposal {
     Absent,
 }
 
-pub(crate) async fn disposal(store: &dyn ObjectStore, db_id: Uuid) -> Result<Disposal> {
+pub(crate) async fn disposal(store: &UnitStore, db_id: Uuid) -> Result<Disposal> {
     let records = CollectionRecords::new(store);
     if records.is_disposed(db_id).await? {
         return Ok(Disposal::Disposing);
@@ -241,22 +241,22 @@ impl ByReachability {
         Collector::over(&storage, time.clone()).run_erasures(issuer).await.map(drop)
     }
 
-    pub fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
+    pub fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
         Arc::new(LineageScope::new(store, units, database))
     }
 
-    pub fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+    pub fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
         Arc::new(LineageSuccessors::resolved(store, units, database, chain))
     }
 }
 
 /// The successors the domain's erase jobs recorded, which a worker's jobs and every database's heads read files through.
 impl rtdb_maintenance::jobs::SuccessorSource for ByReachability {
-    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
+    fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
         ByReachability::followed_successors(self, store, units, database)
     }
 
-    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+    fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
         ByReachability::successors_through(self, store, units, database, chain)
     }
 }
@@ -513,7 +513,7 @@ impl BirthEdges for BranchProbes<'_> {
 }
 
 /// The database's own current roots, including registered roots and open edges.
-async fn current_roots(store: &dyn ObjectStore, member: Uuid, disposed: bool) -> Result<BTreeSet<CatalogRoot>> {
+async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<BTreeSet<CatalogRoot>> {
     let records = CollectionRecords::new(store);
     let manifest = lineage::lineage(store, member).await?;
     let mut roots: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())

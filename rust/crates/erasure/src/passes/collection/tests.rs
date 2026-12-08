@@ -98,7 +98,7 @@ fn fixture() -> (Fixture, Arc<UnitStore>) {
     let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
     let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
     let store = Arc::new(units.clone());
-    let unit_store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(units.clone());
+    let unit_store: Arc<UnitStore> = Arc::new(units.clone());
     let families = rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets::new(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));
     let options = crate::ErasureOptions {
         cache_bytes: 1 << 20,

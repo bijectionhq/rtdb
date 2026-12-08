@@ -14,6 +14,7 @@
 //! kernel always keeps ([`rtdb_reclaim::decide_object_removal`]) and on which it awaits disposal
 //! ([`rtdb_reclaim::disposal_verdict`]).
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
@@ -31,7 +32,7 @@ pub(crate) struct StoredGenerations {
 
 impl StoredGenerations {
     /// Reads `database`'s newest stored root object and its seal archive manifest.
-    pub(crate) async fn read(store: &dyn ObjectStore, domain: &str, database: Uuid) -> Result<Self> {
+    pub(crate) async fn read(store: &UnitStore, domain: &str, database: Uuid) -> Result<Self> {
         let rooted = match placed_roots::newest_cold(store, database).await? {
             Some(ColdRoot::Root(root)) => Some(root.through.0),
             Some(ColdRoot::Fork(fork)) => Some(fork.at),

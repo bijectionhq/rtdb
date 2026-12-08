@@ -4,6 +4,7 @@
 //! receipt. It applies only while the writer binding's epoch is this database's writer epoch at the ordered append:
 //! the check runs under the database's lock, and the append itself is fenced by the keepers under that writer epoch.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::Refusal;
@@ -153,7 +154,7 @@ impl WriteView<'_> {
 /// Passive: what an erase act reads of the database it runs in.
 #[derive(Clone)]
 pub struct EraseSite {
-    pub store: std::sync::Arc<dyn rtdb_unit_store::ObjectStore>,
+    pub store: std::sync::Arc<UnitStore>,
     pub buffers: std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
     pub domain: String,
     pub database: uuid::Uuid,

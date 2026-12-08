@@ -106,7 +106,7 @@ impl rtdb_blob::BlobStore for Marks {
 pub struct Cell {
     pub logs: CellLogs,
     /// The domain's objects as the cell's node reads and writes them, past no fault: [`Self::domain`].
-    pub store: Arc<dyn ObjectStore>,
+    pub store: Arc<UnitStore>,
     /// The domain's units, opened at [`Self::leaf`] past no fault.
     pub domain: UnitStore,
     /// The provider leaf every space of the domain is stored in.
@@ -159,7 +159,7 @@ impl Cell {
     pub fn marks_space(&self) -> rtdb_blob::RegisterSpace { self.marks_space.clone() }
 
     /// The cell's store as a node reads it: its units opened under their keyrings.
-    pub fn units(&self) -> Arc<dyn rtdb_unit_store::ObjectStore> {
+    pub fn units(&self) -> Arc<UnitStore> {
         Arc::clone(&self.store)
     }
 
@@ -248,7 +248,7 @@ impl Cell {
             .expect("a memory leaf opens at its root");
         let (faulty_units, _) = UnitStore::open_provider(faulted, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over the leaf");
-        let store: Arc<dyn ObjectStore> = Arc::new(domain_units.clone());
+        let store: Arc<UnitStore> = Arc::new(domain_units.clone());
         let time = Arc::new(AtomicI64::new(10));
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let settings = DatabaseSettings {
@@ -460,11 +460,11 @@ impl DomainReclaim for DomainCollection {
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for DomainCollection {
-    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
+    fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
         self.reach.followed_successors(store, units, db)
     }
 
-    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+    fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
         self.reach.successors_through(store, units, db, chain)
     }
 }
@@ -488,11 +488,11 @@ impl DomainReclaim for FixtureCollection {
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for FixtureCollection {
-    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
+    fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
         ByReachability::retiring_objects(self.1.clone()).followed_successors(store, units, db)
     }
 
-    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+    fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
         ByReachability::retiring_objects(self.1.clone()).successors_through(store, units, db, chain)
     }
 }

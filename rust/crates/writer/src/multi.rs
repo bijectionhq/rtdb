@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::AppliedWatch;
 use rtdb_log::no_writer;
 use rtdb_fold_persisted::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
@@ -128,7 +129,7 @@ pub struct MultiOptions {
     pub parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
     /// The domain's objects across every fork family, unconfined: lineage birth records and the erase ledgers of the
     /// database's lineage chain are read from them.
-    pub domain_objects: Arc<dyn ObjectStore>,
+    pub domain_objects: Arc<UnitStore>,
     /// The record keys of the domain's databases, which fork filters are staged and opened under.
     pub record_keys: crate::DomainRecordKeys,
     /// The domain's collection and erase passes, as the writer asks for them.
@@ -267,7 +268,7 @@ pub(crate) struct WriterCore {
     options: MultiOptions,
     db_log: SegmentLog,
     /// `options.units`, as an object store.
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     seat: seat::WriterState,

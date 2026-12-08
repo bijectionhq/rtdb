@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_format::run_index::RunIndexRef;
 use rtdb_fold_persisted::catalog::PublishRecord;
 pub(crate) mod layout;
@@ -51,14 +52,14 @@ impl Default for MergeConfig {
 
 #[derive(Clone)]
 pub struct SegmentCompactor {
-    pub(crate) store: Arc<dyn ObjectStore>,
+    pub(crate) store: Arc<UnitStore>,
     snapshots: Arc<dyn SnapshotSource>,
     pub(crate) memory: Arc<MemoryBudget>,
     pub(crate) config: MergeConfig,
 }
 
 impl SegmentCompactor {
-    pub fn new(store: Arc<dyn ObjectStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
+    pub fn new(store: Arc<UnitStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
         config: MergeConfig) -> Result<Self> {
         if config.page_size == 0 || config.temporary_byte_limit == 0 { return Err(crate::invalid("Compaction page size and temporary byte limit must be positive")); }
         Ok(Self { store, snapshots, memory, config })
@@ -180,7 +181,7 @@ fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
 }
 
 async fn open_metadata(
-    shared: &Arc<dyn ObjectStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
+    shared: &Arc<UnitStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
     memory: &Arc<MemoryBudget>, retained_memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
@@ -261,7 +262,7 @@ const INPUT_WINDOW_BYTES: u64 = 1024 * 1024;
 /// Holds a reusable read reservation, with separate funding for a window held by a decoded page.
 /// Windows are fetched synchronously on the segment compactor's blocking worker.
 pub(crate) struct RangedInput {
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     key: ObjectKey,
     size: u64,
     position: u64,
@@ -281,7 +282,7 @@ struct InputWindow {
 
 impl RangedInput {
     fn new(
-        store: &Arc<dyn ObjectStore>, key: &ObjectKey, size: u64, memory: &Arc<MemoryBudget>,
+        store: &Arc<UnitStore>, key: &ObjectKey, size: u64, memory: &Arc<MemoryBudget>,
         retention: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         let window = usize::try_from(size.min(INPUT_WINDOW_BYTES)).map_err(crate::invalid)?;
@@ -363,7 +364,7 @@ fn spill_bytes(spill: &Arc<SpillRegion>, bytes: &[u8]) -> Result<SpilledFile> {
 }
 
 async fn download_spill(
-    store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, spill: &Arc<SpillRegion>,
+    store: &UnitStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, spill: &Arc<SpillRegion>,
     size: u64, cancellation: &CancellationToken,
 ) -> Result<SpilledFile> {
     spill.check_capacity(size).map_err(crate::invalid)?;
@@ -379,7 +380,7 @@ pub(crate) fn primary_data_budget(memory: &Arc<MemoryBudget>) -> Arc<MemoryBudge
 
 impl PrimaryData {
     pub(crate) async fn stored(
-        store: &dyn ObjectStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
+        store: &UnitStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store, key, sealed, spill, size, memory, retained, cancellation).await? { return Ok(input); }
@@ -388,7 +389,7 @@ impl PrimaryData {
 
     /// Like `stored`, but an input too large to retain is read in windows where `store` keeps its scan ranges, rather than downloaded to `spill`.
     pub(crate) async fn cached(
-        store: &Arc<dyn ObjectStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
+        store: &Arc<UnitStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store.as_ref(), key, sealed, spill, size, memory, retained, cancellation).await? { return Ok(input); }
@@ -397,7 +398,7 @@ impl PrimaryData {
     }
 
     async fn retained(
-        store: &dyn ObjectStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
+        store: &UnitStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Option<Self>> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -1295,7 +1296,7 @@ mod tests {
         let bytes = Bytes::from(metadata.write()?);
         let size = bytes.len();
         let (store, key) = published_input(bytes.clone()).await?;
-        let store: Arc<dyn ObjectStore> = store;
+        let store: Arc<UnitStore> = store;
         let memory = MemoryBudget::new(8 << 20);
         let retained = memory.scope_with_limit(size);
         let cancellation = CancellationToken::new();
@@ -1351,7 +1352,7 @@ mod tests {
             let data_len = data.len();
             let (data, key) = published_input(data).await?;
             let (metadata_store, metadata_key) = published_input(compress(&metadata_page)?).await?;
-            let metadata_store: Arc<dyn ObjectStore> = metadata_store;
+            let metadata_store: Arc<UnitStore> = metadata_store;
             let metadata_len = metadata_store.head(&metadata_key).await?.size as usize;
             let data_budget = memory.scope_with_limit(data_len);
             let metadata_budget = memory.scope_with_limit(metadata_len);

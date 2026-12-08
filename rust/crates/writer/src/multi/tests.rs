@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use futures::TryStreamExt;
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
@@ -2988,7 +2989,7 @@ async fn a_disposal_that_fails_part_way_completes_on_the_next_dispose_and_a_thir
     cell.create(DATABASE).await;
     let (_writer, _root, files) = flushed(&cell).await;
     let all = |cell: &Cell| {
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
+        let store: Arc<UnitStore> = cell.store.clone();
         async move { store.list(None).await.unwrap().into_iter().map(|object| object.key).collect::<Vec<_>>() }
     };
 

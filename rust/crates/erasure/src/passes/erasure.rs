@@ -55,7 +55,7 @@ pub(crate) fn condemned_by(patch: &str) -> Option<(Uuid, u64)> {
 
 /// The earliest `erase_by` of the erases that condemned `file`, a sealed object: those whose successors any of its
 /// pages names in its keyring, read fresh. `None` for an object no erase patched.
-pub(crate) async fn condemned_until(store: &dyn ObjectStore, units: &UnitStore, domain: &str, file: &ObjectKey) -> Result<Option<Timestamp>> {
+pub(crate) async fn condemned_until(store: &UnitStore, units: &UnitStore, domain: &str, file: &ObjectKey) -> Result<Option<Timestamp>> {
     let header = units.header_of(file).await?;
     let mut until = None;
     for (_, successor) in units.keys().fresh_object_successors(file, header.seal, header.page_count()).await? {
@@ -103,7 +103,7 @@ fn unsealed(object: &publication::PhysicalObject, incidents: &rtdb_observe::recl
 /// The successors one database follows: those scoped to it, to any of its ancestors, or to a lost database id's
 /// successor it descends from through a declared loss, nearest first.
 pub(crate) struct LineageSuccessors {
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     units: UnitStore,
     database: Uuid,
     ancestors: Vec<Uuid>,
@@ -115,14 +115,14 @@ pub(crate) struct LineageSuccessors {
 impl LineageSuccessors {
     /// The successors `database` follows, whose ancestors `meta`, its fold metadata, records: a pre-loss sibling fork
     /// of a lost database follows the successors its declared successor's erases scope to it.
-    pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_fold_persisted::history::DbHead) -> Self {
+    pub(crate) fn of(store: Arc<UnitStore>, units: UnitStore, database: Uuid, meta: &rtdb_fold_persisted::history::DbHead) -> Self {
         let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new(), read: KeyringRead::Leased }
     }
 
     /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved, read
     /// from the key home past every lease: the erase job and its audit decide which leaf a patch replaces from them.
-    pub(crate) fn resolved(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Self {
+    pub(crate) fn resolved(store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Self {
         Self {
             store, units, database, ancestors: chain.to_vec(), lineage: tokio::sync::OnceCell::new_with(Some(follows(database, chain))),
             read: KeyringRead::Fresh,
@@ -203,13 +203,13 @@ fn patch_page(successor: &Successor) -> Result<PatchPage> {
 
 /// The successors one database's heads follow, whichever fold metadata they are at.
 pub(crate) struct LineageScope {
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     units: UnitStore,
     database: Uuid,
 }
 
 impl LineageScope {
-    pub(crate) fn new(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Self {
+    pub(crate) fn new(store: Arc<UnitStore>, units: UnitStore, database: Uuid) -> Self {
         Self { store, units, database }
     }
 }
@@ -260,7 +260,7 @@ impl Successors for LineageSuccessors {
 
 /// Every object a successor of `file` keeps reachable, including successive replacements.
 pub(crate) async fn successor_objects(
-    store: &dyn ObjectStore, units: &UnitStore, file: &publication::File, historical: bool,
+    store: &UnitStore, units: &UnitStore, file: &publication::File, historical: bool,
 ) -> Result<Vec<ObjectKey>> {
     let objects: Vec<ObjectKey> = [file.data.as_ref(), file.metadata.as_ref()].into_iter()
         .map(sealed_object).filter_map(Result::transpose).map(|object| object.map(|(key, _, _)| key)).collect::<Result<_>>()?;
@@ -269,11 +269,11 @@ pub(crate) async fn successor_objects(
 }
 
 /// `keys` and every patch and replacement they lead to, read fresh.
-pub(crate) async fn with_successors(store: &dyn ObjectStore, units: &UnitStore, keys: Vec<ObjectKey>) -> Result<Vec<ObjectKey>> {
+pub(crate) async fn with_successors(store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>) -> Result<Vec<ObjectKey>> {
     follow_successors(store, units, keys, false).await
 }
 
-async fn follow_successors(store: &dyn ObjectStore, units: &UnitStore, keys: Vec<ObjectKey>, historical: bool) -> Result<Vec<ObjectKey>> {
+async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, historical: bool) -> Result<Vec<ObjectKey>> {
     let mut seen: BTreeSet<ObjectKey> = keys.iter().cloned().collect();
     let mut all = keys.clone();
     let mut pending = keys;

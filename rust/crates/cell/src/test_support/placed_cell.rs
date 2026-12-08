@@ -157,7 +157,7 @@ impl PlacedCell {
 
     /// The storage domain's objects as a node reads and writes them: units sealed under their keyrings, root objects
     /// and registers in their own spaces of the leaf.
-    pub fn store(&self) -> &Arc<dyn ObjectStore> {
+    pub fn store(&self) -> &Arc<UnitStore> {
         self.logs.storage().store()
     }
 

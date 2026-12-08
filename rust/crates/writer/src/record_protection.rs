@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -13,7 +14,7 @@ use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_head
 /// born into, read from the domain's unconfined objects.
 #[derive(Clone)]
 pub struct DomainRecordKeys {
-    store: Arc<dyn rtdb_unit_store::ObjectStore>,
+    store: Arc<UnitStore>,
     keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
     incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
 }
@@ -22,7 +23,7 @@ impl DomainRecordKeys {
     /// The record keys of the databases whose birth records `store` holds, sealed under `keyrings`; an opening that
     /// disagrees with its frame is counted in `incidents`.
     pub fn new(
-        store: Arc<dyn rtdb_unit_store::ObjectStore>, keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
+        store: Arc<UnitStore>, keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
         incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
     ) -> Self {
         Self { store, keyrings, incidents }

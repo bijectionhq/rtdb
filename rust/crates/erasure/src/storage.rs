@@ -62,7 +62,7 @@ pub struct ErasureOptions {
 #[derive(Clone)]
 pub struct ErasureStorage {
     domain: StorageDomain,
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     keys: Arc<dyn KeyService>,
     options: ErasureOptions,
     families: KeyHomeLineageSecrets,
@@ -77,7 +77,7 @@ impl ErasureStorage {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         domain: StorageDomain,
-        store: Arc<dyn ObjectStore>,
+        store: Arc<UnitStore>,
         keys: Arc<dyn KeyService>,
         options: ErasureOptions,
         families: KeyHomeLineageSecrets,
@@ -117,7 +117,7 @@ impl ErasureStorage {
         self.domain.as_str()
     }
 
-    pub fn store(&self) -> &Arc<dyn ObjectStore> {
+    pub fn store(&self) -> &Arc<UnitStore> {
         &self.store
     }
 

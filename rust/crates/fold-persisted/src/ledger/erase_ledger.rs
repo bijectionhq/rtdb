@@ -6,6 +6,7 @@
 //! by reference; the issuer's erase job reads its own to find what each erase reached in it and in every descendant.
 //! What the erase job records of its own progress beside the ledger is `erase_progress`'s.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -191,12 +192,12 @@ fn punctured_prefix(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Records that the erase job's swap for `issuer`'s erase at `position` punctured; create-only.
-pub async fn record_punctured(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<()> {
+pub async fn record_punctured(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<()> {
     put_once(store, &ObjectKey::new(format!("{}/{position:016x}", punctured_prefix(domain, issuer)))?).await
 }
 
 /// Records that `database`'s log carries a `Punctured` for `issuer`'s erase at `position`; create-only.
-pub async fn record_logged_puncture(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid) -> Result<()> {
+pub async fn record_logged_puncture(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: Uuid) -> Result<()> {
     put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{}", punctured_prefix(domain, issuer), database.simple()))?).await
 }
 
@@ -246,7 +247,7 @@ impl PunctureKey {
 /// Lists `punctured/<issuer>/` only to nominate keys, decodes every key through the typed codec (aborting on any
 /// malformed or extra-segment key), opens every base unit and every sibling unit naming `database` through the store's
 /// opening read, passes over other databases' siblings unopened, and fails closed on any decode or opening error.
-pub async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, issuer: Uuid, database: Uuid) -> Result<UnloggedPunctures> {
+pub async fn unlogged_punctures(store: &UnitStore, domain: &str, issuer: Uuid, database: Uuid) -> Result<UnloggedPunctures> {
     let prefix = punctured_prefix(domain, issuer);
     let (mut punctured, mut logged) = (BTreeSet::new(), BTreeSet::new());
     for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
@@ -279,7 +280,7 @@ pub async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, issuer: U
     Ok(UnloggedPunctures(punctured.difference(&logged).copied().collect()))
 }
 
-pub async fn put_once(sealing: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
+pub async fn put_once(sealing: &UnitStore, key: &ObjectKey) -> Result<()> {
     match put_unit(sealing, key.clone(), Bytes::new()).await {
         Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
@@ -287,7 +288,7 @@ pub async fn put_once(sealing: &dyn ObjectStore, key: &ObjectKey) -> Result<()> 
 }
 
 /// Seals `bytes` through `sealing` as the unit at `key`; a retry of the same bytes is a completed write.
-pub async fn put_unit(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> rtdb_blob::error::Result<()> {
+pub async fn put_unit(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> rtdb_blob::error::Result<()> {
     sealing.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await.map(drop)
 }
 
@@ -305,7 +306,7 @@ fn corrupt(error: impl std::fmt::Display) -> Anomaly {
 }
 
 /// The positions of `issuer`'s entries in `domain`, ascending.
-pub async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
+pub async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
     let prefix = entries(domain, issuer);
     let mut listed = Vec::new();
     for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
@@ -321,7 +322,7 @@ pub async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Resu
     Ok(listed)
 }
 
-pub async fn entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
+pub async fn entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
     let bytes = store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await?;
     ciborium::from_reader(bytes.as_ref()).map_err(corrupt)
 }
@@ -341,7 +342,7 @@ async fn publish_entry_keys(
 }
 
 /// `issuer`'s entry at `position`, where it is written yet.
-pub async fn written_entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
+pub async fn written_entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
     match store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await {
         Ok(bytes) => ciborium::from_reader(bytes.as_ref()).map(Some).map_err(corrupt),
         Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
@@ -350,7 +351,7 @@ pub async fn written_entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, 
 }
 
 /// One page of an entry's subjects, each with its erase's event ordinal, and its exact versions.
-async fn page(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<PageSubjects> {
+async fn page(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<PageSubjects> {
     let bytes = store.read_object(&page_key(domain, issuer, position, table, page)?, ObjectRead::Whole).await?;
     let Page { subjects, versions } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
     Ok((
@@ -361,7 +362,7 @@ async fn page(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64
 
 /// Every subject of `issuer`'s erase at `position`, with its admission time: the iids its entry names, each with its
 /// erase's ordinal.
-pub async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {
+pub async fn subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {
     let entry = entry(store, domain, issuer, position).await?;
     let mut tables: BTreeMap<TableRef, BTreeMap<Iid, u64>> = BTreeMap::new();
     let mut versions: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<EraseMark>>> = BTreeMap::new();
@@ -385,7 +386,7 @@ pub async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid, posit
 /// later. `versions` names each version an erase by unit erased exactly, by its system time and event ordinal.
 #[allow(clippy::too_many_arguments)]
 async fn write(
-    sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
+    sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], scope: &[Uuid],
     source_cursor: Option<Cursor>, inflight: EraseInflight,
 ) -> Result<()> {
@@ -444,7 +445,7 @@ pub struct OwedEntry<'a> {
 #[derive(Clone)]
 pub struct EraseLedger {
     /// What the writer reads its ledger through.
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     /// What publishes the keys its entries were sealed under.
     units: rtdb_unit_store::unit_store::UnitStore,
     domain: String,
@@ -454,7 +455,7 @@ pub struct EraseLedger {
 
 impl EraseLedger {
     pub fn new(
-        store: Arc<dyn ObjectStore>, units: rtdb_unit_store::unit_store::UnitStore, domain: String, database: Uuid,
+        store: Arc<UnitStore>, units: rtdb_unit_store::unit_store::UnitStore, domain: String, database: Uuid,
         marks: Option<MaskingMarks>,
     ) -> Self {
         Self { store, units, domain, database, marks }
@@ -467,7 +468,7 @@ impl EraseLedger {
 
     /// Writes `owed` through `sealing`, a writer under a publication keyring of the database's fork family; a retry
     /// rewrites the same entry, and one a racing writer sealed first stands.
-    pub async fn write(&self, sealing: &dyn ObjectStore, owed: OwedEntry<'_>) -> Result<()> {
+    pub async fn write(&self, sealing: &UnitStore, owed: OwedEntry<'_>) -> Result<()> {
         write(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, &owed.scope,
             owed.source_cursor, owed.inflight,
@@ -521,7 +522,7 @@ struct LedgerCache {
 /// Caches each ledger by its newest entry for incremental refreshes bounded by `erase_ledger_bytes`,
 /// and re-reads ancestors' masking afresh past a captured [`LedgerMark`] when a read needs remasking.
 pub struct ErasureReader {
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     domain: String,
     own: Uuid,
     marks: Option<MaskingMarks>,
@@ -529,7 +530,7 @@ pub struct ErasureReader {
 }
 
 impl ErasureReader {
-    pub fn new(store: Arc<dyn ObjectStore>, domain: String, own: Uuid, marks: Option<MaskingMarks>) -> Self {
+    pub fn new(store: Arc<UnitStore>, domain: String, own: Uuid, marks: Option<MaskingMarks>) -> Self {
         Self { store, domain, own, marks, cache: std::sync::Mutex::new(LedgerCache::default()) }
     }
 
@@ -653,7 +654,7 @@ impl ErasureReader {
 }
 
 /// The newest entry of each ledger of `chain` now.
-pub async fn mark(store: &dyn ObjectStore, domain: &str, chain: &[Uuid]) -> Result<LedgerMark> {
+pub async fn mark(store: &UnitStore, domain: &str, chain: &[Uuid]) -> Result<LedgerMark> {
     let mut mark = Vec::with_capacity(chain.len());
     for db in chain {
         mark.push((*db.as_bytes(), listed(store, domain, *db).await?.last().copied()));
@@ -663,14 +664,14 @@ pub async fn mark(store: &dyn ObjectStore, domain: &str, chain: &[Uuid]) -> Resu
 }
 
 /// Whether some ledger of `chain` holds an entry newer than `planned` records.
-pub async fn overtaken(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], planned: &LedgerMark) -> Result<bool> {
+pub async fn overtaken(store: &UnitStore, domain: &str, chain: &[Uuid], planned: &LedgerMark) -> Result<bool> {
     let current = mark(store, domain, chain).await?;
     Ok(admit_publication(planned, &current) == PublicationAdmission::Overtaken)
 }
 
 /// The erases of every ledger of `chain`, read whole: what a job built against them applies.
 /// Refuses `Overloaded{erase}` once they cost more than `limit` bytes.
-pub async fn chain_erasures(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark, limit: u64) -> Result<LineageErasures> {
+pub async fn chain_erasures(store: &UnitStore, domain: &str, chain: &[Uuid], mark: &LedgerMark, limit: u64) -> Result<LineageErasures> {
     let mut erased = LineageErasures::default();
     for (index, db) in chain.iter().enumerate() {
         let through = mark.newest(*db.as_bytes());
@@ -757,10 +758,10 @@ mod tests {
     async fn sealing_handle(
         units: &Arc<rtdb_unit_store::unit_store::UnitStore>,
         issuer: Uuid,
-    ) -> (Arc<rtdb_unit_store::keyrings::PublicationKeys>, Arc<dyn ObjectStore>) {
+    ) -> (Arc<rtdb_unit_store::keyrings::PublicationKeys>, Arc<UnitStore>) {
         let lineage = rtdb_budget::kernel::LineageId(*issuer.as_bytes());
         let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(units.keys()), lineage));
-        let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(units) as Arc<dyn ObjectStore>, issuer, 0);
+        let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(units) as Arc<UnitStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)
     }
@@ -790,7 +791,7 @@ mod tests {
         let (_raw, units) = sealed_store().await;
         let issuer = Uuid::from_u128(50);
         let (_, sealing) = sealing_handle(&units, issuer).await;
-        let ledger = EraseLedger::new(Arc::clone(&units) as Arc<dyn ObjectStore>, units.as_ref().clone(), "test".into(), issuer, None);
+        let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, None);
         let erased = [(TableRef::new("public", "docs"), Iid([3; 16]), 2)];
         ledger.write(sealing.as_ref(), OwedEntry {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[],
@@ -890,7 +891,7 @@ mod tests {
             .await.unwrap();
         marks.advance(parent, MaskingMark { erase: Some(1) }).await.unwrap();
 
-        let reader = ErasureReader::new(Arc::clone(&store) as Arc<dyn ObjectStore>, "test".into(), child, Some(marks.clone()));
+        let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), child, Some(marks.clone()));
         let erasures = reader.refresh(&[child, parent], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
         let captured = reader.read_mark().unwrap();
         assert!(erasures.erases(&docs, first, Timestamp(10), 0));

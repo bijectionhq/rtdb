@@ -1,3 +1,4 @@
+use crate::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::fs::{File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
@@ -23,7 +24,7 @@ pub fn create_file(path: &Path) -> Result<File> {
     OpenOptions::new().create_new(true).write(true).read(true).open(path).map_err(invalid)
 }
 
-pub async fn download(store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, path: &Path, cancellation: &CancellationToken) -> Result<File> {
+pub async fn download(store: &UnitStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, path: &Path, cancellation: &CancellationToken) -> Result<File> {
     let size = store.head(key).await?.size;
     if cancellation.is_cancelled() { return Err(closed()); }
     let mut file = create_file(path)?;
@@ -33,7 +34,7 @@ pub async fn download(store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: 
 }
 
 fn reserve_input_read(
-    store: &dyn ObjectStore, key: &ObjectKey, count: usize,
+    store: &UnitStore, key: &ObjectKey, count: usize,
     retained_memory: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>,
 ) -> Result<ReadReservation> {
     let allocation = store.scan_range_allocation(key, count)?;
@@ -44,7 +45,7 @@ fn reserve_input_read(
 
 /// Funds a retained read if both budgets have room for it, so the caller can take the download path instead.
 pub fn try_reserve_input_read(
-    store: &dyn ObjectStore, key: &ObjectKey, count: usize,
+    store: &UnitStore, key: &ObjectKey, count: usize,
     retained_memory: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ReadReservation>> {
     let allocation = store.scan_range_allocation(key, count)?;
@@ -59,7 +60,7 @@ pub fn try_reserve_input_read(
 /// Reads `reservation.length()` bytes of `key` from `position`. A read of the whole object that names `sealed`, what
 /// its catalog entry records of its stored bytes, is verified before it is opened, so it may be served by a zone peer.
 pub async fn read_input_bytes(
-    store: &dyn ObjectStore, key: &ObjectKey, position: u64,
+    store: &UnitStore, key: &ObjectKey, position: u64,
     reservation: ReadReservation, sealed: Option<&ExpectedObject>, cancellation: &CancellationToken,
 ) -> Result<RetainedBytes> {
     if cancellation.is_cancelled() { return Err(closed()); }
@@ -73,7 +74,7 @@ pub async fn read_input_bytes(
 }
 
 pub async fn download_to(
-    store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, file: &mut (impl Write + Send),
+    store: &UnitStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, file: &mut (impl Write + Send),
     size: u64, cancellation: &CancellationToken,
 ) -> Result<()> {
     if cancellation.is_cancelled() { return Err(closed()); }

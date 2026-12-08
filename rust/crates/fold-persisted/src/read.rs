@@ -11,6 +11,7 @@
 //! 5. the missing-key law: a page whose key is lost reads as absent only where the masks of this read hide every
 //!    version it may hold, and refuses `rtdb/unit-unreadable` otherwise.
 
+use rtdb_unit_store::unit_store::UnitStore;
 pub mod capture;
 pub mod partition_share;
 pub use capture::{AdmittedCut, AdmittedRead, AdmittedShards, DatabaseCapture, NonEmpty, Partition, basis_for_window, temporal_basis_for, temporal_basis_for_read};
@@ -229,7 +230,7 @@ pub fn within_floor(cut: Cut, floor: Timestamp) -> Result<()> {
 /// definition, cap or revocation of a real database applies beyond what the snapshot carries.
 /// It scans a snapshot built by hand through the one read entry; a served database is never read this way.
 pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
-    let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_unit_store::memory::units());
+    let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
     let catalog = crate::catalog::BoundedCatalog::empty(
         rtdb_budget::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), store, snapshot.lineage_keys().object_names().clone(),
         crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
@@ -251,7 +252,7 @@ mod tests {
     use rtdb_fold_core::erasure::ErasedSubjects;
 
     fn head() -> HeadState {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         HeadState::empty(DatabaseId([7; 32]), DbHead::genesis([7; 16]), &store,
             PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_keys::memory::lineage_keys())
     }

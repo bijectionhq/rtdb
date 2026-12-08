@@ -1,5 +1,6 @@
 //! Catalog roots, fork caps and the batch times a catalog serves.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use crate::catalog::{BoundedCatalog, CatalogEvent, root_name};
@@ -23,7 +24,7 @@ use rtdb_unit_store::unit_name::UnitName;
 /// Where replay reads the catalog root it opens from.
 #[derive(Clone)]
 pub struct Catalogs {
-    pub store: Arc<dyn ObjectStore>,
+    pub store: Arc<UnitStore>,
     pub cache: Arc<PageCache>,
     /// The budget the transaction state's decisions charge.
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -320,7 +321,7 @@ pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
     through: rtdb_value::coord::Lsn,
-    store: &Arc<dyn ObjectStore>,
+    store: &Arc<UnitStore>,
 ) -> Result<(ObjectRef, BoundedCatalog)> {
     let sealed = catalog.with_sealed_sketches(store.as_ref()).await?;
     let delta = sealed.write_delta(since, through)?;

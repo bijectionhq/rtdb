@@ -23,6 +23,7 @@
 //! Each root returned is the root of roots' entry for its shard: `frontier`, the version its image covers, and
 //! `through`, the log position of the shard's last frame it covers, where its replay resumes and trim keeps.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_budget::{kernel::RootPublish, memory::MemoryBudget};
@@ -68,7 +69,7 @@ struct ShardCutStores {
 }
 
 impl PublicationStores for ShardCutStores {
-    fn publication(&self, _table: &TableRef) -> Arc<dyn ObjectStore> {
+    fn publication(&self, _table: &TableRef) -> Arc<UnitStore> {
         let publication = self.publications.publication();
         self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(publication.keys);
         publication.store

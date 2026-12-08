@@ -106,7 +106,7 @@ impl rtdb_writer::reclaim::DomainReclaim for TestCollection {
 impl rtdb_maintenance::jobs::SuccessorSource for TestCollection {
     fn followed_successors(
         &self,
-        store: std::sync::Arc<dyn rtdb_unit_store::ObjectStore>,
+        store: std::sync::Arc<UnitStore>,
         units: rtdb_unit_store::unit_store::UnitStore,
         database: uuid::Uuid,
     ) -> std::sync::Arc<dyn rtdb_fold_persisted::catalog::roots::FollowedSuccessors> {
@@ -115,7 +115,7 @@ impl rtdb_maintenance::jobs::SuccessorSource for TestCollection {
 
     fn successors_through(
         &self,
-        store: std::sync::Arc<dyn rtdb_unit_store::ObjectStore>,
+        store: std::sync::Arc<UnitStore>,
         units: rtdb_unit_store::unit_store::UnitStore,
         database: uuid::Uuid,
         chain: &[uuid::Uuid],
@@ -209,7 +209,7 @@ impl rtdb_blob::BlobStore for Marks {
 pub struct Cell {
     pub logs: CellLogs,
     /// The domain's objects as the cell's node reads and writes them: [`Self::domain`].
-    pub store: Arc<dyn rtdb_unit_store::ObjectStore>,
+    pub store: Arc<UnitStore>,
     /// The domain's units, opened at [`Self::leaf`].
     pub domain: UnitStore,
     /// The provider leaf every space of the domain is stored in.
@@ -258,7 +258,7 @@ impl Cell {
     pub fn marks_space(&self) -> rtdb_blob::RegisterSpace { self.marks_space.clone() }
 
     /// The cell's store as a node reads it: its units opened under their keyrings.
-    pub fn units(&self) -> Arc<dyn rtdb_unit_store::ObjectStore> {
+    pub fn units(&self) -> Arc<UnitStore> {
         Arc::clone(&self.store)
     }
 
@@ -348,7 +348,7 @@ impl Cell {
         let objects = ObjectRetirement::Provider(Arc::new(retirement));
         let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over the leaf");
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(units.clone());
+        let store: Arc<UnitStore> = Arc::new(units.clone());
         let time = Arc::new(AtomicI64::new(10));
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let settings = DatabaseSettings {

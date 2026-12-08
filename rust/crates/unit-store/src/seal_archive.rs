@@ -1,5 +1,6 @@
 //! Immutable evidence packs and their per-database manifest.
 
+use crate::unit_store::UnitStore;
 use std::{collections::BTreeSet, ops::Range};
 
 use bytes::Bytes;
@@ -16,7 +17,7 @@ use uuid::Uuid;
 use super::{ObjectStore, receipt_seals};
 
 pub struct Archive<'a> {
-    store: &'a dyn ObjectStore,
+    store: &'a UnitStore,
     domain: &'a str,
     database: Uuid,
 }
@@ -111,7 +112,7 @@ impl Manifest {
 }
 
 impl<'a> Archive<'a> {
-    pub fn new(store: &'a dyn ObjectStore, domain: &'a str, database: Uuid) -> Self {
+    pub fn new(store: &'a UnitStore, domain: &'a str, database: Uuid) -> Self {
         Self { store, domain, database }
     }
 
@@ -164,7 +165,7 @@ impl<'a> Archive<'a> {
         Ok(Some(range.first.max(previous + 1)))
     }
 
-    pub async fn keep(&self, sealing: &dyn ObjectStore, range: SegmentRange, bytes: Bytes) -> Result<Pack> {
+    pub async fn keep(&self, sealing: &UnitStore, range: SegmentRange, bytes: Bytes) -> Result<Pack> {
         let header = seal_pack::Header::decode(bytes.get(..seal_pack::HEADER_BYTES as usize).ok_or_else(seal_pack::malformed)?)?;
         if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
         let name = crate::unit_name::UnitName::new(self.key(range)?)?;

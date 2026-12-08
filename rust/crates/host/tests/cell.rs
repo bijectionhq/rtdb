@@ -3,6 +3,7 @@
 //! RTDB Multi on Logkeeper end to end: one cell of Logkeeper's in-process keepers, two nodes, every database act
 //! through the node's lifecycle, every write through `rtdb.v1.Transact`'s serving call and every read through pgwire.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
@@ -718,7 +719,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     for key in register_store.list("", None, usize::MAX).await.unwrap() {
         if names(&key) { left.push(format!("register {key}")); }
     }
-    let raw: Arc<dyn ObjectStore> = cell.objects();
+    let raw: Arc<UnitStore> = cell.objects();
     for object in raw.list(None).await.unwrap() {
         let key = object.key.to_string();
         if !names(&key) { continue; }
@@ -1737,7 +1738,7 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
 
 /// The newest checkpoint a root object of `db` carries once one reaches `through`: the writer's flushes cut them.
 async fn newest_checkpoint_from(cell: &Cell, db: Db, through: Lsn) -> logkeeper_contract::Checkpoint {
-    let store: Arc<dyn ObjectStore> = cell.objects();
+    let store: Arc<UnitStore> = cell.objects();
     for _ in 0..200 {
         if let Some(checkpoint) = rtdb_fold_persisted::placed_roots::newest_checkpoint(store.as_ref(), db.0).await.unwrap()
             && checkpoint.through >= through

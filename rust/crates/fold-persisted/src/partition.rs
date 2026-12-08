@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -374,7 +375,7 @@ mod tests {
             Some(flushed), TrieConfig::default(), rtdb_keys::memory::lineage_keys()));
         assert!(state.read(state.snapshot()).is_err(), "a partition with no installed root has no floor to read under");
 
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let mut fold = crate::catalog::FoldImage::default();
         fold.fold_publish(Timestamp(1_000), std::time::Duration::from_micros(500), None);
         let catalog = BoundedCatalog::empty(

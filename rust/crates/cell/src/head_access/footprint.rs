@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
 
 use futures::StreamExt;
@@ -84,7 +85,7 @@ impl FootprintInventory {
     }
 }
 
-async fn root_bytes(store: &dyn ObjectStore, database: Uuid, position: Lsn, image: &ColdImage) -> Result<Option<u64>> {
+async fn root_bytes(store: &UnitStore, database: Uuid, position: Lsn, image: &ColdImage) -> Result<Option<u64>> {
     let key = placed_roots::root_key(database, position)?;
     let expected = image.object().encode()?;
     let size = match store.head_fresh(&key).await {

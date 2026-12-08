@@ -12,6 +12,7 @@
 //! control process's acts), write through the serving driver `rtdb.v1.Transact` calls (SQL DML is refused on a multi
 //! database), and read through pgwire on the node that writes them.
 
+use rtdb_unit_store::unit_store::UnitStore;
 mod visible_rows;
 
 use std::collections::BTreeMap;
@@ -216,7 +217,7 @@ impl Cell {
 
     /// The storage domain's objects as S3 holds them, by the keys the domain names them with: listed, and read where
     /// they are plaintext, under keyrings of their own that open no unit of the domain.
-    pub fn objects(&self) -> Arc<dyn rtdb_unit_store::ObjectStore> {
+    pub fn objects(&self) -> Arc<UnitStore> {
         Arc::new(self.open_objects(rtdb_keys::memory::boot_clock_keyrings()).0)
     }
 
@@ -460,7 +461,7 @@ impl Cell {
         let (home, kms) = self.key_home().await?;
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(units.clone());
+        let store: Arc<UnitStore> = Arc::new(units.clone());
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
         let effects = rtdb_effects::system::effects();
         let settings = DatabaseSettings {

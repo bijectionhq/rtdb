@@ -19,6 +19,7 @@
 //! version and the ordinal (§3 step 4, §11 F3), and the database is the logical one, home's. A shard's frame therefore
 //! opens wherever it lies, in its own log or copied into another's `Adopted`.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use logkeeper_contract::{
@@ -47,7 +48,7 @@ pub struct LogShardDatabases {
     /// Home's database log: each shard database is its sibling.
     home: DatabaseLog,
     /// Where each shard database's birth root object goes, and where a takeover's walk finds it.
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     /// Home's record protection, which every shard database's frames are sealed under.
     protection: Arc<dyn RecordProtection>,
     /// The runtime clock a seat's segment lifetime is measured on.
@@ -58,7 +59,7 @@ pub struct LogShardDatabases {
 
 impl LogShardDatabases {
     pub fn new(
-        home: DatabaseLog, store: Arc<dyn ObjectStore>, protection: Arc<dyn RecordProtection>,
+        home: DatabaseLog, store: Arc<UnitStore>, protection: Arc<dyn RecordProtection>,
         runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
     ) -> Self {
         Self { home, store, protection, runtime_now, seats: Mutex::new(BTreeMap::new()) }

@@ -22,6 +22,7 @@
 //! fixture the capture tool (`dev/differential/shard-n1/capture_n1.rs`) records on a checkout of [`BASELINE`].
 //! The fixtures live in [`fixture_dir`].
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -249,12 +250,12 @@ impl crate::reclaim::DomainReclaim for NoopCollection {
 
 impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {
     fn followed_successors(
-        &self, _: Arc<dyn rtdb_unit_store::ObjectStore>, _: rtdb_unit_store::unit_store::UnitStore, _: Uuid,
+        &self, _: Arc<UnitStore>, _: rtdb_unit_store::unit_store::UnitStore, _: Uuid,
     ) -> Arc<dyn rtdb_fold_persisted::catalog::roots::FollowedSuccessors> {
         Arc::new(NoneFollowed)
     }
     fn successors_through(
-        &self, _: Arc<dyn rtdb_unit_store::ObjectStore>, _: rtdb_unit_store::unit_store::UnitStore, _: Uuid, _: &[Uuid],
+        &self, _: Arc<UnitStore>, _: rtdb_unit_store::unit_store::UnitStore, _: Uuid, _: &[Uuid],
     ) -> Arc<dyn rtdb_fold_persisted::catalog::Successors> {
         Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)
     }

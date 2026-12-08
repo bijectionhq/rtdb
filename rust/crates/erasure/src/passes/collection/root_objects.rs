@@ -15,6 +15,7 @@
 //! - The protections are read again just before the deletions, and a read whose root object has gone restarts on the
 //!   newest, which is never retired.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_reclaim::{RootObjectInfo, RootRankingInput, rank_root_objects};
@@ -25,7 +26,7 @@ use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
 /// is the key of `db`'s lineage.
 pub(super) async fn retire_root_objects(
-    store: &Arc<dyn ObjectStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement,
+    store: &Arc<UnitStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement,
     domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
     witnessed: Option<Timestamp>, head: &Versioned<Head>,
 ) -> Result<usize> {
@@ -129,7 +130,7 @@ fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtd
 }
 
 async fn lineage_protected_roots(
-    store: &dyn ObjectStore, db: Uuid,
+    store: &UnitStore, db: Uuid,
 ) -> Result<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)> {
     let records = CollectionRecords::new(store);
     let lineage = rtdb_unit_store::crypt::lineage::lineage(store, db).await?;
@@ -149,7 +150,7 @@ async fn lineage_protected_roots(
 
 /// The roots of `db` something still names by published position and top digest: its registered and pinned roots, the
 /// roots its open edges and reverse birth-root references pin.
-async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, [u8; 32])>> {
+async fn protected_roots(store: &UnitStore, db: Uuid) -> Result<BTreeSet<(u64, [u8; 32])>> {
     let mut protected = BTreeSet::new();
     let records = CollectionRecords::new(store);
     if let Some(registry) = records.read_root_register(db).await? {

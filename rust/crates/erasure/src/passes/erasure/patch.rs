@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -78,7 +79,7 @@ fn patch_key(domain: &str, issuer: Uuid, position: u64, kind: PatchKind) -> Resu
     Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}.{}", issuer.simple(), Uuid::new_v4().simple(), kind.extension()))?)
 }
 
-pub(super) async fn read_metadata_patch(store: &dyn ObjectStore, successor: &Successor) -> Result<Replacement> {
+pub(super) async fn read_metadata_patch(store: &UnitStore, successor: &Successor) -> Result<Replacement> {
     let key = ObjectKey::new(successor.patch.clone())?;
     if PatchKind::of(key.as_str())? != PatchKind::Metadata {
         return Err(corrupt(format!("{key} is no metadata patch")));
@@ -90,7 +91,7 @@ pub(super) async fn read_metadata_patch(store: &dyn ObjectStore, successor: &Suc
 /// Writes, through `sealing`, a metadata patch at `key` replacing a file's metadata with `file`'s.
 #[cfg(any(test, feature = "test-support"))]
 pub async fn put_metadata_patch(
-    sealing: &dyn ObjectStore, key: ObjectKey, file: publication::File,
+    sealing: &UnitStore, key: ObjectKey, file: publication::File,
 ) -> Result<()> {
     let record = Replacement { file }.encode()?;
     Ok(erase_ledger::put_unit(sealing, key, Bytes::from(record)).await?)
@@ -163,7 +164,7 @@ impl<'a> Patcher<'a> {
     /// metadata rebuilt over every patched page, under a fresh name, with the metadata patch naming it. `leaves` takes
     /// each page leaf this writes.
     pub(super) async fn patch_file(
-        &self, site: &FileView<'_>, subjects: &ErasedSubjects, sealing: &dyn ObjectStore, (issuer, position): (Uuid, u64),
+        &self, site: &FileView<'_>, subjects: &ErasedSubjects, sealing: &UnitStore, (issuer, position): (Uuid, u64),
         leaves: &mut BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])>,
     ) -> Result<WrittenPatch> {
         let store = self.storage.store().as_ref();
@@ -235,7 +236,7 @@ impl<'a> Patcher<'a> {
 }
 
 /// The page decoder of the Arrow file `key` names, `length` bytes long, read from its footer.
-async fn footer_decoder(store: &dyn ObjectStore, key: &ObjectKey, length: u64) -> Result<rtdb_format::ipc::PageDecoder> {
+async fn footer_decoder(store: &UnitStore, key: &ObjectKey, length: u64) -> Result<rtdb_format::ipc::PageDecoder> {
     const TRAILER: u64 = 10;
     let end = length.checked_sub(TRAILER).ok_or_else(|| corrupt(format!("{key} is too short to be an Arrow file")))?;
     let trailer = store.read_object(key, ObjectRead::Range(end..length)).await?;

@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
 
@@ -14,7 +15,7 @@ use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, WireRe
 /// The store pages are read from, with the key of the lineage whose top pages it names.
 #[derive(Clone)]
 pub(super) struct PageStore {
-    pub(super) objects: Arc<dyn ObjectStore>,
+    pub(super) objects: Arc<UnitStore>,
     pub(super) names: ObjectNameKey,
 }
 
@@ -63,20 +64,20 @@ impl std::fmt::Debug for PageStore {
 /// leaf pages. Leaf pages are named by their table page and never fetched, and a table page is read from `cache` when
 /// resident, so the walk holds one table page's references at a time.
 /// `names` is the key of the lineage `root` belongs to.
-pub fn reachable_pages(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>)
+pub fn reachable_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>)
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
     walk_pages(root, store, names, cache, true)
 }
 
 /// The catalog pages needed to find a root's files, independently of its sketches.
-pub fn reachable_index_pages(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>)
+pub fn reachable_index_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>)
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
     walk_pages(root, store, names, cache, false)
 }
 
-fn walk_pages(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>, sketches: bool)
+fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, sketches: bool)
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
     let store = PageStore { objects: store, names };

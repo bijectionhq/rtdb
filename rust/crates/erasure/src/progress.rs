@@ -6,6 +6,7 @@
 //! key name, and decodes the canonical CBOR body. Any malformed key, opening error, digest mismatch,
 //! or decode failure aborts the pass.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -99,12 +100,12 @@ pub fn audited_name(object: &ObjectKey) -> String {
 /// Passive reader and writer of the sealed `KeyFamily::EraseProgress` family.
 #[derive(Clone, Copy)]
 pub struct EraseProgressRecords<'a> {
-    store: &'a dyn ObjectStore,
+    store: &'a UnitStore,
     domain: &'a str,
 }
 
 impl<'a> EraseProgressRecords<'a> {
-    pub fn new(store: &'a dyn ObjectStore, domain: &'a str) -> Self {
+    pub fn new(store: &'a UnitStore, domain: &'a str) -> Self {
         Self { store, domain }
     }
 
@@ -296,9 +297,9 @@ mod tests {
     async fn sealing_handle(
         units: &Arc<UnitStore>,
         issuer: Uuid,
-    ) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {
+    ) -> (Arc<PublicationKeys>, Arc<UnitStore>) {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(units.keys()), LineageId(*issuer.as_bytes())));
-        let uploads = UploadTag::erase_job(Arc::clone(units) as Arc<dyn ObjectStore>, issuer, 0);
+        let uploads = UploadTag::erase_job(Arc::clone(units) as Arc<UnitStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)
     }

@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
 use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
@@ -13,7 +14,7 @@ pub(super) const PACK_RECORDS: u64 = 256;
 
 /// Reads an Exact cut from its segment pack.
 pub async fn read_kept_cut(
-    store: &dyn rtdb_unit_store::ObjectStore, domain: &str, database: Uuid, at: Lsn,
+    store: &UnitStore, domain: &str, database: Uuid, at: Lsn,
 ) -> Result<Option<([u8; 32], WriterSeal)>> {
     Archive::new(store, domain, database).cut(at.0).await
 }

@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
@@ -83,7 +84,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
 struct Database {
     home: Arc<Home>,
     log: Arc<MemoryHomeLog>,
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
 }
 
 impl Database {

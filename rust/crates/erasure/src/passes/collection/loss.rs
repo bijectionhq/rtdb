@@ -3,6 +3,7 @@
 //! [`AwaitReason::SuccessorUnrooted`] in `rtdb-reclaim` is the single source of truth for an
 //! unrooted declared-loss successor; this module maps it once into [`LossReleaseRefusal`].
 
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_reclaim::{
     AwaitReason, CheckedEnding, DisposalEvidence, DisposalVerdict, LineageEvidence,
     TombstoneEvidence, disposal_verdict,
@@ -73,7 +74,7 @@ impl SuccessorRooted {
     /// [`disposal_verdict`], returning [`LossReleaseRefusal::Await`]`(`[`AwaitReason::SuccessorUnrooted`]`)`
     /// while the successor remains unrooted.
     pub(crate) async fn read(
-        store: &dyn ObjectStore,
+        store: &UnitStore,
         domain: &str,
         lost: rtdb_log::lost_end::LostEnd,
     ) -> std::result::Result<Self, LossReleaseRefusal> {

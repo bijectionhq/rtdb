@@ -2,6 +2,7 @@
 //! lifetime, sealed under the rewrite's own publication keyring. A rewrite that loses its race leaves its copies
 //! unreachable, for collection.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{io::Write as _, sync::Arc};
 
@@ -21,7 +22,7 @@ const COPY_CHUNK: u64 = 8 << 20;
 /// which seals under the rewrite's publication keyring. Returns `None` if any requested file is absent or tainted by an
 /// erase: a copy masks none.
 pub async fn rewrite(
-    catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>, table: &TableRef, files: &[ObjectName], base: Version,
+    catalog: &BoundedCatalog, store: &Arc<UnitStore>, table: &TableRef, files: &[ObjectName], base: Version,
     cancellation: &CancellationToken,
 ) -> Result<Option<PublishRecord>> {
     let tries = catalog.tries(table).await?;
@@ -59,7 +60,7 @@ pub async fn rewrite(
 }
 
 /// Copies `object`, of `form`, to the next fresh name, through a staged plaintext file read in bounded ranges.
-async fn copy(store: &Arc<dyn ObjectStore>, form: ObjectForm, object: &publication::PhysicalObject, fresh: &mut (uuid::Uuid, u64)) -> Result<publication::PhysicalObject> {
+async fn copy(store: &Arc<UnitStore>, form: ObjectForm, object: &publication::PhysicalObject, fresh: &mut (uuid::Uuid, u64)) -> Result<publication::PhysicalObject> {
     let name = object.name.clone().ok_or_else(|| crate::invalid("A published object has no name"))?;
     let source = ObjectKey::new(published_object_key(ObjectName::try_from(name)?)?)?;
     let length = store.head(&source).await?.size;

@@ -1,6 +1,7 @@
 //! How a Format 17 search lookup scales with the number of per-owner search `CowTree` objects read through node Residency.
 //! Run with `cargo test --release -p rtdb-search --test fanout -- --ignored --nocapture`.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -60,7 +61,7 @@ fn batch(seed: u64) -> FundedBatch {
 }
 
 async fn time_queries(
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     owners: &[(ObjectKey, SearchReceipt)],
     kept: usize,
 ) -> (Duration, Duration, usize) {

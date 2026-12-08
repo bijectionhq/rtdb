@@ -1,5 +1,6 @@
 //! Open a placed root over a verified chain of fenced segments.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{
     Head, HeadVersion, Lsn, Predecessor, Refusal, SegmentRef,
     Versioned, Writer, root_digest,
@@ -35,7 +36,7 @@ impl Won {
     /// A walk that reaches the genesis of a woken root opens from that root's object. Refuses `rtdb/root-missing` when
     /// no root object covers the walk, and `rtdb/root-mismatch` when the object at the woken root's position is not
     /// the root its genesis names by digest. Refuses `rtdb/no-writer` unless `writer` writes the segment `won` names.
-    pub async fn failover(log: DatabaseLog, writer: Box<dyn Writer>, store: &dyn ObjectStore, won: Versioned<Head>) -> Result<Self> {
+    pub async fn failover(log: DatabaseLog, writer: Box<dyn Writer>, store: &UnitStore, won: Versioned<Head>) -> Result<Self> {
         let Some(current) = won.value.segment() else { return Err(rtdb_log::no_writer()) };
         if current.id != writer.segment().id {
             return Err(rtdb_log::no_writer());
@@ -46,17 +47,17 @@ impl Won {
 }
 
 /// The root a writer of `current` opens from and the fenced segments above it, oldest first ([`Won::failover`]).
-pub async fn walk(log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
+pub async fn walk(log: &DatabaseLog, store: &UnitStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
     walk_through(log, store, current, None).await
 }
 
 /// Opens the recorded prefix of an awake head, which ends at its genesis's predecessor.
-pub async fn walk_recorded(log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
+pub async fn walk_recorded(log: &DatabaseLog, store: &UnitStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
     walk_through(log, store, current, Some(current.genesis.predecessor_end())).await
 }
 
 async fn walk_through(
-    log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentRef, through: Option<Lsn>,
+    log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
     let reads = log.segments.as_ref();
     let verifier = log.verifier.as_ref();
@@ -130,7 +131,7 @@ impl Withdrawn {
     /// The writer's self-seal (SPEC r4 Q1(a)): seals its segment onto fresh members and a fresh key through the
     /// capability, handing over `checkpoint`, the newest one a root object carries in that segment, and returns the
     /// `Won` a fresh database opens with.
-    pub async fn reseal(self, store: &dyn ObjectStore) -> std::result::Result<Won, ResealRefused> {
+    pub async fn reseal(self, store: &UnitStore) -> std::result::Result<Won, ResealRefused> {
         let checkpoint = match super::newest_checkpoint_in(store, self.log.database(), self.writer.segment().id).await {
             Ok(checkpoint) => checkpoint,
             Err(anomaly) => return Err(ResealRefused { anomaly, withdrawn: Some(self) }),

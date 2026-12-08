@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -74,7 +75,7 @@ pub(super) enum Read {
 
 /// Where a [`ContentAudit`] records the objects it read clean.
 pub(super) struct AuditRecord<'a> {
-    pub(super) store: Arc<dyn ObjectStore>,
+    pub(super) store: Arc<UnitStore>,
     pub(super) domain: &'a str,
     pub(super) issuer: Uuid,
     pub(super) position: u64,
@@ -334,7 +335,7 @@ impl<'a> ErasureAudit<'a> {
 }
 
 pub(super) async fn record_coverage(
-    marking: &dyn ObjectStore, domain: &str, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>,
+    marking: &UnitStore, domain: &str, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>,
 ) -> Result<()> {
     let progress = EraseProgressRecords::new(marking, domain);
     for member in members.iter().filter(|member| reached.contains(&member.database)) {

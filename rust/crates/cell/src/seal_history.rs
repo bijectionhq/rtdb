@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, SegmentId, chain_base};
@@ -6,7 +7,7 @@ use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
 use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrames, SealedRestore}, writer_seal::{VerifiedSeal, WriterSeal}}};
 
 pub struct SealHistory {
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     domain: String,
 }
 
@@ -41,7 +42,7 @@ impl From<Anomaly> for HistoryError {
 }
 
 impl SealHistory {
-    pub fn new(store: Arc<dyn ObjectStore>, domain: String) -> Self {
+    pub fn new(store: Arc<UnitStore>, domain: String) -> Self {
         Self { store, domain }
     }
 

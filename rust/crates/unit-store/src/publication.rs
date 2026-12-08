@@ -7,6 +7,7 @@
 //! Settlement fences the token through the leaf (`abort`) before absence can be trusted, and verifies
 //! the stored bytes' SHA-256 digest against the intent.
 
+use crate::unit_store::UnitStore;
 use std::{path::Path, sync::Arc};
 
 use bytes::Bytes;
@@ -80,14 +81,14 @@ impl JobAttempt {
 /// [`TagOrigin::Job`], tracking recorded claim keys so a completed erase swap can release them.
 #[derive(Clone)]
 pub struct UploadTag {
-    store: Arc<dyn crate::ObjectStore>,
+    store: Arc<UnitStore>,
     database: Uuid,
     origin: TagOrigin,
     claimed: Arc<std::sync::Mutex<Vec<ObjectKey>>>,
 }
 
 impl UploadTag {
-    pub fn new(store: Arc<dyn crate::ObjectStore>, database: Uuid, origin: TagOrigin) -> Self {
+    pub fn new(store: Arc<UnitStore>, database: Uuid, origin: TagOrigin) -> Self {
         Self {
             store,
             database,
@@ -96,11 +97,11 @@ impl UploadTag {
         }
     }
 
-    pub fn writer(store: Arc<dyn crate::ObjectStore>, database: Uuid, epoch: WriterEpoch) -> Self {
+    pub fn writer(store: Arc<UnitStore>, database: Uuid, epoch: WriterEpoch) -> Self {
         Self::new(store, database, TagOrigin::Writer { epoch })
     }
 
-    pub fn erase_job(store: Arc<dyn crate::ObjectStore>, issuer: Uuid, position: u64) -> Self {
+    pub fn erase_job(store: Arc<UnitStore>, issuer: Uuid, position: u64) -> Self {
         Self::new(
             store,
             issuer,

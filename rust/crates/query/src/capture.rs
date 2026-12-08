@@ -7,6 +7,7 @@
 //! - Both variants carry one [`ReaderScope`] and one statement [`ReadLease`], whose own deadline is the effective
 //!   deadline (cross-pass X13).
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -290,7 +291,7 @@ mod tests {
     use rtdb_unit_store::ObjectStore;
 
     fn sample_read() -> (Read, Arc<BufferPool>) {
-        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
             DatabaseId([3; 32]),

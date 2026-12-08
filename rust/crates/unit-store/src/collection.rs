@@ -13,6 +13,7 @@
 //!   claims per object allowed; [`CollectionRecords::claim`] returns the [`Claimed<ObjectKey>`] ticket.
 //! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal marker naming `parent: Option<Uuid>`.
 
+use crate::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -626,11 +627,11 @@ impl Tombstone {
 
 /// Passive IO owner of the unified plaintext `collection/` family.
 pub struct CollectionRecords<'a> {
-    store: &'a dyn ObjectStore,
+    store: &'a UnitStore,
 }
 
 impl<'a> CollectionRecords<'a> {
-    pub fn new(store: &'a dyn ObjectStore) -> Self {
+    pub fn new(store: &'a UnitStore) -> Self {
         Self { store }
     }
 
@@ -1058,7 +1059,7 @@ mod tests {
 
     #[tokio::test]
     async fn claims_support_multiple_claimants_and_refuse_malformed_listed_keys() {
-        let store: Arc<dyn ObjectStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         let records = CollectionRecords::new(store.as_ref());
         let db = Uuid::from_u128(3);
         let ring = KeyringId { lineage: LineageId([2; 16]), keyring: [3; 16] };

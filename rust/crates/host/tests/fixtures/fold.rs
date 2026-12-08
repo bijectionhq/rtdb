@@ -1,6 +1,7 @@
 //! In-memory database fixtures for tests above the cell, so a session or protocol test builds a database without
 //! naming the store, the fold's heads or its partition state.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_blob::key::ObjectKey;
@@ -35,7 +36,7 @@ use rtdb_value::{
 };
 
 /// A fresh in-memory unit store: sealed units on a memory leaf, written under a genesis-tagged publication.
-pub fn memory_store() -> Arc<dyn ObjectStore> {
+pub fn memory_store() -> Arc<UnitStore> {
     rtdb_unit_store::memory::writer()
 }
 
@@ -44,7 +45,7 @@ pub fn buffer_pool() -> Arc<BufferPool> {
     Arc::new(BufferPool::new(memory_store(), 1 << 20, rtdb_effects::system::monotonic()))
 }
 
-fn empty_fold(database: [u8; 16], store: &Arc<dyn ObjectStore>) -> HeadState {
+fn empty_fold(database: [u8; 16], store: &Arc<UnitStore>) -> HeadState {
     let mut raw = [0u8; 32];
     raw[..16].copy_from_slice(&database);
     HeadState::empty(

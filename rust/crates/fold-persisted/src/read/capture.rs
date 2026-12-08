@@ -6,6 +6,7 @@
 //! 2. After binding and `ScanKeys`, the cell's `open` produces a principal-free [`DatabaseCapture`] holding
 //!    `NonEmpty<Partition { read, share }>`.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -550,7 +551,7 @@ mod tests {
     use rtdb_unit_store::ObjectStore;
 
     fn empty_head() -> (HeadState, Arc<BufferPool>) {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
             DatabaseId([7; 32]),

@@ -39,10 +39,10 @@ use crate::{CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource, a
 /// collection serves and a job's reads of a root follow, as that database's writer's head does.
 pub trait SuccessorSource: Send + Sync {
     /// The successors `database`'s heads read its files through, whichever fold metadata they are at.
-    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors>;
+    fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors>;
 
     /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved.
-    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors>;
+    fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors>;
 }
 
 /// The writer of one database, as its job loop reaches it: the root it plans at, and the publication of each result.
@@ -57,7 +57,7 @@ pub trait JobWriter: Send + Sync {
 
 /// `db_id` followed by its lineage chain through `ancestors`, nearest first, declared losses included, from the birth
 /// records `store` holds.
-pub async fn lineage_chain(store: &dyn ObjectStore, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
+pub async fn lineage_chain(store: &UnitStore, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
     let lost = rtdb_unit_store::crypt::lineage::loss_links(store, std::iter::once(db_id).chain(ancestors.iter().copied())).await?;
     Ok(std::iter::once(db_id).chain(rtdb_unit_store::crypt::lineage::through_losses(db_id, ancestors, &lost)).collect())
 }
@@ -66,7 +66,7 @@ pub async fn lineage_chain(store: &dyn ObjectStore, db_id: Uuid, ancestors: Vec<
 pub struct DomainJobs {
     domain: StorageDomain,
     units: UnitStore,
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     page_cache: Arc<PageCache>,
     lineage_secrets: Arc<dyn LineageSecrets>,
     successors: Arc<dyn SuccessorSource>,
@@ -79,7 +79,7 @@ pub struct DomainJobs {
 /// job was planned under.
 struct JobPublication {
     keys: Arc<PublicationKeys>,
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
 }
 
 /// A fixed partition: the files of the root a job was planned at.
@@ -142,7 +142,7 @@ impl DomainJobs {
         domain: StorageDomain, units: UnitStore, page_cache: Arc<PageCache>, lineage_secrets: Arc<dyn LineageSecrets>,
         successors: Arc<dyn SuccessorSource>, derived_kinds: DerivedKinds, memory: Arc<MemoryBudget>, erase_ledger_bytes: u64,
     ) -> Self {
-        let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
+        let store: Arc<UnitStore> = Arc::new(units.clone());
         Self { domain, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory, erase_ledger_bytes }
     }
 
@@ -226,7 +226,7 @@ impl DomainJobs {
     #[expect(clippy::too_many_arguments, reason = "the job's coordinates, each from a different source at the one caller")]
     async fn build_compaction(
         &self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, table: &TableRef, output: &str,
-        store: &Arc<dyn ObjectStore>, cancellation: &CancellationToken,
+        store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
@@ -293,7 +293,7 @@ impl DomainJobs {
     }
 
     async fn build_artefact(
-        &self, db_id: Uuid, root: JobRoot, job: &JobKind, store: &Arc<dyn ObjectStore>, cancellation: &CancellationToken,
+        &self, db_id: Uuid, root: JobRoot, job: &JobKind, store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let JobKind::Artefact { kind, repair, .. } = job else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(None); };

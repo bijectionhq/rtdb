@@ -48,7 +48,7 @@ pub struct DomainCollection {
     reach: ByReachability,
     domain: StorageDomain,
     units: UnitStore,
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     keys: Arc<dyn KeyService>,
     options: ErasureOptions,
     /// Each database's fork family, through the birth records the units hold, for its custody group keys.
@@ -78,7 +78,7 @@ pub fn erasure_options(
 impl DomainCollection {
     pub fn new(reach: ByReachability, parts: CollectionParts) -> Self {
         let CollectionParts { domain, units, keys, options, registers, incidents, terminals } = parts;
-        let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
+        let store: Arc<UnitStore> = Arc::new(units.clone());
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(units.keys().lineages()));
         Self { reach, domain, units, store, keys, options, families, registers, incidents, terminals }
     }
@@ -151,11 +151,11 @@ impl DomainReclaim for DomainCollection {
 }
 
 impl SuccessorSource for DomainCollection {
-    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
+    fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
         self.reach.followed_successors(store, units, database)
     }
 
-    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+    fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
         self.reach.successors_through(store, units, database, chain)
     }
 }

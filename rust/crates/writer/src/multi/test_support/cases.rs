@@ -4,7 +4,7 @@ macro_rules! writer_case_helpers {
 
         /// The names of the units in `cell`'s store.
         pub(super) async fn unit_names(cell: &Cell) -> std::collections::BTreeSet<String> {
-            let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
+            let raw: Arc<UnitStore> = cell.store.clone();
             raw.list(None).await.unwrap().into_iter()
                 .filter(|object| rtdb_unit_store::unit_name::is_unit(&object.key))
                 .map(|object| object.key.as_str().to_owned()).collect()
@@ -562,4 +562,5 @@ macro_rules! replay_source_fixture {
     };
 }
 
+use rtdb_unit_store::unit_store::UnitStore;
 pub(crate) use {writer_case_helpers, erased_family_fixture, typed_submission_fixture, suspended_writer_fixture, replay_source_fixture};

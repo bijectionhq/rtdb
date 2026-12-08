@@ -1,4 +1,5 @@
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -55,11 +56,11 @@ impl FlushPolicy {
 /// names before its `Publish` is appended.
 pub trait PublicationStores: Send + Sync {
     /// The store the publication of `table`'s file writes through. Called once per table the cut publishes.
-    fn publication(&self, table: &TableRef) -> Arc<dyn ObjectStore>;
+    fn publication(&self, table: &TableRef) -> Arc<UnitStore>;
 }
 
-impl<F: Fn(&TableRef) -> Arc<dyn ObjectStore> + Send + Sync> PublicationStores for F {
-    fn publication(&self, table: &TableRef) -> Arc<dyn ObjectStore> {
+impl<F: Fn(&TableRef) -> Arc<UnitStore> + Send + Sync> PublicationStores for F {
+    fn publication(&self, table: &TableRef) -> Arc<UnitStore> {
         self(table)
     }
 }
@@ -204,7 +205,7 @@ pub(crate) async fn write_l0(
     live: &LiveTable,
     part: Vec<u8>,
     through: Version,
-    store: &Arc<dyn ObjectStore>,
+    store: &Arc<UnitStore>,
     memory: &Arc<MemoryBudget>,
     seed: StatsSeed,
     names: &mut FreshNames,
@@ -440,7 +441,7 @@ mod tests {
         use rtdb_fold_persisted::catalog::TableCatalog;
         use {rtdb_value::{timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
 
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let catalog = BoundedCatalog::empty(
             DatabaseId([3; 32]),
             TableCatalog::default().with_system_tables().unwrap(),
@@ -548,7 +549,7 @@ mod tests {
         use rtdb_fold_persisted::history::DbHead;
         use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
 
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 24);
         let head = HeadState::empty(
             DatabaseId([3; 32]),
@@ -612,7 +613,7 @@ mod tests {
         use rtdb_format::log_record::shard::PlaceRange;
         use {rtdb_value::{id::{PlacementClass, TableRef}, timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
 
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 24);
         let head = HeadState::empty(
             DatabaseId([3; 32]),

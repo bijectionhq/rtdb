@@ -1,6 +1,7 @@
 //! Derived files built over tries that are already published: stored under fresh object names, and recorded on their
 //! tries by a derived publication through the log.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_format::trie::proto::ArtefactRecord;
 use crate::catalog::{Retirement, derived_retirement, proto::publication};
 use rtdb_columnar::object_keys::{TrieKey, published_object_key};
@@ -41,8 +42,8 @@ fn same_definition_version(left: &ArtefactRecord, right: &ArtefactRecord) -> boo
 }
 
 pub enum DerivedOutput<'a> {
-    Unit(&'a dyn ObjectStore),
-    Provider(&'a dyn rtdb_store::ObjectStore),
+    Unit(&'a UnitStore),
+    Provider(&'a UnitStore),
 }
 
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries`, published tries of

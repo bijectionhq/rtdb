@@ -19,6 +19,7 @@
 //! A shard's grant waits on home, never on the pipeline or on another shard's task, so nothing here waits on itself. At
 //! N = 1 nothing here is built.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use tokio::sync::{Notify, oneshot};
@@ -105,7 +106,7 @@ fn replay_failure(error: ReplayError) -> Anomaly {
 impl Sharded {
     async fn commit_census_snapshots(
         &mut self, folds: Vec<(ShardId, CensusFold)>, publication: &super::super::flush::Publication,
-        names: &rtdb_keys::lineage::ObjectNameKey, store: &Arc<dyn rtdb_unit_store::ObjectStore>,
+        names: &rtdb_keys::lineage::ObjectNameKey, store: &Arc<UnitStore>,
         sections: impl FnOnce(Vec<PersistedCensus>) -> Result<rtdb_history::Entry>,
     ) -> Result<()> {
         let mut census = Vec::with_capacity(folds.len());

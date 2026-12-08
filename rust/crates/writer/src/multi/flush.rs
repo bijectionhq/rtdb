@@ -3,6 +3,7 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
+use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_log::no_writer;
@@ -126,7 +127,7 @@ impl FlushCut {
 /// Passive: one publication's keyring, and the store that seals its objects under it, tagged with the writer's epoch.
 pub struct Publication {
     pub keys: Arc<PublicationKeys>,
-    pub store: Arc<dyn ObjectStore>,
+    pub store: Arc<UnitStore>,
 }
 
 /// Passive: where a writer's publications seal their objects: a new keyring of the database's fork family each.
@@ -152,7 +153,7 @@ struct CutPublications {
 }
 
 impl PublicationStores for CutPublications {
-    fn publication(&self, _table: &TableRef) -> Arc<dyn ObjectStore> {
+    fn publication(&self, _table: &TableRef) -> Arc<UnitStore> {
         let Publication { keys, store } = self.publications.publication();
         self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(keys);
         store
@@ -170,7 +171,7 @@ pub(crate) struct CutUpload {
     publications: Publications,
     memory: Arc<MemoryBudget>,
     /// Where the cut's objects are recorded unrooted, and the database they belong to.
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     database: uuid::Uuid,
     #[cfg(test)]
     gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -187,7 +188,7 @@ pub(crate) struct UploadedCut {
 impl CutUpload {
     pub(super) fn new(
         frontier: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, seed: StatsSeed, publications: Publications, memory: Arc<MemoryBudget>,
-        store: Arc<dyn ObjectStore>, database: uuid::Uuid,
+        store: Arc<UnitStore>, database: uuid::Uuid,
     ) -> Self {
         Self {
             frontier, frozen, catalog, seed, publications, memory, store, database,

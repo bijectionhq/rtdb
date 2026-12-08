@@ -25,6 +25,7 @@
 //!   holds no adopted rows, since this process has no `ShardFlush`. The recorder merges only such shards; a merge
 //!   that needs a flush is left to a seated database.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -449,7 +450,7 @@ struct Runtime {
     config: Config,
     home: Arc<Home>,
     log: Arc<MemoryHomeLog>,
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     buffers: Arc<BufferPool>,
     /// The ordering clock every writer samples: strictly increasing.
     clock: Arc<AtomicI64>,
@@ -489,7 +490,7 @@ struct Runtime {
 impl Runtime {
     async fn start(config: Config) -> Result<Self> {
         let (home, log) = in_memory_home(HOME_EPOCH, DbHead::genesis(META));
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 22, rtdb_effects::system::monotonic()));
         let writes = workload(config.shape, &mut Rng::of(config.seed, component::WORKLOAD));
         let txns = writes.iter().map(Write::txn).collect();
@@ -1060,7 +1061,7 @@ impl Runtime {
 }
 
 /// An empty head of the test database: the state of a writer that has applied nothing.
-fn empty_head(store: &Arc<dyn ObjectStore>) -> HeadState {
+fn empty_head(store: &Arc<UnitStore>) -> HeadState {
     HeadState::empty(
         DatabaseId([3; 32]), DbHead::genesis(META), store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),

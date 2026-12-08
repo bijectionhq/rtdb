@@ -140,7 +140,7 @@ impl Domain {
         Node { _directory: directory, cache, units }
     }
 
-    fn publish(units: &UnitStore) -> Arc<dyn ObjectStore> {
+    fn publish(units: &UnitStore) -> Arc<UnitStore> {
         let tag = rtdb_unit_store::publication::UploadTag::writer(
             Arc::new(units.clone()),
             uuid::Uuid::nil(),

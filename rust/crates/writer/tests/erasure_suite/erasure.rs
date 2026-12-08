@@ -1,5 +1,6 @@
 //! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
@@ -541,7 +542,7 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
 #[tokio::test]
 async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_writer_epoch() {
     let (cell, parent, _child) = erased_in_a_family().await;
-    let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
+    let raw: Arc<UnitStore> = cell.store.clone();
     let key = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&raw), DATABASE, position);
@@ -599,7 +600,7 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     // The child recorded as covered, so the pass walks the parent alone and leaves the child's own erased version open.
     let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())));
-    let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
+    let raw: Arc<UnitStore> = cell.store.clone();
     let sealing = cell.storage.units().sealing(Arc::clone(&keys),
         rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position));
     rtdb_erasure::progress::EraseProgressRecords::new(sealing.as_ref(), "test")
@@ -1543,7 +1544,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
 
     // A successor of the issuer's erase on the metadata, scoped where no reader follows it, with nothing punctured.
     let patch = rtdb_blob::key::ObjectKey::new(format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple())).unwrap();
-    let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
+    let raw: Arc<UnitStore> = cell.store.clone();
     let uploads = rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position);
     let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())).publication(uploads);
     let replacement = rtdb_fold_persisted::catalog::proto::publication::File {
@@ -2349,7 +2350,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
         bytes::Bytes::from(bytes)
     };
     cell.plant(&manifest, sealing(&[])).await;
-    async fn stored(store: &dyn rtdb_unit_store::ObjectStore) -> BTreeSet<rtdb_blob::key::ObjectKey> {
+    async fn stored(store: &UnitStore) -> BTreeSet<rtdb_blob::key::ObjectKey> {
         store.list(None).await.unwrap().into_iter().map(|object| object.key).collect()
     }
     let before = stored(store).await;

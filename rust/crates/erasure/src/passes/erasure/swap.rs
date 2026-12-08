@@ -233,7 +233,7 @@ impl<'a> EraseSwap<'a> {
     /// witness this pass's landing is recorded unjudged, never judged on the node's clock, and a later pass that gets
     /// one judges it.
     pub(super) async fn judge_punctures(
-        &self, marking: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
+        &self, marking: &UnitStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
     ) -> Result<()> {
         let unjudged = EraseProgressRecords::new(self.storage.store().as_ref(), domain).unjudged(issuer, position).await?;
         if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }

@@ -1,3 +1,4 @@
+use crate::unit_store::UnitStore;
 use rtdb_store::ObservedRead;
 use rtdb_store::ObjectRead;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
@@ -11,7 +12,7 @@ use crate::{ObjectStore, passthrough::Passthrough};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::PhysicalObjectVersion}, rtdb_budget::kernel::{DatabaseId, KeyName}};
 
 pub struct StoredTokenKeys {
-    store: Arc<dyn ObjectStore>,
+    store: Arc<UnitStore>,
     database: String,
     domain: DatabaseId,
     hint: AtomicU64,
@@ -20,7 +21,7 @@ pub struct StoredTokenKeys {
 impl StoredTokenKeys {
     /// Token key `n` of `database` is wrapped under generation `n` of `domain`, so destroying a data generation retires
     /// its tokens.
-    pub fn new(store: Arc<dyn ObjectStore>, database: String, domain: DatabaseId, initial_generation: u64) -> Self {
+    pub fn new(store: Arc<UnitStore>, database: String, domain: DatabaseId, initial_generation: u64) -> Self {
         Self { store, database, domain, hint: AtomicU64::new(initial_generation) }
     }
 
@@ -93,7 +94,7 @@ impl WrappedTokenKeys for StoredTokenKeys {
 }
 
 async fn read_versioned_bytes(
-    store: &dyn ObjectStore, key: &ObjectKey, limit: usize, hold: Option<&dyn ObjectVersionHold>,
+    store: &UnitStore, key: &ObjectKey, limit: usize, hold: Option<&dyn ObjectVersionHold>,
 ) -> Result<(Bytes, PhysicalObjectVersion)> {
     let size = usize::try_from(store.head_fresh(key).await?.size).ok().filter(|size| *size <= limit)
         .ok_or_else(|| Anomaly::unsupported("rtdb.store/file-size", "The encrypted object exceeds the read budget"))?;

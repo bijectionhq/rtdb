@@ -16,6 +16,7 @@
 //! A fork child's log starts a fresh chain at its cap, the position of the parent publication it inherits, so the
 //! child's positions are its parent's up to the cap and its own after it.
 
+use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
 pub mod publication;
 pub mod recovery;
@@ -614,7 +615,7 @@ pub fn root_object(db: Uuid, through: Lsn) -> Result<Passthrough> {
 /// What survives `db` whatever its keepers lose (IDEAL §0.2, Logkeeper's ruling 5), and the root bytes it names: its
 /// newest checkpoint and that root object, or, never flushed, its birth basis and birth root. `None` before its birth
 /// root is written.
-pub async fn durable_point(store: &dyn ObjectStore, db: Uuid) -> Result<Option<(DurablePoint, Bytes)>> {
+pub async fn durable_point(store: &UnitStore, db: Uuid) -> Result<Option<(DurablePoint, Bytes)>> {
     if let Some(checkpoint) = newest_checkpoint(store, db).await? {
         let root = object_at(store, db, checkpoint.through).await?.root;
         return Ok(Some((DurablePoint::Checkpoint(Box::new(checkpoint)), root)));
@@ -629,11 +630,11 @@ pub async fn durable_point(store: &dyn ObjectStore, db: Uuid) -> Result<Option<(
 }
 
 /// The newest root object of `db`, found by one listing: a root it cut, or the birth root it was created with.
-pub async fn newest_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdImage>> {
+pub async fn newest_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImage>> {
     newest_object_through(store, db, None).await
 }
 
-async fn newest_object_through(store: &dyn ObjectStore, db: Uuid, through: Option<Lsn>) -> Result<Option<ColdImage>> {
+async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<Option<ColdImage>> {
     let upper = through.map(|through| root_key(db, through)).transpose()?;
     let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
     let Some(newest) = listed.into_iter().map(|object| object.key)
@@ -649,11 +650,11 @@ async fn newest_object_through(store: &dyn ObjectStore, db: Uuid, through: Optio
 }
 
 /// The root object of `db` at `through`, with its basis.
-pub async fn object_at(store: &dyn ObjectStore, db: Uuid, through: Lsn) -> Result<ColdImage> {
+pub async fn object_at(store: &UnitStore, db: Uuid, through: Lsn) -> Result<ColdImage> {
     RootObject::decode(&store.read_object(&root_key(db, through)?, ObjectRead::Whole).await?)?.image()
 }
 
-pub async fn birth_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdImage>> {
+pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImage>> {
     match store.read_object(&root_key(db, Lsn(0))?, ObjectRead::Whole).await {
         Ok(bytes) => RootObject::decode(&bytes)?.image().map(Some),
         Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
@@ -662,12 +663,12 @@ pub async fn birth_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Co
 }
 
 /// The newest root object of `db`, decoded: a root it cut, or the birth root it was created with.
-pub async fn newest_cold(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdRoot>> {
+pub async fn newest_cold(store: &UnitStore, db: Uuid) -> Result<Option<ColdRoot>> {
     newest_object(store, db).await?.map(|image| image.decode()).transpose()
 }
 
 /// The newest root `db` cut itself, found by one listing; `None` before its first.
-pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<RootRef>> {
+pub async fn newest_root(store: &UnitStore, db: Uuid) -> Result<Option<RootRef>> {
     Ok(match newest_cold(store, db).await? {
         Some(ColdRoot::Root(root)) => Some(root),
         Some(ColdRoot::Empty { .. } | ColdRoot::Fork(_)) | None => None,
@@ -676,7 +677,7 @@ pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Roo
 
 /// The newest checkpoint `db`'s root objects carry in `segment`, the coverage a drop of an older segment or the handover
 /// checkpoint a seal from `segment` names; `None` when no root was flushed in it.
-pub async fn newest_checkpoint_in(store: &dyn ObjectStore, db: Uuid, segment: SegmentId) -> Result<Option<Checkpoint>> {
+pub async fn newest_checkpoint_in(store: &UnitStore, db: Uuid, segment: SegmentId) -> Result<Option<Checkpoint>> {
     let mut objects = root_images(store, db).await?;
     objects.reverse();
     Ok(objects.into_iter().find_map(|(_, image)| match image.basis {
@@ -686,13 +687,13 @@ pub async fn newest_checkpoint_in(store: &dyn ObjectStore, db: Uuid, segment: Se
 }
 
 /// The newest checkpoint any of `db`'s root objects carries: a drop's coverage.
-pub async fn newest_checkpoint(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Checkpoint>> {
+pub async fn newest_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<Checkpoint>> {
     let mut objects = root_images(store, db).await?;
     objects.reverse();
     Ok(objects.into_iter().find_map(|(_, image)| image.basis.checkpoint().cloned()))
 }
 
-pub async fn oldest_root_position(store: &dyn ObjectStore, db: Uuid) -> Result<Option<u64>> {
+pub async fn oldest_root_position(store: &UnitStore, db: Uuid) -> Result<Option<u64>> {
     let Some(oldest) = store.list_page(&roots_prefix_key(db)?, None, 1).await?.pop() else { return Ok(None) };
     let bytes = match store.read_object(&oldest.key, ObjectRead::Fresh).await {
         Ok(bytes) => bytes,
@@ -707,7 +708,7 @@ pub async fn oldest_root_position(store: &dyn ObjectStore, db: Uuid) -> Result<O
 }
 
 /// Every root object of `db`, oldest first, with its basis.
-pub async fn root_images(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdImage)>> {
+pub async fn root_images(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdImage)>> {
     let mut keys: Vec<ObjectKey> = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?.into_iter()
         .map(|object| object.key).collect();
     keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -720,7 +721,7 @@ pub async fn root_images(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(Objec
 }
 
 /// Every root object of `db`, oldest first, decoded.
-pub async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdRoot)>> {
+pub async fn root_objects(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdRoot)>> {
     root_images(store, db).await?.into_iter().map(|(key, image)| Ok((key, image.decode()?))).collect()
 }
 
@@ -776,7 +777,7 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// The child is recorded in both lineage manifests first, so a pass over the parent's lineage finds it from the moment
 /// its birth root can name anything.
 /// A repeat with the same bytes is a completed retry.
-pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdImage) -> Result<()> {
+pub async fn put_birth_root(store: &UnitStore, child: Uuid, cold: &ColdImage) -> Result<()> {
     let root @ (ColdRoot::Fork(_) | ColdRoot::Empty { .. }) = cold.decode()? else {
         return Err(Anomaly::incorrect("rtdb/birth-root", "Only a birth root, a fork child's or an empty database's, is written before its head"));
     };
@@ -809,7 +810,7 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
 /// naming `lost` too.
 /// Either is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
 pub async fn put_unflushed_loss_successor(
-    store: &dyn ObjectStore, lost: Uuid, successor: Uuid, birth_time: Timestamp,
+    store: &UnitStore, lost: Uuid, successor: Uuid, birth_time: Timestamp,
 ) -> Result<(ColdImage, RootBasis)> {
     let birth = object_at(store, lost, Lsn(0)).await?;
     let cold = match (birth.decode()?, &birth.basis) {
@@ -832,7 +833,7 @@ pub async fn put_unflushed_loss_successor(
 
 /// Records `database`'s place in its fork family from the root it is born on, before that root or its head is
 /// written: a fork child's parent, or `database` itself for one created empty. A repeat is a completed retry.
-async fn record_birth(store: &dyn ObjectStore, database: Uuid, root: &ColdRoot) -> Result<()> {
+async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Result<()> {
     let parent = match root {
         ColdRoot::Empty { lost: None, .. } => database,
         ColdRoot::Empty { lost: Some(lost), .. } => *lost,
@@ -974,7 +975,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_newest_root_is_the_last_one_listed() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
             let root = RootRef { root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };

@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
@@ -102,20 +103,20 @@ impl CapturedHead {
 
     /// The empty head of `database`, born with no table, over a fresh in-memory store.
     pub fn empty_in_memory(database: [u8; 16]) -> Self {
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         Self(empty_fold(database, &store))
     }
 
     /// The read of `database`'s empty head at its own cut, over a fresh in-memory buffer pool.
     pub fn empty_capture(database: [u8; 16], monotonic: Arc<dyn rtdb_effects::Monotonic>) -> DatabaseCapture {
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let head = empty_fold(database, &store);
         let read = rtdb_fold_persisted::read::read(&head, None, head.cut()).unwrap();
         DatabaseCapture::from_read(read, Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, monotonic))).unwrap()
     }
 }
 
-fn empty_fold(database: [u8; 16], store: &Arc<dyn rtdb_unit_store::ObjectStore>) -> HeadState {
+fn empty_fold(database: [u8; 16], store: &Arc<UnitStore>) -> HeadState {
     let mut raw = [0u8; 32];
     raw[..16].copy_from_slice(&database);
     HeadState::empty(

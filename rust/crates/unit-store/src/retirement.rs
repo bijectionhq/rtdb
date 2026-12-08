@@ -4,6 +4,7 @@
 //! deletes units, immutable objects, and registers through the provider's retirement handle on
 //! cloud deployments and through [`delete_missing_ok`] on local/memory stores.
 
+use crate::unit_store::UnitStore;
 use std::sync::Arc;
 
 use rtdb_blob::{EraseOutcome, RetirementHandle, key::ObjectKey};
@@ -31,7 +32,7 @@ impl ObjectRetirement {
     /// This node's copy of `key` is dropped before and after the provider erases it, as a store's delete drops it.
     /// An object under an active provider hold (`EraseOutcome::Held`) is refused as `Unavailable`
     /// so the collector never counts it as deleted and retries on the next pass.
-    pub async fn retire(&self, store: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
+    pub async fn retire(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> {
         match self {
             Self::Store => crate::passthrough::delete_missing_ok(store, key).await,
             Self::Provider(handle) => {

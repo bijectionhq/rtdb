@@ -1,6 +1,7 @@
 //! The seals of what each retirement record (`retirements`) retires, beside it under `collection/punctures/`, which
 //! collection writes before a record's first deletion and removes once its punctures are done.
 
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use rtdb_budget::kernel::LineageId;
 use serde::{Deserialize, Serialize};
@@ -42,7 +43,7 @@ fn decode_seals(bytes: &[u8]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
 /// answers, written now. Written before the record's first deletion, so a pass that deleted its objects and failed before
 /// puncturing them leaves the next pass what to puncture.
 pub(crate) async fn seals(
-    store: &dyn ObjectStore, record_key: &ObjectKey, read: impl std::future::Future<Output = Result<Vec<(ObjectKey, UnitSeal)>>>,
+    store: &UnitStore, record_key: &ObjectKey, read: impl std::future::Future<Output = Result<Vec<(ObjectKey, UnitSeal)>>>,
 ) -> Result<Vec<(ObjectKey, UnitSeal)>> {
     let record = seals_record(record_key)?;
     let key = record.key();
@@ -61,7 +62,7 @@ pub(crate) async fn seals(
 }
 
 /// Removes the seals beside `record_key`, once their punctures are done and before the record goes.
-pub(crate) async fn remove_seals(store: &dyn ObjectStore, record_key: &ObjectKey) -> Result<()> {
+pub(crate) async fn remove_seals(store: &UnitStore, record_key: &ObjectKey) -> Result<()> {
     rtdb_unit_store::passthrough::delete_missing_ok(store, seals_record(record_key)?.key()).await
 }
 

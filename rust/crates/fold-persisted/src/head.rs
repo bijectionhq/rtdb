@@ -1,3 +1,4 @@
+use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_unit_store::ObjectStore;
@@ -90,7 +91,7 @@ impl HeadState {
     /// The head of a database no flush has published yet: a catalog named under `database id` and an empty live index.
     /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
     pub fn empty(
-        database_id: DatabaseId, meta: DbHead, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
+        database_id: DatabaseId, meta: DbHead, store: &Arc<UnitStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
     ) -> Self {
         let registry = TableCatalog::default().with_entries_for([rtdb_fold_core::temporal::time_map::batches_table()])
             .expect("the batch-time table is a supported name");
@@ -128,7 +129,7 @@ impl HeadState {
     }
 
     /// The head of a published image: the catalog installed from `root`, the head its register snapshots record, and `live`.
-    pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
+    pub async fn install(root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache).await?;
         let meta = catalog.head_image()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no head"))?;
@@ -703,7 +704,7 @@ mod tests {
     use crate::live::IndexBatch;
 
     /// Publishes `bytes` as the unit `key`, sealed, and answers what was stored.
-    async fn put_unit(store: &Arc<dyn ObjectStore>, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) -> rtdb_unit_store::StoredUnit {
+    async fn put_unit(store: &Arc<UnitStore>, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) -> rtdb_unit_store::StoredUnit {
         let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
         store.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await.unwrap()
     }
@@ -711,7 +712,7 @@ mod tests {
     fn docs() -> TableRef { TableRef::new("public", "docs") }
     fn other() -> TableRef { TableRef::new("public", "other") }
     fn registry() -> TableCatalog {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         empty(&store).catalog().table_catalog().with_entries_for([docs(), other()]).unwrap()
     }
 
@@ -747,13 +748,13 @@ mod tests {
         CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
     }
 
-    fn empty(store: &Arc<dyn ObjectStore>) -> HeadState { empty_with(store, PageCache::new(MemoryBudget::new(1 << 20))) }
+    fn empty(store: &Arc<UnitStore>) -> HeadState { empty_with(store, PageCache::new(MemoryBudget::new(1 << 20))) }
 
-    fn empty_with(store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> HeadState {
+    fn empty_with(store: &Arc<UnitStore>, cache: Arc<PageCache>) -> HeadState {
         HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), store, cache, TrieConfig::default(), rtdb_keys::memory::lineage_keys())
     }
 
-    fn flushed_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
+    fn flushed_head(store: &Arc<UnitStore>) -> (HeadState, HeadState) {
         let memory = MemoryBudget::new(1 << 24);
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
         let empty = empty(store);
@@ -765,7 +766,7 @@ mod tests {
 
     #[test]
     fn a_flush_is_visible_to_scans_and_absorbed_once_every_table_has_published_it() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (first, both) = flushed_head(&store);
         assert_eq!(first.snapshot().trie_entries(&docs()).len(), 1);
         assert_eq!(first.live().row_count(), 2, "the other table's rows stay live until its own Publish is folded");
@@ -777,7 +778,7 @@ mod tests {
 
     #[test]
     fn restore_requires_flushed_rows_and_caps_each_resident_table() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (mut first, mut both) = flushed_head(&store);
         let head = Cut { basis: Basis::new([1; 16], 2), system_time: Timestamp(2) };
         let meta = Arc::new(both.meta.advance(head).unwrap());
@@ -798,7 +799,7 @@ mod tests {
 
     #[test]
     fn a_scanned_file_carries_its_first_position_so_a_change_feed_skips_files_ending_before_it() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (first, _) = flushed_head(&store);
         let [trie] = first.snapshot().trie_entries(&docs())[..] else { panic!("one flushed file") };
         assert_eq!(trie.first, Some(Version(1)), "the file holds the rows of its tail, (0, 2]");
@@ -834,7 +835,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_view_after_a_publish_step_never_reads_a_file_past_its_successors() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 24);
         let live = put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory).seal();
         let empty = empty(&store);
@@ -854,7 +855,7 @@ mod tests {
     async fn ordered_catalog_apply_returns_the_replay_noop() {
         use crate::catalog::Decision;
 
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (_, both) = flushed_head(&store);
         let before = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap();
         let event = flush(docs(), 2, 10);
@@ -867,7 +868,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_installed_table_enters_the_scan_view_once_made_resident() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (_, both) = flushed_head(&store);
         let bare = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_value::coord::Lsn(4)).unwrap();
         for (key, bytes) in bare.objects().unwrap() { put_unit(&store, &key, bytes).await; }
@@ -904,11 +905,11 @@ mod tests {
     fn flushed_docs() -> ObjectName { allocated(10) }
 
     /// The head with `docs`' rows 1 to 3 flushed, and that head once an erase of row 2 is folded at 5.
-    fn erased_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
+    fn erased_head(store: &Arc<UnitStore>) -> (HeadState, HeadState) {
         erased_head_with(store, PageCache::new(MemoryBudget::new(1 << 22)))
     }
 
-    fn erased_head_with(store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> (HeadState, HeadState) {
+    fn erased_head_with(store: &Arc<UnitStore>, cache: Arc<PageCache>) -> (HeadState, HeadState) {
         let memory = MemoryBudget::new(1 << 24);
         let live = [1, 2, 3].iter().fold(LiveIndex::new(None, TrieConfig::default()), |live, id| put(&live, &docs(), *id, &memory)).seal();
         let empty = empty_with(store, cache);
@@ -922,7 +923,7 @@ mod tests {
 
     /// The `Publish` of a rewrite of `docs`' flushed file that masks the erase at 5, whose one output holds the rows
     /// `ids`, with the output's sealed meta file stored under its key; and that key.
-    async fn masked_rewrite(store: &Arc<dyn ObjectStore>, ids: &[i64]) -> (CatalogEvent, rtdb_blob::key::ObjectKey) {
+    async fn masked_rewrite(store: &Arc<UnitStore>, ids: &[i64]) -> (CatalogEvent, rtdb_blob::key::ObjectKey) {
         let events: Vec<_> = ids.iter().map(|id| event(&docs(), *id)).collect();
         let put = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
         let page = rtdb_format::batch::copy_event_batch_with_recency(&events, Some(put), None, false).unwrap();
@@ -955,7 +956,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_masked_rewrite_restores_the_distinct_estimate_from_its_outputs_without_the_erased_values() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (flushed, erased) = erased_head(&store);
         assert_eq!(estimate(&sketches(&flushed), "_id"), 3.0);
         assert!(sketches(&erased).is_empty(), "the erase drops the sketches that may hold row 2");
@@ -971,7 +972,7 @@ mod tests {
 
     #[tokio::test]
     async fn replay_and_the_ordered_apply_fold_the_same_sketches_from_a_masked_rewrite() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (_, erased) = erased_head(&store);
         let (rewrite, key) = masked_rewrite(&store, &[1, 3]).await;
         let replayed = erased.make_event_resident(&rewrite).await.unwrap().step(Version(6), &rewrite).unwrap();
@@ -990,7 +991,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cache_sized_at_nothing_funds_an_outputs_sketch_read_from_the_writers_budget_and_refuses_cleanly_without_it() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (rewrite, _) = masked_rewrite(&store, &[1, 3]).await;
         let (_, funded) = erased_head_with(&store, PageCache::funding_reads_from(MemoryBudget::new(0), MemoryBudget::new(1 << 24)));
         let rewritten = funded.make_event_resident(&rewrite).await.unwrap().step(Version(6), &rewrite).unwrap();
@@ -1005,7 +1006,7 @@ mod tests {
 
     #[test]
     fn planning_reads_no_sketch_of_a_table_another_lineage_database_erased_from() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (flushed, _) = erased_head(&store);
         let subjects = rtdb_fold_core::erasure::ErasedSubjects {
             t_e: Timestamp(5), tables: BTreeMap::from([(docs(), BTreeMap::from([(event(&docs(), 2).iid, u64::MAX)]))]), versions: BTreeMap::new(),
@@ -1033,7 +1034,7 @@ mod tests {
 
     #[tokio::test]
     async fn readmitted_with_census_registers_staged_and_giver_tables_without_unregistered_refusal() {
-        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 24);
         let mut receiver = empty(&store);
         let batch = IndexBatch::copy_events(&[event(&docs(), 1)], &StructFields::new(), &memory).unwrap();
