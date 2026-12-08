@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+      ],
+      "require": {
+        "a shard's flush folds its publications into the head it planned them at": "async\\s*fn\\s*flush_shard\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*head\\s*=\\s*head\\.with_catalog\\(Arc::new\\(catalog\\)\\);\\s*let\\s*written\\s*=\\s*self\\.write\\(&head,\\s*&head\\.with_staged_allocations\\(\\)\\?\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*head\\s*=\\s*Self::fold\\(head,\\s*&written\\.records,\\s*\\|_\\|\\s*folded_at\\)\\.await\\?;",
+        "a shard's root drops the sketches its catalog with the publications folded needs, before the root is written": "let\\s*head\\s*=\\s*Self::fold\\(head,\\s*&written\\.records,\\s*\\|_\\|\\s*folded_at\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*let\\s*drops\\s*=\\s*head\\.catalog\\(\\)\\.sketch_drops\\(&self\\.erased\\(\\)\\);\\s*let\\s*head\\s*=\\s*if\\s*drops\\.is_empty\\(\\)\\s*\\{\\s*head\\s*\\}\\s*else\\s*\\{\\s*let\\s*event\\s*=\\s*CatalogEvent::DropSketches\\(drops\\);\\s*let\\s*head\\s*=\\s*head\\.make_event_resident\\(&event\\)\\.await\\?;\\s*head\\.step\\(folded_at\\.max\\(writer\\.applied_through\\(\\)\\),\\s*&event\\)\\?\\s*\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*catalog\\s*=\\s*head\\.catalog\\(\\)\\.with_fold_meta\\(head\\.meta\\.as_ref\\(\\)\\)\\?\\.with_frontier\\(frontier,\\s*through\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?write_root\\(&catalog,",
+        "home's drops are read off its head with the publications folded": "let\\s*drops\\s*=\\s*Self::fold\\(head\\.clone\\(\\),\\s*&written\\.records,\\s*\\|_\\|\\s*above\\)\\.await\\?\\.catalog\\(\\)\\.sketch_drops\\(&self\\.erased\\(\\)\\);\\s*let\\s*dropping\\s*=\\s*usize::from\\(!drops\\.is_empty\\(\\)\\);\\s*let\\s*count\\s*=\\s*written\\.records\\.len\\(\\)\\s*\\+\\s*dropping\\s*\\+\\s*2;",
+        "home's group, appended alone, folds the drop after its publications and before the beacon, and its root names the catalog with the drop folded": "self\\.home\\.append_exclusive\\(count,(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*folded\\s*=\\s*Self::fold\\(head,\\s*&records,\\s*\\|index\\|\\s*slots\\[index\\]\\.0\\)\\.await\\?;\\s*let\\s*folded\\s*=\\s*if\\s*drops\\.is_empty\\(\\)\\s*\\{\\s*folded\\s*\\}\\s*else\\s*\\{\\s*let\\s*event\\s*=\\s*CatalogEvent::DropSketches\\(drops\\.clone\\(\\)\\);\\s*let\\s*folded\\s*=\\s*folded\\.make_event_resident\\(&event\\)\\.await\\?;\\s*folded\\.step\\(slots\\[records\\.len\\(\\)\\]\\.0,\\s*&event\\)\\?\\s*\\};\\s*let\\s*\\(beacon,\\s*beacon_at\\)\\s*=\\s*slots\\[records\\.len\\(\\)\\s*\\+\\s*dropping\\];(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*catalog\\s*=\\s*folded\\.catalog\\(\\)\\.with_fold_meta\\(&meta\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?write_root\\(&catalog,",
+        "home's group appends its publications, its SketchesDropped, the Beacon and the RootPublish, in that order": "let\\s*mut\\s*appended\\s*=\\s*records\\.into_iter\\(\\)\\.map\\(\\|record\\|\\s*rtdb_history::Entry::single\\(&CatalogPublish\\(record\\)\\)\\)\\s*\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*if\\s*!drops\\.is_empty\\(\\)\\s*\\{\\s*appended\\.push\\(rtdb_history::Entry::single\\(&SketchesDropped\\s*\\{\\s*tables:\\s*drops\\s*\\}\\)\\?\\);\\s*\\}\\s*appended\\.push\\(rtdb_history::Entry::default\\(\\)\\);\\s*appended\\.push\\(rtdb_history::Entry::single\\(&RootPublishSection\\(root_publish\\)\\)\\?\\);",
+        "a catalog is overtaken when it must drop sketches under the erasures last read": "pub\\(crate\\)\\s*fn\\s*drops_sketches\\(&self,\\s*catalog:\\s*&BoundedCatalog\\)\\s*->\\s*bool\\s*\\{\\s*!catalog\\.sketch_drops\\(&self\\.erased\\(\\)\\)\\.is_empty\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "home and every placed shard are looked at, as flush_all flushes them": "pub\\(crate\\)\\s*fn\\s*roots_overtaken\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.writers\\.iter\\(\\)\\s*\\.filter\\(\\|\\(shard,\\s*writer\\)\\|\\s*\\*\\*shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*!writer\\.places\\(\\)\\.is_empty\\(\\)\\)\\s*\\.any\\(\\|\\(_,\\s*writer\\)\\|\\s*self\\.flush\\.drops_sketches\\(writer\\.head\\(\\)\\.catalog\\(\\)\\)\\)\\s*\\}[\\s\\S]*?pub\\s*async\\s*fn\\s*flush_all\\(&mut\\s*self\\)\\s*->\\s*Result<ShardRoot>\\s*\\{\\s*self\\.rest\\(\\)\\.await\\?;\\s*let\\s*shards:\\s*Vec<ShardId>\\s*=\\s*self\\.writers\\.iter\\(\\)\\s*\\.filter\\(\\|\\(shard,\\s*writer\\)\\|\\s*\\*\\*shard\\s*!=\\s*ShardId::HOME\\s*&&\\s*!writer\\.places\\(\\)\\.is_empty\\(\\)\\)",
+        "a flush reads the ledgers before it flushes and cuts its roots again once overtaken": "pub\\s*async\\s*fn\\s*shard_flush\\(&mut\\s*self\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let\\s*mut\\s*root\\s*=\\s*self\\.sharded_or_refuse\\(\\)\\?\\.flush_all\\(\\)\\.await\\?;\\s*root\\s*=\\s*self\\.cut_overtaken_roots\\(root\\)\\.await\\?;[\\s\\S]*?pub\\(crate\\)\\s*async\\s*fn\\s*shard_enforce_trim\\(&mut\\s*self\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*if\\s*let\\s*Some\\(root\\)\\s*=\\s*self\\.sharded_or_refuse\\(\\)\\?\\.enforce_trim\\(\\)\\.await\\?\\s*\\{\\s*self\\.cut_overtaken_roots\\(root\\)\\.await\\?;",
+        "after the roots are written the ledgers are read again, and an overtaken root is cut again, up to DROP_ATTEMPTS times, else root-overtaken": "async\\s*fn\\s*cut_overtaken_roots\\(&mut\\s*self,\\s*root:\\s*ShardRoot\\)\\s*->\\s*Result<ShardRoot>\\s*\\{\\s*let\\s*mut\\s*root\\s*=\\s*root;\\s*for\\s*_\\s*in\\s*0\\.\\.super::super::flush::DROP_ATTEMPTS\\s*\\{\\s*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*if\\s*!self\\.sharded_or_refuse\\(\\)\\?\\.roots_overtaken\\(\\)\\s*\\{\\s*return\\s*Ok\\(root\\);\\s*\\}\\s*root\\s*=\\s*self\\.sharded_or_refuse\\(\\)\\?\\.flush_all\\(\\)\\.await\\?;\\s*\\}\\s*Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s*\\\"rtdb/root-overtaken\\\","
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "today's drop attempts": "pub\\(super\\)\\s*const\\s*DROP_ATTEMPTS:\\s*usize\\s*=\\s*4;"
+      }
+    }
+  ]
+}

@@ -2594,6 +2594,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_shard_root_drops_inherited_erase_sketches_and_is_cut_again_once_overtaken(self):
+        shell = "root-sketches"
+        shard = "a shard's root drops the sketches its catalog with the publications folded needs, before the root is written"
+        home_drops = "home's drops are read off its head with the publications folded"
+        group = "home's group, appended alone, folds the drop after its publications and before the beacon, and its root names the catalog with the drop folded"
+        order = "home's group appends its publications, its SketchesDropped, the Beacon and the RootPublish, in that order"
+        looked = "home and every placed shard are looked at, as flush_all flushes them"
+        again = "after the roots are written the ledgers are read again, and an overtaken root is cut again, up to DROP_ATTEMPTS times, else root-overtaken"
+        for law, original, replacement in (
+            (shard, "let drops = head.catalog().sketch_drops(&self.erased());",
+             "let drops = writer.head().catalog().sketch_drops(&self.erased());"),
+            (shard, "let event = CatalogEvent::DropSketches(drops);\n            let head = head.make_event_resident(&event).await?;\n            head.step(folded_at.max(writer.applied_through()), &event)?",
+             "let _ = drops;\n            head"),
+            (home_drops, "let drops = Self::fold(head.clone(), &written.records, |_| above).await?.catalog().sketch_drops(&self.erased());",
+             "let drops = head.catalog().sketch_drops(&self.erased());"),
+            (group, "folded.step(slots[records.len()].0, &event)?", "folded.step(slots[records.len() + dropping].0, &event)?"),
+            (order, "            if !drops.is_empty() {\n                appended.push(rtdb_history::Entry::single(&SketchesDropped { tables: drops })?);\n            }\n            appended.push(rtdb_history::Entry::default());\n            appended.push(rtdb_history::Entry::single(&RootPublishSection(root_publish))?);",
+             "            appended.push(rtdb_history::Entry::default());\n            appended.push(rtdb_history::Entry::single(&RootPublishSection(root_publish))?);\n            if !drops.is_empty() {\n                appended.push(rtdb_history::Entry::single(&SketchesDropped { tables: drops })?);\n            }"),
+            (looked, "            .filter(|(shard, writer)| **shard == ShardId::HOME || !writer.places().is_empty())\n            .any(", "            .any("),
+            (again, "            self.erasure_work().refresh_ledgers_now().await?;\n            if !self.sharded_or_refuse()?.roots_overtaken() {",
+             "            if !self.sharded_or_refuse()?.roots_overtaken() {"),
+            ("today's drop attempts", "pub(super) const DROP_ATTEMPTS: usize = 4;", "pub(super) const DROP_ATTEMPTS: usize = 1;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
         for law, original, replacement in (
