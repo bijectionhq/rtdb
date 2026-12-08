@@ -1530,6 +1530,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_s_bounded_group_commit_and_an_adapter_submission_s_own_append(self):
+        shell = "group-commit"
+        take = ("a group is a prefix of the queue in arrival order: the first batch always, then batches within "
+                "GROUP_FRAMES, an alone batch only by itself")
+        for law, original, replacement in (
+            (take, "if taken > 0 && (alone || frames + queued.batch.frames.len() > GROUP_FRAMES) {",
+             "if taken > 0 && frames + queued.batch.frames.len() > GROUP_FRAMES {"),
+            (take, "if taken > 0 && (alone || frames + queued.batch.frames.len() > GROUP_FRAMES) {",
+             "if taken > 0 && alone {"),
+            (take, "        if alone {\n            break;\n        }\n", ""),
+            ("a group holds at most today's group size", "const GROUP_FRAMES: usize = 64;", "const GROUP_FRAMES: usize = usize::MAX;"),
+            ("a group's frames are laid out by version", "        frames.sort_by_key(|(version, ..)| *version);\n", ""),
+            ("an adapter submission runs alone", "pub(super) fn alone(&self) -> bool { self.adapter() }",
+             "pub(super) fn alone(&self) -> bool { false }"),
+            ("a batch holding an adapter submission is marked alone for home's group",
+             "let alone = requests.iter().any(|ready| ready.transact.adapter_submit().is_some());",
+             "let alone = false;"),
+            ("on a multiplexed log the cut's position is its frame's, never through home's aligned offset",
+             "        if state.multiplexed() {\n            return state.streams.lsn(version)",
+             "        if false {\n            return state.streams.lsn(version)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_reader_reads_under_the_epoch_its_writer_holds_now(self):
         shell = "reader-epoch"
         for law, original, replacement in (
