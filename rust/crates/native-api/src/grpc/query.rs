@@ -6,18 +6,19 @@ use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
 use prost::Message;
 use rtdb_auth::{LabelCoverage, Right};
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::{read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
-use rtdb_columnar::FundedBatch;
+use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
     Admitted, AdmittedQuery, ROW_VISIBILITY, ReaderScope, ResultCursor, StatementRead,
     node_runtime::Database,
-    query_arguments::QueryArguments,
     restart::{ReadRestarts, after_delivery},
 };
 use rtdb_value::{
     coord::{Cut as Basis, PageToken},
+    error::{Anomaly, Result as ValueResult},
     labels::LabelScope,
     timestamp::Timestamp,
 };
@@ -37,6 +38,23 @@ use crate::{
 };
 
 const APPLIED_POSITION: &str = "query.applied-position";
+
+fn decode_query_arguments(bytes: Buffer, memory: &Arc<MemoryBudget>) -> ValueResult<ArgumentBatch> {
+    let stream = rtdb_format::ipc::OwnedStream::read_buffer(bytes, memory)?;
+    let [batch] = stream.pages() else {
+        return Err(Anomaly::incorrect(
+            "rtdb/invalid-request",
+            "Parameters require exactly one Arrow batch",
+        ));
+    };
+    if batch.as_record_batch().num_rows() != 1 {
+        return Err(Anomaly::incorrect(
+            "rtdb/invalid-request",
+            "Parameters require exactly one row",
+        ));
+    }
+    ArgumentBatch::from_funded(batch.clone(), memory, ArgumentLimits::single_row())
+}
 
 fn fingerprint(query: &proto::QueryRequest) -> [u8; 32] {
     let mut hash = Sha256::new();
@@ -347,11 +365,11 @@ impl NativeSessionService {
         let parameters = request
             .params_ipc
             .map(|bytes| {
-                QueryArguments::from_ipc(Buffer::from(call.retain_request_bytes(bytes)), context.memory())
+                decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory())
                     .map_err(error::anomaly)
             })
             .transpose()?;
-        let types = parameters.as_ref().map_or(&[][..], QueryArguments::types);
+        let types = parameters.as_ref().map_or(&[][..], ArgumentBatch::types);
         let scope = uuid::Uuid::from_bytes(replica.read.database_id());
         let prepared = self
             .plans
@@ -530,11 +548,11 @@ impl NativeSessionService {
         let parameters = request
             .params_ipc
             .map(|bytes| {
-                QueryArguments::from_ipc(Buffer::from(call.retain_request_bytes(bytes)), context.memory())
+                decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory())
                     .map_err(error::anomaly)
             })
             .transpose()?;
-        let types = parameters.as_ref().map_or(&[][..], QueryArguments::types);
+        let types = parameters.as_ref().map_or(&[][..], ArgumentBatch::types);
         let prepared = self
             .plans
             .prepare(scope, &request.sql, &context, types, shared_plans.as_ref())
@@ -605,7 +623,18 @@ fn applied_at(
 mod tests {
     use super::*;
     use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch};
-    use rtdb_budget::memory::MemoryBudget;
+
+    #[test]
+    fn native_query_rejects_multiple_parameter_rows_and_releases_the_batch() {
+        let memory = MemoryBudget::new(1 << 20);
+        let batch = RecordBatch::try_from_iter([("p", Arc::new(Int64Array::from(vec![1, 2])) as ArrayRef)]).unwrap();
+        let ipc = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let Err(error) = decode_query_arguments(Buffer::from_vec(ipc), &memory) else {
+            panic!("native query requires a single argument row");
+        };
+        assert_eq!(error.code, "rtdb/invalid-request");
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn continuation_fingerprint_binds_the_exact_read_scope() {

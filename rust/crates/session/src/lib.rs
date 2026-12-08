@@ -14,8 +14,6 @@ pub mod node_runtime;
 mod scoped_writer;
 pub use scoped_writer::{NativeWrite, TransactionWriter};
 
-pub mod query_arguments;
-
 mod applied_time;
 pub use applied_time::await_applied_time;
 

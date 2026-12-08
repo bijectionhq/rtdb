@@ -3,7 +3,7 @@
 //! Replaces the legacy `flight-sql/src/v1*` module tree with a concrete session-driven
 //! native service in `rtdb-native-api::grpc`.
 
-use std::{pin::Pin, sync::Arc, time::Duration};
+use std::{collections::VecDeque, pin::Pin, sync::{Arc, Mutex}, time::Duration};
 
 use arrow_flight::FlightData;
 use bytes::Bytes;
@@ -15,7 +15,8 @@ use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::connection::Caller;
 use rtdb_session::host::SessionHost;
 use rtdb_session::node_runtime::Database;
-use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, query_arguments::ReadPlanCache};
+use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, SharedPlans, StatementOptions, StatementRead};
+use rtdb_value::{error::{Anomaly, Result as ValueResult}, logical::LogicalType};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use uuid::Uuid;
@@ -98,6 +99,56 @@ impl NativeCall {
     pub fn error(&self, status: Status) -> Status {
         status
     }
+}
+
+/// Bounded LRU cache of prepared read-only statements for the native gRPC service.
+#[derive(Default)]
+pub(crate) struct ReadPlanCache(Mutex<VecDeque<(Uuid, PreparedSql)>>);
+
+impl ReadPlanCache {
+    pub(crate) fn prepare(
+        &self,
+        scope: Uuid,
+        sql: &str,
+        context: &StatementRead,
+        types: &[LogicalType],
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> ValueResult<PreparedSql> {
+        {
+            let mut cached = self.0.lock().expect("plan cache lock");
+            if let Some(index) = cached.iter().position(|(name, plan)| {
+                *name == scope && plan.source() == sql && plan.parameter_types() == types
+            }) {
+                let entry = cached.remove(index).expect("matching prepared statement");
+                let plan = entry.1.clone().with_plan_cache(plans);
+                cached.push_back(entry);
+                return Ok(plan);
+            }
+        }
+        let prepared = prepare_read(sql, context, types, plans)?;
+        let mut cached = self.0.lock().expect("plan cache lock");
+        if cached.len() == 32 {
+            cached.pop_front();
+        }
+        cached.push_back((scope, prepared.clone()));
+        Ok(prepared)
+    }
+}
+
+fn prepare_read(
+    sql: &str,
+    context: &StatementRead,
+    types: &[LogicalType],
+    plans: Option<&Arc<SharedPlans>>,
+) -> ValueResult<PreparedSql> {
+    let prepared = context.prepare(StatementOptions::with_parameter_types(types), sql, plans)?;
+    if prepared.is_dml() || prepared.selects_read_settings() {
+        return Err(Anomaly::incorrect(
+            "rtdb/invalid-request",
+            "Query requires read-only SQL and uses Source for its read settings",
+        ));
+    }
+    Ok(prepared)
 }
 
 /// Concrete session-backed `rtdb.v1` service over [`SessionHost`].
