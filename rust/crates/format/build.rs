@@ -26,7 +26,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let files = [
         "xtdb/database/proto/db.proto",
         "xtdb/log/proto/log.proto",
-        "xtdb/meta/block/proto/block.proto",
         "xtdb/cols/proto/cols.proto",
         "xtdb/trie.proto",
         "xtdb/proto/basis.proto",
