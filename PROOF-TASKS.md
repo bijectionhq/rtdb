@@ -1873,7 +1873,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## Pass C1 — `Standing::step`
 
 - status: written f0ea10658f (Lean laws, ablation controls and `shells/standing.json`; RTDBTakeover not retired, see question)
-- C1-lifecycle-acts: blocked: source
+- C1-lifecycle-acts: claimed RT-sweep 2026-12-08 (source landed: 2b351218a1 resume, a49d53c14d suspend)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/cell/src/lifecycle/acts.rs` (`suspend`, `resume`) (lane cx-control).
 - obligation: `Standing::step` totality over `Live`, total refusal on `Ended`, quarantine blocking terminal seals, and Amendment 8 suspension invariants (no idle seat while `Suspended`, floor raises and pool moves preserving `SuspensionId`, `expected_head` CAS returning `(current_head, current_version, suspension_identity)` on mismatch).
@@ -1933,7 +1933,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C5 — `PoolFeed` LKVIEW-v1 cursors
 
-- status: blocked (source; see below)
+- status: claimed RT-sweep 2026-12-08 (source landed: eaaf0cfb00, aa14ee7eba, 4d8573d77b)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
 - obligation: `PoolFeed` LKVIEW-v1 opaque `FeedPosition` per-range cursor advancement, closed-range retention drain, successor expansion, and lossless `keeper_floor` repair.
