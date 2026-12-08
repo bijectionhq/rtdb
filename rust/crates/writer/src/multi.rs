@@ -734,7 +734,7 @@ fn follower_unavailable() -> Anomaly {
 pub struct FollowerSeed {
     pub follower: rtdb_tx::follower::Follower,
     pub erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
-    pub erase_ledger_bytes: usize,
+    pub erase_ledger_bytes: u64,
 }
 
 fn missing_receipt() -> Anomaly {

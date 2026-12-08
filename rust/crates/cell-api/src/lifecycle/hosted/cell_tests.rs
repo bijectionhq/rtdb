@@ -51,7 +51,7 @@ impl ActDispatcher for RecordingDispatcher {
             }),
             LifecycleAct::Suspend { identity, .. } => Ok(LifecycleOutcome::Suspended {
                 identity,
-                cut: SuspensionCut { head_position: 5, head_version: 3, time_micros: Some(500) },
+                cut: SuspensionCut { head_position: 5, head_version: 3, time_micros: Some(500), frame_digest: None },
             }),
             LifecycleAct::Resume { db, expected_head, .. } => Ok(LifecycleOutcome::Resumed {
                 identity: SuspensionId { database_id: db.0, writer_epoch: 2, retry_key: vec![1; 16] },

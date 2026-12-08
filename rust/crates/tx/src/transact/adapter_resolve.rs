@@ -967,7 +967,7 @@ mod tests {
         let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]) };
         let registry = cells::definitions();
         let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage }], 4).unwrap().into_iter().find_map(|op| match op {
-            Op::Put { table, rows, .. } if table == registry => Some(rows[0].cells.iter().map(|(name, cell)| match cell {
+            LoweredOp::Op(Op::Put { table, rows, .. }) if table == registry => Some(rows[0].cells.iter().map(|(name, cell)| match cell {
                 Cell::Value(value) => (name.clone(), value.clone()),
                 _ => panic!("a definition is a plain value"),
             }).collect::<StructFields<Value>>()),
@@ -986,7 +986,7 @@ mod tests {
             expires: false,
         };
         let by_part = index::ordered_of(&table(), "by_part");
-        let declared = |ops: &[Op]| ops.iter().any(|op| matches!(op, Op::Declare { table, change: Declaration::Schema(_) } if *table == by_part));
+        let declared = |ops: &[LoweredOp]| ops.iter().any(|op| matches!(op, LoweredOp::Op(Op::Declare { table, change: Declaration::Schema(_) }) if *table == by_part));
         let fresh = lower(&[adapter::Write::Define { def: def.clone(), lineage: adapter::Lineage::Fresh }], 3).unwrap();
         assert!(declared(&fresh));
         assert!(written(&fresh).contains(&(by_part.clone(), index::SEEKABLE.to_vec(), 0)));
@@ -1001,6 +1001,6 @@ mod tests {
         ];
         assert_eq!(written(&lower(&writes, 5).unwrap()), BTreeSet::from([(by_part.clone(), b"entry".to_vec(), 0), (by_part.clone(), b"old".to_vec(), 2)]));
         let dropped = lower(&[adapter::Write::Index(adapter::IndexWrite::Drop { table: table(), index: "by_part".to_owned() })], 6).unwrap();
-        assert!(matches!(dropped.as_slice(), [Op::Declare { table, change: Declaration::Drop }] if *table == by_part));
+        assert!(matches!(dropped.as_slice(), [LoweredOp::Op(Op::Declare { table, change: Declaration::Drop })] if *table == by_part));
     }
 }

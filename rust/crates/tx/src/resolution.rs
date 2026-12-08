@@ -159,7 +159,7 @@ mod tests {
         }];
         let claim = ClaimEvidence {
             basis: Cut::new([1; 16], 1),
-            footprint: ClaimFootprint::WholeDatabase,
+            footprint: ClaimFootprint::default(),
             binding: ClaimBinding::Unbound,
         };
         let resolved = ResolvedWrite::new(catalog, rows, claim);

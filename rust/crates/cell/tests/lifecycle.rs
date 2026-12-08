@@ -14,7 +14,7 @@ use logkeeper_contract::{EndCause, Refusal};
 use rtdb_cell::due::DuePurpose;
 use rtdb_cell::lifecycle::desk::DropScope;
 use rtdb_cell::records::{DropRecord, NameRecord};
-use rtdb_cell::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control, writer_key_hex};
+use rtdb_cell::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
 use rtdb_cell::standing::{ExpectedHead, SuspensionId};
 
 async fn created(node: &Node, name: &str) -> Db {
@@ -228,10 +228,12 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     assert_eq!(y.wake(db, false).await.expect("y wakes"), Outcome::Writing { db });
     let answer = x.wake(db, false).await.expect("x answers");
     assert_eq!(answer, Outcome::Redirect { writer: key(2) });
-    assert_eq!(
-        edge.redirect(&p, &writer_key_hex(&key(2))).await.expect("redirect"),
-        EdgeNext::Address("y:7000".into()),
-    );
+    let EdgeNext::To(writer) = edge.follow("n", &p, db, &answer).await.expect("follow") else {
+        panic!("no redirect");
+    };
+    assert_eq!(writer.key.node.as_str(), "y");
+    assert_eq!(writer.record.addr(), "y:7000");
+    assert_eq!(edge.ring(&p, db)[0].key.node.as_str(), "y", "the cache now leads with the writer");
 }
 
 // -------------------------------------------------------------------------------------------------

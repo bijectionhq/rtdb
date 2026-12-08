@@ -2,10 +2,10 @@
 
 macro_rules! writer_case_helpers {
     () => {
-        pub(super) const NINTH: Uuid = Uuid::from_u128(0x823456789abcdef0123456789abcdef0);
+        pub(crate) const NINTH: Uuid = Uuid::from_u128(0x823456789abcdef0123456789abcdef0);
 
         /// The names of the units in `cell`'s store.
-        pub(super) async fn unit_names(cell: &Cell) -> std::collections::BTreeSet<String> {
+        pub(crate) async fn unit_names(cell: &Cell) -> std::collections::BTreeSet<String> {
             let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
             raw.list(None).await.unwrap().into_iter()
                 .filter(|object| rtdb_unit_store::unit_name::is_unit(&object.key))
@@ -13,7 +13,7 @@ macro_rules! writer_case_helpers {
         }
 
         /// The units `cell`'s store holds that `before` did not, opened through the domain's keyrings.
-        pub(super) async fn opened_since(cell: &Cell, before: &std::collections::BTreeSet<String>) -> Vec<(String, bytes::Bytes)> {
+        pub(crate) async fn opened_since(cell: &Cell, before: &std::collections::BTreeSet<String>) -> Vec<(String, bytes::Bytes)> {
             let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
             let units = rtdb_unit_store::unit_store::UnitStore::open(
                 Arc::clone(&raw),
@@ -28,23 +28,23 @@ macro_rules! writer_case_helpers {
             opened
         }
 
-        pub(super) fn erase(key: u8, id: i64) -> Transact {
+        pub(crate) fn erase(key: u8, id: i64) -> Transact {
             request(key, Op::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
         }
 
         /// How many `docs` rows `writer`'s head reads, resolved through the same reads a transaction makes.
-        pub(super) async fn visible_docs(writer: &WriterHandle) -> u64 {
+        pub(crate) async fn visible_docs(writer: &WriterHandle) -> u64 {
             let cut = writer.applied_head().await.unwrap().cut();
             visible_docs_at(writer, cut).await
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut`.
-        pub(super) async fn visible_docs_at(writer: &WriterHandle, cut: rtdb_value::coord::TimedCut) -> u64 {
+        pub(crate) async fn visible_docs_at(writer: &WriterHandle, cut: rtdb_value::coord::TimedCut) -> u64 {
             present_at(writer, cut, "text").await
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
-        pub(super) async fn present_at(writer: &WriterHandle, cut: rtdb_value::coord::TimedCut, column: &str) -> u64 {
+        pub(crate) async fn present_at(writer: &WriterHandle, cut: rtdb_value::coord::TimedCut, column: &str) -> u64 {
             use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
             use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
             let head = writer.applied_head().await.unwrap();
@@ -56,11 +56,11 @@ macro_rules! writer_case_helpers {
         }
 
         /// A fork of `parent` at system time `time`, pinned and opened as `CHILD`'s writer.
-        pub(super) async fn capped_fork(cell: &Cell, parent: &WriterHandle, time: Timestamp) -> WriterHandle {
+        pub(crate) async fn capped_fork(cell: &Cell, parent: &WriterHandle, time: Timestamp) -> WriterHandle {
             capped_fork_as(cell, parent, time, CHILD).await
         }
 
-        pub(super) async fn capped_fork_as(cell: &Cell, parent: &WriterHandle, time: Timestamp, child: Uuid) -> WriterHandle {
+        pub(crate) async fn capped_fork_as(cell: &Cell, parent: &WriterHandle, time: Timestamp, child: Uuid) -> WriterHandle {
             let point = parent.fork_point(time).await.unwrap();
             assert_eq!(point.cap, Some(time), "a time below the head caps the fork");
             assert_eq!(parent.fork_at(rtdb_value::coord::DatabaseId::from(child), point.at).await.unwrap(), (point.at, point.root));
@@ -69,7 +69,7 @@ macro_rules! writer_case_helpers {
         }
 
         /// Runs once every compaction `writer`'s root offers.
-        pub(super) async fn compact_all(cell: &Cell, db_id: Uuid, writer: &WriterHandle) {
+        pub(crate) async fn compact_all(cell: &Cell, db_id: Uuid, writer: &WriterHandle) {
             use rtdb_maintenance::jobs::{JobBuilder, JobReply};
             let worker = cell.storage.job_builder();
             let cancellation = tokio_util::sync::CancellationToken::new();
@@ -82,7 +82,7 @@ macro_rules! writer_case_helpers {
 
         /// Flushes `writer` past what its jobs replace: a write, every compaction its root offers, then two more cuts so that no
         /// retained root names what they replaced.
-        pub(super) async fn drain(cell: &Cell, db_id: Uuid, writer: &WriterHandle, key: u8) {
+        pub(crate) async fn drain(cell: &Cell, db_id: Uuid, writer: &WriterHandle, key: u8) {
             use rtdb_maintenance::jobs::{JobBuilder, JobReply};
             let worker = cell.storage.job_builder();
             let cancellation = tokio_util::sync::CancellationToken::new();
@@ -101,11 +101,11 @@ macro_rules! writer_case_helpers {
         }
 
         /// `lost`'s `End` naming `successor` as its declared-loss successor, as a checked head reads it.
-        pub(super) fn lost_to(lost: Uuid, successor: Uuid) -> rtdb_log::lost_end::LostEnd {
+        pub(crate) fn lost_to(lost: Uuid, successor: Uuid) -> rtdb_log::lost_end::LostEnd {
             lost_to_at(lost, successor, logkeeper_contract::Lsn(1))
         }
 
-        pub(super) fn lost_to_at(lost: Uuid, successor: Uuid, end: logkeeper_contract::Lsn) -> rtdb_log::lost_end::LostEnd {
+        pub(crate) fn lost_to_at(lost: Uuid, successor: Uuid, end: logkeeper_contract::Lsn) -> rtdb_log::lost_end::LostEnd {
             let named = rtdb_log::log_address::successor_ref(logkeeper_contract::PoolId::new("pool").unwrap(), successor);
             let head = logkeeper_contract::Head::End {
                 end, root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
@@ -114,11 +114,11 @@ macro_rules! writer_case_helpers {
             rtdb_log::lost_end::LostEnd::checked(lost, &head).unwrap()
         }
 
-        pub(super) fn table() -> TableRef {
+        pub(crate) fn table() -> TableRef {
             TableRef::new("public", "docs")
         }
 
-        pub(super) fn request(key: u8, op: Op) -> Transact {
+        pub(crate) fn request(key: u8, op: Op) -> Transact {
             Transact {
                 adapter: None,
                 request_digest: None,
@@ -133,7 +133,7 @@ macro_rules! writer_case_helpers {
             }
         }
 
-        pub(super) fn put(key: u8, id: i64, text: &str) -> Transact {
+        pub(crate) fn put(key: u8, id: i64, text: &str) -> Transact {
             request(
                 key,
                 Op::Put {
@@ -149,15 +149,15 @@ macro_rules! writer_case_helpers {
         }
 
 
-        pub(super) const SUBJECT: &str = "x-erasure-subject-5f1c9a0e";
-        pub(super) const SUBJECT_VALUE: &str = "x-erasure-value-b7e2049d";
+        pub(crate) const SUBJECT: &str = "x-erasure-subject-5f1c9a0e";
+        pub(crate) const SUBJECT_VALUE: &str = "x-erasure-value-b7e2049d";
 
-        pub(super) fn holds_subject(bytes: &[u8]) -> bool {
+        pub(crate) fn holds_subject(bytes: &[u8]) -> bool {
             [SUBJECT.as_bytes(), SUBJECT_VALUE.as_bytes()].iter()
                 .any(|needle| bytes.windows(needle.len()).any(|window| window == *needle))
         }
 
-        pub(super) fn put_subject(key: u8, flush: usize) -> Transact {
+        pub(crate) fn put_subject(key: u8, flush: usize) -> Transact {
             let mut transact = put(key, i64::from(key) + 1_000, "kept");
             let Op::Put { rows, .. } = &mut transact.ops[0] else { unreachable!() };
             rows.push(Row {
@@ -168,7 +168,7 @@ macro_rules! writer_case_helpers {
             transact
         }
 
-        pub(super) fn erasable(key: u8) -> Transact {
+        pub(crate) fn erasable(key: u8) -> Transact {
             request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
         }
     };

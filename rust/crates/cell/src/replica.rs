@@ -30,7 +30,7 @@ pub struct AppliedHead {
 }
 
 impl AppliedHead {
-    fn of(follower: &Follower, erasure: Option<&(Arc<ErasureReader>, usize)>) -> Self {
+    fn of(follower: &Follower, erasure: Option<&(Arc<ErasureReader>, u64)>) -> Self {
         let head = follower.head().map(|head| match erasure {
             Some((reader, ledger_bytes)) => {
                 let head = head.with_lineage_erasures(reader.current());
@@ -100,7 +100,7 @@ enum ReplicaCommand {
 /// Active Object driving a single database's passive [`Follower`].
 pub struct Replica {
     follower: Follower,
-    erasure: Option<(Arc<ErasureReader>, usize)>,
+    erasure: Option<(Arc<ErasureReader>, u64)>,
     applied: watch::Sender<AppliedHead>,
     commands: mpsc::Receiver<ReplicaCommand>,
 }
@@ -129,7 +129,7 @@ impl Replica {
                 }
                 ReplicaCommand::CatchUpProgress(reply) => {
                     let result = async {
-                        match self.follower.catch_up_head().await {
+                        match self.follower.catch_up_head().await.map(|_| ()) {
                             Err(error) if error.code == "rtdb/writer-fenced" && self.follower.committed().is_some() => {}
                             other => { other?; }
                         }
@@ -165,11 +165,11 @@ impl ReplicaHandle {
     }
 
     /// Spawns a [`Replica`] Active Object owning `follower` and applying lineage erasure masking to published heads.
-    pub fn spawn_masked(follower: Follower, erasure_reader: Arc<ErasureReader>, erase_ledger_bytes: usize) -> Self {
+    pub fn spawn_masked(follower: Follower, erasure_reader: Arc<ErasureReader>, erase_ledger_bytes: u64) -> Self {
         Self::spawn_inner(follower, Some((erasure_reader, erase_ledger_bytes)))
     }
 
-    fn spawn_inner(follower: Follower, erasure: Option<(Arc<ErasureReader>, usize)>) -> Self {
+    fn spawn_inner(follower: Follower, erasure: Option<(Arc<ErasureReader>, u64)>) -> Self {
         let initial = AppliedHead::of(&follower, erasure.as_ref());
         let (applied_tx, applied_rx) = watch::channel(initial);
         let (commands_tx, commands_rx) = mpsc::channel(REPLICA_CAPACITY);

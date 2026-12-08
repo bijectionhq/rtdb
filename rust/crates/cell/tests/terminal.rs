@@ -27,7 +27,7 @@ use rtdb_source_state::Cursor;
 use rtdb_store::memory::MemoryStore;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::TerminalCut;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 struct NoopReporter;
@@ -54,7 +54,7 @@ impl HeadAuthority for StubHeads {
             .lock()
             .get(&db)
             .cloned()
-            .ok_or_else(|| Anomaly::not_found("missing"))
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/not-found", "missing"))
     }
     async fn locate(&self, _: Db) -> Result<Option<(u64, rtdb_cell::decide::Place)>> { Ok(None) }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {

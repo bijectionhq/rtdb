@@ -9,10 +9,9 @@ use prost::Message;
 use rtdb_cell::control::RETRY_KEY_REUSED;
 use rtdb_cell::decide::CLAIMED_ID_TAKEN;
 use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
-use rtdb_cell::records::LEDGER_CLASS;
+use rtdb_cell::records::{LEDGER_CLASS, Pool};
 use rtdb_effects::WallClock;
 use rtdb_native_api::admin::v1 as admin;
-use rtdb_store::register::Pool;
 use rtdb_trust::{access::AccessVerb, trust_roots::AdmittedCapability};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 

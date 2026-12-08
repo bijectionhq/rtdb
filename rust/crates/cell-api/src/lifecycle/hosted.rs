@@ -14,16 +14,14 @@ use rtdb_cell::lifecycle::desk::{
 use rtdb_cell::lifecycle::source_declaration::SourceDeclaration;
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{
-    ControlFamily, DatabaseClass, DiscardedBirth, DropOrigin, DropRecord, ForkDiscard,
-    ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, ReceiptKey, ScopeRef,
-    ServingScope, TerminalSealEvidenceRecord,
+    Cell, ControlFamily, DatabaseClass, Db, DiscardedBirth, DropOrigin, DropRecord, ForkDiscard,
+    ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ReceiptKey, ScopeRef,
+    ServingScope, TerminalSealEvidenceRecord, TerminalSource,
 };
 use rtdb_cell::standing::{ExpectedHead, Service, Standing, SuspensionCut, SuspensionId};
 use rtdb_effects::WallClock;
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_native_api::admin::v1 as admin;
-use rtdb_store::directory::registers::terminal::TerminalSource;
-use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -151,7 +149,7 @@ impl LifecycleApi {
             None => return Err(gone(GoneCause::Unspecified)),
         };
         let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
-        let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let bound = i64::try_from(rtdb_cell::records::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let record = DropRecord {
             unreadable_by_micros: lo_micros.saturating_add(bound),
             origin: DropOrigin::default(),
@@ -198,7 +196,7 @@ impl LifecycleApi {
                 let scope = scope_ref(req.scope.as_ref()).map_err(|e| refusal(&e))?;
                 let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
                 let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
-                let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+                let bound = i64::try_from(rtdb_cell::records::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
                 let record = DropRecord {
                     unreadable_by_micros: lo_micros.saturating_add(bound),
                     origin: DropOrigin {
@@ -1074,9 +1072,9 @@ mod tests {
         let pool = Pool::new("p");
         let cell = Cell::new("c");
         let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: vec![9; 16] };
-        let cut = SuspensionCut { head_position: 7, head_version: 6, time_micros: Some(7) };
+        let cut = SuspensionCut { head_position: 7, head_version: 6, time_micros: Some(7), frame_digest: None };
         let suspended = Standing::Live {
-            service: Service::Suspended { identity, cut, verified_through: 7, retired_through: 0 },
+            service: Service::Suspended { identity, cut, verified_through: 7, non_erase_at: None, retired_through: 0 },
             quarantine: None,
         };
         let read = render_standing_read(db, 4, &suspended, &pool, &cell).unwrap();

@@ -10,7 +10,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
+pub use rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND;
+pub use rtdb_store::directory::registers::terminal::TerminalSource;
+pub use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_store::register::{Domain, Millis, NodeId};
 use rtdb_store::register::{
     DEFAULT_CAS_BUDGET, GrantClass, Owner, Register, RegisterFamily, RegisterKey, RegisterPrefix,
     RegisterStore, ScopeKind, Tagged, UpdateAction, UpdateOutcome, WriteDiscipline,

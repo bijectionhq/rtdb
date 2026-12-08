@@ -24,7 +24,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_store::memory::MemoryStore;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::TerminalCut;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 const QUIET_MS: u64 = 100;
@@ -59,11 +59,15 @@ impl QuietHeads {
 #[async_trait]
 impl HeadAuthority for QuietHeads {
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)> {
-        self.standings.lock().get(&db).cloned().ok_or_else(|| Anomaly::not_found("missing"))
+        self.standings
+            .lock()
+            .get(&db)
+            .cloned()
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/not-found", "missing"))
     }
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
         Ok(self.standings.lock().get(&db).map(|(v, _, s)| match s {
-            Standing::Ended(_) => (*v, Place::Ended { moved_to: None }),
+            Standing::Ended(_) => (*v, Place::Ended { moved: None }),
             Standing::Live { .. } => (*v, Place::Writer([1; 32])),
         }))
     }

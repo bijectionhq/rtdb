@@ -39,11 +39,11 @@ use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_format::census::CensusRegister;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_log::{DatabaseLog, PoolLog};
-use rtdb_source_state::{Cursor, MapperSpec, SourceBinding, SourceKindId};
+use rtdb_source_state::{ApplyStatus, Cursor, MapperSpec, SourceBinding, SourceKindId};
 use rtdb_store::memory::MemoryStore;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_tx::ingest::{
-    ApplyStatus, IngestPort, SourceHealthState, SourceRunHandle, SourceRuntime,
+    IngestPort, SourceHealthState, SourceRunHandle, SourceRuntime,
     SourceStatusSnapshot, SourceStatusView, UnrunnableReason, source_refusal,
 };
 use rtdb_unit_store::crypt::StorageDomain;
@@ -123,7 +123,7 @@ impl FakeStorage {
 
     pub fn domain_storage(&self) -> &DomainStorage {
         self.domain.get_or_init(|| {
-            let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::clone(&self.objects);
+            let store: Arc<dyn rtdb_unit_store::ObjectStore> = self.objects.clone();
             let memory = MemoryBudget::new(64 << 20);
             let effects = rtdb_effects::system::effects();
             let options = DomainOptions {
@@ -617,8 +617,8 @@ impl Node {
         let name = DatabaseName::parse(name)?;
         let created = Created {
             window,
-            class: DatabaseClass::Ordinary,
-            census: CensusRegister::default(),
+            class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
             source: None,
             claim: IdClaim::First,
         };

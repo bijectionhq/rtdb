@@ -39,11 +39,11 @@ pub(crate) use rtdb_fold_persisted::placed_roots::ColdImage;
 pub(crate) use rtdb_format::census::CensusRegister;
 pub(crate) use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 pub(crate) use rtdb_log::{DatabaseLog, PoolLog};
-pub(crate) use rtdb_source_state::{Cursor, MapperSpec, SourceBinding, SourceKindId};
+pub(crate) use rtdb_source_state::{ApplyStatus, Cursor, MapperSpec, SourceBinding, SourceKindId};
 pub(crate) use rtdb_store::memory::MemoryStore;
 pub(crate) use rtdb_store::register::{Cell, Db, NodeId, Pool};
 pub(crate) use rtdb_tx::ingest::{
-    ApplyStatus, IngestPort, SourceHealthState, SourceRunHandle, SourceRuntime,
+    IngestPort, SourceHealthState, SourceRunHandle, SourceRuntime,
     SourceStatusSnapshot, SourceStatusView, UnrunnableReason, source_refusal,
 };
 pub(crate) use rtdb_unit_store::crypt::StorageDomain;
@@ -52,7 +52,7 @@ pub(crate) use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 pub(crate) use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 pub(crate) use tokio_util::sync::CancellationToken;
 
-fn pool_id(pool: &Pool) -> Result<PoolId> {
+pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
     PoolId::new(pool.as_str())
         .ok_or_else(|| Anomaly::incorrect("rtdb.multi/pool", format!("{pool} is not a pool name")))
 }
@@ -123,7 +123,7 @@ impl FakeStorage {
 
     pub fn domain_storage(&self) -> &DomainStorage {
         self.domain.get_or_init(|| {
-            let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::clone(&self.objects);
+            let store: Arc<dyn rtdb_unit_store::ObjectStore> = self.objects.clone();
             let memory = MemoryBudget::new(64 << 20);
             let effects = rtdb_effects::system::effects();
             let options = DomainOptions {
@@ -543,8 +543,7 @@ impl Clock for Hooked {
     }
 }
 
-#[cfg(test)]
-fn sealed_certificate(head: &mut Head) -> Option<&mut FenceCertificate> {
+pub fn sealed_certificate(head: &mut Head) -> Option<&mut FenceCertificate> {
     let (Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Checkpoint(checkpoint), .. })
         | Head::End { basis: RootBasis::Checkpoint(checkpoint), .. }) = head
     else {
@@ -556,16 +555,14 @@ fn sealed_certificate(head: &mut Head) -> Option<&mut FenceCertificate> {
     }
 }
 
-#[cfg(test)]
-fn forged_signature(mut head: Head) -> Head {
+pub fn forged_signature(mut head: Head) -> Head {
     if let Some(certificate) = sealed_certificate(&mut head) {
         certificate.replies[0].signature.signature[0] ^= 1;
     }
     head
 }
 
-#[cfg(test)]
-fn forged_minority(mut head: Head) -> Head {
+pub fn forged_minority(mut head: Head) -> Head {
     if let Some(certificate) = sealed_certificate(&mut head) {
         certificate.replies.truncate(1);
     }
@@ -617,8 +614,8 @@ impl Node {
         let name = DatabaseName::parse(name)?;
         let created = Created {
             window,
-            class: DatabaseClass::Ordinary,
-            census: CensusRegister::default(),
+            class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
             source: None,
             claim: IdClaim::First,
         };
@@ -763,8 +760,7 @@ pub async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Hea
     }
 }
 
-#[cfg(test)]
-async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
+pub async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
     let node = NodeId::new(name);
     let record = MemberRecord {
         node: node.clone(),
@@ -786,8 +782,7 @@ async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest
     records.members().create(&key, &record).await.expect("advertise");
 }
 
-#[cfg(test)]
-fn wall_millis() -> i64 {
+pub fn wall_millis() -> i64 {
     rtdb_effects::WallClock::now(&rtdb_effects::system::SystemEffects::new()).as_millis().max(0)
 }
 

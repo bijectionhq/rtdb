@@ -773,7 +773,10 @@ impl Node {
         let existing = reg.read(&key).await?;
         let (position, mut set) = match existing.as_ref() {
             Some(tagged) => (
-                ReportPosition::sealed(tagged.value.position.head_version, tagged.value.position.lsn.saturating_add(1)),
+                ReportPosition::sealed(
+                    tagged.value.position.head_version,
+                    tagged.value.position.sealed_lsn().unwrap_or(0).saturating_add(1),
+                ),
                 tagged.value.set.clone(),
             ),
             None => (ReportPosition::sealed(1, 1), DueSet::empty()),
@@ -819,7 +822,7 @@ impl Node {
                 let updated = DueReportRecord {
                     position: ReportPosition::sealed(
                         tagged.value.position.head_version,
-                        tagged.value.position.lsn.saturating_add(1),
+                        tagged.value.position.sealed_lsn().unwrap_or(0).saturating_add(1),
                     ),
                     set: remaining.clone(),
                 };
@@ -865,8 +868,8 @@ impl Node {
         let db_name = DatabaseName::parse(name)?;
         let created = Created {
             window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
-            class: DatabaseClass::Ordinary,
-            census: CensusRegister::default(),
+            class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
             source: None,
             claim: IdClaim::First,
         };

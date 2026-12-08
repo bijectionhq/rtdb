@@ -1640,7 +1640,7 @@ async fn a_fork_rolls_its_parent_in_place_and_the_parent_keeps_its_writer() {
     assert_ne!(segment, s1, "the fork rolled the parent off S1");
     let after = node.seats().held(parent).expect("the parent is still written here");
     assert!(Arc::ptr_eq(&before, &after), "the same writer before and after the fork");
-    assert!(!after.writer().withdrawn());
+    assert!(matches!(after.status(), rtdb_cell::database_handle::AttachmentHealth::Writing { .. }));
     assert_eq!(node.serving_scope(parent).await.unwrap().r#ref.writer_epoch, opened, "no wake installed another writer");
     node.put(parent, &[(2, "after the fork")]).await.unwrap();
     assert_eq!(written(&node, parent).await, BTreeMap::from([(1, "one".to_owned()), (2, "after the fork".to_owned())]));
@@ -1991,7 +1991,7 @@ async fn seal_terminal(
         .seats()
         .cut_seal_for(db, Lsn(expected.position))
         .await?
-        .and_then(|seal| seal.bytes().ok());
+        .and_then(|seal| seal.bytes());
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: successor.0,

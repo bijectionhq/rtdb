@@ -379,7 +379,7 @@ mod tests {
     #[async_trait]
     impl ResolveAttempt for AnchoredAt {
         async fn resolve(&mut self) -> Result<ClaimedWrite> {
-            Ok(ClaimedWrite { ops: ResolvedEffects::from(Vec::new()).anchored_at(self.0), claim: Claim::from_bytes(vec![1]) })
+            Ok(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(self.0), claim: Claim::from_bytes(vec![1]) })
         }
     }
 
@@ -401,7 +401,7 @@ mod tests {
         assert_eq!(writer.0.lock().unwrap().anchors.last(), Some(&AT), "the decided key's receipt lives at its attempt's anchor");
 
         let before = writer.0.lock().unwrap().anchors.len();
-        let read = FirstAttempt::Unread(ClaimedWrite { ops: ResolvedEffects::from(Vec::new()).anchored_at(AT), claim: Claim::from_bytes(vec![1]) });
+        let read = FirstAttempt::Unread(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(AT), claim: Claim::from_bytes(vec![1]) });
         complete_write(&writer, &retry, [9; 32], read, &mut AnchoredAt(AT), &memory, &CancellationToken::new()).await.unwrap();
         assert_eq!(writer.0.lock().unwrap().anchors[before], AT, "a first resolution's anchor is where its receipt is looked up first");
     }
@@ -414,7 +414,7 @@ mod tests {
     impl ResolveAttempt for Resolutions {
         async fn resolve(&mut self) -> Result<ClaimedWrite> {
             self.0 += 1;
-            Ok(ClaimedWrite { ops: Vec::new().into(), claim: Claim::from_bytes(vec![1]) })
+            Ok(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]) })
         }
     }
 
@@ -472,7 +472,7 @@ mod tests {
         writer.0.lock().unwrap().decisions = [Outcome::Otherwise { failed: vec![0] }].into();
         let before = conflicts::interactive();
         let mut resolutions = Resolutions::default();
-        let read = FirstAttempt::Read(ClaimedWrite { ops: Vec::new().into(), claim: Claim::from_bytes(vec![1]) });
+        let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]) });
         let retry = RetryKey::minted(Some("alice"));
         let refused = decide(&writer, &retry, [9; 32], read, &mut resolutions, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code, "rtdb.session/serialization-failure");

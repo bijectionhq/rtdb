@@ -242,19 +242,19 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
         "SELECT title FROM notes",
         &catalog,
         &Default::default(),
-        &driver.memory,
+        &cell.memory,
     )
     .unwrap();
     let context = QueryContext::new(
         catalog,
-        Arc::clone(&driver.memory),
+        Arc::clone(&cell.memory),
         Timestamp(11),
         "UTC",
         QueryOptions::default(),
         &cancel,
     )
     .unwrap();
-    let mut cursor = PreparedQuery::from_prepared(prepared, &driver.memory)
+    let mut cursor = PreparedQuery::from_prepared(prepared, &cell.memory)
         .unwrap()
         .execute(context, Vec::new())
         .await
@@ -540,13 +540,13 @@ fn single(key: u8, op: Op) -> Transact {
 
 /// The read `reply` admits at `at`, whose statements each open the tables they scan.
 async fn admit_from(writer: &Attachment, reply: Arc<CapturedHead>, at: ReadSelector) -> Result<HeldRead> {
-    rtdb_cell::database_handle::read_capture::admit(&reply, &writer.storage, at).await.map(HeldRead::from)
+    rtdb_cell::database_handle::read_capture::admit(&reply, writer.files(), at).await.map(HeldRead::from)
 }
 
 /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
 async fn both_heads(writer: &Attachment, at: ReadSelector) -> [Arc<CapturedHead>; 2] {
-    let mirrored = writer.handle.mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
-    [Arc::new(mirrored), writer.handle.coalesced_head().await.unwrap()]
+    let mirrored = writer.handle().mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
+    [Arc::new(mirrored), writer.handle().coalesced_head().await.unwrap()]
 }
 
 #[tokio::test]
@@ -556,7 +556,7 @@ async fn a_quiet_writer_serves_exact_and_at_least_reads_from_its_mirrored_head_a
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
     let ahead = Basis::new(first.basis.database_id(), first.basis.position() + 1);
     for at in [ReadSelector::latest(), ReadSelector::linearizable(), ReadSelector::as_of(first.system_time), ReadSelector::exact(ahead), ReadSelector::at_least(ahead)] {
-        assert!(writer.handle.mirrored_head(at).await.unwrap().is_none(), "{at:?}");
+        assert!(writer.handle().mirrored_head(at).await.unwrap().is_none(), "{at:?}");
     }
     let [mirrored, confirmed] = both_heads(&writer, ReadSelector::at_least(first.basis)).await;
     assert_eq!(mirrored.cut(), confirmed.cut());
@@ -615,7 +615,7 @@ fn erase_note(key: u8, id: i64) -> Transact {
 }
 
 async fn notes_tainted(writer: &Attachment) -> bool {
-    writer.handle.coalesced_head().await.unwrap();
+    writer.handle().coalesced_head().await.unwrap();
     let reply = writer.maintenance().applied_head().await.unwrap();
     reply.catalog().tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
 }
@@ -680,9 +680,9 @@ async fn a_read_before_an_erase_reads_the_row_absent_before_its_rewrite() {
 #[tokio::test]
 async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_holds_the_row() {
     let (_cell, _, writer, written, _) = erased_in_a_flushed_file().await;
-    let head = writer.handle.coalesced_head().await.unwrap();
+    let head = writer.handle().coalesced_head().await.unwrap();
     let notes = [TableRef::new("public", "notes")];
-    let below = rtdb_cell::database_handle::read_capture::exact(&head, &writer.storage, written).await.unwrap();
+    let below = rtdb_cell::database_handle::read_capture::exact(&head, writer.files(), written).await.unwrap();
     head.read(below, &notes).await.unwrap();
     let unread = fixtures::lineage::without_lineage_erasures(writer.maintenance().applied_head().await.unwrap());
     assert_eq!(unread.read(below, &notes).await.unwrap_err().code, "rtdb/erased-since-basis");
@@ -805,10 +805,10 @@ async fn a_fork_childs_read_from_before_its_parents_erase_reads_the_row_absent()
     let own = child.write().transact(note(3, 3, "own").into(), &cancellation).await.unwrap().basis;
 
     clock.store(30, Ordering::Relaxed);
-    parent.handle.transact(erase_note(4, 1).into()).await.unwrap();
+    parent.handle().transact(erase_note(4, 1).into()).await.unwrap();
     cell.past_lease();
     child.write().transact(note(5, 4, "later").into(), &cancellation).await.unwrap();
-    child.handle.coalesced_head().await.unwrap();
+    child.handle().coalesced_head().await.unwrap();
     for reply in both_heads(&child, ReadSelector::exact(own)).await {
         let view = admit_from(&child, reply, ReadSelector::exact(own)).await.unwrap();
         let mut read = titles(view, &cell).await;
@@ -840,7 +840,7 @@ async fn a_fork_childs_change_page_shows_no_image_of_a_row_its_parent_erased_aft
     assert!(imaged_titles(&child).await.unwrap().contains(&pii), "the child's own row before the erase");
 
     clock.store(30, Ordering::Relaxed);
-    parent.handle.transact(erase_note(3, 1).into()).await.unwrap();
+    parent.handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     let titles = imaged_titles(&child).await.unwrap();
     assert!(!titles.contains(&pii), "{titles:?}");
@@ -858,17 +858,17 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
     let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
     clock.store(20, Ordering::Relaxed);
     let written = child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap().basis;
-    let mirrored = child.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
+    let mirrored = child.handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
     let view = admit_from(&child, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
     assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
     clock.store(30, Ordering::Relaxed);
-    parent.handle.transact(erase_note(3, 1).into()).await.unwrap();
+    parent.handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
-    assert!(child.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
+    assert!(child.handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
     let view = child.query().admit(ReadSelector::exact(written), Timestamp(30), &cancellation).await.unwrap();
     assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
-    let mirrored = child.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
+    let mirrored = child.handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
     let view = admit_from(&child, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
     assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 }
@@ -1007,7 +1007,7 @@ async fn both_heads_give_a_scoped_read_the_same_label_filter() {
 
     let mut columns = Vec::new();
     for reply in both_heads(&writer, ReadSelector::exact(raw.basis)).await {
-        let (view, basis) = scope.query(&reply, &writer.storage, &writer.memory, ReadSelector::latest(), Timestamp(11)).await.unwrap();
+        let (view, basis) = scope.query(&reply, writer.files(), &cell.memory, ReadSelector::latest(), Timestamp(11)).await.unwrap();
         assert_eq!(basis, raw.basis);
         assert_eq!(view.reader_scope, rtdb_query_scan::ReaderScope::scoped(scope.labels.clone()));
         let unloaded = view.read.into_admitted().unloaded(Arc::clone(&cell.buffers)).unwrap();
@@ -1036,7 +1036,7 @@ async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_log_run
         successor.transact(note(key, i64::from(key), "later")).await.unwrap();
     }
 
-    let mirrored = writer.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("row writes leave the mirror serving");
+    let mirrored = writer.handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("row writes leave the mirror serving");
     assert!(mirrored.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
     let view = admit_from(&writer, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
     assert_eq!(view.cut().basis, written);
@@ -1054,7 +1054,7 @@ async fn an_old_exact_cut_is_served_from_the_mirror_past_flushes_and_a_history_w
     }
 
     let at = ReadSelector::exact(written);
-    let reply = writer.handle.mirrored_head(at).await.unwrap().expect("floor raises past the mirror leave it serving");
+    let reply = writer.handle().mirrored_head(at).await.unwrap().expect("floor raises past the mirror leave it serving");
     assert!(reply.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
     let view = admit_from(&writer, Arc::new(reply), at).await.unwrap();
     assert_eq!(view.cut().basis, written);
@@ -1071,7 +1071,7 @@ async fn an_exact_cut_the_mirror_still_covers_is_served_from_it_however_far_the_
     writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
 
     let at = ReadSelector::exact(first.basis);
-    let reply = writer.handle.mirrored_head(at).await.unwrap().expect("a quiet writer's mirror serves");
+    let reply = writer.handle().mirrored_head(at).await.unwrap().expect("a quiet writer's mirror serves");
     let view = admit_from(&writer, Arc::new(reply), at).await.unwrap();
     assert_eq!(view.cut().basis, first.basis);
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -1084,7 +1084,7 @@ async fn an_exact_read_at_an_old_cut_takes_the_confirmed_path_past_an_erase_and_
     successor.transact(erase_note(2, 1)).await.unwrap();
     successor.transact(note(3, 3, "later")).await.unwrap();
 
-    assert!(writer.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none());
+    assert!(writer.handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none());
     let view = writer.query().admit(ReadSelector::exact(written), Timestamp(10), &CancellationToken::new()).await.unwrap();
     assert_eq!(view.cut().basis, written);
     assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
