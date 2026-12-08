@@ -14,8 +14,7 @@ use rtdb_format::{
 };
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex};
 use rtdb_query::{
-    DamageCause, Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome,
-    SideIndexPlugin,
+    Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin,
 };
 use rtdb_query_scan::CandidateIids;
 use rtdb_value::{
@@ -303,14 +302,6 @@ fn extract_ordered_predicate(
     }
 }
 
-fn classify_storage_error(error: Anomaly) -> std::result::Result<Decline, Anomaly> {
-    match error.kind {
-        rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject) => Ok(Decline::Damaged(DamageCause::Missing)),
-        rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject) => Ok(Decline::Damaged(DamageCause::Corrupt)),
-        _ => Err(error),
-    }
-}
-
 fn key_range_for_predicate(op: ClaimOp, atom: &Atom) -> std::ops::Range<Vec<u8>> {
     let encoded = KeyCodec::prefix_bound(&[atom.borrowed()]);
     let succ = KeyCodec::prefix_successor(&encoded);
@@ -365,11 +356,11 @@ impl IndexReader for OrderedReader {
             }) else {
                 return Ok(ReadOutcome::Decline(Decline::NotCovered));
             };
+            let object = trie.artefact_key(&table_entry.slug, record)?;
             let receipt = match OrderedReceipt::decode(record.stats()) {
                 Ok(receipt) if receipt.spec_digest == expected_digest => receipt,
-                _ => return Ok(ReadOutcome::Decline(Decline::Damaged(DamageCause::Corrupt))),
+                _ => return Ok(ReadOutcome::Decline(Decline::corrupt(&object))),
             };
-            let object = trie.artefact_key(&table_entry.slug, record)?;
             owners.push((object, receipt));
         }
 
@@ -417,7 +408,7 @@ impl IndexReader for OrderedReader {
             let Some(root) = &receipt.root else {
                 continue;
             };
-            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object, DECODED_PAGE_KIND);
+            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone(), DECODED_PAGE_KIND);
             let entries = match scan_ordered_section(
                 &pages,
                 root,
@@ -429,7 +420,7 @@ impl IndexReader for OrderedReader {
             .await
             {
                 Ok(entries) => entries,
-                Err(error) => return Ok(ReadOutcome::Decline(classify_storage_error(error)?)),
+                Err(error) => return Ok(ReadOutcome::Decline(Decline::of_read_error(&object, error)?)),
             };
             for entry in entries {
                 if !entry.meets_bounds(partition.bounds) {

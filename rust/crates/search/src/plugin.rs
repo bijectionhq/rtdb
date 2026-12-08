@@ -7,7 +7,7 @@ use rtdb_format::{
     event::PutText,
 };
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
-use rtdb_query::{DamageCause, Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin};
+use rtdb_query::{Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
 use rtdb_text::Analyzer;
 use crate::Query;
@@ -514,14 +514,6 @@ fn find_search_predicate<'a>(
     }
 }
 
-fn classify_storage_error(error: Anomaly) -> std::result::Result<Decline, Anomaly> {
-    match error.kind {
-        rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject) => Ok(Decline::Damaged(DamageCause::Missing)),
-        rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject) => Ok(Decline::Damaged(DamageCause::Corrupt)),
-        _ => Err(error),
-    }
-}
-
 pub struct SearchReader;
 
 #[async_trait]
@@ -602,11 +594,11 @@ impl IndexReader for SearchReader {
             }) else {
                 return Ok(ReadOutcome::Decline(Decline::NotCovered));
             };
+            let object = trie.artefact_key(&table_entry.slug, record)?;
             let receipt = match crate::file::SearchReceipt::decode(record.stats()) {
                 Ok(receipt) if receipt.spec_digest == expected_digest => receipt,
-                _ => return Ok(ReadOutcome::Decline(Decline::Damaged(DamageCause::Corrupt))),
+                _ => return Ok(ReadOutcome::Decline(Decline::corrupt(&object))),
             };
-            let object = trie.artefact_key(&table_entry.slug, record)?;
             owners.push((object, receipt));
         }
 
@@ -640,7 +632,7 @@ impl IndexReader for SearchReader {
                         missing_term = true;
                         break;
                     }
-                    Err(error) => return Ok(ReadOutcome::Decline(classify_storage_error(error)?)),
+                    Err(error) => return Ok(ReadOutcome::Decline(Decline::of_read_error(&object, error)?)),
                 }
             }
             if ordered_scorer.is_none() && missing_term {
@@ -668,7 +660,7 @@ impl IndexReader for SearchReader {
                 {
                     Ok(Some((_, postings))) => loaded_terms.push((term_idx, postings)),
                     Ok(None) => {}
-                    Err(error) => return Ok(ReadOutcome::Decline(classify_storage_error(error)?)),
+                    Err(error) => return Ok(ReadOutcome::Decline(Decline::of_read_error(&object, error)?)),
                 }
             }
 

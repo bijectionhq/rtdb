@@ -5582,6 +5582,11 @@ class ShellTests(unittest.TestCase):
             "ordered-packs", "each ordered receipt must verify its specification digest before scanning",
             guard, ("Ok(receipt) => receipt,",),
         )
+        corrupt = "_ => return Ok(ReadOutcome::Decline(Decline::corrupt(&object))),"
+        self.check_rejected_replacements(
+            "ordered-packs", "each ordered receipt must verify its specification digest before scanning",
+            corrupt, ("_ => return Ok(ReadOutcome::Decline(Decline::NotCovered)),",),
+        )
 
     def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
         guard = "if self.needs_reseal(db) {\n"

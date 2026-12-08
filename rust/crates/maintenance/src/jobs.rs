@@ -70,7 +70,8 @@ pub enum JobKind {
     Compaction { table: TableRef, output: String },
     /// The derived record of kind `kind` over the tries `tries` of `table`: of the declaration at `generation`, or of
     /// the intrinsic kind where `None` (K-20, K-23r).
-    Artefact { table: TableRef, kind: String, generation: Option<u64>, tries: Vec<String> },
+    /// `repair` rebuilds the owner's covering record, whose artefact a reader reported damaged (K-18).
+    Artefact { table: TableRef, kind: String, generation: Option<u64>, tries: Vec<String>, repair: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +94,7 @@ impl JobRequest {
     pub fn derived(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &DerivedJob) -> Self {
         Self { database_id, root, ledger, job: JobKind::Artefact {
             table: job.table.clone(), kind: job.kind.to_string(), generation: generation(job.origin),
-            tries: job.tries.iter().map(ToString::to_string).collect(),
+            tries: job.tries.iter().map(ToString::to_string).collect(), repair: job.repair.is_some(),
         } }
     }
 
@@ -118,8 +119,9 @@ fn generation(origin: DerivedOrigin) -> Option<u64> {
 impl JobKind {
     /// Whether `job` is the derived job this names.
     pub fn names_derived(&self, job: &DerivedJob) -> bool {
-        matches!(self, Self::Artefact { table, kind, generation: named, tries }
+        matches!(self, Self::Artefact { table, kind, generation: named, tries, repair }
             if *table == job.table && *kind == job.kind.as_str() && *named == generation(job.origin)
+                && *repair == job.repair.is_some()
                 && job.tries.iter().map(ToString::to_string).eq(tries.iter().cloned()))
     }
 }

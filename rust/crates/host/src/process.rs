@@ -59,12 +59,13 @@ pub const KEY_RETIREMENT_ROLE: &str = "rtdb.host/key-retirement-role";
 pub fn domain_storage(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
+    repairs: Arc<rtdb_fold_persisted::derived::DerivedRepairs>,
 ) -> Result<DomainStorage> {
     let StorageMedia { domain, objects, keys, keyrings } = media;
     let Keys::Retiring(retirement) = keys else {
         return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A process over a storage domain disposes of its key series and needs the key retirement"));
     };
-    let (units, registers, object_retirement, options) = open_domain_parts(configuration, objects, keyrings, memory, cache, effects, true)?;
+    let (units, registers, object_retirement, options) = open_domain_parts(configuration, objects, keyrings, memory, cache, effects, true, repairs)?;
     let keys = Arc::clone(retirement.service());
     DomainStorage::from_units(domain, units, registers, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement, object_retirement))))
 }
@@ -79,10 +80,13 @@ pub(crate) fn worker_domain_storage(
     let Keys::Shared(keys) = keys else {
         return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A worker never disposes of key series and takes only a shared key service"));
     };
-    let (units, registers, _object_retirement, options) = open_domain_parts(configuration, objects, keyrings, memory, cache, effects, false)?;
+    // A worker serves no reads, so nothing posts to its repair mailbox; a repair reaches it on the job request.
+    let (units, registers, _object_retirement, options) =
+        open_domain_parts(configuration, objects, keyrings, memory, cache, effects, false, Arc::default())?;
     DomainStorage::from_units(domain, units, registers, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::without_retirement())))
 }
 
+#[expect(clippy::too_many_arguments, reason = "the domain's media, keys, caches and repair mailbox are each the caller's")]
 fn open_domain_parts(
     configuration: &NodeConfiguration,
     objects: OpenedObjects,
@@ -91,6 +95,7 @@ fn open_domain_parts(
     cache: Option<&Arc<DiskCache>>,
     effects: &rtdb_effects::Effects,
     expects_retirement: bool,
+    repairs: Arc<rtdb_fold_persisted::derived::DerivedRepairs>,
 ) -> Result<(
     rtdb_unit_store::unit_store::UnitStore,
     Arc<dyn rtdb_store::ObjectStore>,
@@ -134,7 +139,7 @@ fn open_domain_parts(
         wall: Arc::clone(effects.wall()),
         memory: memory.scope(),
         disposal_pace: settings.collection_interval,
-        derived_kinds: crate::node_assembly::default_derived_kinds()?,
+        derived_kinds: crate::node_assembly::default_derived_kinds(repairs)?,
         read_cache: cache.cloned(),
         plaintext_tier,
         lineage_secrets,
@@ -326,7 +331,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let opened = async {
         let own_log = settings.logs.pools.of(&pool)?;
         let DomainMedia { storage, due_keys, credentials: _ } = domain;
-        let storage = domain_storage(&storage_configuration, storage, &settings.memory, server.disk_cache(), &effects)?;
+        let storage = domain_storage(
+            &storage_configuration, storage, &settings.memory, server.disk_cache(), &effects, Arc::clone(server.derived_repairs()),
+        )?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.registers.shared().clone(), pool.clone());

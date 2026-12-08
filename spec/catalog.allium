@@ -73,6 +73,12 @@ entity TrieCatalog {
     }
 }
 
+entity DerivedRepairs {
+    -- Artefacts a side-index reader declined as damaged (missing or corrupt object) that no rebuild has been planned for.
+    -- Keyed by artefact: the object of one build, which two databases share only through a record their fork inherited.
+    pending: Set<Bytes>
+}
+
 ---- Rules
 
 rule InsertL0Trie {
@@ -148,6 +154,31 @@ rule RetireSupersededArtefacts {
 
     ensures:
         cat.artefacts[index].state = retired
+}
+
+rule PostDamagedArtefact {
+    -- Pass K K-18: a reader declines a partition as damaged naming the artefact it could not read;
+    -- the one host decline policy counts the decline, records an incident and posts the artefact for repair.
+    when: SideIndexDeclinedDamaged(repairs, artefact)
+
+    ensures:
+        repairs.pending = repairs.pending.add(artefact)
+}
+
+rule PlanRepairOfDamagedArtefact {
+    -- Pass K K-20: a database's derived builds plan a rebuild of each live owner whose covering record names a pending artefact,
+    -- ahead of that kind's ordinary jobs, and settle the repair once it is planned.
+    -- The rebuild replaces the record under a fresh build; one that fails leaves the object damaged, and the next read posts it again.
+    when: DerivedRepairPlanned(repairs, cat, index, artefact)
+    requires: repairs.pending.contains(artefact)
+        and index >= 0 and index < cat.artefacts.length
+        and cat.artefacts[index].state == published
+        and cat.tries.contains(cat.artefacts[index].trie)
+        and cat.tries[cat.artefacts[index].trie].state == live
+        and cat.tries[cat.artefacts[index].trie].owner_view == cat.artefacts[index].owner_view
+
+    ensures:
+        repairs.pending = repairs.pending.remove(artefact)
 }
 
 rule ReadmitMergedShardTries {

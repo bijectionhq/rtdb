@@ -12,7 +12,7 @@ mod publication;
 pub mod rewrite;
 
 pub use derived_lane::{
-    DerivedJob, DerivedLane, DerivedLaneHandle, RepairCause, RepairRequest, build_derived_job, plan_derived_jobs, uncovered_records,
+    DerivedJob, DerivedLane, DerivedLaneHandle, build_derived_job, plan_derived_jobs, uncovered_records,
 };
 pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDriver, CycleHandle, CycleWorker};
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};

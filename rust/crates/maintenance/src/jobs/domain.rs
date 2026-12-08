@@ -256,13 +256,18 @@ impl DomainJobs {
     }
 
     /// The derived builds `root` of `db_id` offers, planned as its derived lane plans them, as requests a worker can
-    /// build.
+    /// build. A covered owner whose artefact a reader reported damaged is offered as a repair, and the report is
+    /// settled once offered; a repair that fails leaves the artefact damaged, so the next read reports it again.
     pub async fn artefact_requests(&self, db_id: Uuid, root: JobRoot, _cancellation: &CancellationToken) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(Vec::new()); };
-        let jobs = plan_derived_jobs(&value, &self.derived_builders(), &std::collections::BTreeSet::new(), &mut 0);
+        let repairs = self.options.derived_kinds.repairs();
+        let jobs = plan_derived_jobs(&value, &self.derived_builders(), &|artefact| repairs.is_pending(artefact), &mut 0);
+        for artefact in jobs.iter().filter_map(|job| job.repair.as_ref()) {
+            repairs.settle(artefact);
+        }
         Ok(jobs.iter().map(|job| JobRequest::derived(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
 
@@ -289,13 +294,14 @@ impl DomainJobs {
     async fn build_artefact(
         &self, db_id: Uuid, root: JobRoot, job: &JobKind, store: &Arc<dyn ObjectStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
-        let JobKind::Artefact { kind, .. } = job else { return Ok(None); };
+        let JobKind::Artefact { kind, repair, .. } = job else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(None); };
         let builders = self.derived_builders();
         let Some(builder) = builders.iter().find(|(id, _)| id.as_str() == kind).map(|(_, builder)| Arc::clone(builder)) else {
             return Err(unregistered(kind));
         };
-        let Some(derived) = plan_derived_jobs(&value, &builders, &std::collections::BTreeSet::new(), &mut 0)
+        // A repair names a covered owner; the worker plans every covered owner as one and takes the named job.
+        let Some(derived) = plan_derived_jobs(&value, &builders, &|_| *repair, &mut 0)
             .into_iter().find(|offered| job.names_derived(offered)) else {
             return Ok(None);
         };

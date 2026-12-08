@@ -247,8 +247,18 @@ impl CatalogTrie {
         origin: rtdb_format::derived::DerivedOrigin,
         format: rtdb_format::derived::FormatGeneration,
     ) -> bool {
+        self.covering_derived(kind, origin, format).is_some()
+    }
+
+    /// The derived record covering `(kind, origin, format)` over this trie's current resolved view, if it holds one.
+    pub fn covering_derived(
+        &self,
+        kind: rtdb_format::derived::KindId,
+        origin: rtdb_format::derived::DerivedOrigin,
+        format: rtdb_format::derived::FormatGeneration,
+    ) -> Option<&log_pb::ArtefactRecord> {
         let resolved = self.owner_view();
-        self.artefacts.iter().any(|record| {
+        self.artefacts.iter().find(|record| {
             record.kind() == kind.as_str()
                 && record.typed_format_generation() == Some(format)
                 && record.typed_owner_view() == resolved

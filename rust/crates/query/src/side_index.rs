@@ -7,8 +7,12 @@ use async_trait::async_trait;
 use futures::stream::BoxStream;
 use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_blob::key::ObjectKey;
 use rtdb_fold_persisted::{
-    derived::{DerivedBuilder, KindDescriptor, entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR},
+    derived::{
+        Damage, DamageCause, DerivedBuilder, DerivedRepairs, KindDescriptor, RepairRequest,
+        entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR,
+    },
     read::partition_share::PartitionShare,
     snapshot::Snapshot,
 };
@@ -18,7 +22,7 @@ use rtdb_plan::{AccessClaim, BoundParameters, ClaimProvider};
 use rtdb_query_scan::CandidateIids;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::{Anomaly, FaultKind, Kind, NotFoundKind, Result},
     id::{Iid, TableRef},
     order::OrderBound,
     time::TemporalBounds,
@@ -28,37 +32,38 @@ use tokio_util::sync::CancellationToken;
 /// Metric name for the single host counter tracking every side-index partition decline (`{kind, reason}`, K-18).
 pub const SIDE_INDEX_DECLINE_METRIC: &str = "side_index_decline";
 
-/// Why a side-index object was found damaged during a read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DamageCause {
-    Missing,
-    Corrupt,
-}
-
-impl DamageCause {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Missing => "missing",
-            Self::Corrupt => "corrupt",
-        }
-    }
-}
-
 /// Closed host decline vocabulary: every other failure propagates as `Err` and fails the query.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// A damaged decline names the artefact the reader could not use, so the policy can post its repair.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Decline {
     NotCovered,
     OverBudget,
-    Damaged(DamageCause),
+    Damaged(Damage),
 }
 
 impl Decline {
-    pub const fn reason_label(self) -> &'static str {
+    /// The decline for `artefact` when reading it failed with `error`: `Damaged` for a missing or corrupt object,
+    /// `Err` for every other fault (K-17).
+    pub fn of_read_error(artefact: &ObjectKey, error: Anomaly) -> Result<Self> {
+        let cause = match error.kind {
+            Kind::NotFound(NotFoundKind::MissingObject) => DamageCause::Missing,
+            Kind::Fault(FaultKind::CorruptObject) => DamageCause::Corrupt,
+            _ => return Err(error),
+        };
+        Ok(Self::Damaged(Damage { artefact: artefact.clone(), cause }))
+    }
+
+    /// The decline for a covering record whose receipt does not decode or does not match its declaration.
+    pub fn corrupt(artefact: &ObjectKey) -> Self {
+        Self::Damaged(Damage { artefact: artefact.clone(), cause: DamageCause::Corrupt })
+    }
+
+    pub const fn reason_label(&self) -> &'static str {
         match self {
             Self::NotCovered => "not_covered",
             Self::OverBudget => "over_budget",
-            Self::Damaged(DamageCause::Missing) => "damaged_missing",
-            Self::Damaged(DamageCause::Corrupt) => "damaged_corrupt",
+            Self::Damaged(Damage { cause: DamageCause::Missing, .. }) => "damaged_missing",
+            Self::Damaged(Damage { cause: DamageCause::Corrupt, .. }) => "damaged_corrupt",
         }
     }
 }
@@ -90,20 +95,6 @@ pub enum PartitionRoute {
     Exact(Decline),
 }
 
-/// Repair notice emitted by [`DeclinePolicy`] to the database's `DerivedLane` on `Decline::Damaged(_)`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RepairNotice {
-    pub database: String,
-    pub kind: KindId,
-    pub table: TableRef,
-    pub cause: DamageCause,
-}
-
-/// Passive host sink bridging [`DeclinePolicy`] damage notices to the database's `DerivedLane`.
-pub trait RepairNotifier: Send + Sync {
-    fn notify_repair(&self, notice: RepairNotice);
-}
-
 /// Thread-safe per-`(kind, reason)` counters backing `side_index_decline{kind, reason}` (K-18).
 #[derive(Default)]
 pub struct DeclineCounts {
@@ -111,7 +102,7 @@ pub struct DeclineCounts {
 }
 
 impl DeclineCounts {
-    pub fn record(&self, kind: &KindId, decline: Decline) -> u64 {
+    pub fn record(&self, kind: &KindId, decline: &Decline) -> u64 {
         let counter = Arc::clone(
             self.counts
                 .lock()
@@ -121,7 +112,7 @@ impl DeclineCounts {
         counter.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    pub fn get(&self, kind: &KindId, decline: Decline) -> u64 {
+    pub fn get(&self, kind: &KindId, decline: &Decline) -> u64 {
         self.counts
             .lock()
             .get(&(kind.clone(), decline.reason_label()))
@@ -133,26 +124,31 @@ impl DeclineCounts {
 ///
 /// Maps each partition's [`IndexReader::read`] outcome independently to [`PartitionRoute::Indexed`]
 /// or [`PartitionRoute::Exact`]; counts every decline on `side_index_decline{kind, reason}`; records
-/// an incident and dispatches a repair to the database's lane on [`Decline::Damaged`]; propagates
-/// every `Err` to fail the query.
+/// an incident and posts a [`RepairRequest`] to the derived builds' [`DerivedRepairs`] mailbox on
+/// [`Decline::Damaged`]; propagates every `Err` to fail the query.
 #[derive(Default)]
 pub struct DeclinePolicy {
     counts: Arc<DeclineCounts>,
     incidents: Option<Arc<dyn IncidentSink>>,
-    repairs: Option<Arc<dyn RepairNotifier>>,
+    repairs: Arc<DerivedRepairs>,
 }
 
 impl DeclinePolicy {
     pub fn new(
         counts: Arc<DeclineCounts>,
         incidents: Option<Arc<dyn IncidentSink>>,
-        repairs: Option<Arc<dyn RepairNotifier>>,
+        repairs: Arc<DerivedRepairs>,
     ) -> Self {
         Self { counts, incidents, repairs }
     }
 
     pub fn counts(&self) -> &Arc<DeclineCounts> {
         &self.counts
+    }
+
+    /// The mailbox this policy posts damaged artefacts to; assembly hands the same one to the derived builds.
+    pub fn repairs(&self) -> &Arc<DerivedRepairs> {
+        &self.repairs
     }
 
     pub fn decide(
@@ -165,7 +161,7 @@ impl DeclinePolicy {
         match outcome? {
             ReadOutcome::Answer(answer) => Ok(PartitionRoute::Indexed(answer)),
             ReadOutcome::Decline(decline) => {
-                let total = self.counts.record(kind, decline);
+                let total = self.counts.record(kind, &decline);
                 tracing::debug!(
                     metric = SIDE_INDEX_DECLINE_METRIC,
                     database,
@@ -174,25 +170,27 @@ impl DeclinePolicy {
                     total,
                     "Side index declined partition read; taking exact route for this partition"
                 );
-                if let Decline::Damaged(cause) = decline {
+                if let Decline::Damaged(damage) = &decline {
                     if let Some(incidents) = &self.incidents {
                         incidents.record(
                             Incident::new(
                                 "side_index_damaged",
                                 "rtdb.side-index/damaged",
-                                format!("Side index {kind} on {table} declined due to {} object", cause.as_str()),
+                                format!(
+                                    "Side index {kind} on {table} declined due to {} object {}",
+                                    damage.cause.as_str(),
+                                    damage.artefact,
+                                ),
                             )
                             .with_database(database),
                         );
                     }
-                    if let Some(repairs) = &self.repairs {
-                        repairs.notify_repair(RepairNotice {
-                            database: database.to_owned(),
-                            kind: kind.clone(),
-                            table: table.clone(),
-                            cause,
-                        });
-                    }
+                    self.repairs.post(RepairRequest {
+                        database: database.to_owned(),
+                        kind: kind.clone(),
+                        table: table.clone(),
+                        damage: damage.clone(),
+                    });
                 }
                 Ok(PartitionRoute::Exact(decline))
             }
@@ -430,18 +428,14 @@ mod tests {
         impl IncidentSink for RecordingIncidents {
             fn record(&self, incident: Incident) { self.0.lock().push(incident); }
         }
-        #[derive(Default)]
-        struct RecordingRepairs(Mutex<Vec<RepairNotice>>);
-        impl RepairNotifier for RecordingRepairs {
-            fn notify_repair(&self, notice: RepairNotice) { self.0.lock().push(notice); }
-        }
 
         let counts = Arc::new(DeclineCounts::default());
         let incidents = Arc::new(RecordingIncidents::default());
-        let repairs = Arc::new(RecordingRepairs::default());
-        let policy = DeclinePolicy::new(Arc::clone(&counts), Some(incidents.clone()), Some(repairs.clone()));
+        let repairs = Arc::new(DerivedRepairs::default());
+        let policy = DeclinePolicy::new(Arc::clone(&counts), Some(incidents.clone()), Arc::clone(&repairs));
         let kind = KindId::literal("search");
         let table = TableRef::new("public", "docs");
+        let artefact = ObjectKey::new("tables/docs/artefacts/t1/search/d1/b1.17").unwrap();
 
         // Answering partition stays Indexed even when another partition declines.
         let candidates = CandidateIids::from_sorted(&[], &MemoryBudget::new(4096)).unwrap();
@@ -450,19 +444,29 @@ mod tests {
 
         let not_covered = policy.decide("xtdb", &kind, &table, Ok(ReadOutcome::Decline(Decline::NotCovered))).unwrap();
         assert!(matches!(not_covered, PartitionRoute::Exact(Decline::NotCovered)));
-        assert_eq!(counts.get(&kind, Decline::NotCovered), 1);
-        assert!(incidents.0.lock().is_empty() && repairs.0.lock().is_empty());
+        assert_eq!(counts.get(&kind, &Decline::NotCovered), 1);
+        assert!(incidents.0.lock().is_empty() && !repairs.is_pending(&artefact));
 
         let over_budget = policy.decide("xtdb", &kind, &table, Ok(ReadOutcome::Decline(Decline::OverBudget))).unwrap();
         assert!(matches!(over_budget, PartitionRoute::Exact(Decline::OverBudget)));
-        assert_eq!(counts.get(&kind, Decline::OverBudget), 1);
+        assert_eq!(counts.get(&kind, &Decline::OverBudget), 1);
 
-        let damaged = policy.decide("xtdb", &kind, &table, Ok(ReadOutcome::Decline(Decline::Damaged(DamageCause::Corrupt)))).unwrap();
-        assert!(matches!(damaged, PartitionRoute::Exact(Decline::Damaged(DamageCause::Corrupt))));
-        assert_eq!(counts.get(&kind, Decline::Damaged(DamageCause::Corrupt)), 1);
+        let corrupt = Decline::corrupt(&artefact);
+        let damaged = policy.decide("xtdb", &kind, &table, Ok(ReadOutcome::Decline(corrupt.clone()))).unwrap();
+        assert!(matches!(damaged, PartitionRoute::Exact(ref decline) if *decline == corrupt));
+        assert_eq!(counts.get(&kind, &corrupt), 1);
         assert_eq!(incidents.0.lock().len(), 1);
-        assert_eq!(repairs.0.lock().len(), 1);
-        assert_eq!(repairs.0.lock()[0].cause, DamageCause::Corrupt);
+        let posted = repairs.settle(&artefact).expect("damage posts a repair for the named artefact");
+        assert_eq!((posted.database.as_str(), posted.kind.clone(), posted.table.clone()), ("xtdb", kind.clone(), table.clone()));
+        assert_eq!(posted.damage.cause, DamageCause::Corrupt);
+
+        let missing = Decline::of_read_error(
+            &artefact,
+            Anomaly::fault("rtdb.store/missing", "gone").with_kind(Kind::NotFound(NotFoundKind::MissingObject)),
+        )
+        .unwrap();
+        assert_eq!(missing.reason_label(), "damaged_missing");
+        assert!(Decline::of_read_error(&artefact, Anomaly::fault("rtdb.io/failed", "boom")).is_err());
 
         // Non-decline faults always propagate to fail the query (K-17).
         let fault = policy.decide("xtdb", &kind, &table, Err(Anomaly::fault("rtdb.io/failed", "boom")));
@@ -473,6 +477,6 @@ mod tests {
         let registry = SideIndexes::empty().with_decline_policy(Arc::clone(&policy));
         let retained = registry.without_acceleration();
         retained.decline_policy().decide("xtdb", &kind, &table, Ok(ReadOutcome::Decline(Decline::NotCovered))).unwrap();
-        assert_eq!(counts.get(&kind, Decline::NotCovered), 2);
+        assert_eq!(counts.get(&kind, &Decline::NotCovered), 2);
     }
 }

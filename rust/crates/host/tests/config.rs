@@ -519,7 +519,7 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
         keyrings: rtdb_keys::memory::boot_clock_keyrings(),
     };
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
-    let refused = rtdb_host::process::domain_storage(&configuration, media, &memory, None, &rtdb_effects::system::effects()).err().unwrap();
+    let refused = rtdb_host::process::domain_storage(&configuration, media, &memory, None, &rtdb_effects::system::effects(), Default::default()).err().unwrap();
     assert_eq!(refused.code, rtdb_host::process::KEY_RETIREMENT_ROLE);
 }
 

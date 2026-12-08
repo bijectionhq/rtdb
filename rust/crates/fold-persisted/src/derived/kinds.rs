@@ -3,14 +3,17 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_format::derived::KindId;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{DerivedBuilder, entity_history::{DESCRIPTOR, EntityHistoryBuilder}};
+use super::{DerivedBuilder, DerivedRepairs, entity_history::{DESCRIPTOR, EntityHistoryBuilder}};
 
 /// The passive builder ports fixed when the host assembles a domain: one per registered side-index kind, and the
 /// intrinsic entity-history builder, which is in force for every table and cannot be registered (K-21, K-23r).
+/// It also carries the repair mailbox the host's decline policy posts to and the domain's derived builds drain
+/// (K-18, K-20); assembly hands the same mailbox to both.
 #[derive(Clone, Default)]
 pub struct DerivedKinds {
     plugins: Arc<BTreeMap<KindId, Arc<dyn DerivedBuilder>>>,
     intrinsic: EntityHistoryBuilder,
+    repairs: Arc<DerivedRepairs>,
 }
 
 impl DerivedKinds {
@@ -22,8 +25,16 @@ impl DerivedKinds {
                 return Err(Anomaly::incorrect("rtdb.node/invalid-options", format!("Derived kind {id} is registered twice")));
             }
         }
-        Ok(Self { plugins: Arc::new(by_kind), intrinsic: EntityHistoryBuilder })
+        Ok(Self { plugins: Arc::new(by_kind), intrinsic: EntityHistoryBuilder, repairs: Arc::default() })
     }
+
+    /// These kinds draining `repairs`, the mailbox the host's decline policy posts damaged artefacts to.
+    pub fn with_repairs(mut self, repairs: Arc<DerivedRepairs>) -> Self {
+        self.repairs = repairs;
+        self
+    }
+
+    pub fn repairs(&self) -> &Arc<DerivedRepairs> { &self.repairs }
 
     /// The registered plug-in builders, by kind; the intrinsic kind is not among them.
     pub fn plugins(&self) -> impl Iterator<Item = Arc<dyn DerivedBuilder>> + '_ {

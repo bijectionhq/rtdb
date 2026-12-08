@@ -26,9 +26,8 @@ mod join_statistics;
 mod query_cpu;
 
 pub use side_index::{
-    DamageCause, Decline, DeclineCounts, DeclinePolicy, IndexAnswer, IndexReader, OrderedEntry, OrderedStream,
-    PartitionReadContext, PartitionRoute, ReadOutcome, RepairNotice, RepairNotifier, SIDE_INDEX_DECLINE_METRIC,
-    SideIndexPlugin, SideIndexes,
+    Decline, DeclineCounts, DeclinePolicy, IndexAnswer, IndexReader, OrderedEntry, OrderedStream,
+    PartitionReadContext, PartitionRoute, ReadOutcome, SIDE_INDEX_DECLINE_METRIC, SideIndexPlugin, SideIndexes,
 };
 mod entity_history;
 pub use context::{CatalogSnapshot, DatabaseSnapshot, MemoryDatabase, Observation, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};

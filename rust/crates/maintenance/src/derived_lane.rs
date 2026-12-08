@@ -21,7 +21,8 @@ use rtdb_columnar::object_keys::{ArtefactOwner, BUILT_IN_ARTEFACT_ORDINAL, TrieK
 use rtdb_fold_persisted::{
     PartitionValue,
     derived::{
-        DerivedBuilder, DerivedPublisher, DerivedStager, OwnerEvents, StagedDerived, StagedObject,
+        DerivedBuilder, DerivedPublisher, DerivedRepairs, DerivedStager, KindDescriptor, OwnerEvents, StagedDerived,
+        StagedObject,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
     },
     catalog::{CatalogTrie, TrieState},
@@ -50,23 +51,6 @@ use crate::{
     merge::{PrimaryData, primary_data_budget},
 };
 
-/// Why a reader requested repair of a derived artefact (K-18, K-20).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum RepairCause {
-    Missing,
-    Corrupt,
-}
-
-/// Per-database lane mailbox message posted by the host decline policy on `Decline::Damaged(_)`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct RepairRequest {
-    pub database: String,
-    pub kind: KindId,
-    pub table: TableRef,
-    pub owner: ArtefactOwner,
-    pub cause: RepairCause,
-}
-
 /// One planned unit of derived-artefact work for a single owner under one resolved [`OwnerView`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DerivedJob {
@@ -77,7 +61,8 @@ pub struct DerivedJob {
     pub owner: ArtefactOwner,
     pub owner_view: OwnerView,
     pub tries: Vec<TrieKey>,
-    pub repair: bool,
+    /// The damaged artefact this job rebuilds, when the owner's covering record names one a reader reported (K-18).
+    pub repair: Option<ObjectKey>,
 }
 
 impl DerivedJob {
@@ -94,7 +79,6 @@ impl DerivedJob {
 #[derive(Clone)]
 pub struct DerivedLaneHandle {
     signals: mpsc::Sender<()>,
-    repairs: mpsc::Sender<RepairRequest>,
     requests: mpsc::Sender<Completion>,
     capacity: Arc<Semaphore>,
 }
@@ -102,11 +86,6 @@ pub struct DerivedLaneHandle {
 impl DerivedLaneHandle {
     pub fn signal_snapshot(&self) {
         let _ = self.signals.try_send(());
-    }
-
-    /// Posts a repair request to this database's lane mailbox without blocking the reader.
-    pub fn request_repair(&self, request: RepairRequest) -> bool {
-        self.repairs.try_send(request).is_ok()
     }
 
     /// Returns once every available derived job and retirement has completed, or with the first failure.
@@ -130,9 +109,9 @@ pub struct DerivedLane {
     parallelism: usize,
     automatic: bool,
     signals: mpsc::Receiver<()>,
-    repairs: mpsc::Receiver<RepairRequest>,
+    /// The damaged artefacts readers posted; the lane plans a rebuild of each one this database covers (K-18, K-20).
+    repairs: Arc<DerivedRepairs>,
     requests: mpsc::Receiver<Completion>,
-    pending_repairs: BTreeSet<(KindId, TableRef, ArtefactOwner)>,
     round_robin_cursor: usize,
 }
 
@@ -145,6 +124,7 @@ impl DerivedLane {
         snapshots: Arc<dyn SnapshotSource>,
         plugins: impl IntoIterator<Item = Arc<dyn DerivedBuilder>>,
         publisher: Arc<dyn DerivedPublisher>,
+        repairs: Arc<DerivedRepairs>,
         store: Arc<dyn ObjectStore>,
         memory: Arc<MemoryBudget>,
         parallelism: usize,
@@ -166,7 +146,6 @@ impl DerivedLane {
             }
         }
         let (signals, signal_receiver) = mpsc::channel(1);
-        let (repairs, repair_receiver) = mpsc::channel(request_capacity.max(64));
         let (requests, request_receiver) = mpsc::channel(request_capacity);
         let lane = Self {
             database: database.into(),
@@ -179,14 +158,12 @@ impl DerivedLane {
             parallelism,
             automatic,
             signals: signal_receiver,
-            repairs: repair_receiver,
+            repairs,
             requests: request_receiver,
-            pending_repairs: BTreeSet::new(),
             round_robin_cursor: 0,
         };
         let handle = DerivedLaneHandle {
             signals,
-            repairs,
             requests,
             capacity: Arc::new(Semaphore::new(request_capacity)),
         };
@@ -234,6 +211,8 @@ impl DerivedLane {
         let mut pending: Option<Completion> = None;
         let mut first_error: Option<Anomaly> = None;
         let mut plan_again = self.automatic;
+        let repairs = Arc::clone(&self.repairs);
+        let mut repairs_seen = repairs.generation();
 
         loop {
             if plan_again && running.len() < self.parallelism {
@@ -248,7 +227,7 @@ impl DerivedLane {
                         tracing::warn!(database = %self.database, error = %error, "Derived lane retirement failed");
                     }
                 }
-                let planned = plan_derived_jobs(&snapshot, &self.builders, &self.pending_repairs, &mut self.round_robin_cursor);
+                let planned = plan_derived_jobs(&snapshot, &self.builders, &|artefact| repairs.is_pending(artefact), &mut self.round_robin_cursor);
                 for job in planned {
                     if running.len() >= self.parallelism {
                         break;
@@ -256,6 +235,10 @@ impl DerivedLane {
                     let key = job.key();
                     if !active.insert(key) {
                         continue;
+                    }
+                    // A planned rebuild settles the repair; if it fails, the next read reports the artefact again.
+                    if let Some(artefact) = &job.repair {
+                        repairs.settle(artefact);
                     }
                     let Some(builder) = self.builders.get(&job.kind).cloned() else {
                         active.remove(&job.key());
@@ -308,9 +291,6 @@ impl DerivedLane {
                 }
                 Some((job, outcome)) = running.next(), if !running.is_empty() => {
                     active.remove(&job.key());
-                    if job.repair {
-                        self.pending_repairs.remove(&(job.kind.clone(), job.table.clone(), job.owner.clone()));
-                    }
                     match outcome {
                         Ok(()) => {
                             plan_again = self.automatic || pending.is_some();
@@ -323,11 +303,9 @@ impl DerivedLane {
                         }
                     }
                 }
-                Some(repair) = self.repairs.recv() => {
-                    if repair.database == self.database && self.builders.contains_key(&repair.kind) {
-                        self.pending_repairs.insert((repair.kind, repair.table, repair.owner));
-                        plan_again = true;
-                    }
+                generation = repairs.posted_after(repairs_seen) => {
+                    repairs_seen = generation;
+                    plan_again = true;
                 }
                 Some(()) = self.signals.recv(), if self.automatic => {
                     plan_again = true;
@@ -344,78 +322,63 @@ impl DerivedLane {
 
 /// Plans `declarations × coverage` across every registered kind plus the unconditional intrinsic entity-history
 /// kind, interleaving jobs round-robin across kinds under one budget (K-20, K-23r, X8''').
+///
+/// An owner is planned when no record covers it, or when its covering record names an artefact `damaged` reports
+/// (a reader's repair, K-18); repairs go ahead of the kind's ordinary jobs.
 pub fn plan_derived_jobs(
     snapshot: &PartitionValue,
     builders: &BTreeMap<KindId, Arc<dyn DerivedBuilder>>,
-    pending_repairs: &BTreeSet<(KindId, TableRef, ArtefactOwner)>,
+    damaged: &dyn Fn(&ObjectKey) -> bool,
     round_robin_cursor: &mut usize,
 ) -> Vec<DerivedJob> {
     let catalog = snapshot.trie_catalog();
     let tables = snapshot.table_catalog();
     let mut by_kind: BTreeMap<KindId, VecDeque<DerivedJob>> = BTreeMap::new();
+    let mut plan = |table: &TableRef, descriptor: &KindDescriptor, origin: DerivedOrigin, declaration: Option<&IndexDeclaration>| {
+        let Some(entry) = tables.entry(table) else { return };
+        let queue = by_kind.entry(descriptor.id.clone()).or_default();
+        let mut repairs = Vec::new();
+        let mut ordinary = Vec::new();
+        for trie in catalog.current_tries(table) {
+            if trie.state != TrieState::Live {
+                continue;
+            }
+            let repair = match trie.covering_derived(descriptor.id.clone(), origin, descriptor.format) {
+                None => None,
+                Some(record) => match trie.artefact_key(&entry.slug, record) {
+                    Ok(artefact) if damaged(&artefact) => Some(artefact),
+                    _ => continue,
+                },
+            };
+            let job = DerivedJob {
+                table: table.clone(),
+                kind: descriptor.id.clone(),
+                origin,
+                declaration: declaration.cloned(),
+                owner: ArtefactOwner::Trie(trie.key.clone()),
+                owner_view: trie.owner_view(),
+                tries: vec![trie.key.clone()],
+                repair,
+            };
+            if job.repair.is_some() { repairs.push(job); } else { ordinary.push(job); }
+        }
+        queue.extend(repairs);
+        queue.extend(ordinary);
+    };
 
     // 1. Unconditional intrinsic entity history for every table in the snapshot (K-23r, X8''').
     if let Some(history_builder) = builders.get(&ENTITY_HISTORY_DESCRIPTOR.id) {
         let descriptor = history_builder.descriptor();
-        let queue = by_kind.entry(descriptor.id.clone()).or_default();
-        let mut repairs = Vec::new();
-        let mut ordinary = Vec::new();
         for entry in tables.entries() {
-            for trie in catalog.current_tries(&entry.table) {
-                if trie.state != TrieState::Live {
-                    continue;
-                }
-                let owner = ArtefactOwner::Trie(trie.key.clone());
-                let is_repair = pending_repairs.contains(&(descriptor.id.clone(), entry.table.clone(), owner.clone()));
-                if is_repair || !trie.covers_derived(descriptor.id.clone(), DerivedOrigin::Intrinsic, descriptor.format) {
-                    let job = DerivedJob {
-                        table: entry.table.clone(),
-                        kind: descriptor.id.clone(),
-                        origin: DerivedOrigin::Intrinsic,
-                        declaration: None,
-                        owner,
-                        owner_view: trie.owner_view(),
-                        tries: vec![trie.key.clone()],
-                        repair: is_repair,
-                    };
-                    if is_repair { repairs.push(job); } else { ordinary.push(job); }
-                }
-            }
+            plan(&entry.table, &descriptor, DerivedOrigin::Intrinsic, None);
         }
-        queue.extend(repairs);
-        queue.extend(ordinary);
     }
 
     // 2. Declared side indexes (`declarations × coverage`) for every registered plug-in kind.
     for declaration in tables.index_declarations() {
         let Some(builder) = builders.get(&declaration.kind) else { continue };
         let descriptor = builder.descriptor();
-        let origin = DerivedOrigin::Declared { generation: declaration.generation };
-        let queue = by_kind.entry(descriptor.id.clone()).or_default();
-        let mut repairs = Vec::new();
-        let mut ordinary = Vec::new();
-        for trie in catalog.current_tries(&declaration.table) {
-            if trie.state != TrieState::Live {
-                continue;
-            }
-            let owner = ArtefactOwner::Trie(trie.key.clone());
-            let is_repair = pending_repairs.contains(&(descriptor.id.clone(), declaration.table.clone(), owner.clone()));
-            if is_repair || !trie.covers_derived(descriptor.id.clone(), origin, descriptor.format) {
-                let job = DerivedJob {
-                    table: declaration.table.clone(),
-                    kind: descriptor.id.clone(),
-                    origin,
-                    declaration: Some(declaration.clone()),
-                    owner,
-                    owner_view: trie.owner_view(),
-                    tries: vec![trie.key.clone()],
-                    repair: is_repair,
-                };
-                if is_repair { repairs.push(job); } else { ordinary.push(job); }
-            }
-        }
-        queue.extend(repairs);
-        queue.extend(ordinary);
+        plan(&declaration.table, &descriptor, DerivedOrigin::Declared { generation: declaration.generation }, Some(declaration));
     }
 
     // 3. Round-robin interleave across kinds for fairness under one concurrency budget (K-20).
@@ -674,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn planner_interleaves_kinds_round_robin_and_puts_repairs_first() {
+    fn planner_interleaves_kinds_round_robin_and_puts_repairs_of_damaged_artefacts_first() {
         let search_kind = KindId::literal("search");
         let declaration = IndexDeclaration {
             table: docs(),
@@ -688,8 +651,18 @@ mod tests {
         let tables = TableCatalog::default()
             .with_seeded_table(docs(), Vec::new()).unwrap()
             .with_index_declaration(declaration).unwrap();
+        let covered: TrieKey = "l01-rc-b01".parse().unwrap();
+        let search_record = ArtefactRecord {
+            kind: Some(search_kind.to_string()),
+            definition_ordinal: Some(5),
+            encoding: Some("17".into()),
+            definition_version: Some(5),
+            format_generation: Some(17),
+            ..Default::default()
+        };
         let catalog = TrieCatalog::new(100).unwrap()
-            .with_tries(docs(), [live_trie("l01-rc-b00"), live_trie("l01-rc-b01")], Timestamp(10)).unwrap();
+            .with_tries(docs(), [live_trie("l01-rc-b00"), live_trie("l01-rc-b01")], Timestamp(10)).unwrap()
+            .with_artefacts(&docs(), [(covered.clone(), search_record.clone())]);
         let value = PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys());
         let mut builders: BTreeMap<KindId, Arc<dyn DerivedBuilder>> = BTreeMap::new();
         builders.insert(ENTITY_HISTORY_DESCRIPTOR.id, Arc::new(EntityHistoryBuilder));
@@ -698,21 +671,29 @@ mod tests {
             format: FormatGeneration::new(17).unwrap(),
             owner: OwnerPolicy::Trie,
         })));
+        let slug = &value.table_catalog().entry(&docs()).unwrap().slug;
+        let trie = value.trie_catalog().current_tries(&docs()).into_iter().find(|trie| trie.key == covered).unwrap();
+        let damaged = trie.artefact_key(slug, &search_record).unwrap();
 
-        let repair_owner = ArtefactOwner::Trie("l01-rc-b01".parse().unwrap());
-        let repairs = BTreeSet::from([(search_kind.clone(), docs(), repair_owner.clone())]);
         let mut cursor = 0usize;
-        let jobs = plan_derived_jobs(&value, &builders, &repairs, &mut cursor);
+        let healthy = plan_derived_jobs(&value, &builders, &|_| false, &mut cursor);
+        assert!(healthy.iter().all(|job| job.repair.is_none()));
+        assert!(!healthy.iter().any(|job| job.kind == search_kind && job.owner == ArtefactOwner::Trie(covered.clone())),
+            "a covered owner with an undamaged artefact is not rebuilt");
+
+        let mut cursor = 0usize;
+        let jobs = plan_derived_jobs(&value, &builders, &|artefact| *artefact == damaged, &mut cursor);
         assert_eq!(jobs.len(), 4);
         assert_eq!(jobs[0].kind, ENTITY_HISTORY_DESCRIPTOR.id);
         assert_eq!(jobs[1].kind, search_kind);
-        assert_eq!(jobs[1].owner, repair_owner);
-        assert!(jobs[1].repair);
+        assert_eq!(jobs[1].owner, ArtefactOwner::Trie(covered.clone()));
+        assert_eq!(jobs[1].repair.as_ref(), Some(&damaged));
         assert_eq!(jobs[2].kind, ENTITY_HISTORY_DESCRIPTOR.id);
         assert_eq!(jobs[3].kind, search_kind);
+        assert!(jobs[3].repair.is_none());
         assert_eq!(cursor, 1);
 
-        let rotated = plan_derived_jobs(&value, &builders, &BTreeSet::new(), &mut cursor);
+        let rotated = plan_derived_jobs(&value, &builders, &|_| false, &mut cursor);
         assert_eq!(rotated[0].kind, search_kind, "round-robin cursor rotates starting kind");
     }
 
