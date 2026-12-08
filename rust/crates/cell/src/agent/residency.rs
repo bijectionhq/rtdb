@@ -841,7 +841,7 @@ async fn a_cold_read_only_wake_leaves_job_planning_dormant() {
 #[cfg(test)]
 #[tokio::test]
 async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
-    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::placed::TestCell::new(Arc::new(|| Timestamp(10)));
     let ids = [1, 2, 3].map(DatabaseId::from_log_number);
     let now = Instant::now();
     let mut holdings = Tenancies::default();
@@ -869,7 +869,7 @@ async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
 #[cfg(test)]
 #[tokio::test]
 async fn requests_and_progress_follow_the_owning_attachment() {
-    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::placed::TestCell::new(Arc::new(|| Timestamp(10)));
     let db = DatabaseId::from_log_number(1);
     cell.create(db.uuid()).await;
     let now = Instant::now();
@@ -902,7 +902,7 @@ async fn requests_and_progress_follow_the_owning_attachment() {
 #[cfg(test)]
 #[tokio::test]
 async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due() {
-    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::placed::TestCell::new(Arc::new(|| Timestamp(10)));
     let db = DatabaseId::from_log_number(1);
     cell.create(db.uuid()).await;
     let now = Instant::now();

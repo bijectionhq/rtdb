@@ -346,7 +346,7 @@ fn not_held(error: Anomaly) -> Anomaly {
 #[cfg(test)]
 #[tokio::test]
 async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
-    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10)));
+    let cell = crate::test_support::placed::TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;

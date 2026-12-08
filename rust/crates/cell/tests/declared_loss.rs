@@ -9,7 +9,10 @@ use rtdb_log::PoolLog;
 use rtdb_cell::records::NameRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::PutOutcome;
-use rtdb_testkit::cell::{FakeStorage, SharedLog, evidence, key, registers};
+#[allow(dead_code)]
+mod support;
+
+use support::cell::{FakeStorage, SharedLog, evidence, key, registers};
 
 const QUIET_MS: u64 = 100;
 

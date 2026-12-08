@@ -96,3 +96,5 @@ pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 
 pub mod name;
 pub use name::DatabaseName;
+#[cfg(test)]
+pub(crate) mod test_support;

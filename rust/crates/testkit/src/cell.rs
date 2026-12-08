@@ -1407,9 +1407,6 @@ pub async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Hea
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 fn wall_millis() -> i64 {
     rtdb_effects::WallClock::now(&rtdb_effects::system::SystemEffects::new()).as_millis().max(0)
 }

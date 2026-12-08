@@ -5,7 +5,7 @@ use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use crate::records::{QuarantineRecord, QuarantineStatus, Resume, ScopeRef, Suspension, SuspensionRecord};
 use rtdb_store::memory::MemoryStore;
-use rtdb_testkit::placed::TestCell;
+use crate::test_support::placed::TestCell;
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Transact, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
 

@@ -289,7 +289,7 @@ mod tests {
         det.block_on(async move {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
         use rtdb_store::register::Cell;
-        use rtdb_testkit::placed::TestCell;
+        use crate::test_support::placed::TestCell;
         use rtdb_tx::adapter_request::{Op, PutRow, Submit, Term};
         use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
@@ -519,7 +519,7 @@ mod tests {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
         use crate::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
         use rtdb_value::coord::TerminalCut;
-        use rtdb_testkit::placed::TestCell;
+        use crate::test_support::placed::TestCell;
         use rtdb_tx::adapter_request::{Op, PutRow, Submit, Term};
         use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
@@ -723,7 +723,7 @@ mod tests {
             row_deadlines::restored_deadline_event_id,
         };
         use rtdb_log::deadline::row::{Armed, Slot};
-        use rtdb_testkit::placed::TestCell;
+        use crate::test_support::placed::TestCell;
         use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Op, PutRow, Submit, Term};
         use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;

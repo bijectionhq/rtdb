@@ -241,7 +241,7 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
 #[cfg(test)]
 #[tokio::test]
 async fn an_applied_batch_read_stops_at_its_captured_head() {
-    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
+    let cell = crate::test_support::placed::TestCell::new(Arc::new(|| Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let database = super::DatabaseHandle::open(cell.writer(id, 1).await);

@@ -4,9 +4,12 @@
 //! silent writer's segment and fails it over, a self-seal after `Fenced`, a planned move's takeover, and an adapter
 //! handoff's successor seal (won, lost to a concurrent seal, and abandoned before its seal).
 
+#[allow(dead_code)]
+mod support;
+
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
-use super::*;
+use support::cell::*;
 
 use logkeeper_contract::{EndCause, Ending, Refusal, WriteError};
 use rtdb_store::ObjectStore;

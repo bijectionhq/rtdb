@@ -4400,7 +4400,6 @@ dependencies = [
  "rtdb-reclaim",
  "rtdb-source-state",
  "rtdb-store",
- "rtdb-testkit",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-unit-store",

@@ -6,7 +6,7 @@ use rtdb_store::{Condition, ObjectStore};
 use crate::records::{ForkDisposition, ForkName, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
 use rtdb_store::directory::registers::terminal::TerminalRegisters;
 use rtdb_store::memory::MemoryStore;
-use rtdb_testkit::{log_cell::LogCell, placed::TestCell};
+use crate::test_support::{log_cell::LogCell, placed::TestCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DomainStorage, WriterHandle};
 use uuid::Uuid;
