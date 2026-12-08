@@ -14,6 +14,8 @@ pub mod root_admin;
 pub mod routes;
 pub mod row_due;
 pub mod service;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 pub use decode::{
     DecodedCellDatabaseId, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,

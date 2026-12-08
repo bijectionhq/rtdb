@@ -261,7 +261,7 @@ mod tests {
     #[tokio::test]
     async fn a_subscription_allows_an_idle_database_to_park() {
         use rtdb_cell::decide::Outcome;
-        use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node};
+        use crate::test_support::cell::{FakeStorage, SharedLog, key, node};
 
         use rtdb_cell::PoolLogs;
         use rtdb_store::register::Pool;
@@ -271,7 +271,7 @@ mod tests {
             fn of(&self, _: &Pool) -> Result<rtdb_log::PoolLog> { Ok(self.0.clone()) }
         }
 
-        let registers = rtdb_testkit::cell::registers();
+        let registers = crate::test_support::cell::registers();
         let storage = Arc::new(FakeStorage::default());
         let pool = Pool::new("pool");
         let host = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "host", key(1));
