@@ -10,12 +10,8 @@ use rtdb_format::{batch::EventBatch, ipc::{PageDecoder, PageProjection, inspect_
 use rtdb_columnar::object_keys::TableSlug;
 use rtdb_store::FrameRange;
 use rtdb_blob::key::ObjectKey;
-use rtdb_read_tiers::cache::ViewKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 
-/// Index-supplied buffer-pool view keys (Pass L §2, I01-50).
-pub const VIEW_FILE: ViewKey = ViewKey::new(1, 0);
-pub const VIEW_RUN_METADATA: ViewKey = ViewKey::new(4, 0);
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
 use crate::catalog::CatalogTrie;
@@ -328,8 +324,6 @@ pub struct OpenedTrieMetadata {
     pub file: Arc<MetadataFile>,
     point: Option<OpenedPointDirectory>,
     _reservation: Arc<MemoryReservation>,
-    pub key: ObjectKey,
-    pub view: ViewKey,
 }
 
 impl OpenedTrieMetadata {
@@ -355,7 +349,6 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
     memory: &Arc<MemoryBudget>) -> Result<OpenedTrieMetadata> {
     let length = trie.and_then(|trie| trie.metadata_file_size);
     let index = trie.and_then(|trie| trie.run_index.as_ref());
-    let view = index.map_or(VIEW_FILE, |_| VIEW_RUN_METADATA);
     let (lease, cache_owned) = match length {
         Some(length) => (storage.scan_known_range(&key, length, 0..length, memory).await?, false),
         None => match storage.get(&key).await {
@@ -379,7 +372,7 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
         (MetadataFile::read_file(file)?, None, reservation)
     };
     let metadata = Arc::new(metadata);
-    Ok(OpenedTrieMetadata { file: metadata, point, _reservation: reservation, key, view })
+    Ok(OpenedTrieMetadata { file: metadata, point, _reservation: reservation })
 }
 
 enum PointRoute<'a> {
