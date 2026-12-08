@@ -7,11 +7,11 @@ use rtdb_fold_persisted::catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
-use {rtdb_budget::kernel::{Edge, Name}, rtdb_columnar::object_keys::legacy_database_id};
+use {rtdb_budget::kernel::{Edge, Name}, rtdb_columnar::object_keys::PhysicalObjectName};
 use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
 
 fn name(seq: u64) -> ObjectName {
-    ObjectName { database_id: legacy_database_id(uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7])), seq }
+    PhysicalObjectName { database_id: uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7]), sequence: seq }.history_name()
 }
 
 fn object(seq: u64) -> publication::PhysicalObject {

@@ -1,4 +1,3 @@
-use rtdb_columnar::object_keys::legacy_database_id;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -14,7 +13,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::page_view::PatchPage;
 use rtdb_unit_store::{keyrings::Successor, unit::UnitHeader};
-use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp, value::Value}, rtdb_budget::kernel::{ObjectName, UnitSeal}};
+use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp, value::Value}, rtdb_budget::kernel::UnitSeal};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -216,7 +215,7 @@ impl<'a> Patcher<'a> {
         let replacement = publication::File {
             metadata: Some(publication::PhysicalObject {
                 sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
-                name: Some(ObjectName { database_id: legacy_database_id(name.database_id), seq: name.sequence }.into()),
+                name: Some(name.history_name().into()),
                 sha256: Some(stored.sha256.to_vec()),
                 length: Some(stored.length),
                 version: None,

@@ -12,7 +12,6 @@ use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_name::UnitName;
-use rtdb_columnar::object_keys::legacy_database_id;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::{ObjectName, ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;
 
@@ -77,7 +76,7 @@ async fn copy(store: &Arc<dyn ObjectStore>, form: ObjectForm, object: &publicati
     let stored = store.put_unit_file(&UnitName::new(ObjectKey::new(target.to_string())?)?, form, staged.path()).await?;
     Ok(publication::PhysicalObject {
         sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
-        name: Some(ObjectName { database_id: legacy_database_id(target.database_id), seq: target.sequence }.into()),
+        name: Some(target.history_name().into()),
         sha256: Some(stored.sha256.to_vec()),
         length: Some(stored.length),
         version: None,

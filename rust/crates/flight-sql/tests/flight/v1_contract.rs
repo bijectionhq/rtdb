@@ -1506,7 +1506,9 @@ async fn rtdb_v1_remote_consumer() {
 struct FixtureTokenKeys(rtdb_unit_store::crypt::tokens::TokenKey);
 
 fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_budget::kernel::KeyName {
-    rtdb_budget::kernel::KeyName { domain: rtdb_columnar::object_keys::legacy_database_id(database), generation }
+    let mut domain = [0; 32];
+    domain[16..].copy_from_slice(database.as_bytes());
+    rtdb_budget::kernel::KeyName { domain: rtdb_budget::kernel::DatabaseId(domain), generation }
 }
 
 struct TestSeriesGrant(rtdb_budget::kernel::DatabaseId);

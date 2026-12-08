@@ -4,9 +4,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_scratch::ScratchFile;
-use rtdb_columnar::object_keys::legacy_database_id;
 use rtdb_value::error::Result;
-use rtdb_budget::kernel::ObjectName;
 
 use crate::merge::SegmentCompactor;
 
@@ -34,7 +32,7 @@ impl SegmentCompactor {
         })?;
         Ok(publication::PhysicalObject {
             sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
-            name: Some(ObjectName { database_id: legacy_database_id(name.database_id), seq: name.sequence }.into()),
+            name: Some(name.history_name().into()),
             sha256: Some(stored.sha256.to_vec()),
             length: Some(stored.length),
             version: None,

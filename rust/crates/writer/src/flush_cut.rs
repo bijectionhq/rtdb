@@ -16,7 +16,6 @@ use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, StoredUnit};
 use rtdb_unit_store::unit_name::UnitName;
-use rtdb_columnar::object_keys::legacy_database_id;
 use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::log_record::shard::places_part;
@@ -313,13 +312,7 @@ impl FreshNames {
 fn physical(name: PhysicalObjectName, stored: StoredUnit) -> publication::PhysicalObject {
     publication::PhysicalObject {
         sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
-        name: Some(
-            ObjectName {
-                database_id: legacy_database_id(name.database_id),
-                seq: name.sequence,
-            }
-            .into(),
-        ),
+        name: Some(name.history_name().into()),
         sha256: Some(stored.sha256.to_vec()),
         length: Some(stored.length),
         version: None,
@@ -664,10 +657,7 @@ mod tests {
         let first = names.next();
         let second = names.next();
         assert_ne!(first, second);
-        let kernel = ObjectName {
-            database_id: legacy_database_id(first.database_id),
-            seq: first.sequence,
-        };
+        let kernel = first.history_name();
         assert_eq!(object_key(kernel).unwrap().as_str(), first.to_string());
     }
 }

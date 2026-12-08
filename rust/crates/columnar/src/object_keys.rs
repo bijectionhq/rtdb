@@ -590,14 +590,3 @@ impl FromStr for ObjectId {
             .ok_or_else(|| Anomaly::fault("rtdb.format/invalid-log-envelope", "Expected a canonical epoch-scoped object key"))
     }
 }
-
-/// Embeds a deployment's existing UUID in the shared database id namespace.
-pub fn legacy_database_id(uuid: Uuid) -> DatabaseId {
-    padded_uuid(*uuid.as_bytes())
-}
-
-fn padded_uuid(uuid: [u8; 16]) -> DatabaseId {
-    let mut database_id = [0; 32];
-    database_id[16..].copy_from_slice(&uuid);
-    DatabaseId(database_id)
-}
