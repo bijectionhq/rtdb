@@ -509,6 +509,7 @@ impl BlobStore for GcsBlobStore {
         let tag = gcs_tag(&meta, key)?;
         let version = meta.generation.map(|generation| PhysicalObjectVersion {
             namespace: self.gcs_namespace.clone(),
+            key: physical.as_str().to_owned(),
             version: generation,
         });
         Ok(BlobMeta { key: key.clone(), size, tag, sha256: None, version })
@@ -594,6 +595,7 @@ impl BlobStore for GcsBlobStore {
             let size = item.size.as_deref().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
             let version = item.generation.map(|generation| PhysicalObjectVersion {
                 namespace: self.gcs_namespace.clone(),
+                key: raw_name.to_owned(),
                 version: generation,
             });
             entries.push(BlobMeta { key: logical, size, tag, sha256: None, version });
@@ -742,7 +744,11 @@ impl VersionInventory for GcsBlobStore {
             .headers()
             .get("x-goog-generation")
             .and_then(|v| v.to_str().ok())
-            .map(|g| PhysicalObjectVersion { namespace: self.gcs_namespace.clone(), version: g.to_owned() });
+            .map(|g| PhysicalObjectVersion {
+                namespace: self.gcs_namespace.clone(),
+                key: physical.as_str().to_owned(),
+                version: g.to_owned(),
+            });
         let bytes = response.bytes().await.map_err(|error| Error::Remote {
             key: key.to_string(),
             message: error.to_string(),
@@ -794,7 +800,11 @@ impl VersionInventory for GcsBlobStore {
             let is_latest = item.time_deleted.is_none();
             entries.push(VersionEntry {
                 key: logical,
-                version: PhysicalObjectVersion { namespace: self.gcs_namespace.clone(), version: generation },
+                version: PhysicalObjectVersion {
+                    namespace: self.gcs_namespace.clone(),
+                    key: raw_name.to_owned(),
+                    version: generation,
+                },
                 size,
                 is_latest,
                 is_delete_marker: false,
@@ -885,8 +895,8 @@ impl BlobRetirement for GcsBlobStore {
                     continue;
                 }
                 let mut del_url = self.object_url(&physical)?;
-                if let Some(gen) = &item.generation {
-                    del_url.query_pairs_mut().append_pair("generation", gen);
+                if let Some(generation) = &item.generation {
+                    del_url.query_pairs_mut().append_pair("generation", generation);
                 }
                 let del = self.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
                 match del.status().as_u16() {
@@ -934,7 +944,7 @@ fn format_rfc3339(ts: Timestamp) -> String {
 
 fn parse_rfc3339_micros(raw: &str) -> Option<Timestamp> {
     let dt = chrono::DateTime::parse_from_rfc3339(raw).ok()?;
-    Some(Timestamp::from_micros(dt.timestamp_micros()))
+    Some(Timestamp(dt.timestamp_micros()))
 }
 
 #[cfg(test)]

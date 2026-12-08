@@ -9,12 +9,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bytes::{BufMut, Bytes, BytesMut};
 use keyhome::{Key32, KeyBucket, Kms};
-use rtdb_crypto::symmetric::fill_random;
-use rtdb_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, NonceMode, Record, Sealed};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use crate::sources::SecretVaultKey;
+use crate::{aead::SystemEntropy, sources::SecretVaultKey};
 
 /// One named secret retrieved from a [`SecretVault`]. Zeroed on drop and redacted in `Debug`.
 pub struct Secret(zeroize::Zeroizing<Vec<u8>>);
@@ -43,21 +41,6 @@ pub trait SecretVault: Send + Sync {
 }
 
 const MAGIC: &[u8; 8] = b"RTDBSV1\0";
-
-struct SystemEntropy;
-
-impl Entropy for SystemEntropy {
-    fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
-        fill_random(dest)
-            .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))
-    }
-
-    fn draw_u64(&self) -> Result<u64> {
-        let mut bytes = [0u8; 8];
-        self.fill_bytes(&mut bytes)?;
-        Ok(u64::from_le_bytes(bytes))
-    }
-}
 
 /// Passive: domain-scoped named secrets sealed as [`Record`] under KMS-wrapped [`SecretVaultKey`]
 /// data keys and stored in the domain's primary and secondary key-home buckets.
@@ -129,7 +112,7 @@ impl KeyHomeSecretVault {
         let sealed = Record::seal(
             &data_key,
             &binding,
-            NonceMode::Random(&entropy),
+            NonceMode::Random(&SystemEntropy),
             secret.expose(),
         )?;
         let length = u32::try_from(wrapped.len())

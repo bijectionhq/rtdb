@@ -338,7 +338,7 @@ impl IoRegion {
                     for root in view.roots.iter() {
                         lifetimes.push(root.begin_io()?);
                     }
-                    lifetimes.push(Arc::clone(view));
+                    lifetimes.push(view.clone());
                 }
                 IoAdmission { tokens: Vec::new(), lifetimes, lease }
             }

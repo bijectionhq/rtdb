@@ -4,9 +4,11 @@ use rtdb_budget::kernel::{DatabaseId, KeyName, RetirementGrant};
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::{
-    Context, GenerationState, KeyRetirement, KeyService, ServicePlaintext, aead,
+    Context, GenerationState, KeyRetirement, KeyService, ServicePlaintext,
+    aead::{self, SystemEntropy},
     envelope::{Envelope, open_with_service, seal_with_service, sealed_service_record_size_bound},
     invalid_envelope,
     sources::{DatabaseLogKey, DatabaseReclaimKey},
@@ -135,7 +137,7 @@ impl DatabaseKeys {
         &self,
         binding: &Binding,
         sealed: &Sealed<DatabaseLogKey>,
-    ) -> Result<Vec<u8>> {
+    ) -> Result<Zeroizing<Vec<u8>>> {
         self.open_typed::<DatabaseLogKey>(binding, sealed).await
     }
 
@@ -155,7 +157,7 @@ impl DatabaseKeys {
         &self,
         binding: &Binding,
         sealed: &Sealed<DatabaseReclaimKey>,
-    ) -> Result<Vec<u8>> {
+    ) -> Result<Zeroizing<Vec<u8>>> {
         self.open_typed::<DatabaseReclaimKey>(binding, sealed).await
     }
 
@@ -169,8 +171,8 @@ impl DatabaseKeys {
         let data_key = aead::random_key()?;
         let wrap_context = typed_wrap_context::<S>(name, binding);
         let wrapped = self.service.wrap(name, &data_key, &wrap_context).await?;
-        let material = KeyMaterial::<S>::from_bytes(*data_key);
-        let ciphertext = Record::seal(&material, binding, plaintext, NonceMode::Random)?;
+        let material = KeyMaterial::<S>::new(*data_key);
+        let ciphertext = Record::seal(&material, binding, NonceMode::Random(&SystemEntropy), plaintext)?;
         let encoded = Envelope::encode(RECORD_HEADER, generation, &wrapped, ciphertext.as_bytes())?;
         Ok(Sealed::from_bytes(encoded))
     }
@@ -179,7 +181,7 @@ impl DatabaseKeys {
         &self,
         binding: &Binding,
         sealed: &Sealed<S>,
-    ) -> Result<Vec<u8>> {
+    ) -> Result<Zeroizing<Vec<u8>>> {
         let parsed = Envelope::parse(RECORD_HEADER, sealed.as_bytes())?;
         let name = self.name(parsed.number);
         let wrap_context = typed_wrap_context::<S>(name, binding);
@@ -195,7 +197,7 @@ impl DatabaseKeys {
                 ),
                 other => other.into(),
             })?;
-        let material = KeyMaterial::<S>::from_bytes(*data_key);
+        let material = KeyMaterial::<S>::new(*data_key);
         let inner = Sealed::<S>::from_bytes(parsed.ciphertext.to_vec());
         Record::open(&material, binding, &inner).map_err(|_| invalid_envelope())
     }

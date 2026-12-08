@@ -51,9 +51,14 @@ use crate::{S3Config, credential_port::S3CredentialPort};
 const MULTIPART_PART_BYTES: usize = 8 * 1024 * 1024;
 
 /// Bridges the host-supplied [`S3CredentialPort`] into `aws-sdk-s3` without touching env or IMDS.
-#[derive(Debug)]
 struct PortCredentialsProvider {
     port: Arc<dyn S3CredentialPort>,
+}
+
+impl std::fmt::Debug for PortCredentialsProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PortCredentialsProvider").finish_non_exhaustive()
+    }
 }
 
 impl ProvideCredentials for PortCredentialsProvider {
@@ -120,14 +125,6 @@ impl S3BlobStore {
         token.verify_namespace(&self.namespace)?;
         serde_json::from_slice(token.opaque())
             .map_err(|error| Error::Task(format!("malformed S3 upload token: {error}")))
-    }
-
-    fn valid_version(&self, raw: Option<&str>) -> Option<PhysicalObjectVersion> {
-        let version = raw.filter(|v| crate::valid_object_version(v.as_bytes()))?;
-        Some(PhysicalObjectVersion {
-            namespace: self.s3_namespace.clone(),
-            version: version.to_owned(),
-        })
     }
 }
 
@@ -585,7 +582,11 @@ impl BlobStore for S3BlobStore {
                 let version = out
                     .version_id()
                     .filter(|v| crate::valid_object_version(v.as_bytes()))
-                    .map(|v| PhysicalObjectVersion { namespace: s3_ns, version: v.to_owned() });
+                    .map(|v| PhysicalObjectVersion {
+                        namespace: s3_ns,
+                        key: physical.as_str().to_owned(),
+                        version: v.to_owned(),
+                    });
                 Ok(BlobMeta { key: key_owned, size, tag, sha256, version })
             })
             .await
@@ -943,7 +944,11 @@ impl VersionInventory for S3BlobStore {
                 let version = out
                     .version_id()
                     .filter(|v| crate::valid_object_version(v.as_bytes()))
-                    .map(|v| PhysicalObjectVersion { namespace: s3_ns, version: v.to_owned() });
+                    .map(|v| PhysicalObjectVersion {
+                        namespace: s3_ns,
+                        key: physical.as_str().to_owned(),
+                        version: v.to_owned(),
+                    });
                 let bytes = out
                     .body
                     .collect()
@@ -1011,7 +1016,11 @@ impl VersionInventory for S3BlobStore {
                     };
                     entries.push(VersionEntry {
                         key: logical,
-                        version: PhysicalObjectVersion { namespace: s3_ns.clone(), version: ver_id.to_owned() },
+                        version: PhysicalObjectVersion {
+                            namespace: s3_ns.clone(),
+                            key: raw_key.to_owned(),
+                            version: ver_id.to_owned(),
+                        },
                         size: u64::try_from(v.size().unwrap_or(0)).unwrap_or(0),
                         is_latest: v.is_latest().unwrap_or(false),
                         is_delete_marker: false,
@@ -1032,7 +1041,11 @@ impl VersionInventory for S3BlobStore {
                     };
                     entries.push(VersionEntry {
                         key: logical,
-                        version: PhysicalObjectVersion { namespace: s3_ns.clone(), version: ver_id.to_owned() },
+                        version: PhysicalObjectVersion {
+                            namespace: s3_ns.clone(),
+                            key: raw_key.to_owned(),
+                            version: ver_id.to_owned(),
+                        },
                         size: 0,
                         is_latest: dm.is_latest().unwrap_or(false),
                         is_delete_marker: true,
@@ -1212,7 +1225,7 @@ impl BlobRetirement for S3BlobStore {
 fn aws_date_to_timestamp(dt: &AwsDateTime) -> Option<Timestamp> {
     let sys = SystemTime::try_from(*dt).ok()?;
     let dur = sys.duration_since(UNIX_EPOCH).ok()?;
-    Some(Timestamp::from_micros(i64::try_from(dur.as_micros()).ok()?))
+    Some(Timestamp(i64::try_from(dur.as_micros()).ok()?))
 }
 
 #[cfg(test)]

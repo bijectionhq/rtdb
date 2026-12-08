@@ -571,6 +571,7 @@ impl BlobStore for AzureBlobStore {
             .filter(|v| !v.is_empty())
             .map(|v| PhysicalObjectVersion {
                 namespace: self.azure_namespace.clone(),
+                key: physical.as_str().to_owned(),
                 version: v.to_owned(),
             });
         Ok(BlobMeta { key: key.clone(), size, tag, sha256: None, version })
@@ -651,6 +652,7 @@ impl BlobStore for AzureBlobStore {
                 let size = props.and_then(|p| p.content_length).unwrap_or(0);
                 let version = item.version_id.map(|v| PhysicalObjectVersion {
                     namespace: self.azure_namespace.clone(),
+                    key: item.name.clone(),
                     version: v,
                 });
                 entries.push(BlobMeta { key: logical, size, tag: Tag::new(etag), sha256: None, version });
@@ -816,6 +818,7 @@ impl VersionInventory for AzureBlobStore {
             .filter(|v| !v.is_empty())
             .map(|v| PhysicalObjectVersion {
                 namespace: self.azure_namespace.clone(),
+                key: physical.as_str().to_owned(),
                 version: v.to_owned(),
             });
         let bytes = response.bytes().await.map_err(|error| Error::Remote {
@@ -870,7 +873,11 @@ impl VersionInventory for AzureBlobStore {
                 let size = item.properties.as_ref().and_then(|p| p.content_length).unwrap_or(0);
                 entries.push(VersionEntry {
                     key: logical,
-                    version: PhysicalObjectVersion { namespace: self.azure_namespace.clone(), version: ver },
+                    version: PhysicalObjectVersion {
+                        namespace: self.azure_namespace.clone(),
+                        key: item.name.clone(),
+                        version: ver,
+                    },
                     size,
                     is_latest: item.is_current_version.unwrap_or(false),
                     is_delete_marker: false,
@@ -975,8 +982,9 @@ impl BlobRetirement for AzureBlobStore {
                             {
                                 latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
                             } else {
+                                let status = del.status().as_u16();
                                 let err_text = del.text().await.unwrap_or_default();
-                                return Err(map_status(key, del.status().as_u16(), &err_text));
+                                return Err(map_status(key, status, &err_text));
                             }
                         }
                         s => {
@@ -1019,7 +1027,7 @@ fn parse_http_date_micros(raw: &str) -> Option<Timestamp> {
     let dt = chrono::DateTime::parse_from_rfc2822(raw)
         .or_else(|_| chrono::DateTime::parse_from_rfc3339(raw))
         .ok()?;
-    Some(Timestamp::from_micros(dt.timestamp_micros()))
+    Some(Timestamp(dt.timestamp_micros()))
 }
 
 #[cfg(test)]

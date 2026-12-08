@@ -1,4 +1,5 @@
 use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES, fill_random, hkdf_sha256};
+use rtdb_effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
@@ -19,6 +20,15 @@ pub fn random_key() -> Result<DataKey> {
 fn random(bytes: &mut [u8]) -> Result<()> {
     fill_random(bytes)
         .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))
+}
+
+/// The OS CSPRNG as an [`Entropy`] source for randomized record nonces.
+pub(crate) struct SystemEntropy;
+
+impl Entropy for SystemEntropy {
+    fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
+        random(dest)
+    }
 }
 
 pub fn seal(key: &DataKey, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {

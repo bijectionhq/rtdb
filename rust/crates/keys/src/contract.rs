@@ -1,8 +1,7 @@
 //! Reusable behavioural contract suite for [`KeyService`] implementations and decorators
 //! (Pass O §3.2, N10(b), N23).
 
-use rtdb_budget::kernel::KeyName as ServiceGeneration;
-use rtdb_value::coord::DatabaseId;
+use rtdb_budget::kernel::{DatabaseId, KeyName as ServiceGeneration};
 
 use crate::{GenerationState, KeyFailure, KeyService, random_key};
 

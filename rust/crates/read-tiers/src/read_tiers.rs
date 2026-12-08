@@ -219,7 +219,7 @@ impl ReadTiers {
         ctx: ReadContext,
     ) -> BoxStream<'static, Result<RetainedBytes>> {
         futures::stream::iter(read.ranges)
-            .then(move |ScanRange { range, reservation, frames, .. }| {
+            .then(move |ScanRange { range, reservation, digest }| {
                 let tiers = Arc::clone(&self);
                 let key = read.key.clone();
                 let length = read.length;
@@ -235,20 +235,14 @@ impl ReadTiers {
                     }
                     let retained =
                         tiers.read_reserved_range(&key, range.clone(), reservation, &ctx).await?;
-                    for frame in frames {
-                        if frame.range.start >= range.start && frame.range.end <= range.end {
-                            let start = (frame.range.start - range.start) as usize;
-                            let end = (frame.range.end - range.start) as usize;
-                            if let Some(slice) = retained.as_slice().get(start..end) {
-                                if rtdb_blob::object::sha256(slice) != frame.sha256 {
-                                    tiers.forget(&key);
-                                    return Err(Error::CorruptUnit {
-                                        key: key.to_string(),
-                                        reason: "scan range differs from its published digest".into(),
-                                    });
-                                }
-                            }
-                        }
+                    if let Some(expected) = digest
+                        && rtdb_blob::object::sha256(retained.as_slice()) != expected
+                    {
+                        tiers.forget(&key);
+                        return Err(Error::CorruptUnit {
+                            key: key.to_string(),
+                            reason: "scan range differs from its published digest".into(),
+                        });
                     }
                     Ok(retained)
                 }

@@ -14,8 +14,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::{ConnectionProof, KeyDigest};
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_trust::{
-    capability::{AccessTarget, Chain, Coverage, LabelCoverage, RootRef},
-    rights::{Right, RightSet},
+    capability::{Chain, RootRef},
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
 use rtdb_value::{
@@ -1014,12 +1013,12 @@ fn hash_database_target(hash: &mut Sha256, database_id: [u8; 16], birth_key: &[u
             hash.update((scope.read.len() as u64).to_be_bytes());
             for label in &scope.read {
                 hash.update((label.len() as u64).to_be_bytes());
-                hash.update(label.as_bytes());
+                hash.update(label);
             }
             hash.update((scope.write.len() as u64).to_be_bytes());
             for label in &scope.write {
                 hash.update((label.len() as u64).to_be_bytes());
-                hash.update(label.as_bytes());
+                hash.update(label);
             }
         }
     }

@@ -8,7 +8,10 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_value::{position::PhysicalObjectVersion, timestamp::Timestamp};
+use rtdb_value::{
+    position::{PhysicalObjectVersion, S3ObjectNamespace},
+    timestamp::Timestamp,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -116,7 +119,7 @@ impl MemoryBlobStore {
             size: entry.bytes.len() as u64,
             tag: entry.tag.clone(),
             sha256: self.report_sha256.then(|| sha256(&entry.bytes)),
-            version: Some(PhysicalObjectVersion::new(entry.version_id.clone())),
+            version: Some(physical_version(key, &entry.version_id)),
         }
     }
 
@@ -280,7 +283,8 @@ impl BlobStore for MemoryBlobStore {
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
         let id = self.parse_token(token)?;
         let mut state = self.state.lock();
-        let Some(staged) = state.staged.get_mut(&id) else {
+        let State { objects, staged, .. } = &mut *state;
+        let Some(staged) = staged.get_mut(&id) else {
             return Err(Error::MissingObject(token.key().to_string()));
         };
         if staged.aborted {
@@ -288,12 +292,12 @@ impl BlobStore for MemoryBlobStore {
         }
         let key = staged.key.clone();
         let bytes = staged.bytes.clone();
-        if state.objects.contains_key(&key) {
+        if objects.contains_key(&key) {
             return Ok(CreateOutcome::Occupied);
         }
         staged.completed = true;
         let (tag, version_id) = self.mint_tag();
-        state.objects.insert(
+        objects.insert(
             key,
             StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None },
         );
@@ -332,7 +336,7 @@ impl BlobRetirement for MemoryBlobStore {
         let now = state.now;
         if let Some(entry) = state.objects.get(key)
             && let Some(until) = entry.hold_until
-            && until.micros() > now
+            && until.0 > now
         {
             return Ok(EraseOutcome::Held { until });
         }
@@ -376,7 +380,7 @@ impl VersionInventory for MemoryBlobStore {
                 entry.bytes.slice(range.start as usize..range.end as usize)
             }
         };
-        Ok((bytes, Some(PhysicalObjectVersion::new(entry.version_id.clone()))))
+        Ok((bytes, Some(physical_version(key, &entry.version_id))))
     }
 
     async fn list_versions(
@@ -391,8 +395,8 @@ impl VersionInventory for MemoryBlobStore {
                 .entries
                 .into_iter()
                 .map(|m| VersionEntry {
+                    version: m.version.unwrap_or_else(|| physical_version(&m.key, "v-0")),
                     key: m.key,
-                    version: m.version.unwrap_or_else(|| PhysicalObjectVersion::new("v-0")),
                     size: m.size,
                     is_latest: true,
                     is_delete_marker: false,
@@ -416,10 +420,19 @@ impl RetentionHolds for MemoryBlobStore {
             .objects
             .get_mut(key)
             .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        if entry.version_id != version.as_str() {
+        if entry.version_id != version.version {
             return Err(Error::ConflictingObject(key.to_string()));
         }
         entry.hold_until = Some(retain_until);
         Ok(())
+    }
+}
+
+/// The in-memory provider's observed version of `key`, in the fixed `memory` namespace.
+fn physical_version(key: &ObjectKey, version_id: &str) -> PhysicalObjectVersion {
+    PhysicalObjectVersion {
+        namespace: S3ObjectNamespace { bucket: "memory".into(), endpoint: None, region: None },
+        key: key.as_str().to_owned(),
+        version: version_id.to_owned(),
     }
 }

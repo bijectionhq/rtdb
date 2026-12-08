@@ -11,13 +11,13 @@ pub async fn exercise(port: &dyn IdentityPort, expected: &NodeSubject, now: Syst
     let key = NodeKey::generate().expect("generate node key");
     let first = port.obtain(&key).await.expect("obtain certificate");
     let verified = port.verify(first.chain(), now).expect("verify obtained chain");
-    assert_eq!(&verified.subject, expected);
+    assert_eq!(&verified.subject(), expected);
 
     let renewed = port.renew(&key).await.expect("renew certificate");
     let verified_renewed = port
         .verify(renewed.chain(), now)
         .expect("verify renewed chain");
-    assert_eq!(&verified_renewed.subject, expected);
+    assert_eq!(&verified_renewed.subject(), expected);
 }
 
 #[cfg(test)]
